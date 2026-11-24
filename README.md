@@ -133,7 +133,9 @@ Sending to a `.csd` name never trusts a resolver's word. The wallet:
    `cairn-substrate.com`) and `clarvis.cairn-substrate.com`;
 2. **unions** them and **SPV-verifies every event** against a PoW header chain the wallet builds itself
    (`src/core/namespv.ts` → vendored `LightClient`): full-block merkle-bind + per-record signer-auth, so a
-   resolver can only ever *add* real mined events, **never fabricate** one;
+   resolver can only *add* records that are in blocks of the header chain the wallet verified and are signed by the
+   owner of the coin they spend. That holds for records, not for the header chain itself: what a party that answers
+   every header request can still do is in [SECURITY.md, "Sending to a `.csd` name"](SECURITY.md#sending-to-a-csd-name);
 3. replays the audited CairnX resolver over the verified records of that name (a record about another name is
    dropped first) and **sends to the chain-proven winner**, not to any resolver's bare claim, and flags any
    source whose stated answer disagrees.
