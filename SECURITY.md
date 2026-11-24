@@ -200,7 +200,11 @@ When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX 
   built-in hash every header is consensus-checked (PoW, LWMA difficulty, timestamps, prev link). When the served
   chain stops linking to the wallet's stored chain and the wallet re-syncs from its newest sealed chunk or the
   built-in hash, the replacement is adopted only if it verified above the wallet's verified tip and carries more
-  proof of work than the chain the wallet already verified. The background sync that starts after the balance has
+  proof of work than the chain the wallet already verified. When the adopted chain replaced more than 100 blocks the
+  wallet held, a name whose current holding was completed above the point where the two chains part shows "The
+  record for this name changed recently. Check the address before you send." until the verified chain is 10,080
+  blocks past the adoption (about 14 days); nothing is refused. The wallet keeps that record in its header database;
+  whoever can write that database can delete it, which removes the caution and nothing else. The background sync that starts after the balance has
   answered makes that re-sync only within 17 header pages of a seal or of the built-in hash, and leaves anything
   larger to the next name check. A hostile header server can therefore make one background run cost the window that
 broke (at most 5 pages), the re-sync (at most 17 pages) and, only after a chain with more work is adopted, the rest

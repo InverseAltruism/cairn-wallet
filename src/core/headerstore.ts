@@ -50,6 +50,30 @@ export function isHeadHint(x: unknown): x is HeadHint {
     && typeof h.tipHash === "string" && /^0x[0-9a-f]{64}$/.test(h.tipHash);
 }
 
+/**
+ * An adoption that replaced more than 100 blocks the wallet held (namespv.ts `adopt`): the highest height both chains
+ * share (`fork`, or a lower bound of it), the held and the adopted tips, and the height from which it marks no name.
+ * `meta` key "replaced". Read back only through readReplaced; a writer of the store can delete it, which removes a
+ * caution and nothing else.
+ */
+export interface ReplacedFact { v: 1; fork: number; heldTip: number; adoptedTip: number; until: number }
+
+/** The stored fact when it is one for a table whose newest entry is `newest`: safe integers with
+ *  newest <= fork < heldTip <= adoptedTip < until; null for anything else. */
+export function readReplaced(x: unknown, newest: number): ReplacedFact | null {
+  const f = x as Partial<ReplacedFact> | null;
+  if (!f || typeof f !== "object" || f.v !== 1) return null;
+  const { fork, heldTip, adoptedTip, until } = f;
+  if (![fork, heldTip, adoptedTip, until].every((n) => Number.isSafeInteger(n))) return null;
+  if (!(newest <= fork! && fork! < heldTip! && heldTip! <= adoptedTip! && adoptedTip! < until!)) return null;
+  return { v: 1, fork: fork!, heldTip: heldTip!, adoptedTip: adoptedTip!, until: until! };
+}
+
+/** Two facts as one: the lowest fork and the highest tips and `until`, so a name either marks stays marked. */
+export function mergeReplaced(a: ReplacedFact, b: ReplacedFact): ReplacedFact {
+  return { v: 1, fork: Math.min(a.fork, b.fork), heldTip: Math.max(a.heldTip, b.heldTip), adoptedTip: Math.max(a.adoptedTip, b.adoptedTip), until: Math.max(a.until, b.until) }; // MUTATE_NO_MERGE
+}
+
 /** One transaction: the common advance, a boundary crossing, a backfill, a truncation or a delete. */
 export interface StoreWrite {
   put?: { k: number; records: Uint8Array }[];
@@ -59,6 +83,8 @@ export interface StoreWrite {
   head?: HeadHint;
   /** The whole seal record (core/spvseal.ts), `meta` key "seals"; read back only through checkSeals. */
   seals?: SealRecord;
+  /** The adoption's fact, written with its rewrite (namespv.ts `adopt`). */
+  replaced?: ReplacedFact;
 }
 
 export interface HeaderStore {
@@ -69,6 +95,8 @@ export interface HeaderStore {
   getHead(): Promise<HeadHint | null>;
   /** The stored seal record as read, unchecked (core/spvseal.ts checkSeals decides what it proves); null when absent. */
   getSeals(): Promise<unknown>;
+  /** The stored replaced-branch fact as read, unchecked (readReplaced decides); null when absent. */
+  getReplaced(): Promise<unknown>;
   /** Commits whole or not at all; resolves after the transaction completes, rejects on bad input. */
   write(w: StoreWrite): Promise<void>;
   close(): void;
@@ -139,12 +167,16 @@ function wrap(db: IDBDatabase): HeaderStore {
     async getSeals() {
       return (await reqP(db.transaction(META, "readonly").objectStore(META).get("seals"))) ?? null;
     },
+    async getReplaced() {
+      return (await reqP(db.transaction(META, "readonly").objectStore(META).get("replaced"))) ?? null;
+    },
     async write(w) {
       for (const p of w.put ?? []) checkKey(p.k);
       for (const k of w.del ?? []) checkKey(k);
       if (w.deleteAbove !== undefined) checkKey(w.deleteAbove);
       if (w.head !== undefined && !isHeadHint(w.head)) throw new TypeError("header store head is malformed");
       for (const e of w.seals?.list ?? []) checkKey(e.k);
+      if (w.replaced !== undefined && !readReplaced(w.replaced, SPV_FLOOR.height)) throw new TypeError("header store replaced fact is malformed");
       // One transaction, every request issued in this task: once control returns to the event loop with no
       // request pending, IndexedDB auto-commits, so a request after a timer or fetch await lands outside it
       // (test/headerstore-chrome.test.mjs pins both the single transaction and that failure in real Chrome).
@@ -157,6 +189,7 @@ function wrap(db: IDBDatabase): HeaderStore {
       for (const p of w.put ?? []) chunks.put(p.records.slice().buffer, p.k);
       if (w.head) tx.objectStore(META).put(w.head, "head");
       if (w.seals) tx.objectStore(META).put(w.seals, "seals");
+      if (w.replaced) tx.objectStore(META).put(w.replaced, "replaced");
       return done;
     },
     close() { db.close(); },

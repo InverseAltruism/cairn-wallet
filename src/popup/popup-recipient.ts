@@ -10,7 +10,7 @@ import { awaitCheck, startNameCheck, type CheckUi, type NameCheck, type Served }
 
 // Resolve a send recipient: a 0x… address as-is, or a .csd name (nset addr else owner; refuse lapsed).
 const looksLikeName = (s: string) => /\.csd$/i.test(s) || isPlainName(s.toLowerCase()); // L10: single-sourced NAME_RE
-export type Recipient = { ok: boolean; addr?: string; name?: string | null; label?: string | null; badge?: string; lowDepth?: boolean; error?: string; verified?: boolean; sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean; partly?: boolean; lapseUnconfirmed?: boolean; linesHtml?: string[]; unchecked?: NameCheck };
+export type Recipient = { ok: boolean; addr?: string; name?: string | null; label?: string | null; badge?: string; lowDepth?: boolean; error?: string; verified?: boolean; sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean; partly?: boolean; lapseUnconfirmed?: boolean; linesHtml?: string[]; aboveHtml?: string[]; unchecked?: NameCheck };
 /** A Review's wait for a name: the sheet's line ([A16]) and whether the Review was left; `check` is the running check
  *  "Wait" goes back to. Without it the lookup is awaited as one call (the token and CSD reviews pass it). */
 export type ReviewWait = { ui: CheckUi; left: () => boolean; check?: NameCheck | null };
@@ -59,8 +59,12 @@ export async function resolveRecipient(raw: string, wait?: ReviewWait): Promise<
     // bought name) comes first, since that address was not checked at all.
     const lapseUnconfirmed = res.lapseUnconfirmed === true;
     const lapseLines = lapseUnconfirmed ? [...(res.addrProven === true ? [] : [sentenceOf(viaFill ? "A10" : "A9")]), sentenceOf("A4", undefined, { name: `${nm}.csd` })] : [];
+    // D26 ([A13]): a recent adoption replaced more than 100 blocks the wallet held and this holding completed above its
+    // fork. It takes [A18]'s place, and stands above the paragraph of any other verified state.
+    const replaced = verified && typeof res.replaced === "number" && res.replaced > 0 ? sentenceOf("A13", undefined, { blocks: res.replaced.toLocaleString("en-US") }) : null;
     // These lines and [A18] stand in place of the name's paragraph, each with its Details.
-    const lines: Sentence[] = lapseUnconfirmed ? lapseLines : partly ? [sentenceOf("A18")] : [];
+    const lines: Sentence[] = lapseUnconfirmed ? lapseLines : partly ? [replaced ?? sentenceOf("A18")] : [];
+    const above = replaced && !lines.length ? [sentenceHtml(replaced)] : [];
     const badge = lines.length ? lines.map((l) => l.text).join(" ") : !verified
       ? (viaFill ? "Purchased name: it can't be name-scope-proven, so confirm the address." : "Not chain-verified: confirm the address.")
       : res.soleSource ? `Only one name source could prove this address, and it isn't independently corroborated: confirm it out-of-band before sending${conf}.`
@@ -68,7 +72,7 @@ export async function resolveRecipient(raw: string, wait?: ReviewWait): Promise<
       : (res.sources ?? 1) >= 2
         ? (lowDepth ? `Chain-backed, ${res.sources} servers agree, only${conf}: it could still reorg.` : `Chain-backed, ${res.sources} name servers agree (same operator)${conf}.`)
         : `Chain-backed, but only 1 source answered: the second server is unreachable, a weaker guarantee${conf}.`;
-    return { ok: true, addr: res.addr, name: nm, verified, sources: res.sources, disagree: res.disagree, soleSource: res.soleSource, viaFill, lowDepth, partly, lapseUnconfirmed, ...(lines.length ? { linesHtml: lines.map(sentenceHtml) } : {}), label: `${nm}.csd → ${short(res.addr)}`, badge };
+    return { ok: true, addr: res.addr, name: nm, verified, sources: res.sources, disagree: res.disagree, soleSource: res.soleSource, viaFill, lowDepth, partly, lapseUnconfirmed, ...(lines.length ? { linesHtml: lines.map(sentenceHtml) } : {}), ...(above.length ? { aboveHtml: above } : {}), label: `${nm}.csd → ${short(res.addr)}`, badge };
   }
   return { ok: false, error: "Enter a 0x… address or a name.csd." };
 }

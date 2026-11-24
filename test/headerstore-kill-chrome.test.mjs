@@ -1,6 +1,6 @@
 // A browser killed during a header store write (invariant 12): the store is found as before the write or as after
 // it, never between, for the write shapes the sealed store makes (a suffix write with its seal list, a seal-only
-// write, a reseed rewrite that truncates, puts and replaces the list). Real Chrome on a persistent profile, launched
+// write, a reseed rewrite that truncates, puts, replaces the list and writes the replaced-branch fact). Real Chrome on a persistent profile, launched
 // here so its PID is known: the page starts the write through src/core/headerstore.ts and holds its transaction open
 // with chained requests; the browser gets SIGKILL before the write, inside the held transaction, after commit, or
 // after the held transaction is let go (the control: the held write is the one that lands); a relaunch on the same
@@ -55,15 +55,16 @@ const kill = async ({ proc, browser }) => {
 };
 const quit = async ({ proc, browser }) => { const gone = new Promise((r) => proc.once("exit", r)); await browser.close(); proc.kill("SIGTERM"); await gone; };
 
-// The store as a comparable value: chunk keys with their first byte and length, the head's tip, the seal list's ks.
+// The store as a comparable value: chunk keys with their first byte and length, the head's tip, the seal list's ks, the
+// replaced-branch fact's fork.
 const readBack = (page) => page.evaluate(async () => {
   const s = await HS.openHeaderStore();
   const keys = await s.listChunks();
   const chunks = [];
   for (const k of keys) { const c = await s.getChunk(k); chunks.push(`${k}:${c[0]}:${c.length}`); }
-  const head = await s.getHead(), seals = await s.getSeals();
+  const head = await s.getHead(), seals = await s.getSeals(), replaced = await s.getReplaced();
   s.close();
-  return JSON.stringify({ chunks, tip: head?.tip ?? null, seals: seals?.list?.map((e) => `${e.k}:${e.top.slice(-4)}`).join(",") ?? null });
+  return JSON.stringify({ chunks, tip: head?.tip ?? null, seals: seals?.list?.map((e) => `${e.k}:${e.top.slice(-4)}`).join(",") ?? null, fork: replaced?.fork ?? null });
 });
 
 const H = (n) => "0x" + n.toString(16).padStart(64, "0");
@@ -74,7 +75,7 @@ const BEFORE = { put: [32, 33, 34, 35].map((k) => ({ k, fill: 1, n: 4096 })), he
 const WRITES = {
   "a suffix write with its seal list": { put: [{ k: 35, fill: 2, n: 4096 }, { k: 36, fill: 2, n: 512 }], deleteAbove: 36, head: 147967, seals: [[32, 1], [33, 1], [34, 1]] },
   "a seal-only write": { put: [], seals: [[32, 1], [33, 1], [34, 1]] },
-  "a reseed rewrite (truncate, puts, a new list)": { put: [{ k: 33, fill: 3, n: 4096 }, { k: 34, fill: 3, n: 100 }], deleteAbove: 34, head: 139363, seals: [[32, 3]] },
+  "a reseed rewrite (truncate, puts, a new list, the replaced fact)": { put: [{ k: 33, fill: 3, n: 4096 }, { k: 34, fill: 3, n: 100 }], deleteAbove: 34, head: 139363, seals: [[32, 3]], replaced: { v: 1, fork: 137000, heldTip: 147455, adoptedTip: 147600, until: 157680 } },
 };
 
 async function applyBefore(page) {
@@ -104,6 +105,7 @@ const holdWrite = (page, w) => page.evaluate(({ w, list }) => {
     ...(w.deleteAbove !== undefined ? { deleteAbove: w.deleteAbove } : {}),
     ...(w.head ? { head: { v: 2, tip: w.head, tipHash: "0x" + "cd".repeat(32) } } : {}),
     seals: { v: 1, newest: 131071, list },
+    ...(w.replaced ? { replaced: w.replaced } : {}),
   })).then(() => { window.__done = true; });
 }, { w, list: w.seals.map(entry) });
 
@@ -113,7 +115,7 @@ const expect = (w) => {
     if (w.deleteAbove !== undefined) for (const k of [...chunks.keys()]) if (k > w.deleteAbove) chunks.delete(k);
     for (const p of w.put) chunks.set(p.k, `${p.k}:${p.fill}:${p.n * 84}`);
   }
-  return JSON.stringify({ chunks: [...chunks].sort((a, b) => a[0] - b[0]).map((e) => e[1]), tip: w?.head ?? BEFORE.head, seals: (w ?? BEFORE).seals.map(entry).map((e) => `${e.k}:${e.top.slice(-4)}`).join(",") });
+  return JSON.stringify({ chunks: [...chunks].sort((a, b) => a[0] - b[0]).map((e) => e[1]), tip: w?.head ?? BEFORE.head, seals: (w ?? BEFORE).seals.map(entry).map((e) => `${e.k}:${e.top.slice(-4)}`).join(","), fork: w?.replaced?.fork ?? null });
 };
 
 for (const [name, w] of Object.entries(WRITES)) {
@@ -134,7 +136,7 @@ for (const [name, w] of Object.entries(WRITES)) {
       } else if (point === "after commit") {
         await b1.page.evaluate(async ({ w, list }) => {
           const s = await HS.openHeaderStore();
-          await s.write({ put: w.put.map((p) => ({ k: p.k, records: new Uint8Array(p.n * 84).fill(p.fill) })), ...(w.deleteAbove !== undefined ? { deleteAbove: w.deleteAbove } : {}), ...(w.head ? { head: { v: 2, tip: w.head, tipHash: "0x" + "cd".repeat(32) } } : {}), seals: { v: 1, newest: 131071, list } });
+          await s.write({ put: w.put.map((p) => ({ k: p.k, records: new Uint8Array(p.n * 84).fill(p.fill) })), ...(w.deleteAbove !== undefined ? { deleteAbove: w.deleteAbove } : {}), ...(w.head ? { head: { v: 2, tip: w.head, tipHash: "0x" + "cd".repeat(32) } } : {}), seals: { v: 1, newest: 131071, list }, ...(w.replaced ? { replaced: w.replaced } : {}) });
         }, { w, list: w.seals.map(entry) });
       }
       await kill(b1);
