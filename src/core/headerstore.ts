@@ -74,6 +74,13 @@ export function mergeReplaced(a: ReplacedFact, b: ReplacedFact): ReplacedFact {
   return { v: 1, fork: Math.min(a.fork, b.fork), heldTip: Math.max(a.heldTip, b.heldTip), adoptedTip: Math.max(a.adoptedTip, b.adoptedTip), until: Math.max(a.until, b.until) }; // MUTATE_NO_MERGE
 }
 
+/** The fact after a newer adoption's `fact`: merged with `prev` while `prev` still marked at that adoption (its held tip
+ *  below `prev.until`), else `fact` alone. The one rule for the fact in memory (namespv.ts `replacedBy`) and for two
+ *  queued writes (namespv.ts `mergeStoreWrites`), so the store and memory hold the same fact. */
+export function nextReplaced(prev: ReplacedFact | null | undefined, fact: ReplacedFact): ReplacedFact {
+  return prev && fact.heldTip < prev.until ? mergeReplaced(prev, fact) : fact; // MUTATE_EXPIRED_MERGES
+}
+
 /** One transaction: the common advance, a boundary crossing, a backfill, a truncation or a delete. */
 export interface StoreWrite {
   put?: { k: number; records: Uint8Array }[];

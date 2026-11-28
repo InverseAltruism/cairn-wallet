@@ -393,10 +393,11 @@ replaced. This name's record is newer than that change." Nothing is refused and 
   the adoption's own rewrite: one transaction with its truncation, puts, head and seal list
   (test/headerstore-kill-chrome.test.mjs). A browser killed there leaves the old branch without the fact, which the
   next sync breaks and re-adopts, or the new branch with it; a source dropped before its adoption writes none, and
-  the next source re-adopts and writes it. A second deep adoption merges (the lowest fork, the highest `until`, in
-  memory and in `mergeStoreWrites`); an adoption of 100 blocks or less leaves an existing fact as it is; a fact whose
-  `until` the held tip has reached is not merged into a new one, which replaces it. An expired fact otherwise stays
-  in the store, inert.
+  the next source re-adopts and writes it. A second deep adoption merges (the lowest fork, the highest `until`); an
+  adoption of 100 blocks or less leaves an existing fact as it is; a fact whose `until` the held tip has reached is
+  not merged into a new one, which replaces it. One function decides this (`headerstore.ts` `nextReplaced`), for the
+  fact in memory and for two queued writes (`mergeStoreWrites`), so the store holds the fact memory holds. An expired
+  fact otherwise stays in the store, inert.
 - The restore reads the fact once (`getReplaced`) and keeps it only when its fields are safe integers with
   `newest <= fork < heldTip <= adoptedTip < until` for this release's table (`readReplaced`).
 - The mark: `verifyNameUnion` sets `replaced` (the depth) on a verified result whose `completedAt` lies above the fork

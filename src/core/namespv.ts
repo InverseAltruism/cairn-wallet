@@ -35,7 +35,7 @@
 import { CsdClient, rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord } from "../vendor/cairnx-spv.js";
 import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
-import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, mergeReplaced, readReplaced, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
+import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
 import { heightOf } from "./chainbound.js";
 import { readPin, walkToPin, latestTimeHolds, type PinSlot, type SpvPin } from "./spvpin.js";
 import { checkSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
@@ -1176,13 +1176,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     return fork;
   };
   // The fact an adoption of `fresh` leaves: none when it replaces at most REPLACED_DEPTH held blocks (an existing fact
-  // stays as it is), else merged with an existing fact that still marks.
+  // stays as it is), else merged with an existing fact by nextReplaced.
   const replacedBy = (fresh: Seeded, seed: Seed): ReplacedFact | null => {
     const heldTip = tipOf(LC), fork = forkPoint(fresh, seed);
     if (heldTip - fork <= REPLACED_DEPTH) return null; // MUTATE_DEPTH_100
     const adoptedTip = tipOf(fresh.client);
     const fact: ReplacedFact = { v: 1, fork, heldTip, adoptedTip, until: adoptedTip + REPLACED_SPAN };
-    return replaced && heldTip < replaced.until ? mergeReplaced(replaced, fact) : fact;
+    return nextReplaced(replaced, fact);
   };
   const adopt = (fresh: Seeded, seed: Seed) => serializeSync(async () => {
     if (!live() || !adopts(fresh)) return false;
@@ -1555,7 +1555,8 @@ const acquirers = new Map<HeaderStore, { writes(): Promise<void> }>();
  * the merged write deletes. So the list stays contiguous from below and the merge leaves no entry over a chunk it
  * deletes, nor an older entry over a chunk newer rewrites; newer's own list is kept over the chunks newer puts, since
  * a write's list describes the store once that write lands (test/spvseal.test.mjs, the merge property). Two replaced
- * facts merge by mergeReplaced, so an adoption's fact survives a write merged after it (test/namespv-replaced.test.mjs).
+ * facts merge by nextReplaced, the rule replacedBy applies in memory, so an adoption's fact survives a write merged
+ * after it and the store holds the fact memory holds (test/namespv-replaced.test.mjs).
  */
 export function mergeStoreWrites(older: StoreWrite, newer: StoreWrite): StoreWrite {
   if (older.del?.length || newer.del?.length) throw new Error("mergeStoreWrites: suffix writes carry no del");
@@ -1570,7 +1571,7 @@ export function mergeStoreWrites(older: StoreWrite, newer: StoreWrite): StoreWri
   const kept = (k: number) => (deleteAbove === undefined || k <= deleteAbove || put.has(k)) && (newer.seals !== undefined || k < newerLow);
   const cut = source ? source.list.findIndex((e) => !kept(e.k)) : -1;
   const seals = source && cut >= 0 ? { ...source, list: source.list.slice(0, cut) } : source;
-  const replaced = older.replaced && newer.replaced ? mergeReplaced(older.replaced, newer.replaced) : newer.replaced ?? older.replaced;
+  const replaced = newer.replaced ? nextReplaced(older.replaced, newer.replaced) : older.replaced; // MUTATE_MERGE_DROPS_FACT
   return { put: [...put].map(([k, records]) => ({ k, records })), ...(deleteAbove !== undefined ? { deleteAbove } : {}), ...(head ? { head } : {}), ...(seals ? { seals } : {}), ...(replaced ? { replaced } : {}) };
 }
 

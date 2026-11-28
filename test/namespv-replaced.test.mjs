@@ -7,10 +7,12 @@
 //       place with the depth in its Details, the default buttons, and one click signs; honest beside it: exactly 100
 //       blocks, a 3-block reorg through the background's bounded reseed, a name completed below the fork, each with no
 //       fact and today's [A18]; [A13] stands above the paragraph when a server disagrees, when one answers and on a
-//       recovered result, where a unioned record above the fork marks it too.
+//       recovered result, where a unioned record above the fork marks it too; (1h) one server flooding 150,000 hints
+//       leaves the other server's recovery verified.
 //   (2) a new source over the same store keeps the fact; a source dropped during its reseed writes nothing and the
 //       next source re-adopts and writes it.
-//   (3) the verified tip at `until - 1` marks, at `until` not.
+//   (3) the verified tip at `until - 1` marks, at `until` not; (3c) a deep adoption after `until` takes its own fact
+//       alone; (3d) two queued writes take the fact by that rule.
 //   (4) a second deep adoption merges (lowest fork, highest `until`), and a later 3-block adoption keeps the fact.
 //   (5) a fork inside a chunk the light client no longer holds counts from that chunk's first height minus one; with
 //       the chunk held, the exact fork.
@@ -19,7 +21,9 @@
 // RED-FIRST: on 553ba7e no fact exists: (1a), (1e) to (1g), (2), (3a), (4) and (5) fail. Mutations (archive copy):
 // `>=` for `>` at MUTATE_DEPTH_100 fails (1b); mergeReplaced returning its second fact (MUTATE_NO_MERGE) fails (4a);
 // the fact left out of the write (MUTATE_FACT_MEMORY_ONLY) fails (2a) and (2b); the depth from the adopted tip fails
-// (1b) and (1a)'s Details; `until` ignored (MUTATE_UNTIL) fails (3b).
+// (1b) and (1a)'s Details; `until` ignored (MUTATE_UNTIL) fails (3b). On 5c1c45c (1h) (the spread of every hint into
+// Math.max throws) and (3d) fail; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c) and (3d); the fact
+// dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d).
 // Run: npx tsx test/namespv-replaced.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -32,7 +36,7 @@ import { proposeTx, addrFromPriv, ctxid, rpcTxToTx, prevoutFor, pick, nodeBlockB
 
 const { check, done } = checker("D26: the caution after an adoption that replaced more than 100 held blocks");
 const C = await cutTableBundle([
-  'export { liveSpvSource, flushSpvStoreWrites, verifyNameUnion, REPLACED_SPAN } from "./src/core/namespv.ts";',
+  'export { liveSpvSource, flushSpvStoreWrites, verifyNameUnion, mergeStoreWrites, REPLACED_SPAN } from "./src/core/namespv.ts";',
   'export { Wallet } from "./src/core/wallet.ts";',
   'export { memoryStore } from "./src/core/storage.ts";',
   'export { LightClient, serializeHeader, nameCommit, nameCommitRecord, nameFinalize } from "./src/vendor/cairnx-spv.js";',
@@ -65,8 +69,10 @@ const B1 = await gen(H + 100, LENA.at, mark(H - 149, 4), MILO.at, HUGO.at);     
 const B2 = await gen(H + 200, LENA.at, mark(H - 149, 4), MILO.at, mark(H - 74, 5), IRIS.at);                         // from B1 at H - 75
 const B2b = await gen(H + 200, LENA.at, mark(H - 149, 4), MILO.at, mark(H - 74, 5), IRIS.at, mark(H + 83, 6), JADE.at); // from B2 at H + 82
 const B5 = await genChain(C, { fork: 137000, tip: H + 3000, placed: placed(HUGO.at) }); // from the real chain at 137,000
-const bodies = new Map([chainA, B101, B100, B3, B1, B2, B2b, B5].flatMap((c) => [...c.bodyByHash]));
-const NAMES = { lena: LENA, otto: OTTO, hugo: HUGO, milo: MILO, iris: IRIS, jade: JADE };
+const KATO = reg("kato", "b1".repeat(16), H + 10_220);
+const B101b = await gen(H + 10_400, LENA.at, mark(H - 100, 1), HUGO.at, mark(H + 10_081, 7), KATO.at); // from B101 at H + 10,080
+const bodies = new Map([chainA, B101, B100, B3, B1, B2, B2b, B5, B101b].flatMap((c) => [...c.bodyByHash]));
+const NAMES = { lena: LENA, otto: OTTO, hugo: HUGO, milo: MILO, iris: IRIS, jade: JADE, kato: KATO };
 
 const CAIRN = JSON.parse(readFileSync(new URL("./fixtures/name-cairn-30224.json", import.meta.url), "utf8"));
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -260,6 +266,26 @@ console.log("3. the limit:");
   const past = await w.resolveName("hugo");
   check(`(3a) the verified tip at until - 1 = ${end - 1}: marked (${at.replaced ?? "none"})`, Number.isSafeInteger(end) && at.verified === true && at.replaced === 101);
   check(`(3b) at until = ${end}: verified, no mark (${past.replaced ?? "none"})`, past.verified === true && past.replaced === undefined);
+  // A second deep adoption after the first fact's limit takes its own fact alone, in memory and in the store.
+  await src.prepare(H + 10_178);
+  await settle();
+  const held = st.head?.tip;
+  serve(B101b);
+  const kato = await w.resolveName("kato");
+  await settle();
+  const f2 = factOf(st), hugo = await w.resolveName("hugo");
+  check(`(3c) a deep adoption at held tip ${held} >= until ${end} takes its own fact (${JSON.stringify(f2)}): kato marked (${kato.replaced ?? "none"} ${kato.verified} ${kato.verifyReason ?? kato.error ?? ""}), hugo, completed above the first fork only, not (${hugo.replaced ?? "none"})`,
+    held >= end && f2?.fork === H + 10_080 && f2?.heldTip === held && f2.until === f2.adoptedTip + SPAN && kato.verified === true && kato.replaced === held - (H + 10_080) && hugo.verified === true && hugo.replaced === undefined);
+}
+{
+  // Two queued writes take the fact by the rule memory takes it (headerstore.ts nextReplaced).
+  const f1 = { v: 1, fork: 146000, heldTip: 146200, adoptedTip: 146250, until: 156330 };
+  const f2 = { v: 1, fork: 156400, heldTip: 156600, adoptedTip: 156650, until: 166730 };
+  const f3 = { v: 1, fork: 146100, heldTip: 146300, adoptedTip: 146350, until: 156430 };
+  const m = (a, b) => C.mergeStoreWrites({ put: [], ...(a ? { replaced: a } : {}) }, { put: [], ...(b ? { replaced: b } : {}) }).replaced;
+  check(`(3d) a queued write whose fact expired before the newer adoption gives way to the newer fact (${JSON.stringify(m(f1, f2))})`, JSON.stringify(m(f1, f2)) === JSON.stringify(f2));
+  check(`(3d) honest: a fact still marking merges (${JSON.stringify(m(f1, f3))}); a newer write without a fact keeps the older one (${JSON.stringify(m(f1, null))})`,
+    JSON.stringify(m(f1, f3)) === JSON.stringify({ v: 1, fork: 146000, heldTip: 146300, adoptedTip: 146350, until: 156430 }) && JSON.stringify(m(f1, null)) === JSON.stringify(f1) && JSON.stringify(m(null, f2)) === JSON.stringify(f2));
 }
 
 console.log("4. two deep adoptions, then a small one:");
