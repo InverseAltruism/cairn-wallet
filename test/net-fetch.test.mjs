@@ -114,8 +114,9 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   check("(4) a caller's own cap is applied", e instanceof NetError && e.cls === "cap");
   // A node on this computer has no cap unless the caller names one: an unbounded local node's coin list passes 16 MiB.
   answer = () => new Response(streamOf(CAP_BYTES + 1), { status: 200 });
-  r = await netFetch("http://127.0.0.1:8789/utxos/x", {});
-  check("(4) a loopback body over the cap is read whole", (await r.arrayBuffer()).byteLength === CAP_BYTES + 1);
+  let whole;
+  try { whole = (await (await netFetch("http://127.0.0.1:8789/utxos/x", {})).arrayBuffer()).byteLength; } catch (x) { whole = x?.message; }
+  check(`(4) a loopback body over the cap is read whole (${whole})`, whole === CAP_BYTES + 1);
   answer = () => new Response(streamOf(2000, 100), { status: 200 });
   try { await netFetch("http://localhost:8789/tip", { capBytes: 1000 }); e = undefined; } catch (x) { e = x; }
   check("(4) a caller's own cap is applied on loopback too", e instanceof NetError && e.cls === "cap");
