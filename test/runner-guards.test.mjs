@@ -105,7 +105,7 @@ ok("CAIRN_E2E_REQUIRED=1 turns a SKIP into a hard failure", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// GUARD 5 (TSA-1): a discovered-file count BELOW the committed floor must FAIL the runner with exit 2 — the
+// GUARD 5 (TSA-1): a discovered-file count BELOW the committed floor must FAIL the runner with exit 2: the
 // dead-green defense (Wave 0 observed 47/47 after removing a fund gate, still exit 0 + "ALL TEST FILES PASS").
 // The check fires BEFORE any test runs and independent of individual outcomes, so it belongs with exit 2 (the
 // pre-run "misconfigured/discovery" class), kept distinct from exit 1 ("a test failed") and exit 0.
@@ -118,7 +118,7 @@ ok("a discovered-file count below the floor fails with exit 2 (not a silent ALL 
     assert.doesNotMatch(r.stdout, /ALL TEST FILES PASS/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-// happy control: meeting the floor runs normally (exit 0, ALL PASS) — the gate does not false-fail.
+// happy control: meeting the floor runs normally (exit 0, ALL PASS); the gate does not false-fail.
 ok("meeting the floor runs normally", () => {
   const dir = sandbox({ "a.test.mjs": "console.log('A');\n", "b.test.mjs": "console.log('B');\n" });
   const r = runRunner(dir, { CAIRN_TEST_EXPECTED_MIN: "2" });
