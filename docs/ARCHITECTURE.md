@@ -15,6 +15,9 @@ The build, plus the tripwires that abort it:
   in `src/` or `public/`;
 - source-host coverage: every hardcoded https fetch host must be in the manifest's CSP `connect-src` and in
   `host_permissions`;
+- the network tripwire (`scripts/check-net.mjs`, read from the TypeScript syntax tree): no request outside
+  `src/core/net.ts`: `fetch` as a value elsewhere, a `CsdClient` built outside `csdClient` or without `fetch:`, a
+  vendored `LightClient` built from a `baseUrl`, `XMLHttpRequest`, `EventSource`, `sendBeacon`;
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
   `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
   whose dev path would inline the Wallet;
@@ -121,10 +124,17 @@ test/provider-discovery.test.mjs pins the discovery part.
   set-primary, sealClaim, SIWC), SPV wiring and its test seams. The modules below hold the rest; each reads the wallet
   through a small IO object or host the class builds from closures, called when the code runs. Every flow captures its
   histKey before its first await so entries file under the account that signed.
-- `endpoints.ts`: the default endpoints (including clarvis, the second source) and the URL rules. RPC rule:
-  `rpcAllowed` accepts only the Cairn proxy or a loopback node (`http://127.0.0.1:<port>`, `http://localhost:<port>`);
-  a saved remote RPC is moved to the proxy once with a notice. The Cairn and CairnX API settings take https or loopback
-  (`validRpcUrl`), and the manifest CSP limits what is reachable.
+- `sources.ts`: the default hosts (the main host and clarvis, each with its zone, machine, role and `clearsMarks`), the
+  routes below them, and `originAllowed`, the set a request may go to: the default hosts and a loopback node, as the
+  manifest's `connect-src` admits them.
+- `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
+  `credentials: "omit"`, the timeouts (12 s for a read, 20 s for a POST, unless the caller names one), the body read
+  to at most 16 MiB, `NetError` with its class (origin, transport, timeout, redirect, cap); `csdClient`, the one way
+  to build the vendored node client.
+- `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node
+  (`http://127.0.0.1:<port>`, `http://localhost:<port>`); a saved remote RPC is moved to the proxy once with a notice.
+  The Cairn and CairnX API settings take what `originAllowed` admits; a remote value an older release stored stays in
+  the store and is not used.
 - `signfields.ts`: the fields the wallet signs for each dApp request type, from its params (fee defaults, the u32
   clamps, the token-fill confidence that turns an attest into a fill at score 100, a fill's score refusal, the trimmed
   seal domain): `attestFields`, `fillFields`, `proposeFields`, `sendFields`, `sealFields`, `revealFields`, `fillOf`
@@ -378,6 +388,8 @@ dir: both files must be byte-identical to the committed ones.
 
 ## Runtime footprint
 
+- Every request: `netFetch` (`net.ts`), no credentials, the body read to at most 16 MiB, to the default hosts or a
+  loopback node only.
 - Node RPC: the Cairn proxy https://cairn-substrate.com/api/rpc or a loopback node only. GET 12 s, POST 20 s. Every
   outer timeout sits above its server-side worst case; do not lower one without re-deriving the inner chain. The
   default RPC's second host, https://clarvis.cairn-substrate.com/api/rpc (`hosts.ts`): a read goes there 1.5 s
@@ -388,7 +400,7 @@ dir: both files must be byte-identical to the committed ones.
   the merge sheet), and a spend selection the main host refused when the main host's mined set (`/utxos-all`, also
   read after a short gate answer) shows no pending spend of this account. Every submit goes to both at once. A
   loopback RPC has no second host. A seal's reveal reads the headers to the commit's height and one block body.
-- Cairn API (user-configurable, https or loopback): auth, /api/content, /api/domains, /api/headers at 15 s with
+- Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains, /api/headers at 15 s with
   Retry-After-aware 429 and 502/503 backoff, at most five header pages in flight per sync of a source (`IN_FLIGHT`,
   adapting to the link), one background header run per 60 s (`BACKGROUND_GAP_MS`), none offline or with Save-Data,
   none for 2 to 32 minutes after a refused background reseed (`RESEED_BACKOFF_MS`, `RESEED_BACKOFF_MAX_MS`), and no

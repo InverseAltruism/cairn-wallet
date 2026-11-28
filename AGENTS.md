@@ -163,9 +163,10 @@ Vendored consensus, permissions and the build:
   inpage.js; no externally_connectable (test/pentest.ts section 10 pins the last two and the scope of
   host_permissions).
 - Build tripwires are load-bearing (`build.mjs` aborts): no external message surface anywhere; adding a fetch host
-  requires manifest CSP and host_permissions or the build fails; the `Wallet` class stays out of `popup.js` and
-  `approve.js`, so `approve.ts` must not import `popup-bridge.ts`; the vendored cairn-ui files must match their
-  PROVENANCE.json.
+  requires manifest CSP and host_permissions or the build fails; every request goes through `src/core/net.ts`
+  `netFetch` (origin allowlist, no credentials, timeouts, 16 MiB body cap), and a request made any other way fails
+  the build (`scripts/check-net.mjs`); the `Wallet` class stays out of `popup.js` and `approve.js`, so `approve.ts`
+  must not import `popup-bridge.ts`; the vendored cairn-ui files must match their PROVENANCE.json.
 - Node RPC is the Cairn proxy or a loopback node only (`rpcAllowed`, `src/core/endpoints.ts`). Every outer timeout
   sits above its server-side worst case; do not lower one without re-deriving the inner chain.
 - Known accepted residuals: tx history and labels in chrome.storage.local are not additionally encrypted
