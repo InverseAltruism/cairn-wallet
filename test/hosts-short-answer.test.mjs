@@ -8,7 +8,7 @@
 //      answers with the funds 300 ms later: the gate read is the 0. PAIRED HONEST PATH: (1b) both hosts healthy and
 //      funded: the gate read makes the requests of the plain read, none to the second host, and answers before
 //      HEDGE_MS; (1c) both short: the shortfall stands; (1d) the other host's funds later than HEDGE_MS after the
-//      first answer do not lift it, and the wait ends at HEDGE_MS.
+//      first answer do not lift it, and the wait ends at HEDGE_MS; (1e) the other host unreachable ends it at once.
 //      REVERSE MUTATION: wait for the other host on every gate read (drop the `enough` check) and (1b) fails.
 //   2. The send review on the real popup.ts over the real Wallet. RED-FIRST on 25b3c12: (2a) as (1a): Confirm stays
 //      down with the "does not cover this request" row. HONEST PATH: (2b) both healthy: Confirm is live and the
@@ -116,6 +116,15 @@ try {
     const b = await node.balance(DEFAULT_RPC, ADDR, 2e8);
     const ms = realNow() - t0;
     check(`(1d) the main host's funds later than HEDGE_MS after the first answer: the shortfall stands (${b.confirmed}, ${ms} ms)`, b.confirmed === 0 && ms < 2 * HEDGE_MS + 800);
+  }
+  {
+    // (1e) the main host short (nothing pending), the second host unreachable: its failure ends the wait at once
+    nextMinute();
+    route(nodeOf([B]), down);
+    const t0 = realNow();
+    const b = await node.balance(DEFAULT_RPC, ADDR, 5e8);
+    const ms = realNow() - t0;
+    check(`(1e) the second host unreachable: the shortfall stands without waiting HEDGE_MS (${b.confirmed}, ${ms} ms)`, b.confirmed === 4e8 && ms < HEDGE_MS / 3);
   }
 
   console.log("2. the send review (real popup.ts, real Wallet)");

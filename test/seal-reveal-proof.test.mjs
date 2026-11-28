@@ -21,7 +21,9 @@
 // Part B, the worker channel (the real background, a page's revealClaim): (6a) SEAL_UNPROVEN goes back to the window
 //   with the request still queued and the page unanswered; (6b) an acknowledgement for another request or another txid
 //   reveals nothing (a page's params are the txid string alone, so a page carries none: request-shape-prequeue 2);
-//   (6c) the window's acknowledgement reveals it.
+//   (6c) the window's acknowledgement reveals it; (6d) a window closed while the check runs answers the page
+//   APPROVAL_CLOSED. What the wallet could not check is the caution: (10) a block that does not bind, (11) a read that
+//   throws; (12) "no such proposal" with the other server unreachable ends at once.
 // Mutations (in a copy): take the first proposal answer in proposalReads and (1a), (1b) fail; skip the proof in
 //   revealClaim and (2), (3) fail; try the first height only and (7), (8) fail; honour an acknowledgement whatever
 //   request it names and (6b) fails.
@@ -74,7 +76,7 @@ const host = (proposal, up = true) => ({ up, proposal });
 const proposalReads = (which) => log.filter((e) => e.which === which && e.u.includes("/proposal/")).length;
 
 // A light client: `holds` puts the sealed commit in the verified block at H; `readable` false leaves the headers short.
-async function sealedWallet({ holds = true, readable = true } = {}) {
+async function sealedWallet({ holds = true, readable = true, tamper = false, throws = false } = {}) {
   submitted = []; posted = [];
   route(host(missing), host(missing));
   const w = new Wallet(memoryStore());
@@ -84,8 +86,8 @@ async function sealedWallet({ holds = true, readable = true } = {}) {
   const commit = blockTxOf(submitted[0]);
   assert.equal(String(commit.txid).toLowerCase(), String(r.txid).toLowerCase(), "the block's transaction is the signed commit");
   const proofs = [];
-  const src = source(new Map([[H, holds ? [OTHER, commit] : [OTHER]]]), H + 20, readable ? {} : { verifiedTip: H - 1 });
-  w.nameSpvForTest = { ...src, async prepare(h) { proofs.push(h); return src.prepare(h); } };
+  const src = source(new Map([[H, holds ? [OTHER, commit] : [OTHER]]]), H + 20, { ...(readable ? {} : { verifiedTip: H - 1 }), ...(tamper ? { tamperMerkle: H } : {}) });
+  w.nameSpvForTest = { ...src, async prepare(h) { proofs.push(h); if (throws) throw new Error("/tip -> fetch failed"); return src.prepare(h); } };
   posted = [];
   return { w, txid: String(r.txid), proofs };
 }
@@ -169,6 +171,25 @@ try {
     check(`${label}: ${got} (heights checked ${t.proofs.join(", ")}, ${proposalReads("backup")} second-server read, ${posted.length} published)`,
       got === want && proposalReads("backup") === 1 && posted.length === (want === "revealed" ? 1 : 0) && t.proofs.includes(second));
   }
+  // (10) to (12): what the wallet could not check is never a refusal and never a proof
+  for (const [label, opts] of [["(10) the block at the height does not bind to its verified header", { tamper: true }], ["(11) the light client's read throws", { throws: true }]]) {
+    nextMinute();
+    const t = await sealedWallet(opts);
+    nextMinute();
+    route(host(found), host(found));
+    const r = await t.w.revealClaim(t.txid);
+    check(`${label}: SEAL_UNPROVEN, nothing published (${r.code})`, r.code === "SEAL_UNPROVEN" && posted.length === 0);
+  }
+  {
+    nextMinute();
+    const t = await sealedWallet();
+    nextMinute();
+    route(host(missing), host(missing, false));
+    const t0 = Date.now();
+    const r = await t.w.revealClaim(t.txid);
+    const ms = Date.now() - t0;
+    check(`(12) the main server has no such proposal and the second is unreachable: SEAL_NOT_MINED at once (${r.code}, ${ms} ms)`, r.code === "SEAL_NOT_MINED" && ms < 1_000);
+  }
 
   console.log("B. the worker channel");
   {
@@ -177,12 +198,13 @@ try {
     const settle = async () => { for (let i = 0; i < 10; i++) await tick(); };
     const mem = new Map();
     const noop = () => { /* a chrome call this file does not observe */ };
+    let closeWindow = noop;
     const chrome = {
       runtime: { id: "cairnwallettestid", lastError: undefined, getURL: (p) => "chrome-extension://x/" + p, onMessage: { addListener: (fn) => { chrome.listener = fn; } }, onConnect: { addListener: noop }, onInstalled: { addListener: noop } },
       storage: { local: { get: async (k) => ({ [k]: structuredClone(mem.get(k)) }), set: async (o) => { for (const k of Object.keys(o)) mem.set(k, structuredClone(o[k])); }, remove: async (k) => { mem.delete(k); } } },
       alarms: { create: noop, onAlarm: { addListener: noop } },
       action: { setBadgeText: noop },
-      windows: { create: (opts, cb) => { cb?.({ id: 77 }); }, update: noop, onRemoved: { addListener: noop } },
+      windows: { create: (opts, cb) => { cb?.({ id: 77 }); }, update: noop, onRemoved: { addListener: (fn) => { closeWindow = fn; } } },
     };
     globalThis.chrome = chrome;
     globalThis.__CAIRN_TEST__ = true;
@@ -224,6 +246,19 @@ try {
     const r2 = await call("resolve", A.id, true, me, undefined, { requestId: A.id, sealTxid: sealed.txid });
     await settle();
     check(`(6c) the window's acknowledgement reveals it and answers the page (${r2.ok}, ${posted.length})`, r2.ok === true && r2.done === true && posted.length === 1 && A.reply?.ok === true);
+    // (6d) the window closes while the reveal's check runs: SEAL_UNPROVEN cannot go back to a window, so the page is
+    // answered APPROVAL_CLOSED, nothing is revealed and nothing stays queued
+    let release = noop;
+    bg.nameSpvForTest = { ...src, prepare: (h) => new Promise((res) => { release = () => res(src.prepare(h)); }) };
+    const D = await ask(sealed.txid);
+    const pendingResolve = call("resolve", D.id, true, me);
+    await settle();
+    closeWindow(77);
+    release();
+    const rd = await pendingResolve;
+    await settle();
+    check(`(6d) the window closed during the check: the page gets APPROVAL_CLOSED, nothing more published, nothing queued (${D.reply?.code}, done ${rd.done})`,
+      D.reply?.ok === false && D.reply.code === "APPROVAL_CLOSED" && rd.done === true && posted.length === 1 && !(await queued()).includes(D.id));
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

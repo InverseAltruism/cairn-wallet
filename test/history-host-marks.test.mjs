@@ -17,7 +17,9 @@
 //   RED-FIRST: on 25b3c12 (2a) fails: with the main host down the second host's "unknown" and the fill's input missing
 //   from its mined set, at two of its tips, mark the fill gone and a second fill of the offer is no longer refused.
 //   PAIRED HONEST PATH: (2b) the same readings from the main host mark it gone and lift the refusal, as before.
-//   Mutation (in a copy): let a "spent" reading from any host step `gone` and (2a) fails.
+//   (2c) the second host's "open" still clears `gone` (the cautious side).
+//   Mutations (in a copy): let a "spent" reading from any host step `gone` and (2a) fails; let only the main host's
+//   "open" clear it and (2c) fails.
 //
 // The spend latch (history.ts maybeRecord): a send that spends a merge's output latches the merge confirmed and drops
 // its maybe mark. RED-FIRST on 25b3c12: (3a) with the main host down, a spend only the second host took and listed the
@@ -205,6 +207,14 @@ try {
     check("(2b) the main host's readings at two tips mark the fill gone", (await t.row())?.gone === true);
     check("(2b) ...and a second fill is no longer refused (the existing rule)", await secondFill(t) === "none");
     check("(2b) ...with no request to the second host", asked("backup") === 0);
+    // (2c) the main host goes down and the second host reports the fill pending ("open"): `gone` is cleared, the
+    // cautious side, so the fill counts again for the repeated-fill refusal (history.ts: any host's "open" clears it)
+    const second = host({ tip: m.tip + 120, status: { state: "pending" } });
+    route(host({ up: false }), second);
+    nextMinute();
+    await t.refresh();
+    const e = await t.row();
+    check(`(2c) the second host's "pending" clears gone, and a second fill is refused again (${await secondFill(t)})`, e && !e.gone && e.goneTip === undefined && await secondFill(t) === "FILL_ALREADY_SENT");
   }
   // (3) a merge row, maybe, whose output is the coin the next send spends
   {
@@ -235,6 +245,39 @@ try {
     const e = await t.row();
     const mark = e?.stuck ? "stuck" : e?.maybe ? "sent" : "cleared";
     check(`${label}: twelve blocks later the row shows "${mark === "stuck" ? "still not included after 10 blocks" : mark === "sent" ? "sent, not yet included" : "cleared"}"`, mark === want);
+  }
+  // (5) the real worker channel: the popup's pendingMerge call, with the balance answer's host, reaches the reconcile
+  //   RED-FIRST: drop the second argument in background.ts's pendingMerge case and (5a) fails.
+  {
+    nextMinute();
+    const noop = () => { /* a chrome call this file does not observe */ };
+    const mem = new Map();
+    const chrome = {
+      runtime: { id: "cairnwallettestid", lastError: undefined, getURL: (p) => "chrome-extension://x/" + p, onMessage: { addListener: (fn) => { chrome.listener = fn; } }, onConnect: { addListener: noop }, onInstalled: { addListener: noop } },
+      storage: { local: { get: async (k) => ({ [k]: structuredClone(mem.get(k)) }), set: async (o) => { for (const k of Object.keys(o)) mem.set(k, structuredClone(o[k])); }, remove: async (k) => { mem.delete(k); } } },
+      alarms: { create: noop, onAlarm: { addListener: noop } }, action: { setBadgeText: noop },
+      windows: { create: (o, cb) => { cb?.({ id: 77 }); }, update: noop, onRemoved: { addListener: noop } },
+    };
+    globalThis.chrome = chrome;
+    globalThis.__CAIRN_TEST__ = true;
+    route(host({ up: false }), host());
+    await import("../src/background.ts");
+    const POPUP = { id: "cairnwallettestid", url: "chrome-extension://x/popup.html" };
+    const popup = (method, ...args) => new Promise((res) => chrome.listener({ kind: "popup", method, args }, POPUP, (r) => res(r?.result)));
+    const me = (await popup("create", "history-marks-bg-pw")).addr;
+    const bg = globalThis.__cairnBgWallet;
+    const seedBg = () => bg.hist.store.set("txHistory:" + me, [{ type: "send", txid: TXID, ts: Date.now(), maybe: true, inputs: [opKey("0x" + "e0".repeat(32), 0)] }]);
+    const rowBg = async () => ((await bg.hist.store.get("txHistory:" + me)) || [])[0];
+    // as popup-balance.ts calls them: call("balance"), then call("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : []))
+    const refreshBg = async () => { const b = await popup("balance"); await popup("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : [])); return b; };
+    await seedBg();
+    route(host({ up: false }), host({ utxos: [coinOf(TXID)] }));
+    const b1 = await refreshBg();
+    check(`(5a) through the worker: the second host's coin set leaves the row maybe (via ${b1.via}, maybe ${(await rowBg())?.maybe})`, b1.via === "backup" && (await rowBg())?.maybe === true);
+    nextMinute();
+    route(host({ utxos: [coinOf(TXID)] }), host());
+    const b2 = await refreshBg();
+    check(`(5b) paired, through the worker: the main host's coin set clears it (via ${b2.via ?? "main"})`, b2.via === undefined && (await rowBg())?.maybe === undefined);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);
