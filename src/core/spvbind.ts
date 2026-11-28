@@ -130,3 +130,24 @@ export async function bindBlock(src: BlockReader, height: number): Promise<Block
   const reason = b.kind === "body-mismatch" ? bodyMismatchReason(height, src.bodySource) : b.reason;
   return { ok: false, kind: b.kind, reason };
 }
+
+/** The reads a txid proof needs: headers verified up to a height (namespv.ts SpvSource.prepare), then the bound body. */
+export interface InclusionReader extends BlockReader {
+  prepare(height: number): Promise<{ verifiedTip: number }>;
+}
+
+/**
+ * Whether the block at `height` of the light client's verified chain holds `txid`: true only when its bound body
+ * lists it. Headers that do not reach `height`, a body that cannot be read or bound, and a body that binds without it
+ * all leave it unproven; a height is a server's hint, so none of them proves the transaction is not mined. A server's
+ * word that a transaction is mined proves nothing by itself; this is the wallet's own check of it (history.ts for a
+ * maybe row another host calls mined, claims.ts before a seal's secret is published).
+ */
+export async function txidInBlock(src: InclusionReader, txid: string, height: number): Promise<boolean> {
+  if (!Number.isSafeInteger(height) || height <= 0) return false;
+  try {
+    if (!((await src.prepare(height)).verifiedTip >= height)) return false;
+    const b = await bindBlock(src, height);
+    return b.ok && b.ids.some((id) => String(id).toLowerCase() === String(txid).toLowerCase());
+  } catch { return false; }
+}

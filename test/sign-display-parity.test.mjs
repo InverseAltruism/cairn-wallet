@@ -29,6 +29,9 @@ import {
   epochOf, DEPLOY_FEE, TREASURY_ADDR,
 } from "../src/vendor/cairnx-spv.js";
 import { mkCoin, txReply } from "./_coin.ts";
+import { nodeTxOfSubmitted, source as spvSource } from "./_spvrig.ts";
+// The height the node names for a proposal; the worker's light client holds the seal's commit there in section 6.
+const SEAL_HEIGHT = 40_000;
 
 const { check, done } = checker("the approval window shows what the wallet signs:");
 const ID = "cairnwallettestid";
@@ -90,7 +93,7 @@ globalThis.fetch = async (url, init) => {
   if (u.includes("/tx/submit")) { submits.push(JSON.parse(init.body).tx); return { ok: true, status: 200, json: async () => ({ ok: true, txid: "0x" + String(submits.length).padStart(64, "0") }) }; }
   if (u.includes("/api/content")) { posted.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
   for (const id of [MINE, THEIRS, TOKEN_OFFER]) if (u.includes(`/proposal/${id}`)) return { ok: true, status: 200, json: async () => proposal(id) };
-  if (u.includes("/proposal/")) return { ok: true, status: 200, json: async () => ({ ok: true, proposal: { payload_hash: "0x" + "11".repeat(32) } }) };
+  if (u.includes("/proposal/")) return { ok: true, status: 200, json: async () => ({ ok: true, proposal: { payload_hash: "0x" + "11".repeat(32), created_height: SEAL_HEIGHT } }) };
   if (u.includes("clarvis")) return truthful(fw)(init, u);
   if (u.includes(`/cairnx/offer/${TOKEN_OFFER}`)) return { ok: true, status: 200, json: async () => tokenOffer() };
   for (const [id, o] of servedOffers) if (u.includes(`/cairnx/offer/${id}`)) return { ok: true, status: 200, json: async () => structuredClone(o) };
@@ -243,11 +246,15 @@ for (const [label, params] of [["5. a seal, domain and fee omitted", { claim: "f
   const r = await round("sealClaim", { claim: "x", domain: 5 });
   check(`5. a seal whose domain is not a string: refused before the window, nothing signed (${r.page.reply?.code}: ${r.page.reply?.error})`, r.queued === false && r.page.reply?.code === "BAD_REQUEST" && r.page.reply.error === "sealClaim: domain must be a string");
 }
-// 6. revealClaim: no transaction; the txid shown is the txid posted
+// 6. revealClaim: no transaction; the txid shown is the txid posted. The worker's light client holds the seal's commit
+// in the block the node names, so the reveal's check passes on the first click (test/seal-reveal-proof.test.mjs).
 {
   const sealTx = (await popup("sealedClaims")).result[0].txid;
+  const commit = submits.map(nodeTxOfSubmitted).find((t) => String(t.txid).toLowerCase() === String(sealTx).toLowerCase());
+  wallet.nameSpvForTest = spvSource(new Map([[SEAL_HEIGHT, [commit]]]), SEAL_HEIGHT + 20);
   const p0 = posted.length;
   const r = await round("revealClaim", sealTx);
+  wallet.nameSpvForTest = undefined;
   const body = posted.at(-1);
   check(`6. revealClaim: the seal txid shown is the one whose preimage is posted (${body?.txid?.slice(0, 12)})`, r.d.text.includes(sealTx) && posted.length === p0 + 1 && body.txid === sealTx && r.page.reply?.ok === true && r.tx === null);
   check(`6. revealClaim: the preview names the domain and claim the post makes public (${r.preview.slice(0, 80)})`, r.preview.includes(`Domain ${body?.domain}`) && r.preview.includes(`Claim ${body?.claim}`));

@@ -35,13 +35,13 @@
 import { CsdClient, rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord } from "../vendor/cairnx-spv.js";
 import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
-import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, type ChunkSpec, type HeaderStore, type StoreWrite } from "./headerstore.js";
+import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, replacedFact, REPLACED_DEPTH, REPLACED_SPAN, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
 import { heightOf } from "./chainbound.js";
 import { readPin, walkToPin, latestTimeHolds, type PinSlot, type SpvPin } from "./spvpin.js";
 import { checkSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
 import { bindBlock, bindSigner, toChainEvent, type ChainEvent } from "./spvbind.js";
-import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
+import { following, foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 
 
 export interface NameVerification {
@@ -54,6 +54,12 @@ export interface NameVerification {
   // from before the two-step finalize; a transfer, an nset or a renewal leaves it): the popup's [A18] compares it with
   // the release's newest table entry (completingHeight).
   completedAt?: number;
+  // On a verified result: the held blocks a recent adoption replaced, when this holding completed above its fork (on a
+  // recovered result also when a unioned record lies above it); the popup's [A13].
+  replaced?: number;
+  // With `replaced`: true when only a unioned record the recovery did not prove lies above the fork, not the proven
+  // holding; [A13]'s Details then say a record may be newer.
+  replacedUnproven?: boolean;
   reason?: string;            // fail-closed explanation when !verified
   // NSPV-CLAIMCAP-1 (H1): true when the winning record was acquired via an on-chain offer FILL/recapture
   // (cairnx resolver `viaFill`). Such ownership can depend on out-of-name-scope state (the V17 open-lane
@@ -181,6 +187,9 @@ export interface SpvSource {
   dropped?(): boolean;
   /** Starts a background sync to the node tip, off every click path (the popup's prewarm, after the balance). */
   background?(): void;
+  /** A read of memory only: the held blocks a recent adoption replaced when `height` lies above its fork and the
+   *  verified tip below its `until` (core/headerstore.ts ReplacedFact), else null. */
+  recentlyReplaced?(height: number): number | null;
 }
 
 // Headers to sync past the last record so its inclusion proof has a confirmation cushion. The verifier
@@ -188,6 +197,14 @@ export interface SpvSource {
 const CONF_BUFFER = 12;
 
 const fail = (reason: string): NameVerification => ({ verified: false, reason });
+/** `replaced` for a verified result whose proven holding completed at `proven`, or nothing; on a recovered result the
+ *  highest unioned record `hinted` marks it too, and `replacedUnproven` says when it alone does
+ *  (test/namespv-replaced.test.mjs). */
+const replacedMark = (src: SpvSource, proven: number, hinted = proven): { replaced?: number; replacedUnproven?: true } => {
+  const n = src.recentlyReplaced?.(Math.max(proven, hinted));
+  if (typeof n !== "number") return {};
+  return typeof src.recentlyReplaced?.(proven) === "number" ? { replaced: n } : { replaced: n, replacedUnproven: true }; // MUTATE_UNPROVEN
+};
 
 // Core SPV replay (no claim gate): SPV-verify `hints` against the chain and recompute the name's (owner,addr)
 // via the AUDITED resolver. Shared by the single-source verifyName and the multi-source verifyNameUnion.
@@ -455,7 +472,12 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
           // multi-source "chain-verified". This is MITIGATION BY DISCLOSURE, not closure: a lone hostile
           // source still decides the send target (recorded residual). A recovery ALWAYS flags disagree.
           const soleSource = recovered.length === 1;
-          return { verified: true, addr: win.addr, owner: win.owner, via: win.via, depth: win.depth, completedAt: win.completedAt, sources: usable.length, disagree: recovered.length < usable.length || agreed < usable.length || existenceDisagree || belowFloor, soleSource, viaFill: false, recovered: true };
+          // A replaced branch can have left a real record out of the union; the recovery then proves an older holding,
+          // so a unioned record above the fork marks it too. A loop: the hint count is the servers' (a spread of it into
+          // a call throws past the engine's argument limit).
+          let unioned = 0;
+          for (const h of hints) { const n = Number(h.height); if (Number.isSafeInteger(n) && n > unioned) unioned = n; } // MUTATE_HINT_SPREAD
+          return { verified: true, addr: win.addr, owner: win.owner, via: win.via, depth: win.depth, completedAt: win.completedAt, ...replacedMark(src, win.completedAt, unioned), sources: usable.length, disagree: recovered.length < usable.length || agreed < usable.length || existenceDisagree || belowFloor, soleSource, viaFill: false, recovered: true };
         }
       }
       return { ...fail(rep.reason), sources: usable.length, disagree: false };
@@ -481,7 +503,7 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
       if (c !== rep.addr) disagreeing.push(r.label);
     }
     const disagree = disagreeing.length > 0 || conflict || existenceDisagree || belowFloor; // S-B6: a 404-ing source counts
-    return { verified: true, addr: rep.addr, owner: rep.owner, via: rep.via, depth: rep.depth, completedAt: rep.completedAt, sources: usable.length, disagree, viaFill: false, hintPairs: pairs };
+    return { verified: true, addr: rep.addr, owner: rep.owner, via: rep.via, depth: rep.depth, completedAt: rep.completedAt, ...replacedMark(src, rep.completedAt), sources: usable.length, disagree, viaFill: false, hintPairs: pairs };
   } catch (e) {
     return { ...fail(`couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}`), sources: 0, disagree: false };
   }
@@ -576,6 +598,8 @@ export const WIDEN_WITHIN_MS = HEADERS_TIMEOUT_MS / 4;
  *  it, and requests at most BOUNDED_PAGES pages: the held tip sits at most 8,191 above the newest sealable top. */
 export const RESEED_BOUND = 2 * SPV_CHUNK - 1;
 export const BOUNDED_PAGES = Math.ceil((RESEED_BOUND + 1) / PAGE) + 1;
+/** The replaced fact's depth and span live with the fact (headerstore.ts). */
+export { REPLACED_DEPTH, REPLACED_SPAN };
 /** Headers ingested between two yields to the event loop. */
 const INGEST_SLICE = 128;
 /** A background run starts at most once in this window. */
@@ -911,6 +935,12 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     stored.push(r);
     if (r.length < SPV_CHUNK * HB) break;
   }
+  // The fact of the last adoption that replaced more than REPLACED_DEPTH held blocks, read once, after the chunks it
+  // describes: an adoption write of a dropped source that lands during this restore then leaves this source with the
+  // fact, over the adopted chunks or the held ones (a caution), not the adopted chunks without it. Memory from here on.
+  let replaced: ReplacedFact | null = store ? readReplaced(await store.getReplaced().catch((e) => { console.warn("[namespv] stored replaced fact unreadable; none this session:", e); return null; }), newest) : null; // MUTATE_FACT_FIRST
+  // The fact while it marks: the held tip below its `until`.
+  const markingFact = (): ReplacedFact | null => (replaced && tipOf(LC) < replaced.until ? replaced : null); // MUTATE_UNTIL
   const storedSuffix = concatBytes(stored);
   const storedTip = base.height + storedSuffix.length / HB;
   let fromLegacy: Uint8Array = new Uint8Array(0);
@@ -1003,6 +1033,16 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     const key = await opts.sealKey!();
     return key ? { ...w, seals: sealRecord(key, table, list) } : w;
   };
+  // The held header at `h` above the newest anchor, from memory: the light client at or above its base (null above its
+  // tip), else the walked run below a pin-seeded client; undefined below both.
+  const heldHeader = (h: number): { hash: string; merkle: string } | null | undefined => {
+    if (h >= LC.baseHeight) {
+      const vh = LC.chain[h - LC.baseHeight];
+      return vh ? { hash: String(vh.hash).toLowerCase(), merkle: String(vh.header.merkle) } : null;
+    }
+    if (h >= walkFrom) return chunkHeader(walked, { firstHeight: walkFrom, lastHash: String(LC.chain[0]!.header.prev) }, h);
+    return undefined;
+  };
   // The light client's records at heights lo to hi (both at or above its base).
   const lcRecords = (lo: number, hi: number) => concatBytes(LC.chain.slice(lo - LC.baseHeight, hi - LC.baseHeight + 1).map((vh) => serializeHeader(vh.header)));
   // Moves the light client's base to the highest sealable chunk top it knows, re-ingesting the headers above with
@@ -1027,9 +1067,12 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     walked = new Uint8Array(0);
     walkFrom = LC.baseHeight;
   };
+  // The fact rides every suffix write while it marks, the adoption's rewrite first: a write that lands headers of the
+  // adopted chain carries it in the same transaction, whatever became of an earlier write (the detached writer warns
+  // a failed one and drops it).
   const persist = async () => {
-    const w = suffixWrite();
-    if (w) { const sealed = await withSeals(w, persistedTip); if (live()) detachStoreWrite(store!, sealed, live); }
+    const w = suffixWrite(), fact = markingFact();
+    if (w) { const sealed = await withSeals(fact ? { ...w, replaced: fact } : w, persistedTip); if (live()) detachStoreWrite(store!, sealed, live); } // MUTATE_FACT_MEMORY_ONLY
     if (LC.chain.length > REBASE_SPAN) await rebase();
   };
 
@@ -1119,10 +1162,40 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // chain's tops would go into the next list under the vault's MAC below the adopted chain's own, and a restart seeded
   // on a higher entry takes them on the MAC alone (test/namespv-seal-two-chains.test.mjs,
   // test/namespv-reseed-bounded.test.mjs).
+  // The highest height the held and the fresh chain share, from memory only (no store or network read, inside the
+  // adoption's serialized op): both hold the seed's top; then the chunk tops above it, then height by height in the
+  // first chunk whose top differs, as far as the held records are in memory. Where they are not, the chunk's first
+  // height minus one: a lower bound, which marks more names, not fewer.
+  const forkPoint = (fresh: Seeded, seed: Seed): number => {
+    const fc = fresh.client;
+    const freshHash = (h: number) => { const vh = fc.chain[h - fc.baseHeight]; return vh ? String(vh.hash).toLowerCase() : null; };
+    const heldHash = (h: number) => heldHeader(h)?.hash ?? (h === chunkTop(chunkOf(h)) ? tops[chunkOf(h) - newestK - 1]?.top ?? null : null);
+    const hi = Math.min(tipOf(LC), tipOf(fc));
+    let fork = seed.top;
+    for (let k = chunkOf(seed.top) + 1; chunkTop(k) <= hi; k++) {
+      const held = heldHash(chunkTop(k));
+      if (held === null || held !== freshHash(chunkTop(k))) break;
+      fork = chunkTop(k);
+    }
+    for (let h = fork + 1; h <= hi; h++) {
+      const held = heldHash(h);
+      if (held === null || held !== freshHash(h)) break;
+      fork = h;
+    }
+    return fork;
+  };
+  // The fact an adoption of `fresh` leaves: none when it replaces at most REPLACED_DEPTH held blocks (an existing fact
+  // stays as it is), else merged with an existing fact by nextReplaced.
+  const replacedBy = (fresh: Seeded, seed: Seed): ReplacedFact | null => {
+    const fact = replacedFact(forkPoint(fresh, seed), tipOf(LC), tipOf(fresh.client));
+    return fact && nextReplaced(replaced, fact);
+  };
   const adopt = (fresh: Seeded, seed: Seed) => serializeSync(async () => {
     if (!live() || !adopts(fresh)) return false;
     await acq.writes();
     if (!live()) return false;
+    const fact = replacedBy(fresh, seed);
+    if (fact) replaced = fact;
     adoptions++;
     endBackoff();
     LC = fresh.client;
@@ -1360,11 +1433,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const headerAt = async (h: number, again = true): Promise<{ hash: string; merkle: string } | null> => {
     if (!Number.isSafeInteger(h) || h < SPV_FLOOR.height) return null;
     if (h > newest) {
-      if (h >= LC.baseHeight) {
-        const vh = LC.chain[h - LC.baseHeight];
-        return vh ? { hash: String(vh.hash).toLowerCase(), merkle: String(vh.header.merkle) } : null;
-      }
-      if (h >= walkFrom) return chunkHeader(walked, { firstHeight: walkFrom, lastHash: String(LC.chain[0]!.header.prev) }, h);
+      const held = heldHeader(h);
+      if (held !== undefined) return held;
     } else if (chunkOf(h) === newestK) return chunkHeader(anchor, anchorSpec, h);
     const seen = adoptions;
     try {
@@ -1426,6 +1496,10 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     // The run's progress toward the highest height a lookup waits for; none while no lookup waits (a background run).
     syncProgress() { const want = lookupWant(); return syncing && want ? { done: Math.max(0, tipOf(LC) - syncing.from), total: Math.max(0, want - syncing.from) } : null; },
     background,
+    recentlyReplaced(height: number) {
+      const f = markingFact();
+      return f && height > f.fork ? f.heldTip - f.fork : null; // MUTATE_FORK_EDGE
+    },
     async hashAt(height: number) { return (await headerOrNull(height))?.hash ?? null; },
     async merkleAt(height: number) { return (await headerOrNull(height))?.merkle ?? null; },
     // NSPV-SIGSUB-1 (H3): fetch a record's spent prevout and bind it to its txid exactly as verifyInputValues
@@ -1449,22 +1523,6 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** A signal that aborts with the first of `signals` to abort, and its reason: AbortSignal.any, which not every engine
- *  the manifest admits has. `done()` removes the listeners it added, so a long-lived signal (the source's) holds none
- *  for a request that has settled (test/namespv-no-signal-any.test.mjs). */
-export function following(signals: readonly AbortSignal[]): { signal: AbortSignal; done(): void } {
-  const ctl = new AbortController();
-  const added: [AbortSignal, () => void][] = [];
-  const done = () => { for (const [s, f] of added.splice(0)) s.removeEventListener("abort", f); };
-  for (const s of signals) {
-    if (s.aborted) { ctl.abort(s.reason); break; }
-    const f = () => { ctl.abort(s.reason); done(); };
-    s.addEventListener("abort", f, { once: true });
-    added.push([s, f]);
-  }
-  if (ctl.signal.aborted) done();
-  return { signal: ctl.signal, done };
-}
 /** A retry's wait, ended early (rejected) by any of `stops`. */
 function pause(ms: number, stops: readonly AbortSignal[]): Promise<void> {
   return new Promise<void>((done, fail) => {
@@ -1487,7 +1545,9 @@ const acquirers = new Map<HeaderStore, { writes(): Promise<void> }>();
  * newer's, else older's cut below the lowest chunk newer puts or deletes; either is cut at the first entry for a chunk
  * the merged write deletes. So the list stays contiguous from below and the merge leaves no entry over a chunk it
  * deletes, nor an older entry over a chunk newer rewrites; newer's own list is kept over the chunks newer puts, since
- * a write's list describes the store once that write lands (test/spvseal.test.mjs, the merge property).
+ * a write's list describes the store once that write lands (test/spvseal.test.mjs, the merge property). Two replaced
+ * facts merge by nextReplaced, the rule replacedBy applies in memory, so an adoption's fact survives a write merged
+ * after it and the store holds the fact memory holds (test/namespv-replaced.test.mjs).
  */
 export function mergeStoreWrites(older: StoreWrite, newer: StoreWrite): StoreWrite {
   if (older.del?.length || newer.del?.length) throw new Error("mergeStoreWrites: suffix writes carry no del");
@@ -1502,7 +1562,8 @@ export function mergeStoreWrites(older: StoreWrite, newer: StoreWrite): StoreWri
   const kept = (k: number) => (deleteAbove === undefined || k <= deleteAbove || put.has(k)) && (newer.seals !== undefined || k < newerLow);
   const cut = source ? source.list.findIndex((e) => !kept(e.k)) : -1;
   const seals = source && cut >= 0 ? { ...source, list: source.list.slice(0, cut) } : source;
-  return { put: [...put].map(([k, records]) => ({ k, records })), ...(deleteAbove !== undefined ? { deleteAbove } : {}), ...(head ? { head } : {}), ...(seals ? { seals } : {}) };
+  const replaced = newer.replaced ? nextReplaced(older.replaced, newer.replaced) : older.replaced; // MUTATE_MERGE_DROPS_FACT
+  return { put: [...put].map(([k, records]) => ({ k, records })), ...(deleteAbove !== undefined ? { deleteAbove } : {}), ...(head ? { head } : {}), ...(seals ? { seals } : {}), ...(replaced ? { replaced } : {}) };
 }
 
 /** `live` false (the writing source was dropped) ends the writer: what is pending is not written. */

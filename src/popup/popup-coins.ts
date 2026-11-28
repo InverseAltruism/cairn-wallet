@@ -45,7 +45,7 @@ export async function openConsolidatePanel(force = false) {
   ($("btn-consolidate-confirm") as HTMLButtonElement).disabled = true;
   note.textContent = "";
   try {
-    const p = await call("consolidatePreview", SEND_FEE);
+    const p = await call("consolidatePreview", SEND_FEE, true);   // a merge the user asked for (node.ts consolidatePreview)
     if (!p?.ok || p.coins < 2) { note.textContent = p?.ok ? "Nothing to merge: fewer than two spendable coins." : "Node unreachable: try again in a moment."; return; }
     $("cs-merge").textContent = String(p.merge) + (p.coins > p.merge ? ` of ${p.truncated ? "at least " : ""}${p.coins}` : "");
     $("cs-total").textContent = fmtBalance(p.total) + " CSD";

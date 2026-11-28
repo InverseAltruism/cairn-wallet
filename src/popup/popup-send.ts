@@ -88,7 +88,7 @@ async function reviewSend(check: NameCheck | null) {
   if (!rr.ok) return msg(rr.error!, "err");
   const to = rr.addr!;
   setNameRow("c-name-row", "c-name", rr.label);
-  const [b, checks] = await Promise.all([call("balance").catch(() => null), recipientChecks(to, rr.name)]);
+  const [b, checks] = await Promise.all([call("balance", amt + SEND_FEE).catch(() => null), recipientChecks(to, rr.name)]);
   if (!reviewCurrent(gen)) return;          // left, or the account changed: `curAddr` below must be the reviewed signer
   const { firstTime, lookalike, redirected } = checks;
   const redirectName = redirected && rr.name ? `${rr.name}.csd` : null;

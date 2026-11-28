@@ -401,7 +401,10 @@ async function revealCard(txid, origin) {
   check(`7. setup: ${S} is recorded by its approved seal, and the list holds origins (${Object.keys(seen()).length})`, Object.hasOwn(seen(), S) && typeof txidS === "string");
   const asked = dapp("revealClaim", txidS, S); await flush();
   holdContent = true;
-  const approved = popup("resolve", (await queue()).at(-1).id, true, me);
+  // The window's "Reveal anyway": this worker has no light client, so the reveal's header check (test/seal-reveal-proof)
+  // cannot run and the request needs the acknowledgement to reach the content registration.
+  const revealId = (await queue()).at(-1).id;
+  const approved = popup("resolve", revealId, true, me, undefined, { requestId: revealId, sealTxid: txidS });
   await until(() => heldContent.length === 1);
   await popup("reset");
   await until(() => !mem.has(SEEN));

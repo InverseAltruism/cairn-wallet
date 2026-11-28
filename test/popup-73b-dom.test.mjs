@@ -141,10 +141,14 @@ async function tokenReview(i, amt) {
 
 console.log("3. the anchor-fee pre-check");
 {
-  h.balance = () => ({ confirmed: 1_000_000, utxos: [] });
+  let need;
+  h.balance = (n) => { need = n; return { confirmed: 1_000_000, utxos: [] }; };
   await tokenReview(0, "1");
   t("3a the message names the fee once", () => {
     assert.match(text(), /needs 0\.25 CSD for the on-chain anchor fee/); assert.doesNotMatch(text(), /CSD CSD/);
+  });
+  t("3b the check is a gate read for the anchor fee (node.ts balance; test/hosts-short-answer.test.mjs)", () => {
+    assert.equal(need, 25_000_000);
   });
   h.balance = () => ({ confirmed: 100e8, utxos: [] });
 }

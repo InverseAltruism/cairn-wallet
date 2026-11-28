@@ -86,6 +86,16 @@ RPC: it reads the target proposal, and says "Cancel your offer" or "Cancel your 
 account on screen as its proposer. When the read fails, the window keeps "Support / review" and says that score 0
 cancels the target if it is your open offer or bid. The signed bytes are the same either way.
 
+The same proposal read says whether a post or a sealed claim's commit is mined. With Cairn's two servers, one server's
+"no such proposal" is asked of the other before it counts; a post's text is dropped, and a reveal refused
+`SEAL_NOT_MINED`, only when every server that answered has no such proposal. A reveal publishes the claim's secret,
+so the wallet does not take a server's word that the commit is mined, and the height a server names is a hint: the
+commit's transaction must be in the block at that height, checked against the verified block headers. When the first
+answer's height does not prove it (no height, a block without it, headers or a block the wallet cannot read), the
+other server's height is tried; when no served height proves it, the wallet reveals nothing and shows a caution with
+"Reveal anyway", which reveals without the check (test/seal-reveal-proof.test.mjs). The check costs a header sync to
+the height and one block read per reveal, and a second server's proposal read when the first height does not prove it.
+
 The USD figure under the balance is the CSD/USD price the configured Cairn API serves (`/api/market/csd`), multiplied
 on the device. It is display only: no amount, fee, check or signature reads it, so a wrong price can mislead a reader
 of that line and nothing else. Without a price from the API the line is not shown.
@@ -114,10 +124,36 @@ Reads (`src/core/hosts.ts` `firstAnswer`): the main host is asked first; the sec
 main host has not answered, or at once when it fails, and the first answer wins. The main host's request is never cut
 short. After a main failure, or a read the second host answered first, the second host is asked first for 60 s; a
 main answer ends that window. With both hosts healthy the second host gets no
-read at all. The popup says "Using Cairn's backup server." under a balance it answered. One spend reads one host: the
+read, except where one host's answer must not decide alone (below): a balance a review gate finds short, a spend
+selection the main host refused, and a "no such proposal". The popup says "Using Cairn's backup server." under a balance it answered. One spend reads one host: the
 host that answered its coin list answers every source transaction read, so the coin-value check above runs on that
-host exactly as on the main host, and a forged body there refuses `VERIFY_TAMPER` (test/hosts-spend-pin.test.mjs). A
-history reconcile pass stays on the host that answered its tip.
+host exactly as on the main host, and a forged body there refuses that host's selection (test/hosts-spend-pin.test.mjs).
+A selection one host refuses (a forged or unreadable source transaction, a coin list too short, coins it cannot
+prove) is made again whole from the other host before the spend is refused, so one host's coin answer does not refuse
+a spend the other serves. `VERIFY_TAMPER` then means the first host's selection did not verify and no other host that
+answered served one that does, or no other host was asked: after a refusal from the main host the other is asked only
+when the main host's mined set, read within 1.5 s, shows no pending spend of this account and its coin list was not
+cut (below; test/hosts-pending-spend.test.mjs). The
+send review's Confirm, the approval window's Approve, the token send's anchor fee check and the merge sheet stay down
+on a balance that does not cover the request only when every host answering within 1.5 s of the first says so: a
+first answer that covers it is used at once with no other request, and only a short first answer waits up to 1.5 s
+for the other host (test/hosts-short-answer.test.mjs). Neither applies while the main host holds a pending spend
+of this account's coins: after a short or refused answer from the main host the wallet also reads the main host's
+mined coin set (for a gate beside the other host's read, inside the same 1.5 s), and a coin there that the main host's
+available list leaves out, or a set it cannot read within 1.5 s, keeps the main host's answer, as with one host,
+because a host that did not take that payment lists its coins as free (test/hosts-pending-spend.test.mjs). So this
+serves a spend when one default host is stale or wrong in one answer; a main host that lies in both of its reads, or
+whose mined set cannot be read, still keeps Confirm down: the price of not signing, after a short answer from the main
+host, on a coin it holds as pending. When the main host is slower than the hedge and the other host answers first, the
+other host's coins are used as before this change, a pending spend of the main host included. A
+history reconcile pass stays on the host that answered its tip. When that is the second host, or the second host
+answered the balance whose coins the pass reads, its coin lists and its "mined" do not clear a row's maybe mark
+(below): its "mined" clears it only when the light client proves the transaction in the verified block at the height
+it names, a header sync to that height and one block read (test/history-host-marks.test.mjs section 1); a spend
+that only the second host took does not mark the merge whose output it spends as confirmed (section 3). Nor do its
+readings mark a row gone (its coins spent by another transaction), which would end the repeated-fill refusal below:
+only the main host's readings set `gone`. The cost: with the main host down, a buy whose first fill truly lost its
+coins is refused `FILL_ALREADY_SENT` until 30 minutes after that fill's last send (section 2 of the same test).
 
 The name check of a send to a name does not use the second host for its node and header reads in this release: the
 chain tip, the headers and the name's blocks come from the main host only (`src/core/namespv.ts`), as in 0.3.4. With
@@ -148,7 +184,11 @@ same transaction made stays, since that attempt may have landed. Its acceptance 
 leaves the row maybe.
 
 A send reported sent before the main host had taken it (only the second host had) is recorded as an unclear history
-row: the wallet reconciles it, and unmined after 10 blocks it says to check the explorer before sending again. The
+row: the wallet reconciles it, and unmined after 10 blocks it says to check the explorer before sending again. While
+the main host is down, the wallet cannot prove such a send mined (its block check reads from the main host), so the
+row keeps "sent, not yet included" until the main host answers, and the 10-block notice comes only 10 blocks after
+the last time a host reported it included; that tip is kept on the row (`claimTip`), so a refresh in the same block or
+one failed read does not raise it (test/history-host-marks.test.mjs section 4). The
 wallet keeps no record that excludes a pending send's coins from the next send: the server that lists the coins leaves
 out the ones its own pending pool spends, so a main host that never received the send lists them as free, and a second
 payment with other coins could confirm beside the first. The row's mark is what warns. Only the main host holding the
@@ -161,8 +201,10 @@ false Activity marker), and no more. It cannot change the value of a coin the wa
 where the change goes. The tip it serves, like the main host's, sets the expiry epoch of the records the wallet builds
 (a tip served too high makes a record live longer than meant; one too low makes it expire sooner, or the network
 refuses it before anything is spent) and the height a name fee is priced at, which is never below the stored tip floor and the release's newest
-anchor (above). It answers a read only when the main host has not answered within 1.5 s or failed, so a party that
-holds it alone must also slow or stop the main host. On a submit it can answer "accepted" to everything and turn a main host's refusal into "sent"; the transaction
+anchor (above). It answers a read first only when the main host has not answered within 1.5 s or failed. When the
+main host reports a shortfall and holds no pending spend of the account, the second host's coin answer is taken, so
+that host, lying, can make Confirm live for coins that do not exist; the send it then signs cannot confirm, and its row
+keeps the "may be in flight" mark, because the main host does not hold it. On a submit it can answer "accepted" to everything and turn a main host's refusal into "sent"; the transaction
 then never confirms and its coins stay unspent, as when a lying main host answers so today. It cannot hide the main
 host's acceptance: its refusal, its duplicate answer or its silence do not end the wait, so a send the main host took
 is reported sent. It sees the address whose balance is read and every signed transaction, as the main host does.
@@ -200,8 +242,14 @@ When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX 
   built-in hash every header is consensus-checked (PoW, LWMA difficulty, timestamps, prev link). When the served
   chain stops linking to the wallet's stored chain and the wallet re-syncs from its newest sealed chunk or the
   built-in hash, the replacement is adopted only if it verified above the wallet's verified tip and carries more
-  proof of work than the chain the wallet already verified. The background sync that starts after the balance has
-  answered makes that re-sync only within 17 header pages of a seal or of the built-in hash, and leaves anything
+  proof of work than the chain the wallet already verified. When the adopted chain replaced more than 100 blocks the
+  wallet held, a name whose current holding was completed above the point where the two chains part shows "The
+  record for this name changed recently. Check the address before you send." until the verified chain is 10,080
+  blocks past the adoption (about 14 days); nothing is refused. The wallet keeps that record in its header database;
+  whoever can write that database can delete it, which removes the caution and nothing else. A record not in the
+  shape the wallet writes is read as none, so a damaged one marks no name; one written in that shape by whoever can
+  write the database shows the caution on the names it covers and nothing else. The background sync that starts
+  after the balance has answered makes that re-sync only within 17 header pages of a seal or of the built-in hash, and leaves anything
   larger to the next name check. A hostile header server can therefore make one background run cost the window that
 broke (at most 5 pages), the re-sync (at most 17 pages) and, only after a chain with more work is adopted, the rest
 of the way to the node tip it claims: 22 requests, about 3.6 MB (a page is about 166 kB), before an adoption. Runs

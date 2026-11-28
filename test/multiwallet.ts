@@ -96,7 +96,8 @@ async function main() {
     await w2.switchAccount(b2);
     const sealB = await w2.sealClaim({ claim: "b2 secret" });
     const sealR = await w2.sealClaim({ claim: "b2 public" });
-    await w2.revealClaim(String(sealR.txid));
+    // the reveal's check of the commit against the block headers is test/seal-reveal-proof.test.mjs's; this file has no light client, so it gives the second click
+    await w2.revealClaim(String(sealR.txid), true);
     check("b2 has two sealed claims before removal, one revealed", ((await rmStore.get("sealedClaims:" + b2)) || []).length === 2);
     await w2.switchAccount(b1);
     await w2.removeAccount(b2);

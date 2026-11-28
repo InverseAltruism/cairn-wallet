@@ -40,7 +40,8 @@ const a2key = await w.exportKey(PW);
 const kept = await w.sealClaim({ claim: "kept secret" });
 const gone = await w.sealClaim({ claim: "already public" });
 check("1. setup: two seals on the second account", kept.ok === true && gone.ok === true && (await w.sealedClaims()).length === 2);
-check("1. setup: the second is revealed", (await w.revealClaim(gone.txid))?.ok === true && posted.length === 1);
+// the reveal's check of the commit against the block headers is test/seal-reveal-proof.test.mjs's; this file has no light client, so it gives the second click
+check("1. setup: the second is revealed", (await w.revealClaim(gone.txid, true))?.ok === true && posted.length === 1);
 check(`1. the remove step's count is the one unrevealed claim (${await w.unrevealedSeals(a2)})`, (await w.unrevealedSeals(a2)) === 1);
 check(`1. honest path: an account with no seals counts 0 (${await w.unrevealedSeals(a1)})`, (await w.unrevealedSeals(a1)) === 0);
 await w.switchAccount(a1);
@@ -54,7 +55,7 @@ const back = await w.importAccount(a2key, "back");
 check("2. the same address is back", back.addr.toLowerCase() === a2.toLowerCase());
 const listed = await w.sealedClaims();
 check(`2. its unrevealed claim lists again, with its text (${JSON.stringify(listed.map((x) => x.claim))})`, listed.length === 1 && listed[0].claim === "kept secret" && listed[0].revealed === false);
-const r = await w.revealClaim(kept.txid);
+const r = await w.revealClaim(kept.txid, true);
 const last = posted.at(-1);
 check(`2. it reveals: the preimage is posted and the server says ok (${JSON.stringify(r)})`, r?.ok === true && posted.length === 2 && last?.claim === "kept secret" && /^[0-9a-f]{64}$/.test(String(last?.nonce)));
 

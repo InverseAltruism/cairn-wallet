@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
+  the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
+  answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,
+  read against the verified block headers, holds the transaction. A send that only the backup server took no longer
+  marks the coin merge whose output it spends as done. The cost: while the main server is down, a send only the backup
+  server took keeps "sent, not yet included" until the main server answers again, even once it is mined
+  (SECURITY.md, "The second Cairn server").
+- With the main server down, the backup server alone could mark an earlier buy of an offer as not included (its coins
+  spent by another transaction), and the wallet then let a second buy of the same offer through beside the first
+  (0.3.5). Only the main server's answers mark a buy that way now. The cost: with the main server down, a second buy
+  after a first that truly failed waits out the existing 30 minutes from the first one's last send.
+- A balance from the server that answered first that did not cover a send kept Confirm down (the send review, the
+  approval window, the merge sheet) or ended a token send's review, and one server's coin list that was short or
+  carried a coin whose source does not check refused the send, although the other server would have served it
+  (0.3.5). Such a gate now stands only when each server answering within 1.5 s of the first agrees; the wait applies
+  only when the first answer falls short, so a funded wallet's review is as fast as before. A spend one server's coins
+  refuse is selected again from the other server before it is refused. Neither happens while the main server holds a
+  payment of yours that is not mined yet: then its shorter answer stands, as in 0.3.5, so the backup server's list
+  cannot lead the wallet to pay twice with the same coins. This serves a spend when one server is stale or wrong in
+  one answer; a main server that is wrong in both of its reads, or whose list of mined coins cannot be read within
+  1.5 s, still keeps Confirm down (SECURITY.md, "The second Cairn server").
+- A post's text was dropped after 7 days, and a sealed claim's reveal refused, when the server that answered first had
+  no record of the transaction, and a server that called an unmined seal mined made the wallet publish its secret
+  early (0.3.5). One server's "no such proposal" is now asked of the other, and a reveal checks the seal's transaction
+  in its block against the verified block headers, at the height either server names; when no such block proves it,
+  the reveal shows "Could not check that this seal has landed. If it has not, revealing now makes your text public
+  before it is sealed." with "Reveal anyway", in the popup and in the approval window (SECURITY.md,
+  WALLET-ERROR-CODES.md `SEAL_UNPROVEN`).
+- When the wallet adopts a chain that replaced more than 100 blocks it held, a name whose current holding was
+  completed above the point where the two chains part shows "The record for this name changed recently. Check the
+  address before you send." in the send review, in place of "New name, only partly verified" or above the name's
+  paragraph, until the verified chain is 10,080 blocks past the adoption; its Details say up to how many blocks were
+  replaced. Nothing is refused and the buttons are the usual ones. The wallet finds the point from the headers it
+  holds in memory (where it does not hold them, it counts from the start of that 4,096-header chunk, which marks more
+  names, not fewer) and writes the record with the adoption's own header write and with each later one while it
+  marks, so a restart keeps it, also after a header write the browser refused. The header database keeps its version:
+  0.3.4 and 0.3.5 open a store this build wrote. Sends to an address and the requests of a name check are unchanged
+  (docs/DESIGN-namespv-scaling.md, "The caution after a deep replacement").
 - The block headers sync in the background once the balance has answered, so a name check after it finds them
   there: up to five header pages at a time (two at first, more while pages come back fast, one after a page times
   out, so a slow connection is not split past its time limit and one connection stays free for the balance and

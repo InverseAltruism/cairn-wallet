@@ -5,12 +5,14 @@
 
 export type Tone = "grey" | "amber" | "red";
 export type Sentence = { text: string; tone: Tone; details: string };
-/** The variable parts a line names, already formatted by the caller: `{amount}` and `{cap}` are "12.5 CSD" style,
- *  `{name}` is "alice.csd", `{pct}` is "" or " 65%". */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string };
+/** The variable parts a line or its Details names, already formatted by the caller: `{amount}` and `{cap}` are
+ *  "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240". */
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
+/** [A13]'s line, shown with either of its two Details (A13, A13_HINT). */
+const A13_TEXT = "The record for this name changed recently. Check the address before you send.";
 
 // The results of a send and the coin checks before it (sheet sections 2 and 8). MR_* are not in the sheet's tables;
 // the owner approved their words on 2026-11-22: the main server refused and the backup server had not answered
@@ -37,6 +39,12 @@ export const SENTENCES = {
   A4: { text: "{name} may have expired; the wallet could not check. If it has, this address belongs to its last owner.", tone: "amber", details: "Served lapsed flag; the SPV check did not settle the lapse." },
   A9: { text: "Not verified. Check the address yourself.", tone: "amber", details: "The address came from the name service and could not be verified against the chain right now." },
   A10: { text: "Bought name: the wallet can only partly verify it. Check the address yourself.", tone: "amber", details: "Ownership set by a fill depends on state outside the name's own history; a name-scoped proof does not cover it." },
+  // [A13]'s Details say "up to": the depth is an upper bound (a fork found as a lower bound, a merged fact spanning
+  // replacements that do not overlap). Proposed 2026-11-28 with A13_HINT; the owner signs the wording.
+  A13: { text: A13_TEXT, tone: "amber", details: "The chain changed recently and up to {blocks} blocks were replaced. This name's record is newer than that change." },
+  // [A13] when only a record the wallet did not prove lies above the change (a recovered result): the same line, its
+  // own Details. Proposed 2026-11-28, not yet in the owner's sheet.
+  A13_HINT: { text: A13_TEXT, tone: "amber", details: "The chain changed recently and up to {blocks} blocks were replaced. A record for this name may be newer than that change." },
   A14: { text: "{name} now points to a different address. Nothing was sent; review it again.", tone: "red", details: "The confirm-time re-resolution returned a different address." },
   A15: { text: "Could not check {name} again. The address is the one you reviewed.", tone: "amber", details: "Confirm-time re-resolution failed on the network, or was verified at review and unverified now at the same address." },
   A16: { text: "Checking {name}...{pct}", tone: "grey", details: "Header sync progress of the name check." },
@@ -45,6 +53,7 @@ export const SENTENCES = {
   A19: { text: "{name} points to a different address than when you last paid it. Continue only if you expected this.", tone: "amber", details: "The address differs from the one in this wallet's last send to the name." },
   Q3: { text: "Could not publish the reveal. Try again later.", tone: "grey", details: "The core's code, or the content API's HTTP status." },
   Q4: { text: "This account has no matching sealed claim. Check you are on the account that sealed it.", tone: "red", details: "SEAL_UNKNOWN: no local seal with that txid in this account." },
+  Q5: { text: "Could not check that this seal has landed. If it has not, revealing now makes your text public before it is sealed.", tone: "amber", details: "SEAL_UNPROVEN: a server says the commit is mined, but its txid was not found in the verified block at any height a server named (no height, a block without it, or headers or a block that could not be read). Nothing was revealed; Reveal anyway reveals it." },
   S9: { text: "Could not load your coins, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the coin list, the source transactions, or proofs for enough coins could not be read from the node." },
   S10: { text: "The server gave wrong details for your coins, so nothing was sent. Try again later.", tone: "red", details: "VERIFY_TAMPER: a coin's source transaction does not match the value the RPC reported." },
   S11: { text: "Some coins can't be used right now and the rest don't cover this. Nothing was sent; Max shows what you can send.", tone: "red", details: "VERIFY_HORIZON, VERIFY_UNREPRESENTABLE or GHOST_INPUTS_SKIPPED: some coins could not be checked and the rest are too few." },
@@ -59,6 +68,8 @@ export const REDIRECT_BUTTONS = { confirm: "Send to new address", back: "Cancel"
 export const LAPSE_BUTTONS = { confirm: "Send anyway", back: "Cancel" } as const;
 /** [A17]'s: Back is "Wait", which goes back to the check still running. */
 export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as const;
+/** [Q5]'s button: the second click that reveals a seal the wallet could not check (the popup's list, the approval window). */
+export const REVEAL_ANYWAY = "Reveal anyway";
 /** [A16]'s button, shown from D12's 10 s while the check runs and the name service has answered. */
 export const SKIP_CHECK = "Send without check";
 export type ReviewButtons = { readonly confirm: string; readonly back: string };
@@ -68,7 +79,7 @@ export type ReviewButtons = { readonly confirm: string; readonly back: string };
 const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
-  SEAL_UNKNOWN: "Q4",
+  SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
@@ -96,7 +107,8 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
  *  machine code's shape, never a server's text. */
 export function sentenceOf(key: SentenceKey, code?: unknown, vars: Vars = {}): Sentence {
   const s: Sentence = SENTENCES[key];
-  const text = s.text.replace(/\{(amount|cap|name|pct)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
-  return { ...s, text, details: typeof code === "string" && CODE_SHAPE.test(code) ? `${s.details} (${code})` : s.details };
+  const fill = (t: string) => t.replace(/\{(amount|cap|name|pct|blocks)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
+  const details = fill(s.details);
+  return { ...s, text: fill(s.text), details: typeof code === "string" && CODE_SHAPE.test(code) ? `${details} (${code})` : details };
 }
 const CODE_SHAPE = /^[A-Z][A-Z0-9_]{0,47}$/;

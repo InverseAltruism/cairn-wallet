@@ -5,11 +5,11 @@
 // txid/domain/committedTs/revealed/maybe plaintext. revealClaim decrypts with the unlocked key. A LEGACY
 // plaintext record keeps working and re-encrypts on the next write (lazy migration).
 //
-// MUTATION CONTRACT — fails if any of these regress:
+// MUTATION CONTRACT: fails if any of these regress:
 //   * sealClaim writes the claim/nonce in CLEARTEXT (the "no plaintext on disk" / "ciphertext ≠ claim" checks).
 //   * revealClaim posts a WRONG preimage (the exact-claim + committed-hash checks).
 //   * the lazy migration stops re-encrypting a legacy record on reveal (the legacy re-encrypt check).
-//   * the popup preview stops decrypting (sealedClaims claim-preview check) — a UX regression.
+//   * the popup preview stops decrypting (sealedClaims claim-preview check), a UX regression.
 // Run: tsx test/seal-encrypt.test.mjs
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
@@ -45,7 +45,7 @@ const sealKey = "sealedClaims:" + addr;
 
 // ── SEAL a claim while UNLOCKED ──
 const DOMAIN = "csd:sealed";
-const CLAIM = "i called dibs on the-good-name.csd at 2026-07-17T12:00Z — my secret preimage";
+const CLAIM = "i called dibs on the-good-name.csd at 2026-07-17T12:00Z; my secret preimage";
 const r = await w.sealClaim({ domain: DOMAIN, claim: CLAIM });
 check("sealClaim returns ok + a txid", r.ok === true && /^0x[0-9a-f]{64}$/.test(String(r.txid)));
 const committedHash = hexOf(lastSubmit?.tx?.app?.Propose?.payload_hash ?? []); // the on-chain commitment
@@ -63,7 +63,8 @@ const preview = (await w.sealedClaims()).find((x) => x.txid === r.txid);
 check("L5: sealedClaims() decrypts the claim TEXT for the popup preview (UX preserved)", preview.claim === CLAIM);
 
 // ── REVEAL: decrypts and posts the EXACT original preimage; sha256 matches the committed hash ──
-const rr = await w.revealClaim(r.txid);
+// the reveal's check of the commit against the block headers is test/seal-reveal-proof.test.mjs's; this file has no light client, so it gives the second click
+const rr = await w.revealClaim(r.txid, true);
 check("revealClaim returns ok", rr.ok === true);
 check("L5: reveal posts the EXACT original claim (survives encrypt→decrypt)", lastContent.claim === CLAIM);
 const recomputed = cairnPayloadHash({ v: 1, sealed: 1, domain: DOMAIN, claim: lastContent.claim, nonce: lastContent.nonce });
@@ -78,7 +79,7 @@ const list = (await store.get(sealKey)) || [];
 list.unshift({ txid: LTXID, domain: DOMAIN, claim: LCLAIM, nonce: LNONCE, committedTs: Date.now(), revealed: false }); // pre-L5 shape
 await store.set(sealKey, list);
 lastContent = null;
-const lr = await w.revealClaim(LTXID);
+const lr = await w.revealClaim(LTXID, true);
 check("legacy: a pre-L5 plaintext record still reveals", lr.ok === true);
 check("legacy: reveal posts the exact legacy preimage", lastContent.claim === LCLAIM && lastContent.nonce === LNONCE);
 check("legacy: the revealed legacy preimage hashes to its committed hash", cairnPayloadHash({ v: 1, sealed: 1, domain: DOMAIN, claim: lastContent.claim, nonce: lastContent.nonce }).toLowerCase() === legacyCommitted.toLowerCase());

@@ -31,7 +31,7 @@ ok("popup has no side-effect import of core/wallet.js", !/^import\s*["']\.\.\/co
 ok("popup explorer comes from explorer.ts", /from "\.\.\/core\/explorer\.js"/.test(popup));
 ok("popup dynamically imports devshim", /import\("\.\/devshim\.js"\)/.test(popup));
 ok("CSD Review parallelizes recipientChecks+balance",
-  /const \[b, checks\] = await Promise\.all\(\[call\("balance"\)\.catch\(\(\) => null\), recipientChecks\(to, rr\.name\)\]\)/.test(popup));
+  /const \[b, checks\] = await Promise\.all\(\[call\("balance", amt \+ SEND_FEE\)\.catch\(\(\) => null\), recipientChecks\(to, rr\.name\)\]\)/.test(popup));
 
 const fillspv = src("src/core/fillspv.ts");
 ok("proveEventAt fan-out uses mapPool at SCAN_POOL", /await mapPool\(liveOthers, SCAN_POOL/.test(fillspv) && /await mapPool\(scanned, SCAN_POOL/.test(fillspv));
@@ -49,7 +49,7 @@ const rebaseFn = namespv.slice(namespv.indexOf("const rebase = "), namespv.index
 // The rebase serializes only its seed's records (lcRecords) and re-ingests the headers above from the held client.
 ok("LC.toRecords is read in suffixWrite() only, which persist() calls and detaches; the rebase reads its seed's records",
   (namespv.match(/LC\.toRecords\(/g) || []).length === 1 && /LC\.toRecords\(/.test(suffixFn.slice(0, suffixFn.indexOf("const knownTops"))) && /seededClient\(lcRecords\(top - SEED \+ 1, top\)/.test(rebaseFn)
-  && /const persist = async \(\) => \{\s*const w = suffixWrite\(\);\s*if \(w\) \{ const sealed = await withSeals\(w, persistedTip\); if \(live\(\)\) detachStoreWrite\(store!, sealed, live\); \}\s*if \(LC\.chain\.length > REBASE_SPAN\) await rebase\(\);\s*\};/.test(namespv));
+  && /const persist = async \(\) => \{\s*const w = suffixWrite\(\), fact = markingFact\(\);\s*if \(w\) \{ const sealed = await withSeals\(fact \? \{ \.\.\.w, replaced: fact \} : w, persistedTip\); if \(live\(\)\) detachStoreWrite\(store!, sealed, live\); \} \/\/ MUTATE_FACT_MEMORY_ONLY\s*if \(LC\.chain\.length > REBASE_SPAN\) await rebase\(\);\s*\};/.test(namespv));
 ok("persist() is used only inside serialized ops: the runner's three and the adoption (the write is built under the lock)",
   adoptOp[0] > 0 && adoptOp[1] > adoptOp[0] && persistUses.length === 4 && persistUses.every(inLock));
 ok("the detached write is never awaited on the proof path (no await on detachStoreWrite or a store write in prepare)",

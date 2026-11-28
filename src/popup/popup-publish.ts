@@ -4,7 +4,7 @@ import { parseUnits, CAIRNX_PROPOSE_FEE } from "../core/cairnx.js";
 import { escapeHtml } from "./clearsign.js";
 import { call, refusedCopy, sentenceOutcome, thrownCopy } from "./popup-bridge.js";
 import { $, busy, msg, msgOutcome, val } from "./popup-dom.js";
-import { sentenceKeyOf } from "./sentences.js";
+import { sentenceKeyOf, REVEAL_ANYWAY } from "./sentences.js";
 import { currentExplorer } from "./popup-state.js";
 import { openPanel } from "./popup-panels.js";
 import { refreshBalance } from "./popup-balance.js";
@@ -56,6 +56,9 @@ async function seal() {
     }
   } catch (e: any) { const o = thrownCopy(e, "seal"); msg(o.text, o.cls); }
 }
+// Seals whose reveal the wallet could not check against the block headers (SEAL_UNPROVEN, [Q5]): their button reads
+// "Reveal anyway", and its click reveals without the check. Module state: a reopened popup asks the check again.
+const revealAnyway = new Set<string>();
 export async function renderSealed() {
   const list: any[] = await call("sealedClaims");
   const el = $("seal-list");
@@ -68,14 +71,15 @@ export async function renderSealed() {
       : s.maybe ? `Sealed <span class="dim">(anchor may not have landed: check the txid on the explorer)</span>` : `Sealed`;
     const right = s.revealed
       ? `<a href="${escapeHtml(explorerLink(currentExplorer, "tx", String(s.txid)))}" target="_blank" rel="noopener noreferrer">${escapeHtml(String(s.txid).slice(0, 10))}…${EXTERNAL_ICON}</a>`
-      : `<button class="mini" data-reveal="${escapeHtml(String(s.txid))}">Reveal</button>`;
+      : `<button class="mini" data-reveal="${escapeHtml(String(s.txid))}">${revealAnyway.has(String(s.txid)) ? REVEAL_ANYWAY : "Reveal"}</button>`;
     return `<div class="tx"><div class="tx-top"><span class="tx-kind">${status}</span><span class="dim">${when}</span></div>
       <div class="tx-sub"><span class="dim">${escapeHtml(String(s.claim).slice(0, 44))}</span>${right}</div></div>`;
   }).join("");
   el.querySelectorAll("[data-reveal]").forEach((b) => b.addEventListener("click", () => once(b as HTMLButtonElement, async () => {
     const id = (b as HTMLElement).dataset.reveal!; busy("Revealing…");
-    const r = await call("revealClaim", id);
-    // a reveal the content server did not take carries no code ([Q3]); SEAL_UNKNOWN is [Q4]; SEAL_NOT_MINED keeps its text
+    const r = await call("revealClaim", id, ...(revealAnyway.has(id) ? [true] : []));
+    if (r && r.code === "SEAL_UNPROVEN") revealAnyway.add(id); else revealAnyway.delete(id);
+    // a reveal the content server did not take carries no code ([Q3]); SEAL_UNKNOWN is [Q4], SEAL_UNPROVEN [Q5]; SEAL_NOT_MINED keeps its text
     const key = r && !r.ok ? (r.code ? sentenceKeyOf(r) : "Q3") : null;
     if (r && r.ok) msg("Revealed: now public, and provably committed earlier.", "ok");
     else if (key) msgOutcome(sentenceOutcome(key, r.code, key === "Q3" && Number.isSafeInteger(r.status) ? `(HTTP ${r.status})` : undefined));

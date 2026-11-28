@@ -12,6 +12,8 @@
 //        and code, not [S9]'s "Could not load your coins"; a page's send refused VERIFY_UNAVAILABLE keeps [S9], and so
 //        does a renew, read as popup-nameaction.ts reads it; (10f) a token fill (an attest signed as a fill) reads as
 //        a fillOffer does. (10a), (10d) and (10f) red on fc8ec07.
+//   (11) a reveal the wallet could not check (SEAL_UNPROVEN) asks "Reveal anyway", whose click carries the
+//        acknowledgement; red on 25b3c12.
 // A "Failed" on an ambiguous submit invites the site's retry, which pays twice when the first transaction lands.
 // Run: npx tsx test/approve-outcome-dom.test.mjs   (offline)
 import { SENTENCES } from "../src/popup/sentences.ts";
@@ -116,5 +118,23 @@ o = await outcome(null);
 check(`(7) an answered throw on a page's send is [R1], its text under Details (${o.text})`, o.text === SENTENCES.R1.text && o.details.includes("something internal"));
 o = await outcome(null, { req: attest });
 check(`(5) honest: an answered throw on any other request keeps its own text until its slice words it (${o.text})`, o.text === "Failed: something internal" && o.cls === "msg err");
+
+// (11) a reveal the wallet could not check against the headers (SEAL_UNPROVEN, test/seal-reveal-proof.test.mjs): the
+// worker keeps the request queued; the window paints [Q5] with "Reveal anyway" and "Cancel", and that click sends the
+// acknowledgement bound to the request and its seal txid. The first click carries none (the production call shape).
+{
+  const args = [];
+  state.pending = [{ id: "s1", method: "revealClaim", origin: "https://dapp.example", params: "0x" + "5e".repeat(32) }];   // a page's params: the txid
+  await tick(); await armed();
+  handlers.resolve = (...a) => { args.push(a); if (args.length === 1) return { done: false, ok: false, code: "SEAL_UNPROVEN", error: "unproven" }; state.pending = []; return { done: true, ok: true }; };
+  registry.get("btn-approve")._listeners.click(); await flush(20);
+  await armed();
+  const shown = String(registry.get("req").innerHTML).includes(SENTENCES.Q5.text);
+  check(`(11a) SEAL_UNPROVEN: [Q5] on the request, "Reveal anyway" and "Cancel", and the first click sent no acknowledgement (${registry.get("btn-approve").textContent}, ${registry.get("btn-reject").textContent})`,
+    shown && registry.get("btn-approve").textContent === "Reveal anyway" && registry.get("btn-reject").textContent === "Cancel" && args[0].length === 4 && args[0][4] === undefined);
+  registry.get("btn-approve")._listeners.click(); await flush(20);
+  check(`(11b) "Reveal anyway" sends the acknowledgement for this request and its txid (${JSON.stringify(args[1]?.[4])})`,
+    JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "s1", sealTxid: "0x" + "5e".repeat(32) }) && msgEl().textContent === "Approved.");
+}
 
 done("approve-outcome-dom");

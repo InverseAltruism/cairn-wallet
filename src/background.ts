@@ -209,7 +209,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "switchAccount": { const r = await wallet.switchAccount(args[0]); await emitConnected("accountsChanged", []); return r; }
     case "renameAccount": return wallet.renameAccount(args[0], args[1]);
     case "removeAccount": return wallet.removeAccount(args[0], args[1]); // args[1] = password (A2: imported-key removal re-auth)
-    case "balance": return wallet.balance();
+    case "balance": return wallet.balance(args[0]); // args[0] = a review gate's amount (node.ts balance), absent for the plain read
     case "csdMarket": return wallet.csdMarket(); // the balance's USD line (display only; popup-only, READ_ONLY)
     // BP4/N11: prewarm the shared PoW light client off the click path (popup open), so the first fill or name
     // verify skips the O(chain) snapshot restore. Popup-only (never in DAPP_METHODS): it spends no funds and
@@ -222,9 +222,9 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "send": return wallet.send(args[0], args[1], args[2], args[3], args[4]); // args[3] = expectSigner (A1 popup snapshot), args[4] = the name
     // popup-only coin maintenance (deliberately NOT in DAPP_METHODS; a dApp must not restructure the user's coins)
     case "consolidate": return wallet.consolidate(args[0]);
-    case "consolidatePreview": return wallet.consolidatePreview(args[0]);
+    case "consolidatePreview": return wallet.consolidatePreview(args[0], args[1] === true); // args[1]: the merge sheet's read (node.ts)
     case "maxSendable": return wallet.maxSendable(args[0]); // the send sheet's Max (popup-only; verifies coins, signs nothing)
-    case "pendingMerge": return wallet.pendingMerge(args[0]); // merge-in-flight probe (feeds the popup pending line); writes only its own bookkeeping latches; in READ_ONLY_METHODS because it must never extend the idle lock
+    case "pendingMerge": return wallet.pendingMerge(args[0], args[1]); // merge-in-flight probe (feeds the popup pending line); writes only its own bookkeeping latches; in READ_ONLY_METHODS because it must never extend the idle lock
     case "cairnPost": return wallet.cairnPost(args[0]);
     case "cairnxAssets": return wallet.cairnxAssets();
     case "cairnxTokens": return wallet.cairnxTokens();
@@ -259,10 +259,10 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "disconnectSite": { const r = await revokeConsent(args[0]); emitToOrigin(args[0], "accountsChanged", []); emitToOrigin(args[0], "disconnect", { reason: "disconnected" }); return r; } // tell the page it lost access (audit DISC-MISSING + EIP disconnect)
     case "pending": return [...pending.entries()].map(([id, p]) => ({ id, origin: p.origin, method: p.method, params: p.params, first: p.first }));
     case "openApproval": return openApprovalWindow(); // raise the clear-signing window (toolbar-popup "Review")
-    case "resolve": return resolvePending(args[0], args[1], args[2], args[3], args[4]); // (id, approve, displayedSigner?, displayedTokenQuote?, reservationAck?)
+    case "resolve": return resolvePending(args[0], args[1], args[2], args[3], args[4]); // (id, approve, displayedSigner?, displayedTokenQuote?, ack? (a reservation's or a reveal's))
     case "history": return wallet.history();
     case "sealClaim": return wallet.sealClaim(args[0], ownOrigin());
-    case "revealClaim": return wallet.revealClaim(args[0]);
+    case "revealClaim": return wallet.revealClaim(args[0], args[1] === true); // args[1] = the second click after SEAL_UNPROVEN
     case "sealedClaims": return wallet.sealedClaims();
     case "unrevealedSeals": return wallet.unrevealedSeals(args[0]); // the account removal warning's count (popup-only, READ_ONLY)
     default: throw new Error("unknown method: " + method);
@@ -292,6 +292,12 @@ function reservationAckFor(id: string, ack: unknown): string | undefined {
   const a = ack as { requestId?: unknown; fclaimTxid?: unknown } | null;
   if (!a || typeof a !== "object" || a.requestId !== id || typeof a.fclaimTxid !== "string") return undefined;
   return /^0x[0-9a-fA-F]{64}$/.test(a.fclaimTxid) ? a.fclaimTxid.toLowerCase() : undefined;
+}
+// The approval window's "Reveal anyway" after SEAL_UNPROVEN: honoured only for this request id and the seal txid it
+// names, which must be the request's own. Like the reservation's, it arrives only as a `resolve` argument.
+function revealAckFor(id: string, ack: unknown, txid: string): boolean {
+  const a = ack as { requestId?: unknown; sealTxid?: unknown } | null;
+  return !!a && typeof a === "object" && a.requestId === id && typeof a.sealTxid === "string" && a.sealTxid === txid;
 }
 // Put a request back at the head of the queue, where it was when the window approved it. It does not re-check the
 // queue caps: requests that arrived while it was in flight stay queued, so a site can sit one above its cap per
@@ -369,7 +375,16 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
     else if (p.method === "propose") result = await wallet.propose(p.params);
     else if (p.method === "attest") result = await wallet.attest({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote }); // W4 (B5d): thread the reviewed signer so a token-fill-confidence attest gets the fill path's ACCOUNT_CHANGED cross-check; RT-W2: + the reviewed quote
     else if (p.method === "sealClaim") result = await wallet.sealClaim(p.params, p.origin);
-    else if (p.method === "revealClaim") result = await wallet.revealClaim(revealFields(p.params).txid);
+    else if (p.method === "revealClaim") {
+      const txid = revealFields(p.params).txid;
+      result = await wallet.revealClaim(txid, revealAckFor(id, ack, txid));
+      // Nothing was revealed: the request goes back to the window for its second click, unless the window has closed.
+      if (result?.code === "SEAL_UNPROVEN") {
+        if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
+        requeueFront(id, p);
+        return { done: false, ok: false, code: result.code, error: result.error };
+      }
+    }
     // Plain transfer. Reachable from a dApp ONLY through this approval path (the user
     // saw the recipient/amount/fee in the approve window). We read ONLY to/amount/fee
     // or outputs[]; never any caller-supplied inputs/UTXOs/change address; node.send*

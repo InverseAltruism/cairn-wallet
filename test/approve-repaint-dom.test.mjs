@@ -24,7 +24,7 @@
 //   PAIRED HAPPY-PATH: case (4), a single request renders the exact same balance-after string as before.
 //
 // W8 (AW-4, the FIFTH latch, FEE BURN): armNfinalizeGate's verdict note is written with
-// insertAdjacentHTML into $("req") — the very element the rebuild destroys — and its latch (nfinForId) is
+// insertAdjacentHTML into $("req"), the very element the rebuild destroys, and its latch (nfinForId) is
 // NOT in W1's reset line. So the nfinalize/nrenew/nset fee-burn warning ("this name is a pending
 // reservation … the fee burned") was still silently lost across an idle auto-lock and unlock, inside W1's
 // own stated rule. The fix re-attaches the ALREADY-SETTLED verdict; it must NOT re-arm the gate, because
@@ -57,6 +57,7 @@ const ME = "0x" + "ab".repeat(20);
 const RCPT_A = "0x" + "31".repeat(20);
 const RCPT_B = "0x" + "52".repeat(20);
 const counts = { balance: 0, history: 0 };
+const balanceNeeds = [];   // the amount each balance read was asked to cover (node.ts balance, a gate read)
 const state = { unlocked: true, pending: [] };
 let tradeApi = "";   // set for the W8 section; the gate is the only reader and it returns early before this on a `send`
 let nextBalance = 100_00000000;
@@ -64,8 +65,9 @@ let holdNextBalance = false, releaseHeldBalance = null;
 const handlers = {
   status: () => ({ unlocked: state.unlocked, accounts: [{ label: "Main", addr: ME }], active: 0, addr: ME, tradeApi }),
   pending: () => state.pending,
-  balance: () => {
+  balance: (need) => {
     counts.balance++;
+    balanceNeeds.push(need);
     if (holdNextBalance) { holdNextBalance = false; return new Promise((res) => { releaseHeldBalance = (b) => res(b); }); }
     return { confirmed: nextBalance };
   },
@@ -131,6 +133,8 @@ nextBalance = 250_00000000;
 state.pending = [sendReq("a2", RCPT_A, 2_00000000)];
 await tick(); await flush();
 check("(2) a normal send approval fires EXACTLY ONE balance call", counts.balance === 1);
+check(`(2) ...a gate read for the request's debit, amount plus fee (${balanceNeeds.at(-1)}): one host's short answer does not keep Approve down while the other host answers in time (test/hosts-short-answer.test.mjs)`,
+  balanceNeeds.at(-1) === 2_00000000 + 1_000_000);
 check("(2) ...and EXACTLY ONE history call", counts.history === 1);
 for (let i = 0; i < 9; i++) { await tick(); await flush(3); }   // 9 ticks = ~10.8s at the 1.2s interval
 check("(2) 9 poll ticks (about 10.8s of the 1.2s poll) add ZERO balance calls", counts.balance === 1);
@@ -178,7 +182,7 @@ const RENEW = buildNameRenew({ name: "satoshi" });
 const nrenewReq = (id) => ({
   id, method: "propose", origin: "https://cairn-substrate.com",
   // the treasury output value is not under test here (the underpayment warning needs a live tip and this
-  // request carries none) — it is present because production's nrenew propose always carries it
+  // request carries none); it is present because production's nrenew propose always carries it
   params: { domain: CAIRNX_DOMAIN, uri: RENEW.uri, payloadHash: RENEW.payloadHash, fee: 1_000_000, outputs: [{ to: TREASURY_ADDR, value: 100_000_000 }] },
 });
 const noteRe = /pending reservation, not a finalized registration/;

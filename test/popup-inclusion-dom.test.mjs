@@ -21,10 +21,11 @@ const UTXOS = [{ txid: id("01"), vout: 0, value: 5e8, confirmations: 9 }];
 let history = [];
 let merge = { pending: false, amount: 0, maybe: false, stuck: false };
 const mergeCalls = [];
+const mergeArgs = [];   // every argument of each pendingMerge call (history.ts reads the second: the balance's host)
 const h = {
   status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
   balance: () => ({ confirmed: 100e8, utxos: UTXOS }),
-  pendingMerge: (utxos) => { mergeCalls.push(utxos); return merge; },
+  pendingMerge: (...args) => { mergeCalls.push(args[0]); mergeArgs.push(args); return merge; },
   cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }),
   cairnxTokens: () => ({ ok: true, tokens: [] }),
   prewarmSpv: () => ({ ok: true }),
@@ -78,6 +79,17 @@ check("(6) the refresh repainted the open activity list: a1 settled, no marker",
 merge = { pending: false, amount: 0, maybe: false, stuck: false };
 await refresh();
 check("(6) the merge line hides once nothing is open", byId("merge-pending").hidden === true);
+// ── (5b) the balance answer's host reaches the reconcile (history.ts pendingMerge: the second host's coin set does not
+//   clear a maybe row). RED-FIRST: drop `via` from updateMergePending's call in popup-balance.ts and the first fails.
+{
+  const plain = h.balance;
+  h.balance = () => ({ confirmed: 100e8, utxos: UTXOS, via: "backup" });
+  await refresh();
+  check(`(5b) a balance the second host answered: pendingMerge gets its utxos and "backup" (${JSON.stringify(mergeArgs.at(-1)?.slice(1))})`, mergeArgs.at(-1)?.length === 2 && mergeArgs.at(-1)[1] === "backup" && mergeArgs.at(-1)[0] === UTXOS);
+  h.balance = plain;
+  await refresh();
+  check(`(5b) paired: a balance the main host answered: the call carries the utxos alone, the production shape (${mergeArgs.at(-1)?.length} argument)`, mergeArgs.at(-1)?.length === 1);
+}
 
 // ── (6b) a post whose text the server refused for good (flushPending marks its row bodyRefused) ────────────
 //   RED-FIRST: drop the bodyRefused read in popup-history.ts and the row reads "Posted" again.

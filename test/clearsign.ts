@@ -552,7 +552,7 @@ ok("BIDI-1: plain text is unchanged (no false neutralization)", escapeHtml("alic
 // nameCheck and nameCautionHtml read one branch selector, so the review row's tier cannot drift from its copy: positive
 // exactly on the two-sources-agree copy at a depth that can no longer reorg, caution on every other branch.
 // RED-FIRST: give nameCheck its own copy of the branch rules without the soleSource or disagree test and the matching
-// row below fails; drop the lowDepth test and the depth row fails.
+// row below fails; drop the lowDepth test and the depth row fails; drop `&& !above.length` and the [A13] row fails.
 {
   const base = { name: "alice", verified: true, sources: 2 };
   const cases: [string, any, "ok" | "caution"][] = [
@@ -572,6 +572,10 @@ ok("BIDI-1: plain text is unchanged (no false neutralization)", escapeHtml("alic
   ok("nameCheck: no name, no row", nameCheck({ name: null }).length === 0);
   ok(`NAME_SAFE_DEPTH is 3 (${NAME_SAFE_DEPTH})`, NAME_SAFE_DEPTH === 3);
   ok("nameCheck carries the badge line, escaped", nameCheck({ ...base, badge: "<i>x</i>" })[0]!.html.includes(`<span class="check-line">&lt;i&gt;x&lt;/i&gt;</span>`));
+  // [A13] above the paragraph on the agree branch (a recovery both servers agree on, its holding older than the newest
+  // table entry, a unioned record above the fork): the paragraph is not positive under an amber line.
+  const above = nameCheck({ ...base, aboveHtml: ["A13 line"] }) as any[];
+  ok(`nameCheck: [A13] above the agree paragraph, both rows caution (${above.map((c) => c.tier).join(", ")})`, above.length === 2 && above[0].html === "A13 line" && above.every((c) => c.tier === "caution") && /name servers agree\.<\/b>/.test(above[1].html));
 }
 
 

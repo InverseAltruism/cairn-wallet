@@ -19,6 +19,7 @@ import type { SpvPin } from "./spvpin.js";
 import { sealKeyGetter } from "./spvseal.js";
 import { openHeaderStore } from "./headerstore.js";
 import { liveFillSpvSource, provenOfferPayto } from "./fillspv.js";
+import { txidInBlock } from "./spvbind.js";
 import { refuse } from "./refuse.js";
 import { attestFields, fillFields, proposeFields, sealFields } from "./signfields.js";
 import { readNameRecord, nameActSignVerdict, CONFIRM_OTHER_OWNER, NAME_READ_TIMEOUT_MS } from "./namegate.js";
@@ -143,10 +144,11 @@ export class Wallet {
   private hist: TxHistory;
   private claims: SealedClaims;
   constructor(private store: Store, private session: Store | null = null) {
-    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc });
+    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height) });
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
       api: () => this.api, vaultKey: () => this.vaultKey, salt: () => this.salt, iter: () => this.iter,
+      provenMined: (txid, height) => this.provenMined(txid, height),
     });
   }
 
@@ -613,8 +615,10 @@ export class Wallet {
     return { total, to: os.length === 1 ? String(os[0]?.to) : `${os.length} recipients` };
   }
 
-  balance() {
-    const answer = node.balance(this.rpc, this.addr());
+  // `need`: the amount a gate compares the balance with (node.ts balance); anything but a non-negative safe integer reads
+  // as none, the plain read.
+  balance(need?: unknown) {
+    const answer = node.balance(this.rpc, this.addr(), Number.isSafeInteger(need) && Number(need) >= 0 ? Number(need) : undefined);
     answer.then(() => this.releaseHeaders(), () => this.releaseHeaders());
     return answer;
   }
@@ -799,11 +803,17 @@ export class Wallet {
     await this.hist.maybeRecord(hk, r, { type: "consolidate", merged: r.merged, amount: r.total, fee });
     return r;
   }
-  consolidatePreview(fee = 1_000_000) { return node.consolidatePreview(this.rpc, this.addr(), fee); }
+  consolidatePreview(fee = 1_000_000, forMerge = false) { return node.consolidatePreview(this.rpc, this.addr(), fee, forMerge); }
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee)); }
 
-  pendingMerge(utxos?: { txid: string; vout?: number }[]): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> { return this.hist.pendingMerge(utxos); }
+  // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
+  pendingMerge(utxos?: { txid: string; vout?: number }[], via?: unknown): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> { return this.hist.pendingMerge(utxos, via === "backup" ? "backup" : undefined); }
+  // The light client's proof that `txid` is in the verified block at `height` (spvbind.ts txidInBlock); a source that
+  // cannot be built proves nothing.
+  private provenMined(txid: string, height: number): Promise<boolean> {
+    return this.spvSource().then((s) => txidInBlock(s, txid, height), () => false);
+  }
 
   // Multi-output transfer (1→many). fee default 0.01 CSD. Inputs are chosen internally
   // by node.sendMany; callers never supply UTXOs. History records the total + primary
@@ -1064,7 +1074,8 @@ export class Wallet {
     await this.hist.maybeRecord(hk, r, { type: "seal", domain, fee });
     return r;
   }
-  revealClaim(txid: string) { return this.claims.revealClaim(txid); }
+  // `unproven`: the user's second click after SEAL_UNPROVEN (claims.ts revealClaim).
+  revealClaim(txid: string, unproven = false) { return this.claims.revealClaim(txid, unproven === true); }
   sealedClaims(): Promise<any[]> { return this.claims.sealedClaims(); }
   /** The removal warning's count: unrevealed sealed claims of the account `addr` (popup-only). */
   unrevealedSeals(addr: string): Promise<number> { return this.claims.unrevealedCount(String(addr)); }
