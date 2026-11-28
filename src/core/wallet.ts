@@ -19,6 +19,7 @@ import type { SpvPin } from "./spvpin.js";
 import { sealKeyGetter } from "./spvseal.js";
 import { openHeaderStore } from "./headerstore.js";
 import { liveFillSpvSource, provenOfferPayto } from "./fillspv.js";
+import { txidInBlock } from "./spvbind.js";
 import { refuse } from "./refuse.js";
 import { attestFields, fillFields, proposeFields, sealFields } from "./signfields.js";
 import { readNameRecord, nameActSignVerdict, CONFIRM_OTHER_OWNER, NAME_READ_TIMEOUT_MS } from "./namegate.js";
@@ -143,7 +144,7 @@ export class Wallet {
   private hist: TxHistory;
   private claims: SealedClaims;
   constructor(private store: Store, private session: Store | null = null) {
-    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc });
+    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height) });
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
       api: () => this.api, vaultKey: () => this.vaultKey, salt: () => this.salt, iter: () => this.iter,
@@ -803,7 +804,14 @@ export class Wallet {
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee)); }
 
-  pendingMerge(utxos?: { txid: string; vout?: number }[]): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> { return this.hist.pendingMerge(utxos); }
+  // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
+  pendingMerge(utxos?: { txid: string; vout?: number }[], via?: unknown): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> { return this.hist.pendingMerge(utxos, via === "backup" ? "backup" : undefined); }
+  // The light client's proof that `txid` is in the block at `height` (spvbind.ts txidInBlock): true when its verified
+  // block holds it, false when the block binds without it, null when the headers or the body could not be read.
+  private provenAt(txid: string, height: number): Promise<boolean | null> {
+    return this.spvSource().then((s) => txidInBlock(s, txid, height), () => null);
+  }
+  private provenMined(txid: string, height: number): Promise<boolean> { return this.provenAt(txid, height).then((v) => v === true); }
 
   // Multi-output transfer (1→many). fee default 0.01 CSD. Inputs are chosen internally
   // by node.sendMany; callers never supply UTXOs. History records the total + primary

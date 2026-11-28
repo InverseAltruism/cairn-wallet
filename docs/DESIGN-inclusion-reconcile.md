@@ -11,7 +11,10 @@ Every open history row is settled from chain state, not the clock. An open row i
 bookkeeping fields on the row.
 
 - Included: the txid is in the caller's utxo set, the node reports it mined, or it is in the mined utxo set. The row
-  drops `maybe`, `stuck` and `gone`; a merge also latches `confirmed`, because the next step spends its output.
+  drops `maybe`, `stuck` and `gone`; a merge also latches `confirmed`, because the next step spends its output. A
+  `maybe` row is included only on the main host's word: a utxo set or a "mined" from the second host leaves it open,
+  unless the light client proves the txid in the verified block at the height that host names
+  (test/history-host-marks.test.mjs).
 - `gone`: one of the row's kept inputs (up to `INCLUSION_INPUTS_KEPT`, 8) is missing from the mined utxo set
   (`/utxos-all`) while the tx is not mined, at two different tips. Any later reading that disagrees clears it. It
   also needs the RPC's status read to be `definite` (behind the Cairn proxy: both node backends' mempool reads

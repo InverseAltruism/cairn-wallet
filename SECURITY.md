@@ -117,7 +117,10 @@ main answer ends that window. With both hosts healthy the second host gets no
 read at all. The popup says "Using Cairn's backup server." under a balance it answered. One spend reads one host: the
 host that answered its coin list answers every source transaction read, so the coin-value check above runs on that
 host exactly as on the main host, and a forged body there refuses `VERIFY_TAMPER` (test/hosts-spend-pin.test.mjs). A
-history reconcile pass stays on the host that answered its tip.
+history reconcile pass stays on the host that answered its tip. When that is the second host, or the second host
+answered the balance whose coins the pass reads, its coin lists and its "mined" do not clear a row's maybe mark
+(below): its "mined" clears it only when the light client proves the transaction in the verified block at the height
+it names, a header sync to that height and one block read (test/history-host-marks.test.mjs section 1).
 
 The name check of a send to a name does not use the second host for its node and header reads in this release: the
 chain tip, the headers and the name's blocks come from the main host only (`src/core/namespv.ts`), as in 0.3.4. With

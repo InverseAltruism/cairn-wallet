@@ -2,7 +2,7 @@
 // reads it back; nothing here signs.
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
-import { firstAnswer } from "./hosts.js";
+import { firstAnswer, hostsFor } from "./hosts.js";
 import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, type TxInclusion } from "./inclusion.js";
 
 // Per-account storage namespaces; keep each account's activity + secrets separate.
@@ -32,7 +32,9 @@ const isOpenRow = (x: any): boolean => !!x && (x.maybe || isMergeCandidate(x) ||
 
 // The wallet state a record store reads when it acts: whether the wallet is unlocked (a write waits for an
 // unlock), whether reset() wiped it (nothing of the old wallet may land again), the active account and the node RPC.
-export interface RecordHost { unlocked(): boolean; wiped(): boolean; addr(): string; rpc(): string }
+// `provenMined`: whether the light client proves `txid` in the verified block at `height` (spvbind.ts txidInBlock);
+// without it nothing is proven.
+export interface RecordHost { unlocked(): boolean; wiped(): boolean; addr(): string; rpc(): string; provenMined?(txid: string, height: number): Promise<boolean> }
 
 // Per-account transaction history in the store under histKey(addr): the recording chokepoint (maybeRecord),
 // its write chain, rows parked in RAM when a write fails or the wallet is locked, and the inclusion reconcile
@@ -269,7 +271,11 @@ export class TxHistory {
   // most INCLUSION_READS_MAX status reads (each 2 to 4 node reads behind the proxy's caches), one per row per
   // block (`chkTip`), and one mined-utxo read when a status came back unknown. Reads stay OUTSIDE histChain
   // (a read inside it would park send()'s own history write behind a hung RPC); the chained step re-reads.
-  async pendingMerge(utxos?: { txid: string; vout?: number }[]): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
+  // A maybe row is settled included only by the main host's word (its coin set or its "mined") or by the light
+  // client's proof of the txid in the block another host names; another host's coin set or "mined" alone leaves the
+  // row open (SECURITY.md, "The second Cairn server"). `via`: the balance answer that carried `utxos` came from the
+  // second host (node.ts balance).
+  async pendingMerge(utxos?: { txid: string; vout?: number }[], via?: "backup"): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
     const quiet = { pending: false, amount: 0, maybe: false, stuck: false };
     const addr = this.w.addr(), k = histKey(addr); // captured once (F5): history, latch and balance stay on ONE account
     // pre-read ONLY for the early return, the fetch decision and the read list; the chained work RE-READS fresh.
@@ -277,13 +283,14 @@ export class TxHistory {
     const hasCandidates = peek.some(isMergeCandidate);
     // Nothing to derive AND nothing reconcilable against a caller-supplied utxo set: no network at all.
     if (!hasCandidates && !(utxos && peek.some(isOpenRow))) return quiet;
-    let set = utxos;
-    if (!set) { try { ({ utxos: set } = await node.balance(this.w.rpc(), addr)); } catch { return quiet; } }
+    let set = utxos, setByMain = via !== "backup";
+    if (!set) { try { const b = await node.balance(this.w.rpc(), addr); set = b.utxos; setByMain = b.via !== "backup"; } catch { return quiet; } }
     // filter hostile/degenerate elements (0.2.57, reviewer nit): a null utxo entry from a hostile RPC
     // used to throw here and land in the caller's ambiguous catch; a misleading "pending unknown".
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));
-    const open = peek.filter((x) => isOpenRow(x) && !present.has(String(x.txid).toLowerCase()));
-    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null };
+    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setByMain || !x.maybe);
+    const open = peek.filter((x) => isOpenRow(x) && !settledBySet(x));
+    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, byMain: false, proven: new Set<string>() };
     return this.inHistChain(async () => {
       if (!this.w.unlocked()) return quiet;
       // RE-READ inside the chain: the pre-network read above is stale across the reads, and writing it
@@ -294,7 +301,11 @@ export class TxHistory {
         if (!isOpenRow(e)) continue;
         const id = String(e.txid).toLowerCase();
         const st = reads.states.get(id) ?? null;
-        const verdict = present.has(id) || reads.mined?.txids.has(id) ? "included" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
+        const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
+        const claimed = present.has(id) || minedByReads;
+        const settled = settledBySet(e) || (minedByReads && (reads.byMain || !e.maybe)) || reads.proven.has(id);
+        // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone
+        const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
         if (verdict === "included") {
           delete e.maybe; delete e.stuck; delete e.gone; delete e.goneTip;
           if (e.type === "consolidate") e.confirmed = true;
@@ -323,19 +334,27 @@ export class TxHistory {
   // mined utxo set once if any status came back unknown. No tip: no chain-derived step this pass.
   // A mined set the node cut (`complete` false) still proves a listed tx included, never an input spent elsewhere.
   // The pass stays on the host that answered the tip (hosts.ts firstAnswer), so its tip, statuses and mined set are one
-  // host's view.
-  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null }> {
-    const states = new Map<string, TxInclusion>();
+  // host's view. `byMain`: that host is the main host. From another host, a maybe row it reports mined is checked with
+  // the light client (`proven`); a proof costs a header sync to that height and one block read, never on the main host.
+  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; byMain: boolean; proven: Set<string> }> {
+    const states = new Map<string, TxInclusion>(), proven = new Set<string>();
     const got0 = await firstAnswer(this.w.rpc(), node.tipAt).catch(() => null);
     const t = got0?.value ?? 0, host = got0?.host ?? "";
-    if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null };
+    const byMain = !!got0 && host === hostsFor(this.w.rpc())[0];
+    if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, byMain, proven };
     const due = open.filter((x) => !(Number(x.chkTip) >= t) && !(x.gone && t - Number(x.chkTip) < INCLUSION_GONE_READ_INTERVAL)).slice(0, INCLUSION_READS_MAX);
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));
     due.forEach((x, i) => { const st = got[i]; if (st) states.set(String(x.txid).toLowerCase(), st); });
-    if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null };
+    if (!byMain && this.w.provenMined) {
+      for (const x of due) {
+        const id = String(x.txid).toLowerCase(), st = states.get(id);
+        if (x.maybe && st?.state === "mined" && await this.w.provenMined(id, Number(st.height))) proven.add(id);
+      }
+    }
+    if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, byMain, proven };
     const list = await node.confirmedUtxos(host, addr);
     const live = (list?.utxos || []).filter((u) => u && u.txid != null);
     const mined = list ? { ops: new Set(live.map((u) => node.opKey(u.txid, u.vout))), txids: new Set(live.map((u) => String(u.txid).toLowerCase())), complete: list.complete } : null;
-    return { tip: t, states, mined };
+    return { tip: t, states, mined, byMain, proven };
   }
 }

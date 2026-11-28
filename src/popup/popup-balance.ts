@@ -60,10 +60,12 @@ function repaintRowAvatars() {
 // (sendRefused) can consult it synchronously; refreshed on every balance refresh, which runs on
 // open, after sends, and after merges; exactly the moments the state can change.
 export let mergePendingNow: { pending: boolean; amount: number; maybe: boolean; stuck: boolean } = { pending: false, amount: 0, maybe: false, stuck: false };
-async function updateMergePending(utxos: unknown) {
+// `via`: the balance answer's host mark, passed on only when the second host answered, so the reconcile does not take
+// that host's coin set as the main host's (history.ts pendingMerge).
+async function updateMergePending(utxos: unknown, via: unknown) {
   const line = $("merge-pending") as HTMLElement;
   try {
-    mergePendingNow = await call("pendingMerge", utxos);
+    mergePendingNow = await call("pendingMerge", utxos, ...(via === "backup" ? [via] : []));
     if (mergePendingNow?.pending) {
       line.textContent = mergePendingNow.stuck
         ? `Merge of ${fmtBalance(mergePendingNow.amount)} CSD still not included after ${INCLUSION_NOTICE_BLOCKS} blocks: check the explorer.`
@@ -104,7 +106,7 @@ export async function refreshBalance(settleIn = 0) {
   try {
     const b = await call("balance");
     if (seq !== balSeq) return;                // a newer refresh superseded this one
-    void updateMergePending(b.utxos);          // piggybacks the utxos this fetch already carried
+    void updateMergePending(b.utxos, b.via);   // piggybacks the utxos this fetch already carried
     el.classList.remove("loading", "stale", "failed");
     const note = $("bal-note") as HTMLElement;
     note.textContent = b.via === "backup" ? M11_BACKUP_SERVER : "";
