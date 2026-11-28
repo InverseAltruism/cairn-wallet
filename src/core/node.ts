@@ -99,9 +99,9 @@ async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promis
 // host's short answer does not close the gate while the other serves the funds (hosts.ts firstAnswerUnless), unless
 // the short answer is the main host holding a pending spend of this address (othersMayServe). A first answer that
 // covers it returns at once, with firstAnswer's requests.
-export async function balance(rpc: string, addr: string, need?: number): Promise<Balance & { via?: "backup" }> {
+// `order`: the account order, or the defaults for the reconcile's own read (history.ts pendingMerge).
+export async function balance(rpc: string, addr: string, need?: number, order: "defaults" | "user" = accountOrder()): Promise<Balance & { via?: "backup" }> {
   const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
-  const order = accountOrder();
   const { value, host } = need === undefined ? await firstAnswer(rpc, read, order) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, order, (f, stop) => othersMayServe(rpc, addr, f, stop));
   return isBackup(host) ? { ...value, via: "backup" } : value;
 }
@@ -414,7 +414,7 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
   try { first = await firstAnswer(rpc, (h) => balanceAt(h, addr), accountOrder()); }
   catch { return { error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" }; }
   const refused: Selected = { ...(await selectOnHost(first.host, first.value, needOf, verified)), host: first.host };
-  if (!("error" in refused) || hostsFor(rpc).length < 2 || !(await othersMayServe(rpc, addr, first))) return refused;
+  if (!("error" in refused) || !first.more || !(await othersMayServe(rpc, addr, first))) return refused;
   for (const { host, answer } of first.later()) {
     let list: Balance;
     try { list = await answer; } catch { continue; }
@@ -909,7 +909,7 @@ export async function consolidate(rpc: string, p: { fee: number }, priv: string)
   const verified = new Map<string, number>();
   const picked = await mergeOnHost(first.host, first.value.utxos, fee, verified);
   let chosen = picked, truncated = first.value.truncated;
-  if (!("pool" in picked) && hostsFor(rpc).length > 1 && await othersMayServe(rpc, addr, first)) {
+  if (!("pool" in picked) && first.more && await othersMayServe(rpc, addr, first)) {
     for (const { host, answer } of first.later()) {
       let list: Balance;
       try { list = await answer; } catch { continue; }

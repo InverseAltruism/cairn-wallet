@@ -25,15 +25,18 @@
 //       closes it; a proven read opens nothing.
 //   (15) the user's order, the user's server's window (A3, invariant 27): after its timeout the defaults go first and
 //       it HEDGE_MS after the last of them; its answer ends it; blackholed, it costs HEDGE_MS about once a minute.
-//   (16) three defaults: the next at HEDGE_MS or at once on a non-answer, the main host failing before, just after
-//       and long after the second was started, and the second failing while the third is pending.
+//   (16) three defaults: the next at HEDGE_MS, or at once when the latest one asked fails: the main host failing
+//       before, just after and long after the second was started, the second failing as the latest asked and while
+//       the third is pending.
 // Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3, 10); a submit or fixed
 // kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
 // (9); no U_WAIT timer (3); the defaults asked with U at once for an unprovable read (4); U's busy ending the read (2,
 // 10); `first` admitted for names (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a
 // decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport (11);
 // no settling when nothing was asked (12); the decision aborting the other requests (13); U asked at the same moment
-// as the first default inside the preference window, or no preference window (14); no window for U (15).
+// as the first default inside the preference window, or no preference window, or U admitted inside it whatever the
+// defaults' classes (14); no window for U, or a proven read opening it on any non-answer (15); the next default
+// started on any default's failure (16).
 // Run: npx tsx test/hosts-table.test.mjs   (offline, virtual time)
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -413,6 +416,11 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   await scenario("unprovable", "defaults", down);
   const races = await nextRead("unprovable", "defaults", { A2: { reply: { answer: "a2" }, after: 1_000 }, U: { reply: { answer: "u" } } });
   check(`(14) inside the window a default answering within HEDGE_MS decides, U not asked (${races.asked})`, races.asked === "A2@0" && races.result?.host === A2);
+  await scenario("unprovable", "defaults", down);
+  const gated = await nextRead("unprovable", "defaults", { A2: { reply: REPLY.busy, after: 100 }, A1: { reply: REPLY.timeout, after: 12_000 }, U: { reply: { answer: "u" } } });
+  check(`(14) inside the window U is still asked only while every default reply admits it: a busy default keeps it out (${gated.asked}; ${show(gated)})`, !gated.asked.includes("U") && busyOf(gated, A2));
+  await scenario("unprovable", "defaults", down);
+  await nextRead("unprovable", "defaults", { A2: { reply: { answer: "a2" }, after: 1_000 } });
   const closed = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(14) that default answer closed the window: U at U_WAIT_MS again (${closed.asked})`, closed.asked.endsWith(` U@${U_WAIT_MS}`));
   await scenario("unprovable", "defaults", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" } } });
@@ -450,6 +458,11 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   await scenario("proven", "user", { U: { reply: REPLY.transport }, A1: { reply: { answer: "a1" } } });
   const prov = await nextRead("proven", "user", { A1: { reply: { answer: "a1" } }, U: { reply: { answer: "u" } } });
   check(`(15) a proven read keeps the window too (${prov.asked})`, prov.asked === "A1@0");
+  for (const [cls, opens] of [["busy", false], ["malformed", false], ["proof", false], ["transport", true], ["5xx", true]]) {
+    await scenario("proven", "user", { U: { reply: REPLY[cls] }, A1: { reply: { answer: "a1" } } });
+    const n = await nextRead("proven", "user", { A1: { reply: { answer: "a1" } }, U: { reply: { answer: "u" } } });
+    check(`(15) a proven read U answers ${cls}: ${opens ? "its window opens" : "no window"} (${n.asked})`, opens ? n.asked === "A1@0" : n.asked === "U@0");
+  }
   const names = await scenario("names", "user", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } }, U: { reply: { answer: "u" } } });
   check(`(15) names unchanged by it (${names.asked})`, names.asked === "A1@0 A2@0 U@0");
   // Blackholed U, defaults healthy, one read every 5 s for 3 minutes: the reads that wait HEDGE_MS.
@@ -465,8 +478,9 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   check(`(15) a blackholed U costs HEDGE_MS on about one read a minute (${waited} of 36 reads in 180 s)`, waited >= 2 && waited <= 4);
 }
 
-// (16) three defaults (A1, A2, B): the next default at HEDGE_MS, or at once on a non-answer. The main host failing
-// before the second was started, just after, and long after; the second failing while the third is pending.
+// (16) three defaults (A1, A2, B): the next default at HEDGE_MS, or at once when the latest one asked replies without
+// an answer (section 2's ordering rule). The main host failing before the second was started, just after, and long
+// after; the second failing as the latest asked, and while the third is pending.
 {
   const B = { origin: "https://b.test", zone: "b.test", machine: "m2", role: "default", clearsMarks: false };
   const THREE = [A1, A2, B, U];
@@ -485,9 +499,10 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   }
   const ans = { answer: "b" };
   const rows = [
-    ["the main host fails before the second was started", { A1: { reply: REPLY.transport, after: 100 }, B: { reply: ans, after: 10 } }, "A1@0 A2@100 B@1600"],
-    ["the main host fails just after the second was started: the third at once", { A1: { reply: REPLY.transport, after: 1_600 }, B: { reply: ans, after: 10 } }, "A1@0 A2@1500 B@1600"],
+    ["the main host fails before the second was started: the second at once", { A1: { reply: REPLY.transport, after: 100 }, B: { reply: ans, after: 10 } }, "A1@0 A2@100 B@1600"],
+    ["the main host fails just after the second was started: the third still at the second's HEDGE_MS", { A1: { reply: REPLY.transport, after: 1_600 }, B: { reply: ans, after: 10 } }, "A1@0 A2@1500 B@3000"],
     ["the main host fails long after: the third was asked at its HEDGE_MS", { A1: { reply: REPLY.transport, after: 5_000 }, B: { reply: ans, after: 10 } }, "A1@0 A2@1500 B@3000"],
+    ["the second, the latest asked, fails: the third at once", { A2: { reply: REPLY.transport, after: 100 }, B: { reply: ans, after: 10 } }, "A1@0 A2@1500 B@1600"],
     ["the second fails while the third is pending: nothing more to ask", { A2: { reply: REPLY.transport, after: 1_600 }, B: { reply: ans, after: 500 } }, "A1@0 A2@1500 B@3000"],
   ];
   for (const [label, script, want] of rows) {

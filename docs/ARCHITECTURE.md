@@ -194,13 +194,16 @@ defaults, or the user's server) is chosen at the call site and never read from s
 `node.ts` (a review's tip, proposals, the balance, a spend's coin list, the merge preview) pass `sources.ts`
 `first()`, and the reconcile's reads pass the defaults. `first()` is `"user"` only when a user's server is set
 with `setUserHost(host, true)`; nothing calls the setter before the server field (pull request 4), so the list is
-the two defaults and the order the default order (test/hosts-account-order.test.mjs pins that). With three or more
-defaults the next one is asked at `HEDGE_MS` or at once on a non-answer, so the main host failing just after the
-second was started asks the third at once. Three windows, each 60 s and kept in the worker's memory: the main host
-last among the defaults after it failed a hedged read or another default answered first; in the default order, the
-user's server asked at `HEDGE_MS` instead of `U_WAIT_MS` after it decided an unprovable read every default failed
-by transport, timeout, redirect or 5xx (any default answer ends it); in the user's order, the user's server after
-the defaults after it gave a hedged read no answer or a default answered first (its answer ends it). The decision
+the two defaults and the order the default order (test/hosts-account-order.test.mjs pins that); the reconcile's
+reads, a merge row's balance included, keep the defaults. With three or more defaults the next one is asked
+`HEDGE_MS` after the one before, or at once when the latest one asked replies without an answer: the main host
+failing after the second was started leaves the third to its `HEDGE_MS`. Three windows, each 60 s and kept in the
+worker's memory: the main host last among the defaults after it failed a hedged read or another default answered
+first; in the default order and per kind, the user's server asked at `HEDGE_MS` instead of `U_WAIT_MS` (still only
+while every default reply admits it) after it decided an unprovable read every default failed by transport,
+timeout, redirect or 5xx (any default answer ends it); in the user's order, the user's server after the defaults,
+asked whatever their classes, after it gave a hedged read no answer (a proven read: only transport, timeout,
+redirect or 5xx) or a default answered first (its answer ends it). The decision
 aborts no request, so a late answer still moves the windows; a read's signal aborts only when the caller stops that
 host (`later()`). The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
 the last default reply once a default answered; a proven read opens the main-host-last window only on the main
@@ -210,7 +213,8 @@ refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5x
 Retry-After, the platform's TimeoutError or AbortError (the vendored client's own timer) as timeout, anything else
 as malformed. `hostsFor(rpc)` is the default hosts' RPC bases for the default RPC, else
 the RPC alone. `firstAnswer(rpc, read, first)` is `askHosts` with the unprovable row: it returns the first answer
-with its host's RPC base and `later()`, the other default hosts' answers on demand, reusing a read askHosts started;
+with its host's RPC base, `more` (another default host is there to ask) and `later()`, the other default hosts'
+answers on demand, reusing a read askHosts started;
 a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through
 it; a step that must stay on one host passes the host it got: a spend's source reads (`selectVerified`, `consolidate`) and a reconcile pass
 (`history.ts` `inclusionReads`). `balance()` adds `via: "backup"` when the second host answered. With `later()` a

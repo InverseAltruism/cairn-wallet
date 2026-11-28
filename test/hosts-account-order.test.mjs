@@ -3,10 +3,11 @@
 //       the defaults then it; first() is "user" only when it is set and put first; nothing under src/ calls the setter
 //       (the server field becomes its caller later; this pin goes with it).
 //   (2) with the user's server first and every host healthy: the send review's tip, the balance, a spend's coin list,
-//       the merge preview and a proposal ask it first; the reconcile's tip and status reads ask the main host, in the
-//       default order; with it not first, every read asks the main host first.
-// Mutations (each in a copy, each red): the reconcile passing the account order (2); the balance passing "defaults"
-// (2); first() ignoring `putFirst` (1).
+//       the merge preview, a proposal and a spend's coin list ask it first; the reconcile's reads (its tip, its
+//       status reads, a merge row's balance) ask the main host, in the default order; with it not first, every read
+//       asks the main host first.
+// Mutations (each in a copy, each red): the reconcile passing the account order, for its tip or for a merge row's
+// balance (2); the balance passing "defaults" (2); first() ignoring `putFirst` (1).
 // Run: npx tsx test/hosts-account-order.test.mjs   (offline)
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -77,14 +78,21 @@ const reconcile = async () => {
   await store.set(histKey(ADDR), [{ txid: "0x" + "33".repeat(32), type: "send", maybe: true, subTip: 4_990, inputs: [] }]);
   await hist.pendingMerge([]);
 };
+// a merge row and no coin list from the caller: the reconcile reads the balance itself
+const reconcileMerge = async () => {
+  await store.set(histKey(ADDR), [{ txid: "0x" + "34".repeat(32), type: "consolidate", maybe: true, subTip: 4_990, amount: 7, fee: 1, inputs: [] }]);
+  await hist.pendingMerge();
+};
 for (const putFirst of [true, false]) {
   setUserHost(U, putFirst);
   for (const [label, f] of Object.entries(reads)) {
     const who = await firstAsked(f);
     check(`(2) U ${putFirst ? "first" : "not first"}: ${label} asks ${putFirst ? "U" : "A1"} first (${who}; ${log.join(", ")})`, who === (putFirst ? "U" : "A1"));
   }
-  const who = await firstAsked(reconcile);
-  check(`(2) U ${putFirst ? "first" : "not first"}: the reconcile asks the main host first and never U (${log.join(", ")})`, who === "A1" && log.length >= 2 && !log.some((l) => l.startsWith("U ")));
+  for (const [label, f] of [["the reconcile", reconcile], ["the reconcile reading a merge row's balance itself", reconcileMerge]]) {
+    const who = await firstAsked(f);
+    check(`(2) U ${putFirst ? "first" : "not first"}: ${label} asks the main host first and never U (${log.join(", ")})`, who === "A1" && log.length >= 2 && !log.some((l) => l.startsWith("U ")));
+  }
 }
 setUserHost(null);
 

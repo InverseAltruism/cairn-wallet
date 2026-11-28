@@ -286,7 +286,7 @@ export class TxHistory {
     // Nothing to derive AND nothing reconcilable against a caller-supplied utxo set: no network at all.
     if (!hasCandidates && !(utxos && peek.some(isOpenRow))) return quiet;
     let set = utxos, setByMain = via !== "backup";
-    if (!set) { try { const b = await node.balance(this.w.rpc(), addr); set = b.utxos; setByMain = b.via !== "backup"; } catch { return quiet; } }
+    if (!set) { try { const b = await node.balance(this.w.rpc(), addr, undefined, "defaults"); set = b.utxos; setByMain = b.via !== "backup"; } catch { return quiet; } }
     // filter hostile/degenerate elements (0.2.57, reviewer nit): a null utxo entry from a hostile RPC
     // used to throw here and land in the caller's ambiguous catch; a misleading "pending unknown".
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));
