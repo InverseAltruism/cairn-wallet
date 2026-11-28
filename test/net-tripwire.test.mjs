@@ -3,9 +3,11 @@
 //   (1) the tree passes.
 //   (2) a planted case of each kind fails, with its file and line: fetch as a value outside net.ts (a call, a member of
 //       globalThis, a shorthand property, a string key), a CsdClient built outside the factory, one built without
-//       `fetch:`, a vendored LightClient built from a baseUrl, XMLHttpRequest, EventSource, sendBeacon.
+//       `fetch:`, a vendored LightClient built from a baseUrl, XMLHttpRequest, EventSource, sendBeacon, WebSocket,
+//       importScripts, CsdClient named outside net.ts (imported, aliased, through a namespace), LightClient named
+//       outside spvseed.ts and spvpin.ts.
 //   (3) what is not a request passes: `typeof fetch` in a type and in a value, `fetch:` as a key, the word in a comment
-//       or a string, net.ts's own call, a LightClient built from records or a client.
+//       or a string, net.ts's own call, a LightClient built from records in its two homes.
 // Run: npx tsx test/net-tripwire.test.mjs   (offline)
 import { join } from "node:path";
 import { netViolations, netViolationsIn, NET_HOME } from "../scripts/check-net.mjs";
@@ -32,6 +34,12 @@ const planted = [
   ["XMLHttpRequest", F, `export const x = new XMLHttpRequest();`],
   ["EventSource", "src/background.ts", `export const e = new EventSource("https://cairn-substrate.com/");`],
   ["sendBeacon", F, `navigator.sendBeacon("https://cairn-substrate.com/", "x");`],
+  ["WebSocket", F, `export const s = new WebSocket("wss://cairn-substrate.com/");`],
+  ["importScripts", "src/background.ts", `importScripts("https://cairn-substrate.com/x.js");`],
+  ["CsdClient imported outside net.ts", F, `import { CsdClient } from "../vendor/cairnx-spv.js"; export type C = CsdClient;`],
+  ["CsdClient imported under another name", F, `import { CsdClient as Client } from "../vendor/cairnx-spv.js"; export const c = new Client({ baseUrl: "x", fetch: (u: string) => u as any });`],
+  ["CsdClient through a namespace import", F, `import * as V from "../vendor/cairnx-spv.js"; export const c = new V.CsdClient({ baseUrl: "x", fetch: (u: string) => u as any });`],
+  ["LightClient outside spvseed.ts and spvpin.ts", "src/core/namespv.ts", `import { LightClient } from "../vendor/cairnx-spv.js"; LightClient.fromRecords([], {}, { checkpoints: {} });`],
 ];
 for (const [what, path, text] of planted) {
   const v = netViolationsIn(path, text);
@@ -46,7 +54,9 @@ const allowed = [
   ["the word in comments and strings", F, `// fetch( XMLHttpRequest EventSource sendBeacon\nexport const s = "fetch(x) new CsdClient({ baseUrl })";`],
   ["net.ts's own call", NET_HOME, `export const r = () => globalThis.fetch("https://cairn-substrate.com/");`],
   ["a CsdClient with fetch: in net.ts", NET_HOME, `import { CsdClient } from "../vendor/cairnx-spv.js"; export const c = new CsdClient({ baseUrl: "x", fetch: (u: string) => u as any });`],
-  ["a LightClient from records or a client", F, `import { LightClient } from "../vendor/cairnx-spv.js"; LightClient.fromRecords([], {}, { checkpoints: {} }); new LightClient({ client: undefined });`],
+  ["a LightClient from records in spvseed.ts", "src/core/spvseed.ts", `import { LightClient } from "../vendor/cairnx-spv.js"; LightClient.fromRecords([], {}, { checkpoints: {} });`],
+  ["a LightClient from records in spvpin.ts", "src/core/spvpin.ts", `import { LightClient } from "../vendor/cairnx-spv.js"; export type L = LightClient; LightClient.fromRecords([], {}, { checkpoints: {} });`],
+  ["the client names in a comment or string elsewhere", F, `// CsdClient LightClient WebSocket importScripts\nexport const s = "new CsdClient() new WebSocket()";`],
 ];
 for (const [what, path, text] of allowed) {
   const v = netViolationsIn(path, text);

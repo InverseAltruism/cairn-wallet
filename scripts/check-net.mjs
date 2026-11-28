@@ -1,13 +1,17 @@
 // The network tripwire: every request the wallet makes leaves through src/core/net.ts (netFetch, csdClient). build.mjs
 // aborts on a violation and test/net-tripwire.test.mjs runs it on the tree and on a planted case of each kind. It reads
-// the TypeScript syntax tree, so comments and strings never trip it.
+// the TypeScript syntax tree, so comments and strings never trip it. It is a regression tripwire, not a fence: computed
+// spellings (`globalThis["fe" + "tch"]`, `Reflect.get`) that work around it on purpose are not chased.
 import ts from "typescript";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 export const NET_HOME = "src/core/net.ts";
 // Ways out of the page that do not pass netFetch.
-const OTHER_WAYS = new Set(["XMLHttpRequest", "EventSource", "sendBeacon"]);
+const OTHER_WAYS = new Set(["XMLHttpRequest", "EventSource", "sendBeacon", "WebSocket", "importScripts"]);
+// The vendored clients, named only where they are built or held: the node client in net.ts (csdClient); the light
+// client in the two modules that build it from stored records (fromRecords, with no client and no baseUrl).
+const CLIENT_HOMES = new Map([["CsdClient", new Set([NET_HOME])], ["LightClient", new Set(["src/core/spvseed.ts", "src/core/spvpin.ts"])]]);
 
 const calleeText = (e) => (ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? `${calleeText(e.expression)}.${e.name.text}` : "");
 const bare = (e) => (e && (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e)) ? bare(e.expression) : e);
@@ -31,6 +35,7 @@ export function netViolationsIn(path, text) {
   const visit = (n) => {
     if (ts.isIdentifier(n)) {
       if (OTHER_WAYS.has(n.text)) at(n, `${n.text} (requests go through netFetch)`);
+      else if (CLIENT_HOMES.has(n.text) && !CLIENT_HOMES.get(n.text).has(path)) at(n, `${n.text} outside ${[...CLIENT_HOMES.get(n.text)].join(", ")} (use csdClient)`);
       else if (n.text === "fetch" && !home && !notAValue(n)) at(n, `fetch outside ${NET_HOME} (use netFetch)`);
     }
     if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression)) {
