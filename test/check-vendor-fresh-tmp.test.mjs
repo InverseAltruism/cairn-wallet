@@ -2,7 +2,7 @@
 // (it left one behind per run, 341 under /tmp on the maintainer host by 2026-10-14). Runs the real script with
 // TMPDIR pointed at a private dir: (1) a copy of the wallet whose package.json pins a csd-sdk version other than the
 // installed one, so the rebuild refuses and the gate exits 1; (2) a copy whose PROVENANCE lacks a package the
-// bundle's entry imports, which fails; (3) the gate in this tree, which passes with csd-anchors pinned outside the bundle.
+// bundle holds, which fails; (3) the gate in this tree, which passes with csd-anchors pinned outside the bundle.
 // Run: npx tsx test/check-vendor-fresh-tmp.test.mjs   (offline)
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, cpSync, symlinkSync, writeFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -34,7 +34,7 @@ try {
   check(`a rebuild that fails exits 1 through the gate's own message, not a crash (got ${code})`, code === 1 && /rebuild failed/.test(err) && /installed 0\.\d+\.\d+, package\.json pins 0\.0\.0/.test(err) && !/^\s+at /m.test(err));
   check(`...and leaves no temp dir behind (${leftovers(tmp1).join(",") || "none"})`, leftovers(tmp1).length === 0);
 
-  // The gate's packages are the ones the bundle's entry imports: a bundle package missing from PROVENANCE fails it,
+  // The gate's packages are the ones the bundle holds: a bundle package missing from PROVENANCE fails it,
   // and csd-anchors, a pinned @inversealtruism dev dependency outside the bundle, is not asked of PROVENANCE.
   const dropped = join(work, "dropped");
   mkdirSync(join(dropped, "src"), { recursive: true });

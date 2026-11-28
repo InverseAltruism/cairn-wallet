@@ -91,7 +91,8 @@ name makes a stale local file self-evident.
 3. **Vendor freshness:** after `npm ci`, `npm run verify:vendor` must pass. It rebuilds the SPV bundle and its
    `.d.ts` from the installed csd-sdk packages (the exact versions package.json pins, the integrity
    package-lock.json records) and requires both to be byte-identical to the committed files, and it checks the
-   sha256, package and `@noble` pins in `PROVENANCE.json`. No csd-sdk checkout is needed. CI runs the same gate in
+   sha256, package and `@noble` pins in `PROVENANCE.json` for every package the rebuild's metafile shows in the
+   bundle. No csd-sdk checkout is needed. CI runs the same gate in
    the `test` job of `ci.yml` and the `build` job of `release.yml`.
 4. **Green gate:** `npm run typecheck && npm test` (full suite) must pass; CI must be green on the tag. Before the
    tag is pushed, check that the commit it names is on `master`'s first-parent line (`release.yml` builds whatever

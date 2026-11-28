@@ -342,7 +342,11 @@ from the same export list, so the types are the packages' own. `src/vendor/PROVE
 each package's version and lockfile integrity, and the noble versions (read the file for the current values).
 `scripts/check-vendor-fresh.mjs` (`npm run verify:vendor`, run by CI and the release build) checks those pins, that
 the wallet's @noble pins equal the ones csd-crypto declares, and re-runs `scripts/build-spv-vendor.sh` into a temp
-dir: both files must be byte-identical to the committed ones.
+dir: both files must be byte-identical to the committed ones. The packages it checks are the ones that rebuild's
+esbuild metafile names: every package of ours whose code is in the bundle (named in the entry or not) must be a dev
+dependency recorded in PROVENANCE.json, PROVENANCE.json may name no other, every other package must be a noble one
+at its PROVENANCE version, and a nested second copy of a package or a file outside node_modules fails the gate
+(test/vendor-provenance-set.test.mjs). csd-anchors, a dev dependency the bundle does not hold, needs no entry.
 
 ## Manifest, icons, store
 
