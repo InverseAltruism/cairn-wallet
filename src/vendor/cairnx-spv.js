@@ -57,11 +57,11 @@ function bytesToHex(bytes) {
   abytes(bytes);
   if (hasHexBuiltin)
     return bytes.toHex();
-  let hex = "";
+  let hex2 = "";
   for (let i = 0; i < bytes.length; i++) {
-    hex += hexes[bytes[i]];
+    hex2 += hexes[bytes[i]];
   }
-  return hex;
+  return hex2;
 }
 var asciis = { _0: 48, _9: 57, A: 65, F: 70, a: 97, f: 102 };
 function asciiToBase16(ch) {
@@ -73,21 +73,21 @@ function asciiToBase16(ch) {
     return ch - (asciis.a - 10);
   return;
 }
-function hexToBytes(hex) {
-  if (typeof hex !== "string")
-    throw new Error("hex string expected, got " + typeof hex);
+function hexToBytes(hex2) {
+  if (typeof hex2 !== "string")
+    throw new Error("hex string expected, got " + typeof hex2);
   if (hasHexBuiltin)
-    return Uint8Array.fromHex(hex);
-  const hl = hex.length;
+    return Uint8Array.fromHex(hex2);
+  const hl = hex2.length;
   const al = hl / 2;
   if (hl % 2)
     throw new Error("hex string expected, got unpadded hex of length " + hl);
   const array = new Uint8Array(al);
   for (let ai = 0, hi = 0; ai < al; ai++, hi += 2) {
-    const n1 = asciiToBase16(hex.charCodeAt(hi));
-    const n2 = asciiToBase16(hex.charCodeAt(hi + 1));
+    const n1 = asciiToBase16(hex2.charCodeAt(hi));
+    const n2 = asciiToBase16(hex2.charCodeAt(hi + 1));
     if (n1 === void 0 || n2 === void 0) {
-      const char = hex[hi] + hex[hi + 1];
+      const char = hex2[hi] + hex2[hi + 1];
       throw new Error('hex string expected, got non-hex character "' + char + '" at index ' + hi);
     }
     array[ai] = n1 * 16 + n2;
@@ -619,14 +619,19 @@ function merkleRoot(txidsHex) {
   }
   return hx(layer[0]);
 }
+var MAX_MERKLE_LEVELS = 32;
 function verifyMerkleProof(txidHex, pos, branchHex, merkleRootHex) {
   try {
+    if (branchHex.length > MAX_MERKLE_LEVELS) return false;
+    if (!Number.isSafeInteger(pos) || pos < 0 || pos >= 2 ** branchHex.length) return false;
     let cur = hbFixed(txidHex, 32);
     let idx = pos;
     for (const sibHex of branchHex) {
       const sib = hbFixed(sibHex, 32);
+      const right = idx % 2 === 1;
+      if (right && hx(sib) === hx(cur)) return false;
       const buf = new Uint8Array(64);
-      if (idx & 1) {
+      if (right) {
         buf.set(sib, 0);
         buf.set(cur, 32);
       } else {
@@ -634,7 +639,7 @@ function verifyMerkleProof(txidHex, pos, branchHex, merkleRootHex) {
         buf.set(sib, 32);
       }
       cur = sha256d(buf);
-      idx >>= 1;
+      idx = Math.floor(idx / 2);
     }
     return hx(cur) === hx(hbFixed(merkleRootHex, 32));
   } catch {
@@ -676,8 +681,57 @@ function parseJsonExact(text) {
   return JSON.parse(text, exactIntReviver);
 }
 var DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+var ERROR_BODY_MAX_BYTES = 4096;
+var ERROR_BODY_WAIT_MS = 1e3;
+var LATE = /* @__PURE__ */ Symbol("late");
 var DEFAULT_RETRIES = 0;
 var finiteOr = (v, dflt) => v !== void 0 && Number.isFinite(v) ? v : dflt;
+async function errorBody(r, ms) {
+  if (!(ms > 0)) return void 0;
+  let timer;
+  const late = new Promise((res) => {
+    timer = setTimeout(() => res(LATE), ms);
+  });
+  const within = (p) => {
+    p.catch(() => void 0);
+    return Promise.race([p, late]);
+  };
+  const cut = (b) => new TextDecoder().decode(b.subarray(0, ERROR_BODY_MAX_BYTES));
+  try {
+    const body = r.body;
+    if (!body || typeof body.getReader !== "function") {
+      const t = await within(r.text());
+      return t === LATE ? void 0 : cut(new TextEncoder().encode(t));
+    }
+    const reader = body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (total < ERROR_BODY_MAX_BYTES) {
+      const step = await within(reader.read());
+      if (step === LATE) {
+        reader.cancel().catch(() => void 0);
+        return void 0;
+      }
+      if (step.done) break;
+      if (step.value) {
+        chunks.push(step.value);
+        total += step.value.length;
+      }
+    }
+    if (total >= ERROR_BODY_MAX_BYTES) reader.cancel().catch(() => void 0);
+    const buf = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) {
+      buf.set(c, off);
+      off += c.length;
+    }
+    return cut(buf);
+  } catch {
+    return void 0;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 var CsdClient = class {
   base;
   f;
@@ -700,11 +754,15 @@ var CsdClient = class {
     let lastErr;
     for (let attempt = 0; ; attempt++) {
       try {
+        const sent = Date.now();
         const r = await this.f(`${this.base}${path}`, { ...init, signal: AbortSignal.timeout(this.timeoutMs) });
         if (r.status >= 500 && attempt < maxRetries) {
           lastErr = new Error(`HTTP ${r.status}`);
-        } else if (!r.ok) throw Object.assign(new Error(`${init?.method ?? "GET"} ${path} \u2192 HTTP ${r.status}`), { terminal: r.status < 500 });
-        else return await this.readCapped(r, path);
+        } else if (!r.ok) {
+          const body = await errorBody(r, Math.min(ERROR_BODY_WAIT_MS, this.timeoutMs - (Date.now() - sent)));
+          const fields = body === void 0 ? { status: r.status } : { status: r.status, body };
+          throw Object.assign(new Error(`${init?.method ?? "GET"} ${path} \u2192 HTTP ${r.status}`), { terminal: r.status < 500 }, fields);
+        } else return await this.readCapped(r, path);
       } catch (e) {
         if (attempt >= maxRetries || e?.terminal) throw e;
         lastErr = e;
@@ -717,7 +775,7 @@ var CsdClient = class {
   /**
    * Read a response body as JSON with a hard byte ceiling (`maxResponseBytes`). Rejects an
    * oversized `Content-Length` up front, and otherwise streams the body and aborts the moment
-   * it exceeds the cap — so a malicious node cannot make us buffer a giant body and OOM before
+   * it exceeds the cap: so a malicious node cannot make us buffer a giant body and OOM before
    * we ever validate it (audit M2). Falls back to a size-checked `text()` on runtimes without a
    * streaming body (older MV3/Node), preserving the cap as a best effort.
    */
@@ -766,7 +824,7 @@ var CsdClient = class {
   }
   // The node returns application errors as `{ok:false, err}` with HTTP **200**, so a bare `get()`
   // can't see them. For endpoints whose `{ok:false}` result is useless to the caller (a missing
-  // block), surface it as a thrown error — otherwise a beyond-tip/not-found block flows downstream
+  // block), surface it as a thrown error: otherwise a beyond-tip/not-found block flows downstream
   // as a malformed object and crashes opaquely (e.g. the light client reading `header.prev`).
   async getOk(path) {
     const j = await this.get(path);
@@ -795,7 +853,7 @@ var CsdClient = class {
     return this.get(`/utxos/${addr}${opts.available === false ? "" : "?available=true"}`);
   }
   // getOk: a not-found proposal returns {ok:false}@200; without this the caller reads .domain/.uri off a
-  // malformed object instead of seeing the error (audit M6). (tx() deliberately keeps its bare get — its
+  // malformed object instead of seeing the error (audit M6). (tx() deliberately keeps its bare get: its
   // {ok:false} is a documented VALID "not yet in a block" state that waitForTx/verifyInputValues handle.)
   proposal(id) {
     return this.getOk(`/proposal/${id}`);
@@ -813,11 +871,11 @@ var CsdClient = class {
     return this.get("/mempool");
   }
   /**
-   * Await a txid reaching `confirmations` (default 1) — the submit-then-confirm flow every
+   * Await a txid reaching `confirmations` (default 1): the submit-then-confirm flow every
    * consumer was hand-rolling. Polls /tx + /tip; resolves {txid, height, confirmations};
-   * rejects on timeout (default 10 min — CSD blocks are ~2 min but the live miner is lumpy).
+   * rejects on timeout (default 10 min: CSD blocks are ~2 min but the live miner is lumpy).
    * A tx that drops OUT of the chain mid-wait (reorg) keeps polling until it re-confirms or
-   * times out — never resolves on a stale sighting.
+   * times out: never resolves on a stale sighting.
    * The count is `tip.height - tx.height + 1` from the RPC's own /tx and /tip answers, with no PoW
    * or inclusion check, so a lying RPC can over-state it. Gate funds on csd-light, not on this.
    */
@@ -841,7 +899,7 @@ var CsdClient = class {
   }
   /**
    * Broadcast a node-JSON tx (from @inversealtruism/csd-tx `txToNodeJson`).
-   * ⚠ The node returns `{ok:false, err}` with HTTP 200 on REJECTION — and **`txid` is populated even
+   * ⚠ The node returns `{ok:false, err}` with HTTP 200 on REJECTION, and **`txid` is populated even
    * then** (it's the computed id of the rejected tx). Callers MUST check `.ok`; reading `.txid`
    * alone mistakes a rejected tx for a broadcast one. Use `submitOrThrow` if you want a hard failure.
    */
@@ -1009,8 +1067,8 @@ var sameBytes = (a, b) => {
   for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return false;
   return true;
 };
-var hash32 = (hex, what) => {
-  const b = hb(hex);
+var hash32 = (hex2, what) => {
+  const b = hb(hex2);
   if (b.length !== 32) throw new Error(`${what} must be a 32-byte hash`);
   return b;
 };
@@ -1154,8 +1212,9 @@ var LightClient = class _LightClient {
    *   • MTP:          time > median of the last MTP_WINDOW header times ending at parent (inclusive)
    *   • future drift: time ≤ now() + MAX_FUTURE_DRIFT_SECS   (wall-clock, as the node does)
    * `window` is the chronological run preceding `height`; its last element IS the parent, so its
-   * tail of MTP_WINDOW headers is exactly the node's MTP walk. Without these, an attacker could grind
-   * timestamps to drive the LWMA toward POW_LIMIT.
+   * tail of MTP_WINDOW headers is exactly the node's MTP walk. Without these, a branch's times could run ahead of the
+   * clock; with them a branch timed at the LWMA's solvetime clamp, which lowers its difficulty, must fork far enough
+   * back to stay within MAX_FUTURE_DRIFT_SECS (README.md).
    *
    * Edge (safe-direction): right after a checkpoint seed shorter than MTP_WINDOW, the available window
    * can be shorter than the node's full MTP walk (which would reach below baseHeight). A truncated
@@ -1178,7 +1237,9 @@ var LightClient = class _LightClient {
    * only a small window, not a 27k-block genesis fetch. The seed is the trust anchor (PoW links
    * are still spot-checked, but seed bits aren't LWMA-re-derived; that's the explicit trade for
    * not syncing from genesis). chainwork becomes RELATIVE to the seed. `checkpointHash` MUST match
-   * the last seeded header.
+   * the last seeded header. That match is checked once, here: the seeded top is not pinned unless
+   * `checkpoints` lists its height, so without that entry `tryReorg` replaces it with a branch forking
+   * below it that carries more work than the chain it replaces.
    */
   seedTrusted(seed, checkpointHash) {
     if (this.chain.length) throw new Error("seedTrusted must be called on a fresh client");
@@ -1232,6 +1293,10 @@ var LightClient = class _LightClient {
    * Offer a competing branch (contiguous headers starting one above a common ancestor we hold).
    * Verifies it from the ancestor; if its cumulative chainwork EXCEEDS our current tip, we roll
    * back to the ancestor and adopt it (max-work rule). Otherwise we keep our chain.
+   * A header of the branch at a height in `checkpoints` must match it, so a branch through a checkpoint
+   * is refused. A branch that ends below a checkpoint never meets it and is adopted on work alone: a
+   * reorg below a checkpoint needs more work than the whole chain it replaces, the blocks above the
+   * checkpoint included. A seeded top not listed in `checkpoints` is no checkpoint here.
    */
   tryReorg(alt) {
     if (!alt.length) return { adopted: false, reason: "empty branch" };
@@ -1538,13 +1603,13 @@ function _abytes2(value, length, title = "") {
   return value;
 }
 function numberToHexUnpadded(num) {
-  const hex = num.toString(16);
-  return hex.length & 1 ? "0" + hex : hex;
+  const hex2 = num.toString(16);
+  return hex2.length & 1 ? "0" + hex2 : hex2;
 }
-function hexToNumber(hex) {
-  if (typeof hex !== "string")
-    throw new Error("hex string expected, got " + typeof hex);
-  return hex === "" ? _0n : BigInt("0x" + hex);
+function hexToNumber(hex2) {
+  if (typeof hex2 !== "string")
+    throw new Error("hex string expected, got " + typeof hex2);
+  return hex2 === "" ? _0n : BigInt("0x" + hex2);
 }
 function bytesToNumberBE(bytes) {
   return hexToNumber(bytesToHex(bytes));
@@ -1559,16 +1624,16 @@ function numberToBytesBE(n, len) {
 function numberToBytesLE(n, len) {
   return numberToBytesBE(n, len).reverse();
 }
-function ensureBytes(title, hex, expectedLength) {
+function ensureBytes(title, hex2, expectedLength) {
   let res;
-  if (typeof hex === "string") {
+  if (typeof hex2 === "string") {
     try {
-      res = hexToBytes(hex);
+      res = hexToBytes(hex2);
     } catch (e) {
       throw new Error(title + " must be hex string or Uint8Array, cause: " + e);
     }
-  } else if (isBytes(hex)) {
-    res = Uint8Array.from(hex);
+  } else if (isBytes(hex2)) {
+    res = Uint8Array.from(hex2);
   } else {
     throw new Error(title + " must be hex string or Uint8Array");
   }
@@ -2396,12 +2461,12 @@ var DER = {
       const { Err: E } = DER;
       if (num < _0n4)
         throw new E("integer: negative integers are not allowed");
-      let hex = numberToHexUnpadded(num);
-      if (Number.parseInt(hex[0], 16) & 8)
-        hex = "00" + hex;
-      if (hex.length & 1)
+      let hex2 = numberToHexUnpadded(num);
+      if (Number.parseInt(hex2[0], 16) & 8)
+        hex2 = "00" + hex2;
+      if (hex2.length & 1)
         throw new E("unexpected DER parsing assertion: unpadded hex");
-      return hex;
+      return hex2;
     },
     decode(data) {
       const { Err: E } = DER;
@@ -2412,9 +2477,9 @@ var DER = {
       return bytesToNumberBE(data);
     }
   },
-  toSig(hex) {
+  toSig(hex2) {
     const { Err: E, _int: int, _tlv: tlv } = DER;
-    const data = ensureBytes("signature", hex);
+    const data = ensureBytes("signature", hex2);
     const { v: seqBytes, l: seqLeftBytes } = tlv.decode(48, data);
     if (seqLeftBytes.length)
       throw new E("invalid signature: left bytes after parsing");
@@ -2622,8 +2687,8 @@ function weierstrassN(params, extraOpts = {}) {
       P.assertValidity();
       return P;
     }
-    static fromHex(hex) {
-      return Point.fromBytes(ensureBytes("pointHex", hex));
+    static fromHex(hex2) {
+      return Point.fromBytes(ensureBytes("pointHex", hex2));
     }
     get x() {
       return this.toAffine().x;
@@ -3042,8 +3107,8 @@ function ecdsa(Point, hash, ecdsaOpts = {}) {
       const s = bytes.subarray(L, L * 2);
       return new Signature(Fn.fromBytes(r), Fn.fromBytes(s), recid);
     }
-    static fromHex(hex, format) {
-      return this.fromBytes(hexToBytes(hex), format);
+    static fromHex(hex2, format) {
+      return this.fromBytes(hexToBytes(hex2), format);
     }
     addRecoveryBit(recovery) {
       return new Signature(this.r, this.s, recovery);
@@ -3094,11 +3159,11 @@ function ecdsa(Point, hash, ecdsaOpts = {}) {
     // TODO: remove
     assertValidity() {
     }
-    static fromCompact(hex) {
-      return Signature.fromBytes(ensureBytes("sig", hex), "compact");
+    static fromCompact(hex2) {
+      return Signature.fromBytes(ensureBytes("sig", hex2), "compact");
     }
-    static fromDER(hex) {
-      return Signature.fromBytes(ensureBytes("sig", hex), "der");
+    static fromDER(hex2) {
+      return Signature.fromBytes(ensureBytes("sig", hex2), "der");
     }
     normalizeS() {
       return this.hasHighS() ? new Signature(this.r, Fn.neg(this.s), this.recovery) : this;
@@ -3577,6 +3642,7 @@ function selectInputs(utxos, need, exclude) {
 var DOMAIN = "cairnx:v1";
 var ACTIVATION_HEIGHT = 29860;
 var beforeActivation = (height) => height < ACTIVATION_HEIGHT;
+var isChainHeight = (height) => Number.isSafeInteger(height);
 var V11_HEIGHT = 29960;
 var V12_HEIGHT = 30300;
 var V13_HEIGHT = 31100;
@@ -3686,17 +3752,26 @@ var offerExpiryHeightOf = (expiresEpoch, anchorHeight) => {
 var offerFillTooLate = (expiresAt, tip) => expiresAt - 1 < tip + FILL_TIP_MARGIN;
 var isNameGive = (g) => typeof g.name === "string";
 var isTokenWant = (w) => typeof w.ticker === "string";
-function parseAmount(s, opts = {}) {
-  if (typeof s !== "string" || !AMOUNT_RE.test(s)) return null;
+function amountOrCode(s, allowZero) {
+  if (typeof s !== "string" || !AMOUNT_RE.test(s)) return "RECORD_BAD_AMOUNT";
   const v = BigInt(s);
-  if (v > MAX_AMOUNT) return null;
-  if (v === 0n && !opts.allowZero) return null;
+  if (v > MAX_AMOUNT) return "RECORD_AMOUNT_TOO_LARGE";
+  if (v === 0n && !allowZero) return "RECORD_AMOUNT_ZERO";
   return v;
 }
+function parseAmount(s, opts = {}) {
+  const v = amountOrCode(s, Boolean(opts.allowZero));
+  return typeof v === "bigint" ? v : null;
+}
+var amountFault = (s, allowZero = false) => {
+  const v = amountOrCode(s, allowZero);
+  return typeof v === "bigint" ? null : v;
+};
 var isAddr = (a) => typeof a === "string" && ADDR_RE.test(a);
 var isTicker = (t) => typeof t === "string" && TICKER_RE.test(t);
 var isHash = (h) => typeof h === "string" && HASH_RE.test(h);
-var isName = (n) => typeof n === "string" && NAME_RE.test(n) && !RESERVED_NAMES.has(n);
+var nameFault = (n) => typeof n !== "string" || !NAME_RE.test(n) ? "RECORD_BAD_NAME" : RESERVED_NAMES.has(n) ? "RECORD_NAME_RESERVED" : null;
+var isName = (n) => nameFault(n) === null;
 function nameCommit(name, salt, owner) {
   return payloadHash({ t: "cairnx:name:commit:v1", name, salt, owner: owner.toLowerCase() });
 }
@@ -3722,172 +3797,201 @@ var NFINALIZE_KEYS = /* @__PURE__ */ new Set(["v", "t", "name", "salt"]);
 var NPROFILE_KEYS = /* @__PURE__ */ new Set(["v", "t", "name", "p"]);
 var FCLAIM_KEYS = /* @__PURE__ */ new Set(["v", "t", "offer"]);
 function parseRecord(uri, payloadHashHex) {
-  if (new TextEncoder().encode(uri).length > MAX_RECORD_BYTES) return null;
+  const r = recordOrCode(uri, payloadHashHex);
+  return typeof r === "string" ? null : r;
+}
+function explainRecord(uri, payloadHashHex) {
+  const r = recordOrCode(uri, payloadHashHex);
+  return typeof r === "string" ? { ok: false, code: r } : { ok: true, record: r };
+}
+function recordOrCode(uri, payloadHashHex) {
+  if (new TextEncoder().encode(uri).length > MAX_RECORD_BYTES) return "RECORD_TOO_LARGE";
   let obj;
   try {
     obj = JSON.parse(uri);
   } catch {
-    return null;
+    return "RECORD_NOT_OBJECT";
   }
-  if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return null;
+  if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return "RECORD_NOT_OBJECT";
   try {
-    if (canonicalJson(obj) !== uri) return null;
-    if (payloadHash(obj).toLowerCase() !== payloadHashHex.toLowerCase()) return null;
+    if (canonicalJson(obj) !== uri) return "RECORD_NOT_CANONICAL";
   } catch {
-    return null;
+    return "RECORD_NOT_CANONICAL";
   }
-  if (!isWellFormedDeep(obj)) return null;
+  try {
+    if (payloadHash(obj).toLowerCase() !== payloadHashHex.toLowerCase()) return "RECORD_HASH_MISMATCH";
+  } catch {
+    return "RECORD_HASH_MISMATCH";
+  }
+  if (!isWellFormedDeep(obj)) return "RECORD_LONE_SURROGATE";
   const r = obj;
-  if (r.v !== 1 || typeof r.t !== "string") return null;
+  if (r.v !== 1 || typeof r.t !== "string") return "RECORD_NOT_V1";
+  let fault;
   switch (r.t) {
     case "deploy": {
-      if (!onlyKeys(r, DEPLOY_KEYS)) return null;
-      if (!isTicker(r.ticker)) return null;
-      if (r.name !== void 0 && (typeof r.name !== "string" || r.name.length > 32)) return null;
-      if (typeof r.decimals !== "number" || !Number.isInteger(r.decimals) || r.decimals < 0 || r.decimals > MAX_TOKEN_DECIMALS) return null;
-      if (parseAmount(r.supply) === null) return null;
-      if (r.mint !== "open" && r.mint !== "issuer") return null;
-      if (r.mint === "open" && parseAmount(r.mintLimit) === null) return null;
-      if (r.mint === "issuer" && r.mintLimit !== void 0) return null;
+      if (!onlyKeys(r, DEPLOY_KEYS)) return "RECORD_EXTRA_KEY";
+      if (!isTicker(r.ticker)) return "RECORD_BAD_TICKER";
+      if (r.name !== void 0 && (typeof r.name !== "string" || r.name.length > 32)) return "RECORD_BAD_TEXT";
+      if (typeof r.decimals !== "number" || !Number.isInteger(r.decimals) || r.decimals < 0 || r.decimals > MAX_TOKEN_DECIMALS) return "RECORD_BAD_DECIMALS";
+      if (fault = amountFault(r.supply)) return fault;
+      if (r.mint !== "open" && r.mint !== "issuer") return "RECORD_BAD_MINT_MODE";
+      if (r.mint === "open" && (fault = amountFault(r.mintLimit))) return fault;
+      if (r.mint === "issuer" && r.mintLimit !== void 0) return "RECORD_BAD_SHAPE";
       return r;
     }
     case "mint": {
-      if (!onlyKeys(r, MINT_KEYS)) return null;
-      if (!isTicker(r.ticker)) return null;
-      if (r.amount !== void 0 && parseAmount(r.amount) === null) return null;
+      if (!onlyKeys(r, MINT_KEYS)) return "RECORD_EXTRA_KEY";
+      if (!isTicker(r.ticker)) return "RECORD_BAD_TICKER";
+      if (r.amount !== void 0 && (fault = amountFault(r.amount))) return fault;
       return r;
     }
     case "transfer": {
-      if (!onlyKeys(r, TRANSFER_KEYS)) return null;
-      if (!isTicker(r.ticker) || !isAddr(r.to) || parseAmount(r.amount) === null) return null;
-      if (r.memo !== void 0 && (typeof r.memo !== "string" || r.memo.length > 64)) return null;
-      if (r.ts !== void 0 && (typeof r.ts !== "number" || !Number.isSafeInteger(r.ts))) return null;
+      if (!onlyKeys(r, TRANSFER_KEYS)) return "RECORD_EXTRA_KEY";
+      if (!isTicker(r.ticker)) return "RECORD_BAD_TICKER";
+      if (!isAddr(r.to)) return "RECORD_BAD_ADDRESS";
+      if (fault = amountFault(r.amount)) return fault;
+      if (r.memo !== void 0 && (typeof r.memo !== "string" || r.memo.length > 64)) return "RECORD_BAD_TEXT";
+      if (r.ts !== void 0 && (typeof r.ts !== "number" || !Number.isSafeInteger(r.ts))) return "RECORD_BAD_TS";
       return r;
     }
     case "offer": {
-      if (!onlyKeys(r, OFFER_KEYS)) return null;
+      if (!onlyKeys(r, OFFER_KEYS)) return "RECORD_EXTRA_KEY";
       const g = r.give;
       const w = r.want;
-      if (!g || !w || typeof g !== "object" || Array.isArray(g) || typeof w !== "object" || Array.isArray(w)) return null;
+      if (!g || !w || typeof g !== "object" || Array.isArray(g) || typeof w !== "object" || Array.isArray(w)) return "RECORD_BAD_SHAPE";
       const gKeys = Object.keys(g).sort().join(",");
       if (gKeys === "amount,ticker") {
-        if (!isTicker(g.ticker) || parseAmount(g.amount) === null) return null;
+        if (!isTicker(g.ticker)) return "RECORD_BAD_TICKER";
+        if (fault = amountFault(g.amount)) return fault;
       } else if (gKeys === "name") {
-        if (!isName(g.name)) return null;
-      } else return null;
+        if (fault = nameFault(g.name)) return fault;
+      } else return "RECORD_BAD_SHAPE";
       const wKeys = Object.keys(w).filter((k) => k !== "payto").sort().join(",");
       if (wKeys === "value") {
-        if (parseAmount(w.value, { allowZero: true }) === null) return null;
+        if (fault = amountFault(w.value, true)) return fault;
       } else if (wKeys === "amount,ticker") {
-        if (!isTicker(w.ticker) || parseAmount(w.amount, { allowZero: true }) === null) return null;
-        if (gKeys === "amount,ticker" && w.ticker === g.ticker) return null;
-        if (r.min !== void 0) return null;
-      } else return null;
-      if (w.payto !== void 0 && !isAddr(w.payto)) return null;
+        if (!isTicker(w.ticker)) return "RECORD_BAD_TICKER";
+        if (fault = amountFault(w.amount, true)) return fault;
+        if (gKeys === "amount,ticker" && w.ticker === g.ticker) return "RECORD_SAME_TOKEN";
+        if (r.min !== void 0) return "RECORD_BAD_SHAPE";
+      } else return "RECORD_BAD_SHAPE";
+      if (w.payto !== void 0 && !isAddr(w.payto)) return "RECORD_BAD_ADDRESS";
       if (r.min !== void 0) {
-        if (gKeys !== "amount,ticker" || wKeys !== "value") return null;
-        const mn = parseAmount(r.min);
-        if (mn === null || mn > parseAmount(w.value, { allowZero: true })) return null;
+        if (gKeys !== "amount,ticker" || wKeys !== "value") return "RECORD_BAD_SHAPE";
+        if (fault = amountFault(r.min)) return fault;
+        if (parseAmount(r.min) > parseAmount(w.value, { allowZero: true })) return "RECORD_MIN_ABOVE_WANT";
       }
-      if (r.bid !== void 0 && !isHash(r.bid)) return null;
-      if (r.taker !== void 0 && !isAddr(r.taker)) return null;
-      if (r.memo !== void 0 && (typeof r.memo !== "string" || r.memo.length > 64)) return null;
-      if (r.ts !== void 0 && (typeof r.ts !== "number" || !Number.isSafeInteger(r.ts))) return null;
+      if (r.bid !== void 0 && !isHash(r.bid)) return "RECORD_BAD_HASH";
+      if (r.taker !== void 0 && !isAddr(r.taker)) return "RECORD_BAD_ADDRESS";
+      if (r.memo !== void 0 && (typeof r.memo !== "string" || r.memo.length > 64)) return "RECORD_BAD_TEXT";
+      if (r.ts !== void 0 && (typeof r.ts !== "number" || !Number.isSafeInteger(r.ts))) return "RECORD_BAD_TS";
       return r;
     }
     case "ocancel": {
-      if (r.ticker !== void 0 && r.name !== void 0) return null;
-      if (r.ticker !== void 0 && !isTicker(r.ticker)) return null;
-      if (r.name !== void 0 && !isName(r.name)) return null;
+      if (r.ticker !== void 0 && r.name !== void 0) return "RECORD_BAD_SHAPE";
+      if (r.ticker !== void 0 && !isTicker(r.ticker)) return "RECORD_BAD_TICKER";
+      if (r.name !== void 0 && (fault = nameFault(r.name))) return fault;
       const n = Object.keys(r).length;
-      if (n !== 2 + (r.ticker !== void 0 ? 1 : 0) + (r.name !== void 0 ? 1 : 0)) return null;
+      if (n !== 2 + (r.ticker !== void 0 ? 1 : 0) + (r.name !== void 0 ? 1 : 0)) return "RECORD_EXTRA_KEY";
       return r;
     }
     case "bid": {
-      if (!onlyKeys(r, BID_KEYS)) return null;
+      if (!onlyKeys(r, BID_KEYS)) return "RECORD_EXTRA_KEY";
       const w = r.want;
       const g = r.give;
-      if (!w || !g || typeof w !== "object" || Array.isArray(w) || typeof g !== "object" || Array.isArray(g)) return null;
+      if (!w || !g || typeof w !== "object" || Array.isArray(w) || typeof g !== "object" || Array.isArray(g)) return "RECORD_BAD_SHAPE";
       const wKeys = Object.keys(w).sort().join(",");
       if (wKeys === "amount,ticker") {
-        if (!isTicker(w.ticker) || parseAmount(w.amount) === null) return null;
+        if (!isTicker(w.ticker)) return "RECORD_BAD_TICKER";
+        if (fault = amountFault(w.amount)) return fault;
       } else if (wKeys === "name") {
-        if (!isName(w.name)) return null;
-      } else return null;
-      if (Object.keys(g).sort().join(",") !== "value" || parseAmount(g.value) === null) return null;
-      if (r.memo !== void 0 && (typeof r.memo !== "string" || r.memo.length > 64)) return null;
-      if (r.ts !== void 0 && (typeof r.ts !== "number" || !Number.isSafeInteger(r.ts))) return null;
+        if (fault = nameFault(w.name)) return fault;
+      } else return "RECORD_BAD_SHAPE";
+      if (Object.keys(g).sort().join(",") !== "value") return "RECORD_BAD_SHAPE";
+      if (fault = amountFault(g.value)) return fault;
+      if (r.memo !== void 0 && (typeof r.memo !== "string" || r.memo.length > 64)) return "RECORD_BAD_TEXT";
+      if (r.ts !== void 0 && (typeof r.ts !== "number" || !Number.isSafeInteger(r.ts))) return "RECORD_BAD_TS";
       return r;
     }
     // ── names (v1.1) ──
     case "ncommit": {
-      if (!isHash(r.commit)) return null;
-      if (Object.keys(r).length !== 3) return null;
+      if (!isHash(r.commit)) return "RECORD_BAD_HASH";
+      if (Object.keys(r).length !== 3) return "RECORD_EXTRA_KEY";
       return r;
     }
     case "name": {
-      if (!onlyKeys(r, NAME_KEYS)) return null;
-      if (!isName(r.name)) return null;
-      if (r.salt !== void 0 && (typeof r.salt !== "string" || !SALT_RE.test(r.salt))) return null;
+      if (!onlyKeys(r, NAME_KEYS)) return "RECORD_EXTRA_KEY";
+      if (fault = nameFault(r.name)) return fault;
+      if (r.salt !== void 0 && (typeof r.salt !== "string" || !SALT_RE.test(r.salt))) return "RECORD_BAD_SALT";
       return r;
     }
     case "nfinalize": {
-      if (!onlyKeys(r, NFINALIZE_KEYS)) return null;
-      if (!isName(r.name)) return null;
-      if (typeof r.salt !== "string" || !SALT_RE.test(r.salt)) return null;
+      if (!onlyKeys(r, NFINALIZE_KEYS)) return "RECORD_EXTRA_KEY";
+      if (fault = nameFault(r.name)) return fault;
+      if (typeof r.salt !== "string" || !SALT_RE.test(r.salt)) return "RECORD_BAD_SALT";
       return r;
     }
     case "nxfer": {
-      if (!isName(r.name) || !isAddr(r.to)) return null;
-      if (Object.keys(r).length !== 4) return null;
+      if (fault = nameFault(r.name)) return fault;
+      if (!isAddr(r.to)) return "RECORD_BAD_ADDRESS";
+      if (Object.keys(r).length !== 4) return "RECORD_EXTRA_KEY";
       return r;
     }
     case "nset": {
-      if (!isName(r.name) || !isAddr(r.addr)) return null;
-      if (Object.keys(r).length !== 4) return null;
+      if (fault = nameFault(r.name)) return fault;
+      if (!isAddr(r.addr)) return "RECORD_BAD_ADDRESS";
+      if (Object.keys(r).length !== 4) return "RECORD_EXTRA_KEY";
       return r;
     }
     // ── v1.5 ──
     case "nrenew": {
-      if (!isName(r.name)) return null;
-      if (Object.keys(r).length !== 3) return null;
+      if (fault = nameFault(r.name)) return fault;
+      if (Object.keys(r).length !== 3) return "RECORD_EXTRA_KEY";
       return r;
     }
     case "nprofile": {
-      if (!onlyKeys(r, NPROFILE_KEYS)) return null;
-      if (!isName(r.name)) return null;
+      if (!onlyKeys(r, NPROFILE_KEYS)) return "RECORD_EXTRA_KEY";
+      if (fault = nameFault(r.name)) return fault;
       const p = r.p;
-      if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+      if (!p || typeof p !== "object" || Array.isArray(p)) return "RECORD_BAD_SHAPE";
       const keys = Object.keys(p);
-      if (keys.length > PROFILE_MAX_KEYS) return null;
+      if (keys.length > PROFILE_MAX_KEYS) return "RECORD_PROFILE_TOO_MANY_KEYS";
       for (const k of keys) {
-        if (!PKEY.test(k)) return null;
+        if (!PKEY.test(k)) return "RECORD_PROFILE_BAD_KEY";
         const val = p[k];
-        if (typeof val !== "string") return null;
-        if (new TextEncoder().encode(val).length > PROFILE_MAX_VALUE_BYTES) return null;
+        if (typeof val !== "string") return "RECORD_PROFILE_BAD_VALUE";
+        if (new TextEncoder().encode(val).length > PROFILE_MAX_VALUE_BYTES) return "RECORD_PROFILE_VALUE_TOO_LONG";
       }
       return r;
     }
     case "tmeta": {
-      if (!isTicker(r.ticker)) return null;
-      if (typeof r.hash !== "string" || !HASH_RE.test(r.hash)) return null;
-      if (Object.keys(r).length !== 4) return null;
+      if (!isTicker(r.ticker)) return "RECORD_BAD_TICKER";
+      if (typeof r.hash !== "string" || !HASH_RE.test(r.hash)) return "RECORD_BAD_HASH";
+      if (Object.keys(r).length !== 4) return "RECORD_EXTRA_KEY";
       return r;
     }
     case "fclaim": {
-      if (!onlyKeys(r, FCLAIM_KEYS)) return null;
-      if (!isHash(r.offer)) return null;
+      if (!onlyKeys(r, FCLAIM_KEYS)) return "RECORD_EXTRA_KEY";
+      if (!isHash(r.offer)) return "RECORD_BAD_HASH";
       return r;
     }
     default:
-      return null;
+      return "RECORD_UNKNOWN_TYPE";
   }
 }
+var RecordError = class extends Error {
+  code;
+  constructor(code) {
+    super(`record does not validate against CONVENTION.md (${code})`);
+    this.name = "RecordError";
+    this.code = code;
+  }
+};
 function buildRecord(record) {
   const uri = canonicalJson(record);
   const ph = payloadHash(record);
-  const back = parseRecord(uri, ph);
-  if (back === null) throw new Error("record does not validate against CONVENTION.md");
+  const back = explainRecord(uri, ph);
+  if (!back.ok) throw new RecordError(back.code);
   return { record, uri, payloadHash: ph };
 }
 var deploy = (r) => buildRecord({ v: 1, t: "deploy", ...r });
@@ -3908,36 +4012,16 @@ var fclaim = (r) => buildRecord({ v: 1, t: "fclaim", ...r });
 function ptAmt(v) {
   return typeof v === "string" && AMOUNT_RE.test(v) ? BigInt(v) : 0n;
 }
+var tokenMove = (leg, ticker, from, to, amount) => ({ leg, ticker, from, to, amount: amount.toString() });
 var effExpiry = (e, height) => e.height >= V22_HEIGHT ? e.expiresEpoch : height >= V21_HEIGHT ? Math.min(e.expiresEpoch, epochOf(e.height) + MAX_OFFER_EPOCHS) : e.expiresEpoch;
 var claimGrace = (o) => o.claimUntilHeight !== void 0 ? claimGraceOf(o.claimUntilHeight, o.claimTxid) : 0;
 var claimHeld = (o, height) => o.claimedBy !== void 0 && o.claimUntilHeight !== void 0 && height < o.claimUntilHeight + claimGrace(o);
-function createContext() {
+function createContext(store) {
   const tokens = /* @__PURE__ */ new Map();
   const balances = /* @__PURE__ */ new Map();
-  const names = /* @__PURE__ */ new Map();
   const commits = /* @__PURE__ */ new Map();
-  const recaptures = /* @__PURE__ */ new Map();
-  const offers = /* @__PURE__ */ new Map();
   const offerLock = /* @__PURE__ */ new Map();
-  const bids = /* @__PURE__ */ new Map();
-  const openOffers = /* @__PURE__ */ new Set();
-  const openBids = /* @__PURE__ */ new Set();
-  const pendingNames = /* @__PURE__ */ new Set();
-  const setOfferStatus = (o, status) => {
-    o.status = status;
-    if (status === "open") openOffers.add(o.id);
-    else openOffers.delete(o.id);
-  };
-  const setBidStatus = (b, status) => {
-    b.status = status;
-    if (status === "open") openBids.add(b.id);
-    else openBids.delete(b.id);
-  };
-  const putName = (nm, n) => {
-    names.set(nm, n);
-    if (n.pending) pendingNames.add(nm);
-    else pendingNames.delete(nm);
-  };
+  const { names, recaptures, offers, bids, setOfferStatus, setBidStatus, putName } = store;
   const fclaims = /* @__PURE__ */ new Map();
   const log = [];
   const bal = (ticker, addr) => {
@@ -3953,7 +4037,6 @@ function createContext() {
     }
     return b;
   };
-  const note = (e, id, kind, ok, why) => log.push({ height: e.height, pos: e.pos, id, kind, ok, ...why ? { note: why } : {} });
   const releaseGive = (o) => {
     if (isNameGive(o.give)) {
       const n = names.get(o.give.name);
@@ -3965,8 +4048,520 @@ function createContext() {
       b.available += amt;
     }
   };
-  const sweepExpired = (height) => {
+  const sweepExpired = (height) => store.sweep(height, releaseGive);
+  const markBidDone = (o, buyer) => {
+    if (!o.bid) return;
+    const b = bids.get(o.bid);
+    if (b && b.status === "open" && b.bidder === buyer) setBidStatus(b, "done");
+  };
+  const voidOpenNameOffers = (name, height) => {
+    for (const o of store.voidTargets(name, height)) {
+      releaseGive(o);
+      setOfferStatus(o, "cancelled");
+    }
+  };
+  const releaseGiveLock = (o, who, amt) => {
+    const t = o.give.ticker;
+    bal(t, o.seller).locked -= amt;
+    bal(t, who).available += amt;
+    offerLock.delete(o.id);
+    return tokenMove("fill", t, o.seller, who, amt);
+  };
+  const entry = (e, id, kind, ok, code, why, moves) => {
+    const written = moves?.filter((m) => m.amount !== "0") ?? [];
+    log.push({ height: e.height, pos: e.pos, id, kind, ok, code, ...why ? { note: why } : {}, ...written.length ? { moves: written } : {} });
+  };
+  const applied = (e, id, kind, code, why, moves) => entry(e, id, kind, true, code, why, moves);
+  const refused = (e, id, kind, code, why) => entry(e, id, kind, false, code, why);
+  return {
+    tokens,
+    balances,
+    names,
+    commits,
+    recaptures,
+    offers,
+    offerLock,
+    bids,
+    fclaims,
+    log,
+    store,
+    setOfferStatus,
+    setBidStatus,
+    putName,
+    bal,
+    applied,
+    refused,
+    releaseGive,
+    sweepExpired,
+    markBidDone,
+    voidOpenNameOffers,
+    releaseGiveLock,
+    feesPaid: 0n,
+    // v1.4 fill-before-cancel: at V14_HEIGHT+ a cancel/ocancel's EFFECT is deferred to the block
+    // boundary, so any same-block fill wins — a seller can no longer snipe a buyer's in-flight
+    // payment by front-running the fill with a cheap cancel (cancel applies first in consensus
+    // order: proposals before attests, and a paid-up cancel attest can out-pos the fill). A fill
+    // that lands = seller got paid = a completed sale; the late cancel then no-ops. Pre-v14 blocks
+    // never populate pendingCancels, so all historical replay stays byte-identical.
+    pendingCancels: []
+  };
+}
+var openFillReject = (o, height, who, targetId) => {
+  if (!(height >= V13_HEIGHT && !o.taker)) return void 0;
+  if (height < V17_HEIGHT) return { code: "FILL_OPEN_LANE_CLOSED", note: "v1.3: open CSD-quoted fills disabled (offer must be taker-bound)" };
+  if (height >= V28_HEIGHT && o.claimTxid !== void 0 && targetId === o.id) return { code: "FILL_WRONG_TARGET", note: "v2.8: fill the fclaim txid, not the offer" };
+  if (!(claimHeld(o, height) && who === o.claimedBy)) return { code: "FILL_NO_LIVE_CLAIM", note: "v1.7: open offer \u2014 claim it first (no live claim by you)" };
+  return void 0;
+};
+var deliverNameToBuyer = (c, name, n, who, ev) => {
+  c.store.setNameOwner(name, n, who);
+  n.locked = false;
+  n.addr = void 0;
+  n.profile = void 0;
+  if (ev.height >= V13_HEIGHT) {
+    n.effHeight = ev.height;
+    n.pos = ev.pos;
+    n.id = ev.txid;
+    n.height = ev.height;
+    n.viaFill = true;
+  }
+};
+function applyAttest(c, ev) {
+  const { offers, fclaims, bids, applied, refused, setBidStatus } = c;
+  const who = ev.attester.toLowerCase();
+  let o = offers.get(ev.proposalId);
+  if (!o && ev.height >= V28_HEIGHT && ev.score === SCORE_FILL) {
+    const fc = fclaims.get(ev.proposalId);
+    if (fc && fc.granted) {
+      const linked = offers.get(fc.offer);
+      if (linked && linked.claimTxid === ev.proposalId) o = linked;
+    }
+  }
+  if (!o) {
+    if (ev.height >= V28_HEIGHT && ev.score === SCORE_FILL && fclaims.has(ev.proposalId)) {
+      refused(ev, ev.txid, "fill", "FILL_FCLAIM_NOT_CURRENT", "fclaim not current (denied or superseded): no delivery, denied-fclaim fill");
+      return;
+    }
+    const b = bids.get(ev.proposalId);
+    if (b && ev.score === SCORE_CANCEL) {
+      if (who !== b.bidder) {
+        refused(ev, ev.txid, "bidcancel", "BID_NOT_BIDDER", "only bidder may cancel");
+        return;
+      }
+      if (b.status !== "open") {
+        refused(ev, ev.txid, "bidcancel", "BID_NOT_OPEN", `bid ${b.status}`);
+        return;
+      }
+      setBidStatus(b, "cancelled");
+      applied(ev, ev.txid, "bidcancel", "BID_CANCELLED");
+    }
+    return;
+  }
+  if (ev.score === SCORE_CANCEL) applyCancel(c, ev, o, who);
+  else if (ev.score === SCORE_FILL && isTokenWant(o.want)) applyTokenFill(c, ev, o, who);
+  else if (ev.score === SCORE_FILL && o.min !== void 0 && !isNameGive(o.give)) applyPartialFill(c, ev, o, who);
+  else if (ev.score === SCORE_FILL) applyFill(c, ev, o, who);
+  else if (ev.height >= V17_HEIGHT && ev.score === SCORE_CLAIM) applyLegacyClaim(c, ev, o, who);
+}
+function applyCancel(c, ev, o, who) {
+  const { applied, refused, releaseGive, setOfferStatus } = c;
+  if (who !== o.seller) {
+    refused(ev, ev.txid, "cancel", "OFFER_NOT_SELLER", "only seller may cancel");
+    return;
+  }
+  if (o.status !== "open") {
+    refused(ev, ev.txid, "cancel", "OFFER_NOT_OPEN", `offer ${o.status}`);
+    return;
+  }
+  if (o.taker !== void 0 && o.height >= V28_HEIGHT) {
+    refused(ev, ev.txid, "cancel", "OFFER_FIRM_QUOTE", "v2.8: taker-bound offers are firm quotes (uncancellable)");
+    return;
+  }
+  if (ev.height >= V14_HEIGHT) {
+    c.pendingCancels.push(() => {
+      if (ev.height >= V28_HEIGHT && o.claimTxid !== void 0 && claimHeld(o, ev.height)) {
+        refused(ev, ev.txid, "cancel", "OFFER_CANCEL_HOLD_LIVE", "v2.8: frozen (fclaim hold live)");
+        return;
+      }
+      if (o.status === "open") {
+        releaseGive(o);
+        setOfferStatus(o, "cancelled");
+        applied(ev, ev.txid, "cancel", "OFFER_CANCELLED");
+      } else refused(ev, ev.txid, "cancel", "OFFER_CLOSED_BEFORE_CANCEL", "superseded by same-block fill (v1.4)");
+    });
+  } else {
+    releaseGive(o);
+    setOfferStatus(o, "cancelled");
+    applied(ev, ev.txid, "cancel", "OFFER_CANCELLED");
+  }
+}
+function applyTokenFill(c, ev, o, who) {
+  const { tokens, names, offerLock, bal, applied, refused, setOfferStatus, markBidDone, releaseGiveLock } = c;
+  if (o.status !== "open") {
+    refused(ev, ev.txid, "fill", "OFFER_NOT_OPEN", `offer ${o.status}`);
+    return;
+  }
+  if (o.taker && who !== o.taker) {
+    refused(ev, ev.txid, "fill", "FILL_NOT_TAKER", "taker-bound offer");
+    return;
+  }
+  if (ev.confidence !== CONF_TOKEN_FILL) {
+    refused(ev, ev.txid, "fill", "FILL_NO_TOKEN_MARKER", "token fill requires confidence marker");
+    return;
+  }
+  if (!tokens.has(o.want.ticker)) {
+    refused(ev, ev.txid, "fill", "TOKEN_UNKNOWN", "want ticker does not exist");
+    return;
+  }
+  const amt = BigInt(o.want.amount);
+  const fee = o.feeBps ? tradeFee(amt, o.feeBps) : 0n;
+  const buyer = bal(o.want.ticker, who);
+  if (buyer.available < amt + fee) {
+    refused(ev, ev.txid, "fill", "TOKEN_BALANCE_LOW", "insufficient want-token balance");
+    return;
+  }
+  const giveName = isNameGive(o.give) ? names.get(o.give.name) : void 0;
+  if (isNameGive(o.give) && !giveName) {
+    refused(ev, ev.txid, "fill", "INVARIANT_BROKEN", "name vanished (consensus violation)");
+    return;
+  }
+  const giveLock = isNameGive(o.give) ? void 0 : offerLock.get(o.id);
+  if (!isNameGive(o.give) && giveLock === void 0) {
+    refused(ev, ev.txid, "fill", "INVARIANT_BROKEN", "offer lock missing");
+    return;
+  }
+  buyer.available -= amt + fee;
+  bal(o.want.ticker, o.want.payto).available += amt;
+  const moves = [tokenMove("sale", o.want.ticker, who, o.want.payto, amt)];
+  if (fee > 0n) {
+    bal(o.want.ticker, TREASURY_ADDR).available += fee;
+    moves.push(tokenMove("fee", o.want.ticker, who, TREASURY_ADDR, fee));
+  }
+  if (isNameGive(o.give)) deliverNameToBuyer(c, o.give.name, giveName, who, ev);
+  else moves.push(releaseGiveLock(o, who, giveLock));
+  setOfferStatus(o, "filled");
+  o.fill = { buyer: who, txid: ev.txid, height: ev.height, paid: amt.toString(), fee: fee.toString() };
+  markBidDone(o, who);
+  applied(ev, ev.txid, "fill", "FILL_APPLIED", void 0, moves);
+}
+function applyPartialFill(c, ev, o, who) {
+  const { offerLock, bal, applied, refused, setOfferStatus, markBidDone } = c;
+  if (o.status !== "open") {
+    refused(ev, ev.txid, "fill", "OFFER_NOT_OPEN", `offer ${o.status}`);
+    return;
+  }
+  if (o.taker && who !== o.taker) {
+    refused(ev, ev.txid, "fill", "FILL_NOT_TAKER", "taker-bound offer");
+    return;
+  }
+  const blk = openFillReject(o, ev.height, who, ev.proposalId);
+  if (blk) {
+    refused(ev, ev.txid, "fill", blk.code, blk.note);
+    return;
+  }
+  const pt = ev.paidTo ?? {};
+  const want = BigInt(o.want.value);
+  const paidSoFar = BigInt(o.paid ?? "0");
+  const remaining = want - paidSoFar;
+  const X = ptAmt(pt[o.want.payto]);
+  const minV = BigInt(o.min);
+  const effMin = remaining < minV ? remaining : minV;
+  if (X < effMin) {
+    refused(ev, ev.txid, "fill", "FILL_BELOW_MIN", "payment below offer min");
+    return;
+  }
+  const x = X < remaining ? X : remaining;
+  const fee = o.feeBps ? tradeFee(x, o.feeBps) : 0n;
+  if (ptAmt(pt[TREASURY_ADDR]) < fee) {
+    refused(ev, ev.txid, "fill", "TREASURY_FEE_UNPAID", "protocol fee unpaid");
+    return;
+  }
+  const giveTotal = BigInt(o.give.amount);
+  const newPaid = paidSoFar + x;
+  const deliveredSoFar = BigInt(o.delivered ?? "0");
+  const newDelivered = giveTotal * newPaid / want;
+  const out = newDelivered - deliveredSoFar;
+  if (out === 0n) {
+    refused(ev, ev.txid, "fill", "FILL_ZERO_DELIVERY", "fill too small to deliver any tokens");
+    return;
+  }
+  const lock = offerLock.get(o.id);
+  if (lock === void 0) {
+    refused(ev, ev.txid, "fill", "INVARIANT_BROKEN", "offer lock missing");
+    return;
+  }
+  bal(o.give.ticker, o.seller).locked -= out;
+  bal(o.give.ticker, who).available += out;
+  const moves = [tokenMove("fill", o.give.ticker, o.seller, who, out)];
+  offerLock.set(o.id, lock - out);
+  o.paid = newPaid.toString();
+  o.delivered = newDelivered.toString();
+  const entry = { buyer: who, txid: ev.txid, height: ev.height, paid: x.toString(), fee: fee.toString(), got: out.toString() };
+  (o.fills ??= []).push(entry);
+  c.feesPaid += fee;
+  if (newPaid === want) {
+    setOfferStatus(o, "filled");
+    o.fill = entry;
+    offerLock.delete(o.id);
+    markBidDone(o, who);
+  }
+  applied(ev, ev.txid, "fill", "FILL_PARTIAL", `partial ${x}/${want}`, moves);
+}
+function applyFill(c, ev, o, who) {
+  const { names, offerLock, applied, refused, setOfferStatus, markBidDone, releaseGiveLock } = c;
+  if (o.status !== "open") {
+    refused(ev, ev.txid, "fill", "OFFER_NOT_OPEN", `offer ${o.status}`);
+    return;
+  }
+  if (o.taker && who !== o.taker) {
+    refused(ev, ev.txid, "fill", "FILL_NOT_TAKER", "taker-bound offer");
+    return;
+  }
+  const blk = openFillReject(o, ev.height, who, ev.proposalId);
+  if (blk) {
+    refused(ev, ev.txid, "fill", blk.code, blk.note);
+    return;
+  }
+  const pt = ev.paidTo ?? {};
+  const want = BigInt(o.want.value);
+  const fee = o.feeBps ? tradeFee(want, o.feeBps) : 0n;
+  const restingLiquidity = o.taker !== void 0 && o.bid !== void 0 || o.height >= V17_HEIGHT && o.taker === void 0;
+  const rebate = o.height >= V16_HEIGHT && restingLiquidity ? makerRebate(want) : 0n;
+  const need = /* @__PURE__ */ new Map();
+  const addNeed = (a, v) => need.set(a, (need.get(a) ?? 0n) + v);
+  addNeed(o.want.payto, want);
+  addNeed(TREASURY_ADDR, fee);
+  if (rebate > 0n) addNeed(o.seller, rebate);
+  let unpaid;
+  for (const [addr, amt] of need) if (ptAmt(pt[addr]) < amt) {
+    unpaid = addr === TREASURY_ADDR ? { code: "TREASURY_FEE_UNPAID", note: "protocol fee unpaid" } : rebate > 0n && addr === o.seller ? { code: "FILL_REBATE_UNPAID", note: "maker rebate unpaid (v1.6)" } : { code: "FILL_UNDERPAID", note: "payment below want.value" };
+    break;
+  }
+  if (unpaid) {
+    refused(ev, ev.txid, "fill", unpaid.code, unpaid.note);
+    return;
+  }
+  const paid = ptAmt(pt[o.want.payto]);
+  const moves = [];
+  if (isNameGive(o.give)) {
+    const n = names.get(o.give.name);
+    if (!n) {
+      refused(ev, ev.txid, "fill", "INVARIANT_BROKEN", "name vanished (consensus violation)");
+      return;
+    }
+    deliverNameToBuyer(c, o.give.name, n, who, ev);
+  } else {
+    const amt = offerLock.get(o.id);
+    if (amt === void 0) {
+      refused(ev, ev.txid, "fill", "INVARIANT_BROKEN", "offer lock missing");
+      return;
+    }
+    moves.push(releaseGiveLock(o, who, amt));
+  }
+  c.feesPaid += fee;
+  setOfferStatus(o, "filled");
+  o.fill = { buyer: who, txid: ev.txid, height: ev.height, paid: paid.toString(), fee: fee.toString() };
+  markBidDone(o, who);
+  applied(ev, ev.txid, "fill", "FILL_APPLIED", void 0, moves);
+}
+function applyLegacyClaim(c, ev, o, who) {
+  const { applied, refused, store } = c;
+  if (ev.height >= V28_HEIGHT) {
+    refused(ev, ev.txid, "claim", "CLAIM_LEGACY_SUNSET", "v2.8: claims are fclaim proposals now");
+    return;
+  }
+  if (o.status !== "open") {
+    refused(ev, ev.txid, "claim", "OFFER_NOT_OPEN", `offer ${o.status}`);
+    return;
+  }
+  if (o.taker) {
+    refused(ev, ev.txid, "claim", "CLAIM_TAKER_BOUND", "taker-bound offer needs no claim");
+    return;
+  }
+  if (isTokenWant(o.want)) {
+    refused(ev, ev.txid, "claim", "CLAIM_TOKEN_PRICED", "claims are for CSD-priced offers (token offers are no-op-safe)");
+    return;
+  }
+  if (claimHeld(o, ev.height)) {
+    refused(ev, ev.txid, "claim", "CLAIM_HOLD_LIVE", "offer already claimed (hold live)");
+    return;
+  }
+  if (o.claimedBy === who && o.claimUntilHeight !== void 0 && ev.height < o.claimUntilHeight + claimGrace(o) + CLAIM_COOLDOWN_BLOCKS) {
+    refused(ev, ev.txid, "claim", "CLAIM_COOLDOWN", "claim cooldown (you just held this offer)");
+    return;
+  }
+  if (store.liveHoldCount(who, ev.height) >= MAX_ACTIVE_CLAIMS) {
+    refused(ev, ev.txid, "claim", "CAP_LIVE_HOLDS", `max ${MAX_ACTIVE_CLAIMS} live claims per address`);
+    return;
+  }
+  store.setClaim(o, who, ev.height + claimWindowAt(ev.height));
+  applied(ev, ev.txid, "claim", "CLAIM_GRANTED");
+}
+var MinQueue = class {
+  keys = [];
+  seqs = [];
+  ids = [];
+  pushed = 0;
+  get size() {
+    return this.ids.length;
+  }
+  /** The smallest stored key, or undefined when the queue is empty. */
+  peekKey() {
+    return this.keys[0];
+  }
+  /** Adds an entry. A NaN key is not stored: no comparison with NaN is true, so such an item is never due. */
+  push(key, id) {
+    if (key !== key) return;
+    let i = this.ids.length;
+    this.keys.push(key);
+    this.seqs.push(++this.pushed);
+    this.ids.push(id);
+    while (i > 0) {
+      const p = i - 1 >> 1;
+      if (!this.less(i, p)) break;
+      this.swap(i, p);
+      i = p;
+    }
+  }
+  /** Removes every entry whose key is below `limit` and appends its id to `out`, smallest key first. */
+  popBelow(limit, out) {
+    while (this.ids.length > 0 && this.keys[0] < limit) {
+      out.push(this.ids[0]);
+      this.swap(0, this.ids.length - 1);
+      this.keys.pop();
+      this.seqs.pop();
+      this.ids.pop();
+      let i = 0;
+      for (; ; ) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < this.ids.length && this.less(l, m)) m = l;
+        if (r < this.ids.length && this.less(r, m)) m = r;
+        if (m === i) break;
+        this.swap(i, m);
+        i = m;
+      }
+    }
+  }
+  /** Every stored (key, id), in no particular order: for the replay's check mode. */
+  *entries() {
+    for (let i = 0; i < this.ids.length; i++) yield [this.keys[i], this.ids[i]];
+  }
+  less(i, j) {
+    const a = this.keys[i], b = this.keys[j];
+    return a < b || a === b && this.seqs[i] < this.seqs[j];
+  }
+  swap(i, j) {
+    const k = this.keys[i], s = this.seqs[i], d = this.ids[i];
+    this.keys[i] = this.keys[j];
+    this.seqs[i] = this.seqs[j];
+    this.ids[i] = this.ids[j];
+    this.keys[j] = k;
+    this.seqs[j] = s;
+    this.ids[j] = d;
+  }
+};
+function createStore(opts = {}) {
+  const check = opts.check === true;
+  const checkEvery = Math.max(1, Math.floor(opts.checkEvery ?? 1));
+  const stats = opts.stats ?? { visits: 0 };
+  const offers = /* @__PURE__ */ new Map();
+  const bids = /* @__PURE__ */ new Map();
+  const names = /* @__PURE__ */ new Map();
+  const recaptures = /* @__PURE__ */ new Map();
+  const openOffers = /* @__PURE__ */ new Set();
+  const openBids = /* @__PURE__ */ new Set();
+  const pendingNames = /* @__PURE__ */ new Set();
+  let stamp = 0;
+  const openOfferAt = /* @__PURE__ */ new Map(), openBidAt = /* @__PURE__ */ new Map();
+  const pendingAt = /* @__PURE__ */ new Map(), recaptureAt = /* @__PURE__ */ new Map();
+  const offerAt = /* @__PURE__ */ new Map();
+  const offerQ = new MinQueue(), bidQ = new MinQueue(), nameQ = new MinQueue(), recaptureQ = new MinQueue();
+  let maxSweep = -Infinity;
+  const pendingBy = /* @__PURE__ */ new Map(), recaptureBy = /* @__PURE__ */ new Map();
+  const holdsBy = /* @__PURE__ */ new Map();
+  let maxHoldRead = -Infinity;
+  const bySeller = /* @__PURE__ */ new Map(), bySellerAsset = /* @__PURE__ */ new Map(), byName = /* @__PURE__ */ new Map();
+  const assetKey = (seller, g) => `${seller}\0${isNameGive(g) ? `n\0${g.name}` : `t\0${g.ticker}`}`;
+  const addTo = (m, k, v) => {
+    let s = m.get(k);
+    if (!s) {
+      s = /* @__PURE__ */ new Set();
+      m.set(k, s);
+    }
+    s.add(v);
+  };
+  const regimeHeight = () => maxSweep >= V21_HEIGHT ? V21_HEIGHT : V21_HEIGHT - 1;
+  let splitSweep = true;
+  const addOffer = (o) => {
+    if (!offers.has(o.id)) offerAt.set(o.id, ++stamp);
+    offers.set(o.id, o);
+    if (!openOffers.has(o.id)) {
+      openOffers.add(o.id);
+      openOfferAt.set(o.id, ++stamp);
+    }
+    offerQ.push(effExpiry(o, regimeHeight()), o.id);
+    if (!(o.taker !== void 0 && o.height >= V28_HEIGHT)) {
+      addTo(bySeller, o.seller, o.id);
+      addTo(bySellerAsset, assetKey(o.seller, o.give), o.id);
+    }
+    if (isNameGive(o.give)) addTo(byName, o.give.name, o.id);
+  };
+  const setClaim = (o, who, untilHeight, txid2) => {
+    const m = o;
+    m.claimedBy = who;
+    m.claimUntilHeight = untilHeight;
+    if (txid2 !== void 0) m.claimTxid = txid2;
+    addTo(holdsBy, who, o.id);
+  };
+  const setOfferStatus = (o, status) => {
+    o.status = status;
+    openOffers.delete(o.id);
+  };
+  const addBid = (b) => {
+    bids.set(b.id, b);
+    if (!openBids.has(b.id)) {
+      openBids.add(b.id);
+      openBidAt.set(b.id, ++stamp);
+    }
+    bidQ.push(effExpiry(b, regimeHeight()), b.id);
+  };
+  const setBidStatus = (b, status) => {
+    b.status = status;
+    openBids.delete(b.id);
+  };
+  const putName = (nm, n) => {
+    names.set(nm, n);
+    if (n.pending) {
+      if (!pendingNames.has(nm)) {
+        pendingNames.add(nm);
+        pendingAt.set(nm, ++stamp);
+      }
+      if (n.finalizeBy !== void 0) nameQ.push(n.finalizeBy, nm);
+      addTo(pendingBy, n.owner, nm);
+    } else pendingNames.delete(nm);
+  };
+  const setNameOwner = (nm, n, owner) => {
+    n.owner = owner;
+    if (n.pending) addTo(pendingBy, owner, nm);
+  };
+  const finalizeName = (nm, n) => {
+    delete n.pending;
+    delete n.finalizeBy;
+    pendingNames.delete(nm);
+  };
+  const putRecapture = (nm, r) => {
+    if (!recaptures.has(nm)) recaptureAt.set(nm, ++stamp);
+    recaptures.set(nm, r);
+    recaptureQ.push(r.finalizeBy, nm);
+    addTo(recaptureBy, r.owner, nm);
+  };
+  const deleteRecapture = (nm) => {
+    recaptures.delete(nm);
+  };
+  const walkSweep = (height, expireOffer) => {
     const ep = epochOf(height);
+    stats.visits += openOffers.size + openBids.size + pendingNames.size + recaptures.size;
     for (const id of [...openOffers]) {
       const o = offers.get(id);
       if (!o || o.status !== "open") {
@@ -3974,7 +4569,7 @@ function createContext() {
         continue;
       }
       if (ep > effExpiry(o, height)) {
-        releaseGive(o);
+        expireOffer(o);
         setOfferStatus(o, "expired");
       }
     }
@@ -4002,349 +4597,256 @@ function createContext() {
       if (height > r.finalizeBy) recaptures.delete(nm);
     }
   };
-  const markBidDone = (o, buyer) => {
-    if (!o.bid) return;
-    const b = bids.get(o.bid);
-    if (b && b.status === "open" && b.bidder === buyer) setBidStatus(b, "done");
+  const offerDue = (o, height) => !!o && o.status === "open" && epochOf(height) > effExpiry(o, height);
+  const bidDue = (b, height) => !!b && b.status === "open" && epochOf(height) > effExpiry(b, height);
+  const nameDue = (n, height) => !!n && !!n.pending && n.finalizeBy !== void 0 && height > n.finalizeBy;
+  const walkDue = (height) => ({
+    offers: [...openOffers].filter((id) => offerDue(offers.get(id), height)),
+    bids: [...openBids].filter((id) => bidDue(bids.get(id), height)),
+    names: [...pendingNames].filter((nm) => nameDue(names.get(nm), height)),
+    recaptures: [...recaptures].filter(([, r]) => height > r.finalizeBy).map(([nm]) => nm)
+  });
+  const walkPending = (who, except, height) => {
+    let k = 0;
+    for (const [nm, n] of names) if (n.pending && n.owner === who && nm !== except && n.finalizeBy !== void 0 && height <= n.finalizeBy) k++;
+    return k;
   };
-  const voidOpenNameOffers = (name, height) => {
-    for (const o of offers.values()) if (o.status === "open" && isNameGive(o.give) && o.give.name === name) {
-      if (height >= V28_HEIGHT && o.claimTxid !== void 0 && claimHeld(o, height)) continue;
-      releaseGive(o);
-      setOfferStatus(o, "cancelled");
+  const walkRecaptures = (who, except, height) => {
+    let k = 0;
+    for (const [nm, r] of recaptures) if (r.owner === who && nm !== except && height <= r.finalizeBy) k++;
+    return k;
+  };
+  const holdLive = (x, who, height) => x.claimedBy === who && claimHeld(x, height) && (height < V29_HEIGHT || x.status === "open");
+  const walkHolds = (who, height) => {
+    let k = 0;
+    for (const x of offers.values()) if (holdLive(x, who, height)) k++;
+    return k;
+  };
+  const ocancelMatch = (o, who, ticker, name) => o.status === "open" && o.seller === who && !(o.taker !== void 0 && o.height >= V28_HEIGHT) && !(ticker !== void 0 && !(!isNameGive(o.give) && o.give.ticker === ticker)) && !(name !== void 0 && !(isNameGive(o.give) && o.give.name === name));
+  const voidMatch = (o, name, height) => o.status === "open" && isNameGive(o.give) && o.give.name === name && !(height >= V28_HEIGHT && o.claimTxid !== void 0 && claimHeld(o, height));
+  const same = (what, index, walk) => {
+    if (JSON.stringify(index) !== JSON.stringify(walk)) throw new Error(`replay index check: ${what}: index ${JSON.stringify(index)}, walk ${JSON.stringify(walk)}`);
+  };
+  const popDue = (q, limit, at, isDue) => {
+    const popped = [];
+    q.popBelow(limit, popped);
+    stats.visits += popped.length;
+    return [...new Set(popped)].filter(isDue).sort((a, b) => at.get(a) - at.get(b));
+  };
+  const nextDue = () => {
+    let d = maxSweep >= V21_HEIGHT ? Infinity : V21_HEIGHT;
+    const ko = offerQ.peekKey(), kb = bidQ.peekKey(), kn = nameQ.peekKey(), kr = recaptureQ.peekKey();
+    if (ko !== void 0) d = Math.min(d, (ko + 1) * EPOCH_LEN);
+    if (kb !== void 0) d = Math.min(d, (kb + 1) * EPOCH_LEN);
+    if (kn !== void 0) d = Math.min(d, kn + 1);
+    if (kr !== void 0) d = Math.min(d, kr + 1);
+    return d;
+  };
+  const sweep = (height, expireOffer) => {
+    if (!(height >= maxSweep)) {
+      walkSweep(height, expireOffer);
+      return;
     }
+    if (splitSweep) for (let d = nextDue(); d < height; d = nextDue()) {
+      if (!(d > maxSweep)) break;
+      sweepAt(d, expireOffer);
+    }
+    sweepAt(height, expireOffer);
+  };
+  const sweepAt = (height, expireOffer) => {
+    if (!(maxSweep >= V21_HEIGHT) && height >= V21_HEIGHT) {
+      stats.visits += openOffers.size + openBids.size;
+      for (const id of openOffers) {
+        const o = offers.get(id);
+        if (o && o.status === "open" && !(o.height >= V22_HEIGHT)) offerQ.push(effExpiry(o, V21_HEIGHT), id);
+      }
+      for (const id of openBids) {
+        const b = bids.get(id);
+        if (b && b.status === "open" && !(b.height >= V22_HEIGHT)) bidQ.push(effExpiry(b, V21_HEIGHT), id);
+      }
+    }
+    maxSweep = height;
+    const ep = epochOf(height);
+    const want = check ? walkDue(height) : void 0;
+    const dueOffers = popDue(offerQ, ep, openOfferAt, (id) => openOffers.has(id) && offerDue(offers.get(id), height));
+    const dueBids = popDue(bidQ, ep, openBidAt, (id) => openBids.has(id) && bidDue(bids.get(id), height));
+    const dueNames = popDue(nameQ, height, pendingAt, (nm) => pendingNames.has(nm) && nameDue(names.get(nm), height));
+    const dueRecaptures = popDue(recaptureQ, height, recaptureAt, (nm) => {
+      const r = recaptures.get(nm);
+      return !!r && height > r.finalizeBy;
+    });
+    if (want) {
+      same(`expired offers at ${height}`, dueOffers, want.offers);
+      same(`expired bids at ${height}`, dueBids, want.bids);
+      same(`expired reservations at ${height}`, dueNames, want.names);
+      same(`expired recaptures at ${height}`, dueRecaptures, want.recaptures);
+      const early = !splitSweep ? [] : [
+        ...dueOffers.filter((id) => offerDue(offers.get(id), height - 1)),
+        ...dueBids.filter((id) => bidDue(bids.get(id), height - 1)),
+        ...dueNames.filter((nm) => nameDue(names.get(nm), height - 1)),
+        ...dueRecaptures.filter((nm) => height - 1 > recaptures.get(nm).finalizeBy)
+      ];
+      if (early.length) throw new Error(`replay index check: expired at ${height}, due before it: ${early.join(", ")}`);
+    }
+    for (const id of dueOffers) {
+      const o = offers.get(id);
+      expireOffer(o);
+      setOfferStatus(o, "expired");
+    }
+    for (const id of dueBids) setBidStatus(bids.get(id), "expired");
+    for (const nm of dueNames) {
+      names.delete(nm);
+      pendingNames.delete(nm);
+    }
+    for (const nm of dueRecaptures) recaptures.delete(nm);
+  };
+  const pendingCount = (who, except, height) => {
+    let k = 0;
+    const set = pendingBy.get(who);
+    if (set) for (const nm of set) {
+      stats.visits++;
+      const n = names.get(nm);
+      if (!n || !n.pending || n.owner !== who) {
+        set.delete(nm);
+        continue;
+      }
+      if (nm !== except && n.finalizeBy !== void 0 && height <= n.finalizeBy) k++;
+    }
+    if (check) same(`reservations of ${who} at ${height}`, k, walkPending(who, except, height));
+    return k;
+  };
+  const recaptureCount = (who, except, height) => {
+    let k = 0;
+    const set = recaptureBy.get(who);
+    if (set) for (const nm of set) {
+      stats.visits++;
+      const r = recaptures.get(nm);
+      if (!r || r.owner !== who) {
+        set.delete(nm);
+        continue;
+      }
+      if (nm !== except && height <= r.finalizeBy) k++;
+    }
+    if (check) same(`recaptures of ${who} at ${height}`, k, walkRecaptures(who, except, height));
+    return k;
   };
   const liveHoldCount = (who, height) => {
-    let liveN = 0;
-    for (const x of offers.values()) if (x.claimedBy === who && claimHeld(x, height) && (height < V29_HEIGHT || x.status === "open")) liveN++;
-    return liveN;
+    if (!(height >= maxHoldRead)) {
+      stats.visits += offers.size;
+      return walkHolds(who, height);
+    }
+    maxHoldRead = height;
+    let k = 0;
+    const set = holdsBy.get(who);
+    if (set) for (const id of set) {
+      stats.visits++;
+      const x = offers.get(id);
+      if (x && holdLive(x, who, height)) k++;
+      else set.delete(id);
+    }
+    if (check) same(`live holds of ${who} at ${height}`, k, walkHolds(who, height));
+    return k;
   };
-  const releaseGiveLock = (o, who, amt) => {
-    const t = o.give.ticker;
-    bal(t, o.seller).locked -= amt;
-    bal(t, who).available += amt;
-    offerLock.delete(o.id);
+  const byInsertion = (a, b) => offerAt.get(a.id) - offerAt.get(b.id);
+  const ocancelTargets = (who, ticker, name) => {
+    const set = ticker !== void 0 ? bySellerAsset.get(`${who}\0t\0${ticker}`) : name !== void 0 ? bySellerAsset.get(`${who}\0n\0${name}`) : bySeller.get(who);
+    const out = [];
+    if (set) for (const id of set) {
+      stats.visits++;
+      const o = offers.get(id);
+      if (!o || o.status !== "open" || o.seller !== who) {
+        set.delete(id);
+        continue;
+      }
+      if (ocancelMatch(o, who, ticker, name)) out.push(o);
+    }
+    out.sort(byInsertion);
+    if (check) same(`bulk cancel by ${who}`, out.map((o) => o.id), [...offers.values()].filter((o) => ocancelMatch(o, who, ticker, name)).map((o) => o.id));
+    return out;
+  };
+  const voidTargets = (name, height) => {
+    const set = byName.get(name);
+    const out = [];
+    if (set) for (const id of set) {
+      stats.visits++;
+      const o = offers.get(id);
+      if (!o || o.status !== "open" || !isNameGive(o.give) || o.give.name !== name) {
+        set.delete(id);
+        continue;
+      }
+      if (voidMatch(o, name, height)) out.push(o);
+    }
+    out.sort(byInsertion);
+    if (check) same(`voids of ${name} at ${height}`, out.map((o) => o.id), [...offers.values()].filter((o) => voidMatch(o, name, height)).map((o) => o.id));
+    return out;
+  };
+  let checked = 0;
+  const verify = (height, force = false) => {
+    if (!check || !force && ++checked % checkEvery !== 0) return;
+    const fail3 = (what) => {
+      throw new Error(`replay index check: ${what}`);
+    };
+    const queued = (q) => new Set([...q.entries()].map(([k, id]) => `${k}\0${id}`));
+    const oq = queued(offerQ), bq = queued(bidQ), nq = queued(nameQ), rq = queued(recaptureQ);
+    for (const id of openOffers) {
+      const o = offers.get(id);
+      if (!o || o.status !== "open") fail3(`openOffers names ${id}, which is not open`);
+      const k = effExpiry(o, regimeHeight());
+      if (k === k && !oq.has(`${k}\0${id}`)) fail3(`open offer ${id} has no queue entry at ${k}`);
+    }
+    for (const id of openBids) {
+      const b = bids.get(id);
+      if (!b || b.status !== "open") fail3(`openBids names ${id}, which is not open`);
+      const k = effExpiry(b, regimeHeight());
+      if (k === k && !bq.has(`${k}\0${id}`)) fail3(`open bid ${id} has no queue entry at ${k}`);
+    }
+    for (const nm of pendingNames) {
+      const n = names.get(nm);
+      if (!n || !n.pending) fail3(`pendingNames names ${nm}, which is not pending`);
+    }
+    for (const [nm, n] of names) {
+      if (!n.pending) continue;
+      if (!pendingNames.has(nm)) fail3(`pending ${nm} is not in pendingNames`);
+      if (!pendingBy.get(n.owner)?.has(nm)) fail3(`pending ${nm} is not a candidate of its owner ${n.owner}`);
+      if (n.finalizeBy !== void 0 && !nq.has(`${n.finalizeBy}\0${nm}`)) fail3(`pending ${nm} has no queue entry at ${n.finalizeBy}`);
+    }
+    for (const [nm, r] of recaptures) {
+      if (!recaptureBy.get(r.owner)?.has(nm)) fail3(`recapture ${nm} is not a candidate of its owner ${r.owner}`);
+      if (!rq.has(`${r.finalizeBy}\0${nm}`)) fail3(`recapture ${nm} has no queue entry at ${r.finalizeBy}`);
+    }
+    for (const o of offers.values()) {
+      if (o.status === "open" && !(o.taker !== void 0 && o.height >= V28_HEIGHT) && !(bySeller.get(o.seller)?.has(o.id) && bySellerAsset.get(assetKey(o.seller, o.give))?.has(o.id))) fail3(`open offer ${o.id} is not a candidate of its seller`);
+      if (o.status === "open" && isNameGive(o.give) && !byName.get(o.give.name)?.has(o.id)) fail3(`open name offer ${o.id} is not a candidate of ${o.give.name}`);
+      if (height >= maxHoldRead && o.claimedBy !== void 0 && holdLive(o, o.claimedBy, height) && !holdsBy.get(o.claimedBy)?.has(o.id)) fail3(`live hold on ${o.id} is not a candidate of ${o.claimedBy}`);
+    }
   };
   return {
-    tokens,
-    balances,
-    names,
-    commits,
-    recaptures,
     offers,
-    offerLock,
     bids,
-    openOffers,
-    openBids,
-    pendingNames,
-    fclaims,
-    log,
+    names,
+    recaptures,
+    addOffer,
     setOfferStatus,
+    setClaim,
+    addBid,
     setBidStatus,
     putName,
-    bal,
-    note,
-    releaseGive,
-    sweepExpired,
-    markBidDone,
-    voidOpenNameOffers,
+    setNameOwner,
+    finalizeName,
+    putRecapture,
+    deleteRecapture,
+    sweep,
+    endSplit: () => {
+      splitSweep = false;
+    },
+    pendingCount,
+    recaptureCount,
     liveHoldCount,
-    releaseGiveLock,
-    feesPaid: 0n,
-    // v1.4 fill-before-cancel: at V14_HEIGHT+ a cancel/ocancel's EFFECT is deferred to the block
-    // boundary, so any same-block fill wins — a seller can no longer snipe a buyer's in-flight
-    // payment by front-running the fill with a cheap cancel (cancel applies first in consensus
-    // order: proposals before attests, and a paid-up cancel attest can out-pos the fill). A fill
-    // that lands = seller got paid = a completed sale; the late cancel then no-ops. Pre-v14 blocks
-    // never populate pendingCancels, so all historical replay stays byte-identical.
-    pendingCancels: []
+    ocancelTargets,
+    voidTargets,
+    verify,
+    stats
   };
-}
-var openFillReject = (o, height, who, targetId) => {
-  if (!(height >= V13_HEIGHT && !o.taker)) return void 0;
-  if (height < V17_HEIGHT) return "v1.3: open CSD-quoted fills disabled (offer must be taker-bound)";
-  if (height >= V28_HEIGHT && o.claimTxid !== void 0 && targetId === o.id) return "v2.8: fill the fclaim txid, not the offer";
-  if (!(claimHeld(o, height) && who === o.claimedBy)) return "v1.7: open offer \u2014 claim it first (no live claim by you)";
-  return void 0;
-};
-var deliverNameToBuyer = (n, who, ev) => {
-  n.owner = who;
-  n.locked = false;
-  n.addr = void 0;
-  n.profile = void 0;
-  if (ev.height >= V13_HEIGHT) {
-    n.effHeight = ev.height;
-    n.pos = ev.pos;
-    n.id = ev.txid;
-    n.height = ev.height;
-    n.viaFill = true;
-  }
-};
-function applyAttest(c, ev) {
-  const { offers, fclaims, bids, note, setBidStatus } = c;
-  const who = ev.attester.toLowerCase();
-  let o = offers.get(ev.proposalId);
-  if (!o && ev.height >= V28_HEIGHT && ev.score === SCORE_FILL) {
-    const fc = fclaims.get(ev.proposalId);
-    if (fc && fc.granted) {
-      const linked = offers.get(fc.offer);
-      if (linked && linked.claimTxid === ev.proposalId) o = linked;
-    }
-  }
-  if (!o) {
-    if (ev.height >= V28_HEIGHT && ev.score === SCORE_FILL && fclaims.has(ev.proposalId)) {
-      note(ev, ev.txid, "fill", false, "fclaim not current (denied or superseded): no delivery, denied-fclaim fill");
-      return;
-    }
-    const b = bids.get(ev.proposalId);
-    if (b && ev.score === SCORE_CANCEL) {
-      if (who !== b.bidder) {
-        note(ev, ev.txid, "bidcancel", false, "only bidder may cancel");
-        return;
-      }
-      if (b.status !== "open") {
-        note(ev, ev.txid, "bidcancel", false, `bid ${b.status}`);
-        return;
-      }
-      setBidStatus(b, "cancelled");
-      note(ev, ev.txid, "bidcancel", true);
-    }
-    return;
-  }
-  if (ev.score === SCORE_CANCEL) applyCancel(c, ev, o, who);
-  else if (ev.score === SCORE_FILL && isTokenWant(o.want)) applyTokenFill(c, ev, o, who);
-  else if (ev.score === SCORE_FILL && o.min !== void 0 && !isNameGive(o.give)) applyPartialFill(c, ev, o, who);
-  else if (ev.score === SCORE_FILL) applyFill(c, ev, o, who);
-  else if (ev.height >= V17_HEIGHT && ev.score === SCORE_CLAIM) applyLegacyClaim(c, ev, o, who);
-}
-function applyCancel(c, ev, o, who) {
-  const { note, releaseGive, setOfferStatus } = c;
-  if (who !== o.seller) {
-    note(ev, ev.txid, "cancel", false, "only seller may cancel");
-    return;
-  }
-  if (o.status !== "open") {
-    note(ev, ev.txid, "cancel", false, `offer ${o.status}`);
-    return;
-  }
-  if (o.taker !== void 0 && o.height >= V28_HEIGHT) {
-    note(ev, ev.txid, "cancel", false, "v2.8: taker-bound offers are firm quotes (uncancellable)");
-    return;
-  }
-  if (ev.height >= V14_HEIGHT) {
-    c.pendingCancels.push(() => {
-      if (ev.height >= V28_HEIGHT && o.claimTxid !== void 0 && claimHeld(o, ev.height)) {
-        note(ev, ev.txid, "cancel", false, "v2.8: frozen (fclaim hold live)");
-        return;
-      }
-      if (o.status === "open") {
-        releaseGive(o);
-        setOfferStatus(o, "cancelled");
-        note(ev, ev.txid, "cancel", true);
-      } else note(ev, ev.txid, "cancel", false, "superseded by same-block fill (v1.4)");
-    });
-  } else {
-    releaseGive(o);
-    setOfferStatus(o, "cancelled");
-    note(ev, ev.txid, "cancel", true);
-  }
-}
-function applyTokenFill(c, ev, o, who) {
-  const { tokens, names, offerLock, bal, note, setOfferStatus, markBidDone, releaseGiveLock } = c;
-  if (o.status !== "open") {
-    note(ev, ev.txid, "fill", false, `offer ${o.status}`);
-    return;
-  }
-  if (o.taker && who !== o.taker) {
-    note(ev, ev.txid, "fill", false, "taker-bound offer");
-    return;
-  }
-  if (ev.confidence !== CONF_TOKEN_FILL) {
-    note(ev, ev.txid, "fill", false, "token fill requires confidence marker");
-    return;
-  }
-  if (!tokens.has(o.want.ticker)) {
-    note(ev, ev.txid, "fill", false, "want ticker does not exist");
-    return;
-  }
-  const amt = BigInt(o.want.amount);
-  const fee = o.feeBps ? tradeFee(amt, o.feeBps) : 0n;
-  const buyer = bal(o.want.ticker, who);
-  if (buyer.available < amt + fee) {
-    note(ev, ev.txid, "fill", false, "insufficient want-token balance");
-    return;
-  }
-  const giveName = isNameGive(o.give) ? names.get(o.give.name) : void 0;
-  if (isNameGive(o.give) && !giveName) {
-    note(ev, ev.txid, "fill", false, "name vanished (consensus violation)");
-    return;
-  }
-  const giveLock = isNameGive(o.give) ? void 0 : offerLock.get(o.id);
-  if (!isNameGive(o.give) && giveLock === void 0) {
-    note(ev, ev.txid, "fill", false, "offer lock missing");
-    return;
-  }
-  buyer.available -= amt + fee;
-  bal(o.want.ticker, o.want.payto).available += amt;
-  if (fee > 0n) bal(o.want.ticker, TREASURY_ADDR).available += fee;
-  if (isNameGive(o.give)) deliverNameToBuyer(giveName, who, ev);
-  else releaseGiveLock(o, who, giveLock);
-  setOfferStatus(o, "filled");
-  o.fill = { buyer: who, txid: ev.txid, height: ev.height, paid: amt.toString(), fee: fee.toString() };
-  markBidDone(o, who);
-  note(ev, ev.txid, "fill", true);
-}
-function applyPartialFill(c, ev, o, who) {
-  const { offerLock, bal, note, setOfferStatus, markBidDone } = c;
-  if (o.status !== "open") {
-    note(ev, ev.txid, "fill", false, `offer ${o.status}`);
-    return;
-  }
-  if (o.taker && who !== o.taker) {
-    note(ev, ev.txid, "fill", false, "taker-bound offer");
-    return;
-  }
-  const blk = openFillReject(o, ev.height, who, ev.proposalId);
-  if (blk) {
-    note(ev, ev.txid, "fill", false, blk);
-    return;
-  }
-  const pt = ev.paidTo ?? {};
-  const want = BigInt(o.want.value);
-  const paidSoFar = BigInt(o.paid ?? "0");
-  const remaining = want - paidSoFar;
-  const X = ptAmt(pt[o.want.payto]);
-  const minV = BigInt(o.min);
-  const effMin = remaining < minV ? remaining : minV;
-  if (X < effMin) {
-    note(ev, ev.txid, "fill", false, "payment below offer min");
-    return;
-  }
-  const x = X < remaining ? X : remaining;
-  const fee = o.feeBps ? tradeFee(x, o.feeBps) : 0n;
-  if (ptAmt(pt[TREASURY_ADDR]) < fee) {
-    note(ev, ev.txid, "fill", false, "protocol fee unpaid");
-    return;
-  }
-  const giveTotal = BigInt(o.give.amount);
-  const newPaid = paidSoFar + x;
-  const deliveredSoFar = BigInt(o.delivered ?? "0");
-  const newDelivered = giveTotal * newPaid / want;
-  const out = newDelivered - deliveredSoFar;
-  if (out === 0n) {
-    note(ev, ev.txid, "fill", false, "fill too small to deliver any tokens");
-    return;
-  }
-  const lock = offerLock.get(o.id);
-  if (lock === void 0) {
-    note(ev, ev.txid, "fill", false, "offer lock missing");
-    return;
-  }
-  bal(o.give.ticker, o.seller).locked -= out;
-  bal(o.give.ticker, who).available += out;
-  offerLock.set(o.id, lock - out);
-  o.paid = newPaid.toString();
-  o.delivered = newDelivered.toString();
-  const entry = { buyer: who, txid: ev.txid, height: ev.height, paid: x.toString(), fee: fee.toString(), got: out.toString() };
-  (o.fills ??= []).push(entry);
-  c.feesPaid += fee;
-  if (newPaid === want) {
-    setOfferStatus(o, "filled");
-    o.fill = entry;
-    offerLock.delete(o.id);
-    markBidDone(o, who);
-  }
-  note(ev, ev.txid, "fill", true, `partial ${x}/${want}`);
-}
-function applyFill(c, ev, o, who) {
-  const { names, offerLock, note, setOfferStatus, markBidDone, releaseGiveLock } = c;
-  if (o.status !== "open") {
-    note(ev, ev.txid, "fill", false, `offer ${o.status}`);
-    return;
-  }
-  if (o.taker && who !== o.taker) {
-    note(ev, ev.txid, "fill", false, "taker-bound offer");
-    return;
-  }
-  const blk = openFillReject(o, ev.height, who, ev.proposalId);
-  if (blk) {
-    note(ev, ev.txid, "fill", false, blk);
-    return;
-  }
-  const pt = ev.paidTo ?? {};
-  const want = BigInt(o.want.value);
-  const fee = o.feeBps ? tradeFee(want, o.feeBps) : 0n;
-  const restingLiquidity = o.taker !== void 0 && o.bid !== void 0 || o.height >= V17_HEIGHT && o.taker === void 0;
-  const rebate = o.height >= V16_HEIGHT && restingLiquidity ? makerRebate(want) : 0n;
-  const need = /* @__PURE__ */ new Map();
-  const addNeed = (a, v) => need.set(a, (need.get(a) ?? 0n) + v);
-  addNeed(o.want.payto, want);
-  addNeed(TREASURY_ADDR, fee);
-  if (rebate > 0n) addNeed(o.seller, rebate);
-  let unpaid;
-  for (const [addr, amt] of need) if (ptAmt(pt[addr]) < amt) {
-    unpaid = addr === TREASURY_ADDR ? "protocol fee unpaid" : rebate > 0n && addr === o.seller ? "maker rebate unpaid (v1.6)" : "payment below want.value";
-    break;
-  }
-  if (unpaid) {
-    note(ev, ev.txid, "fill", false, unpaid);
-    return;
-  }
-  const paid = ptAmt(pt[o.want.payto]);
-  if (isNameGive(o.give)) {
-    const n = names.get(o.give.name);
-    if (!n) {
-      note(ev, ev.txid, "fill", false, "name vanished (consensus violation)");
-      return;
-    }
-    deliverNameToBuyer(n, who, ev);
-  } else {
-    const amt = offerLock.get(o.id);
-    if (amt === void 0) {
-      note(ev, ev.txid, "fill", false, "offer lock missing");
-      return;
-    }
-    releaseGiveLock(o, who, amt);
-  }
-  c.feesPaid += fee;
-  setOfferStatus(o, "filled");
-  o.fill = { buyer: who, txid: ev.txid, height: ev.height, paid: paid.toString(), fee: fee.toString() };
-  markBidDone(o, who);
-  note(ev, ev.txid, "fill", true);
-}
-function applyLegacyClaim(c, ev, o, who) {
-  const { note, liveHoldCount } = c;
-  if (ev.height >= V28_HEIGHT) {
-    note(ev, ev.txid, "claim", false, "v2.8: claims are fclaim proposals now");
-    return;
-  }
-  if (o.status !== "open") {
-    note(ev, ev.txid, "claim", false, `offer ${o.status}`);
-    return;
-  }
-  if (o.taker) {
-    note(ev, ev.txid, "claim", false, "taker-bound offer needs no claim");
-    return;
-  }
-  if (isTokenWant(o.want)) {
-    note(ev, ev.txid, "claim", false, "claims are for CSD-priced offers (token offers are no-op-safe)");
-    return;
-  }
-  if (claimHeld(o, ev.height)) {
-    note(ev, ev.txid, "claim", false, "offer already claimed (hold live)");
-    return;
-  }
-  if (o.claimedBy === who && o.claimUntilHeight !== void 0 && ev.height < o.claimUntilHeight + claimGrace(o) + CLAIM_COOLDOWN_BLOCKS) {
-    note(ev, ev.txid, "claim", false, "claim cooldown (you just held this offer)");
-    return;
-  }
-  if (liveHoldCount(who, ev.height) >= MAX_ACTIVE_CLAIMS) {
-    note(ev, ev.txid, "claim", false, `max ${MAX_ACTIVE_CLAIMS} live claims per address`);
-    return;
-  }
-  o.claimedBy = who;
-  o.claimUntilHeight = ev.height + claimWindowAt(ev.height);
-  note(ev, ev.txid, "claim", true);
 }
 var V15_EPOCH = epochOf(V15_HEIGHT);
 var paidThrough = (n) => n.paidThroughEpoch ?? V15_EPOCH + NAME_TERM_EPOCHS;
@@ -4352,24 +4854,24 @@ var lapsed = (n, ep) => ep > paidThrough(n) + NAME_GRACE_EPOCHS;
 var inGrace = (n, ep) => ep > paidThrough(n) && !lapsed(n, ep);
 var earlierAnchor = (effHeight, pos, id, inc) => effHeight < inc.effHeight || effHeight === inc.effHeight && (pos < inc.pos || pos === inc.pos && id < inc.id);
 function applyNcommit(c, ev, rec) {
-  const { commits, note } = c;
+  const { commits, applied, refused } = c;
   const v11 = ev.height >= V11_HEIGHT;
   if (!v11) {
-    note(ev, ev.id, "ncommit", false, "before v1.1 activation");
+    refused(ev, ev.id, "ncommit", "GATE_NOT_ACTIVE", "before v1.1 activation");
     return;
   }
   const prev = commits.get(rec.commit);
   if (prev === void 0 || ev.height < prev) commits.set(rec.commit, ev.height);
-  note(ev, ev.id, "ncommit", true);
+  applied(ev, ev.id, "ncommit", "NAME_COMMITTED");
 }
 function applyName(c, ev, rec, who, feeToTreasury) {
-  const { commits, names, recaptures, note, putName, voidOpenNameOffers } = c;
+  const { commits, names, recaptures, applied, refused, putName, voidOpenNameOffers, store } = c;
   const v11 = ev.height >= V11_HEIGHT;
   const v15 = ev.height >= V15_HEIGHT;
   const v25 = ev.height >= V25_HEIGHT;
   const v26 = ev.height >= V26_HEIGHT;
   if (!v11) {
-    note(ev, ev.id, "name", false, "before v1.1 activation");
+    refused(ev, ev.id, "name", "GATE_NOT_ACTIVE", "before v1.1 activation");
     return;
   }
   const regWindow = v25 || v26 ? REG_COMMIT_MAX_BLOCKS : COMMIT_MAX_BLOCKS;
@@ -4378,7 +4880,7 @@ function applyName(c, ev, rec, who, feeToTreasury) {
     const ch = nameCommit(rec.name, rec.salt, who);
     const cH = commits.get(ch);
     if (cH === void 0 || cH >= ev.height || ev.height - cH > regWindow) {
-      note(ev, ev.id, "name", false, "no valid in-window commit for this reveal");
+      refused(ev, ev.id, "name", "NAME_NO_COMMIT", "no valid in-window commit for this reveal");
       return;
     }
     effHeight = cH;
@@ -4389,62 +4891,61 @@ function applyName(c, ev, rec, who, feeToTreasury) {
   if (curActive && !curActive.pending && v15 && lapsed(curActive, epClaim)) {
     if (v26) {
       if (rec.salt === void 0) {
-        note(ev, ev.id, "name", false, "v2.6: recapture requires a commit-reveal (salt)");
+        refused(ev, ev.id, "name", "NAME_SALT_REQUIRED", "v2.6: recapture requires a commit-reveal (salt)");
         return;
       }
       const cr = recaptures.get(rec.name);
       const crActive = cr && ev.height > cr.finalizeBy ? void 0 : cr;
       const better2 = !crActive || earlierAnchor(effHeight, ev.pos, ev.id, crActive);
       if (!better2) {
-        note(ev, ev.id, "name", false, "recapture already reserved (earlier anchor wins)");
+        refused(ev, ev.id, "name", "NAME_TAKEN_EARLIER", "recapture already reserved (earlier anchor wins)");
         return;
       }
-      let myR = 0;
-      for (const [nm, r] of recaptures) if (r.owner === who && nm !== rec.name && ev.height <= r.finalizeBy) myR++;
-      if (myR >= MAX_PENDING_REG) {
-        note(ev, ev.id, "name", false, "too many pending recaptures (max reached)");
+      if (store.recaptureCount(who, rec.name, ev.height) >= MAX_PENDING_REG) {
+        refused(ev, ev.id, "name", "CAP_PENDING_RECAPTURES", "too many pending recaptures (max reached)");
         return;
       }
-      recaptures.set(rec.name, { owner: who, effHeight, pos: ev.pos, id: ev.id, height: ev.height, finalizeBy: effHeight + REG_COMMIT_MAX_BLOCKS + REG_FINALIZE_GRACE_BLOCKS });
-      note(ev, ev.id, "name", true, crActive ? "recapture reserved (displaced prior reservation)" : "recapture reserved (pending finalize)");
+      store.putRecapture(rec.name, { owner: who, effHeight, pos: ev.pos, id: ev.id, height: ev.height, finalizeBy: effHeight + REG_COMMIT_MAX_BLOCKS + REG_FINALIZE_GRACE_BLOCKS });
+      if (crActive) applied(ev, ev.id, "name", "NAME_RECAPTURE_RESERVED_DISPLACED", "recapture reserved (displaced prior reservation)");
+      else applied(ev, ev.id, "name", "NAME_RECAPTURE_RESERVED", "recapture reserved (pending finalize)");
       return;
     }
     const fee = expiredClaimFee(rec.name, epClaim - (paidThrough(curActive) + NAME_GRACE_EPOCHS), ev.height);
     if (feeToTreasury < fee) {
-      note(ev, ev.id, "name", false, "lapsed-name claim fee unpaid (decaying premium)");
+      refused(ev, ev.id, "name", "TREASURY_FEE_UNPAID", "lapsed-name claim fee unpaid (decaying premium)");
       return;
     }
     voidOpenNameOffers(rec.name, ev.height);
     putName(rec.name, { owner: who, effHeight, pos: ev.pos, id: ev.id, height: ev.height, locked: false, viaFill: true, paidThroughEpoch: epClaim + NAME_TERM_EPOCHS });
     c.feesPaid += fee;
-    note(ev, ev.id, "name", true, "lapsed lease re-claimed (premium)");
+    applied(ev, ev.id, "name", "NAME_RECLAIMED", "lapsed lease re-claimed (premium)");
     return;
   }
   if (v25) {
     if (rec.salt === void 0) {
-      note(ev, ev.id, "name", false, "v2.5: registration requires a commit-reveal (salt)");
+      refused(ev, ev.id, "name", "NAME_SALT_REQUIRED", "v2.5: registration requires a commit-reveal (salt)");
       return;
     }
     const better2 = !curActive || !curActive.viaFill && earlierAnchor(effHeight, ev.pos, ev.id, curActive);
     if (!better2) {
-      note(ev, ev.id, "name", false, curActive?.viaFill ? "name taken (purchased \u2014 not displaceable)" : "name taken (earlier anchor wins)");
+      if (curActive?.viaFill) refused(ev, ev.id, "name", "NAME_TAKEN_PURCHASED", "name taken (purchased \u2014 not displaceable)");
+      else refused(ev, ev.id, "name", "NAME_TAKEN_EARLIER", "name taken (earlier anchor wins)");
       return;
     }
-    let myPending = 0;
-    for (const [nm, n] of names) if (n.pending && n.owner === who && nm !== rec.name && n.finalizeBy !== void 0 && ev.height <= n.finalizeBy) myPending++;
-    if (myPending >= MAX_PENDING_REG) {
-      note(ev, ev.id, "name", false, "too many pending reservations (max reached)");
+    if (store.pendingCount(who, rec.name, ev.height) >= MAX_PENDING_REG) {
+      refused(ev, ev.id, "name", "CAP_PENDING_RESERVATIONS", "too many pending reservations (max reached)");
       return;
     }
     if (curActive) {
       voidOpenNameOffers(rec.name, ev.height);
     }
     putName(rec.name, { owner: who, effHeight, pos: ev.pos, id: ev.id, height: ev.height, locked: false, pending: true, finalizeBy: effHeight + REG_COMMIT_MAX_BLOCKS + REG_FINALIZE_GRACE_BLOCKS });
-    note(ev, ev.id, "name", true, curActive ? "reserved (displaced prior reservation)" : "reserved (pending finalize)");
+    if (curActive) applied(ev, ev.id, "name", "NAME_RESERVED_DISPLACED", "reserved (displaced prior reservation)");
+    else applied(ev, ev.id, "name", "NAME_RESERVED", "reserved (pending finalize)");
     return;
   }
   if (feeToTreasury < nameRegFee(rec.name, ev.height)) {
-    note(ev, ev.id, "name", false, "name registration fee unpaid");
+    refused(ev, ev.id, "name", "TREASURY_FEE_UNPAID", "name registration fee unpaid");
     return;
   }
   const cand = {
@@ -4458,7 +4959,8 @@ function applyName(c, ev, rec, who, feeToTreasury) {
   };
   const better = !curActive || !curActive.viaFill && earlierAnchor(effHeight, ev.pos, ev.id, curActive);
   if (!better) {
-    note(ev, ev.id, "name", false, curActive?.viaFill ? "name taken (purchased \u2014 not displaceable)" : "name taken (earlier anchor wins)");
+    if (curActive?.viaFill) refused(ev, ev.id, "name", "NAME_TAKEN_PURCHASED", "name taken (purchased \u2014 not displaceable)");
+    else refused(ev, ev.id, "name", "NAME_TAKEN_EARLIER", "name taken (earlier anchor wins)");
     return;
   }
   if (curActive) {
@@ -4466,187 +4968,186 @@ function applyName(c, ev, rec, who, feeToTreasury) {
   }
   putName(rec.name, cand);
   c.feesPaid += nameRegFee(rec.name, ev.height);
-  note(ev, ev.id, "name", true, curActive ? "displaced prior holder" : void 0);
+  if (curActive) applied(ev, ev.id, "name", "NAME_REGISTERED_DISPLACED", "displaced prior holder");
+  else applied(ev, ev.id, "name", "NAME_REGISTERED");
 }
 function applyNfinalize(c, ev, rec, who, feeToTreasury) {
-  const { commits, names, recaptures, pendingNames, note, putName, voidOpenNameOffers } = c;
+  const { commits, names, recaptures, applied, refused, putName, voidOpenNameOffers, store } = c;
   const v25 = ev.height >= V25_HEIGHT;
   const v26 = ev.height >= V26_HEIGHT;
   if (!v25) {
-    note(ev, ev.id, "nfinalize", false, "before v2.5 activation");
+    refused(ev, ev.id, "nfinalize", "GATE_NOT_ACTIVE", "before v2.5 activation");
     return;
   }
   const n = names.get(rec.name);
   if (n && n.pending && n.owner === who) {
     const cH = commits.get(nameCommit(rec.name, rec.salt, who));
     if (cH === void 0 || cH !== n.effHeight) {
-      note(ev, ev.id, "nfinalize", false, "salt does not match the reservation commit");
+      refused(ev, ev.id, "nfinalize", "NAME_SALT_MISMATCH", "salt does not match the reservation commit");
       return;
     }
     if (!(ev.height > n.effHeight + REG_COMMIT_MAX_BLOCKS)) {
-      note(ev, ev.id, "nfinalize", false, "too early \u2014 displacement contest not yet frozen");
+      refused(ev, ev.id, "nfinalize", "NAME_FINALIZE_TOO_EARLY", "too early \u2014 displacement contest not yet frozen");
       return;
     }
     if (n.finalizeBy !== void 0 && ev.height > n.finalizeBy) {
-      note(ev, ev.id, "nfinalize", false, "reservation expired");
+      refused(ev, ev.id, "nfinalize", "NAME_RESERVATION_EXPIRED", "reservation expired");
       return;
     }
     if (feeToTreasury < nameRegFee(rec.name, ev.height)) {
-      note(ev, ev.id, "nfinalize", false, "name registration fee unpaid");
+      refused(ev, ev.id, "nfinalize", "TREASURY_FEE_UNPAID", "name registration fee unpaid");
       return;
     }
-    delete n.pending;
-    delete n.finalizeBy;
-    pendingNames.delete(rec.name);
+    store.finalizeName(rec.name, n);
     n.paidThroughEpoch = epochOf(ev.height) + NAME_TERM_EPOCHS;
     c.feesPaid += nameRegFee(rec.name, ev.height);
-    note(ev, ev.id, "nfinalize", true);
+    applied(ev, ev.id, "nfinalize", "NAME_FINALIZED");
     return;
   }
   const r = v26 ? recaptures.get(rec.name) : void 0;
   if (r && r.owner === who) {
     const cH = commits.get(nameCommit(rec.name, rec.salt, who));
     if (cH === void 0 || cH !== r.effHeight) {
-      note(ev, ev.id, "nfinalize", false, "salt does not match the recapture commit");
+      refused(ev, ev.id, "nfinalize", "NAME_SALT_MISMATCH", "salt does not match the recapture commit");
       return;
     }
     if (!(ev.height > r.effHeight + REG_COMMIT_MAX_BLOCKS)) {
-      note(ev, ev.id, "nfinalize", false, "too early \u2014 recapture contest not yet frozen");
+      refused(ev, ev.id, "nfinalize", "NAME_FINALIZE_TOO_EARLY", "too early \u2014 recapture contest not yet frozen");
       return;
     }
     if (ev.height > r.finalizeBy) {
-      note(ev, ev.id, "nfinalize", false, "recapture reservation expired");
+      refused(ev, ev.id, "nfinalize", "NAME_RESERVATION_EXPIRED", "recapture reservation expired");
       return;
     }
     const cur = names.get(rec.name);
     const ep = epochOf(ev.height);
     if (!cur || cur.pending || !lapsed(cur, ep)) {
-      recaptures.delete(rec.name);
-      note(ev, ev.id, "nfinalize", false, "name is no longer lapsed");
+      store.deleteRecapture(rec.name);
+      refused(ev, ev.id, "nfinalize", "NAME_NOT_LAPSED", "name is no longer lapsed");
       return;
     }
     const fee = expiredClaimFee(rec.name, ep - (paidThrough(cur) + NAME_GRACE_EPOCHS), ev.height);
     if (feeToTreasury < fee) {
-      note(ev, ev.id, "nfinalize", false, "recapture premium unpaid (decaying)");
+      refused(ev, ev.id, "nfinalize", "TREASURY_FEE_UNPAID", "recapture premium unpaid (decaying)");
       return;
     }
     voidOpenNameOffers(rec.name, ev.height);
     putName(rec.name, { owner: who, effHeight: r.effHeight, pos: r.pos, id: r.id, height: r.height, locked: false, paidThroughEpoch: ep + NAME_TERM_EPOCHS });
-    recaptures.delete(rec.name);
+    store.deleteRecapture(rec.name);
     c.feesPaid += fee;
-    note(ev, ev.id, "nfinalize", true, "recapture finalized (premium)");
+    applied(ev, ev.id, "nfinalize", "NAME_RECAPTURE_FINALIZED", "recapture finalized (premium)");
     return;
   }
-  note(ev, ev.id, "nfinalize", false, "no matching pending reservation you own");
+  refused(ev, ev.id, "nfinalize", "NAME_NO_RESERVATION", "no matching pending reservation you own");
 }
 function applyNxfer(c, ev, rec, who) {
-  const { names, note } = c;
+  const { names, applied, refused, store } = c;
   const v15 = ev.height >= V15_HEIGHT;
   const n = names.get(rec.name);
   if (!n || n.owner !== who) {
-    note(ev, ev.id, "nxfer", false, "not the name owner");
+    refused(ev, ev.id, "nxfer", "NAME_NOT_OWNER", "not the name owner");
     return;
   }
   if (n.pending) {
-    note(ev, ev.id, "nxfer", false, "name reservation not yet finalized");
+    refused(ev, ev.id, "nxfer", "NAME_PENDING", "name reservation not yet finalized");
     return;
   }
   if (v15 && lapsed(n, epochOf(ev.height))) {
-    note(ev, ev.id, "nxfer", false, "lease lapsed \u2014 claim it instead");
+    refused(ev, ev.id, "nxfer", "NAME_LAPSED", "lease lapsed \u2014 claim it instead");
     return;
   }
   if (n.locked) {
-    note(ev, ev.id, "nxfer", false, "name is locked by an open offer");
+    refused(ev, ev.id, "nxfer", "NAME_LOCKED", "name is locked by an open offer");
     return;
   }
-  n.owner = rec.to.toLowerCase();
+  store.setNameOwner(rec.name, n, rec.to.toLowerCase());
   n.addr = void 0;
   n.profile = void 0;
-  note(ev, ev.id, "nxfer", true);
+  applied(ev, ev.id, "nxfer", "NAME_TRANSFERRED");
 }
 function applyNset(c, ev, rec, who) {
-  const { names, note } = c;
+  const { names, applied, refused } = c;
   const v15 = ev.height >= V15_HEIGHT;
   const v23 = ev.height >= V23_HEIGHT;
   const n = names.get(rec.name);
   if (!n || n.owner !== who) {
-    note(ev, ev.id, "nset", false, "not the name owner");
+    refused(ev, ev.id, "nset", "NAME_NOT_OWNER", "not the name owner");
     return;
   }
   if (n.pending) {
-    note(ev, ev.id, "nset", false, "name reservation not yet finalized");
+    refused(ev, ev.id, "nset", "NAME_PENDING", "name reservation not yet finalized");
     return;
   }
   if (v15 && lapsed(n, epochOf(ev.height))) {
-    note(ev, ev.id, "nset", false, "lease lapsed \u2014 claim it instead");
+    refused(ev, ev.id, "nset", "NAME_LAPSED", "lease lapsed \u2014 claim it instead");
     return;
   }
   if (v23 && rec.addr.toLowerCase() === ZERO_ADDR) n.addr = void 0;
   else n.addr = rec.addr.toLowerCase();
-  note(ev, ev.id, "nset", true);
+  applied(ev, ev.id, "nset", "NAME_ADDR_SET");
 }
 function applyNprofile(c, ev, rec, who) {
-  const { names, note } = c;
+  const { names, applied, refused } = c;
   const v15 = ev.height >= V15_HEIGHT;
   const v19 = ev.height >= V19_HEIGHT;
   if (!v19) {
-    note(ev, ev.id, "nprofile", false, "before v1.9 activation");
+    refused(ev, ev.id, "nprofile", "GATE_NOT_ACTIVE", "before v1.9 activation");
     return;
   }
   const n = names.get(rec.name);
   if (!n || n.owner !== who) {
-    note(ev, ev.id, "nprofile", false, "not the name owner");
+    refused(ev, ev.id, "nprofile", "NAME_NOT_OWNER", "not the name owner");
     return;
   }
   if (n.pending) {
-    note(ev, ev.id, "nprofile", false, "name reservation not yet finalized");
+    refused(ev, ev.id, "nprofile", "NAME_PENDING", "name reservation not yet finalized");
     return;
   }
   if (v15 && lapsed(n, epochOf(ev.height))) {
-    note(ev, ev.id, "nprofile", false, "lease lapsed \u2014 claim it instead");
+    refused(ev, ev.id, "nprofile", "NAME_LAPSED", "lease lapsed \u2014 claim it instead");
     return;
   }
   n.profile = Object.keys(rec.p).length ? { ...rec.p } : void 0;
-  note(ev, ev.id, "nprofile", true);
+  applied(ev, ev.id, "nprofile", "NAME_PROFILE_SET");
 }
 function applyNrenew(c, ev, rec, who, feeToTreasury) {
-  const { names, note } = c;
+  const { names, applied, refused } = c;
   const v15 = ev.height >= V15_HEIGHT;
   if (!v15) {
-    note(ev, ev.id, "nrenew", false, "nrenew needs v1.5");
+    refused(ev, ev.id, "nrenew", "GATE_NOT_ACTIVE", "nrenew needs v1.5");
     return;
   }
   const n = names.get(rec.name);
   const ep = epochOf(ev.height);
   if (n && n.pending) {
-    note(ev, ev.id, "nrenew", false, "name reservation not yet finalized");
+    refused(ev, ev.id, "nrenew", "NAME_PENDING", "name reservation not yet finalized");
     return;
   }
   if (!n || lapsed(n, ep)) {
-    note(ev, ev.id, "nrenew", false, "no live lease (lapsed names are claimed, not renewed)");
+    refused(ev, ev.id, "nrenew", "NAME_NO_LIVE_LEASE", "no live lease (lapsed names are claimed, not renewed)");
     return;
   }
   if (inGrace(n, ep) && who !== n.owner) {
-    note(ev, ev.id, "nrenew", false, "grace period: only the owner may renew");
+    refused(ev, ev.id, "nrenew", "NAME_GRACE_OWNER_ONLY", "grace period: only the owner may renew");
     return;
   }
   if (feeToTreasury < nameRegFee(rec.name, ev.height)) {
-    note(ev, ev.id, "nrenew", false, "renewal fee unpaid");
+    refused(ev, ev.id, "nrenew", "TREASURY_FEE_UNPAID", "renewal fee unpaid");
     return;
   }
   n.paidThroughEpoch = paidThrough(n) + NAME_TERM_EPOCHS;
   c.feesPaid += nameRegFee(rec.name, ev.height);
-  note(ev, ev.id, "nrenew", true, `paid through epoch ${n.paidThroughEpoch}`);
+  applied(ev, ev.id, "nrenew", "NAME_RENEWED", `paid through epoch ${n.paidThroughEpoch}`);
 }
 function applyOffer(c, ev, rec, who) {
-  const { tokens, names, offers, offerLock, openOffers, bids, bal, note } = c;
+  const { tokens, names, offerLock, bids, bal, applied, refused, store } = c;
   const v11 = ev.height >= V11_HEIGHT;
   const v15 = ev.height >= V15_HEIGHT;
   const v16 = ev.height >= V16_HEIGHT;
   const wantIsToken = isTokenWant(rec.want);
   const refusal = offerEnvelopeRefusal(rec, who, ev.height, ev.expiresEpoch);
   if (refusal !== null) {
-    note(ev, ev.id, "offer", false, refusal);
+    refused(ev, ev.id, "offer", refusal.code, refusal.note);
     return;
   }
   const payto = (rec.want.payto ?? who).toLowerCase();
@@ -4654,36 +5155,36 @@ function applyOffer(c, ev, rec, who) {
   if (isNameGive(give)) {
     const n = names.get(give.name);
     if (!n || n.owner !== who) {
-      note(ev, ev.id, "offer", false, "you don't own this name");
+      refused(ev, ev.id, "offer", "NAME_NOT_OWNER", "you don't own this name");
       return;
     }
     if (n.pending) {
-      note(ev, ev.id, "offer", false, "name reservation not yet finalized");
+      refused(ev, ev.id, "offer", "NAME_PENDING", "name reservation not yet finalized");
       return;
     }
     if (n.locked) {
-      note(ev, ev.id, "offer", false, "name already locked by another offer");
+      refused(ev, ev.id, "offer", "NAME_LOCKED", "name already locked by another offer");
       return;
     }
     const saleEmbargo = ev.height >= V27_HEIGHT ? REG_COMMIT_MAX_BLOCKS : COMMIT_MAX_BLOCKS;
     if (ev.height >= V13_HEIGHT && !n.viaFill && ev.height - n.effHeight <= saleEmbargo) {
-      note(ev, ev.id, "offer", false, "name too young to sell (must out-age the reveal window)");
+      refused(ev, ev.id, "offer", "NAME_TOO_YOUNG", "name too young to sell (must out-age the reveal window)");
       return;
     }
     if (v15 && paidThrough(n) < ev.expiresEpoch) {
-      note(ev, ev.id, "offer", false, "v1.5: lease ends inside the offer window (renew first)");
+      refused(ev, ev.id, "offer", "OFFER_LEASE_TOO_SHORT", "v1.5: lease ends inside the offer window (renew first)");
       return;
     }
     n.locked = true;
   } else {
     if (!tokens.has(give.ticker)) {
-      note(ev, ev.id, "offer", false, "unknown ticker");
+      refused(ev, ev.id, "offer", "TOKEN_UNKNOWN", "unknown ticker");
       return;
     }
     const amt = parseAmount(give.amount);
     const s = bal(give.ticker, who);
     if (s.available < amt) {
-      note(ev, ev.id, "offer", false, "insufficient available balance");
+      refused(ev, ev.id, "offer", "TOKEN_BALANCE_LOW", "insufficient available balance");
       return;
     }
     s.available -= amt;
@@ -4703,32 +5204,31 @@ function applyOffer(c, ev, rec, who) {
     height: ev.height,
     feeBps: v11 ? v16 ? FEE_BPS_V16 : FEE_BPS : 0
   };
-  offers.set(ev.id, o);
-  openOffers.add(ev.id);
+  store.addOffer(o);
   const linked = rec.bid !== void 0 ? bids.get(rec.bid) : void 0;
   if (linked) linked.offers.push(ev.id);
-  note(ev, ev.id, "offer", true);
+  applied(ev, ev.id, "offer", "OFFER_CREATED");
 }
 function applyBid(c, ev, rec, who) {
-  const { bids, openBids, note } = c;
+  const { applied, refused, store } = c;
   const v12 = ev.height >= V12_HEIGHT;
   if (!v12) {
-    note(ev, ev.id, "bid", false, "bids need v1.2");
+    refused(ev, ev.id, "bid", "GATE_NOT_ACTIVE", "bids need v1.2");
     return;
   }
   if (!Number.isSafeInteger(ev.expiresEpoch)) {
-    note(ev, ev.id, "bid", false, "expiresEpoch out of safe-integer range");
+    refused(ev, ev.id, "bid", "EXPIRY_UNSAFE", "expiresEpoch out of safe-integer range");
     return;
   }
   if (epochOf(ev.height) > ev.expiresEpoch) {
-    note(ev, ev.id, "bid", false, "already expired at anchor");
+    refused(ev, ev.id, "bid", "EXPIRY_PAST", "already expired at anchor");
     return;
   }
   if (ev.height >= V21_HEIGHT && ev.height < V22_HEIGHT && ev.expiresEpoch - epochOf(ev.height) > MAX_OFFER_EPOCHS) {
-    note(ev, ev.id, "bid", false, "v2.1: bid duration exceeds the max");
+    refused(ev, ev.id, "bid", "EXPIRY_TOO_LONG", "v2.1: bid duration exceeds the max");
     return;
   }
-  bids.set(ev.id, {
+  store.addBid({
     id: ev.id,
     bidder: who,
     want: rec.want,
@@ -4738,24 +5238,16 @@ function applyBid(c, ev, rec, who) {
     height: ev.height,
     offers: []
   });
-  openBids.add(ev.id);
-  note(ev, ev.id, "bid", true);
+  applied(ev, ev.id, "bid", "BID_CREATED");
 }
 function applyOcancel(c, ev, rec, who) {
-  const { offers, note, releaseGive, setOfferStatus } = c;
+  const { applied, refused, releaseGive, setOfferStatus, store } = c;
   const v12 = ev.height >= V12_HEIGHT;
   if (!v12) {
-    note(ev, ev.id, "ocancel", false, "ocancel needs v1.2");
+    refused(ev, ev.id, "ocancel", "GATE_NOT_ACTIVE", "ocancel needs v1.2");
     return;
   }
-  const targets = [];
-  for (const o of offers.values()) {
-    if (o.status !== "open" || o.seller !== who) continue;
-    if (o.taker !== void 0 && o.height >= V28_HEIGHT) continue;
-    if (rec.ticker !== void 0 && !(!isNameGive(o.give) && o.give.ticker === rec.ticker)) continue;
-    if (rec.name !== void 0 && !(isNameGive(o.give) && o.give.name === rec.name)) continue;
-    targets.push(o);
-  }
+  const targets = store.ocancelTargets(who, rec.ticker, rec.name);
   if (ev.height >= V14_HEIGHT) {
     c.pendingCancels.push(() => {
       let n = 0;
@@ -4767,98 +5259,96 @@ function applyOcancel(c, ev, rec, who) {
           n++;
         }
       }
-      note(ev, ev.id, "ocancel", true, `${n} cancelled (deferred past same-block fills)`);
+      applied(ev, ev.id, "ocancel", "OFFER_BULK_CANCELLED", `${n} cancelled (deferred past same-block fills)`);
     });
   } else {
     for (const o of targets) {
       releaseGive(o);
       setOfferStatus(o, "cancelled");
     }
-    note(ev, ev.id, "ocancel", true, `${targets.length} cancelled`);
+    applied(ev, ev.id, "ocancel", "OFFER_BULK_CANCELLED", `${targets.length} cancelled`);
   }
 }
 function applyFclaim(c, ev, rec, who) {
-  const { offers, fclaims, note, liveHoldCount } = c;
+  const { offers, fclaims, applied, refused, store } = c;
   if (ev.height < V28_HEIGHT) {
-    note(ev, ev.id, "fclaim", false, "fclaim needs v2.8");
+    refused(ev, ev.id, "fclaim", "GATE_NOT_ACTIVE", "fclaim needs v2.8");
     return;
   }
   const target = offers.get(rec.offer);
   const E = ev.expiresEpoch;
-  const deny = (why) => {
+  const deny = (code, why) => {
     fclaims.set(ev.id, { offer: rec.offer, proposer: who, expiresEpoch: E, height: ev.height, granted: false });
-    note(ev, ev.id, "fclaim", false, why);
+    refused(ev, ev.id, "fclaim", code, why);
   };
   if (!Number.isSafeInteger(E)) {
-    deny("expiresEpoch out of safe-integer range");
+    deny("EXPIRY_UNSAFE", "expiresEpoch out of safe-integer range");
     return;
   }
   if (!target) {
-    deny("unknown offer");
+    deny("OFFER_UNKNOWN", "unknown offer");
     return;
   }
   if (target.status !== "open") {
-    deny(`offer ${target.status}`);
+    deny("OFFER_NOT_OPEN", `offer ${target.status}`);
     return;
   }
   if (target.taker) {
-    deny("taker-bound offer needs no claim");
+    deny("CLAIM_TAKER_BOUND", "taker-bound offer needs no claim");
     return;
   }
   if (isTokenWant(target.want)) {
-    deny("claims are for CSD-priced offers");
+    deny("CLAIM_TOKEN_PRICED", "claims are for CSD-priced offers");
     return;
   }
   if (E > effExpiry(target, ev.height)) {
-    deny("hold would outlive the offer expiry");
+    deny("CLAIM_OUTLIVES_OFFER", "hold would outlive the offer expiry");
     return;
   }
   if (E > epochOf(ev.height) + FCLAIM_MAX_EPOCH_AHEAD) {
-    deny("hold too far ahead (anti-squat)");
+    deny("CLAIM_TOO_FAR_AHEAD", "hold too far ahead (anti-squat)");
     return;
   }
   if (epochOf(ev.height) > E) {
-    deny("expiry already in the past");
+    deny("EXPIRY_PAST", "expiry already in the past");
     return;
   }
   if (claimHeld(target, ev.height)) {
-    deny("offer already claimed (hold live)");
+    deny("CLAIM_HOLD_LIVE", "offer already claimed (hold live)");
     return;
   }
   if (target.claimedBy === who && target.claimUntilHeight !== void 0 && ev.height < target.claimUntilHeight + claimGrace(target) + CLAIM_COOLDOWN_BLOCKS) {
-    deny("claim cooldown (you just held this offer)");
+    deny("CLAIM_COOLDOWN", "claim cooldown (you just held this offer)");
     return;
   }
-  if (liveHoldCount(who, ev.height) >= MAX_ACTIVE_CLAIMS) {
-    deny(`max ${MAX_ACTIVE_CLAIMS} live claims per address`);
+  if (store.liveHoldCount(who, ev.height) >= MAX_ACTIVE_CLAIMS) {
+    deny("CAP_LIVE_HOLDS", `max ${MAX_ACTIVE_CLAIMS} live claims per address`);
     return;
   }
-  target.claimedBy = who;
-  target.claimUntilHeight = (E + 1) * EPOCH_LEN;
-  target.claimTxid = ev.id;
+  store.setClaim(target, who, (E + 1) * EPOCH_LEN, ev.id);
   fclaims.set(ev.id, { offer: rec.offer, proposer: who, expiresEpoch: E, height: ev.height, granted: true });
-  note(ev, ev.id, "fclaim", true);
+  applied(ev, ev.id, "fclaim", "CLAIM_GRANTED");
 }
 function offerEnvelopeRefusal(rec, who, height, expiresEpoch) {
   const wantIsToken = isTokenWant(rec.want);
-  if ((wantIsToken || rec.min !== void 0 || rec.bid !== void 0) && height < V12_HEIGHT) return "v1.2 offer shape before activation";
-  if (height >= V13_HEIGHT && height < V17_HEIGHT && !wantIsToken && rec.taker === void 0) return "v1.3: CSD-priced offers must be taker-bound (use bid/RFQ)";
-  if ((rec.want.payto ?? who).toLowerCase() === TREASURY_ADDR) return "payto cannot be the protocol treasury";
-  if (!Number.isSafeInteger(expiresEpoch)) return "expiresEpoch out of safe-integer range";
-  if (epochOf(height) > expiresEpoch) return "already expired at anchor";
-  if (height >= V21_HEIGHT && height < V22_HEIGHT && expiresEpoch - epochOf(height) > MAX_OFFER_EPOCHS) return "v2.1: offer duration exceeds the max";
-  if (isNameGive(rec.give) && height < V11_HEIGHT) return "name offers need v1.1";
+  if ((wantIsToken || rec.min !== void 0 || rec.bid !== void 0) && height < V12_HEIGHT) return { code: "GATE_NOT_ACTIVE", note: "v1.2 offer shape before activation" };
+  if (height >= V13_HEIGHT && height < V17_HEIGHT && !wantIsToken && rec.taker === void 0) return { code: "OFFER_TAKER_REQUIRED", note: "v1.3: CSD-priced offers must be taker-bound (use bid/RFQ)" };
+  if ((rec.want.payto ?? who).toLowerCase() === TREASURY_ADDR) return { code: "OFFER_PAYTO_TREASURY", note: "payto cannot be the protocol treasury" };
+  if (!Number.isSafeInteger(expiresEpoch)) return { code: "EXPIRY_UNSAFE", note: "expiresEpoch out of safe-integer range" };
+  if (epochOf(height) > expiresEpoch) return { code: "EXPIRY_PAST", note: "already expired at anchor" };
+  if (height >= V21_HEIGHT && height < V22_HEIGHT && expiresEpoch - epochOf(height) > MAX_OFFER_EPOCHS) return { code: "EXPIRY_TOO_LONG", note: "v2.1: offer duration exceeds the max" };
+  if (isNameGive(rec.give) && height < V11_HEIGHT) return { code: "GATE_NOT_ACTIVE", note: "name offers need v1.1" };
   return null;
 }
 function applyDeploy(c, ev, rec, who, feeToTreasury) {
-  const { tokens, note } = c;
+  const { tokens, applied, refused } = c;
   const v11 = ev.height >= V11_HEIGHT;
   if (tokens.has(rec.ticker)) {
-    note(ev, ev.id, "deploy", false, "ticker taken (first anchor wins)");
+    refused(ev, ev.id, "deploy", "TOKEN_TICKER_TAKEN", "ticker taken (first anchor wins)");
     return;
   }
   if (v11 && feeToTreasury < BigInt(DEPLOY_FEE)) {
-    note(ev, ev.id, "deploy", false, "deploy fee unpaid");
+    refused(ev, ev.id, "deploy", "TREASURY_FEE_UNPAID", "deploy fee unpaid");
     return;
   }
   const supply = parseAmount(rec.supply);
@@ -4870,29 +5360,29 @@ function applyDeploy(c, ev, rec, who, feeToTreasury) {
     meta: { ticker: rec.ticker, deployId: ev.id, deployer: who, name: rec.name, decimals: rec.decimals, supply: rec.supply, minted: "0", mint: rec.mint, mintLimit: rec.mintLimit, height: ev.height }
   });
   if (v11) c.feesPaid += BigInt(DEPLOY_FEE);
-  note(ev, ev.id, "deploy", true);
+  applied(ev, ev.id, "deploy", "TOKEN_DEPLOYED");
 }
 function applyMint(c, ev, rec, who) {
-  const { tokens, bal, note } = c;
+  const { tokens, bal, applied, refused } = c;
   const tok = tokens.get(rec.ticker);
   if (!tok) {
-    note(ev, ev.id, "mint", false, "unknown ticker");
+    refused(ev, ev.id, "mint", "TOKEN_UNKNOWN", "unknown ticker");
     return;
   }
   const remaining = tok.supply - tok.minted;
   if (remaining <= 0n) {
-    note(ev, ev.id, "mint", false, "supply exhausted");
+    refused(ev, ev.id, "mint", "TOKEN_SUPPLY_EXHAUSTED", "supply exhausted");
     return;
   }
   let credit;
   if (tok.meta.mint === "issuer") {
     if (who !== tok.meta.deployer) {
-      note(ev, ev.id, "mint", false, "issuer-only mint");
+      refused(ev, ev.id, "mint", "TOKEN_NOT_ISSUER", "issuer-only mint");
       return;
     }
     const req = rec.amount !== void 0 ? parseAmount(rec.amount) : null;
     if (req === null) {
-      note(ev, ev.id, "mint", false, "issuer mint requires amount");
+      refused(ev, ev.id, "mint", "TOKEN_MINT_AMOUNT_REQUIRED", "issuer mint requires amount");
       return;
     }
     credit = req < remaining ? req : remaining;
@@ -4903,83 +5393,94 @@ function applyMint(c, ev, rec, who) {
   }
   tok.minted += credit;
   bal(rec.ticker, who).available += credit;
-  note(ev, ev.id, "mint", true, credit.toString());
+  applied(ev, ev.id, "mint", "TOKEN_MINTED", credit.toString(), [tokenMove("mint", rec.ticker, null, who, credit)]);
 }
 function applyTransfer(c, ev, rec, who) {
-  const { tokens, bal, note } = c;
+  const { tokens, bal, applied, refused } = c;
   if (!tokens.has(rec.ticker)) {
-    note(ev, ev.id, "transfer", false, "unknown ticker");
+    refused(ev, ev.id, "transfer", "TOKEN_UNKNOWN", "unknown ticker");
     return;
   }
   const amt = parseAmount(rec.amount);
   const from = bal(rec.ticker, who);
   if (from.available < amt) {
-    note(ev, ev.id, "transfer", false, "insufficient available balance");
+    refused(ev, ev.id, "transfer", "TOKEN_BALANCE_LOW", "insufficient available balance");
     return;
   }
+  const to = rec.to.toLowerCase();
   from.available -= amt;
-  bal(rec.ticker, rec.to.toLowerCase()).available += amt;
-  note(ev, ev.id, "transfer", true);
+  bal(rec.ticker, to).available += amt;
+  applied(ev, ev.id, "transfer", "TOKEN_TRANSFERRED", void 0, [tokenMove("xfer", rec.ticker, who, to, amt)]);
 }
 function applyTmeta(c, ev, rec, who) {
-  const { tokens, note } = c;
+  const { tokens, applied, refused } = c;
   const v15 = ev.height >= V15_HEIGHT;
   if (!v15) {
-    note(ev, ev.id, "tmeta", false, "tmeta needs v1.5");
+    refused(ev, ev.id, "tmeta", "GATE_NOT_ACTIVE", "tmeta needs v1.5");
     return;
   }
   const tok = tokens.get(rec.ticker);
   if (!tok) {
-    note(ev, ev.id, "tmeta", false, "unknown ticker");
+    refused(ev, ev.id, "tmeta", "TOKEN_UNKNOWN", "unknown ticker");
     return;
   }
   if (who !== tok.meta.deployer) {
-    note(ev, ev.id, "tmeta", false, "issuer-only metadata");
+    refused(ev, ev.id, "tmeta", "TOKEN_NOT_ISSUER", "issuer-only metadata");
     return;
   }
   tok.meta.tmeta = rec.hash;
-  note(ev, ev.id, "tmeta", true);
+  applied(ev, ev.id, "tmeta", "TOKEN_META_SET");
 }
 var ord = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+function eventId(e) {
+  return e.kind === "propose" ? e.id : e.txid;
+}
+function applyOrder(a, b) {
+  return a.height - b.height || Number(a.kind === "attest") - Number(b.kind === "attest") || a.pos - b.pos || ord(eventId(a), eventId(b));
+}
 function resolve(events, tipHeight) {
-  const ordered = [...events].sort(
-    (a, b) => a.height - b.height || Number(a.kind === "attest") - Number(b.kind === "attest") || a.pos - b.pos || ord(
-      a.kind === "propose" ? a.id : a.txid,
-      b.kind === "propose" ? b.id : b.txid
-    )
-  );
-  const eid = (e) => e.kind === "propose" ? e.id : e.txid;
+  return replay(events, tipHeight);
+}
+function replay(events, tipHeight, opts = {}) {
+  const fold = createFold(opts);
+  for (const e of [...events].sort(applyOrder)) fold.apply(e);
+  return fold.finish(tipHeight);
+}
+function createFold(opts = {}) {
   const seenIds = /* @__PURE__ */ new Set();
-  const applied = [];
-  for (const e of ordered) {
-    if (e.height >= V29_HEIGHT) {
-      const k = eid(e);
-      if (seenIds.has(k)) continue;
-      seenIds.add(k);
-    }
-    applied.push(e);
-  }
-  const c = createContext();
-  const { tokens, balances, names, recaptures, offers, bids, fclaims, log, note, sweepExpired } = c;
+  const store = createStore(opts);
+  const c = createContext(store);
+  const { refused, sweepExpired } = c;
   let pendingBlock = -1;
   const applyPendingCancels = () => {
     for (const f of c.pendingCancels) f();
     c.pendingCancels = [];
   };
-  for (const ev of applied) {
-    if (beforeActivation(ev.height)) continue;
+  const inDomain = (height) => {
+    if (!isChainHeight(height)) store.endSplit();
+  };
+  const apply = (ev) => {
+    inDomain(ev.height);
+    if (ev.height >= V29_HEIGHT) {
+      const k = eventId(ev);
+      if (seenIds.has(k)) return;
+      seenIds.add(k);
+    }
+    if (beforeActivation(ev.height)) return;
     if (ev.height !== pendingBlock) {
       applyPendingCancels();
       pendingBlock = ev.height;
     }
     sweepExpired(ev.height);
+    store.verify(ev.height);
     const feeToTreasury = ev.kind === "propose" ? ptAmt((ev.paidTo ?? {})[TREASURY_ADDR]) : 0n;
     if (ev.kind === "propose") {
-      const rec = parseRecord(ev.uri, ev.payloadHash);
-      if (!rec) {
-        note(ev, ev.id, "invalid", false, "unparseable/non-canonical record");
-        continue;
+      const parsed = explainRecord(ev.uri, ev.payloadHash);
+      if (!parsed.ok) {
+        refused(ev, ev.id, "invalid", parsed.code, "unparseable/non-canonical record");
+        return;
       }
+      const rec = parsed.record;
       const who = ev.proposer.toLowerCase();
       switch (rec.t) {
         case "deploy":
@@ -5031,9 +5532,18 @@ function resolve(events, tipHeight) {
     } else {
       applyAttest(c, ev);
     }
-  }
-  applyPendingCancels();
-  sweepExpired(tipHeight + 1);
+  };
+  const finish = (tipHeight) => {
+    applyPendingCancels();
+    inDomain(tipHeight);
+    sweepExpired(tipHeight + 1);
+    store.verify(tipHeight + 1, true);
+    return materialize(c, tipHeight);
+  };
+  return { apply, finish };
+}
+function materialize(c, tipHeight) {
+  const { tokens, balances, names, recaptures, offers, bids, fclaims, log } = c;
   const tokensOut = {};
   for (const [t, tok] of [...tokens.entries()].sort(([a], [b]) => ord(a, b))) tokensOut[t] = { ...tok.meta, minted: tok.minted.toString() };
   const balancesOut = {};
@@ -5092,6 +5602,224 @@ function canonicalState(s) {
   const { events: _events, recaptures: _recaptures, fclaims: _fclaims, ...data } = s;
   return JSON.stringify(sortKeys(data));
 }
+function paidToFromOutputs(outputs) {
+  const m = /* @__PURE__ */ Object.create(null);
+  for (const o of outputs) {
+    if (typeof o.value !== "number" || !Number.isSafeInteger(o.value) || o.value < 0) continue;
+    m[o.addr] = (BigInt(m[o.addr] ?? "0") + BigInt(o.value)).toString();
+  }
+  return m;
+}
+function burnedPayment(paidTo, payer, offer2) {
+  const read = (addr) => addr === payer ? 0n : ptAmt(paidTo?.[addr]);
+  let counterparty = 0n;
+  if (offer2) {
+    for (const addr of /* @__PURE__ */ new Set([offer2.seller, offer2.want.payto])) if (addr !== TREASURY_ADDR) counterparty += read(addr);
+  }
+  return { treasury: read(TREASURY_ADDR), counterparty };
+}
+var CAIRNX_EVENT_RULE = Object.freeze({ domain: DOMAIN, activationHeight: ACTIVATION_HEIGHT });
+var fail = (what) => {
+  throw new Error(`events rule: ${what}`);
+};
+var isIndex = (v) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+function hexOf(v, bytes, what) {
+  const h = typeof v === "string" && v.startsWith("0x") ? v.slice(2) : v;
+  if (typeof h !== "string" || h.length !== bytes * 2 || !/^[0-9a-fA-F]*$/.test(h)) return fail(`${what} is not ${bytes}-byte hex`);
+  return "0x" + h.toLowerCase();
+}
+function u64Of(v, what) {
+  if (typeof v === "bigint" && v >= 0n && v < 1n << 64n) return v;
+  if (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 2 ** 53) return v;
+  if (typeof v === "number" && Number.isInteger(v) && v > 2 ** 53) return fail(`${what} above 2^53 must be passed as a bigint`);
+  return fail(`${what} is not a u64`);
+}
+function u32Of(v, what) {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 4294967295 ? v : fail(`${what} is not a u32`);
+}
+function checkRule(rule) {
+  const d = rule?.domain;
+  if (typeof d !== "string" || d === "" || !isWellFormedUtf16(d) || d.includes("\0") || d.includes(""))
+    fail("the rule's domain must be non-empty, well-formed text without U+0000 or U+0001");
+  if (!isIndex(rule.activationHeight)) fail("the rule's activation height must be a safe integer >= 0");
+}
+var kindOf = (app) => {
+  const t = app?.type;
+  return t === "None" ? "none" : t === "Propose" ? "propose" : t === "Attest" ? "attest" : fail(`unknown app type ${String(t)}`);
+};
+var domainOf = (app) => typeof app.domain === "string" ? app.domain : fail("a Propose domain is not text");
+function paidToOf(outputs) {
+  if (!Array.isArray(outputs)) fail("outputs is not a list");
+  const counted = [];
+  for (const o of outputs) {
+    const addr = hexOf(o?.scriptPubkey, 20, "script_pubkey"), value = u64Of(o?.value, "output value");
+    if (value <= Number.MAX_SAFE_INTEGER) counted.push({ addr, value: Number(value) });
+  }
+  return paidToFromOutputs(counted);
+}
+function eventOfTx(t, height, author, rule = CAIRNX_EVENT_RULE) {
+  checkRule(rule);
+  if (!isIndex(height)) fail("height is not a safe integer >= 0");
+  if (!isIndex(t?.pos)) fail("pos is not a safe integer >= 0");
+  const txid2 = hexOf(t.txid, 32, "txid");
+  const app = t.tx?.app;
+  const kind = kindOf(app);
+  if (kind === "none" || height < rule.activationHeight) return null;
+  if (t.pos === 0) fail("position 0 is the coinbase, which carries no app payload");
+  if (kind === "propose" && domainOf(app) !== rule.domain) return null;
+  const paidTo = paidToOf(t.tx.outputs), who = hexOf(author, 20, "author");
+  if (kind === "propose") {
+    const p = app;
+    const uri = p.uri;
+    if (typeof uri !== "string" || !isWellFormedUtf16(uri)) return fail("uri is not well-formed text");
+    const e = u64Of(p.expiresEpoch, "expiresEpoch");
+    return {
+      kind: "propose",
+      id: txid2,
+      proposer: who,
+      uri: uri.replaceAll("\0", ""),
+      payloadHash: hexOf(p.payloadHash, 32, "payloadHash"),
+      expiresEpoch: e <= Number.MAX_SAFE_INTEGER ? Number(e) : 2 ** 53,
+      height,
+      pos: t.pos,
+      paidTo
+    };
+  }
+  const a = app;
+  return {
+    kind: "attest",
+    txid: txid2,
+    proposalId: hexOf(a.proposalId, 32, "proposalId"),
+    attester: who,
+    score: u32Of(a.score, "score"),
+    confidence: u32Of(a.confidence, "confidence"),
+    height,
+    pos: t.pos,
+    paidTo
+  };
+}
+function blockMembers(height, txs, sofar, rule = CAIRNX_EVENT_RULE) {
+  checkRule(rule);
+  if (!isIndex(height)) fail("height is not a safe integer >= 0");
+  if (height < rule.activationHeight) return [];
+  if (!Array.isArray(txs)) fail("txs is not a list");
+  const ids = /* @__PURE__ */ new Set(), proposals = /* @__PURE__ */ new Set();
+  const read = [];
+  let last = -1;
+  for (const item of txs) {
+    if (!isIndex(item?.pos) || item.pos <= last) fail("positions are not safe integers >= 0 in strictly increasing order");
+    last = item.pos;
+    const id = hexOf(item.txid, 32, "txid");
+    if (ids.has(id)) fail(`txid ${id} is repeated in the block`);
+    ids.add(id);
+    const kind = kindOf(item.tx?.app);
+    if (kind === "none") continue;
+    if (item.pos === 0) fail("position 0 is the coinbase, which carries no app payload");
+    if (kind === "propose") {
+      if (domainOf(item.tx.app) !== rule.domain || sofar.eventIds.has(id)) continue;
+      proposals.add(id);
+      read.push({ item, kind, id });
+    } else read.push({ item, kind, id, proposal: hexOf(item.tx.app.proposalId, 32, "proposalId") });
+  }
+  return read.filter((r) => r.kind === "propose" || !sofar.eventIds.has(r.id) && (sofar.proposeIds.has(r.proposal) || proposals.has(r.proposal))).map((r) => ({ kind: r.kind, item: r.item }));
+}
+function blockEvents(height, txs, sofar, authors, rule = CAIRNX_EVENT_RULE) {
+  const members = blockMembers(height, txs, sofar, rule);
+  if (!Array.isArray(authors) || authors.length !== members.length) fail(`the block has ${members.length} members, not ${authors?.length} authors`);
+  const events = members.map((m, i) => eventOfTx(m.item, height, authors[i], rule) ?? fail("a member mapped to no event"));
+  return [...events.filter((e) => e.kind === "propose"), ...events.filter((e) => e.kind === "attest")];
+}
+var ReplayContextRefusal = class extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.name = "ReplayContextRefusal";
+    this.code = code;
+  }
+};
+var strictCode = /* @__PURE__ */ (function() {
+  return this === void 0;
+})();
+function newReplayContext() {
+  if (!strictCode) throw new ReplayContextRefusal("sloppy", "this build runs cairnx-core in sloppy mode, where a write to a frozen object is ignored");
+  const fold = createFold();
+  let height = -1;
+  let broken = false;
+  const live = () => {
+    if (broken) throw new ReplayContextRefusal("broken", "the replay threw inside advance or stateAt; replay with resolve()");
+  };
+  return {
+    get height() {
+      return height;
+    },
+    advance(toHeight, events) {
+      live();
+      if (!isChainHeight(toHeight)) throw new ReplayContextRefusal("domain", `target height ${String(toHeight)} is not a safe integer`);
+      const batch = [...events].map((e) => ({ ...e }));
+      for (const e of batch) {
+        if (!isChainHeight(e.height)) throw new ReplayContextRefusal("domain", `event height ${String(e.height)} is not a safe integer`);
+        if (!isIndex(e.pos)) throw new ReplayContextRefusal("domain", `event position ${String(e.pos)} is not a safe integer >= 0`);
+        if (typeof eventId(e) !== "string") throw new ReplayContextRefusal("domain", `an event id of type ${typeof eventId(e)}`);
+      }
+      if (toHeight < height) throw new ReplayContextRefusal("order", `target ${toHeight} is below the context's height ${height}`);
+      for (const e of batch) {
+        if (e.height <= height || e.height > toHeight) throw new ReplayContextRefusal("order", `event height ${e.height} is outside (${height}, ${toHeight}]`);
+      }
+      batch.sort(applyOrder);
+      try {
+        for (const e of batch) fold.apply(e);
+      } catch (err) {
+        broken = true;
+        throw err;
+      }
+      height = toHeight;
+    },
+    stateAt(tipHeight) {
+      live();
+      if (tipHeight !== height) throw new ReplayContextRefusal("tip", `an answer at ${String(tipHeight)} from a context at ${height}`);
+      try {
+        return detach(fold.finish(tipHeight));
+      } catch (err) {
+        broken = true;
+        throw err;
+      }
+    }
+  };
+}
+var freezeDeep = (v) => {
+  if (v === null || typeof v !== "object" || Object.isFrozen(v)) return;
+  Object.freeze(v);
+  for (const x of Object.values(v)) freezeDeep(x);
+};
+var copyRecord = (r) => {
+  const out = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (Array.isArray(v)) {
+      for (const x of v) freezeDeep(x);
+      out[k] = [...v];
+    } else {
+      freezeDeep(v);
+      out[k] = v;
+    }
+  }
+  return out;
+};
+function detach(st) {
+  const offers = {};
+  for (const [id, o] of Object.entries(st.offers)) {
+    if (o.status === "open") offers[id] = copyRecord(o);
+    else {
+      freezeDeep(o);
+      offers[id] = o;
+    }
+  }
+  const bids = {};
+  for (const [id, b] of Object.entries(st.bids)) bids[id] = copyRecord(b);
+  for (const n of Object.values(st.names)) freezeDeep(n.profile);
+  const events = st.events.slice();
+  for (const e of events) freezeDeep(e);
+  return { ...st, offers, bids, events };
+}
 var CLAIM_ATTACKER_Q = 0.2;
 var CLAIM_MIN_DEPTH = 3;
 var COMMIT_REVEAL_MIN_DEPTH = 3;
@@ -5104,6 +5832,25 @@ function requiredClaimDepth(valueSats, height) {
     if (Math.pow(r, D) * V <= D * R) return { depth: D, reversalPct: Math.pow(r, D) * 100, capped: false };
   }
   return { depth: max, reversalPct: Math.pow(r, max) * 100, capped: true };
+}
+var lastLegacyClaimEnd = V28_HEIGHT - 1 + claimWindowAt(V28_HEIGHT - 1);
+var LEGACY_HOLD_SUNSET_HEIGHT = lastLegacyClaimEnd + claimGraceOf(lastLegacyClaimEnd);
+function countOtherHoldsAtGrant(candidates, target, me, closed = /* @__PURE__ */ new Set()) {
+  if (!(Number.isSafeInteger(target.height) && target.height >= LEGACY_HOLD_SUNSET_HEIGHT))
+    return { ok: false, reason: `this reservation was granted at ${target.height}, before block ${LEGACY_HOLD_SUNSET_HEIGHT}, while claims made before V28 could still count against the cap; it cannot be checked here` };
+  const meL = String(me).toLowerCase(), tid = String(target.id).toLowerCase(), toffer = String(target.offer).toLowerCase();
+  const offers = /* @__PURE__ */ new Set();
+  for (const c of candidates) {
+    const cid = String(c.id).toLowerCase();
+    if (cid === tid || closed.has(cid) || String(c.proposer).toLowerCase() !== meL) continue;
+    if (!(c.height < target.height || c.height === target.height && c.pos < target.pos)) continue;
+    if (!(fclaimHoldEnd(Number(c.expiresEpoch)) >= target.height)) continue;
+    const rec = parseRecord(String(c.uri), String(c.payloadHash));
+    if (!rec || rec.t !== "fclaim") continue;
+    const offer2 = String(rec.offer).toLowerCase();
+    if (offer2 !== toffer) offers.add(offer2);
+  }
+  return { ok: true, count: offers.size };
 }
 function previewFill(offer2, payRaw) {
   const pay = BigInt(payRaw);
@@ -5212,6 +5959,7 @@ function fillEndorsement(offer2, me, pay, tip, opts) {
   } else if (holdRouted) {
     return refuse("v2.8: a live fclaim hold routes this fill - pass opts.fillTargetId (use fillTargetId(offer, tip)) so the endorsement can verify what your attest targets");
   }
+  if (tip >= LEGACY_HOLD_SUNSET_HEIGHT && isOpenClaimLane(offer2, tip) && !holdRouted) return refuse(`from block ${LEGACY_HOLD_SUNSET_HEIGHT} an open CSD offer is filled only through a reservation: an attest on the offer id is chain-rejected after the payment moved (reserve the offer and attest the fclaim txid)`);
   if (isTokenWant(offer2.want))
     return { verdict: "not-endorsable", reason: "token-priced want - deliverability is the attester's token balance, which a pure record predicate cannot see; NOT an endorsement and NOT a refusal (verify your token balance + proven terms, then proceed)", preview };
   if (!preview.deliverable) {
@@ -5251,6 +5999,48 @@ function pickPrimaryName(names, a) {
   }
   return best ? best.name : null;
 }
+function resolveNameIn(names, name) {
+  if (!Object.hasOwn(names, name)) return null;
+  const n = names[name];
+  if (!n) return null;
+  if (n.pending) return null;
+  return { name, addr: n.addr ?? n.owner, via: n.addr ? "nset" : "owner", lapsed: n.expired === true, owner: n.owner };
+}
+function nameView(names, name) {
+  if (typeof name !== "string" || !NAME_RE.test(name)) return null;
+  const none = { owner: null, addr: null, profile: {}, paidThroughEpoch: null };
+  if (RESERVED_NAMES.has(name)) return { name, state: "reserved", ...none };
+  const n = Object.hasOwn(names, name) ? names[name] : void 0;
+  if (!n) return { name, state: "free", ...none };
+  const r = resolveNameIn(names, name);
+  if (r === null) return { name, state: "pending", ...none, owner: n.owner };
+  const paidThroughEpoch = n.paidThroughEpoch ?? null;
+  if (r.lapsed) return { name, state: "lapsed", ...none, owner: n.owner, paidThroughEpoch };
+  return { name, state: "held", owner: n.owner, addr: r.addr, profile: { ...n.profile }, paidThroughEpoch };
+}
+var CAIRNX_CORE_VERSION = "0.2.11";
+var GATE_HEIGHTS = Object.freeze({
+  ACTIVATION_HEIGHT,
+  V11_HEIGHT,
+  V12_HEIGHT,
+  V13_HEIGHT,
+  V14_HEIGHT,
+  V15_HEIGHT,
+  V16_HEIGHT,
+  V17_HEIGHT,
+  V18_HEIGHT,
+  V19_HEIGHT,
+  V20_HEIGHT,
+  V21_HEIGHT,
+  V22_HEIGHT,
+  V23_HEIGHT,
+  V24_HEIGHT,
+  V25_HEIGHT,
+  V26_HEIGHT,
+  V27_HEIGHT,
+  V28_HEIGHT,
+  V29_HEIGHT
+});
 var FCLAIM_MAX_HOLD_SPAN = EPOCH_LEN * (FCLAIM_MAX_EPOCH_AHEAD + 1) - 1;
 var GAP_NEEDED = FCLAIM_MAX_HOLD_SPAN + CLAIM_COOLDOWN_BLOCKS;
 var SCAN_MARGIN = EPOCH_LEN;
@@ -5412,21 +6202,57 @@ function bindProvenOffer(offerEv) {
   const payto = w.payto && ADDR_RE.test(String(w.payto).toLowerCase()) ? String(w.payto).toLowerCase() : seller;
   return { payto, seller, terms: provenOfferTerms(rec, offerEv.height) };
 }
-function paidToFromOutputs(outputs) {
-  const m = /* @__PURE__ */ Object.create(null);
-  for (const o of outputs) {
-    if (typeof o.value !== "number" || !Number.isSafeInteger(o.value) || o.value < 0) continue;
-    m[o.addr] = (BigInt(m[o.addr] ?? "0") + BigInt(o.value)).toString();
-  }
-  return m;
+var EVENTS_HASH_START = "0x" + "00".repeat(32);
+var FINAL_DEPTH = 12;
+var fail2 = (what) => {
+  throw new Error(`events hash: ${what}`);
+};
+var hex = (b) => "0x" + bytesToHex(b);
+function bytesOf(v, re, what) {
+  return typeof v === "string" && re.test(v) ? hexToBytes(v.slice(2)) : fail2(`${what} is not 0x and lowercase hex of its length`);
 }
-function burnedPayment(paidTo, payer, offer2) {
-  const read = (addr) => addr === payer ? 0n : ptAmt(paidTo?.[addr]);
-  let counterparty = 0n;
-  if (offer2) {
-    for (const addr of /* @__PURE__ */ new Set([offer2.seller, offer2.want.payto])) if (addr !== TREASURY_ADDR) counterparty += read(addr);
+function stateHash(state) {
+  return hex(sha2562(utf8ToBytes(canonicalState(state))));
+}
+function rowOf(e, height) {
+  const kind = e?.kind;
+  if (kind !== "propose" && kind !== "attest") return fail2("an event's kind is neither propose nor attest");
+  if (e.height !== height) fail2(`an event at height ${String(e.height)} is in the block at ${height}`);
+  if (!Number.isInteger(e.pos) || e.pos < 0 || e.pos > 4294967295) fail2("an event's position is not an integer in [0, 2^32 - 1]");
+  const p = e, a = e;
+  const id = bytesOf(kind === "propose" ? p.id : a.txid, HASH_RE, "an event's transaction id");
+  const author = bytesOf(kind === "propose" ? p.proposer : a.attester, ADDR_RE, "an event's author");
+  const row = new Uint8Array(56);
+  new DataView(row.buffer).setUint32(0, e.pos);
+  row.set(id, 4);
+  row.set(author, 36);
+  return { pos: e.pos, row };
+}
+function eventsHashStep(prev, height, events) {
+  const e = bytesOf(prev, HASH_RE, "the previous value");
+  if (!Number.isSafeInteger(height) || height < 0) fail2("height is not an integer in [0, 2^53 - 1]");
+  if (!Array.isArray(events)) fail2("events is not a list");
+  if (events.length === 0) return prev;
+  const rows = events.map((x) => rowOf(x, height)).sort((x, y) => x.pos - y.pos);
+  for (let i = 1; i < rows.length; i++) if (rows[i].pos === rows[i - 1].pos) fail2(`position ${rows[i].pos} is repeated in the block`);
+  const head = new Uint8Array(8);
+  new DataView(head.buffer).setBigUint64(0, BigInt(height));
+  const b = sha2562(concatBytes(head, ...rows.map((r) => r.row)));
+  return hex(sha2562(concatBytes(e, b)));
+}
+function eventsHash(events) {
+  if (!Array.isArray(events)) fail2("events is not a list");
+  let value = EVENTS_HASH_START, last = -1;
+  for (let i = 0; i < events.length; ) {
+    const height = events[i]?.height;
+    let j = i + 1;
+    while (j < events.length && events[j]?.height === height) j++;
+    value = eventsHashStep(value, height, events.slice(i, j));
+    if (height < last) fail2(`height ${height} follows height ${last}`);
+    last = height;
+    i = j;
   }
-  return { treasury: read(TREASURY_ADDR), counterparty };
+  return value;
 }
 var lc = (v) => String(v).toLowerCase();
 function myProvenFillClosedOffer(fill, fclaim2, offerEv, me, grantHeight) {
@@ -5463,36 +6289,138 @@ function myProvenFillClosedOffer(fill, fclaim2, offerEv, me, grantHeight) {
   if (!need) return false;
   return need.every((leg) => ptAmt(fill.paidTo?.[lc(leg.to)]) >= leg.value);
 }
-var lastLegacyClaimEnd = V28_HEIGHT - 1 + claimWindowAt(V28_HEIGHT - 1);
-var LEGACY_HOLD_SUNSET_HEIGHT = lastLegacyClaimEnd + claimGraceOf(lastLegacyClaimEnd);
-function countOtherHoldsAtGrant(candidates, target, me, closed = /* @__PURE__ */ new Set()) {
-  if (!(Number.isSafeInteger(target.height) && target.height >= LEGACY_HOLD_SUNSET_HEIGHT))
-    return { ok: false, reason: `this reservation was granted at ${target.height}, before block ${LEGACY_HOLD_SUNSET_HEIGHT}, while claims made before V28 could still count against the cap; it cannot be checked here` };
-  const meL = String(me).toLowerCase(), tid = String(target.id).toLowerCase(), toffer = String(target.offer).toLowerCase();
-  const offers = /* @__PURE__ */ new Set();
-  for (const c of candidates) {
-    const cid = String(c.id).toLowerCase();
-    if (cid === tid || closed.has(cid) || String(c.proposer).toLowerCase() !== meL) continue;
-    if (!(c.height < target.height || c.height === target.height && c.pos < target.pos)) continue;
-    if (!(fclaimHoldEnd(Number(c.expiresEpoch)) >= target.height)) continue;
-    const rec = parseRecord(String(c.uri), String(c.payloadHash));
-    if (!rec || rec.t !== "fclaim") continue;
-    const offer2 = String(rec.offer).toLowerCase();
-    if (offer2 !== toffer) offers.add(offer2);
-  }
-  return { ok: true, count: offers.size };
-}
 function provenOfferRefusal(rec, tx) {
   if (tx.domain !== DOMAIN) return `not a ${DOMAIN} Propose (domain ${JSON.stringify(String(tx.domain))})`;
   if (beforeActivation(tx.height)) return `anchored before CairnX activation (block ${ACTIVATION_HEIGHT})`;
   const ee = typeof tx.expiresEpoch === "bigint" ? Number(tx.expiresEpoch) : tx.expiresEpoch;
-  return offerEnvelopeRefusal(rec, String(tx.seller).toLowerCase(), tx.height, ee);
+  return offerEnvelopeRefusal(rec, String(tx.seller).toLowerCase(), tx.height, ee)?.note ?? null;
 }
+var TABLE = {
+  TOKEN_DEPLOYED: "applied",
+  TOKEN_MINTED: "applied",
+  TOKEN_TRANSFERRED: "applied",
+  TOKEN_META_SET: "applied",
+  NAME_COMMITTED: "applied",
+  NAME_REGISTERED: "applied",
+  NAME_REGISTERED_DISPLACED: "applied",
+  NAME_RESERVED: "applied",
+  NAME_RESERVED_DISPLACED: "applied",
+  NAME_RECAPTURE_RESERVED: "applied",
+  NAME_RECAPTURE_RESERVED_DISPLACED: "applied",
+  NAME_RECLAIMED: "applied",
+  NAME_FINALIZED: "applied",
+  NAME_RECAPTURE_FINALIZED: "applied",
+  NAME_TRANSFERRED: "applied",
+  NAME_ADDR_SET: "applied",
+  NAME_PROFILE_SET: "applied",
+  NAME_RENEWED: "applied",
+  OFFER_CREATED: "applied",
+  OFFER_BULK_CANCELLED: "applied",
+  OFFER_CANCELLED: "applied",
+  BID_CREATED: "applied",
+  BID_CANCELLED: "applied",
+  FILL_APPLIED: "applied",
+  FILL_PARTIAL: "applied",
+  CLAIM_GRANTED: "applied",
+  GATE_NOT_ACTIVE: "refused",
+  CLAIM_LEGACY_SUNSET: "refused",
+  TOKEN_TICKER_TAKEN: "refused",
+  TOKEN_UNKNOWN: "refused",
+  TOKEN_NOT_ISSUER: "refused",
+  TOKEN_SUPPLY_EXHAUSTED: "refused",
+  TOKEN_MINT_AMOUNT_REQUIRED: "refused",
+  TOKEN_BALANCE_LOW: "refused",
+  TREASURY_FEE_UNPAID: "refused",
+  NAME_NO_COMMIT: "refused",
+  NAME_SALT_REQUIRED: "refused",
+  NAME_TAKEN_EARLIER: "refused",
+  NAME_TAKEN_PURCHASED: "refused",
+  NAME_SALT_MISMATCH: "refused",
+  NAME_FINALIZE_TOO_EARLY: "refused",
+  NAME_RESERVATION_EXPIRED: "refused",
+  NAME_NOT_LAPSED: "refused",
+  NAME_NO_RESERVATION: "refused",
+  NAME_NOT_OWNER: "refused",
+  NAME_PENDING: "refused",
+  NAME_LAPSED: "refused",
+  NAME_NO_LIVE_LEASE: "refused",
+  NAME_GRACE_OWNER_ONLY: "refused",
+  NAME_LOCKED: "refused",
+  NAME_TOO_YOUNG: "refused",
+  OFFER_LEASE_TOO_SHORT: "refused",
+  OFFER_TAKER_REQUIRED: "refused",
+  OFFER_PAYTO_TREASURY: "refused",
+  OFFER_UNKNOWN: "refused",
+  OFFER_NOT_OPEN: "refused",
+  OFFER_NOT_SELLER: "refused",
+  OFFER_FIRM_QUOTE: "refused",
+  OFFER_CANCEL_HOLD_LIVE: "refused",
+  OFFER_CLOSED_BEFORE_CANCEL: "refused",
+  BID_NOT_BIDDER: "refused",
+  BID_NOT_OPEN: "refused",
+  EXPIRY_UNSAFE: "refused",
+  EXPIRY_PAST: "refused",
+  EXPIRY_TOO_LONG: "refused",
+  FILL_FCLAIM_NOT_CURRENT: "refused",
+  FILL_NOT_TAKER: "refused",
+  FILL_NO_TOKEN_MARKER: "refused",
+  FILL_OPEN_LANE_CLOSED: "refused",
+  FILL_WRONG_TARGET: "refused",
+  FILL_NO_LIVE_CLAIM: "refused",
+  FILL_BELOW_MIN: "refused",
+  FILL_ZERO_DELIVERY: "refused",
+  FILL_UNDERPAID: "refused",
+  FILL_REBATE_UNPAID: "refused",
+  CLAIM_TAKER_BOUND: "refused",
+  CLAIM_TOKEN_PRICED: "refused",
+  CLAIM_HOLD_LIVE: "refused",
+  CLAIM_COOLDOWN: "refused",
+  CLAIM_OUTLIVES_OFFER: "refused",
+  CLAIM_TOO_FAR_AHEAD: "refused",
+  CAP_PENDING_RESERVATIONS: "refused",
+  CAP_PENDING_RECAPTURES: "refused",
+  CAP_LIVE_HOLDS: "refused",
+  INVARIANT_BROKEN: "refused",
+  RECORD_TOO_LARGE: "refused",
+  RECORD_NOT_OBJECT: "refused",
+  RECORD_NOT_CANONICAL: "refused",
+  RECORD_HASH_MISMATCH: "refused",
+  RECORD_LONE_SURROGATE: "refused",
+  RECORD_NOT_V1: "refused",
+  RECORD_UNKNOWN_TYPE: "refused",
+  RECORD_EXTRA_KEY: "refused",
+  RECORD_BAD_SHAPE: "refused",
+  RECORD_SAME_TOKEN: "refused",
+  RECORD_BAD_TICKER: "refused",
+  RECORD_BAD_NAME: "refused",
+  RECORD_NAME_RESERVED: "refused",
+  RECORD_BAD_ADDRESS: "refused",
+  RECORD_BAD_AMOUNT: "refused",
+  RECORD_AMOUNT_TOO_LARGE: "refused",
+  RECORD_AMOUNT_ZERO: "refused",
+  RECORD_MIN_ABOVE_WANT: "refused",
+  RECORD_BAD_HASH: "refused",
+  RECORD_BAD_SALT: "refused",
+  RECORD_BAD_DECIMALS: "refused",
+  RECORD_BAD_MINT_MODE: "refused",
+  RECORD_BAD_TEXT: "refused",
+  RECORD_BAD_TS: "refused",
+  RECORD_PROFILE_TOO_MANY_KEYS: "refused",
+  RECORD_PROFILE_BAD_KEY: "refused",
+  RECORD_PROFILE_BAD_VALUE: "refused",
+  RECORD_PROFILE_VALUE_TOO_LONG: "refused"
+};
+var REASON_CODES = Object.freeze(Object.keys(TABLE));
+var REASON_CODE_OUTCOME = Object.freeze({ ...TABLE });
+var CAP_CODES = Object.freeze(["CAP_PENDING_RESERVATIONS", "CAP_PENDING_RECAPTURES", "CAP_LIVE_HOLDS"]);
 export {
   ACTIVATION_HEIGHT,
   ADDR_RE,
   AMOUNT_RE,
   BID_KEYS,
+  CAIRNX_CORE_VERSION,
+  CAIRNX_EVENT_RULE,
+  CAP_CODES,
   CLAIM_ATTACKER_Q,
   CLAIM_COOLDOWN_BLOCKS,
   CLAIM_FILL_GRACE_BLOCKS,
@@ -5507,6 +6435,7 @@ export {
   DEPLOY_KEYS,
   DOMAIN,
   EPOCH_LEN,
+  EVENTS_HASH_START,
   FCLAIM_KEYS,
   FCLAIM_MAX_EPOCH_AHEAD,
   FCLAIM_MAX_HOLD_SPAN,
@@ -5516,7 +6445,9 @@ export {
   FEE_GATE_MARGIN_BLOCKS,
   FILL_TIP_MARGIN,
   FINALIZE_TIP_MARGIN,
+  FINAL_DEPTH,
   GAP_NEEDED,
+  GATE_HEIGHTS,
   HALVING_INTERVAL,
   HASH_RE,
   HEADER_BYTES,
@@ -5555,11 +6486,15 @@ export {
   PKEY,
   PROFILE_MAX_KEYS,
   PROFILE_MAX_VALUE_BYTES,
+  REASON_CODES,
+  REASON_CODE_OUTCOME,
   REBATE_BPS,
   REBATE_FLAT,
   REG_COMMIT_MAX_BLOCKS,
   REG_FINALIZE_GRACE_BLOCKS,
   RESERVED_NAMES,
+  RecordError,
+  ReplayContextRefusal,
   SALT_RE,
   SCAN_MARGIN,
   SCORE_CANCEL,
@@ -5590,12 +6525,15 @@ export {
   ZERO_ADDR,
   addrFromPub,
   addrFromScriptPubkey,
+  applyOrder,
   authorOf,
   beforeActivation,
   bid,
   bindBlockBody,
   bindOfferTerms,
   bindProvenOffer,
+  blockEvents,
+  blockMembers,
   blockReward,
   buildFeeHeight,
   buildRecord,
@@ -5609,7 +6547,12 @@ export {
   deploy,
   deserializeHeader,
   epochOf,
+  eventId,
+  eventOfTx,
+  eventsHash,
+  eventsHashStep,
   expiredClaimFee,
+  explainRecord,
   fclaim,
   fclaimEpochFor,
   fclaimHoldEnd,
@@ -5620,6 +6563,8 @@ export {
   fillTargetId,
   finalizeWinnerCheck,
   hasLiveClaim,
+  isChainHeight,
+  isIndex,
   isName,
   isNameGive,
   isOpenClaimLane,
@@ -5637,7 +6582,9 @@ export {
   nameRegFee,
   nameRenew,
   nameSet,
+  nameView,
   nameXfer,
+  newReplayContext,
   offer,
   offerCancelAll,
   offerExpiryHeightOf,
@@ -5658,10 +6605,12 @@ export {
   requiredClaimDepth,
   requiredFillOutputs,
   resolve,
+  resolveNameIn,
   rpcTxToTx,
   selectInputs,
   serializeHeader,
   sighash,
+  stateHash,
   strip0x,
   tokenMeta,
   tradeFee,

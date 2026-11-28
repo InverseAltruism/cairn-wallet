@@ -69,15 +69,16 @@ export function replacedFact(fork: number, heldTip: number, adoptedTip: number):
   return { v: 1, fork, heldTip, adoptedTip, until: adoptedTip + REPLACED_SPAN };
 }
 
-/** The stored fact when it has a shape an adoption or a merge can write, for a table whose newest entry is `newest`
- *  (either tip may be the higher one); null for anything else, so a malformed value marks no name. */
-export function readReplaced(x: unknown, newest: number): ReplacedFact | null {
+/** The stored fact when it has a shape an adoption or a merge can write with its fork at or above `floor` (both
+ *  callers pass the SPV floor; either tip may be the higher one); null for anything else, so a malformed value marks
+ *  no name. */
+export function readReplaced(x: unknown, floor: number): ReplacedFact | null {
   const f = x as Partial<ReplacedFact> | null;
   if (!f || typeof f !== "object" || f.v !== 1) return null;
   const { fork, heldTip, adoptedTip, until } = f;
   if (![fork, heldTip, adoptedTip, until].every((n) => Number.isSafeInteger(n))) return null;
   // No order between the two tips; a merge takes the highest of each, so its until is its adoptedTip plus the span.
-  if (!(newest <= fork! && fork! < heldTip! && fork! < adoptedTip! && heldTip! - fork! > REPLACED_DEPTH && adoptedTip! < until! && until! <= adoptedTip! + REPLACED_SPAN)) return null; // MUTATE_READ_SHAPE
+  if (!(floor <= fork! && fork! < heldTip! && fork! < adoptedTip! && heldTip! - fork! > REPLACED_DEPTH && adoptedTip! < until! && until! <= adoptedTip! + REPLACED_SPAN)) return null; // MUTATE_READ_SHAPE
   return { v: 1, fork: fork!, heldTip: heldTip!, adoptedTip: adoptedTip!, until: until! };
 }
 

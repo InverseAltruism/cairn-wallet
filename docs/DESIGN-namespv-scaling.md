@@ -16,13 +16,15 @@ restore, routing, sync, migration), `src/core/spvanchors.ts` (the table, generat
 ## The anchor rule
 
 `src/core/spvanchors.ts` carries `SPV_FLOOR` (29,960 and its hash) and `SPV_ANCHORS`: entry i is the hash at height
-4,096 x (7 + i) + 4,095. It is generated per release by `scripts/update-spv-anchors.mjs` from an anchor that
-cairn's `bump-swapguard-cp.mjs --emit-json` corroborated on the node, the miner and clarvis, by walking the
-served headers up from the floor pin through the vendored light client; the `anchors` job in
-`.github/workflows/release.yml` re-walks the whole table from clarvis's public `/api/headers` and checks every
-entry on the front door's RPC. The release runbook (`store/PUBLISH-RUNBOOK.md` step 2) regenerates the table for
-every tag; the job gates the tag and also runs on PRs that touch the table, its generator or the bundle. It fails
-when the newest entry is more than 6,000 below the public tip or less than 1,000 below it.
+4,096 x (7 + i) + 4,095. The table is csd-sdk's csd-anchors, generated there from an anchor that cairn's
+`bump-swapguard-cp.mjs --emit-json` corroborated on the node, the miner and clarvis, by walking the served headers
+up from the floor pin through csd-light; `scripts/update-spv-anchors.mjs --write` renders it into this file and
+`src/core/spvnewest.ts` with the package's own renderer, from the exact version `package.json` pins, and refuses a
+table that does not extend the committed one. The `anchors` job in `.github/workflows/release.yml` re-walks the
+whole table from clarvis's public `/api/headers` through the vendored light client and checks every entry on the
+front door's RPC. The release runbook (`store/PUBLISH-RUNBOOK.md` step 2) refreshes the table for every tag; the
+job gates the tag and also runs on PRs that touch the table, its script or the bundle. It fails when the newest
+entry is more than 6,000 below the public tip or less than 1,000 below it.
 
 The rule the code keeps:
 
@@ -406,7 +408,8 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
 - The restore reads the fact once (`getReplaced`), after the stored chunks it describes, so an adoption write of a
   dropped source that lands during the restore leaves the fact in memory over the adopted chunks or the held ones, not
   the adopted chunks without it (test/namespv-replaced.test.mjs (2e), (2f)). It keeps the fact only in a shape an
-  adoption or a merge can write (`readReplaced`): safe integers with `newest <= fork`, `fork` below both tips,
+  adoption or a merge can write (`readReplaced`, read with the floor as its bound, as the store's write checks it):
+  safe integers with `fork` at or above the floor 29,960, `fork` below both tips,
   `heldTip - fork > 100` and `adoptedTip < until <= adoptedTip + 10,080`. The two tips are not ordered against each
   other: this release adopts only a higher tip, an adoption by work alone can take a lower one, and either fact reads
   back. A merge keeps the relation, since it takes the highest `adoptedTip` and the highest `until`. Anything else is
@@ -415,16 +418,19 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
   and no throw: the headers, head and seals land as without a fact, and the stored fact stays as it was (clearing it
   would need a delete form in the write for a caution, and the stored fact still expires at its own `until`).
 - The mark: `verifyNameUnion` sets `replaced` (the depth) on a verified result whose `completedAt` lies above the fork
-  while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
+  and above the table's newest entry (a block at or below it is pinned by the table, whatever an earlier adoption
+  replaced there; a fact a build with an older table wrote can have its fork below this table's newest entry,
+  test/namespv-replaced-table.test.mjs) while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
   unioned record lies above the fork, since a replaced branch can have left a real transfer out of the union and the
   recovery then proves an older holding. When only such an unproven record lies above the fork the result also carries
   `replacedUnproven`, and the Details read "The chain changed recently and up to N blocks were replaced. A record for
   this name may be newer than that change." (`A13_HINT`, proposed 2026-11-28 and not yet in the owner's sheet), since
   the proven holding is older than the change. `names.ts` carries both to the popup, which shows `[A13]` in place of
   `[A18]` and above the name's paragraph in every other verified state (one source, a disagreeing source, a recovered
-  result), with the default buttons. In this release every marked name already meets `[A18]`'s condition (the fork is
-  not below the newest table entry, a checkpoint), so on the agreeing state `[A13]` replaces `[A18]`'s words; it adds
-  a line in the other states.
+  result), with the default buttons. In this release every marked name already meets `[A18]`'s condition (its holding
+  completed above the newest table entry, a checkpoint; a fact restored from an older table can have its fork below
+  that entry, and the mark then counts from the entry), so on the agreeing state `[A13]` replaces
+  `[A18]`'s words; it adds a line in the other states.
 - Rollback: the database stays at version 1, and 0.3.4 and 0.3.5 read only `head` in `meta`, so they open a store
   this build wrote and leave the fact alone; a store they wrote opens here with no fact.
 - A writer of the extension's database can delete the fact, which removes the caution and nothing else, or write a

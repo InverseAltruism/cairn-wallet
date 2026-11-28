@@ -10,7 +10,8 @@
 //   C. outputs sized past what is left refuse (the resolver would clamp them and keep the surplus);
 //   D. a fee leg one unit short still refuses;
 //   E. a served state ahead of the chain (a listed fill that does not prove, or a paid its fills do not reach) refuses;
-//   F. the first fill of a fresh partial offer signs with no fill to prove; G. a whole offer asks for no fills.
+//   F. the first fill of a fresh partial offer signs with no fill to prove; G. a whole offer asks for no fills;
+//   H. a whole offer bound to another account refuses before signing.
 // Run: npx tsx test/fill-taker-partial.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -38,6 +39,8 @@ const dep = prop(S, deploy({ ticker: "NEWF", decimals: 0, supply: GIVE.toString(
 const mnt = prop(S, mint({ ticker: "NEWF", amount: GIVE.toString() }), h0 + 1);
 const off = prop(S, offerRecord({ give: { ticker: "NEWF", amount: GIVE.toString() }, want: { value: W.toString() }, min: MIN.toString(), taker: A }), h0 + 2);
 const whole = prop(S, offerRecord({ give: { ticker: "NEWF", amount: "1" }, want: { value: W.toString() }, taker: A }), h0 + 2);
+// A whole offer bound to another account: only fillIsSafe's taker check refuses it on this lane (H).
+const other = prop(S, offerRecord({ give: { ticker: "NEWF", amount: "1" }, want: { value: W.toString() }, taker: "0x" + "b7".repeat(20) }), h0 + 2);
 const stateOf = (o, extra = []) => resolve([dep, mnt, o, ...extra], tipNow).offers[o.id];
 
 // The chain's events for the proof seam; it replays only the fills the served offer lists, as provenOfferPayto does.
@@ -45,7 +48,7 @@ let chain = [];
 const seen = [];
 w.provenPaytoForTest = (offerId, offerHeight, fills) => {
   seen.push(fills === undefined ? null : fills.map((f) => f.txid));
-  const o = [off, whole].find((x) => x.id === offerId);
+  const o = [off, whole, other].find((x) => x.id === offerId);
   const base = { payto: S, seller: S, terms: provenOfferTerms(parseRecord(o.uri, o.payloadHash), o.height), expiresEpoch: o.expiresEpoch, height: o.height };
   if (fills === undefined) return base;
   const evs = [];
@@ -135,6 +138,12 @@ served = { ...stateOf(whole), min: null };
   try { await w.fillOffer({ proposalId: whole.id, outputs: outsOf(stateOf(whole), W) }); } catch (e) { threw = String(e?.message ?? e); }
   check(`G. a served min of null fails closed: nothing signed, nothing proven (${threw})`, threw !== null && submits.length === before && seen.length === proofs0);
 }
+
+// H. a whole offer bound to another account refuses before anything is signed: the resolver applies a fill only from
+//    the taker, so this payment would move with no delivery. G above is the same offer shape bound to this account.
+served = stateOf(other);
+({ r, submitted } = await fillWith(other, outsOf(served, W)));
+check(`H. an offer bound to another account refuses FILL_UNSAFE, nothing sent (${r?.code}: ${r?.error})`, r?.ok === false && r?.code === "FILL_UNSAFE" && /not bound to you/.test(String(r?.error)) && submitted === 0);
 
 // A, last (it signs a fill of its own): past OWN_FILL_INDEX_WAIT_MS an unlisted own fill no longer refuses, so a fill
 // that never landed cannot block the offer for good; the served state then sizes the fill, as before this check.

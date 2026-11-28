@@ -36,6 +36,7 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `consolidate.test.mjs` | the maybe-inflight record, clear and reconcile matrix and account-switch filing |
 | `resolve-fallback.test.mjs` | clarvis base-claim source selection |
 | `persistvault-race.test.mjs` | concurrent account management cannot drop an imported key |
+| `spvbind-eventoftx-parity.test.mjs` | `toChainEvent` against the bundle's `eventOfTx`, every field, over the recorded and seeded node-shaped blocks, and the two forms where they differ today with the resolver's state equal |
 | `selectinputs-parity.ts` | runs the bundled csd-tx `selectInputs` and pins `spendableCoins` to it |
 | `selectinputs-spelling.test.mjs` | a coin served in two txid spellings on the send and consolidate paths |
 | `maxsendable.test.mjs` | Max against the engine |
@@ -98,6 +99,6 @@ Not part of `npm test`:
   with the attestation token in reach (`test/release-workflow-permissions.test.mjs`).
 
 `release.yml` also runs on pull requests that touch the table, `scripts/update-spv-anchors.mjs` or the vendored
-bundle; there only `anchors` runs, the publish jobs are gated to tag pushes. The table is regenerated per
+bundle; there only `anchors` runs, the publish jobs are gated to tag pushes. The table is refreshed per
 `store/PUBLISH-RUNBOOK.md` step 2. Both workflows default to `permissions: {}` with per-job grants and check out with
 `persist-credentials: false`.

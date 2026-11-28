@@ -46,34 +46,32 @@ name makes a stale local file self-evident.
 1. **Bump the version** with `npm version X.Y.Z --no-git-tag-version`, which writes `package.json` and the root
    version in `package-lock.json` (AGENTS.md "Release and deploy"); `build.mjs` stamps it into `dist/manifest.json` and
    `window.cairn` (provider `version` and `getCapabilities().version`).
-2. **SPV anchor table.** `src/core/spvanchors.ts` is generated, not edited by hand (`test/spvanchors.test.mjs` fails a file the generator would not write). Regenerate it for every
-   release so its newest entry is the newest chunk top (height 4096k + 4095) at least 1,000 blocks below the tip.
-   On the deploy host, ask the node, the miner and clarvis for that height's hash (cairn's
-   `bump-swapguard-cp.mjs`, run from the cairn checkout; all three must say yes, there is no override), then walk
-   the headers to it and rewrite the table:
+2. **SPV anchor table.** `src/core/spvanchors.ts` and `src/core/spvnewest.ts` are rendered from the table of
+   `@inversealtruism/csd-anchors`, a dev dependency pinned exactly in `package.json`, by that package's own renderer;
+   they are not edited by hand (`test/spvanchors.test.mjs` fails a file the installed package would not render). The
+   table is generated and checked in csd-sdk (`packages/anchors`, its generator and `--check`, from an anchor that
+   cairn's `bump-swapguard-cp.mjs --emit-json` corroborated on the node, the miner and clarvis) and published as a new
+   csd-anchors version whose newest entry is the newest chunk top (height 4096k + 4095) at least 1,000 blocks below
+   the tip. In the wallet, one command moves the pin to that version and writes both files (`X.Y.Z` is the version):
    ```bash
-   TIP=$(curl -fsS http://127.0.0.1:8789/tip | node -pe 'JSON.parse(require("fs").readFileSync(0)).height')
-   T=$(( (TIP - 999) / 4096 * 4096 - 1 ))      # newest 4096k+4095 at or below TIP - 1000
-   CSD_RPC3=https://clarvis.cairn-substrate.com/api/rpc node scripts/bump-swapguard-cp.mjs --emit-json --target $T > /tmp/anchor.json   # in cairn
-   node scripts/update-spv-anchors.mjs /tmp/anchor.json            # dry run: prints the entry count
-   node scripts/update-spv-anchors.mjs /tmp/anchor.json --write    # rewrites src/core/spvanchors.ts
+   npm install --save-dev --save-exact --no-audit --prefer-online --min-release-age-exclude='@inversealtruism/*' @inversealtruism/csd-anchors@X.Y.Z && node scripts/update-spv-anchors.mjs --write
    ```
-   The generator refuses, and writes nothing, when the anchor JSON fails any check, a header page is short or
-   out of order, the walk from the floor pin does not reach the corroborated hash, or the new table does not extend the
-   committed one. With `--write` it also writes `src/core/spvnewest.ts`, the newest entry's height alone, which the
-   approval window uses without the table (`test/chainbound.test.mjs` fails when the two disagree). Commit the table and
-   that file on their own and keep the anchor JSON line with the release record.
+   Without `--write` the script only says whether the committed files are current. It refuses, and writes nothing,
+   when the package's table does not extend the committed one (an entry dropped or changed, another floor). The
+   table gains one line per new entry and `spvnewest.ts` its new height, which the approval window uses without the
+   table (`test/chainbound.test.mjs`). Commit `package.json`, `package-lock.json` and the two files on their own.
    The `anchors` job in `release.yml` runs on that PR and on the tag (the release job needs it): it re-walks the
    chain from clarvis's public `/api/headers`, requires every entry to equal the walk, requires
    `https://cairn-substrate.com/api/rpc/block/height/<h>` to answer with that hash at every entry, and requires
    the newest entry to be between 1,000 and 6,000 blocks below the public tip. When it fails:
-   - `more than 6000 below the public tip`: the table is stale; regenerate it (this step) and tag the new commit.
-   - `less than 1000 below the public tip`: the table is too shallow; regenerate it at a lower target.
+   - `more than 6000 below the public tip`: the table is stale; refresh it (this step) and tag the new commit.
+   - `less than 1000 below the public tip`: the table is too shallow; refresh it from a csd-anchors table cut at a
+     lower target.
    - `answers "unreachable"`, a 429 or a timeout: a source was down or rate limited; re-run the job.
    - `the walk from ... reaches` another hash, or `answers "no"`: a served chain contradicts a pinned entry (a reorg
      deeper than 1,000 blocks, a wrong entry or a compromised source). Do not release and do not regenerate over
      it; compare the hash at that height on the node, the miner and clarvis, and investigate first.
-   - `does not match the generator's output`: the file was edited by hand; regenerate it with the script.
+   - `does not match the generator's output`: the file was edited by hand; write it again with the script (this step).
    **Refresh cadence (a table-only release).** Nothing at runtime refuses an old table, but every header above the
    newest entry is carried by every installed wallet: restored with every consensus check on the first proof of each
    browser session, held as an object in the service worker, and fetched page by page on a fresh install. Measured
@@ -87,13 +85,14 @@ name makes a stale local file self-evident.
    extension page, 2.9 to 3.9 s at 4x throttle, about 20.5 MB of service-worker heap, and 43 header pages of 512 (plus
    the 8 of the anchor chunk) before a fresh install's first proof. The rule: when the public tip is more than
    14,400 blocks (20 days) above the table's newest entry and no release is in progress, cut a table-only release:
-   steps 1 to 9 with the version, the regenerated table and its CHANGELOG line as the only changes. The 7,200 blocks
+   steps 1 to 9 with the version, the refreshed table and its CHANGELOG line as the only changes. The 7,200 blocks
    left before 21,600 are the budget for the store's review and the browsers' update; that delay is not measured here.
-   Every other release regenerates the table anyway (this step).
+   Every other release refreshes the table anyway (this step).
 3. **Vendor freshness:** after `npm ci`, `npm run verify:vendor` must pass. It rebuilds the SPV bundle and its
    `.d.ts` from the installed csd-sdk packages (the exact versions package.json pins, the integrity
    package-lock.json records) and requires both to be byte-identical to the committed files, and it checks the
-   sha256, package and `@noble` pins in `PROVENANCE.json`. No csd-sdk checkout is needed. CI runs the same gate in
+   sha256, package and `@noble` pins in `PROVENANCE.json` for every package the rebuild's metafile shows in the
+   bundle. No csd-sdk checkout is needed. CI runs the same gate in
    the `test` job of `ci.yml` and the `build` job of `release.yml`.
 4. **Green gate:** `npm run typecheck && npm test` (full suite) must pass; CI must be green on the tag. Before the
    tag is pushed, check that the commit it names is on `master`'s first-parent line (`release.yml` builds whatever
