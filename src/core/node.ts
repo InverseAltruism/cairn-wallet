@@ -8,7 +8,8 @@ import { fmtCsd, csdBase } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
-import { firstAnswer, firstAnswerThen, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer } from "./hosts.js";
+import { firstAnswer, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer } from "./hosts.js";
+import { first as accountOrder } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
@@ -45,7 +46,8 @@ async function post(base: string, path: string, body: unknown): Promise<any> {
 // Reads take `rpc`, the wallet's RPC, and go to its hosts through firstAnswer (hosts.ts); a function named `...At` or
 // documented as reading one host reads exactly the host it is given, for a step that must stay on one host.
 export async function tipAt(host: string): Promise<number> { return Number((await get(host, "/tip")).height ?? 0); }
-export async function tip(rpc: string): Promise<number> { return (await firstAnswer(rpc, tipAt)).value; }
+// The account reads (this tip, proposals, the balance, a spend's coin list) ask in the account order (sources.ts first()).
+export async function tip(rpc: string): Promise<number> { return (await firstAnswer(rpc, tipAt, accountOrder())).value; }
 // Display only; reads one host. The Cairn proxy answers /tx/:id/status (mined, pending or unknown across both backends); a
 // loopback node has no such route (404), so its /tx/:id says mined, or not mined (`definite` when its scan was
 // complete; it has no mempool view). null: nothing knowable this time.
@@ -71,8 +73,8 @@ export async function txInclusion(host: string, txid: string): Promise<TxInclusi
 // started is reused), for a check that must not rest on one host's word (claims.ts revealClaim).
 const proposalOf = (j: any): any | null => j?.proposal ?? (j?.payload_hash ? j : null);
 export async function proposalReads(rpc: string, txid: string): Promise<{ proposal: any | null; others: () => Promise<any[]> }> {
-  let first: Awaited<ReturnType<typeof firstAnswerThen<any>>>;
-  try { first = await firstAnswerThen(rpc, (h) => get(h, `/proposal/${txid}`)); }
+  let first: Awaited<ReturnType<typeof firstAnswer<any>>>;
+  try { first = await firstAnswer(rpc, (h) => get(h, `/proposal/${txid}`), accountOrder()); }
   catch { return { proposal: null, others: async () => [] }; }
   let rest: Promise<any[]> | undefined;
   const fromOthers = () => (rest ??= Promise.all(first.later().map(({ answer }) => answer.then(proposalOf, () => null))).then((l) => l.filter((p) => p?.payload_hash)));
@@ -99,7 +101,8 @@ async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promis
 // covers it returns at once, with firstAnswer's requests.
 export async function balance(rpc: string, addr: string, need?: number): Promise<Balance & { via?: "backup" }> {
   const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
-  const { value, host } = need === undefined ? await firstAnswer(rpc, read) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, (f, stop) => othersMayServe(rpc, addr, f, stop));
+  const order = accountOrder();
+  const { value, host } = need === undefined ? await firstAnswer(rpc, read, order) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, order, (f, stop) => othersMayServe(rpc, addr, f, stop));
   return isBackup(host) ? { ...value, via: "backup" } : value;
 }
 // Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
@@ -407,8 +410,8 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
   // the retryable structured VERIFY_UNAVAILABLE every caller already handles, instead of throwing
   // out of assembleValueTx and landing in the popup's ambiguous "may be in flight" catch branch:
   // nothing has been signed at this point, so the outcome is definitively clean.
-  let first: Awaited<ReturnType<typeof firstAnswerThen<Balance>>>;
-  try { first = await firstAnswerThen(rpc, (h) => balanceAt(h, addr)); }
+  let first: Awaited<ReturnType<typeof firstAnswer<Balance>>>;
+  try { first = await firstAnswer(rpc, (h) => balanceAt(h, addr), accountOrder()); }
   catch { return { error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" }; }
   const refused: Selected = { ...(await selectOnHost(first.host, first.value, needOf, verified)), host: first.host };
   if (!("error" in refused) || hostsFor(rpc).length < 2 || !(await othersMayServe(rpc, addr, first))) return refused;
@@ -898,8 +901,8 @@ export async function consolidate(rpc: string, p: { fee: number }, priv: string)
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", sighashMatch: false, code: "BAD_FEE" };
   if (fee > MAX_FEE) return { ok: false, error: `fee exceeds the ${fmtCsd(MAX_FEE)} safety cap; refusing`, sighashMatch: false, code: "FEE_CAP" };
   const addr = addrFromPriv(priv);
-  let first: Awaited<ReturnType<typeof firstAnswerThen<Balance>>>;
-  try { first = await firstAnswerThen(rpc, (h) => balanceAt(h, addr)); }
+  let first: Awaited<ReturnType<typeof firstAnswer<Balance>>>;
+  try { first = await firstAnswer(rpc, (h) => balanceAt(h, addr), accountOrder()); }
   catch { return { ok: false, error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", sighashMatch: false, code: "VERIFY_UNAVAILABLE" }; }
   // The selection is made again whole from the other host before a refusal, as selectVerified does; the merge is
   // signed once, from the host whose selection passed.
@@ -979,9 +982,9 @@ function mergePreviewOf({ utxos, truncated }: Balance, fee: number): MergePrevie
 export async function consolidatePreview(rpc: string, addr: string, fee: number, forMerge = false): Promise<MergePreview> {
   try {
     const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
-    if (!forMerge) return mergePreviewOf((await firstAnswer(rpc, read)).value, fee);
+    if (!forMerge) return mergePreviewOf((await firstAnswer(rpc, read, accountOrder())).value, fee);
     const merges = (b: Balance) => { const m = mergePreviewOf(b, fee); return m.ok && Number(m.coins) >= 2 && Number(m.out) > 0; };
-    return mergePreviewOf((await firstAnswerUnless(rpc, read, merges, HEDGE_MS, (f, stop) => othersMayServe(rpc, addr, f, stop))).value, fee);
+    return mergePreviewOf((await firstAnswerUnless(rpc, read, merges, HEDGE_MS, accountOrder(), (f, stop) => othersMayServe(rpc, addr, f, stop))).value, fee);
   } catch { return { ok: false, error: "node unreachable" }; }
 }
 

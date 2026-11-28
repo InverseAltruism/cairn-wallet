@@ -15,8 +15,13 @@ export const MAIN_REFUSED_WAIT_MS = 4_000;
  *  defaults for this long. */
 export const BACKUP_FIRST_MS = 60_000;
 
-// Module state dies with the service worker, so a fresh worker asks the main host first again.
+// The windows. Module state dies with the service worker, so a fresh worker asks in each order's first shape again.
+// The main host last among the defaults (A3).
 let backupFirstUntil = 0;
+// The default order: the user's server asked at HEDGE_MS instead of U_WAIT_MS for an unprovable read (invariant 22).
+let userSoonUntil = 0;
+// The user's order: the user's server after the defaults (A3, invariant 27).
+let userLastUntil = 0;
 
 /** The node RPC bases a submit goes to: the default hosts' for the default RPC, else the one RPC. */
 export function hostsFor(rpc: string): readonly string[] {
@@ -36,7 +41,9 @@ export type HostReply<T> =
   | { noAnswer: "transport" | "timeout" | "redirect" | "5xx" }
   | { wrong: "malformed" | "proof" };
 /** The deciding host travels with the value. `parties` is the result of a names request: every answering party. */
-export type Decided<T> = { value: T; host: Host } | { busy: Host[] } | { failed: true } | { parties: { value: T; host: Host }[] };
+export type Decided<T> = { value: T; host: Host; later: () => Later<T>[] } | { busy: Host[] } | { failed: true } | { parties: { value: T; host: Host }[] };
+/** Another default host's reply to a decided read, and `stop`, which aborts that host's request. */
+export type Later<T> = { host: Host; reply: Promise<HostReply<T>>; stop: () => void };
 
 export type ReplyClass = "transport" | "timeout" | "redirect" | "5xx" | "busy" | "malformed" | "proof" | "answer";
 /** answer: it answers (a party for names). next: no answer; the user's server may still
@@ -77,37 +84,65 @@ const HEDGED = new Set<Kind>(["unprovable", "proven"]);
 const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5xx"]);
 
 /**
- * Asks the hosts for one request and returns what the table decides. Default order: the defaults one after another
- * (each next one HEDGE_MS after the one before, or at once when it fails; the main host last for BACKUP_FIRST_MS after
- * it failed or another default answered first, for a proven read only after its transport, timeout, redirect or 5xx); the user's server only when every default's reply admits it, or for
- * an unprovable read when no default replied within U_WAIT_MS, at once when there is no default; a proven read asks it
- * as the last host; with no host at all the request fails at once. names asks
- * every host at once, and once every default replied and one answered, waits HEDGE_MS more for the user's server. `first: "user"` asks the user's server first for unprovable and proven reads (the defaults after
- * HEDGE_MS without its answer, or at once on any other reply); names ignores it. A slow host is not cut short: `signal` aborts once the
- * request is decided, and a read may ignore it. `hosts` is sources.ts hostList(); tests pass their own.
+ * Asks the hosts for one request and returns what the table decides.
+ *
+ * Default order: the defaults one after another, each next one HEDGE_MS after the one before or at once when it
+ * replies without an answer (with three defaults, the main host failing just after the second was started asks the
+ * third at once); the main host last for BACKUP_FIRST_MS after it failed or another default answered first (a proven
+ * read opens that window only on its transport, timeout, redirect or 5xx). The user's server only when every default's
+ * reply admits it, or for an unprovable read when no default answered within U_WAIT_MS, or within HEDGE_MS for
+ * BACKUP_FIRST_MS after the user's server decided an unprovable read every default failed by transport, timeout,
+ * redirect or 5xx (any default answer ends that window); at once when there is no default; a proven read asks it as the
+ * last host; with no host at all the request fails at once. names asks every host at once, and once every default
+ * replied and one answered, waits HEDGE_MS more for the user's server.
+ *
+ * `first: "user"`: the user's server first for unprovable and proven reads, the defaults after HEDGE_MS without its
+ * answer or at once on any other reply; names ignores it. After the user's server gave a hedged read no answer, or a
+ * default answered first while it was asked first, it goes after the defaults for BACKUP_FIRST_MS: asked HEDGE_MS after
+ * the last default was asked, or once every default replied without an answer; its answer, even late, ends that window.
+ *
+ * A slow host is not cut short: the decision aborts no request, so a late answer still moves the windows. `signal`
+ * aborts a host's request only when the caller stops it (`later()`'s `stop`). `later()` of a value: the other defaults
+ * in host order, each with its reply, the request already made or one made at that call. `hosts` is sources.ts
+ * hostList(); tests pass their own.
  */
 export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal: AbortSignal) => Promise<HostReply<T>>, hosts: readonly Host[] = hostList()): Promise<Decided<T>> {
   const row = TABLE[kind];
   if (!row) return Promise.reject(new Error(`askHosts: no request kind ${String(kind)}`));
   const hedged = HEDGED.has(kind);
-  let defaults = hosts.filter((h) => h.role === "default");
-  if (hedged && Date.now() < backupFirstUntil) defaults = [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)];
+  const now = Date.now();
+  const inHostOrder = hosts.filter((h) => h.role === "default");
+  let defaults = inHostOrder;
+  if (hedged && now < backupFirstUntil) defaults = [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)];
   const user = hosts.find((h) => h.role === "user");
-  const userFirst = first === "user" && user !== undefined && kind !== "names";
+  const userOrder = first === "user" && user !== undefined && kind !== "names";
+  const userLast = userOrder && hedged && now < userLastUntil;
+  const userFirst = userOrder && !userLast;
   const mainFirst = defaults[0]?.clearsMarks === true;
+  const uWaitMs = now < userSoonUntil ? HEDGE_MS : U_WAIT_MS;
   return new Promise((resolve, reject) => {
-    const ctl = new AbortController();
+    const asked = new Map<Host, { reply: Promise<HostReply<T>>; ctl: AbortController }>();
     const cells = new Map<Host, Cell>();
+    const classes = new Map<Host, ReplyClass>();
     const parties: { value: T; host: Host }[] = [];
-    let nextDefault = 0, userAsked = false, settled = false, pending = 0;
+    let nextDefault = 0, userAsked = false, settled = false, pending = 0, byUser = false;
     let hedge: ReturnType<typeof setTimeout> | undefined, wait: ReturnType<typeof setTimeout> | undefined;
     const stopTimers = () => { clearTimeout(hedge); clearTimeout(wait); hedge = wait = undefined; };
-    const finish = (d: Decided<T>) => { if (settled) return; settled = true; stopTimers(); ctl.abort(); resolve(d); };
-    const fail = (e: unknown) => { if (settled) { console.warn("[hosts] after the request was decided:", e); return; } settled = true; stopTimers(); ctl.abort(); reject(e); };
+    const later = (decider: Host) => (): Later<T>[] => inHostOrder.filter((h) => h !== decider).map((h) => {
+      if (!asked.has(h)) ask(h);
+      const a = asked.get(h)!;
+      return { host: h, reply: a.reply, stop: () => a.ctl.abort() };
+    });
+    const finish = (d: Decided<T>) => { if (settled) return; settled = true; stopTimers(); resolve(d); };
+    const fail = (e: unknown) => { if (settled) { console.warn("[hosts] after the request was decided:", e); return; } settled = true; stopTimers(); reject(e); };
     const defaultReplies = () => defaults.filter((h) => cells.has(h)).map((h) => cells.get(h)!);
     // The user's server may answer only while no default answered and every default reply so far admits it.
     const userAdmitted = () => defaultReplies().every((c) => c === "next");
     const allDefaultsReplied = () => defaults.every((h) => cells.has(h));
+    // Invariant 22: the user's server decided an unprovable read that every default failed by not working.
+    const checkSoon = () => {
+      if (byUser && allDefaultsReplied() && defaults.every((h) => NOT_WORKING.has(classes.get(h)!))) userSoonUntil = Date.now() + BACKUP_FIRST_MS;
+    };
     const askUser = () => { if (!user || userAsked) return; userAsked = true; ask(user); };
     const startNextDefault = () => {
       clearTimeout(hedge); hedge = undefined;
@@ -117,7 +152,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         if (hedged) hedge = setTimeout(startNextDefault, HEDGE_MS);
         return;
       }
-      if (kind === "proven" && !userFirst && userAdmitted()) askUser();
+      if ((kind === "proven" && !userOrder && userAdmitted()) || userLast) askUser();
     };
     const done = () => {
       if (settled) return;
@@ -129,7 +164,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
       }
       if (pending > 0) return;
       if (nextDefault < defaults.length) return;
-      if (!userAsked && user && !userFirst && userAdmitted() && allDefaultsReplied()) { askUser(); return; }
+      if (!userAsked && user && !userFirst && (userLast || userAdmitted()) && allDefaultsReplied()) { askUser(); return; }
       // names: a busy default keeps the user's server from being the sole party.
       if (parties.length && (kind !== "names" || parties.some((p) => p.host.role === "default") || !defaultReplies().includes("busy"))) { finish({ parties }); return; }
       const all = [...cells.values()];
@@ -139,25 +174,35 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
     };
     function ask(h: Host): void {
       pending++;
+      const ctl = new AbortController();
       let p: Promise<HostReply<T>>;
       try { p = read(h, ctl.signal); } catch (e) { p = Promise.reject(e); }
+      asked.set(h, { reply: p, ctl });
       p.then((reply) => {
         pending--;
         const cls = classOf(reply), cell: Cell | undefined = (row as Partial<Record<string, Cell>>)[cls];
         if (cell === undefined || cell === "invalid") { fail(new Error(`askHosts: a ${String(cls)} reply is not admitted for a ${kind} request`)); return; }
         cells.set(h, cell);
-        // A proven read opens the window only when the main host is not working: a 4xx, a malformed body or a failed
-        // proof there can be caused at will by a hint for a block the main host does not hold.
+        classes.set(h, cls);
+        // The windows move on every reply, one after the decision included.
         if (hedged && h.clearsMarks && h.role === "default") {
+          // A proven read opens the main host's window only when it is not working: a 4xx, a malformed body or a
+          // failed proof there can be caused at will by a hint for a block the main host does not hold.
           if (cell === "answer") backupFirstUntil = 0;
           else if (kind === "unprovable" || NOT_WORKING.has(cls)) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
         }
+        if (h.role === "default" && cell === "answer") userSoonUntil = 0;
+        if (h === user && userOrder && hedged) userLastUntil = cell === "answer" ? 0 : Date.now() + BACKUP_FIRST_MS;
+        if (kind === "unprovable" && !userOrder) checkSoon();
         if (settled) return;
         if (cell === "answer" && "answer" in reply) {
           if (kind === "names") parties.push({ value: reply.answer, host: h });
           else {
             if (kind === "unprovable" && mainFirst && h.role === "default" && !h.clearsMarks) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
-            finish({ value: reply.answer, host: h });
+            // a default answered while the user's server, asked first, had not: it goes after the defaults
+            if (h.role === "default" && userFirst && !cells.has(user!)) userLastUntil = Date.now() + BACKUP_FIRST_MS;
+            if (h === user && kind === "unprovable" && !userOrder) { byUser = true; checkSoon(); }
+            finish({ value: reply.answer, host: h, later: later(h) });
             return;
           }
         }
@@ -175,64 +220,59 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
     } else startNextDefault();
     // When nothing was asked (no default), the user's server is asked now, or with no host at all the request fails now.
     done();
-    if (user && !userFirst && kind === "unprovable") {
-      wait = setTimeout(() => { wait = undefined; if (!settled && userAdmitted()) askUser(); }, U_WAIT_MS);
+    if (user && !userOrder && kind === "unprovable") {
+      wait = setTimeout(() => { wait = undefined; if (!settled && userAdmitted()) askUser(); }, uWaitMs);
     }
   });
 }
 
+/** What `read` of firstAnswer gave each host: its value, or what it threw. */
+type HostRead<T> = { host: string; answer: Promise<T>; stop: () => void };
+
 /**
- * The first answer of `read` from the hosts of `rpc`, and the host's RPC base: askHosts with the unprovable row and the
- * default order. A read fails when it throws; when every host failed, this throws the main host's error. With one host
- * (a node on this computer) it is `read(rpc)`.
+ * The first answer of `read` from the hosts of `rpc` in the order `first` (askHosts, the unprovable row), the host's RPC
+ * base, and `later()`: the other default hosts of `rpc` in host order, each with its answer to `read`, the read
+ * askHosts already started or one started at that call, and `stop()`, which aborts that read through the signal `read`
+ * was given. Nothing more is asked of any host until `later()` is called. A read fails when it throws; when no host
+ * answered, this throws the main host's error. With one host (a node on this computer) it is `read(rpc)`.
  */
-export function firstAnswer<T>(rpc: string, read: (host: string) => Promise<T>): Promise<{ value: T; host: string }> {
-  if (rpc !== DEFAULT_RPC) return read(rpc).then((value) => ({ value, host: rpc }));
+export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, first: First): Promise<{ value: T; host: string; later: () => HostRead<T>[] }> {
+  if (rpc !== DEFAULT_RPC) { const ctl = new AbortController(); return read(rpc, ctl.signal).then((value) => ({ value, host: rpc, later: () => [] })); }
   const errors = new Map<Host, unknown>();
-  return askHosts<T>("unprovable", "defaults", async (h) => {
-    try { return { answer: await read(routeOf(h, RPC_PATH)) }; }
+  const answerOf = (h: Host, reply: Promise<HostReply<T>>): Promise<T> => reply.then((r) => ("answer" in r ? r.answer : Promise.reject(errors.get(h))));
+  return askHosts<T>("unprovable", first, async (h, signal) => {
+    try { return { answer: await read(routeOf(h, RPC_PATH), signal) }; }
     catch (e) { errors.set(h, e); return replyOfError(e); }
   }).then((d) => {
-    if ("value" in d) return { value: d.value, host: routeOf(d.host, RPC_PATH) };
-    throw errors.get(A1);
+    if (!("value" in d)) throw errors.has(A1) ? errors.get(A1) : errors.values().next().value;
+    const later = d.later;
+    return {
+      value: d.value, host: routeOf(d.host, RPC_PATH),
+      later: () => later().map(({ host, reply, stop }) => {
+        const answer = answerOf(host, reply);
+        answer.catch(() => undefined);   // each caller awaits the answers it uses; one it never reaches is not a rejection
+        return { host: routeOf(host, RPC_PATH), answer, stop };
+      }),
+    };
   });
 }
 
 /**
- * firstAnswer's answer, and `later()`: the other hosts of `rpc` in host order, each with its answer to `read`, the read
- * firstAnswer already started or one started at that call, and `stop()`, which aborts that read through the signal
- * `read` was given. Nothing more is asked of any host until `later()` is called, so a caller that takes the first
- * answer makes firstAnswer's requests exactly; a host is asked once however often `later()` is called.
- */
-export async function firstAnswerThen<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>): Promise<{ value: T; host: string; later: () => { host: string; answer: Promise<T>; stop: () => void }[] }> {
-  const started = new Map<string, { answer: Promise<T>; ctl: AbortController }>();
-  const start = (h: string) => { const ctl = new AbortController(); const answer = read(h, ctl.signal); started.set(h, { answer, ctl }); return answer; };
-  const first = await firstAnswer(rpc, start);
-  const later = () => hostsFor(rpc).filter((h) => h !== first.host).map((host) => {
-    if (!started.has(host)) start(host);
-    const { answer, ctl } = started.get(host)!;
-    answer.catch(() => undefined);   // each caller awaits the answers it uses; one it never reaches is not a rejection
-    return { host, answer, stop: () => ctl.abort() };
-  });
-  return { ...first, later };
-}
-
-/**
- * firstAnswer's answer when `enough` takes it. Otherwise the other hosts' answers that come within `waitMs` of it
- * are weighed too, and the first that `enough` takes wins; with none, or once every other host failed or fell short,
+ * firstAnswer's answer when `enough` takes it. Otherwise the other default hosts' answers that come within `waitMs` of
+ * it are weighed too, and the first that `enough` takes wins; with none, or once every other host failed or fell short,
  * the first answer stands. The extra wait and requests happen only when the first answer is
- * not enough: a gate that one host's short answer would close stands only when every host answering in time agrees.
+ * not enough: a gate that one host's short answer would close stands only when every default answering in time agrees.
  * `mayWeigh` runs beside the other hosts' reads, inside the same `waitMs`: an answer of theirs is taken only once it
  * says yes, and its no, its failure or no word by `waitMs` keeps the first answer, so the whole wait stays `waitMs`.
  * The answer comes as soon as nothing still running can change it (every other host failed or fell short: `mayWeigh`
  * is not waited for), and the reads still running then (the other hosts', `mayWeigh`'s through its signal) are
  * aborted, so none holds the foreground gate (netgate.ts) past the answer.
  */
-export async function firstAnswerUnless<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, enough: (v: T) => boolean, waitMs: number, mayWeigh?: (first: { value: T; host: string }, stop: AbortSignal) => Promise<boolean>): Promise<{ value: T; host: string }> {
-  const first = await firstAnswerThen(rpc, read);
-  const fallback = { value: first.value, host: first.host };
-  if (enough(first.value) || hostsFor(rpc).length < 2) return fallback;
-  const others = first.later();
+export async function firstAnswerUnless<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, enough: (v: T) => boolean, waitMs: number, first: First, mayWeigh?: (first: { value: T; host: string }, stop: AbortSignal) => Promise<boolean>): Promise<{ value: T; host: string }> {
+  const got = await firstAnswer(rpc, read, first);
+  const fallback = { value: got.value, host: got.host };
+  if (enough(got.value)) return fallback;
+  const others = got.later();
   if (!others.length) return fallback;
   const weighing = new AbortController();
   return new Promise((resolve) => {
