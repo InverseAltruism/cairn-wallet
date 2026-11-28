@@ -55,6 +55,19 @@ export function nodeTx(body: object): RpcTxJson {
   return { txid: ctxid(rpcTxToTx(full as RpcTxJson)), ...body } as unknown as RpcTxJson;
 }
 
+// A transaction the wallet submitted (node.ts txToNodeJson: byte arrays, app as { Propose: ... }) written as a block
+// body writes it, so a test's light client can hold the wallet's own transaction (claims.ts revealClaim's check).
+const hexOf = (bytes: readonly number[]): string => "0x" + bytes.map((b) => Number(b).toString(16).padStart(2, "0")).join("");
+export function nodeTxOfSubmitted(sub: any): RpcTxJson {
+  const p = sub.app?.Propose;
+  return nodeTx({
+    version: sub.version, locktime: sub.locktime,
+    app: p ? { type: "Propose", domain: p.domain, payload_hash: hexOf(p.payload_hash), uri: p.uri, expires_epoch: p.expires_epoch } : { type: "None" },
+    inputs: sub.inputs.map((i: any) => ({ prev_txid: hexOf(i.prevout.txid), vout: i.prevout.vout, script_sig: hexOf(i.script_sig) })),
+    outputs: sub.outputs.map((o: any) => ({ value: o.value, script_pubkey: hexOf(o.script_pubkey) })),
+  });
+}
+
 // A padding tx with no `app` field beside the records under test (a hostile node may serve one; the bind rebuilds it
 // as app None and the merkle compare decides).
 export const FILLER = nodeTx({ version: 1, locktime: 0, inputs: [{ prev_txid: "0x" + "00".repeat(32), vout: 1, script_sig: "0x" }], outputs: [{ value: 1, script_pubkey: "0x" + "77".repeat(20) }] });

@@ -25,7 +25,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_API } from "../src/core/endpoints.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
-import { nodeTx, source } from "./_spvrig.ts";
+import { nodeTx, nodeTxOfSubmitted as blockTxOf, source } from "./_spvrig.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
 
@@ -38,17 +38,6 @@ const json = (status, body) => ({ ok: status >= 200 && status < 300, status, jso
 const H = 40_000;
 const COIN = mkCoin(50e8);
 
-// The submitted transaction (node.ts txToNodeJson) as a block body writes it, so the light client's bind recomputes it.
-const hex = (bytes) => "0x" + bytes.map((b) => Number(b).toString(16).padStart(2, "0")).join("");
-function blockTxOf(sub) {
-  const p = sub.app?.Propose;
-  return nodeTx({
-    version: sub.version, locktime: sub.locktime,
-    app: p ? { type: "Propose", domain: p.domain, payload_hash: hex(p.payload_hash), uri: p.uri, expires_epoch: p.expires_epoch } : { type: "None" },
-    inputs: sub.inputs.map((i) => ({ prev_txid: hex(i.prevout.txid), vout: i.prevout.vout, script_sig: hex(i.script_sig) })),
-    outputs: sub.outputs.map((o) => ({ value: o.value, script_pubkey: hex(o.script_pubkey) })),
-  });
-}
 const OTHER = nodeTx({ version: 1, locktime: 0, app: { type: "None" }, inputs: [{ prev_txid: "0x" + "e1".repeat(32), vout: 0, script_sig: "0x" }], outputs: [{ value: 9, script_pubkey: "0x" + "78".repeat(20) }] });
 
 // Each host: `up`, and its answer to /proposal/<txid> (`proposal(txid)` returns the body).
