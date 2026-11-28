@@ -140,8 +140,9 @@ mined coin set (for a gate beside the other host's read, inside the same 1.5 s),
 available list leaves out, or a set it cannot read within 1.5 s, keeps the main host's answer, as with one host,
 because a host that did not take that payment lists its coins as free (test/hosts-pending-spend.test.mjs). So this
 serves a spend when one default host is stale or wrong in one answer; a main host that lies in both of its reads, or
-whose mined set cannot be read, still keeps Confirm down, the price of never signing on a coin the main host holds as
-pending. A
+whose mined set cannot be read, still keeps Confirm down: the price of not signing, after a short answer from the main
+host, on a coin it holds as pending. When the main host is slower than the hedge and the other host answers first, the
+other host's coins are used as before this change, a pending spend of the main host included. A
 history reconcile pass stays on the host that answered its tip. When that is the second host, or the second host
 answered the balance whose coins the pass reads, its coin lists and its "mined" do not clear a row's maybe mark
 (below): its "mined" clears it only when the light client proves the transaction in the verified block at the height
