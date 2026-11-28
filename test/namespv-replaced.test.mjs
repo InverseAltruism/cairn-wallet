@@ -252,6 +252,7 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   // More distinct hints from one server than a call takes as spread arguments (Node's limit lies between 125,000 and
   // 130,000): the union and that server's own replay fail on the hint cap, the other server's own records recover lena,
   // as on the base. 140,000 keeps the body (16.2 MB) under netFetch's 16 MiB cap, which refuses a larger one whole.
+  // Refused whole, it is that server failing: on master a 500, a bad body or a timeout from it also leaves lena unmarked.
   const flood = Array.from({ length: 140_000 }, (_, i) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), height: H - 50, pos: 0, kind: "name" }));
   net.second = (h) => [...h, ...flood];
   const fl = await review(w, "lena");
