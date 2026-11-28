@@ -418,8 +418,8 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
   and no throw: the headers, head and seals land as without a fact, and the stored fact stays as it was (clearing it
   would need a delete form in the write for a caution, and the stored fact still expires at its own `until`).
 - The mark: `verifyNameUnion` sets `replaced` (the depth) on a verified result whose `completedAt` lies above the fork
-  and above the table's newest entry (a block at or below it is pinned by the table, which no adoption replaced; a
-  fact a build with an older table wrote can have its fork below this table's newest entry,
+  and above the table's newest entry (a block at or below it is pinned by the table, whatever an earlier adoption
+  replaced there; a fact a build with an older table wrote can have its fork below this table's newest entry,
   test/namespv-replaced-table.test.mjs) while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
   unioned record lies above the fork, since a replaced branch can have left a real transfer out of the union and the
   recovery then proves an older holding. When only such an unproven record lies above the fork the result also carries
@@ -427,9 +427,10 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
   this name may be newer than that change." (`A13_HINT`, proposed 2026-11-28 and not yet in the owner's sheet), since
   the proven holding is older than the change. `names.ts` carries both to the popup, which shows `[A13]` in place of
   `[A18]` and above the name's paragraph in every other verified state (one source, a disagreeing source, a recovered
-  result), with the default buttons. In this release every marked name already meets `[A18]`'s condition (the fork is
-  not below the newest table entry, a checkpoint), so on the agreeing state `[A13]` replaces `[A18]`'s words; it adds
-  a line in the other states.
+  result), with the default buttons. In this release every marked name already meets `[A18]`'s condition (its holding
+  completed above the newest table entry, a checkpoint; a fact restored from an older table can have its fork below
+  that entry, and the mark then counts from the entry), so on the agreeing state `[A13]` replaces
+  `[A18]`'s words; it adds a line in the other states.
 - Rollback: the database stays at version 1, and 0.3.4 and 0.3.5 read only `head` in `meta`, so they open a store
   this build wrote and leave the fact alone; a store they wrote opens here with no fact.
 - A writer of the extension's database can delete the fact, which removes the caution and nothing else, or write a

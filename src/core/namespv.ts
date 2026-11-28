@@ -1500,7 +1500,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     background,
     recentlyReplaced(height: number) {
       const f = markingFact();
-      // A height at or below the table's newest entry is in a block the table pins, which no adoption replaced.
+      // A block at or below the table's newest entry is pinned by the table, whatever an earlier adoption replaced there.
       return f && height > Math.max(f.fork, newest) ? f.heldTip - f.fork : null; // MUTATE_FORK_EDGE MUTATE_TABLE_PINS
     },
     async hashAt(height: number) { return (await headerOrNull(height))?.hash ?? null; },
