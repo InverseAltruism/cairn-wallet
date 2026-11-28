@@ -57,6 +57,9 @@ export interface NameVerification {
   // On a verified result: the held blocks a recent adoption replaced, when this holding completed above its fork (on a
   // recovered result also when a unioned record lies above it); the popup's [A13].
   replaced?: number;
+  // With `replaced`: true when only a unioned record the recovery did not prove lies above the fork, not the proven
+  // holding; [A13]'s Details then say a record may be newer.
+  replacedUnproven?: boolean;
   reason?: string;            // fail-closed explanation when !verified
   // NSPV-CLAIMCAP-1 (H1): true when the winning record was acquired via an on-chain offer FILL/recapture
   // (cairnx resolver `viaFill`). Such ownership can depend on out-of-name-scope state (the V17 open-lane
@@ -194,10 +197,13 @@ export interface SpvSource {
 const CONF_BUFFER = 12;
 
 const fail = (reason: string): NameVerification => ({ verified: false, reason });
-/** `replaced` for a verified result whose deciding height is `height`, or nothing (test/namespv-replaced.test.mjs). */
-const replacedMark = (src: SpvSource, height: number): { replaced?: number } => {
-  const n = src.recentlyReplaced?.(height);
-  return typeof n === "number" ? { replaced: n } : {};
+/** `replaced` for a verified result whose proven holding completed at `proven`, or nothing; on a recovered result the
+ *  highest unioned record `hinted` marks it too, and `replacedUnproven` says when it alone does
+ *  (test/namespv-replaced.test.mjs). */
+const replacedMark = (src: SpvSource, proven: number, hinted = proven): { replaced?: number; replacedUnproven?: true } => {
+  const n = src.recentlyReplaced?.(Math.max(proven, hinted));
+  if (typeof n !== "number") return {};
+  return typeof src.recentlyReplaced?.(proven) === "number" ? { replaced: n } : { replaced: n, replacedUnproven: true }; // MUTATE_UNPROVEN
 };
 
 // Core SPV replay (no claim gate): SPV-verify `hints` against the chain and recompute the name's (owner,addr)
@@ -471,7 +477,7 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
           // a call throws past the engine's argument limit).
           let unioned = 0;
           for (const h of hints) { const n = Number(h.height); if (Number.isSafeInteger(n) && n > unioned) unioned = n; } // MUTATE_HINT_SPREAD
-          return { verified: true, addr: win.addr, owner: win.owner, via: win.via, depth: win.depth, completedAt: win.completedAt, ...replacedMark(src, Math.max(win.completedAt, unioned)), sources: usable.length, disagree: recovered.length < usable.length || agreed < usable.length || existenceDisagree || belowFloor, soleSource, viaFill: false, recovered: true };
+          return { verified: true, addr: win.addr, owner: win.owner, via: win.via, depth: win.depth, completedAt: win.completedAt, ...replacedMark(src, win.completedAt, unioned), sources: usable.length, disagree: recovered.length < usable.length || agreed < usable.length || existenceDisagree || belowFloor, soleSource, viaFill: false, recovered: true };
         }
       }
       return { ...fail(rep.reason), sources: usable.length, disagree: false };

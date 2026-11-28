@@ -410,7 +410,10 @@ replaced. This name's record is newer than that change." Nothing is refused and 
 - The mark: `verifyNameUnion` sets `replaced` (the depth) on a verified result whose `completedAt` lies above the fork
   while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
   unioned record lies above the fork, since a replaced branch can have left a real transfer out of the union and the
-  recovery then proves an older holding. `names.ts` carries it to the popup, which shows `[A13]` in place of
+  recovery then proves an older holding. When only such an unproven record lies above the fork the result also
+  carries `replacedUnproven`, and the Details read "... A record for this name may be newer than that change."
+  (`A13_HINT`, proposed 2026-11-28 and not yet in the owner's sheet), since the proven holding is older than the
+  change. `names.ts` carries both to the popup, which shows `[A13]` in place of
   `[A18]` and above the name's paragraph in every other verified state (one source, a disagreeing source, a
   recovered result), with the default buttons. In this release every marked name already meets `[A18]`'s condition
   (the fork is not below the newest table entry, a checkpoint), so on the agreeing state `[A13]` replaces `[A18]`'s

@@ -11,6 +11,8 @@ export type Vars = { amount?: string; cap?: string; name?: string; pct?: string;
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
+/** [A13]'s line, shown with either of its two Details (A13, A13_HINT). */
+const A13_TEXT = "The record for this name changed recently. Check the address before you send.";
 
 // The results of a send and the coin checks before it (sheet sections 2 and 8). MR_* are not in the sheet's tables;
 // the owner approved their words on 2026-11-22: the main server refused and the backup server had not answered
@@ -37,7 +39,10 @@ export const SENTENCES = {
   A4: { text: "{name} may have expired; the wallet could not check. If it has, this address belongs to its last owner.", tone: "amber", details: "Served lapsed flag; the SPV check did not settle the lapse." },
   A9: { text: "Not verified. Check the address yourself.", tone: "amber", details: "The address came from the name service and could not be verified against the chain right now." },
   A10: { text: "Bought name: the wallet can only partly verify it. Check the address yourself.", tone: "amber", details: "Ownership set by a fill depends on state outside the name's own history; a name-scoped proof does not cover it." },
-  A13: { text: "The record for this name changed recently. Check the address before you send.", tone: "amber", details: "The chain changed recently and {blocks} blocks were replaced. This name's record is newer than that change." },
+  A13: { text: A13_TEXT, tone: "amber", details: "The chain changed recently and {blocks} blocks were replaced. This name's record is newer than that change." },
+  // [A13] when only a record the wallet did not prove lies above the change (a recovered result): the same line, its
+  // own Details. Proposed 2026-11-28, not yet in the owner's sheet.
+  A13_HINT: { text: A13_TEXT, tone: "amber", details: "The chain changed recently and {blocks} blocks were replaced. A record for this name may be newer than that change." },
   A14: { text: "{name} now points to a different address. Nothing was sent; review it again.", tone: "red", details: "The confirm-time re-resolution returned a different address." },
   A15: { text: "Could not check {name} again. The address is the one you reviewed.", tone: "amber", details: "Confirm-time re-resolution failed on the network, or was verified at review and unverified now at the same address." },
   A16: { text: "Checking {name}...{pct}", tone: "grey", details: "Header sync progress of the name check." },

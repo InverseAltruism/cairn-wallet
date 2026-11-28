@@ -7,7 +7,8 @@
 //       place with the depth in its Details, the default buttons, and one click signs; honest beside it: exactly 100
 //       blocks, a 3-block reorg through the background's bounded reseed, a name completed below the fork, each with no
 //       fact and today's [A18]; [A13] stands above the paragraph when a server disagrees, when one answers and on a
-//       recovered result, where a unioned record above the fork marks it too; (1h) one server flooding 150,000 hints
+//       recovered result, where a unioned record above the fork marks it too, with Details that say a record may be
+//       newer when only that unproven record lies above it; (1h) one server flooding 150,000 hints
 //       leaves the other server's recovery verified.
 //   (2) a new source over the same store keeps the fact; a source dropped during its reseed writes nothing and the
 //       next source re-adopts and writes it; (2c) the adoption's write refused once, the next write carries the fact
@@ -28,7 +29,8 @@
 // (1b) and (1a)'s Details; `until` ignored (MUTATE_UNTIL) fails (3b). On 5c1c45c (1h) (the spread of every hint into
 // Math.max throws) and (3d) fail; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c) and (3d); the fact
 // dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
-// MUTATE_READ_SHAPE fails (7a); (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
+// MUTATE_READ_SHAPE fails (7a); the Details of an unproven record never chosen (MUTATE_UNPROVEN) fails (1g) and (1h);
+// (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
 // Run: npx tsx test/namespv-replaced.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -172,6 +174,10 @@ async function confirmOnce() {
 }
 const A13 = "The record for this name changed recently. Check the address before you send.";
 const A18 = "New name, only partly verified.";
+// The page escapes the apostrophe of "name's".
+const PROVEN = "record is newer than that change.", HINTED = "A record for this name may be newer than that change.";
+// Which of [A13]'s two Details the Review shows: "proven", "hinted", both or none.
+const detailsOf = (warn) => [warn.includes(PROVEN) && "proven", warn.includes(HINTED) && "hinted"].filter(Boolean).join("+") || "none";
 const depthIn = (warn) => /The chain changed recently and ([\d,]+) blocks were replaced/.exec(warn)?.[1] ?? null;
 const shown = (v) => `verified ${v.r?.verified === true}, replaced ${v.r?.replaced ?? "none"}, [A13] ${v.warn.includes(A13)}, [A18] ${v.warn.includes(A18)}`;
 
@@ -184,7 +190,7 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   await settle();
   const f = factOf(st);
   check(`(1a) hugo, completed at ${HUGO.done} above the fork ${H - 101}: marked, [A13] in [A18]'s place with "101 blocks" (${shown(v)}, Details ${depthIn(v.warn)}, fact ${JSON.stringify(f)})`,
-    v.r.verified === true && v.r.replaced === 101 && v.warn.includes(A13) && !v.warn.includes(A18) && depthIn(v.warn) === "101" && f?.fork === H - 101 && f?.heldTip === H && f?.until === f?.adoptedTip + SPAN && C.REPLACED_SPAN === SPAN);
+    v.r.verified === true && v.r.replaced === 101 && v.warn.includes(A13) && !v.warn.includes(A18) && depthIn(v.warn) === "101" && detailsOf(v.warn) === "proven" && f?.fork === H - 101 && f?.heldTip === H && f?.until === f?.adoptedTip + SPAN && C.REPLACED_SPAN === SPAN);
   const sent = await confirmOnce();
   check(`(1a) the default buttons ("${v.button}"), and one click signs A (${sent.length} sent)`, v.button === "Confirm send" && sent.length === 1 && sent[0][0] === A);
   const low = await review(w, "lena");
@@ -223,13 +229,15 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   const junk = { txid: "0x" + "9d".repeat(32), height: net.tip + 50, pos: 0, kind: "name" };
   net.second = (h) => [...h, junk];
   const rec = await review(w, "lena");
-  check(`(1g) recovered, a unioned record above the fork: [A13] above the paragraph (${shown(rec)}, sole source ${rec.r.soleSource})`, rec.r.verified === true && rec.r.soleSource === true && rec.r.replaced === 101 && rec.warn.includes(A13) && rec.warn.indexOf(A13) < rec.warn.indexOf("only one name source"));
+  check(`(1g) recovered, a unioned record above the fork: [A13] above the paragraph, the Details of an unproven record (${shown(rec)}, sole source ${rec.r.soleSource}, Details ${detailsOf(rec.warn)})`, rec.r.verified === true && rec.r.soleSource === true && rec.r.replaced === 101 && rec.r.replacedUnproven === true && rec.warn.includes(A13) && rec.warn.indexOf(A13) < rec.warn.indexOf("only one name source") && detailsOf(rec.warn) === "hinted");
+  const recHugo = await review(w, "hugo");
+  check(`(1g) recovered, the proven holding above the fork: the first Details (${shown(recHugo)}, sole source ${recHugo.r.soleSource}, Details ${detailsOf(recHugo.warn)})`, recHugo.r.verified === true && recHugo.r.soleSource === true && recHugo.r.replaced === 101 && recHugo.r.replacedUnproven === undefined && recHugo.warn.includes(A13) && detailsOf(recHugo.warn) === "proven");
   // More distinct hints from one server than a call takes as spread arguments: the union and that server's own replay
   // fail on the hint cap, the other server's own records recover lena, as on the base.
   const flood = Array.from({ length: 150_000 }, (_, i) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), height: H - 50, pos: 0, kind: "name" }));
   net.second = (h) => [...h, ...flood];
   const fl = await review(w, "lena");
-  check(`(1h) a server flooding 150,000 hints: lena still recovered from the other server, marked (${shown(fl)}, sole source ${fl.r.soleSource}, ${fl.r.verifyReason ?? ""})`, fl.r.verified === true && fl.r.addr === A && fl.r.soleSource === true && fl.r.replaced === 101 && fl.warn.includes(A13));
+  check(`(1h) a server flooding 150,000 hints: lena still recovered from the other server, marked (${shown(fl)}, sole source ${fl.r.soleSource}, ${fl.r.verifyReason ?? ""})`, fl.r.verified === true && fl.r.addr === A && fl.r.soleSource === true && fl.r.replaced === 101 && fl.warn.includes(A13) && detailsOf(fl.warn) === "hinted");
   serve(chainA, H + 200);
   net.second = (h) => [...h, { ...junk, height: H + 300 }];
   const honest = await review(await walletOn(chainA.storeTo(H)), "lena");

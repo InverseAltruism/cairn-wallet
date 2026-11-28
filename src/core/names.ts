@@ -9,7 +9,7 @@ import { foregroundFetch } from "./netgate.js";
 
 // What resolveName and confirmName answer: a refusal (ok false, with error), or the address to send to and how
 // far it was verified.
-export type NameResolution = { ok: boolean; name?: string; addr?: string; via?: string; owner?: string; lapsed?: boolean; lapseUnconfirmed?: boolean; addrProven?: boolean; error?: string; verified?: boolean; verifyReason?: string; depth?: number; completedAt?: number; replaced?: number; sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean };
+export type NameResolution = { ok: boolean; name?: string; addr?: string; via?: string; owner?: string; lapsed?: boolean; lapseUnconfirmed?: boolean; addrProven?: boolean; error?: string; verified?: boolean; verifyReason?: string; depth?: number; completedAt?: number; replaced?: number; replacedUnproven?: boolean; sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean };
 // What name resolution reads through the wallet. verifyName is called through the wallet so an instance override
 // applies (test/resolve-lapse-corroborate replaces it to test the resolve logic without SPV). spvGen is bumped on
 // every endpoint change: a verification that began under an older value caches nothing.
@@ -96,8 +96,9 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
   } catch { return { ok: false, error: "name lookup failed" }; }
 }
 
-// A verified answer's [A13] mark (namespv.ts NameVerification.replaced), carried to the popup.
-const replacedOf = (v: NameVerification): { replaced?: number } => (typeof v.replaced === "number" ? { replaced: v.replaced } : {});
+// A verified answer's [A13] mark (namespv.ts NameVerification.replaced, replacedUnproven), carried to the popup.
+const replacedOf = (v: NameVerification): { replaced?: number; replacedUnproven?: true } =>
+  typeof v.replaced === "number" ? { replaced: v.replaced, ...(v.replacedUnproven === true ? { replacedUnproven: true as const } : {}) } : {};
 
 // The served record's address when it is a well-formed one, lower case.
 const servedAddr = (j: { addr?: unknown } | null | undefined): string | null =>

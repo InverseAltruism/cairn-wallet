@@ -60,8 +60,9 @@ export async function resolveRecipient(raw: string, wait?: ReviewWait): Promise<
     const lapseUnconfirmed = res.lapseUnconfirmed === true;
     const lapseLines = lapseUnconfirmed ? [...(res.addrProven === true ? [] : [sentenceOf(viaFill ? "A10" : "A9")]), sentenceOf("A4", undefined, { name: `${nm}.csd` })] : [];
     // D26 ([A13]): a recent adoption replaced more than 100 blocks the wallet held and this holding completed above its
-    // fork. It takes [A18]'s place, and stands above the paragraph of any other verified state.
-    const replaced = verified && typeof res.replaced === "number" && res.replaced > 0 ? sentenceOf("A13", undefined, { blocks: res.replaced.toLocaleString("en-US") }) : null;
+    // fork. It takes [A18]'s place, and stands above the paragraph of any other verified state. Its Details say a record
+    // may be newer when only an unproven record of a recovered result lies above the fork.
+    const replaced = verified && typeof res.replaced === "number" && res.replaced > 0 ? sentenceOf(res.replacedUnproven === true ? "A13_HINT" : "A13", undefined, { blocks: res.replaced.toLocaleString("en-US") }) : null;
     // These lines and [A18] stand in place of the name's paragraph, each with its Details.
     const lines: Sentence[] = lapseUnconfirmed ? lapseLines : partly ? [replaced ?? sentenceOf("A18")] : [];
     const above = replaced && !lines.length ? [sentenceHtml(replaced)] : [];
