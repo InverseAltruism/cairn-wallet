@@ -11,7 +11,8 @@
 //   (6) the order among the defaults: the second default at HEDGE_MS; after the main host failed, it is asked last
 //       until it answers again.
 //   (7) a reply of no class the table names rejects; the table's shape; the import closures hold no storage module.
-// Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3); no U_WAIT timer (3); the
+// Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3); a submit or fixed kind
+// admitted again (7); no U_WAIT timer (3); the
 // defaults asked with U at once for an unprovable read (4); U's busy ending the read (2); `first` admitted for names
 // (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a decided value (1, 3);
 // `import "./storage.js"` in hosts.ts or net.ts (7).
@@ -82,8 +83,6 @@ const NOTE = {
   unprovable: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "wrong", proof: "invalid", answer: "answer" },
   proven: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "next", malformed: "next", proof: "next", answer: "answer" },
   names: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
-  submit: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
-  fixed: { transport: "wrong", timeout: "wrong", redirect: "wrong", "5xx": "wrong", busy: "wrong", malformed: "wrong", proof: "invalid", answer: "answer" },
 };
 check("(1) TABLE is the note's table, cell for cell", JSON.stringify(TABLE) === JSON.stringify(NOTE));
 
@@ -101,14 +100,8 @@ for (const kind of Object.keys(NOTE)) {
       const tag = `(1) ${kind} ${cls} [${cell}] first=${first}: asked ${r.asked}; ${show(r)}`;
       let ok;
       if (cell === "invalid") ok = !!r.error;
-      else if (kind === "fixed") ok = r.asked === "A1@0" && (cell === "answer" ? val(r, "a1", A1) : r.result?.failed === true);
       else if (kind === "names") {
         ok = r.asked === "A1@0 A2@0 U@0" && (cell === "answer" ? partiesOf(r, A1, A2, U) : cell === "next" ? partiesOf(r, U) : busyOf(r, A1, A2) && !r.result.parties);
-      } else if (kind === "submit") {
-        if (first === "user") ok = r.asked === "A1@0 A2@0 U@0" && (cell === "answer" ? partiesOf(r, A1, A2, U) : partiesOf(r, U));
-        else ok = cell === "answer" ? r.asked === "A1@0 A2@0" && partiesOf(r, A1, A2)
-          : cell === "next" ? r.asked === "A1@0 A2@0 U@10" && partiesOf(r, U)
-          : r.asked === "A1@0 A2@0" && busyOf(r, A1, A2);
       } else if (first === "defaults") {
         ok = cell === "answer" ? r.asked === "A1@0" && val(r, "a1", A1)
           : cell === "next" ? r.asked === "A1@0 A2@10 U@20" && val(r, "u", U)
@@ -120,7 +113,7 @@ for (const kind of Object.keys(NOTE)) {
       }
       check(tag, ok);
     }
-    if (kind === "names" || kind === "fixed") check(`(1) ${kind} ${cls}: the same request log in both orders`, logs.defaults === logs.user);
+    if (kind === "names") check(`(1) ${kind} ${cls}: the same request log in both orders`, logs.defaults === logs.user);
   }
 }
 
@@ -140,8 +133,6 @@ for (const kind of ["unprovable", "proven"]) {
 {
   const r = await scenario("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(3) unprovable, every default blackholed: U asked at U_WAIT_MS (${U_WAIT_MS}) and decides: ${r.asked}; ${show(r)}`, r.asked === `A1@0 A2@${HEDGE_MS} U@${U_WAIT_MS}` && val(r, "u", U));
-  const s = await scenario("submit", "defaults", { U: { reply: { answer: "u" } } });
-  check(`(3) submit, every default blackholed: U sent the bytes at U_WAIT_MS: ${s.asked}`, s.asked === `A1@0 A2@0 U@${U_WAIT_MS}`);
   const late = await scenario("unprovable", "defaults", { A1: { reply: REPLY.busy, after: 100 }, U: { reply: { answer: "u" } } });
   check(`(3) unprovable, the main host busy and the second blackholed: U is not asked at U_WAIT_MS: ${late.asked}`, late.asked === "A1@0 A2@100");
   for (const kind of ["unprovable", "names"]) {
@@ -195,8 +186,13 @@ for (const kind of Object.keys(TABLE)) {
   const r = await scenario("unprovable", "defaults", { A1: { reply: { weird: 1 } } });
   check(`(7) a reply of no class rejects: ${show(r)}`, !!r.error);
   const CLASSES = ["transport", "timeout", "redirect", "5xx", "busy", "malformed", "proof", "answer"], CELLS = ["answer", "next", "busy", "wrong", "invalid"];
-  check("(7) TABLE: five kinds, each with exactly the eight reply classes, each cell a known action",
-    Object.keys(TABLE).sort().join() === "fixed,names,proven,submit,unprovable" && Object.values(TABLE).every((row) => Object.keys(row).sort().join() === [...CLASSES].sort().join() && Object.values(row).every((c) => CELLS.includes(c))));
+  check("(7) TABLE: three kinds, each with exactly the eight reply classes, each cell a known action",
+    Object.keys(TABLE).sort().join() === "names,proven,unprovable" && Object.values(TABLE).every((row) => Object.keys(row).sort().join() === [...CLASSES].sort().join() && Object.values(row).every((c) => CELLS.includes(c))));
+  // A submit goes through submitEach and a fixed-host request through netFetch on its one base: askHosts takes neither.
+  for (const kind of ["submit", "fixed"]) {
+    const k = await scenario(kind, "defaults", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } }, U: { reply: { answer: "u" } } });
+    check(`(7) askHosts("${kind}") rejects and asks no host (asked "${k.asked}"; ${show(k)})`, !!k.error && k.asked === "");
+  }
   const here = dirname(fileURLToPath(import.meta.url));
   const closure = (entry) => {
     const seen = new Set(), todo = [entry];

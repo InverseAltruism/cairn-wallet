@@ -25,8 +25,9 @@ export function hostsFor(rpc: string): readonly string[] {
 export const isBackup = (host: string): boolean => host === BACKUP_RPC;
 
 /** unprovable: decided by the first answer and checked by nothing. proven: decided by the first answer that passes its
- *  proof. names: every answer is a party. submit: the same bytes to several hosts. fixed: one host, no other asked. */
-export type Kind = "unprovable" | "proven" | "names" | "submit" | "fixed";
+ *  proof. names: every answer is a party. A submit goes through submitEach; a fixed-host request calls netFetch on its
+ *  one base. */
+export type Kind = "unprovable" | "proven" | "names";
 /** The order, chosen at the call site and never read from storage here: the defaults first, or the user's server. */
 export type First = "defaults" | "user";
 export type HostReply<T> =
@@ -34,11 +35,11 @@ export type HostReply<T> =
   | { busy: number | null }
   | { noAnswer: "transport" | "timeout" | "redirect" | "5xx" }
   | { wrong: "malformed" | "proof" };
-/** The deciding host travels with the value. `parties` is the result of a names or submit request: every answer. */
+/** The deciding host travels with the value. `parties` is the result of a names request: every answering party. */
 export type Decided<T> = { value: T; host: Host } | { busy: Host[] } | { failed: true } | { parties: { value: T; host: Host }[] };
 
 export type ReplyClass = "transport" | "timeout" | "redirect" | "5xx" | "busy" | "malformed" | "proof" | "answer";
-/** answer: it answers (a party for names, a definite verdict for submit). next: no answer; the user's server may still
+/** answer: it answers (a party for names). next: no answer; the user's server may still
  *  answer. busy: no answer, and the user's server is not asked nor made the sole party; with no answer the request is
  *  busy. wrong: no answer, and the user's server is not asked; with no answer the request fails. invalid: a reply the
  *  table does not admit for the kind; askHosts rejects. Every non-answer moves to the next default host. */
@@ -49,8 +50,6 @@ export const TABLE: { readonly [K in Kind]: { readonly [C in ReplyClass]: Cell }
   unprovable: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "wrong", proof: "invalid", answer: "answer" },
   proven: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "next", malformed: "next", proof: "next", answer: "answer" },
   names: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
-  submit: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
-  fixed: { transport: "wrong", timeout: "wrong", redirect: "wrong", "5xx": "wrong", busy: "wrong", malformed: "wrong", proof: "invalid", answer: "answer" },
 };
 
 export function classOf<T>(r: HostReply<T>): ReplyClass {
@@ -77,19 +76,18 @@ const HEDGED = new Set<Kind>(["unprovable", "proven"]);
  * Asks the hosts for one request and returns what the table decides. Default order: the defaults one after another
  * (each next one HEDGE_MS after the one before, or at once when it fails; the main host last for BACKUP_FIRST_MS after
  * it failed or another default answered first); the user's server only when every default's reply admits it, or for
- * an unprovable or submit request when no default replied within U_WAIT_MS; a proven read asks it as the last host.
- * names asks every host at once, submit every default at once. `first: "user"` asks the user's server first for
- * unprovable and proven reads (the defaults after HEDGE_MS without its answer, or at once on any other reply) and sends
- * submits to every host at once; names and fixed ignore it. A slow host is not cut short: `signal` aborts once the
+ * an unprovable read when no default replied within U_WAIT_MS; a proven read asks it as the last host. names asks
+ * every host at once. `first: "user"` asks the user's server first for unprovable and proven reads (the defaults after
+ * HEDGE_MS without its answer, or at once on any other reply); names ignores it. A slow host is not cut short: `signal` aborts once the
  * request is decided, and a read may ignore it. `hosts` is sources.ts hostList(); tests pass their own.
  */
 export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal: AbortSignal) => Promise<HostReply<T>>, hosts: readonly Host[] = hostList()): Promise<Decided<T>> {
   const row = TABLE[kind];
+  if (!row) return Promise.reject(new Error(`askHosts: no request kind ${String(kind)}`));
   const hedged = HEDGED.has(kind);
   let defaults = hosts.filter((h) => h.role === "default");
   if (hedged && Date.now() < backupFirstUntil) defaults = [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)];
-  if (kind === "fixed") defaults = defaults.slice(0, 1);
-  const user = kind === "fixed" ? undefined : hosts.find((h) => h.role === "user");
+  const user = hosts.find((h) => h.role === "user");
   const userFirst = first === "user" && user !== undefined && kind !== "names";
   const mainFirst = defaults[0]?.clearsMarks === true;
   return new Promise((resolve, reject) => {
@@ -139,7 +137,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         if (hedged && h.clearsMarks && h.role === "default") backupFirstUntil = cell === "answer" ? 0 : Date.now() + BACKUP_FIRST_MS;
         if (settled) return;
         if (cell === "answer" && "answer" in reply) {
-          if (kind === "names" || kind === "submit") parties.push({ value: reply.answer, host: h });
+          if (kind === "names") parties.push({ value: reply.answer, host: h });
           else {
             if (hedged && mainFirst && h.role === "default" && !h.clearsMarks) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
             finish({ value: reply.answer, host: h });
@@ -151,14 +149,14 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         done();
       }, (e: unknown) => { pending--; fail(e); });
     }
-    if (kind === "names" || kind === "submit") {
+    if (kind === "names") {
       for (const h of defaults) { nextDefault++; ask(h); }
-      if (user && (kind === "names" || userFirst)) askUser();
+      askUser();
     } else if (userFirst) {
       askUser();
       hedge = setTimeout(startNextDefault, HEDGE_MS);
     } else startNextDefault();
-    if (user && !userFirst && (kind === "unprovable" || kind === "submit")) {
+    if (user && !userFirst && kind === "unprovable") {
       wait = setTimeout(() => { wait = undefined; if (!settled && userAdmitted()) askUser(); }, U_WAIT_MS);
     }
   });

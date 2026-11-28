@@ -184,17 +184,18 @@ test/provider-discovery.test.mjs pins the discovery part.
 
 ### Hosts (`hosts.ts`)
 
-`askHosts(kind, first, read)` asks the hosts of `sources.ts` for one request and returns what `TABLE` decides: per
-kind (unprovable, proven, names, submit, fixed) and reply class (transport, timeout, redirect, 5xx, busy, malformed,
+`askHosts(kind, first, read)` asks the hosts of `sources.ts` for one read and returns what `TABLE` decides: per
+kind (unprovable, proven, names; a submit goes through `submitEach`, a fixed-host request through `netFetch` on its
+one base) and reply class (transport, timeout, redirect, 5xx, busy, malformed,
 proof, answer), an answer, the next host, busy or wrong, as the WL3 design's ordering rule sets them. `first` (the
 defaults, or the user's server) is chosen at the call site and never read from storage; every call site passes the
 defaults. The deciding host travels with the value. `hostsFor(rpc)` is the default RPC and `BACKUP_RPC` for the
 default RPC, else the RPC alone. `firstAnswer(rpc, read)` is `askHosts` with the unprovable row and the default
 order: it asks the preferred host, the other after `HEDGE_MS` or on the preferred host's failure, and returns the
-first answer with its host; a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through it; a step that must stay on one host
-passes the host it got: a spend's source reads (`selectVerified`, `consolidate`) and a reconcile pass
+first answer with its host; a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through
+it; a step that must stay on one host passes the host it got: a spend's source reads (`selectVerified`, `consolidate`) and a reconcile pass
 (`history.ts` `inclusionReads`). `balance()` adds `via: "backup"` when the second host answered. `firstAnswerThen`
-also hands back the other hosts' answers on demand, reusing a read firstAnswer started: a refused spend selection is
+(on `firstAnswer`) also hands back the other hosts' answers on demand, reusing a read firstAnswer started: a refused spend selection is
 made again whole from the other host (`selectVerified`, `consolidate`). `firstAnswerUnless(rpc, read, enough,
 waitMs)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
 of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS) and the merge sheet's preview
