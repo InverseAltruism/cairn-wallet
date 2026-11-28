@@ -109,6 +109,8 @@
   A header store written with the previous table, by 0.3.5 or by a build sealed under that table, opens under the new
   one with its headers and its seal record, asks the header server for nothing more, and verifies names on both sides
   of the new entry (test/spv-table-upgrade-chrome.test.mjs).
+  A replaced-branch fact stored under an older table keeps marking the names completed above the new entry; a name
+  completed at or below it, in a block the table pins, carries no mark (test/namespv-replaced-table.test.mjs).
 
 ## 0.3.5
 

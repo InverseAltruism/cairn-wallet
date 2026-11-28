@@ -938,7 +938,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // The fact of the last adoption that replaced more than REPLACED_DEPTH held blocks, read once, after the chunks it
   // describes: an adoption write of a dropped source that lands during this restore then leaves this source with the
   // fact, over the adopted chunks or the held ones (a caution), not the adopted chunks without it. Memory from here on.
-  let replaced: ReplacedFact | null = store ? readReplaced(await store.getReplaced().catch((e) => { console.warn("[namespv] stored replaced fact unreadable; none this session:", e); return null; }), newest) : null; // MUTATE_FACT_FIRST
+  // Read in the shape the store's write takes (the floor as its bound), so a fact a build with an older table wrote,
+  // its fork below this table's newest entry, still marks the names above that entry (recentlyReplaced).
+  let replaced: ReplacedFact | null = store ? readReplaced(await store.getReplaced().catch((e) => { console.warn("[namespv] stored replaced fact unreadable; none this session:", e); return null; }), SPV_FLOOR.height) : null; // MUTATE_FACT_FIRST
   // The fact while it marks: the held tip below its `until`.
   const markingFact = (): ReplacedFact | null => (replaced && tipOf(LC) < replaced.until ? replaced : null); // MUTATE_UNTIL
   const storedSuffix = concatBytes(stored);
@@ -1498,7 +1500,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     background,
     recentlyReplaced(height: number) {
       const f = markingFact();
-      return f && height > f.fork ? f.heldTip - f.fork : null; // MUTATE_FORK_EDGE
+      // A height at or below the table's newest entry is in a block the table pins, which no adoption replaced.
+      return f && height > Math.max(f.fork, newest) ? f.heldTip - f.fork : null; // MUTATE_FORK_EDGE MUTATE_TABLE_PINS
     },
     async hashAt(height: number) { return (await headerOrNull(height))?.hash ?? null; },
     async merkleAt(height: number) { return (await headerOrNull(height))?.merkle ?? null; },

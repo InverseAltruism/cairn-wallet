@@ -408,7 +408,8 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
 - The restore reads the fact once (`getReplaced`), after the stored chunks it describes, so an adoption write of a
   dropped source that lands during the restore leaves the fact in memory over the adopted chunks or the held ones, not
   the adopted chunks without it (test/namespv-replaced.test.mjs (2e), (2f)). It keeps the fact only in a shape an
-  adoption or a merge can write (`readReplaced`): safe integers with `newest <= fork`, `fork` below both tips,
+  adoption or a merge can write (`readReplaced`, read with the floor as its bound, as the store's write checks it):
+  safe integers with `fork` at or above the floor 29,960, `fork` below both tips,
   `heldTip - fork > 100` and `adoptedTip < until <= adoptedTip + 10,080`. The two tips are not ordered against each
   other: this release adopts only a higher tip, an adoption by work alone can take a lower one, and either fact reads
   back. A merge keeps the relation, since it takes the highest `adoptedTip` and the highest `until`. Anything else is
@@ -417,7 +418,9 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
   and no throw: the headers, head and seals land as without a fact, and the stored fact stays as it was (clearing it
   would need a delete form in the write for a caution, and the stored fact still expires at its own `until`).
 - The mark: `verifyNameUnion` sets `replaced` (the depth) on a verified result whose `completedAt` lies above the fork
-  while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
+  and above the table's newest entry (a block at or below it is pinned by the table, which no adoption replaced; a
+  fact a build with an older table wrote can have its fork below this table's newest entry,
+  test/namespv-replaced-table.test.mjs) while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
   unioned record lies above the fork, since a replaced branch can have left a real transfer out of the union and the
   recovery then proves an older holding. When only such an unproven record lies above the fork the result also carries
   `replacedUnproven`, and the Details read "The chain changed recently and up to N blocks were replaced. A record for
