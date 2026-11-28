@@ -398,7 +398,9 @@ function roundsExhausted(count: number, value: number): { error: string; code: s
 type NeedOf = (utxos: any[], exclude: ReadonlySet<string>, truncated: boolean, host: string) => number;
 // `verified` lets maxSendable's final pass reuse the verdicts its first pass fetched (a txid commits to its output
 // values, so a verified value cannot change); a send passes none and fetches every coin it selects.
-type Selected = { inputs: SelectedInput[]; total: number } | { error: string; code: string };
+// `host`: the host whose selection this is (none when no coin list was read), so a caller that keeps per-host state
+// in `needOf` reads the one of the answer returned.
+type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string }) & { host?: string };
 // One host per spend: the host that answered the coin list is asked for every coin's source transaction, so the
 // verdicts of one selection are that host's, as with one host (a host a block behind could otherwise answer "not
 // found"). A selection one host refuses (a forged or unreadable source, a short list, coins it cannot prove) is made
@@ -413,13 +415,13 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
   let first: Awaited<ReturnType<typeof firstAnswerThen<Balance>>>;
   try { first = await firstAnswerThen(rpc, (h) => balanceAt(h, addr)); }
   catch { return { error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" }; }
-  const refused = await selectOnHost(first.host, first.value, needOf, verified);
+  const refused: Selected = { ...(await selectOnHost(first.host, first.value, needOf, verified)), host: first.host };
   if (!("error" in refused) || hostsFor(rpc).length < 2 || !(await othersMayServe(rpc, addr, first))) return refused;
   for (const { host, answer } of first.later()) {
     let list: Balance;
     try { list = await answer; } catch { continue; }
     const again = await selectOnHost(host, list, needOf, verified);
-    if (!("error" in again)) return again;
+    if (!("error" in again)) return { ...again, host };
   }
   return refused;
 }
@@ -1015,22 +1017,21 @@ export type MaxSend = { ok: true; amount: number; fee: number; inputs: number; e
 export async function maxSendable(rpc: string, addr: string, fee: number): Promise<MaxSend> {
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", code: "BAD_FEE" };
   if (fee > MAX_FEE) return { ok: false, error: `fee exceeds the ${fmtCsd(MAX_FEE)} safety cap; refusing`, code: "FEE_CAP" };
-  let eligible = 0, skipped = 0, target = 0, truncated = false;
-  const skippedBy = { ghost: 0, horizon: 0, unrep: 0 };
+  // Each host's selection keeps its own counts (the selection can run on both hosts); the ones read below are those
+  // of the host whose answer selectVerified returns.
+  type Counts = { eligible: number; skipped: number; target: number; truncated: boolean; skippedBy: { ghost: number; horizon: number; unrep: number } };
+  const counts = new Map<string, Counts>();
   const verified = new Map<string, number>();
   const found = await selectVerified(rpc, addr, (utxos, exclude, cut, host) => {
-    truncated = cut;
     const coins = spendableCoins(utxos, exclude).sort((a, b) => b.value - a.value);
-    eligible = coins.length;
     const left = spendableCoins(utxos).filter((c) => exclude.has(opKey(c.txid, c.vout)));
-    skipped = left.length;
-    skippedBy.ghost = left.filter((c) => ghostSeen.has(skipKey(host, opKey(c.txid, c.vout)))).length;
-    skippedBy.horizon = left.filter((c) => horizonSeen.has(skipKey(host, opKey(c.txid, c.vout)))).length;
-    skippedBy.unrep = left.filter((c) => unrepSeen.has(skipKey(host, opKey(c.txid, c.vout)))).length;
-    target = coins.slice(0, MAX_TX_INPUTS).reduce((s, c) => s + c.value, 0);
+    const of = (m: Map<string, number>) => left.filter((c) => m.has(skipKey(host, opKey(c.txid, c.vout)))).length;
+    const c: Counts = { eligible: coins.length, skipped: left.length, target: coins.slice(0, MAX_TX_INPUTS).reduce((s, x) => s + x.value, 0), truncated: cut, skippedBy: { ghost: of(ghostSeen), horizon: of(horizonSeen), unrep: of(unrepSeen) } };
+    counts.set(host, c);
     // nothing eligible: a positive target makes the selection fail cleanly (INSUFFICIENT, or the skip reason)
-    return target > 0 ? target : 1;
+    return c.target > 0 ? c.target : 1;
   }, verified);
+  const { eligible, skipped, target, truncated, skippedBy } = counts.get(found.host ?? "") ?? { eligible: 0, skipped: 0, target: 0, truncated: false, skippedBy: { ghost: 0, horizon: 0, unrep: 0 } };
   // Max's own words: the engine's copy for a failed round names the round's internal target as "this spend"
   if ("error" in found) {
     if (eligible === 0 && skipped === 0 && found.code === "INSUFFICIENT") return { ok: true, amount: 0, fee, inputs: 0, eligible: 0, skipped: 0, capped: false, truncated };
