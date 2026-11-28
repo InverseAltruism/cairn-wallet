@@ -2,32 +2,32 @@
   "note": "Provenance for src/vendor/cairnx-spv.js and cairnx-spv.d.ts. Built by scripts/build-spv-vendor.sh from the csd-sdk packages below; regenerate with `node scripts/check-vendor-fresh.mjs --write`; verified by scripts/check-vendor-fresh.mjs.",
   "packages": {
     "@inversealtruism/cairnx-core": {
-      "version": "0.2.4",
-      "integrity": "sha512-h2oFhcQu3mc4Ln3qxJvuHVvI1lHSfi/d2I1q372tTOHcUCvzfQwz7+MPs7K38BWUoLT4guHSneE4nLKJJWQJrQ=="
+      "version": "0.2.11",
+      "integrity": "sha512-hFwNhZGEF/uid7MkKQGHj8wH0trGngF0I1dLVLsWp8zH+JMnzT+M/7WwJiREoqgOu0UIAJuJU9Sf/8gE2kS7nw=="
     },
     "@inversealtruism/csd-client": {
-      "version": "0.1.20",
-      "integrity": "sha512-AhbKDwDsnXW+UlgMOn9yTUDgeky31hoW8mdNGDGx9nIyJeAfA2fDMZa95i9J26VTKWbolClMrj0GDBGkKsWDvw=="
+      "version": "0.1.21",
+      "integrity": "sha512-2B0tfb2lY01VLqlyCAIFJrchbB1ZvOcdjgc9vjJIH9snwSq3uZqKsu+rNqYf4KBovhhJmdAALj6neV2P34BrhA=="
     },
     "@inversealtruism/csd-codec": {
-      "version": "0.1.18",
-      "integrity": "sha512-/K0CdP9TlWPyUMlBwH6KGbQ3iSxO7RKC38+3/osAleGam8kld6p1s3VSzoJ6oyOiH2hSQa36uEDm10bvBuH3XQ=="
+      "version": "0.1.19",
+      "integrity": "sha512-AvvZd3PpiCB0gzEFeZI8PX/OSlnF7wgRs3Mp11rW2AKZSnVWh5BcrYRv/ktC3SnQMmZDrvmjt7dRGIXBtcveGg=="
     },
     "@inversealtruism/csd-crypto": {
-      "version": "0.1.21",
-      "integrity": "sha512-mTOG2QA4mF4IpHhiSw8hA5TrBz5sJ9lK2oEvsNC7xBUqHCqpAyqYGj9ZnEECUfPFrHsCMMt/7J/XUDP3sJNaVA=="
+      "version": "0.1.22",
+      "integrity": "sha512-nKJD0vOLlZqjRM3a6A+Wyb+1kpW4FzfO40z3n+WoXRsehHebsUci5fG31R6LYcr/Ms+4jOcf0j8zch22IVzJ/Q=="
     },
     "@inversealtruism/csd-light": {
-      "version": "0.1.27",
-      "integrity": "sha512-HqhPRGcwUq0V6oN87OmckWqBD8UUTILoTNMvQ9twCk6IM30cqOYc4K54yx5HUKxkv6q44vpQUNnfGya798/x8Q=="
+      "version": "0.1.28",
+      "integrity": "sha512-9Q/3vwJK/dHXo0nD8KUmDVtUk+sujN6p8CXZa5cvR8a0wEwmKaeAZaWzsqwe7nu9PKaje48zYrt4uVTVD9eRXg=="
     },
     "@inversealtruism/csd-tx": {
-      "version": "0.1.24",
-      "integrity": "sha512-taDnULuYsna52CCK2Bz55+Cu5pxmQjCcEeFPDCN+7G/IsdYAzktxmO3QdJ1TbWhpDg7tTtfaTU1kGzEtkeMDFQ=="
+      "version": "0.1.25",
+      "integrity": "sha512-0WGD0ekaenz9L62mtQb1SBB5JBkMRdCFHouMPa2lmiGQ3WzRK9keDHIJUECazs9AuTzKN6lTMcsBjQgFPTIL2w=="
     }
   },
   "sha256": {
-    "cairnx-spv.js": "444dafa1f09b45572284adf7b73850e37bd00c87e249b3a1de05b48cccccef10",
+    "cairnx-spv.js": "13ac8ba9063ff4d7c05d5915b121e8c2624a4e068a53a6c8d21feb7f15df6b39",
     "cairnx-spv.d.ts": "f238d06efa39775fc576956868d66c13d470e60bfeed482076099295dd487198"
   },
   "noble": {

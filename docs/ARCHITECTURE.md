@@ -271,7 +271,7 @@ Beside it:
     again); a page's ingest and the rebase's re-ingest yield every 128 headers (`ingestSliced`). After a refused
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
   - Store, sync, migration and the union's lapse and badge rules: `docs/DESIGN-namespv-scaling.md`.
-- `spvnewest.ts`: the anchor table's newest height alone, written by the generator beside `spvanchors.ts`.
+- `spvnewest.ts`: the anchor table's newest height alone, rendered with `spvanchors.ts` from csd-anchors.
   `chainbound.ts`: `heightOf` (a served tip or stored floor counts only as a positive safe integer) and
   `lowestChainHeight` (the stored floor or that height); a leaf, so the approval window uses it without the table
   (test/chainbound.test.mjs, test/height-integer.test.mjs).
@@ -281,7 +281,9 @@ Beside it:
   and lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
   repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over csd-crypto `authorOf`: the owner of the coin
   input 0 spends, test/namespv-fillspv-parity.test.mjs), signer recovery, the coinbase test, `paidTo` and the event
-  mapping. Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
+  mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
+  test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks; the two forms where
+  they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
   and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
 
 SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
@@ -289,7 +291,7 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 - The names floor 29,960 cannot move: verifying a name event at height h needs the verified header at exactly h. A
   name-history hint below it is dropped and flags `disagree`.
 - A start reads only the newest anchor's chunk and the suffix above it, so restore cost follows the suffix, not the
-  chain. The table is regenerated per release (`store/PUBLISH-RUNBOOK.md` step 2), and the `anchors` job fails a tag
+  chain. The table is refreshed per release (`store/PUBLISH-RUNBOOK.md` step 2), and the `anchors` job fails a tag
   whose newest entry is more than 6,000 blocks below the public tip. Between releases, a table-only release is cut
   once the public tip is more than 14,400 blocks above the newest entry (the runbook's refresh cadence, with the
   measured cost per header). An older height costs one chunk the first time a proof needs it.
@@ -361,7 +363,12 @@ from the same export list, so the types are the packages' own. `src/vendor/PROVE
 each package's version and lockfile integrity, and the noble versions (read the file for the current values).
 `scripts/check-vendor-fresh.mjs` (`npm run verify:vendor`, run by CI and the release build) checks those pins, that
 the wallet's @noble pins equal the ones csd-crypto declares, and re-runs `scripts/build-spv-vendor.sh` into a temp
-dir: both files must be byte-identical to the committed ones.
+dir: both files must be byte-identical to the committed ones. The packages it checks are the ones that rebuild's
+esbuild metafile names: every package of ours whose code is in the bundle (named in the entry or not) must be a dev
+dependency recorded in PROVENANCE.json, PROVENANCE.json may name no other, every other package must be a noble one
+at its PROVENANCE version, and a nested second copy of a package or a file outside the wallet's own node_modules
+fails the gate (test/vendor-provenance-set.test.mjs). csd-anchors, a dev dependency the bundle does not hold, needs no
+entry.
 
 ## Manifest, icons, store
 
@@ -430,8 +437,9 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
   - the field checks `src/core/siwc.ts` shares with csd-siwc (KEEP-IN-SYNC comment);
   - `src/core/csdtx.ts` calls itself the browser twin of the server codec and carries no marker; the golden vectors in
     `test/selftest.ts` pin it;
-  - `toChainEvent` in `src/core/spvbind.ts` mirrors the event shapes of the cairnx scanner, which lives in another
-    repo; test/namespv.test.mjs replays them through the vendored resolver.
+  - `toChainEvent` in `src/core/spvbind.ts` maps a bound tx to a resolver event beside the bundle's `eventOfTx`;
+    test/spvbind-eventoftx-parity.test.mjs holds the two equal and test/namespv.test.mjs replays the events through
+    the vendored resolver.
 - `npm run lint` (Biome, `biome.json`) reports empty blocks in `src/` and `test/` as warnings (`noEmptyBlockStatements`
   is `warn`; the run's last line gives the count), so that rule does not fail CI yet.
 - Comment essays and audit IDs in `src/` are trimmed per module, not as drive-by edits.

@@ -199,9 +199,9 @@ and a maintainer handles versioning and release.
 
 1. Bump the version in package.json only (`npm version X.Y.Z --no-git-tag-version`, which also updates
    package-lock.json). build.mjs stamps it into dist/manifest.json and window.cairn.
-2. Regenerate the SPV anchor table (`src/core/spvanchors.ts`, and with it `src/core/spvnewest.ts`) per
-   store/PUBLISH-RUNBOOK.md step 2. Between releases, a table-only release is cut once the public tip is more than
-   14,400 blocks above the newest entry.
+2. Refresh the SPV anchor table (`src/core/spvanchors.ts` and `src/core/spvnewest.ts`, rendered from the pinned
+   csd-anchors) per store/PUBLISH-RUNBOOK.md step 2. Between releases, a table-only release is cut once the public
+   tip is more than 14,400 blocks above the newest entry.
 3. `npm test && npm run package` green. scripts/package.mjs emits byte-reproducible zips and sha256s (the store
    upload file `cairn-wallet-store-X.Y.Z.zip` and the two the release carries; the runbook's step 5). node_modules
    must be a real `npm ci` directory: a symlinked one changes esbuild's path comments and the hash.
@@ -253,7 +253,7 @@ Everything ships bundled by esbuild from `src/` into `dist/` (gitignored). `docs
 detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, the post retry schedule).
 
 - `build.mjs`, `scripts/`: the build and its tripwires; vendor build and checks, packaging, the anchor table
-  generator, icons.
+  renderer and its chain check, icons.
 - `src/background.ts`: the MV3 service worker (the unlocked key, the dApp approval queue, per-origin consent, the
   method allowlist, auto-lock). `src/content.ts`, `src/inpage.ts`: the frozen `window.cairn` provider and its relay.
 - `src/core/`: keys (`keystore.ts`, `account.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`), the

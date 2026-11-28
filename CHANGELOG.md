@@ -92,6 +92,25 @@
 - In the popup, the arrow keys in a text field moved no caret and changed and stored the theme instead, and a
   click anywhere stored the theme again (0.3.0 to 0.3.5): the Settings theme control took the page itself as one of
   its options. It now takes only its three buttons; the arrow keys on those still move between them and choose.
+- The csd-sdk bundle moves to the packages published on 2026-11-28: cairnx-core 0.2.11, csd-client 0.1.21,
+  csd-codec 0.1.19, csd-crypto 0.1.22, csd-light 0.1.28 and csd-tx 0.1.25. What the wallet signs, checks and shows is
+  unchanged: the code that builds txids, sighashes, signatures and coin selections is byte-identical in the bundle,
+  and the replay a name check or a fill check runs gives the same state (its log entries gain a reason code and token
+  moves, which the wallet does not read). The codec's merkle proof check now also proves the position; nothing in the
+  wallet calls it, since the block bind hashes the whole body. An error answer from a node or proxy now carries its
+  status and, when it arrives within 1 second, its body; its text and the retry rules are unchanged. csd-client and
+  csd-light declare Node 22 or later; the build, the tests and CI run on Node 26.
+- The SPV anchor table gains the entry at 147,455 (`0x00000000000054b5...e467a0fc`), so a fresh install and a name
+  check after a browser start begin 4,096 blocks closer to the tip. The table now comes from csd-sdk's csd-anchors
+  (0.1.1, a dev dependency pinned exactly): `scripts/update-spv-anchors.mjs --write` renders `src/core/spvanchors.ts`
+  and `src/core/spvnewest.ts` with that package's renderer and refuses a table that does not extend the committed
+  one; its `--check`, which the release workflow runs, is unchanged. The generator half of the script (the
+  corroborated anchor, the walk, the write) is gone: csd-anchors' own generator does that work in csd-sdk.
+  A header store written with the previous table, by 0.3.5 or by a build sealed under that table, opens under the new
+  one with its headers and its seal record, asks the header server for nothing more, and verifies names on both sides
+  of the new entry (test/spv-table-upgrade-chrome.test.mjs).
+  A replaced-branch fact stored under an older table keeps marking the names completed above the new entry; a name
+  completed at or below it, in a block the table pins, carries no mark (test/namespv-replaced-table.test.mjs).
 
 ## 0.3.5
 

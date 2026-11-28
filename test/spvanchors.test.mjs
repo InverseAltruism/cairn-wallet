@@ -1,12 +1,13 @@
-// src/core/spvanchors.ts, offline shape: the floor is the light client's checkpoint, its only source, the file is exactly the generator's output,
-// and every entry is a well-formed hash at its chunk top. Whether each entry is on the chain is the CI `anchors` job
+// src/core/spvanchors.ts, offline shape: the floor is the light client's checkpoint, its only source, the file and
+// src/core/spvnewest.ts are exactly what the installed csd-anchors renders, and every entry is a well-formed hash at
+// its chunk top. Whether each entry is on the chain is the CI `anchors` job
 // (scripts/update-spv-anchors.mjs --check), which needs the network.
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { checker } from "./helpers/check.mjs";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "../src/core/spvanchors.ts";
 import { SPV_CHECKPOINTS } from "../src/core/namespv.ts";
-import { parseTable } from "../scripts/update-spv-anchors.mjs";
+import { parseTable, packageTable } from "../scripts/update-spv-anchors.mjs";
 
 const t = checker("spvanchors: the release anchor table shape");
 const text = readFileSync(new URL("../src/core/spvanchors.ts", import.meta.url), "utf8");
@@ -14,6 +15,9 @@ const text = readFileSync(new URL("../src/core/spvanchors.ts", import.meta.url),
 let parsed = null;
 try { parsed = parseTable(text); } catch (e) { console.log("   ", e.message); }
 t.check("the committed file re-renders byte for byte from its parse (generated, not hand-edited)", parsed !== null);
+const pkg = await packageTable();
+t.check("spvanchors.ts is exactly the installed csd-anchors table as its renderer writes it", text === pkg.renderSpvAnchors(pkg.table));
+t.check("spvnewest.ts is exactly the installed csd-anchors table's newest height as its renderer writes it", readFileSync(new URL("../src/core/spvnewest.ts", import.meta.url), "utf8") === pkg.renderSpvNewest(pkg.table));
 t.check("the parse equals the module's exports", parsed?.chunk === SPV_CHUNK && parsed?.floor.hash === SPV_FLOOR.hash && parsed?.anchors.join() === SPV_ANCHORS.join());
 t.check("SPV_FLOOR is the names floor (29960) and the light client's checkpoint at that height", SPV_FLOOR.height === 29960 && SPV_CHECKPOINTS[SPV_FLOOR.height] === SPV_FLOOR.hash);
 // One source of truth: the floor hash is written once, in the table, and namespv derives its checkpoint from it.

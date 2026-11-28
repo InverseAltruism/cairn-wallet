@@ -37,7 +37,7 @@ tests.unshift(join("test", FIRST));
 // committed floor and a dropped gate reds the runner. Only a test harness (runner-guards) may set
 // CAIRN_TEST_EXPECTED_MIN, to exercise the gate against a throwaway sandbox; when set to a positive
 // integer it is the floor for THAT run. (A workflow can therefore never disarm this; see pentest.ts.)
-const COMMITTED_EXPECTED_MIN = 238;
+const COMMITTED_EXPECTED_MIN = 248;
 const envMin = Number(process.env.CAIRN_TEST_EXPECTED_MIN);
 const EXPECTED_MIN = Number.isFinite(envMin) && envMin > 0 ? envMin : COMMITTED_EXPECTED_MIN;
 if (tests.length < EXPECTED_MIN) {
@@ -108,8 +108,10 @@ process.stdout.write(`test/run.mjs: ${passed}/${tests.length} files passed${skip
 if (skipped.length) process.stdout.write(`SKIPPED (unmet prereq; set CAIRN_E2E_REQUIRED=1 to require):\n  ${skipped.join("\n  ")}\n`);
 // Early warning: a file creeping toward the cap is the shape a wedge takes before it hangs.
 if (slow.length) process.stdout.write(`SLOW (over half the ${TIMEOUT_MS / 1000}s per-file cap):\n  ${slow.join("\n  ")}\n`);
+// stdout to a pipe is written asynchronously, so the run ends by exitCode (the loop drains stdout first, however
+// slowly its reader reads), and the FAILED list goes to stderr as well (test/runner-guards.test.mjs GUARD 6).
 if (failed.length) {
   process.stdout.write(`FAILED:\n  ${failed.join("\n  ")}\n`);
-  process.exit(1);
-}
-process.stdout.write(skipped.length ? `ALL RUN TEST FILES PASS (${skipped.length} skipped)\n` : `ALL TEST FILES PASS\n`);
+  process.stderr.write(`FAILED:\n  ${failed.join("\n  ")}\n`);
+  process.exitCode = 1;
+} else process.stdout.write(skipped.length ? `ALL RUN TEST FILES PASS (${skipped.length} skipped)\n` : `ALL TEST FILES PASS\n`);

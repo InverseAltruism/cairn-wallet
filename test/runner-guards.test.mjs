@@ -10,7 +10,7 @@
 // Each case drives the REAL runner (a child `node test/run.mjs`) against a throwaway sandbox, so it
 // exercises the shipped control flow, not a re-implementation of it.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync, cpSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -105,7 +105,7 @@ ok("CAIRN_E2E_REQUIRED=1 turns a SKIP into a hard failure", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-// GUARD 5 (TSA-1): a discovered-file count BELOW the committed floor must FAIL the runner with exit 2 — the
+// GUARD 5 (TSA-1): a discovered-file count BELOW the committed floor must FAIL the runner with exit 2: the
 // dead-green defense (Wave 0 observed 47/47 after removing a fund gate, still exit 0 + "ALL TEST FILES PASS").
 // The check fires BEFORE any test runs and independent of individual outcomes, so it belongs with exit 2 (the
 // pre-run "misconfigured/discovery" class), kept distinct from exit 1 ("a test failed") and exit 0.
@@ -118,7 +118,7 @@ ok("a discovered-file count below the floor fails with exit 2 (not a silent ALL 
     assert.doesNotMatch(r.stdout, /ALL TEST FILES PASS/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-// happy control: meeting the floor runs normally (exit 0, ALL PASS) — the gate does not false-fail.
+// happy control: meeting the floor runs normally (exit 0, ALL PASS); the gate does not false-fail.
 ok("meeting the floor runs normally", () => {
   const dir = sandbox({ "a.test.mjs": "console.log('A');\n", "b.test.mjs": "console.log('B');\n" });
   const r = runRunner(dir, { CAIRN_TEST_EXPECTED_MIN: "2" });
@@ -127,6 +127,31 @@ ok("meeting the floor runs normally", () => {
     assert.match(r.stdout, /ALL TEST FILES PASS/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// GUARD 6: the verdicts reach a slow reader. A CI log collector can read the runner's stdout pipe more slowly than the
+// runner writes it; with stdout queued in the runner, an exit that does not wait for it cut the log mid-line before
+// the FAILED list. A failing file that prints about 4 MB, the runner's stdout read only after 3 s: the FAILED list ends
+// stdout, and stderr carries it too.
+{
+  const dir = sandbox({ "a_loud.test.mjs": "for (let i = 0; i < 40000; i++) console.log('line ' + i + ' ' + 'x'.repeat(90));\nprocess.exitCode = 1;\n" });
+  const r = await new Promise((done) => {
+    const child = spawn(process.execPath, [join(dir, "test", "run.mjs")], { cwd: dir, env: { ...baseEnv, CAIRN_TEST_EXPECTED_MIN: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "", stderr = "";
+    child.stdout.on("data", (d) => { stdout += d; });
+    child.stderr.on("data", (d) => { stderr += d; });
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), 3000);
+    child.on("close", (status) => done({ status, stdout, stderr }));
+  });
+  try {
+    ok(`a slow reader of stdout gets every line and the FAILED list (${r.stdout.length} bytes, exit ${r.status})`, () => {
+      assert.equal(r.status, 1);
+      assert.match(r.stdout, /line 39999 x+\n/);
+      assert.match(r.stdout, /FAILED:\n {2}test\/a_loud\.test\.mjs \(exit 1\)\n$/);
+    });
+    ok("...and stderr carries the FAILED list too", () => assert.match(r.stderr, /FAILED:\n {2}test\/a_loud\.test\.mjs \(exit 1\)/));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
 
 console.log(`runner-guards: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

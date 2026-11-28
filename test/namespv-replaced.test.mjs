@@ -160,7 +160,9 @@ installBridge({
   send: (...args) => { sends.push(args); return { ok: true, txid: "0x" + "7e".repeat(32) }; },
 });
 globalThis.setInterval = () => 0;
-await import("../src/popup/popup.ts");
+// The popup reads the release table's newest height ([A18]); it is bundled with the same cut table as the SPV code,
+// so the Review and the verification agree on which entry is the newest whatever entries the release table gains.
+await cutTableBundle('import "./src/popup/popup.ts";');
 await flush();
 async function review(w, name) {
   cur = w; seen.review = null;

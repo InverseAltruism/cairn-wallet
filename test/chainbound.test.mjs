@@ -3,21 +3,18 @@
 // window then keeps the release bound when its reads from the background fail or time out.
 //
 // Run: TSX_DISABLE_CACHE=1 node --import tsx test/chainbound.test.mjs   (offline)
-import { readFileSync } from "node:fs";
 import { build } from "esbuild";
 import { checker } from "./helpers/check.mjs";
 import { lowestChainHeight } from "../src/core/chainbound.ts";
 import { SPV_NEWEST_HEIGHT } from "../src/core/spvnewest.ts";
 import { SPV_NEWEST } from "../src/core/namespv.ts";
 import { SPV_ANCHORS } from "../src/core/spvanchors.ts";
-import { parseTable, renderNewest } from "../scripts/update-spv-anchors.mjs";
 
 const { check, done } = checker("chainbound: the release bound without the anchor table:");
-const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
-// 1. The generated height is the anchor table's newest entry, and the generator writes it.
+// 1. The generated height is the anchor table's newest entry (test/spvanchors.test.mjs: both files are what the
+//    installed csd-anchors renders).
 check(`spvnewest.ts holds the table's newest entry (${SPV_NEWEST_HEIGHT} = ${SPV_NEWEST})`, SPV_NEWEST_HEIGHT === SPV_NEWEST);
-check("spvnewest.ts is exactly what the generator writes for the committed table", read("src/core/spvnewest.ts") === renderNewest(parseTable(read("src/core/spvanchors.ts"))));
 
 // 2. The bound.
 check("floor 0 gives the release anchor", lowestChainHeight(0) === SPV_NEWEST_HEIGHT);
