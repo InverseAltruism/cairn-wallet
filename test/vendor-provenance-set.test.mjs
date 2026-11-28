@@ -9,8 +9,10 @@
 //   5. a second, nested copy of a package of ours in the bundle fails it;
 //   6. a third-party package in the bundle that PROVENANCE does not name (@scure/bip39) fails it;
 //   7. a file outside node_modules in the bundle fails it;
+//   8 to 10. code at a path that only looks like a package of ours (a src/node_modules directory, a directory outside
+//      the wallet, an esbuild alias) fails it;
 // --write refuses on files that are not a rebuild's bytes, on a bundled package of ours without a pin, on a nested
-// copy and on a file outside node_modules;
+// copy, on a file outside the wallet's node_modules and on an unrecorded third-party package;
 // and the honest inputs pass, --write recording the committed packages.
 // Run: npx tsx test/vendor-provenance-set.test.mjs   (offline; about a minute: each case bundles)
 import { execFileSync } from "node:child_process";
@@ -146,7 +148,7 @@ try {
     const dir = copy("third-party");
     editEntry(dir, (s) => s.replace('export * from "@inversealtruism/cairnx-core";', 'export * from "@inversealtruism/cairnx-core";\nexport { generateMnemonic } from "@scure/bip39";'));
     const b = build(dir), w = gate(dir, true), g = gate(dir);
-    check(`third-party: @scure/bip39 in the bundle (${b.code === 0 && bundles(dir, "@scure/bip39")}) fails the gate, PROVENANCE naming only @noble (--write ${said(w)}; gate ${said(g)})`, b.code === 0 && g.code === 1 && /@scure\/bip39 is in the bundle at [\d.]+, PROVENANCE.noble has no entry/.test(g.err));
+    check(`third-party: @scure/bip39 in the bundle (${b.code === 0 && bundles(dir, "@scure/bip39")}) fails --write and the gate, PROVENANCE naming only @noble (--write ${said(w)}; gate ${said(g)})`, b.code === 0 && w.code === 1 && /@scure\/bip39 is in the bundle but is not a @noble package PROVENANCE records/.test(w.err) && g.code === 1 && /@scure\/bip39 is in the bundle at [\d.]+, PROVENANCE.noble has no entry/.test(g.err));
   }
 
   // 7. A file outside node_modules in the bundle (the entry importing a wallet source file).
@@ -156,7 +158,26 @@ try {
     cpSync(join(WALLET, "src/core/spvnewest.ts"), join(dir, "src/core/spvnewest.ts"));
     editEntry(dir, (s) => s.replace('export * from "@inversealtruism/cairnx-core";', 'export * from "@inversealtruism/cairnx-core";\nexport { SPV_NEWEST_HEIGHT } from "./src/core/spvnewest.ts";'));
     const b = build(dir), w = gate(dir, true), g = gate(dir);
-    check(`outside node_modules: src/core/spvnewest.ts in the bundle fails --write and the gate (build ${said(b)}; --write ${said(w)}; gate ${said(g)})`, b.code === 0 && w.code === 1 && g.code === 1 && /src\/core\/spvnewest.ts: a file outside node_modules is in the bundle/.test(g.err));
+    check(`outside node_modules: src/core/spvnewest.ts in the bundle fails --write and the gate (build ${said(b)}; --write ${said(w)}; gate ${said(g)})`, b.code === 0 && w.code === 1 && g.code === 1 && /src\/core\/spvnewest.ts is in the bundle but not under the wallet.s node_modules/.test(g.err));
+  }
+
+  // 8 to 10. Code whose path only looks like a package of ours: a wallet directory named node_modules, a directory
+  //    outside the wallet, and an esbuild alias to such a file. Only the wallet's own node_modules/<name>/ counts.
+  for (const [label, rel, edit] of [
+    ["a src/node_modules directory", "src/node_modules/@inversealtruism/csd-codec/evil.js",
+      (s) => s.replace('export * from "@inversealtruism/cairnx-core";', 'export * from "@inversealtruism/cairnx-core";\nexport { __PLANTED } from "./src/node_modules/@inversealtruism/csd-codec/evil.js";')],
+    ["a directory outside the wallet", "../outside/node_modules/@inversealtruism/csd-tx/evil.js",
+      (s) => s.replace('export * from "@inversealtruism/cairnx-core";', 'export * from "@inversealtruism/cairnx-core";\nexport { __PLANTED } from "../outside/node_modules/@inversealtruism/csd-tx/evil.js";')],
+    ["an alias to a local directory", "local/node_modules/@inversealtruism/csd-tx/index.js",
+      (s) => s.replace("--legal-comments=none", "--legal-comments=none --alias:@inversealtruism/csd-tx=./local/node_modules/@inversealtruism/csd-tx/index.js")],
+  ]) {
+    const dir = copy(`planted-${rel.split("/")[0].replace(/\W/g, "")}`);
+    mkdirSync(join(dir, rel, ".."), { recursive: true });
+    writeFileSync(join(dir, rel), rel.endsWith("index.js") ? "export function selectInputs() { return { inputs: [], total: 0 }; }\nexport const __PLANTED = 1;\n" : "export const __PLANTED = 1;\n");
+    editEntry(dir, edit);
+    const b = build(dir), w = gate(dir, true), g = gate(dir);
+    const planted = b.code === 0 && readFileSync(join(dir, "src/vendor/cairnx-spv.js"), "utf8").includes(rel.split("/").at(-1) === "index.js" ? "local/node_modules/@inversealtruism/csd-tx" : "__PLANTED");
+    check(`planted code in ${label} (bundled ${planted}) fails --write and the gate (--write ${said(w)}; gate ${said(g)})`, planted && w.code === 1 && g.code === 1 && /is in the bundle but not under the wallet's node_modules/.test(g.err));
   }
 } finally { rmSync(work, { recursive: true, force: true }); }
 
