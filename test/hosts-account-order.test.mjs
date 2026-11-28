@@ -53,6 +53,7 @@ const U_RPC = U.origin + "/api/rpc";
 const ADDR = "0x" + "ab".repeat(20);
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 let log = [];
+// routes the second host itself: every host gets the same answers, and nothing here submits
 globalThis.fetch = async (url) => {
   const u = String(url);
   const who = u.startsWith(U_RPC + "/") ? "U" : u.startsWith(BACKUP_RPC + "/") ? "A2" : u.startsWith(DEFAULT_RPC + "/") ? "A1" : "other";
