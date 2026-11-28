@@ -6,12 +6,14 @@
 //   (3) timeouts: 12 s for a read and 20 s for a POST unless the caller names its own; a timeout is NetError "timeout"
 //       named TimeoutError; the caller's own abort is thrown with its own reason; no response is NetError "transport"
 //       with the platform's message.
-//   (4) the body cap: a body over 16 MiB (streamed, or declared by Content-Length) is NetError "cap"; one of exactly
-//       16 MiB is read whole.
+//   (4) the body cap: a remote body over 16 MiB (streamed, or declared by Content-Length) is NetError "cap"; one of
+//       exactly 16 MiB is read whole; a node on this computer has no cap unless the caller names one (a local node's
+//       85,000-coin balance, 16.1 MiB, reads as on master).
 //   (5) an opaque answer passes through untouched; 204 and 304 have a null body.
 //   (6) csdClient: the vendored client's requests go through netFetch, so its default (the global fetch) is never
 //       reached and its origin is checked.
-// Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); drop credentials (2).
+// Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); cap loopback too (4);
+// drop credentials (2).
 // The refused redirect (a 302 to a loopback node) waits for `redirect: "error"`, which the wallet sets once the server
 // contract records that no route answers 3xx.
 // Run: npx tsx test/net-fetch.test.mjs   (offline)
@@ -20,6 +22,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { netFetch, csdClient, NetError, CAP_BYTES, GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "../src/core/net.ts";
 import { originAllowed, DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
+import { balance } from "../src/core/node.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== netFetch: one way out ===");
@@ -109,6 +112,20 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   answer = () => new Response(streamOf(2000, 100), { status: 200 });
   try { await netFetch(`${DEFAULT_RPC}/tip`, { capBytes: 1000 }); e = undefined; } catch (x) { e = x; }
   check("(4) a caller's own cap is applied", e instanceof NetError && e.cls === "cap");
+  // A node on this computer has no cap unless the caller names one: an unbounded local node's coin list passes 16 MiB.
+  answer = () => new Response(streamOf(CAP_BYTES + 1), { status: 200 });
+  r = await netFetch("http://127.0.0.1:8789/utxos/x", {});
+  check("(4) a loopback body over the cap is read whole", (await r.arrayBuffer()).byteLength === CAP_BYTES + 1);
+  answer = () => new Response(streamOf(2000, 100), { status: 200 });
+  try { await netFetch("http://localhost:8789/tip", { capBytes: 1000 }); e = undefined; } catch (x) { e = x; }
+  check("(4) a caller's own cap is applied on loopback too", e instanceof NetError && e.cls === "cap");
+  // The read's sequence: a local node serving 85,000 coins (16.1 MiB), the balance as master reads it.
+  const ME = "0x" + "ab".repeat(20), coin = { txid: "0x" + "1a".repeat(32), vout: 0, value: 5_000_000_000, height: 140_000, coinbase: true, script_pubkey: ME };
+  const big = JSON.stringify({ confirmed_balance: 85_000 * 5_000_000_000, utxos: Array(85_000).fill(coin) });
+  answer = () => new Response(big, { status: 200, headers: { "content-type": "application/json", "content-length": String(big.length) } });
+  let bal;
+  try { bal = await balance("http://127.0.0.1:8789", ME); } catch (x) { bal = x; }
+  check(`(4) a local node's 85,000-coin balance (${big.length} bytes) is read whole (${bal?.utxos?.length ?? bal?.message})`, big.length > CAP_BYTES && bal?.utxos?.length === 85_000);
 }
 
 // (5) opaque, 204, 304

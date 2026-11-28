@@ -1,6 +1,6 @@
 // Where a request leaves the wallet. Every request goes through netFetch, to an origin sources.ts allows; the build and
 // test/net-tripwire.test.mjs fail on any other way out (scripts/check-net.mjs).
-import { originAllowed } from "./sources.js";
+import { isLoopbackUrl, originAllowed } from "./sources.js";
 import { CsdClient } from "../vendor/cairnx-spv.js";
 
 // The outer timeout must sit above the inner worst case: the cairn proxy's failover chain takes up to 4 s (the routed
@@ -8,7 +8,8 @@ import { CsdClient } from "../vendor/cairnx-spv.js";
 // on every read. A submit is longer: the node can be busy validating a 512-input transaction.
 export const GET_TIMEOUT_MS = 12_000;
 export const POST_TIMEOUT_MS = 20_000;
-/** A body is read to at most this many bytes, the vendored client's own cap. */
+/** A remote host's body is read to at most this many bytes, the vendored client's own cap. A node on this computer has
+ *  no cap unless the caller names one: an unbounded local node's coin list can pass it (85,000 coins are 16.1 MiB). */
 export const CAP_BYTES = 16 * 1024 * 1024;
 
 /** origin: refused before it left. transport: no response. timeout: no whole response within the timeout. redirect: a
@@ -52,12 +53,14 @@ const NULL_BODY = new Set([204, 205, 304]);
 /**
  * One request, the only one in `src/`. Refuses an origin sources.ts does not allow before anything is sent; sends no
  * credentials; ends at `timeoutMs` (GET_TIMEOUT_MS, or POST_TIMEOUT_MS for a POST) or at the caller's own signal, whose
- * reason is thrown as it is; reads the body to at most `capBytes` and returns a Response built from those bytes. An
- * opaque response and a response without a body pass through untouched. Every other failure is a NetError.
+ * reason is thrown as it is; reads the body to at most `capBytes` (CAP_BYTES for a remote host, none for a node on this
+ * computer, unless the caller names one) and returns a Response built from those bytes. An opaque response and a
+ * response without a body pass through untouched. Every other failure is a NetError.
  */
 export async function netFetch(url: string, init: NetInit): Promise<Response> {
   if (!originAllowed(url)) throw new NetError("origin", url, `${url}: not a host this wallet uses`);
-  const { timeoutMs, capBytes = CAP_BYTES, signal: own, ...rest } = init;
+  const { timeoutMs, capBytes: asked, signal: own, ...rest } = init;
+  const capBytes = asked ?? (isLoopbackUrl(url) ? Number.POSITIVE_INFINITY : CAP_BYTES);
   const ms = timeoutMs ?? (String(rest.method ?? "GET").toUpperCase() === "POST" ? POST_TIMEOUT_MS : GET_TIMEOUT_MS);
   const timer = AbortSignal.timeout(ms);
   const call = following(own ? [own, timer] : [timer]);
