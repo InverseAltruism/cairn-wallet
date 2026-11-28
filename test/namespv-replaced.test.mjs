@@ -13,24 +13,28 @@
 //       next source re-adopts and writes it.
 //   (3) the verified tip at `until - 1` marks, at `until` not; (3c) a deep adoption after `until` takes its own fact
 //       alone; (3d) two queued writes take the fact by that rule.
-//   (4) a second deep adoption merges (lowest fork, highest `until`), and a later 3-block adoption keeps the fact.
+//   (4) a second deep adoption merges (lowest fork, highest `until`), a later 3-block adoption keeps the fact, and a
+//       new source reads the merged fact back.
 //   (5) a fork inside a chunk the light client no longer holds counts from that chunk's first height minus one; with
 //       the chunk held, the exact fork.
 //   (6) every name of the recorded set (cairn.csd from the fixture, names below and above the held tip) verifies to the
 //       same answer with no `replaced`, on an honest store and after the 100-block adoption.
+//   (7) a stored value in no shape an adoption or a merge writes reads as no fact; every fact written above, and every
+//       fact generated adoption sequences leave through replacedFact and nextReplaced, reads back unchanged.
 // RED-FIRST: on 553ba7e no fact exists: (1a), (1e) to (1g), (2), (3a), (4) and (5) fail. Mutations (archive copy):
 // `>=` for `>` at MUTATE_DEPTH_100 fails (1b); mergeReplaced returning its second fact (MUTATE_NO_MERGE) fails (4a);
 // the fact left out of the write (MUTATE_FACT_MEMORY_ONLY) fails (2a) and (2b); the depth from the adopted tip fails
 // (1b) and (1a)'s Details; `until` ignored (MUTATE_UNTIL) fails (3b). On 5c1c45c (1h) (the spread of every hint into
 // Math.max throws) and (3d) fail; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c) and (3d); the fact
-// dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d).
+// dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
+// MUTATE_READ_SHAPE fails (7a).
 // Run: npx tsx test/namespv-replaced.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
 import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { genChain } from "./helpers/genchain.mjs";
-import { headerOf, row } from "./helpers/spvfixture.mjs";
+import { headerOf, row, SEAL_NEWEST } from "./helpers/spvfixture.mjs";
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { proposeTx, addrFromPriv, ctxid, rpcTxToTx, prevoutFor, pick, nodeBlockBody, nodeTx, buildNameClaim, feeOut } from "./_spvrig.ts";
 
@@ -39,6 +43,7 @@ const C = await cutTableBundle([
   'export { liveSpvSource, flushSpvStoreWrites, verifyNameUnion, mergeStoreWrites, REPLACED_SPAN } from "./src/core/namespv.ts";',
   'export { Wallet } from "./src/core/wallet.ts";',
   'export { memoryStore } from "./src/core/storage.ts";',
+  'export { readReplaced, replacedFact, nextReplaced } from "./src/core/headerstore.ts";',
   'export { LightClient, serializeHeader, nameCommit, nameCommitRecord, nameFinalize } from "./src/vendor/cairnx-spv.js";',
 ].join("\n"), { powList: true });
 
@@ -106,12 +111,14 @@ globalThis.fetch = async (url) => {
 };
 
 // A Wallet whose sources are the real liveSpvSource over `st`; `sources` lists them as built, each with its writes.
+// `written` collects every fact the code writes in this file, for section 7.
+const written = [];
 async function walletOn(st, { seals = true } = {}) {
   const w = new C.Wallet(C.memoryStore(), C.memoryStore());
   w.sources = [];
   w.spvBuildForTest = async (o) => {
     const writes = [];
-    const store = { ...st, write: (x) => { writes.push(x); return st.write(x); } };
+    const store = { ...st, write: (x) => { writes.push(x); if (x.replaced) written.push(structuredClone(x.replaced)); return st.write(x); } };
     const s = await C.liveSpvSource({ ...o, store: async () => store, legacy: undefined, ...(seals ? {} : { sealKey: undefined }) });
     const src = { ...s, prevoutScriptPubkey: async (p, v) => prevoutFor(p) ?? s.prevoutScriptPubkey(p, v) };
     w.sources.push({ src, writes, signal: o.signal });
@@ -307,6 +314,8 @@ console.log("4. two deep adoptions, then a small one:");
   await settle();
   const f3 = factOf(st), milo3 = await w.resolveName("milo");
   check(`(4b) a later 3-block adoption keeps the fact as it was (${JSON.stringify(f3) === JSON.stringify(f2)}), milo still marked (${milo3.replaced ?? "none"})`, JSON.stringify(f3) === JSON.stringify(f2) && milo3.replaced === milo.replaced && (await w.sources[0].src.hashAt(H + 90)) === B2b.rowOn(H + 90).hash);
+  const restarted = await (await walletOn(st)).resolveName("milo");
+  check(`(4c) a new source over the store reads the merged fact back: milo still marked (${restarted.replaced ?? "none"})`, restarted.verified === true && restarted.replaced === milo.replaced);
 }
 
 console.log("5. the fork chunk outside memory:");
@@ -341,6 +350,45 @@ for (const [label, chain, store] of [["an honest store", chainA, () => chainA.st
   for (const n of names) { const r = await w.resolveName(n); out.push(`${n} ${r.verified === true && r.addr === (n === "cairn" ? CAIRN.history.resolve.addr : A) ? "verified" : "NOT " + (r.verifyReason ?? r.error)}${Object.hasOwn(r, "replaced") ? " MARKED" : ""}`); }
   await settle();
   check(`(6) ${label}: ${out.join(", ")}; fact ${JSON.stringify(factOf(st))}`, out.every((x) => x.endsWith(" verified")) && factOf(st) === null);
+}
+
+console.log("7. the stored fact's shape (headerstore.ts readReplaced):");
+{
+  const N = SEAL_NEWEST, ok = { v: 1, fork: N + 10, heldTip: N + 200, adoptedTip: N + 260, until: N + 260 + SPAN };
+  const BAD = [
+    ["null", null], ["a string", "bad"], ["an array", [1, 2, 3, 4]], ["v 2", { ...ok, v: 2 }], ["v '1'", { ...ok, v: "1" }],
+    ["NaN", { ...ok, fork: NaN }], ["Infinity", { ...ok, until: Infinity }], ["a float", { ...ok, fork: N + 10.5 }], ["a field missing", { v: 1, fork: ok.fork, heldTip: ok.heldTip, adoptedTip: ok.adoptedTip }],
+    ["fork below the table's newest entry", { ...ok, fork: N - 1 }], ["fork at heldTip", { ...ok, fork: ok.heldTip }],
+    ["until for ever", { v: 1, fork: N, heldTip: N + 1, adoptedTip: N + 1, until: Number.MAX_SAFE_INTEGER }],
+    ["depth 1", { v: 1, fork: N, heldTip: N + 1, adoptedTip: N + 2, until: N + 2 + SPAN }],
+    ["depth 100", { ...ok, heldTip: ok.fork + 100 }],
+    ["heldTip at adoptedTip", { ...ok, adoptedTip: ok.heldTip, until: ok.heldTip + SPAN }],
+    ["heldTip above adoptedTip", { ...ok, heldTip: ok.adoptedTip + 1 }],
+    ["until above adoptedTip plus the span", { ...ok, until: ok.until + 1 }],
+    ["until below it", { ...ok, until: ok.until - 1 }],
+    ["an absurd depth", { v: 1, fork: N, heldTip: Number.MAX_SAFE_INTEGER - 2, adoptedTip: Number.MAX_SAFE_INTEGER - 1, until: Number.MAX_SAFE_INTEGER }],
+  ];
+  const kept = BAD.filter(([, x]) => C.readReplaced(x, N) !== null).map(([l]) => l);
+  check(`(7a) ${BAD.length} malformed values read as no fact (kept: ${kept.join(", ") || "none"})`, kept.length === 0);
+  // Every fact this file's runs wrote (single adoptions, merges, a lower-bound fork), and every fact a sequence of
+  // adoptions can leave through replacedFact and nextReplaced, reads back unchanged.
+  const same = (f) => JSON.stringify(C.readReplaced(structuredClone(f), N)) === JSON.stringify(f);
+  const lost = written.filter((f) => !same(f));
+  check(`(7b) honest: the ${written.length} facts written above read back (${new Set(written.map((f) => JSON.stringify(f))).size} distinct; lost ${JSON.stringify(lost)})`, written.length >= 8 && lost.length === 0);
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >>> 8) % n; };
+  let made = 0, merged = 0;
+  const bad = [];
+  for (let run = 0; run < 400; run++) {
+    let fact = null, held = N + 1 + rnd(5000);
+    for (let i = 0, n = 1 + rnd(4); i < n; i++) {
+      const fork = Math.max(N, held - rnd(20_000)), adopted = held + 1 + rnd(3000);
+      const f = C.replacedFact(fork, held, adopted);
+      if (f) { const next = C.nextReplaced(fact, f); if (fact && next !== f) merged++; fact = next; made++; if (!same(fact)) bad.push(fact); }
+      held = adopted + rnd(12_000);
+    }
+  }
+  check(`(7b) honest: ${made} facts from generated adoption sequences (${merged} merged) read back (${bad.length} lost${bad.length ? ": " + JSON.stringify(bad[0]) : ""})`, made > 500 && merged > 50 && bad.length === 0);
 }
 
 await settle();

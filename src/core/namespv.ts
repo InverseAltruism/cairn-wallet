@@ -35,7 +35,7 @@
 import { CsdClient, rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord } from "../vendor/cairnx-spv.js";
 import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
-import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
+import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, replacedFact, REPLACED_DEPTH, REPLACED_SPAN, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
 import { heightOf } from "./chainbound.js";
 import { readPin, walkToPin, latestTimeHolds, type PinSlot, type SpvPin } from "./spvpin.js";
 import { checkSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
@@ -592,11 +592,8 @@ export const WIDEN_WITHIN_MS = HEADERS_TIMEOUT_MS / 4;
  *  it, and requests at most BOUNDED_PAGES pages: the held tip sits at most 8,191 above the newest sealable top. */
 export const RESEED_BOUND = 2 * SPV_CHUNK - 1;
 export const BOUNDED_PAGES = Math.ceil((RESEED_BOUND + 1) / PAGE) + 1;
-/** An adoption that replaces more than REPLACED_DEPTH held blocks leaves a fact that marks the names whose holding
- *  completed above its fork ([A13]) while the verified tip is below the adopted tip plus REPLACED_SPAN (10,080 blocks,
- *  14 days at 120 s a block). */
-export const REPLACED_DEPTH = 100;
-export const REPLACED_SPAN = 10_080;
+/** The replaced fact's depth and span live with the fact (headerstore.ts). */
+export { REPLACED_DEPTH, REPLACED_SPAN };
 /** Headers ingested between two yields to the event loop. */
 const INGEST_SLICE = 128;
 /** A background run starts at most once in this window. */
@@ -1178,11 +1175,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // The fact an adoption of `fresh` leaves: none when it replaces at most REPLACED_DEPTH held blocks (an existing fact
   // stays as it is), else merged with an existing fact by nextReplaced.
   const replacedBy = (fresh: Seeded, seed: Seed): ReplacedFact | null => {
-    const heldTip = tipOf(LC), fork = forkPoint(fresh, seed);
-    if (heldTip - fork <= REPLACED_DEPTH) return null; // MUTATE_DEPTH_100
-    const adoptedTip = tipOf(fresh.client);
-    const fact: ReplacedFact = { v: 1, fork, heldTip, adoptedTip, until: adoptedTip + REPLACED_SPAN };
-    return nextReplaced(replaced, fact);
+    const fact = replacedFact(forkPoint(fresh, seed), tipOf(LC), tipOf(fresh.client));
+    return fact && nextReplaced(replaced, fact);
   };
   const adopt = (fresh: Seeded, seed: Seed) => serializeSync(async () => {
     if (!live() || !adopts(fresh)) return false;

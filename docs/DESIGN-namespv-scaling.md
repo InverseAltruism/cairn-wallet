@@ -398,8 +398,11 @@ replaced. This name's record is newer than that change." Nothing is refused and 
   not merged into a new one, which replaces it. One function decides this (`headerstore.ts` `nextReplaced`), for the
   fact in memory and for two queued writes (`mergeStoreWrites`), so the store holds the fact memory holds. An expired
   fact otherwise stays in the store, inert.
-- The restore reads the fact once (`getReplaced`) and keeps it only when its fields are safe integers with
-  `newest <= fork < heldTip <= adoptedTip < until` for this release's table (`readReplaced`).
+- The restore reads the fact once (`getReplaced`) and keeps it only in a shape an adoption or a merge can write
+  (`readReplaced`): safe integers with `newest <= fork < heldTip < adoptedTip` for this release's table,
+  `heldTip - fork > 100` and `until = adoptedTip + 10,080`, which a merge keeps since it takes the highest `adoptedTip`
+  and the highest `until`. Anything else is read as no fact, so a damaged value marks no name and prints no depth; a
+  writer of the database can still write a well-formed one (below).
 - The mark: `verifyNameUnion` sets `replaced` (the depth) on a verified result whose `completedAt` lies above the fork
   while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
   unioned record lies above the fork, since a replaced branch can have left a real transfer out of the union and the
@@ -410,11 +413,12 @@ replaced. This name's record is newer than that change." Nothing is refused and 
   words; it adds a line in the other states.
 - Rollback: the database stays at version 1, and 0.3.4 and 0.3.5 read only `head` in `meta`, so they open a store
   this build wrote and leave the fact alone; a store they wrote opens here with no fact.
-- A writer of the extension's database can delete the fact, which removes the caution and nothing else; a MAC over
-  it was declined with the WL2 design.
+- A writer of the extension's database can delete the fact, which removes the caution and nothing else, or write a
+  well-formed one, which shows the caution and nothing else; a MAC over it was declined with the WL2 design.
 - Tests: test/namespv-replaced.test.mjs (101 and 100 held blocks, a 3-block reorg through the bounded reseed, a name
-  completed below the fork, the paragraph states, a restart, a dropped source, the limit, the merge, a fork chunk not
-  held, the recorded names unchanged).
+  completed below the fork, the paragraph states, a hint flood, a restart, a dropped source, the limit, a deep
+  adoption after it, the merge in memory and in queued writes, a fork chunk not held, the recorded names unchanged,
+  the stored shape).
 
 ## Work above the newest anchor
 

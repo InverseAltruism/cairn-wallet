@@ -57,15 +57,28 @@ export function isHeadHint(x: unknown): x is HeadHint {
  * caution and nothing else.
  */
 export interface ReplacedFact { v: 1; fork: number; heldTip: number; adoptedTip: number; until: number }
+/** An adoption that replaces more than REPLACED_DEPTH held blocks leaves a fact that marks the names whose holding
+ *  completed above its fork ([A13]) while the verified tip is below the adopted tip plus REPLACED_SPAN (10,080 blocks,
+ *  14 days at 120 s a block). */
+export const REPLACED_DEPTH = 100;
+export const REPLACED_SPAN = 10_080;
 
-/** The stored fact when it is one for a table whose newest entry is `newest`: safe integers with
- *  newest <= fork < heldTip <= adoptedTip < until; null for anything else. */
+/** The fact an adoption leaves (`adoptedTip` above `heldTip`, as namespv.ts `adopts` requires), or null when it replaced
+ *  at most REPLACED_DEPTH held blocks. */
+export function replacedFact(fork: number, heldTip: number, adoptedTip: number): ReplacedFact | null {
+  if (heldTip - fork <= REPLACED_DEPTH) return null; // MUTATE_DEPTH_100
+  return { v: 1, fork, heldTip, adoptedTip, until: adoptedTip + REPLACED_SPAN };
+}
+
+/** The stored fact when it is one replacedFact or nextReplaced can make for a table whose newest entry is `newest`;
+ *  null for anything else, so a malformed value marks no name and prints no depth. */
 export function readReplaced(x: unknown, newest: number): ReplacedFact | null {
   const f = x as Partial<ReplacedFact> | null;
   if (!f || typeof f !== "object" || f.v !== 1) return null;
   const { fork, heldTip, adoptedTip, until } = f;
   if (![fork, heldTip, adoptedTip, until].every((n) => Number.isSafeInteger(n))) return null;
-  if (!(newest <= fork! && fork! < heldTip! && heldTip! <= adoptedTip! && adoptedTip! < until!)) return null;
+  // A merge keeps the lowest fork and the highest tips and until, each until its adoptedTip plus the span: all hold.
+  if (!(newest <= fork! && fork! < heldTip! && heldTip! < adoptedTip! && heldTip! - fork! > REPLACED_DEPTH && until === adoptedTip! + REPLACED_SPAN)) return null; // MUTATE_READ_SHAPE
   return { v: 1, fork: fork!, heldTip: heldTip!, adoptedTip: adoptedTip!, until: until! };
 }
 
