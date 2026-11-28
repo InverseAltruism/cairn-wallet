@@ -210,6 +210,12 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   net.second = (h) => [...h, junk];
   const rec = await review(w, "lena");
   check(`(1g) recovered, a unioned record above the fork: [A13] above the paragraph (${shown(rec)}, sole source ${rec.r.soleSource})`, rec.r.verified === true && rec.r.soleSource === true && rec.r.replaced === 101 && rec.warn.includes(A13) && rec.warn.indexOf(A13) < rec.warn.indexOf("only one name source"));
+  // More distinct hints from one server than a call takes as spread arguments: the union and that server's own replay
+  // fail on the hint cap, the other server's own records recover lena, as on the base.
+  const flood = Array.from({ length: 150_000 }, (_, i) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), height: H - 50, pos: 0, kind: "name" }));
+  net.second = (h) => [...h, ...flood];
+  const fl = await review(w, "lena");
+  check(`(1h) a server flooding 150,000 hints: lena still recovered from the other server, marked (${shown(fl)}, sole source ${fl.r.soleSource}, ${fl.r.verifyReason ?? ""})`, fl.r.verified === true && fl.r.addr === A && fl.r.soleSource === true && fl.r.replaced === 101 && fl.warn.includes(A13));
   serve(chainA, H + 200);
   net.second = (h) => [...h, { ...junk, height: H + 300 }];
   const honest = await review(await walletOn(chainA.storeTo(H)), "lena");

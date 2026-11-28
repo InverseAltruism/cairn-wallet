@@ -467,8 +467,10 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
           // source still decides the send target (recorded residual). A recovery ALWAYS flags disagree.
           const soleSource = recovered.length === 1;
           // A replaced branch can have left a real record out of the union; the recovery then proves an older holding,
-          // so a unioned record above the fork marks it too.
-          const unioned = Math.max(0, ...hints.map((h) => Number(h.height)).filter(Number.isSafeInteger));
+          // so a unioned record above the fork marks it too. A loop: the hint count is the servers' (a spread of it into
+          // a call throws past the engine's argument limit).
+          let unioned = 0;
+          for (const h of hints) { const n = Number(h.height); if (Number.isSafeInteger(n) && n > unioned) unioned = n; } // MUTATE_HINT_SPREAD
           return { verified: true, addr: win.addr, owner: win.owner, via: win.via, depth: win.depth, completedAt: win.completedAt, ...replacedMark(src, Math.max(win.completedAt, unioned)), sources: usable.length, disagree: recovered.length < usable.length || agreed < usable.length || existenceDisagree || belowFloor, soleSource, viaFill: false, recovered: true };
         }
       }
