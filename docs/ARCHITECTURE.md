@@ -383,8 +383,10 @@ dir: both files must be byte-identical to the committed ones.
   default RPC's second host, https://clarvis.cairn-substrate.com/api/rpc (`hosts.ts`): a read goes there 1.5 s
   (`HEDGE_MS`) after the main host if it has not answered, or at once when it failed; after a main failure or a read
   the second host answered first, the second host is asked first for 60 s (`BACKUP_FIRST_MS`). With both healthy it gets no reads, except
-  `/proposal` after the main host's "no such proposal" (a post or a seal not mined yet), a review gate's balance after
-  a main answer that falls short, and a spend selection the main host refused. Every submit goes to both at once. A
+  `/proposal` after the main host's "no such proposal" (a post or a seal not mined yet, a score-0 attest's target the main host does not know), a
+  review gate's balance after a main answer that falls short (the send and token send reviews, the approval window,
+  the merge sheet), and a spend selection the main host refused when the main host's mined set (`/utxos-all`, also
+  read after a short gate answer) shows no pending spend of this account. Every submit goes to both at once. A
   loopback RPC has no second host. A seal's reveal reads the headers to the commit's height and one block body.
 - Cairn API (user-configurable, https or loopback): auth, /api/content, /api/domains, /api/headers at 15 s with
   Retry-After-aware 429 and 502/503 backoff, at most five header pages in flight per sync of a source (`IN_FLIGHT`,

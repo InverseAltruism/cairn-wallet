@@ -130,7 +130,10 @@ host that answered its coin list answers every source transaction read, so the c
 host exactly as on the main host, and a forged body there refuses that host's selection (test/hosts-spend-pin.test.mjs).
 A selection one host refuses (a forged or unreadable source transaction, a coin list too short, coins it cannot
 prove) is made again whole from the other host before the spend is refused, so one host's coin answer does not refuse
-a spend the other serves; `VERIFY_TAMPER` then means no host that answered served a selection that verifies. The
+a spend the other serves. `VERIFY_TAMPER` then means the first host's selection did not verify and no other host that
+answered served one that does, or no other host was asked: after a refusal from the main host the other is asked only
+when the main host's mined set, read within 1.5 s, shows no pending spend of this account and its coin list was not
+cut (below; test/hosts-pending-spend.test.mjs). The
 send review's Confirm, the approval window's Approve, the token send's anchor fee check and the merge sheet stay down
 on a balance that does not cover the request only when every host answering within 1.5 s of the first says so: a
 first answer that covers it is used at once with no other request, and only a short first answer waits up to 1.5 s
