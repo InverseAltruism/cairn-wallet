@@ -20,7 +20,9 @@
   only when the first answer falls short, so a funded wallet's review is as fast as before. A spend one server's coins
   refuse is selected again from the other server before it is refused. Neither happens while the main server holds a
   payment of yours that is not mined yet: then its shorter answer stands, as in 0.3.5, so the backup server's list
-  cannot lead the wallet to pay twice with the same coins (SECURITY.md, "The second Cairn server").
+  cannot lead the wallet to pay twice with the same coins. This serves a spend when one server is stale or wrong in
+  one answer; a main server that is wrong in both of its reads, or whose list of mined coins cannot be read within
+  1.5 s, still keeps Confirm down (SECURITY.md, "The second Cairn server").
 - A post's text was dropped after 7 days, and a sealed claim's reveal refused, when the server that answered first had
   no record of the transaction, and a server that called an unmined seal mined made the wallet publish its secret
   early (0.3.5). One server's "no such proposal" is now asked of the other, and a reveal checks the seal's transaction

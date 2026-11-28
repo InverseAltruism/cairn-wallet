@@ -135,10 +135,13 @@ send review's Confirm, the approval window's Approve, the token send's anchor fe
 on a balance that does not cover the request only when every host answering within 1.5 s of the first says so: a
 first answer that covers it is used at once with no other request, and only a short first answer waits up to 1.5 s
 for the other host (test/hosts-short-answer.test.mjs). Neither applies while the main host holds a pending spend
-of this account's coins: before it weighs or retries on the other host after a short or refused answer from the main
-host, the wallet reads the main host's mined coin set, and a coin there that the main host's available list leaves out
-(or a set it cannot read) keeps the main host's answer, as with one host, because a host that did not take that
-payment lists its coins as free (test/hosts-pending-spend.test.mjs). A
+of this account's coins: after a short or refused answer from the main host the wallet also reads the main host's
+mined coin set (for a gate beside the other host's read, inside the same 1.5 s), and a coin there that the main host's
+available list leaves out, or a set it cannot read within 1.5 s, keeps the main host's answer, as with one host,
+because a host that did not take that payment lists its coins as free (test/hosts-pending-spend.test.mjs). So this
+serves a spend when one default host is stale or wrong in one answer; a main host that lies in both of its reads, or
+whose mined set cannot be read, still keeps Confirm down, the price of never signing on a coin the main host holds as
+pending. A
 history reconcile pass stays on the host that answered its tip. When that is the second host, or the second host
 answered the balance whose coins the pass reads, its coin lists and its "mined" do not clear a row's maybe mark
 (below): its "mined" clears it only when the light client proves the transaction in the verified block at the height
@@ -193,8 +196,10 @@ false Activity marker), and no more. It cannot change the value of a coin the wa
 where the change goes. The tip it serves, like the main host's, sets the expiry epoch of the records the wallet builds
 (a tip served too high makes a record live longer than meant; one too low makes it expire sooner, or the network
 refuses it before anything is spent) and the height a name fee is priced at, which is never below the stored tip floor and the release's newest
-anchor (above). It answers a read only when the main host has not answered within 1.5 s or failed, so a party that
-holds it alone must also slow or stop the main host. On a submit it can answer "accepted" to everything and turn a main host's refusal into "sent"; the transaction
+anchor (above). It answers a read first only when the main host has not answered within 1.5 s or failed. When the
+main host reports a shortfall and holds no pending spend of the account, the second host's coin answer is taken, so
+that host, lying, can make Confirm live for coins that do not exist; the send it then signs cannot confirm, and its row
+keeps the "may be in flight" mark, because the main host does not hold it. On a submit it can answer "accepted" to everything and turn a main host's refusal into "sent"; the transaction
 then never confirms and its coins stay unspent, as when a lying main host answers so today. It cannot hide the main
 host's acceptance: its refusal, its duplicate answer or its silence do not end the wait, so a send the main host took
 is reported sent. It sees the address whose balance is read and every signed transaction, as the main host does.

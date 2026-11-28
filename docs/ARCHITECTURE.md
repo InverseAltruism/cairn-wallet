@@ -177,9 +177,9 @@ made again whole from the other host (`selectVerified`, `consolidate`). `firstAn
 waitMs)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
 of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS) and the merge preview. `proposalReads` (and
 `getProposal` on it) asks the other host before "no such proposal" counts and hands a reveal the other hosts'
-proposals. Before a gate or a refused selection turns to another host after the
-main host's answer, `node.ts` `othersMayServe` reads the main host's mined set: a coin its pending pool holds keeps the
-main host's answer. Only the main host's readings clear a history row's maybe mark or set
+proposals. After a short or refused answer from the main host, `node.ts`
+`othersMayServe` reads the main host's mined set (aborted at HEDGE_MS; for a gate beside the other host's read): a coin
+its pending pool holds, or a set it cannot read, keeps the main host's answer. Only the main host's readings clear a history row's maybe mark or set
 `gone` (`history.ts`). `submitEach(rpc, send)` sends to every host at once and resolves with the outcome as soon as
 `decideSubmit` decides it.
 
