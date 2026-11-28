@@ -20,6 +20,11 @@
 //      the main host, as before; (3e) both forging: VERIFY_TAMPER, nothing submitted; (3f) both short: INSUFFICIENT.
 //   4. The merge sheet's preview. RED-FIRST on 25b3c12: (4a) the second host answers first with one coin while the
 //      main host lists two 300 ms later: the preview shows two (the sheet's Confirm is live).
+//   5. Settings' coin count asks for no spend: one coin or dust is a normal state there, not a short answer.
+//      RED-FIRST on 3d56240: (5a) a funded one-coin wallet opening Settings, the second host slow: the count makes the
+//      plain read's one request and shows at once (on 3d56240 the second host's list and the mined set, and a
+//      HEDGE_MS wait); (5b) two dust coins: the same, the Merge button shown as on master. PAIRED: (5c) the merge sheet,
+//      a merge the user asked for, still weighs (as 4a, through the popup's own call).
 // In every case here the main host's mined set equals its list (it holds no pending spend); a short main list that is
 // its pending pool holding this account's payment keeps the main host's answer (test/hosts-pending-spend.test.mjs).
 // Mutations (in a copy): retry no other host in selectVerified and (3a), (3b) fail; nor in consolidate and (3c) fails.
@@ -139,6 +144,8 @@ try {
     csdMarket: () => ({ ok: false }),
     prewarmSpv: () => ({ ok: true }), pending: () => [], sealedClaims: () => [], history: () => [],
     send: (...args) => w.send(...args),
+    connectedSites: () => [],
+    consolidatePreview: (fee, forMerge) => w.consolidatePreview(fee, forMerge === true),   // background.ts's mapping
   });
   route(nodeOf([A]), nodeOf([A]));
   w = new Wallet(memoryStore());
@@ -228,8 +235,42 @@ try {
   {
     nextMinute();
     route(nodeOf([A, B], { listDelay: SLOW }), nodeOf([A]));
-    const p = await node.consolidatePreview(DEFAULT_RPC, ADDR, 1e6);
+    const p = await node.consolidatePreview(DEFAULT_RPC, ADDR, 1e6, true);
     check(`(4a) the second host's one coin first, the main host's two 300 ms later: the preview counts two (${p.coins})`, p.ok === true && p.coins === 2);
+  }
+
+  console.log("5. Settings' coin count and the merge sheet (real popup.ts)");
+  const settings = async () => {
+    byId("btn-send-back").click(); await flush();
+    byId("settings").hidden = true;   // closed, so the click opens it
+    const t0 = realNow();
+    byId("btn-settings").click();
+    for (let i = 0; i < 400 && byId("coins-info").textContent === "…"; i++) await sleep(5);
+    return realNow() - t0;
+  };
+  const listReads = () => log.filter((e) => /\/utxos(-all)?\//.test(e.u)).map((e) => `${e.host} ${e.u.includes("/utxos-all/") ? "/utxos-all" : "/utxos"}`);
+  const D1 = mkCoin(5e5, 2), D2 = mkCoin(5e5, 3);
+  {
+    nextMinute();
+    route(nodeOf([A]), nodeOf([A], { listDelay: SLOW }));
+    const ms = await settings();
+    check(`(5a) one coin, the second host slow: one request and no wait (${listReads().join(", ")}; ${ms} ms; "${byId("coins-info").textContent}")`,
+      listReads().join(",") === "main /utxos" && ms < 300 && /You have 1 spendable coin/.test(byId("coins-info").textContent));
+  }
+  {
+    nextMinute();
+    route(nodeOf([D1, D2]), nodeOf([D1, D2], { listDelay: SLOW }));
+    const ms = await settings();
+    check(`(5b) two dust coins, the second host slow: one request and no wait, Merge shown (${listReads().join(", ")}; ${ms} ms; hidden ${byId("btn-consolidate").hidden})`,
+      listReads().join(",") === "main /utxos" && ms < 300 && byId("btn-consolidate").hidden === false);
+  }
+  {
+    nextMinute();
+    route(nodeOf([A, B], { listDelay: SLOW }), nodeOf([A]));
+    byId("btn-consolidate").click();
+    for (let i = 0; i < 600 && byId("cs-merge").textContent !== "2"; i++) await sleep(10);
+    check(`(5c) paired: the merge sheet weighs the second host's one coin against the main host's two (merge ${byId("cs-merge").textContent}, Confirm disabled ${byId("btn-consolidate-confirm").disabled})`,
+      byId("cs-merge").textContent === "2" && byId("btn-consolidate-confirm").disabled === false);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

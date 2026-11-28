@@ -104,8 +104,8 @@ try {
   }
   {
     const { w, addr } = await afterPending([A, B], A);
-    const preview = await node.consolidatePreview(DEFAULT_RPC, addr, 1e6);
-    check(`(1c) the merge preview keeps the main host's one coin (${preview.coins})`, preview.ok === true && preview.coins === 1);
+    const preview = await node.consolidatePreview(DEFAULT_RPC, addr, 1e6, true);   // the merge sheet's read
+    check(`(1c) the merge sheet's preview keeps the main host's one coin (${preview.coins})`, preview.ok === true && preview.coins === 1);
     nextMinute();
     route(host([B], [A, B], conflict), host([A, B]));
     const r = await w.consolidate(1e6);

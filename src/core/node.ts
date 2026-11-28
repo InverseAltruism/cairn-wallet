@@ -976,8 +976,10 @@ async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Ma
 // one run would merge, their REPORTED total and the resulting single-coin value. Display only:
 // consolidate() re-derives everything from chain-verified values before signing, so a hostile RPC
 // inflating this preview gains nothing (the signed tx uses verified totals or refuses).
-// The sheet keeps Confirm down on fewer than two coins or a merge that cannot cover the fee: a first answer showing that
-// is weighed against the other host's answer within HEDGE_MS of it, as the balance gates are (node.ts balance).
+// The sheet keeps Confirm down on fewer than two coins or a merge that cannot cover the fee. `forMerge`: the read of the
+// sheet, a merge the user asked for: a first answer showing either is weighed against the other host's answer within
+// HEDGE_MS of it, as the balance gates are (node.ts balance). Settings' coin count asks for no spend, so one coin or
+// dust is a normal state there and its read is firstAnswer's (test/hosts-short-answer.test.mjs 5).
 type MergePreview = { ok: boolean; coins?: number; truncated?: boolean; merge?: number; total?: number; out?: number; error?: string };
 function mergePreviewOf({ utxos, truncated }: Balance, fee: number): MergePreview {
   const pool = spendableCoins(utxos).sort((a, b) => a.value - b.value);
@@ -986,10 +988,12 @@ function mergePreviewOf({ utxos, truncated }: Balance, fee: number): MergePrevie
   for (const c of pool.slice(0, merge)) { total += c.value; if (!Number.isSafeInteger(total)) return { ok: false, error: "coin values out of range" }; }
   return { ok: true, coins: pool.length, truncated, merge, total, out: Math.max(0, total - Number(fee)) };
 }
-export async function consolidatePreview(rpc: string, addr: string, fee: number): Promise<MergePreview> {
+export async function consolidatePreview(rpc: string, addr: string, fee: number, forMerge = false): Promise<MergePreview> {
   try {
+    const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
+    if (!forMerge) return mergePreviewOf((await firstAnswer(rpc, read)).value, fee);
     const merges = (b: Balance) => { const m = mergePreviewOf(b, fee); return m.ok && Number(m.coins) >= 2 && Number(m.out) > 0; };
-    return mergePreviewOf((await firstAnswerUnless(rpc, (h, stop) => balanceAt(h, addr, stop), merges, HEDGE_MS, (f, stop) => othersMayServe(rpc, addr, f, stop))).value, fee);
+    return mergePreviewOf((await firstAnswerUnless(rpc, read, merges, HEDGE_MS, (f, stop) => othersMayServe(rpc, addr, f, stop))).value, fee);
   } catch { return { ok: false, error: "node unreachable" }; }
 }
 
