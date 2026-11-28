@@ -281,7 +281,9 @@ Beside it:
   and lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
   repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over csd-crypto `authorOf`: the owner of the coin
   input 0 spends, test/namespv-fillspv-parity.test.mjs), signer recovery, the coinbase test, `paidTo` and the event
-  mapping. Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
+  mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
+  test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks; the two forms where
+  they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
   and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
 
 SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
@@ -435,8 +437,9 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
   - the field checks `src/core/siwc.ts` shares with csd-siwc (KEEP-IN-SYNC comment);
   - `src/core/csdtx.ts` calls itself the browser twin of the server codec and carries no marker; the golden vectors in
     `test/selftest.ts` pin it;
-  - `toChainEvent` in `src/core/spvbind.ts` mirrors the event shapes of the cairnx scanner, which lives in another
-    repo; test/namespv.test.mjs replays them through the vendored resolver.
+  - `toChainEvent` in `src/core/spvbind.ts` maps a bound tx to a resolver event beside the bundle's `eventOfTx`;
+    test/spvbind-eventoftx-parity.test.mjs holds the two equal and test/namespv.test.mjs replays the events through
+    the vendored resolver.
 - `npm run lint` (Biome, `biome.json`) reports empty blocks in `src/` and `test/` as warnings (`noEmptyBlockStatements`
   is `warn`; the run's last line gives the count), so that rule does not fail CI yet.
 - Comment essays and audit IDs in `src/` are trimmed per module, not as drive-by edits.
