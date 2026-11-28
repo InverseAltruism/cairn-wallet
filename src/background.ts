@@ -209,7 +209,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "switchAccount": { const r = await wallet.switchAccount(args[0]); await emitConnected("accountsChanged", []); return r; }
     case "renameAccount": return wallet.renameAccount(args[0], args[1]);
     case "removeAccount": return wallet.removeAccount(args[0], args[1]); // args[1] = password (A2: imported-key removal re-auth)
-    case "balance": return wallet.balance();
+    case "balance": return wallet.balance(args[0]); // args[0] = a review gate's amount (node.ts balance), absent for the plain read
     case "csdMarket": return wallet.csdMarket(); // the balance's USD line (display only; popup-only, READ_ONLY)
     // BP4/N11: prewarm the shared PoW light client off the click path (popup open), so the first fill or name
     // verify skips the O(chain) snapshot restore. Popup-only (never in DAPP_METHODS): it spends no funds and

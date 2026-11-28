@@ -59,6 +59,43 @@ export function firstAnswer<T>(rpc: string, read: (host: string) => Promise<T>):
   });
 }
 
+/**
+ * firstAnswer's answer, and `later()`: the other hosts of `rpc` in host order, each with its answer to `read`, the read
+ * firstAnswer already started or one started at that call. Nothing more is asked of any host until `later()` is
+ * called, so a caller that takes the first answer makes firstAnswer's requests exactly.
+ */
+export async function firstAnswerThen<T>(rpc: string, read: (host: string) => Promise<T>): Promise<{ value: T; host: string; later: () => { host: string; answer: Promise<T> }[] }> {
+  const started = new Map<string, Promise<T>>();
+  const first = await firstAnswer(rpc, (h) => { const p = read(h); started.set(h, p); return p; });
+  const later = () => hostsFor(rpc).filter((h) => h !== first.host).map((host) => {
+    const answer = started.get(host) ?? read(host);
+    answer.catch(() => undefined);   // each caller awaits the answers it uses; one it never reaches is not a rejection
+    return { host, answer };
+  });
+  return { ...first, later };
+}
+
+/**
+ * firstAnswer's answer when `enough` takes it. Otherwise the other hosts' answers that come within `waitMs` of it
+ * (all of them, each ended by its own timeout, when `waitMs` is omitted) are weighed too, and the first that `enough`
+ * takes wins; with none, the first answer stands. The extra wait and requests happen only when the first answer is
+ * not enough: a gate that one host's short answer would close stands only when every host answering in time agrees.
+ */
+export async function firstAnswerUnless<T>(rpc: string, read: (host: string) => Promise<T>, enough: (v: T) => boolean, waitMs?: number): Promise<{ value: T; host: string }> {
+  const first = await firstAnswerThen(rpc, read);
+  const fallback = { value: first.value, host: first.host };
+  if (enough(first.value)) return fallback;
+  const others = first.later();
+  if (!others.length) return fallback;
+  return new Promise((resolve) => {
+    let left = others.length, done = false;
+    const finish = (a: { value: T; host: string }) => { if (done) return; done = true; if (timer !== undefined) clearTimeout(timer); resolve(a); };
+    const timer = waitMs === undefined ? undefined : setTimeout(() => finish(fallback), waitMs);
+    const miss = () => { if (--left === 0) finish(fallback); };
+    for (const { host, answer } of others) answer.then((value) => (enough(value) ? finish({ value, host }) : miss()), miss);
+  });
+}
+
 export type HostAnswer = { host: string; verdict: HostVerdict };
 /**
  * One signed transaction sent to every host of `rpc` at once, and its outcome (submitverdict.ts decideSubmit) as soon

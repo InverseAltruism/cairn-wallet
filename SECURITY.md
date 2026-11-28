@@ -116,7 +116,14 @@ short. After a main failure, or a read the second host answered first, the secon
 main answer ends that window. With both hosts healthy the second host gets no
 read at all. The popup says "Using Cairn's backup server." under a balance it answered. One spend reads one host: the
 host that answered its coin list answers every source transaction read, so the coin-value check above runs on that
-host exactly as on the main host, and a forged body there refuses `VERIFY_TAMPER` (test/hosts-spend-pin.test.mjs). A
+host exactly as on the main host, and a forged body there refuses that host's selection (test/hosts-spend-pin.test.mjs).
+A selection one host refuses (a forged or unreadable source transaction, a coin list too short, coins it cannot
+prove) is made again whole from the other host before the spend is refused, so one host's coin answer does not refuse
+a spend the other serves; `VERIFY_TAMPER` then means no host that answered served a selection that verifies. The
+send review's Confirm, the approval window's Approve, the token send's anchor fee check and the merge sheet stay down
+on a balance that does not cover the request only when every host answering within 1.5 s of the first says so: a
+first answer that covers it is used at once with no other request, and only a short first answer waits up to 1.5 s
+for the other host (test/hosts-short-answer.test.mjs). A
 history reconcile pass stays on the host that answered its tip. When that is the second host, or the second host
 answered the balance whose coins the pass reads, its coin lists and its "mined" do not clear a row's maybe mark
 (below): its "mined" clears it only when the light client proves the transaction in the verified block at the height

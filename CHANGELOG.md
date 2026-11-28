@@ -10,6 +10,12 @@
   spent by another transaction), and the wallet then let a second buy of the same offer through beside the first
   (0.3.5). Only the main server's answers mark a buy that way now. The cost: with the main server down, a second buy
   after a first that truly failed waits out the existing 30 minutes from the first one's last send.
+- A balance from the server that answered first that did not cover a send kept Confirm down (the send review, the
+  approval window, the merge sheet) or ended a token send's review, and one server's coin list that was short or
+  carried a coin whose source does not check refused the send, although the other server would have served it
+  (0.3.5). Such a gate now stands only when each server answering within 1.5 s of the first agrees; the wait applies
+  only when the first answer falls short, so a funded wallet's review is as fast as before. A spend one server's coins
+  refuse is selected again from the other server before it is refused (SECURITY.md, "The second Cairn server").
 - The block headers sync in the background once the balance has answered, so a name check after it finds them
   there: up to five header pages at a time (two at first, more while pages come back fast, one after a page times
   out, so a slow connection is not split past its time limit and one connection stays free for the balance and

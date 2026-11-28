@@ -79,7 +79,9 @@ Signing and funds:
   only returns to the wallet's own address. A dApp can pass outputs, never UTXOs or a change address.
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,
-  never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs).
+  never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs). With Cairn's two
+  servers each class is one server's verdict: a selection one server refuses is made again whole from the other
+  before the spend is refused (test/hosts-short-answer.test.mjs).
 - Fee caps refuse, never rebuild.
 - What you see is what you sign: frozen review snapshots; confirm-time name re-resolve (another address or a proven
   lapse refuses; a look-up that cannot check again, a verified-regression or a lapse the review did not show asks a

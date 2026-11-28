@@ -614,8 +614,10 @@ export class Wallet {
     return { total, to: os.length === 1 ? String(os[0]?.to) : `${os.length} recipients` };
   }
 
-  balance() {
-    const answer = node.balance(this.rpc, this.addr());
+  // `need`: the amount a gate compares the balance with (node.ts balance); anything but a non-negative safe integer reads
+  // as none, the plain read.
+  balance(need?: unknown) {
+    const answer = node.balance(this.rpc, this.addr(), Number.isSafeInteger(need) && Number(need) >= 0 ? Number(need) : undefined);
     answer.then(() => this.releaseHeaders(), () => this.releaseHeaders());
     return answer;
   }

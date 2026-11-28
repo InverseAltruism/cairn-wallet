@@ -513,7 +513,7 @@ async function fillBalance(r: any) {
   if (balForId === r.id) return; balForId = r.id;
   const gen = paintGen;   // a same-id repaint's read owns #cost and balShort; this one must not override it
   try {
-    const b = await call("balance");
+    const b = await call("balance", debitOf(r));
     if (gen !== paintGen || renderedId !== r.id) return;
     const el = document.getElementById("bal-after");
     if (el) { el.textContent = `${fmtBalance(b.confirmed)} → ~${fmtBalance(b.confirmed - debitOf(r))} CSD`; el.className = ""; }

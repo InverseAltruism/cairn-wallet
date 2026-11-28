@@ -32,7 +32,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "switchAccount": return w.switchAccount(args[0]);
     case "renameAccount": return w.renameAccount(args[0], args[1]);
     case "removeAccount": return w.removeAccount(args[0], args[1]);
-    case "balance": return w.balance();
+    case "balance": return w.balance(args[0]);
     case "csdMarket": return w.csdMarket();
     case "prewarmSpv": { w.syncSpv(); return { ok: true }; }
     case "epoch": return w.epoch();
