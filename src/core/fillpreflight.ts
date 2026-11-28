@@ -9,7 +9,7 @@ import type { MintedProvenOfferTerms, OfferProgress } from "./fillspv.js";
 import { refuse } from "./refuse.js";
 import { fillOf, type AttestFields } from "./signfields.js";
 import { secondSourceOfferConflict, reservationRecordVerdict, secondSourceUnanswered, startSecondSourceRead, okBody, type SecondSourceRead, type ReservationUnconfirmed } from "./offerxcheck.js";
-import { CLARVIS_TRADE_API } from "./endpoints.js";
+import { CLARVIS_TRADE_API } from "./sources.js";
 import { OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { heightOf, lowestChainHeight } from "./chainbound.js";
 import { offerStatusWord } from "./servedtext.js";

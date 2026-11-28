@@ -9,6 +9,7 @@ import { currentExplorer } from "./popup-state.js";
 import { openPanel } from "./popup-panels.js";
 import { refreshBalance } from "./popup-balance.js";
 import { EXTERNAL_ICON, whenText } from "./popup-history.js";
+import { netFetch } from "../core/net.js";
 
 $("btn-post-t").addEventListener("click", () => { if (openPanel("post-form")) populateDomains(); });
 // Fill the category dropdown from the live Cairn board (/api/domains), with a
@@ -24,7 +25,7 @@ async function populateDomains() {
   if (!domainsCache) {
     try {
       const st = await call("status");
-      const j = await (await fetch(`${st.api}/api/domains`)).json();
+      const j = await (await netFetch(`${st.api}/api/domains`, {})).json();
       if (j && Array.isArray(j.domains) && j.domains.length) { domains = j.domains.map((d: any) => d.key); domainsCache = domains; }
     } catch { /* offline → fallback vocabulary */ }
   }

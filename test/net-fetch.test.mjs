@@ -1,0 +1,142 @@
+// netFetch (src/core/net.ts), the one place a request leaves the wallet, and the origin rule it applies (sources.ts).
+//   (1) the allowlist is the manifest's connect-src: every host and loopback form it names passes, nothing else does;
+//       a refused origin throws NetError "origin" before anything is sent.
+//   (2) every request carries credentials "omit" and the caller's method, headers and body; the honest answer (status,
+//       headers, JSON) arrives unchanged.
+//   (3) timeouts: 12 s for a read and 20 s for a POST unless the caller names its own; a timeout is NetError "timeout"
+//       named TimeoutError; the caller's own abort is thrown with its own reason; no response is NetError "transport"
+//       with the platform's message.
+//   (4) the body cap: a body over 16 MiB (streamed, or declared by Content-Length) is NetError "cap"; one of exactly
+//       16 MiB is read whole.
+//   (5) an opaque answer passes through untouched; 204 and 304 have a null body.
+//   (6) csdClient: the vendored client's requests go through netFetch, so its default (the global fetch) is never
+//       reached and its origin is checked.
+// Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); drop credentials (2).
+// The refused redirect (a 302 to a loopback node) waits for `redirect: "error"`, which the wallet sets once the server
+// contract records that no route answers 3xx.
+// Run: npx tsx test/net-fetch.test.mjs   (offline)
+// routes the second host itself
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { netFetch, csdClient, NetError, CAP_BYTES, GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "../src/core/net.ts";
+import { originAllowed, DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
+import { checker } from "./helpers/check.mjs";
+
+const { check, done } = checker("=== netFetch: one way out ===");
+const manifest = JSON.parse(readFileSync(join(import.meta.dirname, "..", "public", "manifest.json"), "utf8"));
+const connectSrc = manifest.content_security_policy.extension_pages.match(/connect-src([^;]*)/)[1].trim().split(/\s+/);
+
+// AbortSignal.timeout's timer does not hold Node's event loop open; this does while a request waits on one.
+const alive = setInterval(() => undefined, 1_000);
+const sent = [];
+let answer = () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init }); return answer(url, init); };
+
+// (1) the allowlist against connect-src
+{
+  const fromCsp = connectSrc.filter((t) => t !== "'self'").map((t) => t.replace(":*", ":8789"));
+  check(`(1) every connect-src origin passes (${fromCsp.join(", ")})`, fromCsp.length === 5 && fromCsp.every((o) => originAllowed(o + "/x")));
+  const refused = ["https://evil.example", "https://cairn-substrate.com.evil.example", "http://cairn-substrate.com", "https://127.0.0.1:8789", "http://[::1]:8789",
+    "https://user:pw@cairn-substrate.com", "https://wallet.cairn-pool.com", "ftp://127.0.0.1", "not a url", "chrome-extension://x/popup.html"];
+  check(`(1) nothing outside connect-src passes (${refused.length} cases)`, refused.every((u) => !originAllowed(u)));
+  sent.length = 0;
+  let e;
+  try { await netFetch("https://evil.example/api/rpc/tip", {}); } catch (x) { e = x; }
+  check(`(1) a refused origin throws NetError origin before anything is sent (${e?.cls}, ${sent.length} sent)`, e instanceof NetError && e.cls === "origin" && sent.length === 0);
+}
+
+// (2) credentials and the caller's fields; the honest answer
+{
+  sent.length = 0;
+  answer = () => new Response(JSON.stringify({ height: 7 }), { status: 429, headers: { "content-type": "application/json", "retry-after": "12" } });
+  const r = await netFetch(`${DEFAULT_RPC}/tx/submit`, { method: "POST", headers: { "content-type": "application/json" }, body: "{\"tx\":1}" });
+  const i = sent[0]?.init;
+  check("(2) a POST carries credentials omit, its method, headers and body", i?.credentials === "omit" && i.method === "POST" && i.headers["content-type"] === "application/json" && i.body === "{\"tx\":1}");
+  check("(2) the answer arrives with its status, headers and body", r.status === 429 && r.ok === false && r.headers.get("retry-after") === "12" && (await r.json()).height === 7);
+  answer = () => new Response("{}", { status: 200 });
+  for (const u of [`${BACKUP_RPC}/tip`, `${DEFAULT_TRADE_API}/cairnx/resolve/x`, "http://127.0.0.1:8789/tip", "http://localhost:1/x", "https://localhost:2/x"]) await netFetch(u, {});
+  check(`(2) every request carries credentials omit (${sent.length} requests)`, sent.length === 6 && sent.every((s) => s.init.credentials === "omit"));
+}
+
+// (3) timeouts and failures
+{
+  const asked = [];
+  const realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => { asked.push(ms); return realTimeout.call(AbortSignal, ms); };
+  answer = () => new Response("{}", { status: 200 });
+  await netFetch(`${DEFAULT_RPC}/tip`, {});
+  await netFetch(`${DEFAULT_RPC}/tx/submit`, { method: "POST", body: "{}" });
+  await netFetch(`${DEFAULT_RPC}/tip`, { timeoutMs: 8000 });
+  AbortSignal.timeout = realTimeout;
+  check(`(3) the default timeouts are ${GET_TIMEOUT_MS} ms for a read and ${POST_TIMEOUT_MS} ms for a POST; a caller's own wins (${asked.join(", ")})`, asked.join() === "12000,20000,8000");
+  const fired = AbortSignal.timeout(1);
+  await new Promise((ok) => setTimeout(ok, 20));
+  const platformTimeout = fired.reason?.message;
+  const hang = (_u, init) => new Promise((_r, rej) => init.signal.addEventListener("abort", () => rej(init.signal.reason), { once: true }));
+  answer = hang;
+  let e;
+  try { await netFetch(`${DEFAULT_RPC}/tip`, { timeoutMs: 30 }); } catch (x) { e = x; }
+  check(`(3) a timeout is NetError timeout named TimeoutError, with the platform's message (${e?.cls}, ${e?.name}, ${e?.message})`, e instanceof NetError && e.cls === "timeout" && e.name === "TimeoutError" && e.message === platformTimeout);
+  const ctl = new AbortController(), reason = new Error("the window went away");
+  setTimeout(() => ctl.abort(reason), 20);
+  try { await netFetch(`${DEFAULT_RPC}/tip`, { signal: ctl.signal }); e = undefined; } catch (x) { e = x; }
+  check("(3) the caller's own abort is thrown with its own reason", e === reason);
+  answer = () => { throw new TypeError("Failed to fetch"); };
+  try { await netFetch(`${DEFAULT_RPC}/tip`, {}); e = undefined; } catch (x) { e = x; }
+  check(`(3) no response is NetError transport with the platform's message (${e?.message})`, e instanceof NetError && e.cls === "transport" && e.message === "Failed to fetch");
+  // a body that stalls past the timeout is a timeout too: the whole response is read under it
+  answer = (_u, init) => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true }); } }), { status: 200 });
+  try { await netFetch(`${DEFAULT_RPC}/tip`, { timeoutMs: 30 }); e = undefined; } catch (x) { e = x; }
+  check(`(3) a body that stalls past the timeout is NetError timeout (${e?.cls})`, e instanceof NetError && e.cls === "timeout");
+}
+
+// (4) the cap
+{
+  const streamOf = (n, chunk = 1 << 20) => new ReadableStream({
+    pull(c) { if (n <= 0) { c.close(); return; } const k = Math.min(chunk, n); n -= k; c.enqueue(new Uint8Array(k).fill(32)); },
+  });
+  let e, r;
+  answer = () => new Response(streamOf(CAP_BYTES + 1), { status: 200 });
+  try { await netFetch(`${DEFAULT_RPC}/block/0x00`, {}); e = undefined; } catch (x) { e = x; }
+  check(`(4) a streamed body over ${CAP_BYTES} bytes is NetError cap (${e?.cls})`, CAP_BYTES === 16 * 1024 * 1024 && e instanceof NetError && e.cls === "cap");
+  answer = () => new Response(streamOf(CAP_BYTES), { status: 200 });
+  r = await netFetch(`${DEFAULT_RPC}/block/0x00`, {});
+  check("(4) a body of exactly the cap is read whole", (await r.arrayBuffer()).byteLength === CAP_BYTES);
+  let pulled = 0;
+  answer = () => new Response(new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(10)); } }), { status: 200, headers: { "content-length": String(CAP_BYTES + 1) } });
+  try { await netFetch(`${DEFAULT_RPC}/block/0x00`, {}); e = undefined; } catch (x) { e = x; }
+  check(`(4) a declared length over the cap is NetError cap without reading on (${e?.cls}, ${pulled} pulls)`, e instanceof NetError && e.cls === "cap" && pulled <= 1);
+  answer = () => new Response(streamOf(2000, 100), { status: 200 });
+  try { await netFetch(`${DEFAULT_RPC}/tip`, { capBytes: 1000 }); e = undefined; } catch (x) { e = x; }
+  check("(4) a caller's own cap is applied", e instanceof NetError && e.cls === "cap");
+}
+
+// (5) opaque, 204, 304
+{
+  const opaque = { type: "opaque", status: 0, ok: false, body: null, headers: new Headers() };
+  answer = () => opaque;
+  check("(5) an opaque answer passes through untouched", (await netFetch(`${DEFAULT_RPC}/tip`, { mode: "no-cors" })) === opaque);
+  for (const status of [204, 304]) {
+    answer = () => new Response(null, { status });
+    const r = await netFetch(`${DEFAULT_RPC}/tip`, {});
+    check(`(5) a ${status} has a null body`, r.status === status && r.body === null);
+  }
+}
+
+// (6) csdClient
+{
+  sent.length = 0;
+  answer = () => new Response(JSON.stringify({ height: 9 }), { status: 200 });
+  const t = await csdClient({ baseUrl: DEFAULT_RPC, timeoutMs: 12_000 }).tip();
+  check(`(6) a csdClient read goes through netFetch (credentials ${sent[0]?.init?.credentials}, height ${t?.height})`, t?.height === 9 && sent.length === 1 && sent[0].init.credentials === "omit");
+  const via = [];
+  await csdClient({ baseUrl: DEFAULT_RPC }, (u, i) => { via.push(u); return netFetch(u, i); }).tip();
+  check("(6) a csdClient built with a counted wrapper reads through it", via.length === 1 && via[0] === `${DEFAULT_RPC}/tip`);
+  sent.length = 0;
+  let e;
+  try { await csdClient({ baseUrl: "https://evil.example/api/rpc" }).tip(); } catch (x) { e = x; }
+  check(`(6) a csdClient to another origin is refused before anything is sent (${e?.cls}, ${sent.length} sent)`, e instanceof NetError && e.cls === "origin" && sent.length === 0);
+}
+
+clearInterval(alive);
+done("net-fetch");

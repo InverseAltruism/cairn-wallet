@@ -128,7 +128,7 @@ const srcWithFloor = (nodeTip, floorTip) => source(blocks, nodeTip, { verifiedTi
 // verifyNameUnion over the primary and clarvis sources, the served resolve answer first. ──
 {
   const { resolveName, verifyName } = await import("../src/core/names.ts");
-  const { CLARVIS_TRADE_API } = await import("../src/core/endpoints.ts");
+  const { CLARVIS_TRADE_API } = await import("../src/core/sources.ts");
   const PRIM = "https://cairn-substrate.com/trade/api";
   const ATTACKER = "0x" + "ee".repeat(20);
   const origFetch = globalThis.fetch;

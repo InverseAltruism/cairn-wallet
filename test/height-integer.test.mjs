@@ -36,7 +36,7 @@ check("lowestChainHeight of a non-integer floor is the anchor", FRACT.every((f) 
 check("floorAdvance: a fractional served tip advances nothing; an integer within the cushion still does", floorAdvance(0, ANCHOR + 0.5, ANCHOR) === 0 && floorAdvance(0, ANCHOR + 5, ANCHOR) === ANCHOR + 5);
 
 // A. prepare() with /tip serving a fraction within the sync cushion of the verified tip.
-const API = "https://cairn-substrate.test", RPC = `${API}/api/rpc`;
+const API = "http://127.0.0.1:1", RPC = `${API}/api/rpc`;
 for (const [served, stores] of [[NEWEST + 0.5, 0], [NEWEST + 11.25, 0], [NEWEST + 5, NEWEST + 5]]) {
   const net = {};
   serveFixture(net);

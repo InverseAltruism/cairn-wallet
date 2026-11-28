@@ -4,6 +4,7 @@
 // starts is cancelled and asked again later (`onForeground`). One count per worker: the
 // service worker is the wallet's one network user (the popup and the approval window read little of their own).
 // docs/DESIGN-namespv-scaling.md, "The sync and its runner"; test/netgate.test.mjs.
+import { netFetch, type NetFetch } from "./net.js";
 
 /** A background page waits until no foreground request has been in flight for this long: the requests of one send
  *  follow each other within it (the coins, their source transactions, the submit), so a page does not slip between. */
@@ -53,8 +54,8 @@ export function onForeground(f: () => void): () => void {
   return () => { starts.delete(f); };
 }
 
-/** `fetch`, counted as foreground until the response's headers arrive or the request fails. */
-export const foregroundFetch: typeof fetch = (input, init) => foreground(() => fetch(input, init));
+/** netFetch, counted as foreground until its response is read or the request fails. */
+export const foregroundFetch: NetFetch = (u, i) => foreground(() => netFetch(u, i));
 
 /** True while a foreground request is in flight or ended less than QUIET_MS ago. */
 export const foregroundBusy = (): boolean => inFlight > 0 || performance.now() - lastEnd < QUIET_MS;
@@ -77,21 +78,4 @@ export function foregroundQuiet(signal?: AbortSignal): Promise<void> {
     wakers.add(check);
     check();
   });
-}
-
-/** A signal that aborts with the first of `signals` to abort, and its reason: AbortSignal.any, which not every engine
- *  the manifest admits has. `done()` removes the listeners it added, so a long-lived signal (the source's) holds none
- *  for a request that has settled (test/namespv-no-signal-any.test.mjs). */
-export function following(signals: readonly AbortSignal[]): { signal: AbortSignal; done(): void } {
-  const ctl = new AbortController();
-  const added: [AbortSignal, () => void][] = [];
-  const done = () => { for (const [s, f] of added.splice(0)) s.removeEventListener("abort", f); };
-  for (const s of signals) {
-    if (s.aborted) { ctl.abort(s.reason); break; }
-    const f = () => { ctl.abort(s.reason); done(); };
-    s.addEventListener("abort", f, { once: true });
-    added.push([s, f]);
-  }
-  if (ctl.signal.aborted) done();
-  return { signal: ctl.signal, done };
 }

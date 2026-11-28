@@ -17,9 +17,9 @@ const nativeAny = AbortSignal.any;
 delete AbortSignal.any;
 check("setup: this engine has no AbortSignal.any", typeof AbortSignal.any === "undefined");
 const { liveSpvSource, flushSpvStoreWrites } = await import("../src/core/namespv.ts");
-const { following } = await import("../src/core/netgate.ts");
+const { following } = await import("../src/core/net.ts");
 
-const API = "https://cairn-substrate.test", CH = 4096;
+const API = "http://127.0.0.1:1", CH = 4096;
 const net = { tip: SEAL_TOP };
 serveFixture(net);
 const served = globalThis.fetch;

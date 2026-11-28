@@ -14,7 +14,7 @@ const { check, done } = checker("the session pin after a reset belongs to the ne
 const C = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts"; export { sealRecord, checkSeals } from "./src/core/spvseal.ts"; export { LightClient, serializeHeader } from "./src/vendor/cairnx-spv.js"; export { Wallet } from "./src/core/wallet.ts"; export { memoryStore } from "./src/core/storage.ts";', { powList: true });
 
 const CH = 4096, SEED = 46, HB = 84, FX = 141000, X_TIP = 143359, MINED = 64;
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const topOf = (k) => k * CH + CH - 1;
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const sha256d = (b) => createHash("sha256").update(createHash("sha256").update(b).digest()).digest();
@@ -101,7 +101,7 @@ check(`  after its sync it answers the real chain (${which(await srcB.hashAt(H))
 // The honest path: vault B's own pin is written, and the next source of B (an endpoint change) seeds at it.
 const pinB = await session.get("spvPin");
 check(`vault B's sync writes its own pin (${pinB ? `at ${pinB.tip}, ${pinB.hash === hashOf(pinB.tip) ? "real" : "other"}` : "none"})`, pinB?.tip === X_TIP && pinB.hash === hashOf(X_TIP));
-await w.setApi("https://cairn-substrate.test/other");
+await w.setApi("http://127.0.0.1:1/other");
 const srcB2 = await w.spvSource();
 check(`  and B's next source seeds at that pin (${seeded[2]?.join(" ")}) and answers the real chain (${which(await srcB2.hashAt(H))})`,
   seeded.length === 3 && seeded[2].includes(`${X_TIP}/${SEED}`) && !seeded[2].some((c) => c.startsWith(`${SEAL_NEWEST}/`)) && (await srcB2.hashAt(H)) === hashOf(H));

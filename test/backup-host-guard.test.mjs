@@ -24,7 +24,7 @@ check(`(1) all ${stubbing.length} files that stub fetch import the helper or rou
 // The helper in a child process: the second host sent a body the main host received (honest), or another one.
 const tsx = join(here, "..", "node_modules", "tsx", "dist");
 const helperUrl = pathToFileURL(join(here, "helpers", "backup-host.mjs")).href;
-const endpointsUrl = pathToFileURL(join(here, "..", "src", "core", "endpoints.ts")).href;
+const endpointsUrl = pathToFileURL(join(here, "..", "src", "core", "sources.ts")).href;
 const dir = mkdtempSync(join(tmpdir(), "backup-host-"));
 function child(secondBody) {
   const f = join(dir, `c${Math.random().toString(36).slice(2)}.mjs`);

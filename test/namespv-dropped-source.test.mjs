@@ -11,7 +11,7 @@ import { sealKeyGetter } from "../src/core/spvseal.ts";
 import { importKeyRaw } from "../src/core/keystore.ts";
 
 const { check, done } = checker("a dropped header source requests and writes nothing more");
-const API = "https://cairn-substrate.test", CH = 4096;
+const API = "http://127.0.0.1:1", CH = 4096;
 const topOf = (k) => k * CH + CH - 1;
 const net = { tip: SEAL_TOP };
 serveFixture(net);

@@ -13,7 +13,7 @@ import { mountApproveWindow, loadApprove, flush, sleep } from "./helpers/approve
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("an attest's target, for the cancel title:");
-const RPC = "https://rpc.example/api/rpc";
+const RPC = "http://127.0.0.1:4/api/rpc";
 const ME = "0x" + "a1".repeat(20), THEM = "0x" + "b2".repeat(20);
 const id = (b) => "0x" + b.repeat(32);
 const OFFER = offer({ give: { ticker: "AAA", amount: "10" }, want: { value: "100000000" } });

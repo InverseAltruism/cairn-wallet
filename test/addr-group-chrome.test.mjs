@@ -78,7 +78,7 @@ try {
   for (const [name, r, want] of CASES) {
     const req = { id: "r-" + name, origin: "https://dapp.example", ...r };
     const { page, ctx, errors } = await openWalletPage(browser, "approve", {
-      status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "https://x.invalid" },
+      status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "http://127.0.0.1:19" },
       balance: { confirmed: 1e11 }, history: [], pending: [req], tip: 120_000, epoch: 4_000, tipFloor: 0, sealedClaims: [], tokenDisplayMeta: {},
     }, { viewport: { width: APPROVE_WINDOW.width, height: APPROVE_WINDOW.height - APPROVE_FRAME_PX } });
     try {

@@ -126,7 +126,7 @@ const { byId, registry, El } = installFakeDom();
 for (const id of APPROVE_IDS) registry.set(id, new El(id));
 const state = { pending: [], balance: 100e8, resolves: 0, views: 0, view: null };
 const h = {
-  status: () => ({ unlocked: true, accounts: [{ label: "A1", addr: ME }], active: 0, addr: ME, tradeApi: "https://x/trade/api" }),
+  status: () => ({ unlocked: true, accounts: [{ label: "A1", addr: ME }], active: 0, addr: ME, tradeApi: "http://127.0.0.1:16/trade/api" }),
   pending: () => state.pending,
   balance: () => ({ confirmed: state.balance }),
   history: () => [],

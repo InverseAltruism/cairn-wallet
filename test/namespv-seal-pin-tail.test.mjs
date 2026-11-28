@@ -13,7 +13,7 @@ import { deserializeHeader } from "../src/vendor/cairnx-spv.js";
 const t = checker("seal restore with a session pin above the next sealable top (table cut to 131,071)");
 const C = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts"; export { sealKeyGetter, sealRecord, checkSeals } from "./src/core/spvseal.ts"; export { importKeyRaw } from "./src/core/keystore.ts"; export { LightClient } from "./src/vendor/cairnx-spv.js";');
 
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const net = { tip: SEAL_TOP };
 serveFixture(net);
 const CH = 4096, SEED = 46;

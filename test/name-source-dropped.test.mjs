@@ -37,7 +37,7 @@ const C = await cutTableBundle([
 
 const F = 146000, H = 146400, TOP = 147200;
 const PRIMARY = "https://cairn-substrate.com/trade/api", CLARVIS = "https://clarvis.cairn-substrate.com/trade/api";
-const API_A = "https://cairn-substrate.com", API_B = "https://headers-b.cairn-substrate.test", API_C = "https://headers-c.cairn-substrate.test";
+const API_A = "https://cairn-substrate.com", API_B = "http://127.0.0.1:13", API_C = "http://127.0.0.1:14";
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, n = 4000) => { for (let i = 0; i < n && !f(); i++) await tick(); return f(); };
 const now = (Number(headerOf(F).time) + 60 * 86400) * 1000;

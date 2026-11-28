@@ -10,7 +10,7 @@ import { checker } from "./helpers/check.mjs";
 import { verifyNameUnion } from "../src/core/namespv.js";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, DEFAULT_TRADE_API, CLARVIS_TRADE_API } from "../src/core/endpoints.ts";
+import { DEFAULT_RPC, DEFAULT_TRADE_API, CLARVIS_TRADE_API } from "../src/core/sources.ts";
 import { reresolveUnchanged, recheckOutcome } from "../src/popup/clearsign.ts";
 import { toChainEvent } from "../src/core/spvbind.js";
 import { proposeTx, attestTx, world, source, feeOut, pick, mkFetch, addrFromPriv, buildNameClaim, ctxid, rpcTxToTx, resolve, TREASURY_ADDR } from "./_spvrig.ts";

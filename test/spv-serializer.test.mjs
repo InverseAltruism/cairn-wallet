@@ -110,7 +110,7 @@ ok("MUTATION[the shared client's pages stepped outside the serializer]: the site
 // Behavioral, through the real liveSpvSource over real mainnet headers.
 console.log("\nliveSpvSource concurrency (BP4/N11, behavioral):");
 const opts = (store) => ({
-  rpcBase: "https://spv.invalid/api/rpc", headersBase: "https://spv.invalid", anchors: FIX_ANCHORS,
+  rpcBase: "http://127.0.0.1:2/api/rpc", headersBase: "http://127.0.0.1:2", anchors: FIX_ANCHORS,
   store: async () => store, legacy: legacyOf(new Map()),
   floor: { get: async () => null, set: async () => {} },
 });

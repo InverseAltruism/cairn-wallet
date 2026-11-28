@@ -63,7 +63,7 @@ check("the poison tx's txid recomputes EXACTLY (the block's merkle bind holds)",
   const restore = serveFixture(net);
   try {
     const kv = new Map();
-    const src = await liveSpvSource({ rpcBase: "https://fixture.test/api/rpc", headersBase: "https://fixture.test", anchors: FIX_ANCHORS, store: async () => memStore(), legacy: legacyOf(kv) });
+    const src = await liveSpvSource({ rpcBase: "http://127.0.0.1:6/api/rpc", headersBase: "http://127.0.0.1:6", anchors: FIX_ANCHORS, store: async () => memStore(), legacy: legacyOf(kv) });
     const spk = await src.prevoutScriptPubkey(onChainTxid, 0);
     check(`the live prevout read proves the poison tx's output 0 (${spk})`, spk === TREASURY_ADDR.toLowerCase());
   } finally { restore(); }
@@ -78,7 +78,7 @@ check("the poison tx's txid recomputes EXACTLY (the block's merkle bind holds)",
   const restore = serveFixture(net);
   try {
     const kv = new Map();
-    const src = await liveSpvSource({ rpcBase: "https://fixture.test/api/rpc", headersBase: "https://fixture.test", anchors: FIX_ANCHORS, store: async () => memStore(), legacy: legacyOf(kv) });
+    const src = await liveSpvSource({ rpcBase: "http://127.0.0.1:6/api/rpc", headersBase: "http://127.0.0.1:6", anchors: FIX_ANCHORS, store: async () => memStore(), legacy: legacyOf(kv) });
     const { body } = await src.blockAt(H);
     const bound = await bindBlock({ blockAt: async () => ({ merkle: merkleRoot([onChainTxid]), body }) }, H);
     check("the live block read binds a served body carrying the poison expiry", bound.ok === true && bound.ids[0] === onChainTxid);

@@ -36,7 +36,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 
 const { check, done } = checker("session pin: a worker restart walks the stored suffix to the pin");
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const net = {};
 serveFixture(net);
 const HB = 84, SEED = 46;

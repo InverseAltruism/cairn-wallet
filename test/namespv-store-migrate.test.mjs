@@ -24,7 +24,7 @@ const C26 = [106496, 110591], C27 = [110592, NEWEST];
 
 // The production call shape (Wallet.spvOpts), with the store and the chrome.storage.local key as doubles.
 const opts = (store, legacy) => ({
-  rpcBase: "https://spv.invalid/api/rpc", headersBase: "https://spv.invalid", anchors: FIX_ANCHORS,
+  rpcBase: "http://127.0.0.1:2/api/rpc", headersBase: "http://127.0.0.1:2", anchors: FIX_ANCHORS,
   store: async () => store, legacy,
   floor: { get: async () => null, set: async () => {} },
 });

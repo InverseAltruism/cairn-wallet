@@ -25,7 +25,8 @@ import { attestFields, fillFields, proposeFields, sealFields } from "./signfield
 import { readNameRecord, nameActSignVerdict, CONFIRM_OTHER_OWNER, NAME_READ_TIMEOUT_MS } from "./namegate.js";
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
-import { DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR } from "./endpoints.js";
+import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
+import { DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, originAllowed } from "./sources.js";
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
@@ -183,8 +184,10 @@ export class Wallet {
     }
     const customs = await this.rpcList();
     if (customs.some((u) => !rpcAllowed(u))) await this.store.set("customRpcs", customs.filter(rpcAllowed));
-    this.api = (await this.store.get("api")) || DEFAULT_API;
-    this.tradeApi = (await this.store.get("tradeApi")) || DEFAULT_TRADE_API;
+    // A stored API another release allowed and netFetch would refuse stays in the store, unread (a rollback finds it).
+    const storedApi: unknown = await this.store.get("api"), storedTradeApi: unknown = await this.store.get("tradeApi");
+    this.api = typeof storedApi === "string" && originAllowed(storedApi) ? storedApi : DEFAULT_API;
+    this.tradeApi = typeof storedTradeApi === "string" && originAllowed(storedTradeApi) ? storedTradeApi : DEFAULT_TRADE_API;
     this.explorer = (await this.store.get("explorer")) || DEFAULT_EXPLORER;
     this.vaultIdNow = ((await this.store.get("vault")) as Vault | null)?.salt ?? null;
     await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
@@ -194,11 +197,11 @@ export class Wallet {
   // The SPV source reads block bodies from `rpc` and headers from `api`, so a changed endpoint drops it, and the
   // hint-set cache, whose header hashes came from it.
   async setRpc(u: string) { if (!rpcAllowed(u)) throw new Error(RPC_LOCAL_ERR); if (u !== this.rpc) this.endpointChanged(); this.rpc = u; await this.store.set("rpc", u); }
-  async setApi(u: string) { if (!validRpcUrl(u)) throw new Error("API " + RPC_URL_ERR); if (u !== this.api) this.endpointChanged(); this.api = u; await this.store.set("api", u); }
+  async setApi(u: string) { if (!originAllowed(u)) throw new Error("API " + API_LOCAL_ERR); if (u !== this.api) this.endpointChanged(); this.api = u; await this.store.set("api", u); }
   // The dropped source is stopped: it requests and writes nothing more (namespv LiveSpvOpts.signal).
   private endpointChanged(): void { this.spvStop?.abort(); this.spvStop = null; this._spvSrc = null; this._spvLive = null; this.spvGen++; this.nameHints.clear(); this.servedNames.clear(); }
   async setTradeApi(u: string) {
-    if (u && !validRpcUrl(u)) throw new Error("trade API " + RPC_URL_ERR);
+    if (u && !originAllowed(u)) throw new Error("trade API " + API_LOCAL_ERR);
     const next = u || DEFAULT_TRADE_API;
     if (next !== this.tradeApi) this.servedNames.clear();   // a served answer belongs to the name service that gave it
     this.tradeApi = next; await this.store.set("tradeApi", this.tradeApi);
@@ -603,7 +606,7 @@ export class Wallet {
   // was still legitimately waiting on a slow-but-working resolver, turning a survivable stall into a
   // spurious fail-closed refusal on the fill/resolve money paths (timeout-inversion class, Plans/66 B1).
   private tradeGet(path: string, timeoutMs = 12000): Promise<Response> {
-    return foregroundFetch(this.tradeApi + path, { signal: AbortSignal.timeout(timeoutMs) });
+    return foregroundFetch(this.tradeApi + path, { timeoutMs });
   }
 
   // Summarize payment outputs for a history entry: total value + a single-recipient addr or "N recipients".

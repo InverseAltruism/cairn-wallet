@@ -12,6 +12,7 @@ import { tokenMs } from "./motion.js";
 import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceOutcome, thrownCopy } from "./popup-outcome.js";
 import { APPROVE_REARM } from "../approve-window.js";
 import { sentenceOf, REVEAL_ANYWAY } from "./sentences.js";
+import { netFetch } from "../core/net.js";
 const chrome: any = (globalThis as any).chrome;
 const $ = (id: string) => document.getElementById(id)!;
 // Bound a background call at 2.5s: node.get() carries no timeout, and a hung (not refused) RPC must
@@ -295,7 +296,7 @@ const NFIN_REFRESH_MS = 20_000;
 const NFIN_CLICK_MAX_AGE_MS = 35_000;
 function fetchNameRecord(name: string, tradeApi: string): Promise<NameFetchResult> {
   const base = String(tradeApi || "").replace(/\/$/, "");
-  return readNameRecord((path) => fetch(base + path, { signal: AbortSignal.timeout(NAME_READ_TIMEOUT_MS) }), name);
+  return readNameRecord((path) => netFetch(base + path, { timeoutMs: NAME_READ_TIMEOUT_MS }), name);
 }
 // One read of the name record per request for renew, set-address, transfer and profile write: the name check, its
 // recompute for another signer and #profile-drop share it.

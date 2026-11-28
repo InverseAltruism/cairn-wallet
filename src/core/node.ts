@@ -10,32 +10,22 @@ import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, 
 import { byteCapRefusal } from "./signfields.js";
 import { firstAnswer, firstAnswerThen, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer } from "./hosts.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
-import { following, foregroundFetch } from "./netgate.js";
+import { foregroundFetch } from "./netgate.js";
+import { GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "./net.js";
 
-// Bounded waits (2026-07-09): a node that ACCEPTS the connection but never answers used to hang
-// these fetches forever; the popup's "sending…" spinner never settled and there was no in-popup
-// recovery. A timeout converts the stall into the existing fail-closed error paths (get() throws →
-// caller catch; a submit that timed out reads as unclear, submitverdict.ts). Reads are short; submit is
-// generous (the node can be busy validating a 512-input tx).
-// 12s, not 8s: the cairn proxy's failover chain worst-cases at 4s (routed backend) + 6s (fallback)
-// = 10s of legitimate inner wait; an 8s outer abort raced that chain and turned a survivable
-// one-backend outage into spurious VERIFY_UNAVAILABLE on every read (timeout-inversion class,
-// docs/Plans/66 B1). The outer timeout must sit ABOVE the inner worst case.
-const GET_TIMEOUT_MS = 12_000;
-const POST_TIMEOUT_MS = 20_000;
+// Every request here ends at netFetch's timeout (net.ts: 12 s for a read, 20 s for a submit) unless the call names its
+// own, so a node that accepts the connection and never answers reaches the fail-closed paths: get() throws to its
+// caller, and a submit that timed out reads as unclear (submitverdict.ts).
 // `stop`: the caller no longer needs the answer (hosts.ts firstAnswerUnless); the request is aborted at once.
 async function get(rpc: string, path: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<any> {
-  const call = following(stop ? [AbortSignal.timeout(timeoutMs), stop] : [AbortSignal.timeout(timeoutMs)]);
-  try {
-    const r = await foregroundFetch(`${rpc}${path}`, { signal: call.signal });
-    if (!r.ok) throw new Error(`${path} -> ${r.status}`); return await r.json();
-  } finally { call.done(); }
+  const r = await foregroundFetch(`${rpc}${path}`, { signal: stop, timeoutMs });
+  if (!r.ok) throw new Error(`${path} -> ${r.status}`); return r.json();
 }
 // One POST, never a throw: a request that failed or timed out is `thrown`, any answer is its status and parsed body
 // (`undefined` when it is not JSON). submitverdict.ts reads a submit's answer; post() below reads sign-in's.
 async function postRaw(base: string, path: string, body: unknown): Promise<SubmitAnswer> {
   let r: Response;
-  try { r = await foregroundFetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(POST_TIMEOUT_MS) }); }
+  try { r = await foregroundFetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); }
   catch { return { thrown: true }; }
   let j: unknown;
   try { j = await r.json(); } catch { j = undefined; }
@@ -61,7 +51,7 @@ export async function tip(rpc: string): Promise<number> { return (await firstAns
 // complete; it has no mempool view). null: nothing knowable this time.
 export async function txInclusion(host: string, txid: string): Promise<TxInclusion | null> {
   try {
-    const r = await foregroundFetch(`${host}/tx/${txid}/status`, { signal: AbortSignal.timeout(GET_TIMEOUT_MS) });
+    const r = await foregroundFetch(`${host}/tx/${txid}/status`, {});
     if (r.ok) {
       const j: any = await r.json();
       if (j?.ok !== true || !["mined", "pending", "unknown"].includes(j.state)) return null;
@@ -134,16 +124,14 @@ async function othersMayServe(rpc: string, addr: string, first: { host: string; 
 // `timeoutMs` ends the read (and aborts its request) earlier for a caller that waits on it (othersMayServe); `stop`
 // aborts it once that caller no longer needs it.
 export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<{ utxos: { txid: string; vout: number }[]; complete: boolean } | null> {
-  const call = following(stop ? [AbortSignal.timeout(timeoutMs), stop] : [AbortSignal.timeout(timeoutMs)]);
   try {
-    const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: call.signal });
+    const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: stop, timeoutMs });
     let j: any;
     if (r.ok) j = await r.json();
     else if (r.status === 404 && new URL(host).pathname.replace(/\/+$/, "") === "") j = await get(host, `/utxos/${addr}`, timeoutMs, stop);
     else return null;
     return j && typeof j === "object" && Array.isArray(j.utxos) ? { utxos: j.utxos, complete: j.truncated !== true } : null;
   } catch { return null; }   // unreachable or unreadable: no "gone" verdict this pass
-  finally { call.done(); }
 }
 
 function appToJson(app: App): unknown {
@@ -288,7 +276,7 @@ async function verifyInputValues(
     if (hit !== undefined) return hit;
     let body: any;
     try {
-      const r = await foregroundFetch(`${host}/tx/${i.txid}`, { signal: AbortSignal.timeout(GET_TIMEOUT_MS) });
+      const r = await foregroundFetch(`${host}/tx/${i.txid}`, {});
       if (r.status === 404) return "notfound";
       // BN0w (W9): ONLY the exact 503 + body code SCAN_HORIZON pair classifies "horizon" (the node
       // v0.1.6 scan-outcome wire contract, normative in the compute-substrate README: 503 +
@@ -1086,7 +1074,7 @@ export async function fillOffer(
 // server's own text goes to the worker's console only (test/served-text-off-screen.test.mjs).
 export type ContentResult = { ok: true } | { ok: false; error: string; status?: number };
 export function registerContent(apiBase: string, content: any, txid: string, timeoutMs = POST_TIMEOUT_MS): Promise<ContentResult> {
-  return foregroundFetch(`${apiBase}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...content, txid }), signal: AbortSignal.timeout(timeoutMs) }).then(async (r): Promise<ContentResult> => {
+  return foregroundFetch(`${apiBase}/api/content`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...content, txid }), timeoutMs }).then(async (r): Promise<ContentResult> => {
     let j: any;
     try { j = await r.json(); } catch { j = undefined; }
     if (r.ok && j?.ok === true) return { ok: true };

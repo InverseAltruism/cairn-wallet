@@ -18,7 +18,7 @@ import { memoryStore } from "../src/core/storage.ts";
 let n = 0;
 const test = async (name, fn) => { await fn(); n++; console.log("  ok " + name); };
 
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const PROXY = `${API}/api/rpc`;
 const LOCAL = "http://127.0.0.1:18999";
 const net = {};
@@ -32,7 +32,7 @@ const reset = () => { net.log.length = 0; net.tip = FIX_TOP; net.unserved = unde
 const opts = (store = memStore(), rpcBase = PROXY) => ({ rpcBase, headersBase: API, anchors: FIX_ANCHORS, store: async () => store, legacy: legacyOf(new Map()) });
 
 const PRIMARY = { label: "primary", base: `${API}/trade/api` };
-const SECOND = { label: "clarvis", base: "https://clarvis.test/trade/api" };
+const SECOND = { label: "clarvis", base: "http://127.0.0.1:15/trade/api" };
 const junk = (height) => ({ txid: "0x" + "ee".repeat(32), height, pos: 1, kind: "name" });
 /** name-history per base: `served[base]` is a list of extra hints, or "only:" to serve them alone. */
 const historyFetch = (served) => async (url) => {

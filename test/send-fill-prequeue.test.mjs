@@ -128,7 +128,7 @@ async function signer(method, params, via) {
   }
   const f = fillFields(params);
   if (via === "preflight") return wallet.fillOffer(params);
-  return node.fillOffer("https://rpc.test", { proposalId: f.proposalId, score: f.score, confidence: f.confidence, outputs: f.outputs, fee: f.fee }, PRIV);
+  return node.fillOffer("http://127.0.0.1:5", { proposalId: f.proposalId, score: f.score, confidence: f.confidence, outputs: f.outputs, fee: f.fee }, PRIV);
 }
 
 // 1. The page's path, then the signer's, for every row. `signed` keeps what each honest row submitted.
@@ -223,9 +223,9 @@ for (const [label, method, params, want, via] of TABLE) {
 // 6. Each answer is its own object: a caller that changes one refusal does not change the next (the range refusal was
 // one shared object that send, sendMany and fillOffer returned as is).
 {
-  const over = [["send", () => node.send("https://rpc.test", { to: TO, amount: 2 ** 53, fee: 1e6 }, PRIV)],
-    ["sendMany", () => node.sendMany("https://rpc.test", { outputs: [{ to: TO, value: 2 ** 53 - 1 }], fee: 1e6 }, PRIV)],
-    ["fillOffer", () => node.fillOffer("https://rpc.test", { proposalId: ID, score: 100, confidence: 100, outputs: [{ to: TO, value: 2 ** 53 - 1 }], fee: 1e6 }, PRIV)]];
+  const over = [["send", () => node.send("http://127.0.0.1:5", { to: TO, amount: 2 ** 53, fee: 1e6 }, PRIV)],
+    ["sendMany", () => node.sendMany("http://127.0.0.1:5", { outputs: [{ to: TO, value: 2 ** 53 - 1 }], fee: 1e6 }, PRIV)],
+    ["fillOffer", () => node.fillOffer("http://127.0.0.1:5", { proposalId: ID, score: 100, confidence: 100, outputs: [{ to: TO, value: 2 ** 53 - 1 }], fee: 1e6 }, PRIV)]];
   for (const [name, call] of over) {
     const a = await call();
     const text = a.error;

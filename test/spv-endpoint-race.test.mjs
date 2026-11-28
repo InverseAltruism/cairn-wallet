@@ -27,7 +27,7 @@ const { check, done } = checker("SPV endpoint change during a name verification 
 const PRIMARY = "https://cairn-substrate.com/trade/api";
 const CLARVIS = "https://clarvis.cairn-substrate.com/trade/api";
 const RPC = "https://cairn-substrate.com/api/rpc";
-const API_A = "https://cairn-substrate.com", API_B = "https://api2.cairn-substrate.test";
+const API_A = "https://cairn-substrate.com", API_B = "http://127.0.0.1:11";
 const key = "0x" + "11".repeat(32), OWNER = addrFromPriv(key).toLowerCase(), TARGET = "0x" + "cd".repeat(20);
 const NM = "carol";
 const claim = proposeTx({ ...pick(buildNameClaim({ name: NM })), priv: key, outputs: feeOut() });
@@ -150,7 +150,7 @@ try {
     for (let i = 0; i < 2000 && !prepared.length; i++) await new Promise((r) => setTimeout(r, 1));
     await w.setApi(API_B);
     for (let i = 0; i < 2000 && !prepared.includes("B"); i++) await new Promise((r) => setTimeout(r, 1));
-    await w.setApi("https://api3.cairn-substrate.test");
+    await w.setApi("http://127.0.0.1:12");
     const r2 = await p2;
     check(`(5b) two sources asked (${asked()}), the answer is the served address unverified (verified=${r2.verified})`, asked() === "A,B" && r2.ok === true && r2.verified === false && r2.addr === TARGET);
   }
