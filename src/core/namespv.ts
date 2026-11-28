@@ -889,10 +889,6 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // ── restore ──
   const keys = store ? await store.listChunks().catch((e) => { console.warn("[namespv] header store listing failed:", e); return [] as number[]; }) : [];
   const head = store ? await store.getHead().catch(() => null) : null;
-  // The fact of the last adoption that replaced more than REPLACED_DEPTH held blocks, read once; memory from here on.
-  let replaced: ReplacedFact | null = store ? readReplaced(await store.getReplaced().catch((e) => { console.warn("[namespv] stored replaced fact unreadable; none this session:", e); return null; }), newest) : null;
-  // The fact while it marks: the held tip below its `until`.
-  const markingFact = (): ReplacedFact | null => (replaced && tipOf(LC) < replaced.until ? replaced : null); // MUTATE_UNTIL
   let legacy = opts.legacy ? await readLegacy(opts.legacy) : null;
   let migrateError: unknown = null;
   if (legacy && !head) {
@@ -939,6 +935,12 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     stored.push(r);
     if (r.length < SPV_CHUNK * HB) break;
   }
+  // The fact of the last adoption that replaced more than REPLACED_DEPTH held blocks, read once, after the chunks it
+  // describes: an adoption write of a dropped source that lands during this restore then leaves this source with the
+  // fact, over the adopted chunks or the held ones (a caution), not the adopted chunks without it. Memory from here on.
+  let replaced: ReplacedFact | null = store ? readReplaced(await store.getReplaced().catch((e) => { console.warn("[namespv] stored replaced fact unreadable; none this session:", e); return null; }), newest) : null; // MUTATE_FACT_FIRST
+  // The fact while it marks: the held tip below its `until`.
+  const markingFact = (): ReplacedFact | null => (replaced && tipOf(LC) < replaced.until ? replaced : null); // MUTATE_UNTIL
   const storedSuffix = concatBytes(stored);
   const storedTip = base.height + storedSuffix.length / HB;
   let fromLegacy: Uint8Array = new Uint8Array(0);

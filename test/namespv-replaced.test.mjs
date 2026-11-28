@@ -12,7 +12,8 @@
 //       leaves the other server's recovery verified.
 //   (2) a new source over the same store keeps the fact; a source dropped during its reseed writes nothing and the
 //       next source re-adopts and writes it; (2c) the adoption's write refused once, the next write carries the fact
-//       and a restart marks; (2d) refused and stopped there, the next start re-adopts.
+//       and a restart marks; (2d) refused and stopped there, the next start re-adopts; (2e), (2f) a dropped source's
+//       adoption write landing in the middle of the next source's restore leaves that source with the fact.
 //   (3) the verified tip at `until - 1` marks, at `until` not; (3c) a deep adoption after `until` takes its own fact
 //       alone; (3d) two queued writes take the fact by that rule.
 //   (4) a second deep adoption merges (lowest fork, highest `until`), a later 3-block adoption keeps the fact, and a
@@ -301,6 +302,32 @@ console.log("2. the fact across sources:");
   await settle();
   check(`(2d) refused and stopped: the store keeps the held branch (tip ${kept.tip}, held hash ${kept.hash}, fact ${JSON.stringify(kept.fact)}); the next start re-adopts and marks (${next.replaced ?? "none"}, fact ${JSON.stringify(factOf(st))})`,
     kept.tip === H && kept.hash && kept.fact === null && next.verified === true && next.replaced === 101 && factOf(st)?.fork === H - 101);
+}
+// A dropped source's adoption write already inside the store when the next source restores, landing in the middle of
+// that restore: (2e) before the restore reads chunk 35, (2f) when it reads the fact. Either way the next source ends on
+// the caution side: the adopted chunks with the fact, or the held chunks with it. lena (completed below the fork, below
+// the held tip) builds the source without a sync.
+for (const [label, at] of [["(2e) the write lands before the restore reads chunk 35", "chunk"], ["(2f) the write lands when the restore reads the fact", "fact"]]) {
+  serve(B101, H + 200);
+  const st = chainA.storeTo(H), original = st.write;
+  let release, started;
+  const held = new Promise((r) => { release = r; }), entered = new Promise((r) => { started = r; });
+  st.write = async (x) => { if (x.replaced && started) { const go = started; started = null; go(); await held; } return original(x); };
+  const w = await walletOn(st, { seals: false });
+  const first = await w.resolveName("hugo");
+  await entered;
+  const getChunk = st.getChunk, getReplaced = st.getReplaced;
+  const land = async () => { if (release) { const go = release; release = null; go(); await tick(10); } };
+  st.getChunk = async (k) => { if (at === "chunk" && k === 35) await land(); return getChunk(k); };
+  st.getReplaced = async () => { if (at === "fact") await land(); return getReplaced(); };
+  await w.setApi("https://headers.cairn-substrate.test");
+  const lena = await w.resolveName("lena");
+  const src = w.sources[1].src, adopted = (await src.hashAt(H)) === B101.rowOn(H).hash, mark = src.recentlyReplaced(H - 100);
+  const hugo = await w.resolveName("hugo");
+  await settle();
+  Object.assign(st, { getChunk, getReplaced });
+  check(`${label}: the next source holds ${adopted ? "the adopted" : "the held"} chunks with the fact in memory (${mark ?? "none"}); lena verified, not marked (${lena.replaced ?? "none"}); hugo marked (${hugo.replaced ?? "none"}; first source ${first.replaced}, stored fork ${factOf(st)?.fork})`,
+    first.replaced === 101 && adopted === (at === "chunk") && mark === 101 && lena.verified === true && lena.replaced === undefined && hugo.verified === true && hugo.replaced === 101 && factOf(st)?.fork === H - 101);
 }
 
 console.log("3. the limit:");
