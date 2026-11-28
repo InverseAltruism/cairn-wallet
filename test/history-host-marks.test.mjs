@@ -23,6 +23,12 @@
 // its maybe mark. RED-FIRST on 25b3c12: (3a) with the main host down, a spend only the second host took and listed the
 // coins for clears the merge row's mark. PAIRED HONEST PATH: (3b) a spend the main host took latches it, as before.
 //   Mutation (in a copy): latch on any accepted spend and (3a) fails.
+//
+// The cost of MD4 in a main-server outage: the light client reads from the main host, so a send the second host
+// reports mined cannot be proven and stays maybe. RED-FIRST on 1534f25: (4a) after twelve blocks it shows "still not
+// included after 10 blocks" for a mined send. With the fix it keeps "sent, not yet included". PAIRED: (4b) a send no
+// host reports included still gets the notice after ten blocks.
+//   Mutation (in a copy): raise the notice whatever another host reports and (4a) fails.
 // Run: node --import tsx test/history-host-marks.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
@@ -216,6 +222,19 @@ try {
       check(`${label} (${r.ok ? "sent" : r.code}, mainHolds ${r.mainHolds}): the merge row ${mainUp ? "is latched confirmed" : "keeps its maybe mark"}`,
         r.ok === true && (mainUp ? merge?.confirmed === true && !merge.maybe : merge?.maybe === true && !merge.confirmed));
     }
+  }
+  // (4) the main host down; the light client reads from it, so nothing can be proven
+  for (const [label, minedThere, want] of [["(4a) the second host reports the send mined, its change listed", true, "sent"], ["(4b) the second host reports it pending", false, "stuck"]]) {
+    nextMinute();
+    const t = await mkWallet();
+    t.w.nameSpvForTest = { async prepare() { throw new Error("/tip -> fetch failed (main host down)"); }, async blockAt() { throw new Error("main host down"); }, async prevoutScriptPubkey() { return null; } };
+    await t.seed();
+    const second = host({ tip: H, status: minedThere ? { state: "mined", height: H } : { state: "pending" }, utxos: minedThere ? [coinOf(TXID)] : [] });
+    route(host({ up: false }), second);
+    for (let i = 0; i <= 12; i++) { nextMinute(); second.tip = H + i; await t.refresh(); }
+    const e = await t.row();
+    const mark = e?.stuck ? "stuck" : e?.maybe ? "sent" : "cleared";
+    check(`${label}: twelve blocks later the row shows "${mark === "stuck" ? "still not included after 10 blocks" : mark === "sent" ? "sent, not yet included" : "cleared"}"`, mark === want);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

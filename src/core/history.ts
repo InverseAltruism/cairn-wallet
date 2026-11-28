@@ -321,7 +321,10 @@ export class TxHistory {
         if ((verdict === "open" || (verdict === "spent" && reads.byMain)) && goneStep(e, verdict, reads.tip)) dirty = true;
         if (!(Number(e.subTip) > 0)) { e.subTip = reads.tip; dirty = true; }
         if (st && e.chkTip !== reads.tip) { e.chkTip = reads.tip; dirty = true; }
-        if (!e.stuck && reads.tip - Number(e.subTip) >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
+        // "still not included after 10 blocks" is not raised while another host reports the row included and the
+        // wallet could not prove it (the main host down, the light client reading from it): the row says "sent, not
+        // yet included" instead of a notice that would be false for a mined send.
+        if (!e.stuck && !claimed && reads.tip - Number(e.subTip) >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
       }
       let amount = 0, maybe = false, pending = false, stuck = false;
       for (const e of h) {

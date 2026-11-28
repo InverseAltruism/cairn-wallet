@@ -177,7 +177,10 @@ same transaction made stays, since that attempt may have landed. Its acceptance 
 leaves the row maybe.
 
 A send reported sent before the main host had taken it (only the second host had) is recorded as an unclear history
-row: the wallet reconciles it, and unmined after 10 blocks it says to check the explorer before sending again. The
+row: the wallet reconciles it, and unmined after 10 blocks it says to check the explorer before sending again. While
+the main host is down, the wallet cannot prove such a send mined (its block check reads from the main host), so the
+row keeps "sent, not yet included" until the main host answers, and no 10-block notice is shown while the second host
+reports it included (test/history-host-marks.test.mjs section 4). The
 wallet keeps no record that excludes a pending send's coins from the next send: the server that lists the coins leaves
 out the ones its own pending pool spends, so a main host that never received the send lists them as free, and a second
 payment with other coins could confirm beside the first. The row's mark is what warns. Only the main host holding the
