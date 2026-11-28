@@ -108,8 +108,10 @@ process.stdout.write(`test/run.mjs: ${passed}/${tests.length} files passed${skip
 if (skipped.length) process.stdout.write(`SKIPPED (unmet prereq; set CAIRN_E2E_REQUIRED=1 to require):\n  ${skipped.join("\n  ")}\n`);
 // Early warning: a file creeping toward the cap is the shape a wedge takes before it hangs.
 if (slow.length) process.stdout.write(`SLOW (over half the ${TIMEOUT_MS / 1000}s per-file cap):\n  ${slow.join("\n  ")}\n`);
+// stdout to a pipe is written asynchronously, so the run ends by exitCode (the loop drains stdout first, however
+// slowly its reader reads), and the FAILED list goes to stderr as well (test/runner-guards.test.mjs GUARD 6).
 if (failed.length) {
   process.stdout.write(`FAILED:\n  ${failed.join("\n  ")}\n`);
-  process.exit(1);
-}
-process.stdout.write(skipped.length ? `ALL RUN TEST FILES PASS (${skipped.length} skipped)\n` : `ALL TEST FILES PASS\n`);
+  process.stderr.write(`FAILED:\n  ${failed.join("\n  ")}\n`);
+  process.exitCode = 1;
+} else process.stdout.write(skipped.length ? `ALL RUN TEST FILES PASS (${skipped.length} skipped)\n` : `ALL TEST FILES PASS\n`);
