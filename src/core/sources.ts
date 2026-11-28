@@ -21,6 +21,9 @@ export const A2: Host = { origin: "https://clarvis.cairn-substrate.com", zone: "
 /** The default hosts in the default order. */
 export const DEFAULT_HOSTS: readonly Host[] = [A1, A2];
 
+/** The hosts askHosts (hosts.ts) iterates: the defaults, and from a later release the user's server. */
+export function hostList(): readonly Host[] { return DEFAULT_HOSTS; }
+
 export const RPC_PATH = "/api/rpc";
 export const TRADE_PATH = "/trade/api";
 
@@ -34,6 +37,9 @@ export const DEFAULT_TRADE_API = A1.origin + TRADE_PATH;
 export const CLARVIS_TRADE_API = A2.origin + TRADE_PATH;
 /** The second host of the default RPC (hosts.ts). rpcAllowed (endpoints.ts) refuses it as a setting. */
 export const BACKUP_RPC = A2.origin + RPC_PATH;
+
+/** The route base of `path` on `host`. */
+export const routeOf = (host: Host, path: string): string => host.origin + path;
 
 /** A node on this computer, as the manifest's connect-src admits it: http on 127.0.0.1 or localhost, https on localhost,
  *  any port, no credentials. */

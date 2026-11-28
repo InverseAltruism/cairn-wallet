@@ -11,7 +11,7 @@ import { byteCapRefusal } from "./signfields.js";
 import { firstAnswer, firstAnswerThen, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer } from "./hosts.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
-import { GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "./net.js";
+import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
 
 // Every request here ends at netFetch's timeout (net.ts: 12 s for a read, 20 s for a submit) unless the call names its
 // own, so a node that accepts the connection and never answers reaches the fail-closed paths: get() throws to its
@@ -19,7 +19,7 @@ import { GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "./net.js";
 // `stop`: the caller no longer needs the answer (hosts.ts firstAnswerUnless); the request is aborted at once.
 async function get(rpc: string, path: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<any> {
   const r = await foregroundFetch(`${rpc}${path}`, { signal: stop, timeoutMs });
-  if (!r.ok) throw new Error(`${path} -> ${r.status}`); return r.json();
+  if (!r.ok) throw new StatusError(path, r); return r.json();
 }
 // One POST, never a throw: a request that failed or timed out is `thrown`, any answer is its status and parsed body
 // (`undefined` when it is not JSON). submitverdict.ts reads a submit's answer; post() below reads sign-in's.

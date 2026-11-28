@@ -22,7 +22,7 @@
 // routes the second host itself
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { netFetch, csdClient, NetError, CAP_BYTES, GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "../src/core/net.ts";
+import { netFetch, csdClient, NetError, StatusError, CAP_BYTES, GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "../src/core/net.ts";
 import { originAllowed, DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
 import { balance } from "../src/core/node.ts";
 import { checker } from "./helpers/check.mjs";
@@ -58,6 +58,8 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   const i = sent[0]?.init;
   check("(2) a POST carries credentials omit, its method, headers and body", i?.credentials === "omit" && i.method === "POST" && i.headers["content-type"] === "application/json" && i.body === "{\"tx\":1}");
   check("(2) the answer arrives with its status, headers and body", r.status === 429 && r.ok === false && r.headers.get("retry-after") === "12" && (await r.json()).height === 7);
+  const se = new StatusError("/tip", r);
+  check(`(2) StatusError keeps the read's message and the Retry-After seconds (${se.message}, ${se.retryAfter})`, se.message === "/tip -> 429" && se.status === 429 && se.retryAfter === 12);
   answer = () => new Response("{}", { status: 200 });
   for (const u of [`${BACKUP_RPC}/tip`, `${DEFAULT_TRADE_API}/cairnx/resolve/x`, "http://127.0.0.1:8789/tip", "http://localhost:1/x", "https://localhost:2/x"]) await netFetch(u, {});
   check(`(2) every request carries credentials omit (${sent.length} requests)`, sent.length === 6 && sent.every((s) => s.init.credentials === "omit"));

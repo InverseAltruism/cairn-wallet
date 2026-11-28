@@ -184,9 +184,14 @@ test/provider-discovery.test.mjs pins the discovery part.
 
 ### Hosts (`hosts.ts`)
 
-`hostsFor(rpc)` is the default RPC and `BACKUP_RPC` for the default RPC, else the RPC alone. `firstAnswer(rpc, read)`
-asks the preferred host, the other after `HEDGE_MS` or on the preferred host's failure, and returns the first answer
-with its host. The reads in `node.ts` take the wallet's RPC and go through it; a step that must stay on one host
+`askHosts(kind, first, read)` asks the hosts of `sources.ts` for one request and returns what `TABLE` decides: per
+kind (unprovable, proven, names, submit, fixed) and reply class (transport, timeout, redirect, 5xx, busy, malformed,
+proof, answer), an answer, the next host, busy or wrong, as the WL3 design's ordering rule sets them. `first` (the
+defaults, or the user's server) is chosen at the call site and never read from storage; every call site passes the
+defaults. The deciding host travels with the value. `hostsFor(rpc)` is the default RPC and `BACKUP_RPC` for the
+default RPC, else the RPC alone. `firstAnswer(rpc, read)` is `askHosts` with the unprovable row and the default
+order: it asks the preferred host, the other after `HEDGE_MS` or on the preferred host's failure, and returns the
+first answer with its host; a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through it; a step that must stay on one host
 passes the host it got: a spend's source reads (`selectVerified`, `consolidate`) and a reconcile pass
 (`history.ts` `inclusionReads`). `balance()` adds `via: "backup"` when the second host answered. `firstAnswerThen`
 also hands back the other hosts' answers on demand, reusing a read firstAnswer started: a refused spend selection is
