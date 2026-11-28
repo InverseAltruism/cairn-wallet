@@ -41,7 +41,7 @@ import { readPin, walkToPin, latestTimeHolds, type PinSlot, type SpvPin } from "
 import { checkSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
 import { bindBlock, bindSigner, toChainEvent, type ChainEvent } from "./spvbind.js";
-import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
+import { following, foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 
 
 export interface NameVerification {
@@ -1523,22 +1523,6 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** A signal that aborts with the first of `signals` to abort, and its reason: AbortSignal.any, which not every engine
- *  the manifest admits has. `done()` removes the listeners it added, so a long-lived signal (the source's) holds none
- *  for a request that has settled (test/namespv-no-signal-any.test.mjs). */
-export function following(signals: readonly AbortSignal[]): { signal: AbortSignal; done(): void } {
-  const ctl = new AbortController();
-  const added: [AbortSignal, () => void][] = [];
-  const done = () => { for (const [s, f] of added.splice(0)) s.removeEventListener("abort", f); };
-  for (const s of signals) {
-    if (s.aborted) { ctl.abort(s.reason); break; }
-    const f = () => { ctl.abort(s.reason); done(); };
-    s.addEventListener("abort", f, { once: true });
-    added.push([s, f]);
-  }
-  if (ctl.signal.aborted) done();
-  return { signal: ctl.signal, done };
-}
 /** A retry's wait, ended early (rejected) by any of `stops`. */
 function pause(ms: number, stops: readonly AbortSignal[]): Promise<void> {
   return new Promise<void>((done, fail) => {

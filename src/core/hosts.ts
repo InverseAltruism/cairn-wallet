@@ -61,16 +61,19 @@ export function firstAnswer<T>(rpc: string, read: (host: string) => Promise<T>):
 
 /**
  * firstAnswer's answer, and `later()`: the other hosts of `rpc` in host order, each with its answer to `read`, the read
- * firstAnswer already started or one started at that call. Nothing more is asked of any host until `later()` is
- * called, so a caller that takes the first answer makes firstAnswer's requests exactly.
+ * firstAnswer already started or one started at that call, and `stop()`, which aborts that read through the signal
+ * `read` was given. Nothing more is asked of any host until `later()` is called, so a caller that takes the first
+ * answer makes firstAnswer's requests exactly; a host is asked once however often `later()` is called.
  */
-export async function firstAnswerThen<T>(rpc: string, read: (host: string) => Promise<T>): Promise<{ value: T; host: string; later: () => { host: string; answer: Promise<T> }[] }> {
-  const started = new Map<string, Promise<T>>();
-  const first = await firstAnswer(rpc, (h) => { const p = read(h); started.set(h, p); return p; });
+export async function firstAnswerThen<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>): Promise<{ value: T; host: string; later: () => { host: string; answer: Promise<T>; stop: () => void }[] }> {
+  const started = new Map<string, { answer: Promise<T>; ctl: AbortController }>();
+  const start = (h: string) => { const ctl = new AbortController(); const answer = read(h, ctl.signal); started.set(h, { answer, ctl }); return answer; };
+  const first = await firstAnswer(rpc, start);
   const later = () => hostsFor(rpc).filter((h) => h !== first.host).map((host) => {
-    const answer = started.get(host) ?? read(host);
+    if (!started.has(host)) start(host);
+    const { answer, ctl } = started.get(host)!;
     answer.catch(() => undefined);   // each caller awaits the answers it uses; one it never reaches is not a rejection
-    return { host, answer };
+    return { host, answer, stop: () => ctl.abort() };
   });
   return { ...first, later };
 }
@@ -82,24 +85,32 @@ export async function firstAnswerThen<T>(rpc: string, read: (host: string) => Pr
  * not enough: a gate that one host's short answer would close stands only when every host answering in time agrees.
  * `mayWeigh` runs beside the other hosts' reads, inside the same `waitMs`: an answer of theirs is taken only once it
  * says yes, and its no, its failure or no word by `waitMs` keeps the first answer, so the whole wait stays `waitMs`.
+ * The answer comes as soon as nothing still running can change it (every other host failed or fell short: `mayWeigh`
+ * is not waited for), and the reads still running then (the other hosts', `mayWeigh`'s through its signal) are
+ * aborted, so none holds the foreground gate (netgate.ts) past the answer.
  */
-export async function firstAnswerUnless<T>(rpc: string, read: (host: string) => Promise<T>, enough: (v: T) => boolean, waitMs: number, mayWeigh?: (first: { value: T; host: string }) => Promise<boolean>): Promise<{ value: T; host: string }> {
+export async function firstAnswerUnless<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, enough: (v: T) => boolean, waitMs: number, mayWeigh?: (first: { value: T; host: string }, stop: AbortSignal) => Promise<boolean>): Promise<{ value: T; host: string }> {
   const first = await firstAnswerThen(rpc, read);
   const fallback = { value: first.value, host: first.host };
   if (enough(first.value) || hostsFor(rpc).length < 2) return fallback;
   const others = first.later();
   if (!others.length) return fallback;
+  const weighing = new AbortController();
   return new Promise((resolve) => {
     let left = others.length, done = false, allowed: boolean | undefined = mayWeigh ? undefined : true;
     let found: { value: T; host: string } | undefined;
-    const finish = (a: { value: T; host: string }) => { if (done) return; done = true; clearTimeout(timer); resolve(a); };
+    const finish = (a: { value: T; host: string }) => {
+      if (done) return;
+      done = true; clearTimeout(timer); weighing.abort();
+      for (const o of others) o.stop();
+      resolve(a);
+    };
     const timer = setTimeout(() => finish(fallback), waitMs);
     const settle = () => {
-      if (allowed === false) finish(fallback);
+      if (allowed === false || (left === 0 && !found)) finish(fallback);
       else if (allowed === true && found) finish(found);
-      else if (allowed === true && left === 0) finish(fallback);
     };
-    if (mayWeigh) mayWeigh(fallback).then((ok) => { allowed = ok; settle(); }, () => { allowed = false; settle(); });
+    if (mayWeigh) mayWeigh(fallback, weighing.signal).then((ok) => { allowed = ok; settle(); }, () => { allowed = false; settle(); });
     for (const { host, answer } of others) answer.then((value) => { if (enough(value) && !found) found = { value, host }; left--; settle(); }, () => { left--; settle(); });
   });
 }

@@ -175,7 +175,9 @@ passes the host it got: a spend's source reads (`selectVerified`, `consolidate`)
 also hands back the other hosts' answers on demand, reusing a read firstAnswer started: a refused spend selection is
 made again whole from the other host (`selectVerified`, `consolidate`). `firstAnswerUnless(rpc, read, enough,
 waitMs)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
-of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS) and the merge preview. `proposalReads` (and
+of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS) and the merge preview. It answers as soon as
+nothing still running can change the answer and aborts the reads still running then, so none holds the foreground
+gate past it (test/hosts-weigh-abort.test.mjs). `proposalReads` (and
 `getProposal` on it) asks the other host before "no such proposal" counts and hands a reveal the other hosts'
 proposals. After a short or refused answer from the main host, `node.ts`
 `othersMayServe` reads the main host's mined set (aborted at HEDGE_MS; for a gate beside the other host's read): a coin

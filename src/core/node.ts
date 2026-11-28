@@ -10,7 +10,7 @@ import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, 
 import { byteCapRefusal } from "./signfields.js";
 import { firstAnswer, firstAnswerThen, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer } from "./hosts.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
-import { foregroundFetch } from "./netgate.js";
+import { following, foregroundFetch } from "./netgate.js";
 
 // Bounded waits (2026-07-09): a node that ACCEPTS the connection but never answers used to hang
 // these fetches forever; the popup's "sending…" spinner never settled and there was no in-popup
@@ -23,9 +23,13 @@ import { foregroundFetch } from "./netgate.js";
 // docs/Plans/66 B1). The outer timeout must sit ABOVE the inner worst case.
 const GET_TIMEOUT_MS = 12_000;
 const POST_TIMEOUT_MS = 20_000;
-async function get(rpc: string, path: string, timeoutMs = GET_TIMEOUT_MS): Promise<any> {
-  const r = await foregroundFetch(`${rpc}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
-  if (!r.ok) throw new Error(`${path} -> ${r.status}`); return r.json();
+// `stop`: the caller no longer needs the answer (hosts.ts firstAnswerUnless); the request is aborted at once.
+async function get(rpc: string, path: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<any> {
+  const call = following(stop ? [AbortSignal.timeout(timeoutMs), stop] : [AbortSignal.timeout(timeoutMs)]);
+  try {
+    const r = await foregroundFetch(`${rpc}${path}`, { signal: call.signal });
+    if (!r.ok) throw new Error(`${path} -> ${r.status}`); return await r.json();
+  } finally { call.done(); }
 }
 // One POST, never a throw: a request that failed or timed out is `thrown`, any answer is its status and parsed body
 // (`undefined` when it is not JSON). submitverdict.ts reads a submit's answer; post() below reads sign-in's.
@@ -93,8 +97,8 @@ export async function getProposal(rpc: string, txid: string): Promise<any | null
 // some of the address's coins and `confirmed` stays the whole balance. A coin missing from a cut list proves nothing.
 // balanceAt reads one host; balance reads the wallet's hosts and says `via: "backup"` when the second host answered.
 type Balance = { confirmed: number; utxos: any[]; truncated: boolean };
-async function balanceAt(host: string, addr: string): Promise<Balance> {
-  const j = await get(host, `/utxos/${addr}?available=true`);
+async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promise<Balance> {
+  const j = await get(host, `/utxos/${addr}?available=true`, GET_TIMEOUT_MS, stop);
   if (!j || typeof j !== "object" || !Array.isArray(j.utxos)) throw new Error(`/utxos -> malformed response`);
   return { confirmed: Number(j.confirmed_balance ?? 0), utxos: j.utxos, truncated: j.truncated === true };
 }
@@ -104,8 +108,8 @@ async function balanceAt(host: string, addr: string): Promise<Balance> {
 // the short answer is the main host holding a pending spend of this address (othersMayServe). A first answer that
 // covers it returns at once, with firstAnswer's requests.
 export async function balance(rpc: string, addr: string, need?: number): Promise<Balance & { via?: "backup" }> {
-  const read = (h: string) => balanceAt(h, addr);
-  const { value, host } = need === undefined ? await firstAnswer(rpc, read) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, (f) => othersMayServe(rpc, addr, f));
+  const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
+  const { value, host } = need === undefined ? await firstAnswer(rpc, read) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, (f, stop) => othersMayServe(rpc, addr, f, stop));
   return isBackup(host) ? { ...value, via: "backup" } : value;
 }
 // Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
@@ -116,9 +120,9 @@ export async function balance(rpc: string, addr: string, need?: number): Promise
 // signed (SECURITY.md, "The second Cairn server"). A mined set it cannot read within HEDGE_MS (the read is then
 // aborted), a malformed one, or one its node cut, keeps the main host's answer, as with one host. One read, on a
 // shortfall or a refused selection only; for a gate it runs beside the other host's read inside the same HEDGE_MS.
-async function othersMayServe(rpc: string, addr: string, first: { host: string; value: Balance }): Promise<boolean> {
+async function othersMayServe(rpc: string, addr: string, first: { host: string; value: Balance }, stop?: AbortSignal): Promise<boolean> {
   if (first.host !== hostsFor(rpc)[0]) return true;
-  const mined = await confirmedUtxos(first.host, addr, HEDGE_MS);
+  const mined = await confirmedUtxos(first.host, addr, HEDGE_MS, stop);
   if (!mined || !mined.complete || first.value.truncated) return false;
   const free = new Set(first.value.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
   return !mined.utxos.some((u) => u && u.txid != null && !free.has(opKey(u.txid, u.vout)));
@@ -127,16 +131,19 @@ async function othersMayServe(rpc: string, addr: string, first: { host: string; 
 // at /utxos-all/:addr; its /utxos/:addr is mempool-filtered, so only a bare node origin falls back to the
 // node's own /utxos/:addr. null: not readable, and no caller may conclude anything from it. `complete` is false
 // when the node's bound cut the list: a coin in it is mined, a coin missing from it proves nothing.
-// `timeoutMs` ends the read (and aborts its request) earlier for a caller that waits on it (othersMayServe).
-export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS): Promise<{ utxos: { txid: string; vout: number }[]; complete: boolean } | null> {
+// `timeoutMs` ends the read (and aborts its request) earlier for a caller that waits on it (othersMayServe); `stop`
+// aborts it once that caller no longer needs it.
+export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<{ utxos: { txid: string; vout: number }[]; complete: boolean } | null> {
+  const call = following(stop ? [AbortSignal.timeout(timeoutMs), stop] : [AbortSignal.timeout(timeoutMs)]);
   try {
-    const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: AbortSignal.timeout(timeoutMs) });
+    const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: call.signal });
     let j: any;
     if (r.ok) j = await r.json();
-    else if (r.status === 404 && new URL(host).pathname.replace(/\/+$/, "") === "") j = await get(host, `/utxos/${addr}`, timeoutMs);
+    else if (r.status === 404 && new URL(host).pathname.replace(/\/+$/, "") === "") j = await get(host, `/utxos/${addr}`, timeoutMs, stop);
     else return null;
     return j && typeof j === "object" && Array.isArray(j.utxos) ? { utxos: j.utxos, complete: j.truncated !== true } : null;
   } catch { return null; }   // unreachable or unreadable: no "gone" verdict this pass
+  finally { call.done(); }
 }
 
 function appToJson(app: App): unknown {
@@ -982,7 +989,7 @@ function mergePreviewOf({ utxos, truncated }: Balance, fee: number): MergePrevie
 export async function consolidatePreview(rpc: string, addr: string, fee: number): Promise<MergePreview> {
   try {
     const merges = (b: Balance) => { const m = mergePreviewOf(b, fee); return m.ok && Number(m.coins) >= 2 && Number(m.out) > 0; };
-    return mergePreviewOf((await firstAnswerUnless(rpc, (h) => balanceAt(h, addr), merges, HEDGE_MS, (f) => othersMayServe(rpc, addr, f))).value, fee);
+    return mergePreviewOf((await firstAnswerUnless(rpc, (h, stop) => balanceAt(h, addr, stop), merges, HEDGE_MS, (f, stop) => othersMayServe(rpc, addr, f, stop))).value, fee);
   } catch { return { ok: false, error: "node unreachable" }; }
 }
 
