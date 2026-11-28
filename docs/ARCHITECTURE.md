@@ -155,8 +155,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   send to a `.csd` name keeps the name on its row (`wallet.ts` `namedRow`), which the next review of that name
   compares with where it resolves now (`clearsign.ts` `lastPaidTo`, the `[A19]` caution).
 - `claims.ts`: `SealedClaims`, the per-account sealed claims: reveal preimages encrypted under the vault key, the
-  write chain and parked records, `revealClaim` (refuses with `SEAL_NOT_MINED` until the node shows the commit mined)
-  and the list. `sealClaim`, which signs the commit, is a `Wallet` method. An unrevealed record is never deleted except
+  write chain and parked records, `revealClaim` (refuses with `SEAL_NOT_MINED` until the node shows the commit mined
+  and the commit's txid is in the verified block at the height the node names, `spvbind.ts` `txidInBlock`; asks the
+  second click with `SEAL_UNPROVEN` when the headers or that block cannot be read) and the list. `sealClaim`, which signs the commit, is a `Wallet` method. An unrevealed record is never deleted except
   by `reset()`: the cap evicts revealed records only, and `removeAccount` keeps the account's unrevealed records
   (`keepUnrevealedOf`; the remove step counts them through the popup-only `unrevealedSeals`), so they list and reveal
   again when the same address is back in the wallet (test/seal-remove-keep.test.mjs).
@@ -170,8 +171,14 @@ test/provider-discovery.test.mjs pins the discovery part.
 asks the preferred host, the other after `HEDGE_MS` or on the preferred host's failure, and returns the first answer
 with its host. The reads in `node.ts` take the wallet's RPC and go through it; a step that must stay on one host
 passes the host it got: a spend's source reads (`selectVerified`, `consolidate`) and a reconcile pass
-(`history.ts` `inclusionReads`). `balance()` adds `via: "backup"` when the second host answered. `submitEach(rpc,
-send)` sends to every host at once and resolves with the outcome as soon as `decideSubmit` decides it.
+(`history.ts` `inclusionReads`). `balance()` adds `via: "backup"` when the second host answered. `firstAnswerThen`
+also hands back the other hosts' answers on demand, reusing a read firstAnswer started: a refused spend selection is
+made again whole from the other host (`selectVerified`, `consolidate`). `firstAnswerUnless(rpc, read, enough,
+waitMs)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
+of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS), the merge preview, and `getProposal` (no bound:
+"no such proposal" is asked of the other host). Only the main host's readings clear a history row's maybe mark or set
+`gone` (`history.ts`). `submitEach(rpc, send)` sends to every host at once and resolves with the outcome as soon as
+`decideSubmit` decides it.
 
 ### The send engine (`node.ts`)
 
@@ -363,8 +370,10 @@ dir: both files must be byte-identical to the committed ones.
   outer timeout sits above its server-side worst case; do not lower one without re-deriving the inner chain. The
   default RPC's second host, https://clarvis.cairn-substrate.com/api/rpc (`hosts.ts`): a read goes there 1.5 s
   (`HEDGE_MS`) after the main host if it has not answered, or at once when it failed; after a main failure or a read
-  the second host answered first, the second host is asked first for 60 s (`BACKUP_FIRST_MS`). With both healthy it gets no reads. Every submit goes to both at
-  once. A loopback RPC has no second host.
+  the second host answered first, the second host is asked first for 60 s (`BACKUP_FIRST_MS`). With both healthy it gets no reads, except
+  `/proposal` after the main host's "no such proposal" (a post or a seal not mined yet), a review gate's balance after
+  a main answer that falls short, and a spend selection the main host refused. Every submit goes to both at once. A
+  loopback RPC has no second host. A seal's reveal reads the headers to the commit's height and one block body.
 - Cairn API (user-configurable, https or loopback): auth, /api/content, /api/domains, /api/headers at 15 s with
   Retry-After-aware 429 and 502/503 backoff, at most five header pages in flight per sync of a source (`IN_FLIGHT`,
   adapting to the link), one background header run per 60 s (`BACKGROUND_GAP_MS`), none offline or with Save-Data,

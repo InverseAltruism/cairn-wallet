@@ -148,6 +148,7 @@ export class Wallet {
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
       api: () => this.api, vaultKey: () => this.vaultKey, salt: () => this.salt, iter: () => this.iter,
+      provenAt: (txid, height) => this.provenAt(txid, height),
     });
   }
 
@@ -1074,7 +1075,8 @@ export class Wallet {
     await this.hist.maybeRecord(hk, r, { type: "seal", domain, fee });
     return r;
   }
-  revealClaim(txid: string) { return this.claims.revealClaim(txid); }
+  // `unproven`: the user's second click after SEAL_UNPROVEN (claims.ts revealClaim).
+  revealClaim(txid: string, unproven = false) { return this.claims.revealClaim(txid, unproven === true); }
   sealedClaims(): Promise<any[]> { return this.claims.sealedClaims(); }
   /** The removal warning's count: unrevealed sealed claims of the account `addr` (popup-only). */
   unrevealedSeals(addr: string): Promise<number> { return this.claims.unrevealedCount(String(addr)); }

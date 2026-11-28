@@ -115,7 +115,9 @@ name outputs, never inputs or a change address.
   keeps it; the commit expires 720 epochs after the current one. Any other claim, domain or fee is answered
   `BAD_REQUEST` before any window opens.
 - `revealClaim`: the txid of a seal this account made in this wallet, a string (an object or a list is answered
-  `BAD_REQUEST` before any window opens). No transaction; refused `SEAL_NOT_MINED` until the commit is mined. A txid the active account holds no seal for opens the window like any reveal, from every
+  `BAD_REQUEST` before any window opens). No transaction; refused `SEAL_NOT_MINED` until the commit is mined. When the
+  wallet cannot check the commit against the block headers, the window asks "Reveal anyway" before it reveals, and the
+  page gets its answer after that click (`SEAL_UNPROVEN` stays in the window). A txid the active account holds no seal for opens the window like any reveal, from every
   site, and approving it answers `SEAL_UNKNOWN` (nested); nothing a site gets before the window depends on which seals
   the wallet holds.
 - `signInWithCsd`: `nonce` (required, 8 or more ASCII letters and digits), `statement` (one line, at most 256

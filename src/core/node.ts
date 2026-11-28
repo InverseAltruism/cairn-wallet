@@ -70,8 +70,14 @@ export async function txInclusion(host: string, txid: string): Promise<TxInclusi
     return t?.ok === false ? { state: "unknown", definite: t.complete === true } : null;
   } catch { return null; }   // unreachable or unreadable: the row stays open and is read again next block
 }
+// "No such proposal" from one host is asked of the other before it counts (hosts.ts firstAnswerUnless, each read ended
+// by its own timeout): a host that has not seen the transaction, or one that withholds it, would otherwise drop a paid
+// post's body (wallet.ts flushPending) or refuse a seal's reveal. A found proposal returns at the first answer. What a
+// found proposal says is one host's word: a seal's reveal checks the transaction against the verified headers too
+// (claims.ts revealClaim).
+const proposalOf = (j: any): any | null => j?.proposal ?? (j?.payload_hash ? j : null);
 export async function getProposal(rpc: string, txid: string): Promise<any | null> {
-  try { const { value: j } = await firstAnswer(rpc, (h) => get(h, `/proposal/${txid}`)); return j?.proposal ?? (j?.payload_hash ? j : null); } catch { return null; }
+  try { return proposalOf((await firstAnswerUnless(rpc, (h) => get(h, `/proposal/${txid}`), (j) => !!proposalOf(j)?.payload_hash)).value); } catch { return null; }
 }
 // Throws on a body without a `utxos` array, so every spend path refuses it as VERIFY_UNAVAILABLE before signing.
 // `truncated`: the node's bound cut the list (node 0.1.17 `--utxos-bound`, the largest coins first), so `utxos` holds

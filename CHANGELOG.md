@@ -16,6 +16,12 @@
   (0.3.5). Such a gate now stands only when each server answering within 1.5 s of the first agrees; the wait applies
   only when the first answer falls short, so a funded wallet's review is as fast as before. A spend one server's coins
   refuse is selected again from the other server before it is refused (SECURITY.md, "The second Cairn server").
+- A post's text was dropped after 7 days, and a sealed claim's reveal refused, when the server that answered first had
+  no record of the transaction, and a server that called an unmined seal mined made the wallet publish its secret
+  early (0.3.5). One server's "no such proposal" is now asked of the other, and a reveal checks the seal's transaction
+  in its block against the verified block headers; when they cannot be read, the reveal shows "Could not check that
+  this seal has landed. If it has not, revealing now makes your text public before it is sealed." with "Reveal
+  anyway", in the popup and in the approval window (SECURITY.md, WALLET-ERROR-CODES.md `SEAL_UNPROVEN`).
 - The block headers sync in the background once the balance has answered, so a name check after it finds them
   there: up to five header pages at a time (two at first, more while pages come back fast, one after a page times
   out, so a slow connection is not split past its time limit and one connection stays free for the balance and

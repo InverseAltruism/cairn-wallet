@@ -86,6 +86,14 @@ RPC: it reads the target proposal, and says "Cancel your offer" or "Cancel your 
 account on screen as its proposer. When the read fails, the window keeps "Support / review" and says that score 0
 cancels the target if it is your open offer or bid. The signed bytes are the same either way.
 
+The same proposal read says whether a post or a sealed claim's commit is mined. With Cairn's two servers, one server's
+"no such proposal" is asked of the other before it counts, so one server cannot drop a paid post's text or hold back a
+reveal. A reveal publishes the claim's secret, so the wallet does not take the server's word that the commit is mined:
+the commit's transaction must be in the block at the height the node names, checked against the verified block
+headers. A block that holds no such transaction refuses `SEAL_NOT_MINED`; when the headers or that block cannot be read,
+the wallet reveals nothing and shows a caution with "Reveal anyway", which reveals without the check
+(test/seal-reveal-proof.test.mjs). The check costs a header sync to that height and one block read per reveal.
+
 The USD figure under the balance is the CSD/USD price the configured Cairn API serves (`/api/market/csd`), multiplied
 on the device. It is display only: no amount, fee, check or signature reads it, so a wrong price can mislead a reader
 of that line and nothing else. Without a price from the API the line is not shown.
@@ -114,7 +122,8 @@ Reads (`src/core/hosts.ts` `firstAnswer`): the main host is asked first; the sec
 main host has not answered, or at once when it fails, and the first answer wins. The main host's request is never cut
 short. After a main failure, or a read the second host answered first, the second host is asked first for 60 s; a
 main answer ends that window. With both hosts healthy the second host gets no
-read at all. The popup says "Using Cairn's backup server." under a balance it answered. One spend reads one host: the
+read, except where one host's answer must not decide alone (below): a balance a review gate finds short, a spend
+selection the main host refused, and a "no such proposal". The popup says "Using Cairn's backup server." under a balance it answered. One spend reads one host: the
 host that answered its coin list answers every source transaction read, so the coin-value check above runs on that
 host exactly as on the main host, and a forged body there refuses that host's selection (test/hosts-spend-pin.test.mjs).
 A selection one host refuses (a forged or unreadable source transaction, a coin list too short, coins it cannot

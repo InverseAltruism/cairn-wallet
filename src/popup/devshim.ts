@@ -74,7 +74,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "sealClaim": return w.sealClaim(args[0]);
     case "sealedClaims": return w.sealedClaims();
     case "unrevealedSeals": return w.unrevealedSeals(args[0]);
-    case "revealClaim": return w.revealClaim(args[0]);
+    case "revealClaim": return w.revealClaim(args[0], args[1] === true);
     case "connectedSites": return [];
     case "disconnectSite": return { ok: true };
     case "pending": return [];

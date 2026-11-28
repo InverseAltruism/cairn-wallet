@@ -11,6 +11,7 @@ import { chooseDensity, reservesFor } from "./approve-density.js";
 import { tokenMs } from "./motion.js";
 import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceOutcome, thrownCopy } from "./popup-outcome.js";
 import { APPROVE_REARM } from "../approve-window.js";
+import { sentenceOf, REVEAL_ANYWAY } from "./sentences.js";
 const chrome: any = (globalThis as any).chrome;
 const $ = (id: string) => document.getElementById(id)!;
 // Bound a background call at 2.5s: node.get() carries no timeout, and a hung (not refused) RPC must
@@ -61,7 +62,8 @@ let current: any = null;
 // `balShort`: the balance read showed the debit exceeds the spendable balance (a pending spend holds coins).
 // `unconfirmed`: the worker returned RESERVATION_UNCONFIRMED for this request; the window shows the confirm step.
 // `nameAck`: the name record's verdict is a caution to acknowledge (namegate.ts `ackable`); Approve reads "Sign anyway".
-const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true }>();
+// `sealCaution`: the worker returned SEAL_UNPROVEN for this reveal; the window shows [Q5] and "Reveal anyway".
+const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true }>();
 const rs = (id: string) => { let v = reviewState.get(id); if (!v) { v = {}; reviewState.set(id, v); } return v; };
 let renderedId: string | null = null; // only rebuild the request view when the request changes
 // The request whose "could not show" card (render's catch) is the request view now, or null. It describes the screen,
@@ -229,19 +231,21 @@ async function render() {
 
 // The reservation confirm step: after RESERVATION_UNCONFIRMED the request is painted again with the warning, and
 // Approve/Reject become "Sign anyway"/"Cancel". The warning goes first, above the fold. Part of the rebuild, so an unlock repaint keeps it.
+// A reveal after SEAL_UNPROVEN is painted the same way, with [Q5] and "Reveal anyway"/"Cancel".
 function paintUnconfirmed(id: string) {
-  const u = rs(id).unconfirmed;
-  warnedFor = u ? id : null;
+  const u = rs(id).unconfirmed, seal = rs(id).sealCaution === true;
+  warnedFor = u || seal ? id : null;
   paintLabels(id);
   if (u) $("req").insertAdjacentHTML("afterbegin", reservationUnconfirmedHtml(u));
+  if (seal) $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "caution", html: escapeHtml(sentenceOf("Q5").text) }));
 }
 // A request whose paint carries a warning to acknowledge (the confirm step, or a name record's caution) has "Sign anyway"
 // and "Cancel", the safe choice with the filled `primary` style; the order is unchanged. Labels only: which button works
 // and when is the latch's and the gates' (armButtons, applyNfin).
-const acknowledges = (id: string): boolean => !!reviewState.get(id)?.unconfirmed || reviewState.get(id)?.nameAck === true;
+const acknowledges = (id: string): boolean => !!reviewState.get(id)?.unconfirmed || reviewState.get(id)?.nameAck === true || reviewState.get(id)?.sealCaution === true;
 function paintLabels(id: string) {
   const ack = acknowledges(id);
-  const labels = ack ? ACKNOWLEDGE_LABELS : APPROVE_LABELS;
+  const labels = reviewState.get(id)?.sealCaution ? { approve: REVEAL_ANYWAY, reject: ACKNOWLEDGE_LABELS.reject } : ack ? ACKNOWLEDGE_LABELS : APPROVE_LABELS;
   $("btn-approve").textContent = labels.approve;
   $("btn-reject").textContent = labels.reject;
   $("btn-approve").className = ack ? "" : "primary";
@@ -643,6 +647,7 @@ async function resolve(approve: boolean) {
   const id = current.id;
   const method = String(current.method ?? "");
   const isFill = fillOf(method, current.params) !== null;
+  const revealTxid = method === "revealClaim" ? revealFields(current.params).txid : "";
   const signer = renderedSigner; // M5: the account this request was DISPLAYED as signing with
   // The click belongs to the paint it was made on: its generation and its signer. Every await below is followed by
   // `moved()`, and a click whose paint moved (a repaint, which may show another signer, or another request) is
@@ -666,8 +671,9 @@ async function resolve(approve: boolean) {
     if (moved()) return abandoned(id);
     if (g?.block) { msg(g.note || "Refusing to sign this finalize.", "err"); return; }
   }
-  // Only a click on the warning-state paint of this request acknowledges the unconfirmed reservation.
+  // Only a click on the warning-state paint of this request acknowledges the unconfirmed reservation or the reveal.
   const u = warnedFor === id ? rs(id).unconfirmed : undefined;
+  const sealAck = warnedFor === id && rs(id).sealCaution === true ? { requestId: id, sealTxid: revealTxid } : undefined;
   // Force the NEXT request (if any) to fully re-render + re-arm before it can be resolved.
   current = null; renderedId = null; renderedSigner = null; warnedFor = null; renderSeq++;
   // Reject reads the answer as the toolbar popup does (popup-outcome.ts); an outcome that may hide a send holds the
@@ -684,7 +690,7 @@ async function resolve(approve: boolean) {
   let r: any;
   let thrown: unknown = null;
   inFlight++;
-  const ack = u ? { requestId: id, fclaimTxid: u.fclaimTxid } : undefined;
+  const ack = u ? { requestId: id, fclaimTxid: u.fclaimTxid } : sealAck;
   try { r = await call("resolve", id, true, signer, displayedQuote, ...(ack ? [ack] : [])); } catch (e: unknown) { thrown = e; }
   finally { inFlight--; }
   renderSeq++; renderedId = null;   // a poll that read the queue before this outcome must not paint; repaint and re-arm
@@ -696,6 +702,9 @@ async function resolve(approve: boolean) {
     hold();
   } else if (r && r.code === "RESERVATION_UNCONFIRMED" && r.unconfirmed && typeof r.unconfirmed.fclaimTxid === "string") {
     rs(id).unconfirmed = { fclaimTxid: String(r.unconfirmed.fclaimTxid), fclaimHeight: Number(r.unconfirmed.fclaimHeight), tipHeight: Number(r.unconfirmed.tipHeight) };
+    msg("");
+  } else if (r && r.code === "SEAL_UNPROVEN" && r.done === false && method === "revealClaim") {
+    rs(id).sealCaution = true;
     msg("");
   } else if (r && r.ok === false) {
     const o = refusalOutcome(method, r, isFill);

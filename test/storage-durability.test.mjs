@@ -239,7 +239,8 @@ await runCase("F", async () => {
   check("F happy: the second seal returns ok", r2.ok === true);
   const drained = ((await sc.store.get(sk(addr))) || []).find((x) => x.txid === r?.txid);
   check("F happy: the parked record DRAINED to disk with ciphertext intact and NO plaintext", !!drained && !!drained.enc && drained.claim === undefined && drained.nonce === undefined);
-  const rr = await w.revealClaim(r.txid);
+  // the reveal's check of the commit against the block headers is test/seal-reveal-proof.test.mjs's; this file has no light client, so it gives the second click
+  const rr = await w.revealClaim(r.txid, true);
   check("F happy: revealClaim returns ok on the drained record", !!rr && rr.ok === true);
   const recomputed = cairnPayloadHash({ v: 1, sealed: 1, domain: "csd:sealed", claim: stats.content?.claim, nonce: stats.content?.nonce });
   check("F happy: the drained preimage recomputes the committed on-chain hash (money assertion)", String(recomputed).toLowerCase() === String(committed).toLowerCase());

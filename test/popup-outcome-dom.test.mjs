@@ -376,6 +376,20 @@ console.log("13. WL1.2: a reveal's refusal");
   t(`13b SEAL_UNKNOWN is [Q4] (${q4.slice(0, 50)})`, () => { assert.ok(q4.includes(SENTENCES.Q4.text), q4); });
   const ok = await reveal(() => ({ ok: true }));
   t("13c honest: a reveal that went through says so", () => { assert.match(ok, /^Revealed: now public/); });
+  // A reveal the wallet could not check against the headers (claims.ts revealClaim): [Q5], and the button becomes the
+  // second click, which asks the reveal without the check; a plain click asks with the production call shape.
+  const asked = [];
+  const q5 = await reveal((...a) => { asked.push(a); return { ok: false, code: "SEAL_UNPROVEN", error: "unproven" }; });
+  const btn = () => byId("seal-list").querySelectorAll("[data-reveal]")[0];
+  t(`13d SEAL_UNPROVEN is [Q5], and the seal's button reads "Reveal anyway" (${q5.slice(0, 50)})`, () => {
+    assert.ok(q5.includes(SENTENCES.Q5.text), q5); assert.match(String(byId("seal-list").innerHTML), /data-reveal="0x(5e){32}">Reveal anyway</);
+    assert.deepEqual(asked[0], [SEAL]);
+  });
+  h.revealClaim = (...a) => { asked.push(a); return { ok: true }; };
+  await btn().click(); await flush();
+  t("13e the second click asks the reveal without the check, and it goes through", () => {
+    assert.deepEqual(asked[1], [SEAL, true]); assert.match(text(), /^Revealed: now public/);
+  });
   h.sealedClaims = () => [];
 }
 
