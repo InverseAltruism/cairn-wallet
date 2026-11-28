@@ -140,13 +140,17 @@ try {
     const t0 = realNow();
     const gate = await w.balance(1e8 + 1e6);
     const ms = realNow() - t0;
+    await new Promise((r) => setTimeout(r, 50));
+    const leftAfterGate = inflight;
     nextMinute();
     route(host([], how, conflict), host([A]));
+    const t1 = realNow();
     const p2 = await w.send(RCPT2, 1e8, 1e6);
-    await new Promise((r) => setTimeout(r, 20));
-    check(`(3) a mined set that is ${how}: the gate read stays the main host's 0 (${gate.confirmed}, via ${gate.via ?? "main"}, ${ms} ms), the send refuses INSUFFICIENT with nothing signed (${p2.code ?? "sent"})`,
-      gate.confirmed === 0 && gate.via === undefined && ms < HEDGE_MS + 400 && p2.code === "INSUFFICIENT" && submits().length === 0);
-    if (how === "hang") check(`(3) ...the hanging read is aborted at HEDGE_MS, none left in flight (${aborted} aborted, ${inflight} in flight)`, aborted >= 2 && inflight === 0);
+    const sendMs = realNow() - t1;
+    await new Promise((r) => setTimeout(r, 50));
+    check(`(3) a mined set that is ${how}: the gate read stays the main host's 0 (${gate.confirmed}, via ${gate.via ?? "main"}, ${ms} ms), the send refuses INSUFFICIENT with nothing signed (${p2.code ?? "sent"}, ${sendMs} ms)`,
+      gate.confirmed === 0 && gate.via === undefined && ms < HEDGE_MS + 400 && p2.code === "INSUFFICIENT" && submits().length === 0 && sendMs < HEDGE_MS + 400);
+    if (how === "hang") check(`(3) ...each hanging read is aborted at HEDGE_MS, none left in flight after the gate read or the send (${leftAfterGate}, ${inflight} in flight, ${aborted} aborted)`, leftAfterGate === 0 && inflight === 0 && aborted === 2);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);
