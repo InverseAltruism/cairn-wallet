@@ -11,15 +11,21 @@ Every open history row is settled from chain state, not the clock. An open row i
 bookkeeping fields on the row.
 
 - Included: the txid is in the caller's utxo set, the node reports it mined, or it is in the mined utxo set. The row
-  drops `maybe`, `stuck` and `gone`; a merge also latches `confirmed`, because the next step spends its output.
+  drops `maybe`, `stuck` and `gone`; a merge also latches `confirmed`, because the next step spends its output. A
+  `maybe` row is included only on the main host's word: a utxo set or a "mined" from the second host leaves it open,
+  unless the light client proves the txid in the verified block at the height that host names
+  (test/history-host-marks.test.mjs).
 - `gone`: one of the row's kept inputs (up to `INCLUSION_INPUTS_KEPT`, 8) is missing from the mined utxo set
-  (`/utxos-all`) while the tx is not mined, at two different tips. Any later reading that disagrees clears it. It
-  also needs the RPC's status read to be `definite` (behind the Cairn proxy: both node backends' mempool reads
+  (`/utxos-all`) while the tx is not mined, at two different tips of the main host: a pass whose tip came from the
+  second host sets no `gone` (test/history-host-marks.test.mjs section 2). Any later reading that disagrees clears
+  it. It also needs the RPC's status read to be `definite` (behind the Cairn proxy: both node backends' mempool reads
   complete); without it the row keeps the `stuck` notice. A `gone` row is read again once per
   `INCLUSION_GONE_READ_INTERVAL` (100) blocks, so a later "mined" still undoes it. A mined set the node cut at its
   bound (node 0.1.17 `--utxos-bound`, the largest coins first, `truncated: true`) gives no `gone` step: an input below
   the cut is missing without being spent. It still proves a listed txid included (test/inclusion-chain.test.mjs 6t).
-- `stuck`: the standing notice, set `INCLUSION_NOTICE_BLOCKS` (10) blocks past `subTip`. `subTip` is the tip at the
+- `stuck`: the standing notice, set `INCLUSION_NOTICE_BLOCKS` (10) blocks past the later of `subTip` and `claimTip`,
+  the tip at which a host last reported the row included and the wallet could not prove it (stored on the row, so a
+  refresh that reads nothing new or a failed read keeps it; test/history-host-marks.test.mjs section 4). `subTip` is the tip at the
   row's first reconcile, not at submit: a popup send is first reconciled at the popup's balance refresh after the
   send, a dApp send when the popup next opens.
 

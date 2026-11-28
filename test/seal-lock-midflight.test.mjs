@@ -58,7 +58,8 @@ console.log("(1) an idle lock between the commit broadcast and the seal write ke
   assert.equal(stored?.length, 1, "(1) unlock wrote the parked record to storage");
   assert.ok(stored[0].enc && stored[0].claim === undefined && stored[0].nonce === undefined, "(1) stored encrypted, no plaintext");
   assert.equal(w.claims.pendingSeals.length, 0, "(1) nothing left parked");
-  const rv = await w.revealClaim(r.txid);
+  // the reveal's check of the commit against the block headers is test/seal-reveal-proof.test.mjs's; this file has no light client, so it gives the second click
+  const rv = await w.revealClaim(r.txid, true);
   assert.equal(rv.ok, true, "(1) the paid commit can be revealed");
   assert.equal(registered.at(-1)?.claim, CLAIM, "(1) the reveal publishes the original claim");
   console.log("  ok");
@@ -94,7 +95,7 @@ console.log("(3) paired: an unlocked commit seals and persists as before");
   assert.equal(stored[0].domain, "csd:sealed");
   assert.equal(stored[0].revealed, false);
   assert.equal(w.claims.pendingSeals.length, 0, "(3) nothing parked");
-  assert.equal((await w.revealClaim(r.txid)).ok, true);
+  assert.equal((await w.revealClaim(r.txid, true)).ok, true);
   assert.equal(registered.at(-1)?.claim, "honest claim");
   assert.equal((await st.get(sealKey(addr)))[0].revealed, true, "(3) the reveal marks it revealed");
   console.log("  ok");

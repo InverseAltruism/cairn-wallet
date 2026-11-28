@@ -56,7 +56,7 @@ async function reviewTokenSend(check: NameCheck | null) {
   // Run the CSD-fee pre-check CONCURRENTLY with the recipient checks (both are best-effort network reads)
   // so a slow node doesn't add serial latency before the review card arms. Offline -> b is null -> the fee
   // check is skipped and the engine still refuses cleanly at sign time.
-  const [b, checks] = await Promise.all([call("balance").catch(() => null), recipientChecks(to, rr.name)]);
+  const [b, checks] = await Promise.all([call("balance", CAIRNX_FEE).catch(() => null), recipientChecks(to, rr.name)]);
   if (left()) return;
   if (b && Number(b.confirmed ?? 0) < CAIRNX_FEE) return msg(`Sending ${sheet.ticker} needs ${fmtCsd(CAIRNX_FEE)} for the on-chain anchor fee; your confirmed CSD balance is ${fmtBalance(Number(b.confirmed ?? 0))} CSD.`, "err");
   // same first-time / address-poisoning checks as a CSD send; token sends are just as irreversible

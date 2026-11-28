@@ -16,7 +16,8 @@ const { check, done } = checker("the header sync without AbortSignal.any");
 const nativeAny = AbortSignal.any;
 delete AbortSignal.any;
 check("setup: this engine has no AbortSignal.any", typeof AbortSignal.any === "undefined");
-const { liveSpvSource, flushSpvStoreWrites, following } = await import("../src/core/namespv.ts");
+const { liveSpvSource, flushSpvStoreWrites } = await import("../src/core/namespv.ts");
+const { following } = await import("../src/core/netgate.ts");
 
 const API = "https://cairn-substrate.test", CH = 4096;
 const net = { tip: SEAL_TOP };

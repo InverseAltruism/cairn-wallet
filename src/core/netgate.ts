@@ -78,3 +78,20 @@ export function foregroundQuiet(signal?: AbortSignal): Promise<void> {
     check();
   });
 }
+
+/** A signal that aborts with the first of `signals` to abort, and its reason: AbortSignal.any, which not every engine
+ *  the manifest admits has. `done()` removes the listeners it added, so a long-lived signal (the source's) holds none
+ *  for a request that has settled (test/namespv-no-signal-any.test.mjs). */
+export function following(signals: readonly AbortSignal[]): { signal: AbortSignal; done(): void } {
+  const ctl = new AbortController();
+  const added: [AbortSignal, () => void][] = [];
+  const done = () => { for (const [s, f] of added.splice(0)) s.removeEventListener("abort", f); };
+  for (const s of signals) {
+    if (s.aborted) { ctl.abort(s.reason); break; }
+    const f = () => { ctl.abort(s.reason); done(); };
+    s.addEventListener("abort", f, { once: true });
+    added.push([s, f]);
+  }
+  if (ctl.signal.aborted) done();
+  return { signal: ctl.signal, done };
+}

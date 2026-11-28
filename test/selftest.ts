@@ -401,7 +401,8 @@ async function main() {
     check("L5: same claim → different ciphertext per seal (fresh IV + nonce, unguessable before reveal)", rawSc[0].enc.ct !== rawSc[1].enc.ct);
     check("L5: the display view decrypts the claim text for the popup (UX preserved)", sc.every((x: any) => x.claim === "ETH > $4000 by Friday"));
     check("sealClaim defaults to the csd:sealed domain", sc[0].domain === "csd:sealed");
-    const rv = await w.revealClaim(String(r1.txid));
+    // the reveal's check of the commit against the block headers is test/seal-reveal-proof.test.mjs's; this file has no light client, so it gives the second click
+    const rv = await w.revealClaim(String(r1.txid), true);
     check("revealClaim succeeds", rv.ok === true);
     check("revealClaim marks the claim revealed", (await w.sealedClaims()).find((s: any) => s.txid === r1.txid)!.revealed === true);
     check("revealClaim rejects an unknown txid", !(await w.revealClaim("0xnope")).ok);

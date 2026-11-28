@@ -8,9 +8,9 @@ import { fmtCsd, csdBase } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
-import { firstAnswer, hostsFor, isBackup, submitEach, type HostAnswer } from "./hosts.js";
+import { firstAnswer, firstAnswerThen, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer } from "./hosts.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
-import { foregroundFetch } from "./netgate.js";
+import { following, foregroundFetch } from "./netgate.js";
 
 // Bounded waits (2026-07-09): a node that ACCEPTS the connection but never answers used to hang
 // these fetches forever; the popup's "sending…" spinner never settled and there was no in-popup
@@ -23,9 +23,13 @@ import { foregroundFetch } from "./netgate.js";
 // docs/Plans/66 B1). The outer timeout must sit ABOVE the inner worst case.
 const GET_TIMEOUT_MS = 12_000;
 const POST_TIMEOUT_MS = 20_000;
-async function get(rpc: string, path: string): Promise<any> {
-  const r = await foregroundFetch(`${rpc}${path}`, { signal: AbortSignal.timeout(GET_TIMEOUT_MS) });
-  if (!r.ok) throw new Error(`${path} -> ${r.status}`); return r.json();
+// `stop`: the caller no longer needs the answer (hosts.ts firstAnswerUnless); the request is aborted at once.
+async function get(rpc: string, path: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<any> {
+  const call = following(stop ? [AbortSignal.timeout(timeoutMs), stop] : [AbortSignal.timeout(timeoutMs)]);
+  try {
+    const r = await foregroundFetch(`${rpc}${path}`, { signal: call.signal });
+    if (!r.ok) throw new Error(`${path} -> ${r.status}`); return await r.json();
+  } finally { call.done(); }
 }
 // One POST, never a throw: a request that failed or timed out is `thrown`, any answer is its status and parsed body
 // (`undefined` when it is not JSON). submitverdict.ts reads a submit's answer; post() below reads sign-in's.
@@ -70,36 +74,76 @@ export async function txInclusion(host: string, txid: string): Promise<TxInclusi
     return t?.ok === false ? { state: "unknown", definite: t.complete === true } : null;
   } catch { return null; }   // unreachable or unreadable: the row stays open and is read again next block
 }
-export async function getProposal(rpc: string, txid: string): Promise<any | null> {
-  try { const { value: j } = await firstAnswer(rpc, (h) => get(h, `/proposal/${txid}`)); return j?.proposal ?? (j?.payload_hash ? j : null); } catch { return null; }
+// "No such proposal" from one host is asked of the other before it counts (each read ended by its own timeout): a host
+// that has not seen the transaction, or one that withholds it, would otherwise drop a paid post's body (wallet.ts
+// flushPending) or refuse a seal's reveal. `proposal` is the first proposal a host reports, at the first answer when
+// that one has it; `others()` the proposals the other hosts report, asked once and only when called (a read already
+// started is reused), for a check that must not rest on one host's word (claims.ts revealClaim).
+const proposalOf = (j: any): any | null => j?.proposal ?? (j?.payload_hash ? j : null);
+export async function proposalReads(rpc: string, txid: string): Promise<{ proposal: any | null; others: () => Promise<any[]> }> {
+  let first: Awaited<ReturnType<typeof firstAnswerThen<any>>>;
+  try { first = await firstAnswerThen(rpc, (h) => get(h, `/proposal/${txid}`)); }
+  catch { return { proposal: null, others: async () => [] }; }
+  let rest: Promise<any[]> | undefined;
+  const fromOthers = () => (rest ??= Promise.all(first.later().map(({ answer }) => answer.then(proposalOf, () => null))).then((l) => l.filter((p) => p?.payload_hash)));
+  const own = proposalOf(first.value);
+  if (own?.payload_hash) return { proposal: own, others: fromOthers };
+  const [found, ...more] = await fromOthers();
+  return { proposal: found ?? own, others: async () => more };
 }
+export async function getProposal(rpc: string, txid: string): Promise<any | null> { return (await proposalReads(rpc, txid)).proposal; }
 // Throws on a body without a `utxos` array, so every spend path refuses it as VERIFY_UNAVAILABLE before signing.
 // `truncated`: the node's bound cut the list (node 0.1.17 `--utxos-bound`, the largest coins first), so `utxos` holds
 // some of the address's coins and `confirmed` stays the whole balance. A coin missing from a cut list proves nothing.
 // balanceAt reads one host; balance reads the wallet's hosts and says `via: "backup"` when the second host answered.
 type Balance = { confirmed: number; utxos: any[]; truncated: boolean };
-async function balanceAt(host: string, addr: string): Promise<Balance> {
-  const j = await get(host, `/utxos/${addr}?available=true`);
+async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promise<Balance> {
+  const j = await get(host, `/utxos/${addr}?available=true`, GET_TIMEOUT_MS, stop);
   if (!j || typeof j !== "object" || !Array.isArray(j.utxos)) throw new Error(`/utxos -> malformed response`);
   return { confirmed: Number(j.confirmed_balance ?? 0), utxos: j.utxos, truncated: j.truncated === true };
 }
-export async function balance(rpc: string, addr: string): Promise<Balance & { via?: "backup" }> {
-  const { value, host } = await firstAnswer(rpc, (h) => balanceAt(h, addr));
+// `need` (a gate's amount: a send's amount plus fee, a page request's debit, a token send's anchor fee): a first answer
+// below it is weighed against the other host's answer within HEDGE_MS of it, and an answer that covers it wins, so one
+// host's short answer does not close the gate while the other serves the funds (hosts.ts firstAnswerUnless), unless
+// the short answer is the main host holding a pending spend of this address (othersMayServe). A first answer that
+// covers it returns at once, with firstAnswer's requests.
+export async function balance(rpc: string, addr: string, need?: number): Promise<Balance & { via?: "backup" }> {
+  const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
+  const { value, host } = need === undefined ? await firstAnswer(rpc, read) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, (f, stop) => othersMayServe(rpc, addr, f, stop));
   return isBackup(host) ? { ...value, via: "backup" } : value;
+}
+// Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
+// Yes when the first came from another host than the main host. When it came from the main host, only if that host
+// holds no pending spend of this address: no coin in its mined set (`/utxos-all`, which keeps the coins its pending pool
+// spends) is missing from its available list. A main host short for that reason holds this account's own payment in
+// flight, and a host that did not take that payment lists its coins as free, so a second payment of them would be
+// signed (SECURITY.md, "The second Cairn server"). A mined set it cannot read within HEDGE_MS (the read is then
+// aborted), a malformed one, or one its node cut, keeps the main host's answer, as with one host. One read, on a
+// shortfall or a refused selection only; for a gate it runs beside the other host's read inside the same HEDGE_MS.
+async function othersMayServe(rpc: string, addr: string, first: { host: string; value: Balance }, stop?: AbortSignal): Promise<boolean> {
+  if (first.host !== hostsFor(rpc)[0]) return true;
+  const mined = await confirmedUtxos(first.host, addr, HEDGE_MS, stop);
+  if (!mined || !mined.complete || first.value.truncated) return false;
+  const free = new Set(first.value.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
+  return !mined.utxos.some((u) => u && u.txid != null && !free.has(opKey(u.txid, u.vout)));
 }
 // Reads one host. The mined utxo set, coins held by the mempool included (balance() leaves those out). The proxy serves it
 // at /utxos-all/:addr; its /utxos/:addr is mempool-filtered, so only a bare node origin falls back to the
 // node's own /utxos/:addr. null: not readable, and no caller may conclude anything from it. `complete` is false
 // when the node's bound cut the list: a coin in it is mined, a coin missing from it proves nothing.
-export async function confirmedUtxos(host: string, addr: string): Promise<{ utxos: { txid: string; vout: number }[]; complete: boolean } | null> {
+// `timeoutMs` ends the read (and aborts its request) earlier for a caller that waits on it (othersMayServe); `stop`
+// aborts it once that caller no longer needs it.
+export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<{ utxos: { txid: string; vout: number }[]; complete: boolean } | null> {
+  const call = following(stop ? [AbortSignal.timeout(timeoutMs), stop] : [AbortSignal.timeout(timeoutMs)]);
   try {
-    const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: AbortSignal.timeout(GET_TIMEOUT_MS) });
+    const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: call.signal });
     let j: any;
     if (r.ok) j = await r.json();
-    else if (r.status === 404 && new URL(host).pathname.replace(/\/+$/, "") === "") j = await get(host, `/utxos/${addr}`);
+    else if (r.status === 404 && new URL(host).pathname.replace(/\/+$/, "") === "") j = await get(host, `/utxos/${addr}`, timeoutMs, stop);
     else return null;
     return j && typeof j === "object" && Array.isArray(j.utxos) ? { utxos: j.utxos, complete: j.truncated !== true } : null;
   } catch { return null; }   // unreachable or unreadable: no "gone" verdict this pass
+  finally { call.done(); }
 }
 
 function appToJson(app: App): unknown {
@@ -315,7 +359,7 @@ async function verifyInputValues(
 // Fail-closed PER COIN, not per wallet: when the verify round reports ghosts (see verifyInputValues),
 // re-select EXCLUDING those outpoints and try again; bounded rounds, and no coin is ever spent
 // unverified. A hostile RPC gains nothing it didn't have (it already controls the /utxos enumeration
-// entirely); tamper still kills the whole spend with no retry. Session ghost cache: outpoints that
+// entirely); tamper still kills that host's selection with no further round. Session ghost cache: outpoints that
 // answered not-found are pre-excluded for a short TTL so an immediate user retry doesn't burn a round;
 // module state dies with the MV3 service worker (~30s idle), which is desirable; after a node repair
 // or endpoint switch the coins are re-checked from scratch.
@@ -361,16 +405,34 @@ function roundsExhausted(count: number, value: number): { error: string; code: s
 type NeedOf = (utxos: any[], exclude: ReadonlySet<string>, truncated: boolean, host: string) => number;
 // `verified` lets maxSendable's final pass reuse the verdicts its first pass fetched (a txid commits to its output
 // values, so a verified value cannot change); a send passes none and fetches every coin it selects.
-async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf, verified: Map<string, number> = new Map()): Promise<{ inputs: SelectedInput[]; total: number } | { error: string; code: string }> {
+// `host`: the host whose selection this is (none when no coin list was read), so a caller that keeps per-host state
+// in `needOf` reads the one of the answer returned.
+type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string }) & { host?: string };
+// One host per spend: the host that answered the coin list is asked for every coin's source transaction, so the
+// verdicts of one selection are that host's, as with one host (a host a block behind could otherwise answer "not
+// found"). A selection one host refuses (a forged or unreadable source, a short list, coins it cannot prove) is made
+// again whole from the other host before the spend is refused, so one host's coin answer does not refuse a spend the
+// other would serve; every coin spent is still verified against its txid by the host that listed it. Every host
+// refusing returns the first host's refusal. A spend the first host serves makes firstAnswer's requests exactly.
+async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf, verified: Map<string, number> = new Map()): Promise<Selected> {
   // The utxo read itself can fail (node down / timeout). Catch it HERE so the failure surfaces as
   // the retryable structured VERIFY_UNAVAILABLE every caller already handles, instead of throwing
   // out of assembleValueTx and landing in the popup's ambiguous "may be in flight" catch branch:
   // nothing has been signed at this point, so the outcome is definitively clean.
-  // One host per spend: the host that answered the coin list is asked for every coin's source transaction, so the
-  // verdicts below are that host's, as with one host (a host a block behind could otherwise answer "not found").
-  let utxos: any[], truncated: boolean, confirmed: number, host: string;
-  try { ({ value: { utxos, truncated, confirmed }, host } = await firstAnswer(rpc, (h) => balanceAt(h, addr))); }
+  let first: Awaited<ReturnType<typeof firstAnswerThen<Balance>>>;
+  try { first = await firstAnswerThen(rpc, (h) => balanceAt(h, addr)); }
   catch { return { error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" }; }
+  const refused: Selected = { ...(await selectOnHost(first.host, first.value, needOf, verified)), host: first.host };
+  if (!("error" in refused) || hostsFor(rpc).length < 2 || !(await othersMayServe(rpc, addr, first))) return refused;
+  for (const { host, answer } of first.later()) {
+    let list: Balance;
+    try { list = await answer; } catch { continue; }
+    const again = await selectOnHost(host, list, needOf, verified);
+    if (!("error" in again)) return { ...again, host };
+  }
+  return refused;
+}
+async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>): Promise<Selected> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
   const reportedVal = new Map<string, number>(utxos.map((u: any) => [opKey(u.txid, u.vout), Number(u.value) || 0]));
@@ -848,23 +910,49 @@ export async function consolidate(rpc: string, p: { fee: number }, priv: string)
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", sighashMatch: false, code: "BAD_FEE" };
   if (fee > MAX_FEE) return { ok: false, error: `fee exceeds the ${fmtCsd(MAX_FEE)} safety cap; refusing`, sighashMatch: false, code: "FEE_CAP" };
   const addr = addrFromPriv(priv);
-  let utxos: any[], host: string;
-  let truncated = false;
-  try { ({ value: { utxos, truncated }, host } = await firstAnswer(rpc, (h) => balanceAt(h, addr))); }
+  let first: Awaited<ReturnType<typeof firstAnswerThen<Balance>>>;
+  try { first = await firstAnswerThen(rpc, (h) => balanceAt(h, addr)); }
   catch { return { ok: false, error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", sighashMatch: false, code: "VERIFY_UNAVAILABLE" }; }
-  // Same ghost handling as selectVerified: known-unprovable outpoints are pre-excluded, fresh
-  // ghosts exclude-and-retry within the same bounded round budget, and no coin is EVER spent
-  // unverified. tamper/transient verdicts refuse exactly as a send would.
+  // The selection is made again whole from the other host before a refusal, as selectVerified does; the merge is
+  // signed once, from the host whose selection passed.
+  const verified = new Map<string, number>();
+  const picked = await mergeOnHost(first.host, first.value.utxos, fee, verified);
+  let chosen = picked, truncated = first.value.truncated;
+  if (!("pool" in picked) && hostsFor(rpc).length > 1 && await othersMayServe(rpc, addr, first)) {
+    for (const { host, answer } of first.later()) {
+      let list: Balance;
+      try { list = await answer; } catch { continue; }
+      const again = await mergeOnHost(host, list.utxos, fee, verified);
+      if ("pool" in again) { chosen = again; truncated = list.truncated; break; }
+    }
+  }
+  if (!("pool" in chosen)) return { ok: false, error: chosen.error, sighashMatch: false, code: chosen.code };
+  const { pool, total, remaining } = chosen;
+  // Same proportional fee cap assembleValueTx applies to every other value tx (min(100 CSD,
+  // max(1 CSD, 10% of the CHAIN-VERIFIED inputs)); consolidate builds its tx directly rather than
+  // through assembleValueTx, so it MUST re-assert the single-fee-chokepoint invariant itself: a
+  // compromised UI must not be able to steer this into burning a huge fee past the 0.01 CSD the
+  // preview shows. No honest merge approaches it (the popup hardcodes 0.01 CSD).
+  const propCap = proportionalFeeCap(total);
+  if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
+  const tx: Tx = { version: 1, locktime: 0, app: { type: "None" }, inputs: pool.map((i) => ({ prevTxid: i.txid, vout: i.vout, scriptSig: "0x" })), outputs: [{ value: total - fee, scriptPubkey: addr }] };
+  const r = await signAndSubmit(rpc, tx, priv);
+  return { ...r, merged: pool.length, remaining, truncated, total, ...(r.txid ? { inputs: pool.map((i) => opKey(i.txid, i.vout)) } : {}), ...(r.ok ? { spentTxids: [...new Set(pool.map((i) => i.txid.toLowerCase()))] } : {}) };
+}
+// One host's merge selection: up to MAX_TX_INPUTS of the coins `host` listed, smallest first, every one verified on
+// that host. Same ghost handling as selectVerified: known-unprovable outpoints are pre-excluded, fresh
+// ghosts exclude-and-retry within the same bounded round budget, and no coin is EVER spent
+// unverified. tamper/transient verdicts refuse exactly as a send would.
+async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Map<string, number>): Promise<{ pool: SelectedInput[]; total: number; remaining: number } | { error: string; code: string }> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
-  const verified = new Map<string, number>();
   for (let round = 0; round < MAX_SELECT_ROUNDS; round++) {
     const pool = spendableCoins(utxos, exclude).sort((a, b) => a.value - b.value).slice(0, MAX_TX_INPUTS);
-    if (pool.length < 2) return { ok: false, error: "nothing to consolidate: fewer than two spendable coins", sighashMatch: false, code: "NOTHING_TO_CONSOLIDATE" };
+    if (pool.length < 2) return { error: "nothing to consolidate: fewer than two spendable coins", code: "NOTHING_TO_CONSOLIDATE" };
     const ver = await verifyInputValues(host, pool, verified);
     if (!ver.ok) {
-      if (ver.kind === "tamper") return { ok: false, error: "could not verify selected coins against the chain (refusing to risk a burned fee)", sighashMatch: false, code: "VERIFY_TAMPER" };
-      if (ver.kind === "transient") return { ok: false, error: "couldn't fetch source transactions to verify coin values (node unreachable or erroring); nothing was signed, try again in a moment", sighashMatch: false, code: "VERIFY_UNAVAILABLE" };
+      if (ver.kind === "tamper") return { error: "could not verify selected coins against the chain (refusing to risk a burned fee)", code: "VERIFY_TAMPER" };
+      if (ver.kind === "transient") return { error: "couldn't fetch source transactions to verify coin values (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" };
       // BN0w: both skip classes (ghost + horizon) exclude-and-retry alike here; consolidate simply
       // merges what THIS node can prove today (the send path owns the distinct honest refusal copy).
       if (ver.kind === "horizon") for (const h of ver.horizons) { const k = opKey(h.txid, h.vout); exclude.add(k); rememberSkip(horizonSeen, host, k, now); }
@@ -876,37 +964,36 @@ export async function consolidate(rpc: string, p: { fee: number }, priv: string)
       continue;
     }
     const outValue = ver.total - fee; // ver.total is CHAIN-VERIFIED and safe-integer-guarded by the fold
-    if (!(outValue > 0)) return { ok: false, error: "these coins are too small to cover the fee: nothing to gain by merging them", sighashMatch: false, code: "INSUFFICIENT" };
-    // Same proportional fee cap assembleValueTx applies to every other value tx (min(100 CSD,
-    // max(1 CSD, 10% of the CHAIN-VERIFIED inputs)); consolidate builds its tx directly rather than
-    // through assembleValueTx, so it MUST re-assert the single-fee-chokepoint invariant itself: a
-    // compromised UI must not be able to steer this into burning a huge fee past the 0.01 CSD the
-    // preview shows. No honest merge approaches it (the popup hardcodes 0.01 CSD).
-    const propCap = proportionalFeeCap(ver.total);
-    if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
-    const remaining = spendableCoins(utxos, exclude).length - pool.length;
-    const tx: Tx = { version: 1, locktime: 0, app: { type: "None" }, inputs: pool.map((i) => ({ prevTxid: i.txid, vout: i.vout, scriptSig: "0x" })), outputs: [{ value: outValue, scriptPubkey: addr }] };
-    const r = await signAndSubmit(rpc, tx, priv);
-    return { ...r, merged: pool.length, remaining, truncated, total: ver.total, ...(r.txid ? { inputs: pool.map((i) => opKey(i.txid, i.vout)) } : {}), ...(r.ok ? { spentTxids: [...new Set(pool.map((i) => i.txid.toLowerCase()))] } : {}) };
+    if (!(outValue > 0)) return { error: "these coins are too small to cover the fee: nothing to gain by merging them", code: "INSUFFICIENT" };
+    return { pool, total: ver.total, remaining: spendableCoins(utxos, exclude).length - pool.length };
   }
   let skipped = 0, skippedValue = 0;
   for (const c of spendableCoins(utxos)) if (exclude.has(opKey(c.txid, c.vout))) { skipped++; skippedValue += c.value; }
-  const ex = roundsExhausted(skipped, skippedValue);
-  return { ok: false, error: ex.error, sighashMatch: false, code: ex.code };
+  return roundsExhausted(skipped, skippedValue);
 }
 
 // Read-only preview for the consolidate confirmation card: how many coins are spendable, how many
 // one run would merge, their REPORTED total and the resulting single-coin value. Display only:
 // consolidate() re-derives everything from chain-verified values before signing, so a hostile RPC
 // inflating this preview gains nothing (the signed tx uses verified totals or refuses).
-export async function consolidatePreview(rpc: string, addr: string, fee: number): Promise<{ ok: boolean; coins?: number; truncated?: boolean; merge?: number; total?: number; out?: number; error?: string }> {
+// The sheet keeps Confirm down on fewer than two coins or a merge that cannot cover the fee. `forMerge`: the read of the
+// sheet, a merge the user asked for: a first answer showing either is weighed against the other host's answer within
+// HEDGE_MS of it, as the balance gates are (node.ts balance). Settings' coin count asks for no spend, so one coin or
+// dust is a normal state there and its read is firstAnswer's (test/hosts-short-answer.test.mjs 5).
+type MergePreview = { ok: boolean; coins?: number; truncated?: boolean; merge?: number; total?: number; out?: number; error?: string };
+function mergePreviewOf({ utxos, truncated }: Balance, fee: number): MergePreview {
+  const pool = spendableCoins(utxos).sort((a, b) => a.value - b.value);
+  const merge = Math.min(pool.length, MAX_TX_INPUTS);
+  let total = 0;
+  for (const c of pool.slice(0, merge)) { total += c.value; if (!Number.isSafeInteger(total)) return { ok: false, error: "coin values out of range" }; }
+  return { ok: true, coins: pool.length, truncated, merge, total, out: Math.max(0, total - Number(fee)) };
+}
+export async function consolidatePreview(rpc: string, addr: string, fee: number, forMerge = false): Promise<MergePreview> {
   try {
-    const { utxos, truncated } = await balance(rpc, addr);
-    const pool = spendableCoins(utxos).sort((a, b) => a.value - b.value);
-    const merge = Math.min(pool.length, MAX_TX_INPUTS);
-    let total = 0;
-    for (const c of pool.slice(0, merge)) { total += c.value; if (!Number.isSafeInteger(total)) return { ok: false, error: "coin values out of range" }; }
-    return { ok: true, coins: pool.length, truncated, merge, total, out: Math.max(0, total - Number(fee)) };
+    const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
+    if (!forMerge) return mergePreviewOf((await firstAnswer(rpc, read)).value, fee);
+    const merges = (b: Balance) => { const m = mergePreviewOf(b, fee); return m.ok && Number(m.coins) >= 2 && Number(m.out) > 0; };
+    return mergePreviewOf((await firstAnswerUnless(rpc, read, merges, HEDGE_MS, (f, stop) => othersMayServe(rpc, addr, f, stop))).value, fee);
   } catch { return { ok: false, error: "node unreachable" }; }
 }
 
@@ -941,22 +1028,21 @@ export type MaxSend = { ok: true; amount: number; fee: number; inputs: number; e
 export async function maxSendable(rpc: string, addr: string, fee: number): Promise<MaxSend> {
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", code: "BAD_FEE" };
   if (fee > MAX_FEE) return { ok: false, error: `fee exceeds the ${fmtCsd(MAX_FEE)} safety cap; refusing`, code: "FEE_CAP" };
-  let eligible = 0, skipped = 0, target = 0, truncated = false;
-  const skippedBy = { ghost: 0, horizon: 0, unrep: 0 };
+  // Each host's selection keeps its own counts (the selection can run on both hosts); the ones read below are those
+  // of the host whose answer selectVerified returns.
+  type Counts = { eligible: number; skipped: number; target: number; truncated: boolean; skippedBy: { ghost: number; horizon: number; unrep: number } };
+  const counts = new Map<string, Counts>();
   const verified = new Map<string, number>();
   const found = await selectVerified(rpc, addr, (utxos, exclude, cut, host) => {
-    truncated = cut;
     const coins = spendableCoins(utxos, exclude).sort((a, b) => b.value - a.value);
-    eligible = coins.length;
     const left = spendableCoins(utxos).filter((c) => exclude.has(opKey(c.txid, c.vout)));
-    skipped = left.length;
-    skippedBy.ghost = left.filter((c) => ghostSeen.has(skipKey(host, opKey(c.txid, c.vout)))).length;
-    skippedBy.horizon = left.filter((c) => horizonSeen.has(skipKey(host, opKey(c.txid, c.vout)))).length;
-    skippedBy.unrep = left.filter((c) => unrepSeen.has(skipKey(host, opKey(c.txid, c.vout)))).length;
-    target = coins.slice(0, MAX_TX_INPUTS).reduce((s, c) => s + c.value, 0);
+    const of = (m: Map<string, number>) => left.filter((c) => m.has(skipKey(host, opKey(c.txid, c.vout)))).length;
+    const c: Counts = { eligible: coins.length, skipped: left.length, target: coins.slice(0, MAX_TX_INPUTS).reduce((s, x) => s + x.value, 0), truncated: cut, skippedBy: { ghost: of(ghostSeen), horizon: of(horizonSeen), unrep: of(unrepSeen) } };
+    counts.set(host, c);
     // nothing eligible: a positive target makes the selection fail cleanly (INSUFFICIENT, or the skip reason)
-    return target > 0 ? target : 1;
+    return c.target > 0 ? c.target : 1;
   }, verified);
+  const { eligible, skipped, target, truncated, skippedBy } = counts.get(found.host ?? "") ?? { eligible: 0, skipped: 0, target: 0, truncated: false, skippedBy: { ghost: 0, horizon: 0, unrep: 0 } };
   // Max's own words: the engine's copy for a failed round names the round's internal target as "this spend"
   if ("error" in found) {
     if (eligible === 0 && skipped === 0 && found.code === "INSUFFICIENT") return { ok: true, amount: 0, fee, inputs: 0, eligible: 0, skipped: 0, capped: false, truncated };

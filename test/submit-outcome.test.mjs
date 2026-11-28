@@ -137,9 +137,13 @@ try {
       assert.equal(r.ok, false); assert.equal(r.code, "SEAL_NOT_MINED"); assert.match(r.error, /nothing was revealed/);
       assert.equal(s.content.length, 0);
     });
-    await t("D2 honest: once the commit is mined the reveal publishes", async () => {
+    // The reveal also checks the commit against the block headers (test/seal-reveal-proof.test.mjs); with no light
+    // client here that check cannot run, which asks the second click and publishes nothing until it.
+    await t("D2 honest: once the commit is mined, a reveal the headers cannot check asks the second click, which publishes", async () => {
       s = node({ coins: [coin], proposal: { payload_hash: "0x" + "22".repeat(32) } });
-      const r = await w.revealClaim(sealed.txid);
+      const first = await w.revealClaim(sealed.txid);
+      assert.equal(first.code, "SEAL_UNPROVEN"); assert.equal(s.content.length, 0);
+      const r = await w.revealClaim(sealed.txid, true);
       assert.equal(r.ok, true); assert.equal(s.content.length, 1); assert.equal(s.content[0].claim, "a sealed claim");
     });
   }

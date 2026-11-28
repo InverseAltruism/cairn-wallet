@@ -93,7 +93,7 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
   tests' runtime, through `setImmediate`), so a balance or a send is answered between slices (netgate 1 and 2). Each request keeps its own ladder (15 s, Retry-After on 429, the 502 and
   503 retries); a page that fails fails the sync once the pages below it are ingested, and the other pages of its
   window are cancelled. A request's signal follows the source's, its window's and its own timeout through one helper
-  (`following`), not `AbortSignal.any`, which not every engine the manifest admits has; the listeners it adds go when
+  (`following`, netgate.ts, which node.ts's reads use too), not `AbortSignal.any`, which not every engine the manifest admits has; the listeners it adds go when
   the request settles (test/namespv-no-signal-any.test.mjs). After each window the verified tail is persisted (a detached write), so a worker stopped
   mid-sync resumes from the last window whose write had committed, and asks again only what it had not stored
   (runner 3).

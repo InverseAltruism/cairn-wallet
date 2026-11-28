@@ -32,7 +32,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "switchAccount": return w.switchAccount(args[0]);
     case "renameAccount": return w.renameAccount(args[0], args[1]);
     case "removeAccount": return w.removeAccount(args[0], args[1]);
-    case "balance": return w.balance();
+    case "balance": return w.balance(args[0]);
     case "csdMarket": return w.csdMarket();
     case "prewarmSpv": { w.syncSpv(); return { ok: true }; }
     case "epoch": return w.epoch();
@@ -40,9 +40,9 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "tipFloor": return w.tipFloor();
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
-    case "consolidatePreview": return w.consolidatePreview(args[0]);
+    case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);
     case "maxSendable": return w.maxSendable(args[0]);
-    case "pendingMerge": return w.pendingMerge(args[0]);
+    case "pendingMerge": return w.pendingMerge(args[0], args[1]);
     case "cairnPost": return w.cairnPost(args[0]);
     case "cairnxAssets": return w.cairnxAssets();
     case "cairnxTokens": return w.cairnxTokens();
@@ -74,7 +74,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "sealClaim": return w.sealClaim(args[0]);
     case "sealedClaims": return w.sealedClaims();
     case "unrevealedSeals": return w.unrevealedSeals(args[0]);
-    case "revealClaim": return w.revealClaim(args[0]);
+    case "revealClaim": return w.revealClaim(args[0], args[1] === true);
     case "connectedSites": return [];
     case "disconnectSite": return { ok: true };
     case "pending": return [];
