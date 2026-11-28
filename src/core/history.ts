@@ -125,8 +125,10 @@ export class TxHistory {
     // Spending an output PROVES its source tx confirmed: latch any pending-merge entry whose txid
     // this spend just consumed (Plans/66 review finding; the final combining pass spends earlier
     // rounds' outputs with no balance refresh in between, which otherwise left those entries
-    // deriving a false "merging" line until a balance refresh saw them).
-    if (r && r.ok && Array.isArray(r.spentTxids) && r.spentTxids.length) await this.latchSpentMerges(k, r.spentTxids);
+    // deriving a false "merging" line until a balance refresh saw them). Only when the main host holds the spend:
+    // a spend only the second host took rests on that host's coin list and its acceptance, which do not clear a
+    // maybe mark (pendingMerge).
+    if (r && r.ok && r.mainHolds !== false && Array.isArray(r.spentTxids) && r.spentTxids.length) await this.latchSpentMerges(k, r.spentTxids);
   }
   // Clears the maybe mark on every parked twin (one can be the only copy, recorded while locked; history() reads it) and,
   // while unlocked, on the stored row; it never adds one and never inserts a row. While locked the stored row is not

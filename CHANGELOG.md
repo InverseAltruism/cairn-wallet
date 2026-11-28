@@ -5,7 +5,8 @@
 - A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,
-  read against the verified block headers, holds the transaction (SECURITY.md, "The second Cairn server").
+  read against the verified block headers, holds the transaction. A send that only the backup server took no longer
+  marks the coin merge whose output it spends as done (SECURITY.md, "The second Cairn server").
 - With the main server down, the backup server alone could mark an earlier buy of an offer as not included (its coins
   spent by another transaction), and the wallet then let a second buy of the same offer through beside the first
   (0.3.5). Only the main server's answers mark a buy that way now. The cost: with the main server down, a second buy

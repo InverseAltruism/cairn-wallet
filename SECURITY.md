@@ -136,7 +136,8 @@ for the other host (test/hosts-short-answer.test.mjs). A
 history reconcile pass stays on the host that answered its tip. When that is the second host, or the second host
 answered the balance whose coins the pass reads, its coin lists and its "mined" do not clear a row's maybe mark
 (below): its "mined" clears it only when the light client proves the transaction in the verified block at the height
-it names, a header sync to that height and one block read (test/history-host-marks.test.mjs section 1). Nor do its
+it names, a header sync to that height and one block read (test/history-host-marks.test.mjs section 1); a spend
+that only the second host took does not mark the merge whose output it spends as confirmed (section 3). Nor do its
 readings mark a row gone (its coins spent by another transaction), which would end the repeated-fill refusal below:
 only the main host's readings set `gone`. The cost: with the main host down, a buy whose first fill truly lost its
 coins is refused `FILL_ALREADY_SENT` until 30 minutes after that fill's last send (section 2 of the same test).

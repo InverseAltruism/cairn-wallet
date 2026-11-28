@@ -18,6 +18,11 @@
 //   from its mined set, at two of its tips, mark the fill gone and a second fill of the offer is no longer refused.
 //   PAIRED HONEST PATH: (2b) the same readings from the main host mark it gone and lift the refusal, as before.
 //   Mutation (in a copy): let a "spent" reading from any host step `gone` and (2a) fails.
+//
+// The spend latch (history.ts maybeRecord): a send that spends a merge's output latches the merge confirmed and drops
+// its maybe mark. RED-FIRST on 25b3c12: (3a) with the main host down, a spend only the second host took and listed the
+// coins for clears the merge row's mark. PAIRED HONEST PATH: (3b) a spend the main host took latches it, as before.
+//   Mutation (in a copy): latch on any accepted spend and (3a) fails.
 // Run: node --import tsx test/history-host-marks.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
@@ -28,6 +33,7 @@ import { opKey } from "../src/core/node.ts";
 import { nodeTx, source } from "./_spvrig.ts";
 import { repeatedFillRefusal } from "../src/core/fillpreflight.ts";
 import { OWN_FILL_INDEX_WAIT_MS } from "../src/core/history.ts";
+import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("history marks: which host settles a row");
@@ -58,9 +64,10 @@ function route(main, backup) {
     if (!h.up) throw new TypeError("fetch failed (host down)");
     if (u.endsWith("/tip")) return json(200, { height: h.tip });
     if (u.includes("/utxos-all/")) return json(200, { utxos: h.mined });
-    if (u.includes("/utxos/")) return json(200, { confirmed_balance: h.utxos.reduce((s, x) => s + x.value, 0), utxos: h.utxos });
+    if (u.includes("/utxos/")) { const list = h.coins ? h.coins.map((c) => c.coin) : h.utxos; return json(200, { confirmed_balance: list.reduce((s, x) => s + x.value, 0), utxos: list }); }
     if (/\/tx\/0x[0-9a-f]{64}\/status$/i.test(u)) return json(200, { ok: true, ...h.status });
-    return json(404, {});
+    if (u.endsWith("/tx/submit")) return json(200, { ok: true });
+    return (h.coins && txReply(u, h.coins)) || json(404, {});
   };
 }
 const coinOf = (txid, value = 7) => ({ txid, vout: 0, value });
@@ -192,6 +199,23 @@ try {
     check("(2b) the main host's readings at two tips mark the fill gone", (await t.row())?.gone === true);
     check("(2b) ...and a second fill is no longer refused (the existing rule)", await secondFill(t) === "none");
     check("(2b) ...with no request to the second host", asked("backup") === 0);
+  }
+  // (3) a merge row, maybe, whose output is the coin the next send spends
+  {
+    const MERGED = mkCoin(5e8);
+    const spender = (o = {}) => ({ ...host(o), coins: [MERGED] });
+    const mergeRow = { type: "consolidate", txid: MERGED.coin.txid, amount: 5e8, fee: 1e6 };
+    for (const [label, mainUp] of [["(3a) the main host down: a spend only the second host took", false], ["(3b) honest: a spend the main host took", true]]) {
+      nextMinute();
+      const t = await mkWallet();
+      await t.w.hist.store.set("txHistory:" + t.addr, [{ ...mergeRow, ts: Date.now(), maybe: true }]);
+      nextMinute();
+      route(spender({ up: mainUp }), spender());
+      const r = await t.w.send("0x" + "11".repeat(20), 1e8, 1e6);
+      const merge = ((await t.w.hist.store.get("txHistory:" + t.addr)) || []).find((x) => x.txid === MERGED.coin.txid);
+      check(`${label} (${r.ok ? "sent" : r.code}, mainHolds ${r.mainHolds}): the merge row ${mainUp ? "is latched confirmed" : "keeps its maybe mark"}`,
+        r.ok === true && (mainUp ? merge?.confirmed === true && !merge.maybe : merge?.maybe === true && !merge.confirmed));
+    }
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);
