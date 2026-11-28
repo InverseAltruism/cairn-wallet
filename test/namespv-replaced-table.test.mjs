@@ -16,7 +16,7 @@ import { SPV_ANCHORS } from "../src/core/spvanchors.ts";
 
 const { check, done } = checker("a replaced fact from an earlier table:");
 const NAMES = JSON.parse(readFileSync(new URL("./fixtures/names-147455.json", import.meta.url), "utf8")).names;
-const API = "https://cairn-substrate.test", TIP = 151600, PREV = SPV_ANCHORS.slice(0, 28);
+const API = "http://127.0.0.1:17", TIP = 151600, PREV = SPV_ANCHORS.slice(0, 28);
 const net = { tip: TIP, rawBlocks: new Map(), rawTxs: new Map() };
 for (const v of Object.values(NAMES)) {
   for (const [h, b] of Object.entries(v.blocks)) net.rawBlocks.set(Number(h), b);
@@ -25,7 +25,7 @@ for (const v of Object.values(NAMES)) {
 serveFixture(net);
 const FACT = { v: 1, fork: 146000, heldTip: 146400, adoptedTip: 146410, until: 146410 + 10_080 };
 const served = async (url) => new Response(JSON.stringify(NAMES[/name-history\/([a-z0-9-]+)/.exec(String(url))[1]].history), { status: 200, headers: { "content-type": "application/json" } });
-const SOURCES = [{ label: "primary", base: `${API}/trade/api` }, { label: "clarvis", base: "https://clarvis.test/trade/api" }];
+const SOURCES = [{ label: "primary", base: `${API}/trade/api` }, { label: "clarvis", base: "http://127.0.0.1:15/trade/api" }];
 
 async function on(anchors) {
   const st = memStore();
