@@ -12,13 +12,16 @@
 //   PAIRED HONEST PATH: (2a) a funded wallet with nothing pending: the gate read and the send ask the main host only,
 //   no mined-set read; (2b) a pending spend of OTHER coins than the new one needs: signed at once, the same requests.
 //   test/hosts-short-answer.test.mjs keeps MD3's own cases (a short main list with nothing pending lifts the gate).
-// Mutation (in a copy): skip the pending-spend check and (1a) to (1c) fail.
+//   (3) a mined set the wallet cannot read (busy, hanging past HEDGE_MS, malformed, cut by its node) keeps the main
+//   host's answer, and a hanging read is aborted at HEDGE_MS: the gate read ends within it, nothing left in flight.
+// Mutations (in a copy): skip the pending-spend check and (1a) to (1c) fail; let an unreadable set allow the other host
+//   and (3) fails; leave the read at its 12 s timeout and (3) "hang" fails.
 // Run: node --import tsx test/hosts-pending-spend.test.mjs   (offline; about 5 s)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/endpoints.ts";
-import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
+import { BACKUP_FIRST_MS, HEDGE_MS } from "../src/core/hosts.ts";
 import * as node from "../src/core/node.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
@@ -32,8 +35,24 @@ const json = (status, body) => ({ ok: status >= 200 && status < 300, status, jso
 const A = mkCoin(5e8), B = mkCoin(4e8, 1);
 const RCPT1 = "0x" + "11".repeat(20), RCPT2 = "0x" + "22".repeat(20);
 
-// Each host: `available` its /utxos list, `mined` its /utxos-all list, `submit` its answer to a submit.
+// Each host: `available` its /utxos list, `mined` its /utxos-all list (or how that read fails: "busy" a 503, "hang"
+// no answer until the wallet aborts it, "malformed" a body without a list, "cut" a list its node cut), `submit` its
+// answer to a submit.
 const host = (available, mined = available, submit = () => json(200, { ok: true })) => ({ available, mined, submit });
+let inflight = 0, aborted = 0;
+const minedAnswer = (h, init) => {
+  if (h.mined === "busy") return json(503, { ok: false, code: "SCAN_BUSY" });
+  if (h.mined === "malformed") return json(200, { ok: true });
+  if (h.mined === "cut") return json(200, { ...list(h.available), truncated: true });
+  if (h.mined === "hang") {
+    inflight++;
+    return new Promise((_res, rej) => {
+      const alive = setInterval(() => undefined, 1_000);   // AbortSignal.timeout's timer does not keep the loop alive
+      init?.signal?.addEventListener("abort", () => { clearInterval(alive); inflight--; aborted++; rej(init.signal.reason); });
+    });
+  }
+  return json(200, list(h.mined));
+};
 let hosts, log;
 const list = (coins) => ({ confirmed_balance: coins.reduce((s, c) => s + c.coin.value, 0), utxos: coins.map((c) => c.coin) });
 function route(main, second) {
@@ -46,7 +65,7 @@ function route(main, second) {
     if (!h) return json(404, {});
     if (u.endsWith("/tx/submit")) return h.submit(JSON.parse(String(init.body)).tx);
     if (u.endsWith("/tip")) return json(200, { height: 1000 });
-    if (u.includes("/utxos-all/")) return json(200, list(h.mined));
+    if (u.includes("/utxos-all/")) return minedAnswer(h, init);
     if (u.includes("/utxos/")) return json(200, list(h.available));
     return txReply(u, [A, B]) ?? json(404, {});
   };
@@ -111,6 +130,23 @@ try {
     const spends = submits().map((e) => e.u);
     check(`(2b) a pending spend of another coin: the gate read covers and the send signs at once (${r.ok ? "sent" : r.code}, ${secondReads()} second-host reads, ${minedReads()} mined-set reads)`,
       gate.confirmed === 4e8 && gate.via === undefined && r.ok === true && secondReads() === 0 && minedReads() === 0 && spends.length === 2);
+  }
+  // (3) the main host's mined set cannot be read: its answer stands, as with one host, and the wait ends at HEDGE_MS
+  for (const how of ["busy", "hang", "malformed", "cut"]) {
+    const { w } = await afterPending([A], A);
+    nextMinute();
+    route(host([], how, conflict), host([A]));
+    inflight = 0; aborted = 0;
+    const t0 = realNow();
+    const gate = await w.balance(1e8 + 1e6);
+    const ms = realNow() - t0;
+    nextMinute();
+    route(host([], how, conflict), host([A]));
+    const p2 = await w.send(RCPT2, 1e8, 1e6);
+    await new Promise((r) => setTimeout(r, 20));
+    check(`(3) a mined set that is ${how}: the gate read stays the main host's 0 (${gate.confirmed}, via ${gate.via ?? "main"}, ${ms} ms), the send refuses INSUFFICIENT with nothing signed (${p2.code ?? "sent"})`,
+      gate.confirmed === 0 && gate.via === undefined && ms < HEDGE_MS + 400 && p2.code === "INSUFFICIENT" && submits().length === 0);
+    if (how === "hang") check(`(3) ...the hanging read is aborted at HEDGE_MS, none left in flight (${aborted} aborted, ${inflight} in flight)`, aborted >= 2 && inflight === 0);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

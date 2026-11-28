@@ -23,8 +23,8 @@ import { foregroundFetch } from "./netgate.js";
 // docs/Plans/66 B1). The outer timeout must sit ABOVE the inner worst case.
 const GET_TIMEOUT_MS = 12_000;
 const POST_TIMEOUT_MS = 20_000;
-async function get(rpc: string, path: string): Promise<any> {
-  const r = await foregroundFetch(`${rpc}${path}`, { signal: AbortSignal.timeout(GET_TIMEOUT_MS) });
+async function get(rpc: string, path: string, timeoutMs = GET_TIMEOUT_MS): Promise<any> {
+  const r = await foregroundFetch(`${rpc}${path}`, { signal: AbortSignal.timeout(timeoutMs) });
   if (!r.ok) throw new Error(`${path} -> ${r.status}`); return r.json();
 }
 // One POST, never a throw: a request that failed or timed out is `thrown`, any answer is its status and parsed body
@@ -113,11 +113,12 @@ export async function balance(rpc: string, addr: string, need?: number): Promise
 // holds no pending spend of this address: no coin in its mined set (`/utxos-all`, which keeps the coins its pending pool
 // spends) is missing from its available list. A main host short for that reason holds this account's own payment in
 // flight, and a host that did not take that payment lists its coins as free, so a second payment of them would be
-// signed (SECURITY.md, "The second Cairn server"). A mined set it cannot read, or one its node cut, keeps the main
-// host's answer, as with one host. One read, on a shortfall or a refused selection only.
+// signed (SECURITY.md, "The second Cairn server"). A mined set it cannot read within HEDGE_MS (the read is then
+// aborted), a malformed one, or one its node cut, keeps the main host's answer, as with one host. One read, on a
+// shortfall or a refused selection only; for a gate it runs beside the other host's read inside the same HEDGE_MS.
 async function othersMayServe(rpc: string, addr: string, first: { host: string; value: Balance }): Promise<boolean> {
   if (first.host !== hostsFor(rpc)[0]) return true;
-  const mined = await confirmedUtxos(first.host, addr);
+  const mined = await confirmedUtxos(first.host, addr, HEDGE_MS);
   if (!mined || !mined.complete || first.value.truncated) return false;
   const free = new Set(first.value.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
   return !mined.utxos.some((u) => u && u.txid != null && !free.has(opKey(u.txid, u.vout)));
@@ -126,12 +127,13 @@ async function othersMayServe(rpc: string, addr: string, first: { host: string; 
 // at /utxos-all/:addr; its /utxos/:addr is mempool-filtered, so only a bare node origin falls back to the
 // node's own /utxos/:addr. null: not readable, and no caller may conclude anything from it. `complete` is false
 // when the node's bound cut the list: a coin in it is mined, a coin missing from it proves nothing.
-export async function confirmedUtxos(host: string, addr: string): Promise<{ utxos: { txid: string; vout: number }[]; complete: boolean } | null> {
+// `timeoutMs` ends the read (and aborts its request) earlier for a caller that waits on it (othersMayServe).
+export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS): Promise<{ utxos: { txid: string; vout: number }[]; complete: boolean } | null> {
   try {
-    const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: AbortSignal.timeout(GET_TIMEOUT_MS) });
+    const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: AbortSignal.timeout(timeoutMs) });
     let j: any;
     if (r.ok) j = await r.json();
-    else if (r.status === 404 && new URL(host).pathname.replace(/\/+$/, "") === "") j = await get(host, `/utxos/${addr}`);
+    else if (r.status === 404 && new URL(host).pathname.replace(/\/+$/, "") === "") j = await get(host, `/utxos/${addr}`, timeoutMs);
     else return null;
     return j && typeof j === "object" && Array.isArray(j.utxos) ? { utxos: j.utxos, complete: j.truncated !== true } : null;
   } catch { return null; }   // unreachable or unreadable: no "gone" verdict this pass

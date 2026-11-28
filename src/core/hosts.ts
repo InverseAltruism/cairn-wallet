@@ -80,21 +80,27 @@ export async function firstAnswerThen<T>(rpc: string, read: (host: string) => Pr
  * are weighed too, and the first that `enough` takes wins; with none, or once every other host failed or fell short,
  * the first answer stands. The extra wait and requests happen only when the first answer is
  * not enough: a gate that one host's short answer would close stands only when every host answering in time agrees.
- * `mayWeigh`, asked before any other host is, can keep the first answer whatever the others say.
+ * `mayWeigh` runs beside the other hosts' reads, inside the same `waitMs`: an answer of theirs is taken only once it
+ * says yes, and its no, its failure or no word by `waitMs` keeps the first answer, so the whole wait stays `waitMs`.
  */
 export async function firstAnswerUnless<T>(rpc: string, read: (host: string) => Promise<T>, enough: (v: T) => boolean, waitMs: number, mayWeigh?: (first: { value: T; host: string }) => Promise<boolean>): Promise<{ value: T; host: string }> {
   const first = await firstAnswerThen(rpc, read);
   const fallback = { value: first.value, host: first.host };
   if (enough(first.value) || hostsFor(rpc).length < 2) return fallback;
-  if (mayWeigh && !(await mayWeigh(fallback))) return fallback;
   const others = first.later();
   if (!others.length) return fallback;
   return new Promise((resolve) => {
-    let left = others.length, done = false;
+    let left = others.length, done = false, allowed: boolean | undefined = mayWeigh ? undefined : true;
+    let found: { value: T; host: string } | undefined;
     const finish = (a: { value: T; host: string }) => { if (done) return; done = true; clearTimeout(timer); resolve(a); };
     const timer = setTimeout(() => finish(fallback), waitMs);
-    const miss = () => { if (--left === 0) finish(fallback); };
-    for (const { host, answer } of others) answer.then((value) => (enough(value) ? finish({ value, host }) : miss()), miss);
+    const settle = () => {
+      if (allowed === false) finish(fallback);
+      else if (allowed === true && found) finish(found);
+      else if (allowed === true && left === 0) finish(fallback);
+    };
+    if (mayWeigh) mayWeigh(fallback).then((ok) => { allowed = ok; settle(); }, () => { allowed = false; settle(); });
+    for (const { host, answer } of others) answer.then((value) => { if (enough(value) && !found) found = { value, host }; left--; settle(); }, () => { left--; settle(); });
   });
 }
 
