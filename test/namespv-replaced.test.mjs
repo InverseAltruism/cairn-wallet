@@ -22,7 +22,8 @@
 //   (6) every name of the recorded set (cairn.csd from the fixture, names below and above the held tip) verifies to the
 //       same answer with no `replaced`, on an honest store and after the 100-block adoption.
 //   (7) a stored value in no shape an adoption or a merge writes reads as no fact; every fact written above, and every
-//       fact generated adoption sequences leave through replacedFact and nextReplaced, reads back unchanged.
+//       fact generated adoption sequences leave through replacedFact and nextReplaced, reads back unchanged; (7c) a
+//       fact whose adopted tip is below its held tip reads back and marks.
 // RED-FIRST: on 553ba7e no fact exists: (1a), (1e) to (1g), (2), (3a), (4) and (5) fail. Mutations (archive copy):
 // `>=` for `>` at MUTATE_DEPTH_100 fails (1b); mergeReplaced returning its second fact (MUTATE_NO_MERGE) fails (4a);
 // the fact left out of the write (MUTATE_FACT_MEMORY_ONLY) fails (2a) and (2b); the depth from the adopted tip fails
@@ -406,11 +407,9 @@ console.log("7. the stored fact's shape (headerstore.ts readReplaced):");
     ["until for ever", { v: 1, fork: N, heldTip: N + 1, adoptedTip: N + 1, until: Number.MAX_SAFE_INTEGER }],
     ["depth 1", { v: 1, fork: N, heldTip: N + 1, adoptedTip: N + 2, until: N + 2 + SPAN }],
     ["depth 100", { ...ok, heldTip: ok.fork + 100 }],
-    ["heldTip at adoptedTip", { ...ok, adoptedTip: ok.heldTip, until: ok.heldTip + SPAN }],
-    ["heldTip above adoptedTip", { ...ok, heldTip: ok.adoptedTip + 1 }],
+    ["adoptedTip at the fork", { ...ok, adoptedTip: ok.fork, until: ok.fork + SPAN }],
     ["until above adoptedTip plus the span", { ...ok, until: ok.until + 1 }],
-    ["until below it", { ...ok, until: ok.until - 1 }],
-    ["an absurd depth", { v: 1, fork: N, heldTip: Number.MAX_SAFE_INTEGER - 2, adoptedTip: Number.MAX_SAFE_INTEGER - 1, until: Number.MAX_SAFE_INTEGER }],
+    ["until at adoptedTip", { ...ok, until: ok.adoptedTip }],
   ];
   const kept = BAD.filter(([, x]) => C.readReplaced(x, N) !== null).map(([l]) => l);
   check(`(7a) ${BAD.length} malformed values read as no fact (kept: ${kept.join(", ") || "none"})`, kept.length === 0);
@@ -433,6 +432,21 @@ console.log("7. the stored fact's shape (headerstore.ts readReplaced):");
     }
   }
   check(`(7b) honest: ${made} facts from generated adoption sequences (${merged} merged) read back (${bad.length} lost${bad.length ? ": " + JSON.stringify(bad[0]) : ""})`, made > 500 && merged > 50 && bad.length === 0);
+  // Either tip may be the higher one (an adoption by work alone can take a lower tip), and an until below the
+  // adopted tip plus the span is in shape.
+  const lower = { v: 1, fork: N + 10, heldTip: N + 300, adoptedTip: N + 200, until: N + 200 + SPAN };
+  const within = [lower, { ...ok, adoptedTip: ok.heldTip, until: ok.heldTip + SPAN }, { ...ok, until: ok.until - 1 }];
+  check(`(7c) facts with adoptedTip below or at heldTip, or until below the span, read back (${within.map((f) => same(f)).join(", ")})`, within.every(same));
+}
+{
+  // A stored fact whose adopted tip lies below its held tip marks the names above its fork, with depth heldTip - fork.
+  serve(chainA, H + 200);
+  const st = chainA.storeTo(H);
+  st.replaced = { v: 1, fork: H - 101, heldTip: H + 150, adoptedTip: H, until: H + SPAN };
+  const w = await walletOn(st);
+  const otto = await w.resolveName("otto"), lena = await w.resolveName("lena");
+  check(`(7c) restored with adoptedTip ${H} below heldTip ${H + 150}: otto above the fork marked (${otto.replaced ?? "none"}), lena below it not (${lena.replaced ?? "none"})`,
+    otto.verified === true && otto.replaced === 251 && lena.verified === true && lena.replaced === undefined);
 }
 
 await settle();

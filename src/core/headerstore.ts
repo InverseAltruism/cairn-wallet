@@ -63,22 +63,21 @@ export interface ReplacedFact { v: 1; fork: number; heldTip: number; adoptedTip:
 export const REPLACED_DEPTH = 100;
 export const REPLACED_SPAN = 10_080;
 
-/** The fact an adoption leaves (`adoptedTip` above `heldTip`, as namespv.ts `adopts` requires), or null when it replaced
- *  at most REPLACED_DEPTH held blocks. */
+/** The fact an adoption leaves, or null when it replaced at most REPLACED_DEPTH held blocks. */
 export function replacedFact(fork: number, heldTip: number, adoptedTip: number): ReplacedFact | null {
   if (heldTip - fork <= REPLACED_DEPTH) return null; // MUTATE_DEPTH_100
   return { v: 1, fork, heldTip, adoptedTip, until: adoptedTip + REPLACED_SPAN };
 }
 
-/** The stored fact when it is one replacedFact or nextReplaced can make for a table whose newest entry is `newest`;
- *  null for anything else, so a malformed value marks no name and prints no depth. */
+/** The stored fact when it has a shape an adoption or a merge can write, for a table whose newest entry is `newest`
+ *  (either tip may be the higher one); null for anything else, so a malformed value marks no name. */
 export function readReplaced(x: unknown, newest: number): ReplacedFact | null {
   const f = x as Partial<ReplacedFact> | null;
   if (!f || typeof f !== "object" || f.v !== 1) return null;
   const { fork, heldTip, adoptedTip, until } = f;
   if (![fork, heldTip, adoptedTip, until].every((n) => Number.isSafeInteger(n))) return null;
-  // A merge keeps the lowest fork and the highest tips and until, each until its adoptedTip plus the span: all hold.
-  if (!(newest <= fork! && fork! < heldTip! && heldTip! < adoptedTip! && heldTip! - fork! > REPLACED_DEPTH && until === adoptedTip! + REPLACED_SPAN)) return null; // MUTATE_READ_SHAPE
+  // No order between the two tips; a merge takes the highest of each, so its until is its adoptedTip plus the span.
+  if (!(newest <= fork! && fork! < heldTip! && fork! < adoptedTip! && heldTip! - fork! > REPLACED_DEPTH && adoptedTip! < until! && until! <= adoptedTip! + REPLACED_SPAN)) return null; // MUTATE_READ_SHAPE
   return { v: 1, fork: fork!, heldTip: heldTip!, adoptedTip: adoptedTip!, until: until! };
 }
 
@@ -196,7 +195,9 @@ function wrap(db: IDBDatabase): HeaderStore {
       if (w.deleteAbove !== undefined) checkKey(w.deleteAbove);
       if (w.head !== undefined && !isHeadHint(w.head)) throw new TypeError("header store head is malformed");
       for (const e of w.seals?.list ?? []) checkKey(e.k);
-      if (w.replaced !== undefined && !readReplaced(w.replaced, SPV_FLOOR.height)) throw new TypeError("header store replaced fact is malformed");
+      // The headers land whatever the caution: a fact out of shape is left out of this write, and the stored one stays.
+      const replaced = w.replaced === undefined ? null : readReplaced(w.replaced, SPV_FLOOR.height); // MUTATE_FACT_THROWS
+      if (w.replaced !== undefined && !replaced) console.warn("[headerstore] replaced fact out of shape; the write goes without it:", w.replaced);
       // One transaction, every request issued in this task: once control returns to the event loop with no
       // request pending, IndexedDB auto-commits, so a request after a timer or fetch await lands outside it
       // (test/headerstore-chrome.test.mjs pins both the single transaction and that failure in real Chrome).
@@ -209,7 +210,7 @@ function wrap(db: IDBDatabase): HeaderStore {
       for (const p of w.put ?? []) chunks.put(p.records.slice().buffer, p.k);
       if (w.head) tx.objectStore(META).put(w.head, "head");
       if (w.seals) tx.objectStore(META).put(w.seals, "seals");
-      if (w.replaced) tx.objectStore(META).put(w.replaced, "replaced");
+      if (replaced) tx.objectStore(META).put(replaced, "replaced");
       return done;
     },
     close() { db.close(); },

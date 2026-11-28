@@ -403,10 +403,14 @@ replaced. This name's record is newer than that change." Nothing is refused and 
   fact in memory and for two queued writes (`mergeStoreWrites`), so the store holds the fact memory holds. An expired
   fact otherwise stays in the store, inert.
 - The restore reads the fact once (`getReplaced`) and keeps it only in a shape an adoption or a merge can write
-  (`readReplaced`): safe integers with `newest <= fork < heldTip < adoptedTip` for this release's table,
-  `heldTip - fork > 100` and `until = adoptedTip + 10,080`, which a merge keeps since it takes the highest `adoptedTip`
-  and the highest `until`. Anything else is read as no fact, so a damaged value marks no name and prints no depth; a
-  writer of the database can still write a well-formed one (below).
+  (`readReplaced`): safe integers with `newest <= fork`, `fork` below both tips, `heldTip - fork > 100` and
+  `adoptedTip < until <= adoptedTip + 10,080`. The two tips are not ordered against each other: this release adopts
+  only a higher tip, an adoption by work alone can take a lower one, and either fact reads back. A merge keeps the
+  relation, since it takes the highest `adoptedTip` and the highest `until`. Anything else is read as no fact, so a
+  damaged value marks no name; a writer of the database can still write a well-formed one (below). The store's
+  `write` applies the same check and leaves a fact out of shape out of the write, with a warning and no throw: the
+  headers, head and seals land as without a fact, and the stored fact stays as it was (clearing it would need a
+  delete form in the write for a caution, and the stored fact still expires at its own `until`).
 - The mark: `verifyNameUnion` sets `replaced` (the depth) on a verified result whose `completedAt` lies above the fork
   while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
   unioned record lies above the fork, since a replaced branch can have left a real transfer out of the union and the

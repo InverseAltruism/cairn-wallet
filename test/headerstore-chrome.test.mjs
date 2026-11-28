@@ -181,5 +181,27 @@ const sealed = await scenario("seal record", async (H) => {
 t.check(`a seal record is written in the chunks' and head's one transaction (${sealed?.n}) and reads back from meta as written`, sealed?.n === 1 && sealed.same === true);
 t.check("a seal entry for a chunk key outside the bounds rejects the write before any transaction; the database stays version 1", sealed?.threw === true && sealed.back?.list[0].k === 35 && sealed.version === 1);
 
+// The headers land whatever the caution: a write given a replaced fact out of shape stores the chunks, the head and the
+// seals exactly as the same write without a fact does, and the fact stored before stays. RED-FIRST: a write that
+// throws on such a fact stores nothing of it (MUTATE_FACT_THROWS).
+const factWrite = async ({ H, fact }) => {
+  const F0 = { v: 1, fork: 140000, heldTip: 140200, adoptedTip: 140300, until: 150380 };
+  const s = await HS.openHeaderStore();
+  await s.write({ put: [{ k: 34, records: new Uint8Array(84).fill(1) }], head: { v: 2, tip: 139264, tipHash: H }, replaced: F0 });
+  let threw = null;
+  try {
+    await s.write({ put: [{ k: 35, records: new Uint8Array(168).fill(35) }], deleteAbove: 35, head: { v: 2, tip: 143361, tipHash: H }, seals: { v: 1, newest: 143359, list: [{ k: 35, top: H, work: "7", mac: "ab".repeat(32) }] }, ...(fact ? { replaced: fact } : {}) });
+  } catch (e) { threw = String(e?.message ?? e); }
+  const keys = await s.listChunks(), chunks = [];
+  for (const k of keys) { const c = await s.getChunk(k); chunks.push(`${k}:${c[0]}:${c.length}`); }
+  const out = JSON.stringify({ threw, chunks, head: await s.getHead(), seals: await s.getSeals(), replaced: await s.getReplaced() });
+  s.close();
+  return out;
+};
+const outOfShape = { v: 1, fork: 140000, heldTip: 140001, adoptedTip: 140002, until: Number.MAX_SAFE_INTEGER };
+const withBad = await scenario("a write with a fact out of shape", factWrite, { H, fact: outOfShape });
+const without = await scenario("the same write without a fact", factWrite, { H, fact: null });
+t.check(`a write given a fact out of shape stores what the write without one stores, and keeps the stored fact (${withBad})`, withBad !== null && withBad === without && JSON.parse(without).threw === null && JSON.parse(without).chunks.join() === "34:1:84,35:35:168" && JSON.parse(without).replaced?.fork === 140000);
+
 await browser.close();
 t.done("headerstore-chrome");
