@@ -8,9 +8,10 @@
   paragraph, until the verified chain is 10,080 blocks past the adoption; its Details say how many blocks were
   replaced. Nothing is refused and the buttons are the usual ones. The wallet finds the point from the headers it
   holds in memory (where it does not hold them, it counts from the start of that 4,096-header chunk, which marks more
-  names, not fewer) and writes the record with the adoption's own header write, so a restart keeps it. The header
-  database keeps its version: 0.3.4 and 0.3.5 open a store this build wrote. Sends to an address and the requests of
-  a name check are unchanged (docs/DESIGN-namespv-scaling.md, "The caution after a deep replacement").
+  names, not fewer) and writes the record with the adoption's own header write and with each later one while it
+  marks, so a restart keeps it, also after a header write the browser refused. The header database keeps its version:
+  0.3.4 and 0.3.5 open a store this build wrote. Sends to an address and the requests of a name check are unchanged
+  (docs/DESIGN-namespv-scaling.md, "The caution after a deep replacement").
 - The block headers sync in the background once the balance has answered, so a name check after it finds them
   there: up to five header pages at a time (two at first, more while pages come back fast, one after a page times
   out, so a slow connection is not split past its time limit and one connection stays free for the balance and

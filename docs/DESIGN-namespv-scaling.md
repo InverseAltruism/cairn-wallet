@@ -388,12 +388,16 @@ replaced. This name's record is newer than that change." Nothing is refused and 
   height minus one: a lower bound, so more names are marked, not fewer. No store read (the adoption is a serialized op,
   and one that awaited the acquirer would wait on itself) and no request; at most one compare per chunk top and one chunk of compares.
 - The depth is the held tip minus the fork point. It counts real held blocks because a chain is adopted only when it
-  verified above the held tip (invariant 5, `adopts`). Above 100, the fact `{v: 1, fork, heldTip, adoptedTip,
-  until}` with `until = adoptedTip + 10,080` is kept in memory at once and written under the `meta` key `replaced` in
-  the adoption's own rewrite: one transaction with its truncation, puts, head and seal list
+  verified above the held tip (invariant 5, `adopts`). Above 100, the fact `{v: 1, fork, heldTip, adoptedTip, until}`
+  with `until = adoptedTip + 10,080` is kept in memory at once and written under the `meta` key `replaced` in the
+  adoption's own rewrite: one transaction with its truncation, puts, head and seal list
   (test/headerstore-kill-chrome.test.mjs). A browser killed there leaves the old branch without the fact, which the
-  next sync breaks and re-adopts, or the new branch with it; a source dropped before its adoption writes none, and
-  the next source re-adopts and writes it. A second deep adoption merges (the lowest fork, the highest `until`); an
+  next sync breaks and re-adopts, or the new branch with it; a source dropped before its adoption writes none, and the
+  next source re-adopts and writes it. Every later suffix write carries the fact too while it marks, so when the
+  rewrite is refused (a quota error; the detached writer warns and drops it) the next write that lands headers of the
+  adopted chain lands the fact in the same transaction, and a worker stopped before that write leaves the old branch,
+  which the next start re-adopts (test/namespv-replaced.test.mjs (2c), (2d)). Once the held tip has reached `until`
+  the fact rides no write, and marks nothing. A second deep adoption merges (the lowest fork, the highest `until`); an
   adoption of 100 blocks or less leaves an existing fact as it is; a fact whose `until` the held tip has reached is
   not merged into a new one, which replaces it. One function decides this (`headerstore.ts` `nextReplaced`), for the
   fact in memory and for two queued writes (`mergeStoreWrites`), so the store holds the fact memory holds. An expired

@@ -10,7 +10,8 @@
 //       recovered result, where a unioned record above the fork marks it too; (1h) one server flooding 150,000 hints
 //       leaves the other server's recovery verified.
 //   (2) a new source over the same store keeps the fact; a source dropped during its reseed writes nothing and the
-//       next source re-adopts and writes it.
+//       next source re-adopts and writes it; (2c) the adoption's write refused once, the next write carries the fact
+//       and a restart marks; (2d) refused and stopped there, the next start re-adopts.
 //   (3) the verified tip at `until - 1` marks, at `until` not; (3c) a deep adoption after `until` takes its own fact
 //       alone; (3d) two queued writes take the fact by that rule.
 //   (4) a second deep adoption merges (lowest fork, highest `until`), a later 3-block adoption keeps the fact, and a
@@ -27,7 +28,7 @@
 // (1b) and (1a)'s Details; `until` ignored (MUTATE_UNTIL) fails (3b). On 5c1c45c (1h) (the spread of every hint into
 // Math.max throws) and (3d) fail; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c) and (3d); the fact
 // dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
-// MUTATE_READ_SHAPE fails (7a).
+// MUTATE_READ_SHAPE fails (7a); (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
 // Run: npx tsx test/namespv-replaced.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -256,6 +257,39 @@ console.log("2. the fact across sources:");
   const facts = (s) => s?.writes.filter((x) => x.replaced).length ?? 0;
   check(`(2b) a source dropped during its reseed writes no fact (${facts(first)} of ${first.writes.length} writes, dropped ${first.signal?.aborted}); the next source re-adopts and writes it (${facts(second)}; replaced ${r.replaced ?? "none"})`,
     first.signal?.aborted === true && facts(first) === 0 && facts(second) === 1 && r.verified === true && r.replaced === 101 && factOf(st)?.fork === H - 101);
+}
+
+{
+  // The adoption's rewrite refused once (a transient QuotaExceededError): the next write of the adopted chain carries
+  // the fact, so a restart still marks. Honest twin: no refusal, the same answers.
+  for (const refuse of [true, false]) {
+    serve(B101, H + 200);
+    const st = chainA.storeTo(H), original = st.write;
+    let refused = 0;
+    st.write = async (x) => { if (refuse && x.replaced && !refused) { refused++; throw new Error("QuotaExceededError"); } return original(x); };
+    const w = await walletOn(st);
+    const first = await w.resolveName("hugo");
+    await settle();
+    await w.sources[0].src.prepare(H + 150);
+    await settle();
+    const again = await (await walletOn(st)).resolveName("hugo");
+    await settle();
+    check(`(2c) ${refuse ? "the adoption's write refused once" : "honest: every write lands"}: marked (${first.replaced ?? "none"}), then after a restart at stored tip ${st.head?.tip} (${again.verified}, ${again.replaced ?? "none"}; fact ${JSON.stringify(factOf(st))})`,
+      refused === (refuse ? 1 : 0) && first.verified === true && first.replaced === 101 && again.verified === true && again.replaced === 101 && factOf(st)?.fork === H - 101 && st.head?.tip >= H + 150);
+  }
+  // Refused, then the wallet stops before another write (a killed worker): the store keeps the replaced branch and no
+  // fact; the next start's sync breaks, re-adopts and writes the fact.
+  serve(B101, H + 200);
+  const st = chainA.storeTo(H), original = st.write;
+  st.write = async (x) => { if (x.replaced) throw new Error("QuotaExceededError"); return original(x); };
+  await (await walletOn(st)).resolveName("hugo");
+  await settle();
+  const kept = { tip: st.head?.tip, fact: factOf(st), hash: st.head?.tipHash === chainA.rowOn(H).hash };
+  st.write = original;
+  const next = await (await walletOn(st)).resolveName("hugo");
+  await settle();
+  check(`(2d) refused and stopped: the store keeps the held branch (tip ${kept.tip}, held hash ${kept.hash}, fact ${JSON.stringify(kept.fact)}); the next start re-adopts and marks (${next.replaced ?? "none"}, fact ${JSON.stringify(factOf(st))})`,
+    kept.tip === H && kept.hash && kept.fact === null && next.verified === true && next.replaced === 101 && factOf(st)?.fork === H - 101);
 }
 
 console.log("3. the limit:");

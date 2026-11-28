@@ -885,6 +885,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const head = store ? await store.getHead().catch(() => null) : null;
   // The fact of the last adoption that replaced more than REPLACED_DEPTH held blocks, read once; memory from here on.
   let replaced: ReplacedFact | null = store ? readReplaced(await store.getReplaced().catch((e) => { console.warn("[namespv] stored replaced fact unreadable; none this session:", e); return null; }), newest) : null;
+  // The fact while it marks: the held tip below its `until`.
+  const markingFact = (): ReplacedFact | null => (replaced && tipOf(LC) < replaced.until ? replaced : null); // MUTATE_UNTIL
   let legacy = opts.legacy ? await readLegacy(opts.legacy) : null;
   let migrateError: unknown = null;
   if (legacy && !head) {
@@ -1057,9 +1059,11 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     walked = new Uint8Array(0);
     walkFrom = LC.baseHeight;
   };
-  // `fact` goes into the same write as the suffix it describes (an adoption's rewrite).
-  const persist = async (fact?: ReplacedFact) => {
-    const w = suffixWrite();
+  // The fact rides every suffix write while it marks, the adoption's rewrite first: a write that lands headers of the
+  // adopted chain carries it in the same transaction, whatever became of an earlier write (the detached writer warns
+  // a failed one and drops it).
+  const persist = async () => {
+    const w = suffixWrite(), fact = markingFact();
     if (w) { const sealed = await withSeals(fact ? { ...w, replaced: fact } : w, persistedTip); if (live()) detachStoreWrite(store!, sealed, live); } // MUTATE_FACT_MEMORY_ONLY
     if (LC.chain.length > REBASE_SPAN) await rebase();
   };
@@ -1195,7 +1199,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     base = { height: seed.top, hash: seed.hash, work: seed.work, tail: seed.tail };
     tops = seed.tops;
     persistedTip = seed.top;
-    await persist(fact ?? undefined);
+    await persist();
     return true;
   });
   // The failure of a fresh client's sync as the caller sees it: the clock and transient failures as they are; a chain
@@ -1485,7 +1489,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     syncProgress() { const want = lookupWant(); return syncing && want ? { done: Math.max(0, tipOf(LC) - syncing.from), total: Math.max(0, want - syncing.from) } : null; },
     background,
     recentlyReplaced(height: number) {
-      return replaced && height > replaced.fork && tipOf(LC) < replaced.until ? replaced.heldTip - replaced.fork : null; // MUTATE_UNTIL
+      const f = markingFact();
+      return f && height > f.fork ? f.heldTip - f.fork : null; // MUTATE_FORK_EDGE
     },
     async hashAt(height: number) { return (await headerOrNull(height))?.hash ?? null; },
     async merkleAt(height: number) { return (await headerOrNull(height))?.merkle ?? null; },
