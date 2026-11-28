@@ -47,7 +47,9 @@ for (const n of Object.values(NAMES)) {
   for (const [id, x] of Object.entries(n.prevouts)) net.rawTxs.set(id, x);
 }
 serveFixture(net);
-const ORIGIN = "https://spv.test";
+// https on localhost: a secure context, as the extension origin is (crypto.subtle), and an origin netFetch admits;
+// every request to it is routed, so nothing reaches the port.
+const ORIGIN = "https://localhost:9";
 
 // One build of the wallet's header source in the page over the real openHeaderStore(), with a seal key from a fixed
 // vault key; `anchors` null is the release table. Returns what the store holds after it, and each name's verdict.
@@ -61,7 +63,7 @@ async function session({ anchors, tables, names, tip }) {
   const p = await src.prepare(tip - 12);
   await NS.flushSpvStoreWrites();
   const verdicts = {};
-  const sources = [{ label: "primary", base: location.origin + "/trade/api" }, { label: "clarvis", base: "https://clarvis.test/trade/api" }];
+  const sources = [{ label: "primary", base: location.origin + "/trade/api" }, { label: "clarvis", base: "http://127.0.0.1:15/trade/api" }];
   for (const [name, history] of Object.entries(names)) {
     const served = async () => new Response(JSON.stringify(history), { status: 200, headers: { "content-type": "application/json" } });
     const v = await NS.verifyNameUnion(name, sources, src, served);
