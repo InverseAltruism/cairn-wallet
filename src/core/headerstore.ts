@@ -102,7 +102,8 @@ export interface StoreWrite {
   head?: HeadHint;
   /** The whole seal record (core/spvseal.ts), `meta` key "seals"; read back only through checkSeals. */
   seals?: SealRecord;
-  /** The adoption's fact, written with its rewrite (namespv.ts `adopt`). */
+  /** The replaced fact while it marks: an adoption's rewrite and each later suffix write carry it (namespv.ts
+   *  `persist`); a write leaves out a fact readReplaced refuses. */
   replaced?: ReplacedFact;
 }
 

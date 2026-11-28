@@ -9,12 +9,13 @@
 //       fact and today's [A18]; [A13] stands above the paragraph when a server disagrees, when one answers and on a
 //       recovered result, where a unioned record above the fork marks it too, with Details that say a record may be
 //       newer when only that unproven record lies above it, and a hint at a height that is not a safe integer marks
-//       nothing; (1h) one server flooding 150,000 hints
+//       nothing; (1i) a verified answer on the served-lapsed branch carries the mark; (1h) one server flooding 150,000 hints
 //       leaves the other server's recovery verified.
 //   (2) a new source over the same store keeps the fact; a source dropped during its reseed writes nothing and the
 //       next source re-adopts and writes it; (2c) the adoption's write refused once, the next write carries the fact
 //       and a restart marks; (2d) refused and stopped there, the next start re-adopts; (2e), (2f) a dropped source's
-//       adoption write landing in the middle of the next source's restore leaves that source with the fact.
+//       adoption write landing in the middle of the next source's restore leaves that source with the fact; (2g) a
+//       fact read that rejects leaves the restore going.
 //   (3) the verified tip at `until - 1` marks, at `until` not; (3c) a deep adoption after `until` takes its own fact
 //       alone; (3d) two queued writes take the fact by that rule.
 //   (4) a second deep adoption merges (lowest fork, highest `until`), a later 3-block adoption keeps the fact, and a
@@ -34,7 +35,9 @@
 // dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
 // MUTATE_READ_SHAPE fails (7a); the Details of an unproven record never chosen (MUTATE_UNPROVEN) fails (1g) and (1h);
 // `>=` for `>` at MUTATE_FORK_EDGE fails (1a)'s fork edge; `<=` at MUTATE_EXPIRED_MERGES fails (3d)'s until case;
-// the safe-integer test dropped from the recovery's hint loop fails (1g)'s 1e20 case; (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
+// the safe-integer test dropped from the recovery's hint loop fails (1g)'s 1e20 case;
+// the mark dropped from names.ts's served-lapsed verified return fails (1i); the catch on the restore's fact read
+// dropped fails (2g); (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
 // Run: npx tsx test/namespv-replaced.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -256,6 +259,19 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   check(`(1g) honest: the same recovery with no adoption: no mark (${shown(honest)}, sole source ${honest.r.soleSource})`, honest.r.verified === true && honest.r.soleSource === true && honest.r.replaced === undefined && !honest.warn.includes(A13));
 }
 
+{
+  // The name service calls the live name lapsed: names.ts takes its served-lapsed branch, the wallet verifies the name
+  // live, and that verified answer carries the mark too.
+  serve(B101, H + 200);
+  const st = chainA.storeTo(H), w = await walletOn(st);
+  const plain = globalThis.fetch;
+  globalThis.fetch = async (url, init) => (/\/cairnx\/resolve\/hugo$/.test(String(url)) ? json({ addr: A, owner: A, via: "owner", lapsed: true }) : plain(url, init));
+  const v = await review(w, "hugo").finally(() => { globalThis.fetch = plain; });
+  await settle();
+  check(`(1i) the served record says lapsed, the wallet verifies hugo live above the fork: marked, [A13] (${shown(v)}, lapsed ${v.r.lapsed}, Details ${depthIn(v.warn)})`,
+    v.r.verified === true && v.r.lapsed === false && v.r.replaced === 101 && v.warn.includes(A13) && depthIn(v.warn) === "101");
+}
+
 console.log("2. the fact across sources:");
 {
   serve(B101);
@@ -435,6 +451,16 @@ for (const [label, chain, store] of [["an honest store", chainA, () => chainA.st
   for (const n of names) { const r = await w.resolveName(n); out.push(`${n} ${r.verified === true && r.addr === (n === "cairn" ? CAIRN.history.resolve.addr : A) ? "verified" : "NOT " + (r.verifyReason ?? r.error)}${Object.hasOwn(r, "replaced") ? " MARKED" : ""}`); }
   await settle();
   check(`(6) ${label}: ${out.join(", ")}; fact ${JSON.stringify(factOf(st))}`, out.every((x) => x.endsWith(" verified")) && factOf(st) === null);
+}
+
+{
+  // A fact read that rejects costs the fact only: the source restores, verifies and writes.
+  serve(chainA, H + 200);
+  const st = chainA.storeTo(H);
+  st.getReplaced = async () => { throw new Error("the fact read failed"); };
+  const otto = await (await walletOn(st)).resolveName("otto");
+  await settle();
+  check(`(2g) a fact read that rejects: the source still restores and verifies (${otto.verified}, replaced ${otto.replaced ?? "none"}, stored tip ${st.head?.tip})`, otto.verified === true && otto.replaced === undefined && st.head?.tip > H);
 }
 
 console.log("7. the stored fact's shape (headerstore.ts readReplaced):");
