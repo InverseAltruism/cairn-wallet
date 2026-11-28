@@ -179,7 +179,7 @@ const A18 = "New name, only partly verified.";
 const PROVEN = "record is newer than that change.", HINTED = "A record for this name may be newer than that change.";
 // Which of [A13]'s two Details the Review shows: "proven", "hinted", both or none.
 const detailsOf = (warn) => [warn.includes(PROVEN) && "proven", warn.includes(HINTED) && "hinted"].filter(Boolean).join("+") || "none";
-const depthIn = (warn) => /The chain changed recently and ([\d,]+) blocks were replaced/.exec(warn)?.[1] ?? null;
+const depthIn = (warn) => /The chain changed recently and up to ([\d,]+) blocks were replaced/.exec(warn)?.[1] ?? null;
 const shown = (v) => `verified ${v.r?.verified === true}, replaced ${v.r?.replaced ?? "none"}, [A13] ${v.warn.includes(A13)}, [A18] ${v.warn.includes(A18)}`;
 
 // In section 1 the node tip of B101 is kept 200 above the held tip, so no sync reaches the fact's limit.

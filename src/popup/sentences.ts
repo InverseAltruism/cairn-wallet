@@ -39,10 +39,12 @@ export const SENTENCES = {
   A4: { text: "{name} may have expired; the wallet could not check. If it has, this address belongs to its last owner.", tone: "amber", details: "Served lapsed flag; the SPV check did not settle the lapse." },
   A9: { text: "Not verified. Check the address yourself.", tone: "amber", details: "The address came from the name service and could not be verified against the chain right now." },
   A10: { text: "Bought name: the wallet can only partly verify it. Check the address yourself.", tone: "amber", details: "Ownership set by a fill depends on state outside the name's own history; a name-scoped proof does not cover it." },
-  A13: { text: A13_TEXT, tone: "amber", details: "The chain changed recently and {blocks} blocks were replaced. This name's record is newer than that change." },
+  // [A13]'s Details say "up to": the depth is an upper bound (a fork found as a lower bound, a merged fact spanning
+  // replacements that do not overlap). Proposed 2026-11-28 with A13_HINT; the owner signs the wording.
+  A13: { text: A13_TEXT, tone: "amber", details: "The chain changed recently and up to {blocks} blocks were replaced. This name's record is newer than that change." },
   // [A13] when only a record the wallet did not prove lies above the change (a recovered result): the same line, its
   // own Details. Proposed 2026-11-28, not yet in the owner's sheet.
-  A13_HINT: { text: A13_TEXT, tone: "amber", details: "The chain changed recently and {blocks} blocks were replaced. A record for this name may be newer than that change." },
+  A13_HINT: { text: A13_TEXT, tone: "amber", details: "The chain changed recently and up to {blocks} blocks were replaced. A record for this name may be newer than that change." },
   A14: { text: "{name} now points to a different address. Nothing was sent; review it again.", tone: "red", details: "The confirm-time re-resolution returned a different address." },
   A15: { text: "Could not check {name} again. The address is the one you reviewed.", tone: "amber", details: "Confirm-time re-resolution failed on the network, or was verified at review and unverified now at the same address." },
   A16: { text: "Checking {name}...{pct}", tone: "grey", details: "Header sync progress of the name check." },

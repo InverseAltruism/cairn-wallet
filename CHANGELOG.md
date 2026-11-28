@@ -5,7 +5,7 @@
 - When the wallet adopts a chain that replaced more than 100 blocks it held, a name whose current holding was
   completed above the point where the two chains part shows "The record for this name changed recently. Check the
   address before you send." in the send review, in place of "New name, only partly verified" or above the name's
-  paragraph, until the verified chain is 10,080 blocks past the adoption; its Details say how many blocks were
+  paragraph, until the verified chain is 10,080 blocks past the adoption; its Details say up to how many blocks were
   replaced. Nothing is refused and the buttons are the usual ones. The wallet finds the point from the headers it
   holds in memory (where it does not hold them, it counts from the start of that 4,096-header chunk, which marks more
   names, not fewer) and writes the record with the adoption's own header write and with each later one while it
