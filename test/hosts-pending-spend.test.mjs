@@ -20,7 +20,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/endpoints.ts";
+import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS, HEDGE_MS } from "../src/core/hosts.ts";
 import * as node from "../src/core/node.ts";
 import { mkCoin, txReply } from "./_coin.ts";

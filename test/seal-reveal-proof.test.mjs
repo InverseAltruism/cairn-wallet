@@ -32,7 +32,7 @@
 import assert from "node:assert/strict";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_API } from "../src/core/endpoints.ts";
+import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_API } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { nodeTx, nodeTxOfSubmitted as blockTxOf, source } from "./_spvrig.ts";
 import { mkCoin, txReply } from "./_coin.ts";
