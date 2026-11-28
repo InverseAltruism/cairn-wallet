@@ -130,15 +130,17 @@ export function forge(r) {
 /** The row with its claimed hash recomputed from its (possibly edited) header, as a consistent forger serves it. */
 export const rehash = (r) => ({ ...r, hash: hex(sha256d(serializeHeader(r.header))) });
 
-/** An in-memory HeaderStore with headerstore.ts write semantics (deleteAbove, then del, then put, then head). */
+/** An in-memory HeaderStore with headerstore.ts write semantics (deleteAbove, then del, then put, then head, seals and
+ *  replaced). */
 export function memStore({ failWrite = () => false } = {}) {
   const chunks = new Map();
   const st = {
-    chunks, head: null, seals: null, writes: [], reads: 0, readKeys: [],
+    chunks, head: null, seals: null, replaced: null, writes: [], reads: 0, readKeys: [],
     async listChunks() { return [...chunks.keys()].filter((k) => k >= 7 && k <= 7 + 4096).sort((a, b) => a - b); },
     async getChunk(k) { st.reads++; st.readKeys.push(k); const v = chunks.get(k); return v ? v.slice() : null; },
     async getHead() { return st.head ? { ...st.head } : null; },
     async getSeals() { return st.seals ? structuredClone(st.seals) : null; },
+    async getReplaced() { return st.replaced ? structuredClone(st.replaced) : null; },
     async write(w) {
       if (failWrite(w, st.writes.length)) { st.writes.push({ ...w, failed: true }); throw new Error("QuotaExceededError"); }
       st.writes.push(w);
@@ -147,10 +149,11 @@ export function memStore({ failWrite = () => false } = {}) {
       for (const p of w.put ?? []) chunks.set(p.k, p.records.slice());
       if (w.head) st.head = { ...w.head };
       if (w.seals) st.seals = structuredClone(w.seals);
+      if (w.replaced) st.replaced = structuredClone(w.replaced);
     },
     close() {},
     /** A byte image of the store, to compare before and after. */
-    image() { return JSON.stringify({ head: st.head, seals: st.seals, chunks: [...chunks].sort((a, b) => a[0] - b[0]).map(([k, v]) => [k, hex(createHash("sha256").update(v).digest()), v.length]) }); },
+    image() { return JSON.stringify({ head: st.head, seals: st.seals, replaced: st.replaced, chunks: [...chunks].sort((a, b) => a[0] - b[0]).map(([k, v]) => [k, hex(createHash("sha256").update(v).digest()), v.length]) }); },
   };
   return st;
 }

@@ -30,6 +30,16 @@
   the reveal shows "Could not check that this seal has landed. If it has not, revealing now makes your text public
   before it is sealed." with "Reveal anyway", in the popup and in the approval window (SECURITY.md,
   WALLET-ERROR-CODES.md `SEAL_UNPROVEN`).
+- When the wallet adopts a chain that replaced more than 100 blocks it held, a name whose current holding was
+  completed above the point where the two chains part shows "The record for this name changed recently. Check the
+  address before you send." in the send review, in place of "New name, only partly verified" or above the name's
+  paragraph, until the verified chain is 10,080 blocks past the adoption; its Details say up to how many blocks were
+  replaced. Nothing is refused and the buttons are the usual ones. The wallet finds the point from the headers it
+  holds in memory (where it does not hold them, it counts from the start of that 4,096-header chunk, which marks more
+  names, not fewer) and writes the record with the adoption's own header write and with each later one while it
+  marks, so a restart keeps it, also after a header write the browser refused. The header database keeps its version:
+  0.3.4 and 0.3.5 open a store this build wrote. Sends to an address and the requests of a name check are unchanged
+  (docs/DESIGN-namespv-scaling.md, "The caution after a deep replacement").
 - The block headers sync in the background once the balance has answered, so a name check after it finds them
   there: up to five header pages at a time (two at first, more while pages come back fast, one after a page times
   out, so a slow connection is not split past its time limit and one connection stays free for the balance and
