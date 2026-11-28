@@ -13,7 +13,7 @@
 //   (6) csdClient: the vendored client's requests go through netFetch, so its default (the global fetch) is never
 //       reached and its origin is checked.
 // Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); cap loopback too (4);
-// drop credentials (2).
+// drop credentials (2); drop the opaque guard or the null-body status guard (5).
 // The refused redirect (a 302 to a loopback node) waits for `redirect: "error"`, which the wallet sets once the server
 // contract records that no route answers 3xx.
 // Run: npx tsx test/net-fetch.test.mjs   (offline)
@@ -130,13 +130,20 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
 
 // (5) opaque, 204, 304
 {
-  const opaque = { type: "opaque", status: 0, ok: false, body: null, headers: new Headers() };
+  // The answers carry a stream body, so each guard, not the absent body, is what passes them through.
+  const streamed = () => new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1, 2, 3])); c.close(); } });
+  const opaque = { type: "opaque", status: 0, ok: false, body: streamed(), headers: new Headers() };
   answer = () => opaque;
-  check("(5) an opaque answer passes through untouched", (await netFetch(`${DEFAULT_RPC}/tip`, { mode: "no-cors" })) === opaque);
+  try { check("(5) an opaque answer passes through untouched", (await netFetch(`${DEFAULT_RPC}/tip`, { mode: "no-cors" })) === opaque && !opaque.body.locked); }
+  catch (x) { check(`(5) an opaque answer passes through untouched (threw ${x?.message})`, false); }
   for (const status of [204, 304]) {
     answer = () => new Response(null, { status });
     const r = await netFetch(`${DEFAULT_RPC}/tip`, {});
     check(`(5) a ${status} has a null body`, r.status === status && r.body === null);
+    const empty = { type: "basic", status, ok: status === 204, body: streamed(), headers: new Headers() };
+    answer = () => empty;
+    try { check(`(5) a ${status} whose body is a stream passes through unread`, (await netFetch(`${DEFAULT_RPC}/tip`, {})) === empty && !empty.body.locked); }
+    catch (x) { check(`(5) a ${status} whose body is a stream passes through unread (threw ${x?.message})`, false); }
   }
 }
 
