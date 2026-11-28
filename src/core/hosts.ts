@@ -71,11 +71,12 @@ export function replyOfError(e: unknown): HostReply<never> {
 }
 
 const HEDGED = new Set<Kind>(["unprovable", "proven"]);
+const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5xx"]);
 
 /**
  * Asks the hosts for one request and returns what the table decides. Default order: the defaults one after another
  * (each next one HEDGE_MS after the one before, or at once when it fails; the main host last for BACKUP_FIRST_MS after
- * it failed or another default answered first); the user's server only when every default's reply admits it, or for
+ * it failed or another default answered first, for a proven read only after its transport, timeout, redirect or 5xx); the user's server only when every default's reply admits it, or for
  * an unprovable read when no default replied within U_WAIT_MS; a proven read asks it as the last host. names asks
  * every host at once, and once every default replied and one answered, waits HEDGE_MS more for the user's server. `first: "user"` asks the user's server first for unprovable and proven reads (the defaults after
  * HEDGE_MS without its answer, or at once on any other reply); names ignores it. A slow host is not cut short: `signal` aborts once the
@@ -141,12 +142,17 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         const cls = classOf(reply), cell: Cell | undefined = (row as Partial<Record<string, Cell>>)[cls];
         if (cell === undefined || cell === "invalid") { fail(new Error(`askHosts: a ${String(cls)} reply is not admitted for a ${kind} request`)); return; }
         cells.set(h, cell);
-        if (hedged && h.clearsMarks && h.role === "default") backupFirstUntil = cell === "answer" ? 0 : Date.now() + BACKUP_FIRST_MS;
+        // A proven read opens the window only when the main host is not working: a 4xx, a malformed body or a failed
+        // proof there can be caused at will by a hint for a block the main host does not hold.
+        if (hedged && h.clearsMarks && h.role === "default") {
+          if (cell === "answer") backupFirstUntil = 0;
+          else if (kind === "unprovable" || NOT_WORKING.has(cls)) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
+        }
         if (settled) return;
         if (cell === "answer" && "answer" in reply) {
           if (kind === "names") parties.push({ value: reply.answer, host: h });
           else {
-            if (hedged && mainFirst && h.role === "default" && !h.clearsMarks) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
+            if (kind === "unprovable" && mainFirst && h.role === "default" && !h.clearsMarks) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
             finish({ value: reply.answer, host: h });
             return;
           }

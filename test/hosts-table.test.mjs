@@ -12,7 +12,8 @@
 //       until it answers again.
 //   (7) a reply of no class the table names rejects; the table's shape; the import closures hold no storage module.
 // Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3); a submit or fixed kind
-// admitted again (7); names waiting on every pending host (8); no U_WAIT timer (3); the
+// admitted again (7); names waiting on every pending host (8); a proven read
+// opening the window on any non-answer (9); no U_WAIT timer (3); the
 // defaults asked with U at once for an unprovable read (4); U's busy ending the read (2); `first` admitted for names
 // (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a decided value (1, 3);
 // `import "./storage.js"` in hosts.ts or net.ts (7).
@@ -191,6 +192,29 @@ for (const first of ["defaults", "user"]) {
   check(`(8) names first=${first}, U answering at 1,000 ms: a party, the parties at ${inTime.at} ms: ${show(inTime)}`, inTime.at === 1_000 && partiesOf(inTime, A1, A2, U));
   const alone = await scenario("names", first, { A1: { reply: REPLY.transport }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" }, after: 6_000 } });
   check(`(8) names first=${first}, no default answer: the request waits for U (${alone.at} ms): ${show(alone)}`, alone.at === 6_000 && partiesOf(alone, U));
+}
+
+// (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx: a
+// proof failure, a busy or a malformed answer there (which a hinted block can cause at will), or the second default
+// answering first, leaves the next unprovable read on the main host first.
+{
+  const once = async (kind, script, ms) => {
+    const asked = [];
+    askHosts(kind, "defaults", (h) => { asked.push(nameOf(h)); const r = script[nameOf(h)]; return r ? new Promise((ok) => setTimeout(() => ok(r), 10)) : new Promise(() => undefined); }, [A1, A2]);
+    await runUntil(now + ms);
+    return asked.join(",");
+  };
+  for (const cls of ["proof", "busy", "malformed", "transport", "timeout", "redirect", "5xx"]) {
+    now += BACKUP_FIRST_MS + 1_000;
+    const proven = await once("proven", { A1: REPLY[cls], A2: { answer: "a2" } }, 100);
+    const next = await once("unprovable", { A1: { answer: "a1" }, A2: { answer: "a2" } }, 100);
+    const opens = ["transport", "timeout", "redirect", "5xx"].includes(cls);
+    check(`(9) a proven read with the main host's ${cls}: asked ${proven}; the next unprovable read asks ${next}`, proven === "A1,A2" && next === (opens ? "A2" : "A1"));
+  }
+  now += BACKUP_FIRST_MS + 1_000;
+  const slow = await once("proven", { A2: { answer: "a2" } }, 2 * HEDGE_MS);
+  const after = await once("unprovable", { A1: { answer: "a1" }, A2: { answer: "a2" } }, 100);
+  check(`(9) a proven read the second default answered first (main host silent): asked ${slow}; the next unprovable read asks ${after}`, slow === "A1,A2" && after === "A1");
 }
 
 // (7) a reply the table does not name; the table's shape; no storage in the closures
