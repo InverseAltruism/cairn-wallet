@@ -16,13 +16,15 @@ restore, routing, sync, migration), `src/core/spvanchors.ts` (the table, generat
 ## The anchor rule
 
 `src/core/spvanchors.ts` carries `SPV_FLOOR` (29,960 and its hash) and `SPV_ANCHORS`: entry i is the hash at height
-4,096 x (7 + i) + 4,095. It is generated per release by `scripts/update-spv-anchors.mjs` from an anchor that
-cairn's `bump-swapguard-cp.mjs --emit-json` corroborated on the node, the miner and clarvis, by walking the
-served headers up from the floor pin through the vendored light client; the `anchors` job in
-`.github/workflows/release.yml` re-walks the whole table from clarvis's public `/api/headers` and checks every
-entry on the front door's RPC. The release runbook (`store/PUBLISH-RUNBOOK.md` step 2) regenerates the table for
-every tag; the job gates the tag and also runs on PRs that touch the table, its generator or the bundle. It fails
-when the newest entry is more than 6,000 below the public tip or less than 1,000 below it.
+4,096 x (7 + i) + 4,095. The table is csd-sdk's csd-anchors, generated there from an anchor that cairn's
+`bump-swapguard-cp.mjs --emit-json` corroborated on the node, the miner and clarvis, by walking the served headers
+up from the floor pin through csd-light; `scripts/update-spv-anchors.mjs --write` renders it into this file and
+`src/core/spvnewest.ts` with the package's own renderer, from the exact version `package.json` pins, and refuses a
+table that does not extend the committed one. The `anchors` job in `.github/workflows/release.yml` re-walks the
+whole table from clarvis's public `/api/headers` through the vendored light client and checks every entry on the
+front door's RPC. The release runbook (`store/PUBLISH-RUNBOOK.md` step 2) refreshes the table for every tag; the
+job gates the tag and also runs on PRs that touch the table, its script or the bundle. It fails when the newest
+entry is more than 6,000 below the public tip or less than 1,000 below it.
 
 The rule the code keeps:
 

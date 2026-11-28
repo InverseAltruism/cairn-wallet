@@ -252,7 +252,7 @@ Beside it:
     again); a page's ingest and the rebase's re-ingest yield every 128 headers (`ingestSliced`). After a refused
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
   - Store, sync, migration and the union's lapse and badge rules: `docs/DESIGN-namespv-scaling.md`.
-- `spvnewest.ts`: the anchor table's newest height alone, written by the generator beside `spvanchors.ts`.
+- `spvnewest.ts`: the anchor table's newest height alone, rendered with `spvanchors.ts` from csd-anchors.
   `chainbound.ts`: `heightOf` (a served tip or stored floor counts only as a positive safe integer) and
   `lowestChainHeight` (the stored floor or that height); a leaf, so the approval window uses it without the table
   (test/chainbound.test.mjs, test/height-integer.test.mjs).
@@ -270,7 +270,7 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 - The names floor 29,960 cannot move: verifying a name event at height h needs the verified header at exactly h. A
   name-history hint below it is dropped and flags `disagree`.
 - A start reads only the newest anchor's chunk and the suffix above it, so restore cost follows the suffix, not the
-  chain. The table is regenerated per release (`store/PUBLISH-RUNBOOK.md` step 2), and the `anchors` job fails a tag
+  chain. The table is refreshed per release (`store/PUBLISH-RUNBOOK.md` step 2), and the `anchors` job fails a tag
   whose newest entry is more than 6,000 blocks below the public tip. Between releases, a table-only release is cut
   once the public tip is more than 14,400 blocks above the newest entry (the runbook's refresh cadence, with the
   measured cost per header). An older height costs one chunk the first time a proof needs it.

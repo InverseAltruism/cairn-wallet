@@ -98,6 +98,6 @@ Not part of `npm test`:
   with the attestation token in reach (`test/release-workflow-permissions.test.mjs`).
 
 `release.yml` also runs on pull requests that touch the table, `scripts/update-spv-anchors.mjs` or the vendored
-bundle; there only `anchors` runs, the publish jobs are gated to tag pushes. The table is regenerated per
+bundle; there only `anchors` runs, the publish jobs are gated to tag pushes. The table is refreshed per
 `store/PUBLISH-RUNBOOK.md` step 2. Both workflows default to `permissions: {}` with per-job grants and check out with
 `persist-credentials: false`.

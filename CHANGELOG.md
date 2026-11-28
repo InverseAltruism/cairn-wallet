@@ -62,6 +62,12 @@
   wallet calls it, since the block bind hashes the whole body. An error answer from a node or proxy now carries its
   status and, when it arrives within 1 second, its body; its text and the retry rules are unchanged. csd-client and
   csd-light declare Node 22 or later; the build, the tests and CI run on Node 26.
+- The SPV anchor table gains the entry at 147,455 (`0x00000000000054b5...e467a0fc`), so a fresh install and a name
+  check after a browser start begin 4,096 blocks closer to the tip. The table now comes from csd-sdk's csd-anchors
+  (0.1.1, a dev dependency pinned exactly): `scripts/update-spv-anchors.mjs --write` renders `src/core/spvanchors.ts`
+  and `src/core/spvnewest.ts` with that package's renderer and refuses a table that does not extend the committed
+  one; its `--check`, which the release workflow runs, is unchanged. The generator half of the script (the
+  corroborated anchor, the walk, the write) is gone: csd-anchors' own generator does that work in csd-sdk.
 
 ## 0.3.5
 
