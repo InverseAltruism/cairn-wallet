@@ -1,0 +1,65 @@
+// The network tripwire: every request the wallet makes leaves through src/core/net.ts (netFetch, csdClient). build.mjs
+// aborts on a violation and test/net-tripwire.test.mjs runs it on the tree and on a planted case of each kind. It reads
+// the TypeScript syntax tree, so comments and strings never trip it.
+import ts from "typescript";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+
+export const NET_HOME = "src/core/net.ts";
+// Ways out of the page that do not pass netFetch.
+const OTHER_WAYS = new Set(["XMLHttpRequest", "EventSource", "sendBeacon"]);
+
+const calleeText = (e) => (ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? `${calleeText(e.expression)}.${e.name.text}` : "");
+const bare = (e) => (e && (ts.isAsExpression(e) || ts.isSatisfiesExpression(e) || ts.isParenthesizedExpression(e) || ts.isTypeAssertionExpression(e)) ? bare(e.expression) : e);
+const hasProp = (arg, name) => { const o = bare(arg); return !!o && ts.isObjectLiteralExpression(o) && o.properties.some((p) => p.name && ts.isIdentifier(p.name) && p.name.text === name); };
+
+// `fetch` named as something other than a value: a type query (`typeof fetch`), the typeof operator, or the name of a
+// property or member declaration (`{ fetch: via }`, `fetch?: ...`).
+function notAValue(id) {
+  const p = id.parent;
+  if (ts.isTypeQueryNode(p) || ts.isTypeOfExpression(p)) return true;
+  if ((ts.isPropertyAssignment(p) || ts.isPropertySignature(p) || ts.isPropertyDeclaration(p) || ts.isMethodDeclaration(p) || ts.isMethodSignature(p)) && p.name === id) return true;
+  return false;
+}
+
+/** Every violation in one file, as "path:line: what". `path` is relative to the repo root, with forward slashes. */
+export function netViolationsIn(path, text) {
+  const sf = ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, true, path.endsWith(".ts") ? ts.ScriptKind.TS : ts.ScriptKind.JS);
+  const home = path === NET_HOME;
+  const out = [];
+  const at = (n, what) => out.push(`${path}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}: ${what}`);
+  const visit = (n) => {
+    if (ts.isIdentifier(n)) {
+      if (OTHER_WAYS.has(n.text)) at(n, `${n.text} (requests go through netFetch)`);
+      else if (n.text === "fetch" && !home && !notAValue(n)) at(n, `fetch outside ${NET_HOME} (use netFetch)`);
+    }
+    if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression)) {
+      const k = n.argumentExpression.text;
+      if (OTHER_WAYS.has(k) || (k === "fetch" && !home)) at(n, `[${JSON.stringify(k)}] (requests go through netFetch)`);
+    }
+    if (ts.isNewExpression(n) && calleeText(n.expression) === "CsdClient") {
+      if (!home) at(n, `new CsdClient outside ${NET_HOME} (use csdClient)`);
+      else if (!hasProp(n.arguments?.[0], "fetch")) at(n, "new CsdClient without fetch: (its default is the global fetch)");
+    }
+    if ((ts.isNewExpression(n) || ts.isCallExpression(n)) && /^LightClient(\.|$)/.test(calleeText(n.expression)) && (n.arguments ?? []).some((a) => hasProp(a, "baseUrl")))
+      at(n, "LightClient built from a baseUrl (it builds its own client on the global fetch; pass a client from csdClient)");
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/** Every violation under `root`/src, the vendored bundle left out (its CsdClient default is reached only through the
+ *  rules above). */
+export function netViolations(root = ".") {
+  const files = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d)) {
+      const f = join(d, e);
+      if (statSync(f).isDirectory()) { if (e !== "vendor") walk(f); }
+      else if (/\.(ts|js|mjs)$/.test(e) && !e.endsWith(".d.ts")) files.push(f);
+    }
+  };
+  walk(join(root, "src"));
+  return files.flatMap((f) => netViolationsIn(relative(root, f).split(sep).join("/"), readFileSync(f, "utf8")));
+}
