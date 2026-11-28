@@ -137,16 +137,17 @@ export interface InclusionReader extends BlockReader {
 }
 
 /**
- * Whether the block at `height` of the light client's verified chain holds `txid`: true when its bound body lists
- * it, false when the body binds without it, null when the headers do not reach `height` or the body could not be
- * read or bound. A server's word that a transaction is mined proves nothing by itself; this is the wallet's own check
- * of it (history.ts for a maybe row another host calls mined, claims.ts before a seal's secret is published).
+ * Whether the block at `height` of the light client's verified chain holds `txid`: true only when its bound body
+ * lists it. Headers that do not reach `height`, a body that cannot be read or bound, and a body that binds without it
+ * all leave it unproven; a height is a server's hint, so none of them proves the transaction is not mined. A server's
+ * word that a transaction is mined proves nothing by itself; this is the wallet's own check of it (history.ts for a
+ * maybe row another host calls mined, claims.ts before a seal's secret is published).
  */
-export async function txidInBlock(src: InclusionReader, txid: string, height: number): Promise<boolean | null> {
-  if (!Number.isSafeInteger(height) || height <= 0) return null;
+export async function txidInBlock(src: InclusionReader, txid: string, height: number): Promise<boolean> {
+  if (!Number.isSafeInteger(height) || height <= 0) return false;
   try {
-    if (!((await src.prepare(height)).verifiedTip >= height)) return null;
+    if (!((await src.prepare(height)).verifiedTip >= height)) return false;
     const b = await bindBlock(src, height);
-    return b.ok ? b.ids.some((id) => String(id).toLowerCase() === String(txid).toLowerCase()) : null;
-  } catch { return null; }
+    return b.ok && b.ids.some((id) => String(id).toLowerCase() === String(txid).toLowerCase());
+  } catch { return false; }
 }

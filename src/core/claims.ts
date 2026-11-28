@@ -31,9 +31,7 @@ function capSeals(list: any[]): any[] {
 }
 
 // The record store also reads the vault key, which seals each reveal preimage at rest; null while locked.
-// `provenAt`: the light client's check of a txid in the verified block at a height (spvbind.ts txidInBlock): true, false
-// (the block binds without it) or null (not checkable now).
-export interface ClaimsHost extends RecordHost { api(): string; vaultKey(): CryptoKey | null; salt(): string; iter(): number; provenAt(txid: string, height: number): Promise<boolean | null> }
+export interface ClaimsHost extends RecordHost { api(): string; vaultKey(): CryptoKey | null; salt(): string; iter(): number; provenMined(txid: string, height: number): Promise<boolean> }
 
 // Per-account sealed claims in the store under sealKey(addr): the reveal preimages, encrypted under the vault
 // key, the write chain, records parked in RAM when a write fails or the wallet is locked, reveal and the list.
@@ -148,16 +146,24 @@ export class SealedClaims {
     const rec = await this.findSeal(k, txid);
     if (!rec) return refuse("SEAL_UNKNOWN", SEAL_UNKNOWN_TEXT);
     // The preimage goes public only once the commit is mined: a reveal against a commit still in the mempool, or one
-    // that never lands, would publish the claim uncommitted. A server's proposal answer is its word, so the commit's
-    // txid must also be in the verified block at the height that answer names. A block that binds without it refuses
-    // as not mined; headers or a body the wallet cannot read now ask the second click (SEAL_UNPROVEN), never refuse.
-    const commit = await node.getProposal(this.w.rpc(), txid);
+    // that never lands, would publish the claim uncommitted. A server's proposal answer is its word, and the height it
+    // names a hint: the commit counts as mined once the verified block at a height one default server names holds its
+    // txid, the first answer's height first, then the other servers' (asked only then). Not proven at any of them asks
+    // the second click (SEAL_UNPROVEN); only every server answering "no such proposal" refuses.
+    const { proposal: commit, others } = await node.proposalReads(this.w.rpc(), txid);
     if (!(commit && commit.payload_hash))
       return refuse("SEAL_NOT_MINED", SEAL_NOT_MINED_TEXT);
     if (!unproven) {
-      const proven = await this.w.provenAt(txid, Number(commit.created_height));
-      if (proven === false) return refuse("SEAL_NOT_MINED", SEAL_NOT_MINED_TEXT);
-      if (proven !== true) return refuse("SEAL_UNPROVEN", "the wallet could not check against the block headers that this seal is mined; nothing was revealed. Reveal anyway only if you know it is mined");
+      const tried = new Set<number>();
+      const provenAt = async (p: any): Promise<boolean> => {
+        const h = Number(p?.created_height);
+        if (!Number.isSafeInteger(h) || tried.has(h)) return false;
+        tried.add(h);
+        return this.w.provenMined(txid, h);
+      };
+      let proven = await provenAt(commit);
+      for (const p of proven ? [] : await others()) if ((proven = await provenAt(p))) break;
+      if (!proven) return refuse("SEAL_UNPROVEN", "the wallet could not find this seal in a block it checked against the block headers; nothing was revealed. Reveal anyway only if you know it is mined");
     }
     // L5: decrypt the preimage with the unlocked vault key (a legacy plaintext record still reveals).
     const { claim, nonce } = await this.openPreimage(rec);

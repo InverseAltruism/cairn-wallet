@@ -1,23 +1,30 @@
 // A seal's secret is published only once its commit is mined, and a server's proposal answer alone does not decide it.
-// node.ts getProposal asks the other default host before a "no such proposal" counts; claims.ts revealClaim checks the
-// commit's txid in the verified block at the height the answer names (spvbind.ts txidInBlock through the wallet's SPV
-// source); headers or a block it cannot read ask a second click (SEAL_UNPROVEN), never refuse.
+// node.ts proposalReads asks the other default host before a "no such proposal" counts; claims.ts revealClaim checks
+// the commit's txid in the verified block at a height a default server names (spvbind.ts txidInBlock through the
+// wallet's SPV source), the first answer's height first and the other server's after it; when no served height proves
+// it, a second click (SEAL_UNPROVEN). Only every server denying the proposal refuses.
 //
 // Part A, the Wallet with each host routed apart and a light client over real block bodies:
 //   RED-FIRST on 25b3c12: (1a) the main host answers "no such proposal" for a mined post: the flush keeps the body
 //   instead of publishing it; (1b) the same for a seal: the reveal refuses SEAL_NOT_MINED; (2) the main host serves a
 //   payload_hash for a commit the block it names does not hold: the secret is published; (3) the same with headers the
 //   wallet cannot read: the secret is published at once.
-//   With the fix: (1a) the second host's answer publishes the post; (1b) the reveal goes through, proven; (2) refused
-//   SEAL_NOT_MINED, nothing published; (3) SEAL_UNPROVEN, nothing published, and the second click publishes it.
+//   With the fix: (1a) the second host's answer publishes the post; (1b) the reveal goes through, proven; (2)
+//   SEAL_UNPROVEN after the second server is asked, nothing published; (3) SEAL_UNPROVEN, nothing published, and the
+//   second click publishes it.
+//   Heights are hints (RED-FIRST on 1534f25: (2) refused SEAL_NOT_MINED; (7) to (9) the second server is never asked,
+//   so (7) and (8) end in the caution for a mined commit): (7) the main server names a
+//   height whose block lacks the commit and the second the true one: revealed at once; (8) the main answer has no
+//   height: the second server's height reveals it; (9) neither served height proves it: SEAL_UNPROVEN.
 //   PAIRED HONEST PATH: (4) both hosts healthy and the commit mined: one proposal read at the main host, the proof,
 //   one publication; (5) an unmined commit both hosts deny: SEAL_NOT_MINED, each host asked once.
 // Part B, the worker channel (the real background, a page's revealClaim): (6a) SEAL_UNPROVEN goes back to the window
 //   with the request still queued and the page unanswered; (6b) an acknowledgement for another request or another txid
 //   reveals nothing (a page's params are the txid string alone, so a page carries none: request-shape-prequeue 2);
 //   (6c) the window's acknowledgement reveals it.
-// Mutations (in a copy): take the first proposal answer in getProposal and (1a), (1b) fail; skip the proof in
-//   revealClaim and (2), (3) fail; honour an acknowledgement whatever request it names and (6b) fails.
+// Mutations (in a copy): take the first proposal answer in proposalReads and (1a), (1b) fail; skip the proof in
+//   revealClaim and (2), (3) fail; try the first height only and (7), (8) fail; honour an acknowledgement whatever
+//   request it names and (6b) fails.
 // Run: node --import tsx test/seal-reveal-proof.test.mjs   (offline)
 // routes the second host itself
 import assert from "node:assert/strict";
@@ -44,6 +51,7 @@ const OTHER = nodeTx({ version: 1, locktime: 0, app: { type: "None" }, inputs: [
 let hosts, log, submitted, posted;
 const found = (txid) => ({ ok: true, proposal: { proposal_id: txid, payload_hash: "0x" + "ab".repeat(32), created_height: H } });
 const missing = () => ({ ok: false, err: "not found" });
+const foundAt = (h) => (txid) => ({ ok: true, proposal: { proposal_id: txid, payload_hash: "0x" + "ab".repeat(32), ...(h === null ? {} : { created_height: h }) } });
 function route(main, backup) {
   hosts = { main, backup }; log = [];
   globalThis.fetch = async (url, init) => {
@@ -113,7 +121,8 @@ try {
     const t = await sealedWallet({ holds: false });
     route(host(found), host(missing));
     const r = await t.w.revealClaim(t.txid);
-    check(`(2) a proposal the verified block refutes: SEAL_NOT_MINED, nothing published (${r.code}, ${posted.length})`, r.code === "SEAL_NOT_MINED" && posted.length === 0);
+    check(`(2) a proposal the verified block does not prove: SEAL_UNPROVEN after the second server was asked, nothing published (${r.code}, ${posted.length}, ${proposalReads("backup")})`,
+      r.code === "SEAL_UNPROVEN" && posted.length === 0 && proposalReads("backup") === 1);
   }
   // (3) the same answer while the headers cannot be read to the height it names
   {
@@ -144,6 +153,21 @@ try {
     const r = await t.w.revealClaim(t.txid);
     check(`(5) honest: an unmined seal is SEAL_NOT_MINED with nothing published (${r.code})`, r.code === "SEAL_NOT_MINED" && posted.length === 0 && t.proofs.length === 0);
     check(`(5) ...each host asked once (${proposalReads("main")} main, ${proposalReads("backup")} second)`, proposalReads("main") === 1 && proposalReads("backup") === 1);
+  }
+  // (7) to (9): each served height is a hint the light client checks
+  for (const [label, main, second, want] of [
+    ["(7) the main server names a height whose block lacks the commit, the second the true one", H + 5, H, "revealed"],
+    ["(8) the main server's answer has no height, the second names the true one", null, H, "revealed"],
+    ["(9) neither served height proves the commit", H + 5, H + 6, "SEAL_UNPROVEN"],
+  ]) {
+    nextMinute();
+    const t = await sealedWallet();
+    nextMinute();
+    route(host(foundAt(main)), host(foundAt(second)));
+    const r = await t.w.revealClaim(t.txid);
+    const got = r.ok ? "revealed" : r.code;
+    check(`${label}: ${got} (heights checked ${t.proofs.join(", ")}, ${proposalReads("backup")} second-server read, ${posted.length} published)`,
+      got === want && proposalReads("backup") === 1 && posted.length === (want === "revealed" ? 1 : 0) && t.proofs.includes(second));
   }
 
   console.log("B. the worker channel");

@@ -155,9 +155,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   send to a `.csd` name keeps the name on its row (`wallet.ts` `namedRow`), which the next review of that name
   compares with where it resolves now (`clearsign.ts` `lastPaidTo`, the `[A19]` caution).
 - `claims.ts`: `SealedClaims`, the per-account sealed claims: reveal preimages encrypted under the vault key, the
-  write chain and parked records, `revealClaim` (refuses with `SEAL_NOT_MINED` until the node shows the commit mined
-  and the commit's txid is in the verified block at the height the node names, `spvbind.ts` `txidInBlock`; asks the
-  second click with `SEAL_UNPROVEN` when the headers or that block cannot be read) and the list. `sealClaim`, which signs the commit, is a `Wallet` method. An unrevealed record is never deleted except
+  write chain and parked records, `revealClaim` (refuses with `SEAL_NOT_MINED` while no server reports the commit;
+  reveals once the commit's txid is in the verified block at a height a default server names, `spvbind.ts`
+  `txidInBlock`; asks the second click with `SEAL_UNPROVEN` when no served height proves it) and the list. `sealClaim`, which signs the commit, is a `Wallet` method. An unrevealed record is never deleted except
   by `reset()`: the cap evicts revealed records only, and `removeAccount` keeps the account's unrevealed records
   (`keepUnrevealedOf`; the remove step counts them through the popup-only `unrevealedSeals`), so they list and reveal
   again when the same address is back in the wallet (test/seal-remove-keep.test.mjs).
@@ -175,8 +175,9 @@ passes the host it got: a spend's source reads (`selectVerified`, `consolidate`)
 also hands back the other hosts' answers on demand, reusing a read firstAnswer started: a refused spend selection is
 made again whole from the other host (`selectVerified`, `consolidate`). `firstAnswerUnless(rpc, read, enough,
 waitMs)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
-of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS), the merge preview, and `getProposal` (no bound:
-"no such proposal" is asked of the other host). Before a gate or a refused selection turns to another host after the
+of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS) and the merge preview. `proposalReads` (and
+`getProposal` on it) asks the other host before "no such proposal" counts and hands a reveal the other hosts'
+proposals. Before a gate or a refused selection turns to another host after the
 main host's answer, `node.ts` `othersMayServe` reads the main host's mined set: a coin its pending pool holds keeps the
 main host's answer. Only the main host's readings clear a history row's maybe mark or set
 `gone` (`history.ts`). `submitEach(rpc, send)` sends to every host at once and resolves with the outcome as soon as

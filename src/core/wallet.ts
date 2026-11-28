@@ -148,7 +148,7 @@ export class Wallet {
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
       api: () => this.api, vaultKey: () => this.vaultKey, salt: () => this.salt, iter: () => this.iter,
-      provenAt: (txid, height) => this.provenAt(txid, height),
+      provenMined: (txid, height) => this.provenMined(txid, height),
     });
   }
 
@@ -809,12 +809,11 @@ export class Wallet {
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
   pendingMerge(utxos?: { txid: string; vout?: number }[], via?: unknown): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> { return this.hist.pendingMerge(utxos, via === "backup" ? "backup" : undefined); }
-  // The light client's proof that `txid` is in the block at `height` (spvbind.ts txidInBlock): true when its verified
-  // block holds it, false when the block binds without it, null when the headers or the body could not be read.
-  private provenAt(txid: string, height: number): Promise<boolean | null> {
-    return this.spvSource().then((s) => txidInBlock(s, txid, height), () => null);
+  // The light client's proof that `txid` is in the verified block at `height` (spvbind.ts txidInBlock); a source that
+  // cannot be built proves nothing.
+  private provenMined(txid: string, height: number): Promise<boolean> {
+    return this.spvSource().then((s) => txidInBlock(s, txid, height), () => false);
   }
-  private provenMined(txid: string, height: number): Promise<boolean> { return this.provenAt(txid, height).then((v) => v === true); }
 
   // Multi-output transfer (1→many). fee default 0.01 CSD. Inputs are chosen internally
   // by node.sendMany; callers never supply UTXOs. History records the total + primary

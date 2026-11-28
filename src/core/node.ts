@@ -70,15 +70,24 @@ export async function txInclusion(host: string, txid: string): Promise<TxInclusi
     return t?.ok === false ? { state: "unknown", definite: t.complete === true } : null;
   } catch { return null; }   // unreachable or unreadable: the row stays open and is read again next block
 }
-// "No such proposal" from one host is asked of the other before it counts (hosts.ts firstAnswerUnless, each read ended
-// by its own timeout): a host that has not seen the transaction, or one that withholds it, would otherwise drop a paid
-// post's body (wallet.ts flushPending) or refuse a seal's reveal. A found proposal returns at the first answer. What a
-// found proposal says is one host's word: a seal's reveal checks the transaction against the verified headers too
-// (claims.ts revealClaim).
+// "No such proposal" from one host is asked of the other before it counts (each read ended by its own timeout): a host
+// that has not seen the transaction, or one that withholds it, would otherwise drop a paid post's body (wallet.ts
+// flushPending) or refuse a seal's reveal. `proposal` is the first proposal a host reports, at the first answer when
+// that one has it; `others()` the proposals the other hosts report, asked once and only when called (a read already
+// started is reused), for a check that must not rest on one host's word (claims.ts revealClaim).
 const proposalOf = (j: any): any | null => j?.proposal ?? (j?.payload_hash ? j : null);
-export async function getProposal(rpc: string, txid: string): Promise<any | null> {
-  try { return proposalOf((await firstAnswerUnless(rpc, (h) => get(h, `/proposal/${txid}`), (j) => !!proposalOf(j)?.payload_hash)).value); } catch { return null; }
+export async function proposalReads(rpc: string, txid: string): Promise<{ proposal: any | null; others: () => Promise<any[]> }> {
+  let first: Awaited<ReturnType<typeof firstAnswerThen<any>>>;
+  try { first = await firstAnswerThen(rpc, (h) => get(h, `/proposal/${txid}`)); }
+  catch { return { proposal: null, others: async () => [] }; }
+  let rest: Promise<any[]> | undefined;
+  const fromOthers = () => (rest ??= Promise.all(first.later().map(({ answer }) => answer.then(proposalOf, () => null))).then((l) => l.filter((p) => p?.payload_hash)));
+  const own = proposalOf(first.value);
+  if (own?.payload_hash) return { proposal: own, others: fromOthers };
+  const [found, ...more] = await fromOthers();
+  return { proposal: found ?? own, others: async () => more };
 }
+export async function getProposal(rpc: string, txid: string): Promise<any | null> { return (await proposalReads(rpc, txid)).proposal; }
 // Throws on a body without a `utxos` array, so every spend path refuses it as VERIFY_UNAVAILABLE before signing.
 // `truncated`: the node's bound cut the list (node 0.1.17 `--utxos-bound`, the largest coins first), so `utxos` holds
 // some of the address's coins and `confirmed` stays the whole balance. A coin missing from a cut list proves nothing.

@@ -87,12 +87,14 @@ account on screen as its proposer. When the read fails, the window keeps "Suppor
 cancels the target if it is your open offer or bid. The signed bytes are the same either way.
 
 The same proposal read says whether a post or a sealed claim's commit is mined. With Cairn's two servers, one server's
-"no such proposal" is asked of the other before it counts, so one server alone does not drop a paid post's text or
-hold back a reveal while the other has the transaction. A reveal publishes the claim's secret, so the wallet does not take the server's word that the commit is mined:
-the commit's transaction must be in the block at the height the node names, checked against the verified block
-headers. A block that holds no such transaction refuses `SEAL_NOT_MINED`; when the headers or that block cannot be read,
-the wallet reveals nothing and shows a caution with "Reveal anyway", which reveals without the check
-(test/seal-reveal-proof.test.mjs). The check costs a header sync to that height and one block read per reveal.
+"no such proposal" is asked of the other before it counts; a post's text is dropped, and a reveal refused
+`SEAL_NOT_MINED`, only when every server that answered has no such proposal. A reveal publishes the claim's secret,
+so the wallet does not take a server's word that the commit is mined, and the height a server names is a hint: the
+commit's transaction must be in the block at that height, checked against the verified block headers. When the first
+answer's height does not prove it (no height, a block without it, headers or a block the wallet cannot read), the
+other server's height is tried; when no served height proves it, the wallet reveals nothing and shows a caution with
+"Reveal anyway", which reveals without the check (test/seal-reveal-proof.test.mjs). The check costs a header sync to
+the height and one block read per reveal, and a second server's proposal read when the first height does not prove it.
 
 The USD figure under the balance is the CSD/USD price the configured Cairn API serves (`/api/market/csd`), multiplied
 on the device. It is display only: no amount, fee, check or signature reads it, so a wrong price can mislead a reader

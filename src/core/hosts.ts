@@ -77,12 +77,12 @@ export async function firstAnswerThen<T>(rpc: string, read: (host: string) => Pr
 
 /**
  * firstAnswer's answer when `enough` takes it. Otherwise the other hosts' answers that come within `waitMs` of it
- * (all of them, each ended by its own timeout, when `waitMs` is omitted) are weighed too, and the first that `enough`
- * takes wins; with none, the first answer stands. The extra wait and requests happen only when the first answer is
+ * are weighed too, and the first that `enough` takes wins; with none, or once every other host failed or fell short,
+ * the first answer stands. The extra wait and requests happen only when the first answer is
  * not enough: a gate that one host's short answer would close stands only when every host answering in time agrees.
  * `mayWeigh`, asked before any other host is, can keep the first answer whatever the others say.
  */
-export async function firstAnswerUnless<T>(rpc: string, read: (host: string) => Promise<T>, enough: (v: T) => boolean, waitMs?: number, mayWeigh?: (first: { value: T; host: string }) => Promise<boolean>): Promise<{ value: T; host: string }> {
+export async function firstAnswerUnless<T>(rpc: string, read: (host: string) => Promise<T>, enough: (v: T) => boolean, waitMs: number, mayWeigh?: (first: { value: T; host: string }) => Promise<boolean>): Promise<{ value: T; host: string }> {
   const first = await firstAnswerThen(rpc, read);
   const fallback = { value: first.value, host: first.host };
   if (enough(first.value) || hostsFor(rpc).length < 2) return fallback;
@@ -91,8 +91,8 @@ export async function firstAnswerUnless<T>(rpc: string, read: (host: string) => 
   if (!others.length) return fallback;
   return new Promise((resolve) => {
     let left = others.length, done = false;
-    const finish = (a: { value: T; host: string }) => { if (done) return; done = true; if (timer !== undefined) clearTimeout(timer); resolve(a); };
-    const timer = waitMs === undefined ? undefined : setTimeout(() => finish(fallback), waitMs);
+    const finish = (a: { value: T; host: string }) => { if (done) return; done = true; clearTimeout(timer); resolve(a); };
+    const timer = setTimeout(() => finish(fallback), waitMs);
     const miss = () => { if (--left === 0) finish(fallback); };
     for (const { host, answer } of others) answer.then((value) => (enough(value) ? finish({ value, host }) : miss()), miss);
   });
