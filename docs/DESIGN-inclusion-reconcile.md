@@ -16,8 +16,9 @@ bookkeeping fields on the row.
   unless the light client proves the txid in the verified block at the height that host names
   (test/history-host-marks.test.mjs).
 - `gone`: one of the row's kept inputs (up to `INCLUSION_INPUTS_KEPT`, 8) is missing from the mined utxo set
-  (`/utxos-all`) while the tx is not mined, at two different tips. Any later reading that disagrees clears it. It
-  also needs the RPC's status read to be `definite` (behind the Cairn proxy: both node backends' mempool reads
+  (`/utxos-all`) while the tx is not mined, at two different tips of the main host: a pass whose tip came from the
+  second host sets no `gone` (test/history-host-marks.test.mjs section 2). Any later reading that disagrees clears
+  it. It also needs the RPC's status read to be `definite` (behind the Cairn proxy: both node backends' mempool reads
   complete); without it the row keeps the `stuck` notice. A `gone` row is read again once per
   `INCLUSION_GONE_READ_INTERVAL` (100) blocks, so a later "mined" still undoes it. A mined set the node cut at its
   bound (node 0.1.17 `--utxos-bound`, the largest coins first, `truncated: true`) gives no `gone` step: an input below

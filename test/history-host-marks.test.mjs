@@ -11,6 +11,13 @@
 //   without the maybe mark settles from either host as before.
 //   Mutations (in a copy): settle a maybe row on `present` whatever `via` says and (1a) fails; take a status "mined"
 //   from any host and (1b) fails; skip the proof and (1c) fails.
+//
+// MD2, `gone`: set only from the main host's reads. A gone fill no longer counts for the repeated-fill refusal
+// (recentFillsOf, fillpreflight.ts repeatedFillRefusal), so the second host alone must not set it.
+//   RED-FIRST: on 25b3c12 (2a) fails: with the main host down the second host's "unknown" and the fill's input missing
+//   from its mined set, at two of its tips, mark the fill gone and a second fill of the offer is no longer refused.
+//   PAIRED HONEST PATH: (2b) the same readings from the main host mark it gone and lift the refusal, as before.
+//   Mutation (in a copy): let a "spent" reading from any host step `gone` and (2a) fails.
 // Run: node --import tsx test/history-host-marks.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
@@ -19,6 +26,8 @@ import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/endpoints.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { opKey } from "../src/core/node.ts";
 import { nodeTx, source } from "./_spvrig.ts";
+import { repeatedFillRefusal } from "../src/core/fillpreflight.ts";
+import { OWN_FILL_INDEX_WAIT_MS } from "../src/core/history.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("history marks: which host settles a row");
@@ -71,7 +80,7 @@ async function mkWallet({ proof = true } = {}) {
   const seed = (patch = {}) => store.set("txHistory:" + addr, [{ type: "send", txid: TXID, ts: Date.now(), maybe: true, inputs: [opKey("0x" + "e0".repeat(32), 0)], ...patch }]);
   // the popup's chain: call("balance"), then call("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : []))
   const refresh = async () => { const b = await w.balance(); return w.pendingMerge(b.utxos, ...(b.via === "backup" ? [b.via] : [])); };
-  return { w, row, seed, refresh, proofs };
+  return { w, addr, row, seed, refresh, proofs };
 }
 const asked = (which) => log.filter((e) => e.which === which).length;
 
@@ -145,6 +154,44 @@ try {
     route(host({ up: false }), host({ utxos: [coinOf(TXID)] }));
     await t.refresh();
     check("(1g) a merge the main host took is confirmed from the second host's coin set", (await t.row())?.confirmed === true);
+  }
+  // (2) a fill whose only input the reading host's mined set no longer lists, its txid unknown there, at two tips
+  const OFFER = "0x" + "0f".repeat(32);
+  const fillRow = { type: "fillOffer", target: OFFER };
+  const spentReadings = () => host({ status: { state: "unknown", definite: true }, mined: [] });
+  const secondFill = async (t) => {
+    const fills = await t.w.hist.recentFillsOf(t.addr, OFFER, Date.now() - OWN_FILL_INDEX_WAIT_MS);
+    return repeatedFillRefusal(fills, "confirming", null)?.code ?? "none";
+  };
+  // (2a) the main host down: the second host alone
+  {
+    nextMinute();
+    const t = await mkWallet();
+    await t.seed(fillRow);
+    check("(2a) setup: a second fill of the offer is refused while the first is unseen", await secondFill(t) === "FILL_ALREADY_SENT");
+    const b = spentReadings();
+    route(host({ up: false }), b);
+    await t.refresh();
+    b.tip++;
+    await t.refresh();
+    const e = await t.row();
+    check("(2a) the second host's readings at two tips leave the fill open, not gone", e && !e.gone && e.goneTip === undefined && e.maybe === true);
+    check("(2a) ...and a second fill of the offer is still refused FILL_ALREADY_SENT", await secondFill(t) === "FILL_ALREADY_SENT");
+  }
+  // (2b) honest: the main host gives the same readings
+  {
+    nextMinute();
+    const t = await mkWallet();
+    await t.seed(fillRow);
+    nextMinute();
+    const m = spentReadings();
+    route(m, host());
+    await t.refresh();
+    m.tip++;
+    await t.refresh();
+    check("(2b) the main host's readings at two tips mark the fill gone", (await t.row())?.gone === true);
+    check("(2b) ...and a second fill is no longer refused (the existing rule)", await secondFill(t) === "none");
+    check("(2b) ...with no request to the second host", asked("backup") === 0);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

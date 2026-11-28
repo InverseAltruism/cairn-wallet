@@ -6,6 +6,10 @@
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,
   read against the verified block headers, holds the transaction (SECURITY.md, "The second Cairn server").
+- With the main server down, the backup server alone could mark an earlier buy of an offer as not included (its coins
+  spent by another transaction), and the wallet then let a second buy of the same offer through beside the first
+  (0.3.5). Only the main server's answers mark a buy that way now. The cost: with the main server down, a second buy
+  after a first that truly failed waits out the existing 30 minutes from the first one's last send.
 - The block headers sync in the background once the balance has answered, so a name check after it finds them
   there: up to five header pages at a time (two at first, more while pages come back fast, one after a page times
   out, so a slow connection is not split past its time limit and one connection stays free for the balance and

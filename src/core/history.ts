@@ -313,7 +313,10 @@ export class TxHistory {
           continue;
         }
         if (reads.tip == null) continue;
-        if (verdict !== "noreading" && goneStep(e, verdict, reads.tip)) dirty = true;
+        // `gone` is set from the main host's reads only: a row another host calls spent stays open, so it keeps counting
+        // for the repeated-fill refusal (recentFillsOf). With the main host down, a fill that truly lost its coins waits
+        // out OWN_FILL_INDEX_WAIT_MS instead. Any host's "open" still clears `gone`, the cautious side.
+        if ((verdict === "open" || (verdict === "spent" && reads.byMain)) && goneStep(e, verdict, reads.tip)) dirty = true;
         if (!(Number(e.subTip) > 0)) { e.subTip = reads.tip; dirty = true; }
         if (st && e.chkTip !== reads.tip) { e.chkTip = reads.tip; dirty = true; }
         if (!e.stuck && reads.tip - Number(e.subTip) >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
