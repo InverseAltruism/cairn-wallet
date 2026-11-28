@@ -425,6 +425,10 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   const lateFail = await signalled("unprovable", "defaults", { A1: { reply: REPLY.timeout, after: 12_000 }, A2: { reply: REPLY.timeout, after: 10_500 }, U: { reply: { answer: "u" } } });
   const afterLate = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(14) defaults timing out after U decided open the window too (${lateFail.asked()}; next ${afterLate.asked})`, val(lateFail, "u", U) && afterLate.asked === `A2@0 A1@${HEDGE_MS} U@${HEDGE_MS}`);
+  const lateBusy = await signalled("unprovable", "defaults", { A1: { reply: REPLY.busy, after: 12_000 }, A2: { reply: REPLY.transport, after: 10_500 }, U: { reply: { answer: "u" } } });
+  const afterBusy = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(14) U decided at U_WAIT_MS, then a default replied busy late: that read opens no window (${lateBusy.asked()}; next ${afterBusy.asked})`, val(lateBusy, "u", U) && afterBusy.asked.endsWith(` U@${U_WAIT_MS}`));
+  await scenario("unprovable", "defaults", down);
   now += BACKUP_FIRST_MS + 1;
   const ended = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(14) the window ends after BACKUP_FIRST_MS (${ended.asked})`, ended.asked.endsWith(`U@${U_WAIT_MS}`));
