@@ -8,7 +8,8 @@
 //       blocks, a 3-block reorg through the background's bounded reseed, a name completed below the fork, each with no
 //       fact and today's [A18]; [A13] stands above the paragraph when a server disagrees, when one answers and on a
 //       recovered result, where a unioned record above the fork marks it too, with Details that say a record may be
-//       newer when only that unproven record lies above it; (1h) one server flooding 150,000 hints
+//       newer when only that unproven record lies above it, and a hint at a height that is not a safe integer marks
+//       nothing; (1h) one server flooding 150,000 hints
 //       leaves the other server's recovery verified.
 //   (2) a new source over the same store keeps the fact; a source dropped during its reseed writes nothing and the
 //       next source re-adopts and writes it; (2c) the adoption's write refused once, the next write carries the fact
@@ -32,7 +33,8 @@
 // Math.max throws) and (3d) fail; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c) and (3d); the fact
 // dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
 // MUTATE_READ_SHAPE fails (7a); the Details of an unproven record never chosen (MUTATE_UNPROVEN) fails (1g) and (1h);
-// `>=` for `>` at MUTATE_FORK_EDGE fails (1a)'s fork edge; (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
+// `>=` for `>` at MUTATE_FORK_EDGE fails (1a)'s fork edge; `<=` at MUTATE_EXPIRED_MERGES fails (3d)'s until case;
+// the safe-integer test dropped from the recovery's hint loop fails (1g)'s 1e20 case; (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
 // Run: npx tsx test/namespv-replaced.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -234,6 +236,12 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   net.second = (h) => [...h, junk];
   const rec = await review(w, "lena");
   check(`(1g) recovered, a unioned record above the fork: [A13] above the paragraph, the Details of an unproven record (${shown(rec)}, sole source ${rec.r.soleSource}, Details ${detailsOf(rec.warn)})`, rec.r.verified === true && rec.r.soleSource === true && rec.r.replaced === 101 && rec.r.replacedUnproven === true && rec.warn.includes(A13) && rec.warn.indexOf(A13) < rec.warn.indexOf("only one name source") && detailsOf(rec.warn) === "hinted");
+  // A hint whose height is not a safe integer (here 1e20) fails the union as invalid; the recovery proves lena, and that
+  // hint, which names no block, does not mark it.
+  net.second = (h) => [...h, { ...junk, height: 1e20 }];
+  const unsafe = await review(w, "lena");
+  check(`(1g) recovered, the only other hint at height 1e20: no mark (${shown(unsafe)}, sole source ${unsafe.r.soleSource})`, unsafe.r.verified === true && unsafe.r.soleSource === true && unsafe.r.replaced === undefined && !unsafe.warn.includes(A13));
+  net.second = (h) => [...h, junk];
   const recHugo = await review(w, "hugo");
   check(`(1g) recovered, the proven holding above the fork: the first Details (${shown(recHugo)}, sole source ${recHugo.r.soleSource}, Details ${detailsOf(recHugo.warn)})`, recHugo.r.verified === true && recHugo.r.soleSource === true && recHugo.r.replaced === 101 && recHugo.r.replacedUnproven === undefined && recHugo.warn.includes(A13) && detailsOf(recHugo.warn) === "proven");
   // More distinct hints from one server than a call takes as spread arguments: the union and that server's own replay
@@ -365,6 +373,11 @@ console.log("3. the limit:");
   check(`(3d) a queued write whose fact expired before the newer adoption gives way to the newer fact (${JSON.stringify(m(f1, f2))})`, JSON.stringify(m(f1, f2)) === JSON.stringify(f2));
   check(`(3d) honest: a fact still marking merges (${JSON.stringify(m(f1, f3))}); a newer write without a fact keeps the older one (${JSON.stringify(m(f1, null))})`,
     JSON.stringify(m(f1, f3)) === JSON.stringify({ v: 1, fork: 146000, heldTip: 146300, adoptedTip: 146350, until: 156430 }) && JSON.stringify(m(f1, null)) === JSON.stringify(f1) && JSON.stringify(m(null, f2)) === JSON.stringify(f2));
+  // At the older fact's until it no longer marks (markingFact: the tip below until), so a newer adoption held exactly
+  // there takes its own fact; one block below, they merge.
+  const atUntil = { v: 1, fork: 156200, heldTip: f1.until, adoptedTip: 156400, until: 166480 }, below = { ...atUntil, heldTip: f1.until - 1 };
+  check(`(3d) a newer adoption held at the older fact's until takes its own fact (${JSON.stringify(m(f1, atUntil))}); one block below merges (fork ${m(f1, below)?.fork})`,
+    JSON.stringify(m(f1, atUntil)) === JSON.stringify(atUntil) && m(f1, below)?.fork === f1.fork);
 }
 
 console.log("4. two deep adoptions, then a small one:");
