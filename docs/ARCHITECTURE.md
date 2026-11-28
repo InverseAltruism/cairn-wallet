@@ -17,7 +17,9 @@ The build, plus the tripwires that abort it:
   `host_permissions`;
 - the network tripwire (`scripts/check-net.mjs`, read from the TypeScript syntax tree): no request outside
   `src/core/net.ts`: `fetch` as a value elsewhere, a `CsdClient` built outside `csdClient` or without `fetch:`, a
-  vendored `LightClient` built from a `baseUrl`, `XMLHttpRequest`, `EventSource`, `sendBeacon`;
+  vendored `LightClient` built from a `baseUrl`, `XMLHttpRequest`, `EventSource`, `sendBeacon`, `WebSocket`,
+  `importScripts`, `CsdClient` named outside `net.ts`, `LightClient` named outside `spvseed.ts` and `spvpin.ts`
+  (computed spellings that work around it on purpose are not chased);
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
   `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
   whose dev path would inline the Wallet;
@@ -128,9 +130,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   routes below them, and `originAllowed`, the set a request may go to: the default hosts and a loopback node, as the
   manifest's `connect-src` admits them.
 - `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
-  `credentials: "omit"`, the timeouts (12 s for a read, 20 s for a POST, unless the caller names one), the body read
-  to at most 16 MiB, `NetError` with its class (origin, transport, timeout, redirect, cap); `csdClient`, the one way
-  to build the vendored node client.
+  `credentials: "omit"`, the timeouts (12 s for a read, 20 s for a POST, unless the caller names one), a remote
+  host's body read to at most 16 MiB (a node on this computer has no cap unless the caller names one), `NetError`
+  with its class (origin, transport, timeout, redirect, cap); `csdClient`, the one way to build the vendored node
+  client, whose requests end at its `timeoutMs`.
 - `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node
   (`http://127.0.0.1:<port>`, `http://localhost:<port>`); a saved remote RPC is moved to the proxy once with a notice.
   The Cairn and CairnX API settings take what `originAllowed` admits; a remote value an older release stored stays in
@@ -388,8 +391,8 @@ dir: both files must be byte-identical to the committed ones.
 
 ## Runtime footprint
 
-- Every request: `netFetch` (`net.ts`), no credentials, the body read to at most 16 MiB, to the default hosts or a
-  loopback node only.
+- Every request: `netFetch` (`net.ts`), no credentials, a default host's body read to at most 16 MiB, to the default
+  hosts or a loopback node only.
 - Node RPC: the Cairn proxy https://cairn-substrate.com/api/rpc or a loopback node only. GET 12 s, POST 20 s. Every
   outer timeout sits above its server-side worst case; do not lower one without re-deriving the inner chain. The
   default RPC's second host, https://clarvis.cairn-substrate.com/api/rpc (`hosts.ts`): a read goes there 1.5 s
