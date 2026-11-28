@@ -77,7 +77,7 @@ const HEDGED = new Set<Kind>(["unprovable", "proven"]);
  * (each next one HEDGE_MS after the one before, or at once when it fails; the main host last for BACKUP_FIRST_MS after
  * it failed or another default answered first); the user's server only when every default's reply admits it, or for
  * an unprovable read when no default replied within U_WAIT_MS; a proven read asks it as the last host. names asks
- * every host at once. `first: "user"` asks the user's server first for unprovable and proven reads (the defaults after
+ * every host at once, and once every default replied and one answered, waits HEDGE_MS more for the user's server. `first: "user"` asks the user's server first for unprovable and proven reads (the defaults after
  * HEDGE_MS without its answer, or at once on any other reply); names ignores it. A slow host is not cut short: `signal` aborts once the
  * request is decided, and a read may ignore it. `hosts` is sources.ts hostList(); tests pass their own.
  */
@@ -115,7 +115,14 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
       if (kind === "proven" && !userFirst && userAdmitted()) askUser();
     };
     const done = () => {
-      if (settled || pending > 0) return;
+      if (settled) return;
+      // names: once every default replied and one answered, a user's server still pending gets HEDGE_MS, then the
+      // parties return without it.
+      if (kind === "names" && user && userAsked && !cells.has(user) && allDefaultsReplied() && parties.some((p) => p.host.role === "default")) {
+        if (wait === undefined) wait = setTimeout(() => { wait = undefined; finish({ parties: [...parties] }); }, HEDGE_MS);
+        return;
+      }
+      if (pending > 0) return;
       if (nextDefault < defaults.length) return;
       if (!userAsked && user && !userFirst && userAdmitted() && allDefaultsReplied()) { askUser(); return; }
       // names: a busy default keeps the user's server from being the sole party.

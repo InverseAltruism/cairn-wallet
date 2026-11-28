@@ -12,7 +12,7 @@
 //       until it answers again.
 //   (7) a reply of no class the table names rejects; the table's shape; the import closures hold no storage module.
 // Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3); a submit or fixed kind
-// admitted again (7); no U_WAIT timer (3); the
+// admitted again (7); names waiting on every pending host (8); no U_WAIT timer (3); the
 // defaults asked with U at once for an unprovable read (4); U's busy ending the read (2); `first` admitted for names
 // (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a decided value (1, 3);
 // `import "./storage.js"` in hosts.ts or net.ts (7).
@@ -63,14 +63,14 @@ const replyOf = (cls, who) => (cls === "answer" ? { answer: who.toLowerCase() } 
 async function scenario(kind, first, script, horizon = 30_000) {
   now += BACKUP_FIRST_MS + 1_000;   // leaves any window of an earlier scenario behind
   const t0 = now, asked = [];
-  let result, error;
+  let result, error, at;
   askHosts(kind, first, (h) => {
     asked.push(`${nameOf(h)}@${now - t0}`);
     const s = script[nameOf(h)];
     return s ? new Promise((res) => setTimeout(() => res(s.reply), s.after ?? 10)) : new Promise(() => undefined);
-  }, HOSTS).then((r) => { result = r; }, (e) => { error = e; });
+  }, HOSTS).then((r) => { result = r; at = now - t0; }, (e) => { error = e; at = now - t0; });
   await runUntil(t0 + horizon);
-  return { asked: asked.join(" "), result, error };
+  return { asked: asked.join(" "), result, error, at };
 }
 const show = (r) => (r.error ? `rejects (${r.error.message})` : r.result === undefined ? "pending" : JSON.stringify(r.result, (k, v) => (v === A1 ? "A1" : v === A2 ? "A2" : v === U ? "U" : v)));
 const val = (r, v, h) => r.result?.value === v && r.result?.host === h;
@@ -179,6 +179,18 @@ for (const kind of Object.keys(TABLE)) {
   const j = read({ A1: { answer: "a1" }, A2: { answer: "a2" } });
   await runUntil(now + 100);
   check(`(6) the main host's late answer ends the window: ${i.asked} / ${j.asked}`, i.asked.join() === "A2,A1" && j.asked.join() === "A1");
+}
+
+// (8) names: once every default replied and one answered, a slower user's server gets HEDGE_MS more, then the parties
+// return without it; with no default answer the request waits for it. Both orders.
+for (const first of ["defaults", "user"]) {
+  const both = { A1: { reply: { answer: "a1" }, after: 10 }, A2: { reply: { answer: "a2" }, after: 40 } };
+  const slow = await scenario("names", first, { ...both, U: { reply: { answer: "u" }, after: 6_000 } });
+  check(`(8) names first=${first}, U answering at 6,000 ms: the parties return at ${slow.at} ms (40 + HEDGE_MS) without U: ${show(slow)}`, slow.at === 40 + HEDGE_MS && partiesOf(slow, A1, A2));
+  const inTime = await scenario("names", first, { ...both, U: { reply: { answer: "u" }, after: 1_000 } });
+  check(`(8) names first=${first}, U answering at 1,000 ms: a party, the parties at ${inTime.at} ms: ${show(inTime)}`, inTime.at === 1_000 && partiesOf(inTime, A1, A2, U));
+  const alone = await scenario("names", first, { A1: { reply: REPLY.transport }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" }, after: 6_000 } });
+  check(`(8) names first=${first}, no default answer: the request waits for U (${alone.at} ms): ${show(alone)}`, alone.at === 6_000 && partiesOf(alone, U));
 }
 
 // (7) a reply the table does not name; the table's shape; no storage in the closures
