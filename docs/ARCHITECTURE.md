@@ -189,7 +189,9 @@ kind (unprovable, proven, names; a submit goes through `submitEach`, a fixed-hos
 one base) and reply class (transport, timeout, redirect, 5xx, busy, malformed,
 proof, answer), an answer, the next host, busy or wrong, as the WL3 design's ordering rule sets them. `first` (the
 defaults, or the user's server) is chosen at the call site and never read from storage; every call site passes the
-defaults. The deciding host travels with the value. `hostsFor(rpc)` is the default RPC and `BACKUP_RPC` for the
+defaults. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
+the last default reply once a default answered; a proven read opens the main-host-last window only on the main
+host's transport, timeout, redirect or 5xx. `hostsFor(rpc)` is the default RPC and `BACKUP_RPC` for the
 default RPC, else the RPC alone. `firstAnswer(rpc, read)` is `askHosts` with the unprovable row and the default
 order: it asks the preferred host, the other after `HEDGE_MS` or on the preferred host's failure, and returns the
 first answer with its host; a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through
