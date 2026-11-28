@@ -15,11 +15,12 @@
 //   (8) names: a slower user's server gets HEDGE_MS past the last default reply, then the parties return without it.
 //   (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx.
 //   (10) the note's rule with mixed replies (A6): 900 combinations of classes for A1, A2 and U, three kinds, both orders.
+//   (11) replyOfError: each NetError class, a StatusError 5xx or 4xx with and without Retry-After, a SyntaxError.
 // Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3, 10); a submit or fixed
 // kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
 // (9); no U_WAIT timer (3); the defaults asked with U at once for an unprovable read (4); U's busy ending the read (2,
 // 10); `first` admitted for names (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a
-// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7).
+// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport (11).
 // Run: npx tsx test/hosts-table.test.mjs   (offline, virtual time)
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -50,7 +51,8 @@ async function runUntil(end) {
   now = end;
 }
 
-const { askHosts, TABLE, HEDGE_MS, U_WAIT_MS, BACKUP_FIRST_MS } = await import("../src/core/hosts.ts");
+const { askHosts, replyOfError, TABLE, HEDGE_MS, U_WAIT_MS, BACKUP_FIRST_MS } = await import("../src/core/hosts.ts");
+const { NetError, StatusError } = await import("../src/core/net.ts");
 
 const A1 = { origin: "https://a1.test", zone: "a.test", machine: "m1", role: "default", clearsMarks: true };
 const A2 = { origin: "https://a2.test", zone: "a.test", machine: "m2", role: "default", clearsMarks: false };
@@ -64,7 +66,7 @@ const REPLY = {
 const replyOf = (cls, who) => (cls === "answer" ? { answer: who.toLowerCase() } : REPLY[cls]);
 
 // One request. `script[name]` is a reply and its delay ({ reply, after }) or absent for a host that never answers.
-async function scenario(kind, first, script, horizon = 30_000) {
+async function scenario(kind, first, script, horizon = 30_000, hosts = HOSTS) {
   now += BACKUP_FIRST_MS + 1_000;   // leaves any window of an earlier scenario behind
   const t0 = now, asked = [];
   let result, error, at;
@@ -72,7 +74,7 @@ async function scenario(kind, first, script, horizon = 30_000) {
     asked.push(`${nameOf(h)}@${now - t0}`);
     const s = script[nameOf(h)];
     return s ? new Promise((res) => setTimeout(() => res(s.reply), s.after ?? 10)) : new Promise(() => undefined);
-  }, HOSTS).then((r) => { result = r; at = now - t0; }, (e) => { error = e; at = now - t0; });
+  }, hosts).then((r) => { result = r; at = now - t0; }, (e) => { error = e; at = now - t0; });
   await runUntil(t0 + horizon);
   return { asked: asked.join(" "), result, error, at };
 }
@@ -261,6 +263,26 @@ for (const first of ["defaults", "user"]) {
     if (want !== got) differ.push(`${kind} ${first} A1=${a1} A2=${a2} U=${u ?? "-"}: rule ${want}, built ${got}`);
   }
   check(`(10) ${walked} combinations, ${differ.length} differ from the note's rule${differ.length ? ": " + differ.slice(0, 3).join("; ") : ""}`, walked === 900 && differ.length === 0);
+}
+
+// (11) replyOfError: what an error a read throws is to the table. A cap is a malformed answer, so it ends an unprovable
+// read rather than admitting the user's server; an origin refusal is no answer; a 4xx is busy, a 5xx no answer.
+{
+  const say = (r) => JSON.stringify(r);
+  const res = (status, ra) => new Response(null, { status, headers: ra === null ? {} : { "retry-after": ra } });
+  const cases = [
+    ["NetError cap", new NetError("cap", "u", "m"), { wrong: "malformed" }],
+    ["NetError origin", new NetError("origin", "u", "m"), { noAnswer: "transport" }],
+    ["NetError transport", new NetError("transport", "u", "m"), { noAnswer: "transport" }],
+    ["NetError timeout", new NetError("timeout", "u", "m"), { noAnswer: "timeout" }],
+    ["NetError redirect", new NetError("redirect", "u", "m"), { noAnswer: "redirect" }],
+    ["StatusError 503, Retry-After 30", new StatusError("/x", res(503, "30")), { noAnswer: "5xx" }],
+    ["StatusError 500, no Retry-After", new StatusError("/x", res(500, null)), { noAnswer: "5xx" }],
+    ["StatusError 429, Retry-After 30", new StatusError("/x", res(429, "30")), { busy: 30 }],
+    ["StatusError 404, no Retry-After", new StatusError("/x", res(404, null)), { busy: null }],
+    ["SyntaxError", new SyntaxError("Unexpected token"), { wrong: "malformed" }],
+  ];
+  for (const [name, e, want] of cases) check(`(11) replyOfError(${name}) is ${say(want)} (${say(replyOfError(e))})`, say(replyOfError(e)) === say(want));
 }
 
 // (7) a reply the table does not name; the table's shape; no storage in the closures
