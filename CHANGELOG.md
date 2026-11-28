@@ -68,6 +68,9 @@
   and `src/core/spvnewest.ts` with that package's renderer and refuses a table that does not extend the committed
   one; its `--check`, which the release workflow runs, is unchanged. The generator half of the script (the
   corroborated anchor, the walk, the write) is gone: csd-anchors' own generator does that work in csd-sdk.
+  A header store written with the previous table, by 0.3.5 or by a build sealed under that table, opens under the new
+  one with its headers and its seal record, asks the header server for nothing more, and verifies names on both sides
+  of the new entry (test/spv-table-upgrade-chrome.test.mjs).
 
 ## 0.3.5
 
