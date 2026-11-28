@@ -16,11 +16,13 @@
 //   (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx.
 //   (10) the note's rule with mixed replies (A6): 900 combinations of classes for A1, A2 and U, three kinds, both orders.
 //   (11) replyOfError: each NetError class, a StatusError 5xx or 4xx with and without Retry-After, a SyntaxError.
+//   (12) nothing left to ask: no host fails at once for every kind and order; a user's server alone is asked at once.
 // Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3, 10); a submit or fixed
 // kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
 // (9); no U_WAIT timer (3); the defaults asked with U at once for an unprovable read (4); U's busy ending the read (2,
 // 10); `first` admitted for names (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a
-// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport (11).
+// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport (11);
+// no settling when nothing was asked (12).
 // Run: npx tsx test/hosts-table.test.mjs   (offline, virtual time)
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -283,6 +285,21 @@ for (const first of ["defaults", "user"]) {
     ["SyntaxError", new SyntaxError("Unexpected token"), { wrong: "malformed" }],
   ];
   for (const [name, e, want] of cases) check(`(11) replyOfError(${name}) is ${say(want)} (${say(replyOfError(e))})`, say(replyOfError(e)) === say(want));
+}
+
+// (12) nothing left to ask: an empty list settles failed at once; a user's server alone is asked at once in both orders
+{
+  for (const kind of ["unprovable", "proven", "names"]) {
+    for (const first of ["defaults", "user"]) {
+      const none = await scenario(kind, first, {}, 30_000, []);
+      check(`(12) ${kind} first=${first}, no host: failed at once (${show(none)} at ${none.at})`, none.result?.failed === true && none.at === 0 && none.asked === "");
+      const alone = await scenario(kind, first, { U: { reply: { answer: "u" } } }, 30_000, [U]);
+      const ok = kind === "names" ? partiesOf(alone, U) : val(alone, "u", U);
+      check(`(12) ${kind} first=${first}, only a user's server: asked at once, it decides (${alone.asked}; ${show(alone)})`, alone.asked === "U@0" && alone.at === 10 && ok);
+      const down = await scenario(kind, first, { U: { reply: REPLY.transport } }, 30_000, [U]);
+      check(`(12) ${kind} first=${first}, only a user's server, down: failed when it replies (${down.asked}; ${show(down)} at ${down.at})`, down.asked === "U@0" && down.result?.failed === true && down.at === 10);
+    }
+  }
 }
 
 // (7) a reply the table does not name; the table's shape; no storage in the closures

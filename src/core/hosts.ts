@@ -77,7 +77,8 @@ const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5x
  * Asks the hosts for one request and returns what the table decides. Default order: the defaults one after another
  * (each next one HEDGE_MS after the one before, or at once when it fails; the main host last for BACKUP_FIRST_MS after
  * it failed or another default answered first, for a proven read only after its transport, timeout, redirect or 5xx); the user's server only when every default's reply admits it, or for
- * an unprovable read when no default replied within U_WAIT_MS; a proven read asks it as the last host. names asks
+ * an unprovable read when no default replied within U_WAIT_MS, at once when there is no default; a proven read asks it
+ * as the last host; with no host at all the request fails at once. names asks
  * every host at once, and once every default replied and one answered, waits HEDGE_MS more for the user's server. `first: "user"` asks the user's server first for unprovable and proven reads (the defaults after
  * HEDGE_MS without its answer, or at once on any other reply); names ignores it. A slow host is not cut short: `signal` aborts once the
  * request is decided, and a read may ignore it. `hosts` is sources.ts hostList(); tests pass their own.
@@ -169,6 +170,8 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
       askUser();
       hedge = setTimeout(startNextDefault, HEDGE_MS);
     } else startNextDefault();
+    // When nothing was asked (no default), the user's server is asked now, or with no host at all the request fails now.
+    done();
     if (user && !userFirst && kind === "unprovable") {
       wait = setTimeout(() => { wait = undefined; if (!settled && userAdmitted()) askUser(); }, U_WAIT_MS);
     }
