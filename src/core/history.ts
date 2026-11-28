@@ -309,7 +309,7 @@ export class TxHistory {
         // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone
         const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
         if (verdict === "included") {
-          delete e.maybe; delete e.stuck; delete e.gone; delete e.goneTip;
+          delete e.maybe; delete e.stuck; delete e.gone; delete e.goneTip; delete e.claimTip;
           if (e.type === "consolidate") e.confirmed = true;
           dirty = true;
           continue;
@@ -321,10 +321,14 @@ export class TxHistory {
         if ((verdict === "open" || (verdict === "spent" && reads.byMain)) && goneStep(e, verdict, reads.tip)) dirty = true;
         if (!(Number(e.subTip) > 0)) { e.subTip = reads.tip; dirty = true; }
         if (st && e.chkTip !== reads.tip) { e.chkTip = reads.tip; dirty = true; }
-        // "still not included after 10 blocks" is not raised while another host reports the row included and the
-        // wallet could not prove it (the main host down, the light client reading from it): the row says "sent, not
-        // yet included" instead of a notice that would be false for a mined send.
-        if (!e.stuck && !claimed && reads.tip - Number(e.subTip) >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
+        // "still not included after 10 blocks" is raised only when no host has reported the row included, unproven,
+        // for the whole window: `claimTip` keeps the tip of the last such report, stored, so a refresh in the same
+        // block (the row not read again), a status read that failed or a worker restart does not lose it. With the main
+        // host down (the light client reads from it) a mined send keeps "sent, not yet included" instead of a notice
+        // that would be false for it.
+        if (claimed && e.claimTip !== reads.tip) { e.claimTip = reads.tip; dirty = true; }
+        const quietSince = Math.max(Number(e.subTip) || 0, Number(e.claimTip) || 0);
+        if (!e.stuck && reads.tip - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
       }
       let amount = 0, maybe = false, pending = false, stuck = false;
       for (const e of h) {

@@ -23,8 +23,9 @@ bookkeeping fields on the row.
   `INCLUSION_GONE_READ_INTERVAL` (100) blocks, so a later "mined" still undoes it. A mined set the node cut at its
   bound (node 0.1.17 `--utxos-bound`, the largest coins first, `truncated: true`) gives no `gone` step: an input below
   the cut is missing without being spent. It still proves a listed txid included (test/inclusion-chain.test.mjs 6t).
-- `stuck`: the standing notice, set `INCLUSION_NOTICE_BLOCKS` (10) blocks past `subTip`, but not while a host reports
-  the row included and the wallet could not prove it (test/history-host-marks.test.mjs section 4). `subTip` is the tip at the
+- `stuck`: the standing notice, set `INCLUSION_NOTICE_BLOCKS` (10) blocks past the later of `subTip` and `claimTip`,
+  the tip at which a host last reported the row included and the wallet could not prove it (stored on the row, so a
+  refresh that reads nothing new or a failed read keeps it; test/history-host-marks.test.mjs section 4). `subTip` is the tip at the
   row's first reconcile, not at submit: a popup send is first reconciled at the popup's balance refresh after the
   send, a dApp send when the popup next opens.
 

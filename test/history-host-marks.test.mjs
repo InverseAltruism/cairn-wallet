@@ -73,7 +73,7 @@ function route(main, backup) {
     if (u.endsWith("/tip")) return json(200, { height: h.tip });
     if (u.includes("/utxos-all/")) return json(200, { utxos: h.mined });
     if (u.includes("/utxos/")) { const list = h.coins ? h.coins.map((c) => c.coin) : h.utxos; return json(200, { confirmed_balance: list.reduce((s, x) => s + x.value, 0), utxos: list }); }
-    if (/\/tx\/0x[0-9a-f]{64}\/status$/i.test(u)) return json(200, { ok: true, ...h.status });
+    if (/\/tx\/0x[0-9a-f]{64}\/status$/i.test(u)) return h.statusDown ? json(503, {}) : json(200, { ok: true, ...h.status });
     if (u.endsWith("/tx/submit")) return json(200, { ok: true });
     return (h.coins && txReply(u, h.coins)) || json(404, {});
   };
@@ -245,6 +245,39 @@ try {
     const e = await t.row();
     const mark = e?.stuck ? "stuck" : e?.maybe ? "sent" : "cleared";
     check(`${label}: twelve blocks later the row shows "${mark === "stuck" ? "still not included after 10 blocks" : mark === "sent" ? "sent, not yet included" : "cleared"}"`, mark === want);
+  }
+  // (4c) to (4e) a mined send with no change listed (a Max or exact send), the second host reporting it mined: the claim
+  // must hold across a second refresh in the same block (the row is not read again then) and one failed status read
+  {
+    const steps = [
+      ["(4c) refreshed twice in the same block, ten blocks on", () => [[H, null], [H + 10, null], [H + 10, null], [H + 11, null]]],
+      ["(4d) refreshed every block, one status read failing ten blocks on", () => [...Array.from({ length: 10 }, (_, i) => [H + i, null]), [H + 10, "down"], [H + 11, null]]],
+    ];
+    for (const [label, plan] of steps) {
+      nextMinute();
+      const t = await mkWallet();
+      t.w.nameSpvForTest = { async prepare() { throw new Error("main host down"); }, async blockAt() { throw new Error("main host down"); }, async prevoutScriptPubkey() { return null; } };
+      await t.seed();
+      const second = host({ tip: H, status: { state: "mined", height: H } });
+      route(host({ up: false }), second);
+      const seen = [];
+      for (const [tip, fault] of plan()) { nextMinute(); second.tip = tip; second.statusDown = fault === "down"; await t.refresh(); seen.push((await t.row())?.stuck === true ? "stuck" : "sent"); }
+      check(`${label}: the row keeps "sent, not yet included" at every refresh (${seen.join(", ")})`, seen.every((m) => m === "sent"));
+    }
+    // (4e) paired: the second host reported it mined once, then only "pending": the notice comes ten blocks after the
+    // last report, so it is raised when no host reported the send included for the whole window
+    nextMinute();
+    const t = await mkWallet();
+    t.w.nameSpvForTest = { async prepare() { throw new Error("main host down"); }, async blockAt() { throw new Error("main host down"); }, async prevoutScriptPubkey() { return null; } };
+    await t.seed();
+    const second = host({ tip: H, status: { state: "mined", height: H } });
+    route(host({ up: false }), second);
+    const seen = [];
+    for (const tip of [H, H + 2, H + 9, H + 10]) {
+      nextMinute(); second.tip = tip; if (tip > H) second.status = { state: "pending" };
+      await t.refresh(); seen.push(`${tip - H}:${(await t.row())?.stuck === true ? "stuck" : "sent"}`);
+    }
+    check(`(4e) paired: claimed at the first block, then pending: the notice ten blocks after the last claim (${seen.join(", ")})`, seen.join(",") === "0:sent,2:sent,9:sent,10:stuck");
   }
   // (5) the real worker channel: the popup's pendingMerge call, with the balance answer's host, reaches the reconcile
   //   RED-FIRST: drop the second argument in background.ts's pendingMerge case and (5a) fails.
