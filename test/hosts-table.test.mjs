@@ -10,13 +10,16 @@
 //   (5) healthy defaults and a recording U: U is asked only for names.
 //   (6) the order among the defaults: the second default at HEDGE_MS; after the main host failed, it is asked last
 //       until it answers again.
-//   (7) a reply of no class the table names rejects; the table's shape; the import closures hold no storage module.
-// Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3); a submit or fixed kind
-// admitted again (7); names waiting on every pending host (8); a proven read
-// opening the window on any non-answer (9); no U_WAIT timer (3); the
-// defaults asked with U at once for an unprovable read (4); U's busy ending the read (2); `first` admitted for names
-// (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a decided value (1, 3);
-// `import "./storage.js"` in hosts.ts or net.ts (7).
+//   (7) a reply of no class the table names rejects; the table's shape (three kinds); askHosts takes no submit or
+//       fixed kind; the import closures hold no storage module.
+//   (8) names: a slower user's server gets HEDGE_MS past the last default reply, then the parties return without it.
+//   (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx.
+//   (10) the note's rule with mixed replies (A6): 900 combinations of classes for A1, A2 and U, three kinds, both orders.
+// Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3, 10); a submit or fixed
+// kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
+// (9); no U_WAIT timer (3); the defaults asked with U at once for an unprovable read (4); U's busy ending the read (2,
+// 10); `first` admitted for names (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a
+// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7).
 // Run: npx tsx test/hosts-table.test.mjs   (offline, virtual time)
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -215,6 +218,49 @@ for (const first of ["defaults", "user"]) {
   const slow = await once("proven", { A2: { answer: "a2" } }, 2 * HEDGE_MS);
   const after = await once("unprovable", { A1: { answer: "a1" }, A2: { answer: "a2" } }, 100);
   check(`(9) a proven read the second default answered first (main host silent): asked ${slow}; the next unprovable read asks ${after}`, slow === "A1,A2" && after === "A1");
+}
+
+// (10) the rule with mixed replies (the design note, A6), every assignment of five classes to A1 and A2 and of five or
+// none to U, three kinds, both orders: 900 combinations. The expectation is the note's table written out here (after
+// the note author's probe, drivers/pr1-askhosts-probe.mjs); it never reads TABLE.
+{
+  const CL = ["ans", "N", "Bz", "W", "P"];
+  const R = { ans: (n) => ({ answer: n.toLowerCase() }), N: () => REPLY.transport, Bz: () => ({ busy: null }), W: () => REPLY.malformed, P: () => REPLY.proof };
+  const agg = (rs) => { if (rs.some(([, c]) => c === "W")) return "failed"; const b = rs.filter(([, c]) => c === "Bz").map(([h]) => h).sort(); return b.length ? `busy:${b.join(",")}` : "failed"; };
+  function rule(kind, first, a1, a2, u) {
+    const d = [["A1", a1], ["A2", a2]], all = u ? [...d, ["U", u]] : d;
+    const firstAns = (rs) => rs.find(([, c]) => c === "ans")?.[0];
+    const asked = kind === "names" ? all
+      : first === "user" && u ? (u === "ans" ? [["U", u]] : [["U", u], ...(a1 === "ans" ? [d[0]] : d)])
+      : a1 === "ans" ? [d[0]] : d.every(([, c]) => c === "N") && u ? all : d;
+    if (kind !== "proven" && asked.some(([, c]) => c === "P")) return "rejected";
+    if (kind === "unprovable" && first === "defaults") {
+      const fa = firstAns(d); if (fa) return `value:${fa}`;
+      if (d.every(([, c]) => c === "N")) return !u ? "failed" : u === "ans" ? "value:U" : agg(all);
+      return agg(d);
+    }
+    if (kind === "unprovable") { if (u === "ans") return "value:U"; const fa = firstAns(d); return fa ? `value:${fa}` : agg(all); }
+    if (kind === "proven") { const fa = firstAns(first === "user" && u ? [["U", u], ...d] : all); return fa ? `value:${fa}` : "failed"; }
+    const pd = d.filter(([, c]) => c === "ans").map(([h]) => h);
+    if (pd.length) return `parties:${[...pd, ...(u === "ans" ? ["U"] : [])].join(",")}`;
+    if (u === "ans") { const b = d.filter(([, c]) => c === "Bz").map(([h]) => h).sort(); return b.length ? `busy:${b.join(",")}` : "parties:U"; }
+    const b = all.filter(([, c]) => c === "Bz").map(([h]) => h).sort(); return b.length ? `busy:${b.join(",")}` : "failed";
+  }
+  const shown = (r) => (r.error ? "rejected" : !r.result ? "pending" : "value" in r.result ? `value:${nameOf(r.result.host)}`
+    : r.result.parties ? `parties:${r.result.parties.map((p) => nameOf(p.host)).join(",")}` : r.result.busy ? `busy:${r.result.busy.map(nameOf).sort().join(",")}` : "failed");
+  let walked = 0;
+  const differ = [];
+  for (const kind of ["unprovable", "proven", "names"]) for (const first of ["defaults", "user"]) for (const a1 of CL) for (const a2 of CL) for (const u of [...CL, null]) {
+    now += BACKUP_FIRST_MS + 1_000;
+    const t0 = now, hosts = u ? [A1, A2, U] : [A1, A2], cls = { A1: a1, A2: a2, U: u };
+    let result, error;
+    askHosts(kind, first, (h) => Promise.resolve(R[cls[nameOf(h)]](nameOf(h))), hosts).then((x) => { result = x; }, (e) => { error = e; });
+    await runUntil(t0 + 10_000);
+    walked++;
+    const want = rule(kind, first, a1, a2, u), got = shown({ result, error });
+    if (want !== got) differ.push(`${kind} ${first} A1=${a1} A2=${a2} U=${u ?? "-"}: rule ${want}, built ${got}`);
+  }
+  check(`(10) ${walked} combinations, ${differ.length} differ from the note's rule${differ.length ? ": " + differ.slice(0, 3).join("; ") : ""}`, walked === 900 && differ.length === 0);
 }
 
 // (7) a reply the table does not name; the table's shape; no storage in the closures
