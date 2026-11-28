@@ -30,7 +30,7 @@
 // Math.max throws) and (3d) fail; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c) and (3d); the fact
 // dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
 // MUTATE_READ_SHAPE fails (7a); the Details of an unproven record never chosen (MUTATE_UNPROVEN) fails (1g) and (1h);
-// (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
+// `>=` for `>` at MUTATE_FORK_EDGE fails (1a)'s fork edge; (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
 // Run: npx tsx test/namespv-replaced.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -191,6 +191,8 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   const f = factOf(st);
   check(`(1a) hugo, completed at ${HUGO.done} above the fork ${H - 101}: marked, [A13] in [A18]'s place with "101 blocks" (${shown(v)}, Details ${depthIn(v.warn)}, fact ${JSON.stringify(f)})`,
     v.r.verified === true && v.r.replaced === 101 && v.warn.includes(A13) && !v.warn.includes(A18) && depthIn(v.warn) === "101" && detailsOf(v.warn) === "proven" && f?.fork === H - 101 && f?.heldTip === H && f?.until === f?.adoptedTip + SPAN && C.REPLACED_SPAN === SPAN);
+  const src = w.sources[0].src;
+  check(`(1a) a holding completed at the fork is not marked, one block above it is (${src.recentlyReplaced(H - 101)}, ${src.recentlyReplaced(H - 100)})`, src.recentlyReplaced(H - 101) === null && src.recentlyReplaced(H - 100) === 101);
   const sent = await confirmOnce();
   check(`(1a) the default buttons ("${v.button}"), and one click signs A (${sent.length} sent)`, v.button === "Confirm send" && sent.length === 1 && sent[0][0] === A);
   const low = await review(w, "lena");
