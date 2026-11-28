@@ -54,6 +54,14 @@
 - In the popup, the arrow keys in a text field moved no caret and changed and stored the theme instead, and a
   click anywhere stored the theme again (0.3.0 to 0.3.5): the Settings theme control took the page itself as one of
   its options. It now takes only its three buttons; the arrow keys on those still move between them and choose.
+- The csd-sdk bundle moves to the packages published on 2026-11-28: cairnx-core 0.2.11, csd-client 0.1.21,
+  csd-codec 0.1.19, csd-crypto 0.1.22, csd-light 0.1.28 and csd-tx 0.1.25. What the wallet signs, checks and shows is
+  unchanged: the code that builds txids, sighashes, signatures and coin selections is byte-identical in the bundle,
+  and the replay a name check or a fill check runs gives the same state (its log entries gain a reason code and token
+  moves, which the wallet does not read). The codec's merkle proof check now also proves the position; nothing in the
+  wallet calls it, since the block bind hashes the whole body. An error answer from a node or proxy now carries its
+  status and, when it arrives within 1 second, its body; its text and the retry rules are unchanged. csd-client and
+  csd-light declare Node 22 or later; the build, the tests and CI run on Node 26.
 
 ## 0.3.5
 
