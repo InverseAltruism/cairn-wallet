@@ -345,8 +345,9 @@ the wallet's @noble pins equal the ones csd-crypto declares, and re-runs `script
 dir: both files must be byte-identical to the committed ones. The packages it checks are the ones that rebuild's
 esbuild metafile names: every package of ours whose code is in the bundle (named in the entry or not) must be a dev
 dependency recorded in PROVENANCE.json, PROVENANCE.json may name no other, every other package must be a noble one
-at its PROVENANCE version, and a nested second copy of a package or a file outside the wallet's own node_modules fails the gate
-(test/vendor-provenance-set.test.mjs). csd-anchors, a dev dependency the bundle does not hold, needs no entry.
+at its PROVENANCE version, and a nested second copy of a package or a file outside the wallet's own node_modules
+fails the gate (test/vendor-provenance-set.test.mjs). csd-anchors, a dev dependency the bundle does not hold, needs no
+entry.
 
 ## Manifest, icons, store
 
