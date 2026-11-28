@@ -18,12 +18,22 @@
 //   (11) replyOfError: each NetError class, a StatusError 5xx or 4xx with and without Retry-After, a SyntaxError, a
 //       TimeoutError or AbortError of the vendored client's own timer (no answer), a reader's TypeError (malformed).
 //   (12) nothing left to ask: no host fails at once for every kind and order; a user's server alone is asked at once.
+//   (13) the decision aborts no request (the main host's late answer still ends its window); later(): the other
+//       defaults in host order, the requests already made, nothing asked before it is called, stop() aborting one.
+//   (14) the default order's preference window (invariant 22): opened only by an unprovable read the user's server
+//       decided after every default failed by not working; U then at HEDGE_MS, never at once; any default answer
+//       closes it; a proven read opens nothing.
+//   (15) the user's order, the user's server's window (A3, invariant 27): after its timeout the defaults go first and
+//       it HEDGE_MS after the last of them; its answer ends it; blackholed, it costs HEDGE_MS about once a minute.
+//   (16) three defaults: the next at HEDGE_MS or at once on a non-answer, the main host failing before, just after
+//       and long after the second was started, and the second failing while the third is pending.
 // Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3, 10); a submit or fixed
 // kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
 // (9); no U_WAIT timer (3); the defaults asked with U at once for an unprovable read (4); U's busy ending the read (2,
 // 10); `first` admitted for names (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a
 // decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport (11);
-// no settling when nothing was asked (12).
+// no settling when nothing was asked (12); the decision aborting the other requests (13); U asked at the same moment
+// as the first default inside the preference window, or no preference window (14); no window for U (15).
 // Run: npx tsx test/hosts-table.test.mjs   (offline, virtual time)
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -336,6 +346,149 @@ for (const first of ["defaults", "user"]) {
   for (const entry of ["hosts.ts", "net.ts"]) {
     const files = closure(join(here, "..", "src", "core", entry));
     check(`(7) ${entry} imports no storage module (${files.length} files in its closure)`, files.length > 1 && !files.some((f) => /core[\\/](storage|keystore|wallet)\.ts$/.test(f)));
+  }
+}
+
+// A scenario whose reads record their signals: `script[name]` as in scenario(); returns the request log, the result,
+// which hosts' signals were aborted, and `later` of a decided value.
+async function signalled(kind, first, script, hosts = HOSTS, horizon = 30_000) {
+  now += BACKUP_FIRST_MS + 1_000;
+  const t0 = now, asked = [], aborted = new Set();
+  let result;
+  askHosts(kind, first, (h, signal) => {
+    asked.push(`${nameOf(h)}@${now - t0}`);
+    signal.addEventListener("abort", () => aborted.add(nameOf(h)));
+    const s = script[nameOf(h)];
+    return s ? new Promise((res) => setTimeout(() => res(s.reply), s.after ?? 10)) : new Promise(() => undefined);
+  }, hosts).then((r) => { result = r; });
+  await runUntil(t0 + horizon);
+  return { asked: () => asked.join(" "), result, aborted, t0 };
+}
+// The next read's request log right after a scenario, without leaving its windows behind.
+async function nextRead(kind, first, script, hosts = HOSTS) {
+  const t0 = now, asked = [];
+  let result;
+  askHosts(kind, first, (h) => {
+    asked.push(`${nameOf(h)}@${now - t0}`);
+    const s = script[nameOf(h)];
+    return s ? new Promise((res) => setTimeout(() => res(s.reply), s.after ?? 10)) : new Promise(() => undefined);
+  }, hosts).then((r) => { result = r; });
+  await runUntil(t0 + 30_000);
+  return { asked: asked.join(" "), result };
+}
+
+// (13) the decision aborts no request: the main host slow, the second answers first; the main host's late answer still
+// ends its window, so the next read asks it first. Only later()'s stop aborts, and only that host's request.
+{
+  const s = await signalled("unprovable", "defaults", { A1: { reply: { answer: "a1" }, after: 3_000 }, A2: { reply: { answer: "a2" } } });
+  check(`(13) a slow main host is not aborted when the second answers first (${s.asked()}; aborted ${[...s.aborted]})`, val(s, "a2", A2) && s.aborted.size === 0);
+  const n = await nextRead("unprovable", "defaults", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } });
+  check(`(13) its late answer ended the window: the next read asks it first (${n.asked})`, n.asked === "A1@0" && n.result?.host === A1);
+  const blocked = await signalled("unprovable", "defaults", { A2: { reply: { answer: "a2" } } }, HOSTS, 2_000);
+  const others = blocked.result.later();
+  check(`(13) later(): the other defaults in host order, the main host's request the one already made (${others.map((o) => nameOf(o.host))}, ${blocked.asked()})`, others.length === 1 && others[0].host === A1 && blocked.asked() === "A1@0 A2@1500");
+  blocked.result.later();
+  check(`(13) later() twice asks no host again (${blocked.asked()})`, blocked.asked() === "A1@0 A2@1500");
+  others[0].stop();
+  check(`(13) stop aborts that host's request alone (${[...blocked.aborted]})`, blocked.aborted.size === 1 && blocked.aborted.has("A1"));
+  const quick = await signalled("unprovable", "defaults", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } });
+  check(`(13) nothing more is asked until later() is called (${quick.asked()})`, quick.asked() === "A1@0");
+  quick.result.later();
+  check(`(13) later() then asks the other default (${quick.asked()})`, quick.asked() === `A1@0 A2@${now - quick.t0}`);
+  const u = await signalled("unprovable", "user", { U: { reply: { answer: "u" } } });
+  check(`(13) later() of the user's answer: the defaults, never the user's server (${u.result.later().map((o) => nameOf(o.host))})`, u.result.later().length === 2 && !u.result.later().some((o) => o.host === U));
+}
+
+// (14) the default order's preference window (invariant 22): every default not working, the user's server decides; for
+// BACKUP_FIRST_MS an unprovable read asks it HEDGE_MS after the start, never at once, and any default answer closes it.
+{
+  const down = { A1: { reply: REPLY.transport }, A2: { reply: REPLY["5xx"] }, U: { reply: { answer: "u" } } };
+  const before = await scenario("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(14) without the window, blackholed defaults: U at U_WAIT_MS (${before.asked})`, before.asked === `A1@0 A2@${HEDGE_MS} U@${U_WAIT_MS}`);
+  const open = await scenario("unprovable", "defaults", down);
+  check(`(14) the defaults down, U decides (${open.asked}; ${show(open)})`, val(open, "u", U));
+  const soon = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  // The main host failed too, so its own window puts it last among the defaults.
+  check(`(14) inside the window, blackholed defaults: U at HEDGE_MS, not at once (${soon.asked})`, soon.asked === `A2@0 A1@${HEDGE_MS} U@${HEDGE_MS}` && soon.result?.host === U);
+  await scenario("unprovable", "defaults", down);
+  const races = await nextRead("unprovable", "defaults", { A2: { reply: { answer: "a2" }, after: 1_000 }, U: { reply: { answer: "u" } } });
+  check(`(14) inside the window a default answering within HEDGE_MS decides, U not asked (${races.asked})`, races.asked === "A2@0" && races.result?.host === A2);
+  const closed = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(14) that default answer closed the window: U at U_WAIT_MS again (${closed.asked})`, closed.asked.endsWith(` U@${U_WAIT_MS}`));
+  await scenario("unprovable", "defaults", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" } } });
+  const notN = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(14) a busy default is no failure: no window (${notN.asked})`, notN.asked.endsWith(` U@${U_WAIT_MS}`));
+  await scenario("proven", "defaults", { A1: { reply: REPLY.transport }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" } } });
+  const proven = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(14) a proven read U answered opens nothing (${proven.asked})`, proven.asked.endsWith(` U@${U_WAIT_MS}`));
+  await scenario("unprovable", "defaults", { U: { reply: { answer: "u" } } });   // blackholed: they fail late, at 12 s
+  const lateFail = await signalled("unprovable", "defaults", { A1: { reply: REPLY.timeout, after: 12_000 }, A2: { reply: REPLY.timeout, after: 10_500 }, U: { reply: { answer: "u" } } });
+  const afterLate = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(14) defaults timing out after U decided open the window too (${lateFail.asked()}; next ${afterLate.asked})`, val(lateFail, "u", U) && afterLate.asked === `A2@0 A1@${HEDGE_MS} U@${HEDGE_MS}`);
+  now += BACKUP_FIRST_MS + 1;
+  const ended = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(14) the window ends after BACKUP_FIRST_MS (${ended.asked})`, ended.asked.endsWith(`U@${U_WAIT_MS}`));
+}
+
+// (15) the user's order, the user's server's window (A3, invariant 27): after its timeout on one read, the next asks
+// the defaults first and it HEDGE_MS after the last of them; its answer ends the window; blackholed, it costs HEDGE_MS
+// on about one read a minute.
+{
+  const slow = await scenario("unprovable", "user", { U: { reply: REPLY.timeout, after: 12_000 }, A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } });
+  check(`(15) U slow: the main host decides at HEDGE_MS (${slow.asked}; ${show(slow)})`, val(slow, "a1", A1) && slow.asked === `U@0 A1@${HEDGE_MS}`);
+  const after = await nextRead("unprovable", "user", { U: { reply: { answer: "u" } } });
+  check(`(15) after U's timeout the defaults go first, U HEDGE_MS after the last default was asked (${after.asked})`, after.asked === `A1@0 A2@${HEDGE_MS} U@${2 * HEDGE_MS}` && after.result?.host === U);
+  const backAgain = await nextRead("unprovable", "user", { U: { reply: { answer: "u" } } });
+  check(`(15) U's answer ended its window: asked first again (${backAgain.asked})`, backAgain.asked === "U@0");
+  await scenario("unprovable", "user", { U: { reply: REPLY.busy }, A1: { reply: { answer: "a1" } } });
+  const allFail = await nextRead("unprovable", "user", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.malformed }, U: { reply: { answer: "u" } } });
+  check(`(15) inside the window, every default replying without an answer asks U at once, whatever their classes (${allFail.asked})`, allFail.asked === "A1@0 A2@10 U@20" && allFail.result?.host === U);
+  await scenario("proven", "user", { U: { reply: REPLY.transport }, A1: { reply: { answer: "a1" } } });
+  const prov = await nextRead("proven", "user", { A1: { reply: { answer: "a1" } }, U: { reply: { answer: "u" } } });
+  check(`(15) a proven read keeps the window too (${prov.asked})`, prov.asked === "A1@0");
+  const names = await scenario("names", "user", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } }, U: { reply: { answer: "u" } } });
+  check(`(15) names unchanged by it (${names.asked})`, names.asked === "A1@0 A2@0 U@0");
+  // Blackholed U, defaults healthy, one read every 5 s for 3 minutes: the reads that wait HEDGE_MS.
+  now += BACKUP_FIRST_MS + 1_000;
+  let waited = 0;
+  for (let i = 0; i < 36; i++) {
+    const t0 = now;
+    let at;
+    askHosts("unprovable", "user", (h) => (h === U ? new Promise((res) => setTimeout(() => res(REPLY.timeout), 12_000)) : new Promise((res) => setTimeout(() => res({ answer: nameOf(h) }), 10))), HOSTS).then(() => { at = now - t0; });
+    await runUntil(t0 + 5_000);
+    if (at >= HEDGE_MS) waited++;
+  }
+  check(`(15) a blackholed U costs HEDGE_MS on about one read a minute (${waited} of 36 reads in 180 s)`, waited >= 2 && waited <= 4);
+}
+
+// (16) three defaults (A1, A2, B): the next default at HEDGE_MS, or at once on a non-answer. The main host failing
+// before the second was started, just after, and long after; the second failing while the third is pending.
+{
+  const B = { origin: "https://b.test", zone: "b.test", machine: "m2", role: "default", clearsMarks: false };
+  const THREE = [A1, A2, B, U];
+  const name3 = (h) => (h === B ? "B" : nameOf(h));
+  async function three(script) {
+    now += BACKUP_FIRST_MS + 1_000;
+    const t0 = now, asked = [];
+    let result;
+    askHosts("unprovable", "defaults", (h) => {
+      asked.push(`${name3(h)}@${now - t0}`);
+      const s = script[name3(h)];
+      return s ? new Promise((res) => setTimeout(() => res(s.reply), s.after)) : new Promise(() => undefined);
+    }, THREE).then((r) => { result = r; });
+    await runUntil(t0 + 30_000);
+    return { asked: asked.join(" "), host: result?.host && name3(result.host) };
+  }
+  const ans = { answer: "b" };
+  const rows = [
+    ["the main host fails before the second was started", { A1: { reply: REPLY.transport, after: 100 }, B: { reply: ans, after: 10 } }, "A1@0 A2@100 B@1600"],
+    ["the main host fails just after the second was started: the third at once", { A1: { reply: REPLY.transport, after: 1_600 }, B: { reply: ans, after: 10 } }, "A1@0 A2@1500 B@1600"],
+    ["the main host fails long after: the third was asked at its HEDGE_MS", { A1: { reply: REPLY.transport, after: 5_000 }, B: { reply: ans, after: 10 } }, "A1@0 A2@1500 B@3000"],
+    ["the second fails while the third is pending: nothing more to ask", { A2: { reply: REPLY.transport, after: 1_600 }, B: { reply: ans, after: 500 } }, "A1@0 A2@1500 B@3000"],
+  ];
+  for (const [label, script, want] of rows) {
+    const r = await three(script);
+    check(`(16) ${label} (${r.asked}; decided by ${r.host})`, r.asked === want && r.host === "B");
   }
 }
 
