@@ -176,7 +176,9 @@ also hands back the other hosts' answers on demand, reusing a read firstAnswer s
 made again whole from the other host (`selectVerified`, `consolidate`). `firstAnswerUnless(rpc, read, enough,
 waitMs)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
 of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS), the merge preview, and `getProposal` (no bound:
-"no such proposal" is asked of the other host). Only the main host's readings clear a history row's maybe mark or set
+"no such proposal" is asked of the other host). Before a gate or a refused selection turns to another host after the
+main host's answer, `node.ts` `othersMayServe` reads the main host's mined set: a coin its pending pool holds keeps the
+main host's answer. Only the main host's readings clear a history row's maybe mark or set
 `gone` (`history.ts`). `submitEach(rpc, send)` sends to every host at once and resolves with the outcome as soon as
 `decideSubmit` decides it.
 

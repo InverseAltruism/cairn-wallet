@@ -132,7 +132,11 @@ a spend the other serves; `VERIFY_TAMPER` then means no host that answered serve
 send review's Confirm, the approval window's Approve, the token send's anchor fee check and the merge sheet stay down
 on a balance that does not cover the request only when every host answering within 1.5 s of the first says so: a
 first answer that covers it is used at once with no other request, and only a short first answer waits up to 1.5 s
-for the other host (test/hosts-short-answer.test.mjs). A
+for the other host (test/hosts-short-answer.test.mjs). Neither applies while the main host holds a pending spend
+of this account's coins: before it weighs or retries on the other host after a short or refused answer from the main
+host, the wallet reads the main host's mined coin set, and a coin there that the main host's available list leaves out
+(or a set it cannot read) keeps the main host's answer, as with one host, because a host that did not take that
+payment lists its coins as free (test/hosts-pending-spend.test.mjs). A
 history reconcile pass stays on the host that answered its tip. When that is the second host, or the second host
 answered the balance whose coins the pass reads, its coin lists and its "mined" do not clear a row's maybe mark
 (below): its "mined" clears it only when the light client proves the transaction in the verified block at the height

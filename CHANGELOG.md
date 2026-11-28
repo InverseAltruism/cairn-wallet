@@ -16,7 +16,9 @@
   carried a coin whose source does not check refused the send, although the other server would have served it
   (0.3.5). Such a gate now stands only when each server answering within 1.5 s of the first agrees; the wait applies
   only when the first answer falls short, so a funded wallet's review is as fast as before. A spend one server's coins
-  refuse is selected again from the other server before it is refused (SECURITY.md, "The second Cairn server").
+  refuse is selected again from the other server before it is refused. Neither happens while the main server holds a
+  payment of yours that is not mined yet: then its shorter answer stands, as in 0.3.5, so the backup server's list
+  cannot lead the wallet to pay twice with the same coins (SECURITY.md, "The second Cairn server").
 - A post's text was dropped after 7 days, and a sealed claim's reveal refused, when the server that answered first had
   no record of the transaction, and a server that called an unmined seal mined made the wallet publish its secret
   early (0.3.5). One server's "no such proposal" is now asked of the other, and a reveal checks the seal's transaction

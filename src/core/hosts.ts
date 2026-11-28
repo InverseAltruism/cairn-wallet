@@ -80,11 +80,13 @@ export async function firstAnswerThen<T>(rpc: string, read: (host: string) => Pr
  * (all of them, each ended by its own timeout, when `waitMs` is omitted) are weighed too, and the first that `enough`
  * takes wins; with none, the first answer stands. The extra wait and requests happen only when the first answer is
  * not enough: a gate that one host's short answer would close stands only when every host answering in time agrees.
+ * `mayWeigh`, asked before any other host is, can keep the first answer whatever the others say.
  */
-export async function firstAnswerUnless<T>(rpc: string, read: (host: string) => Promise<T>, enough: (v: T) => boolean, waitMs?: number): Promise<{ value: T; host: string }> {
+export async function firstAnswerUnless<T>(rpc: string, read: (host: string) => Promise<T>, enough: (v: T) => boolean, waitMs?: number, mayWeigh?: (first: { value: T; host: string }) => Promise<boolean>): Promise<{ value: T; host: string }> {
   const first = await firstAnswerThen(rpc, read);
   const fallback = { value: first.value, host: first.host };
-  if (enough(first.value)) return fallback;
+  if (enough(first.value) || hostsFor(rpc).length < 2) return fallback;
+  if (mayWeigh && !(await mayWeigh(fallback))) return fallback;
   const others = first.later();
   if (!others.length) return fallback;
   return new Promise((resolve) => {

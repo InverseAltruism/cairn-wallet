@@ -20,6 +20,8 @@
 //      the main host, as before; (3e) both forging: VERIFY_TAMPER, nothing submitted; (3f) both short: INSUFFICIENT.
 //   4. The merge sheet's preview. RED-FIRST on 25b3c12: (4a) the second host answers first with one coin while the
 //      main host lists two 300 ms later: the preview shows two (the sheet's Confirm is live).
+// In every case here the main host's mined set equals its list (it holds no pending spend); a short main list that is
+// its pending pool holding this account's payment keeps the main host's answer (test/hosts-pending-spend.test.mjs).
 // Mutations (in a copy): retry no other host in selectVerified and (3a), (3b) fail; nor in consolidate and (3c) fails.
 // Run: node --import tsx test/hosts-short-answer.test.mjs   (offline; about 20 s, the hedge waits are real time)
 // routes the second host itself
@@ -47,6 +49,8 @@ const A = mkCoin(5e8), B = mkCoin(4e8, 1);
 // recompute to their txid.
 function nodeOf(coins, { listDelay = 0, forge = false } = {}) {
   return async (u) => {
+    // the mined set (node.ts othersMayServe): the listed coins, so the main host holds no pending spend of them
+    if (u.includes("/utxos-all/")) return json(200, { confirmed_balance: coins.reduce((s, c) => s + c.coin.value, 0), utxos: coins.map((c) => c.coin) });
     if (u.includes("/utxos/")) {
       if (listDelay) await sleep(listDelay);
       return json(200, { confirmed_balance: coins.reduce((s, c) => s + c.coin.value, 0), utxos: coins.map((c) => c.coin) });

@@ -91,12 +91,27 @@ async function balanceAt(host: string, addr: string): Promise<Balance> {
 }
 // `need` (a gate's amount: a send's amount plus fee, a page request's debit, a token send's anchor fee): a first answer
 // below it is weighed against the other host's answer within HEDGE_MS of it, and an answer that covers it wins, so one
-// host's short answer does not close the gate while the other serves the funds (hosts.ts firstAnswerUnless). A first
-// answer that covers it returns at once, with firstAnswer's requests.
+// host's short answer does not close the gate while the other serves the funds (hosts.ts firstAnswerUnless), unless
+// the short answer is the main host holding a pending spend of this address (othersMayServe). A first answer that
+// covers it returns at once, with firstAnswer's requests.
 export async function balance(rpc: string, addr: string, need?: number): Promise<Balance & { via?: "backup" }> {
   const read = (h: string) => balanceAt(h, addr);
-  const { value, host } = need === undefined ? await firstAnswer(rpc, read) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS);
+  const { value, host } = need === undefined ? await firstAnswer(rpc, read) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, (f) => othersMayServe(rpc, addr, f));
   return isBackup(host) ? { ...value, via: "backup" } : value;
+}
+// Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
+// Yes when the first came from another host than the main host. When it came from the main host, only if that host
+// holds no pending spend of this address: no coin in its mined set (`/utxos-all`, which keeps the coins its pending pool
+// spends) is missing from its available list. A main host short for that reason holds this account's own payment in
+// flight, and a host that did not take that payment lists its coins as free, so a second payment of them would be
+// signed (SECURITY.md, "The second Cairn server"). A mined set it cannot read, or one its node cut, keeps the main
+// host's answer, as with one host. One read, on a shortfall or a refused selection only.
+async function othersMayServe(rpc: string, addr: string, first: { host: string; value: Balance }): Promise<boolean> {
+  if (first.host !== hostsFor(rpc)[0]) return true;
+  const mined = await confirmedUtxos(first.host, addr);
+  if (!mined || !mined.complete || first.value.truncated) return false;
+  const free = new Set(first.value.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
+  return !mined.utxos.some((u) => u && u.txid != null && !free.has(opKey(u.txid, u.vout)));
 }
 // Reads one host. The mined utxo set, coins held by the mempool included (balance() leaves those out). The proxy serves it
 // at /utxos-all/:addr; its /utxos/:addr is mempool-filtered, so only a bare node origin falls back to the
@@ -388,7 +403,7 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
   try { first = await firstAnswerThen(rpc, (h) => balanceAt(h, addr)); }
   catch { return { error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" }; }
   const refused = await selectOnHost(first.host, first.value, needOf, verified);
-  if (!("error" in refused)) return refused;
+  if (!("error" in refused) || hostsFor(rpc).length < 2 || !(await othersMayServe(rpc, addr, first))) return refused;
   for (const { host, answer } of first.later()) {
     let list: Balance;
     try { list = await answer; } catch { continue; }
@@ -883,7 +898,7 @@ export async function consolidate(rpc: string, p: { fee: number }, priv: string)
   const verified = new Map<string, number>();
   const picked = await mergeOnHost(first.host, first.value.utxos, fee, verified);
   let chosen = picked, truncated = first.value.truncated;
-  if (!("pool" in picked)) {
+  if (!("pool" in picked) && hostsFor(rpc).length > 1 && await othersMayServe(rpc, addr, first)) {
     for (const { host, answer } of first.later()) {
       let list: Balance;
       try { list = await answer; } catch { continue; }
@@ -954,7 +969,7 @@ function mergePreviewOf({ utxos, truncated }: Balance, fee: number): MergePrevie
 export async function consolidatePreview(rpc: string, addr: string, fee: number): Promise<MergePreview> {
   try {
     const merges = (b: Balance) => { const m = mergePreviewOf(b, fee); return m.ok && Number(m.coins) >= 2 && Number(m.out) > 0; };
-    return mergePreviewOf((await firstAnswerUnless(rpc, (h) => balanceAt(h, addr), merges, HEDGE_MS)).value, fee);
+    return mergePreviewOf((await firstAnswerUnless(rpc, (h) => balanceAt(h, addr), merges, HEDGE_MS, (f) => othersMayServe(rpc, addr, f))).value, fee);
   } catch { return { ok: false, error: "node unreachable" }; }
 }
 
