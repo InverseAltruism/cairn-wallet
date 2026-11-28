@@ -373,6 +373,67 @@ seeding; the restore, the sealed reads and the writes are in `liveSpvSource`. De
 - Who can do what: a writer of the profile without the unlocked vault cannot make a seal; a holder of the unlocked
   vault can seal a chain of their choice that a later restore trusts, and can already spend.
 
+## The caution after a deep replacement
+
+An adoption that replaced more than 100 blocks the wallet held means the chain did something unusual, or someone fed
+the wallet a forged branch earlier or now. Names whose current holding was completed above the point where the two
+chains part show `[A13]` "The record for this name changed recently. Check the address before you send." for 10,080
+blocks (about 14 days at 120 s a block), with the Details sentence "The chain changed recently and up to N blocks were
+replaced. This name's record is newer than that change." N is an upper bound: the fork can be a lower bound (below),
+and a merged fact counts from the earliest fork to the latest held tip. Nothing is refused and no click is added.
+
+- The fork point is found in the one adoption site (`adopt`), before the held client is replaced, from memory only:
+  the seed's top, which both chains hold; the chunk tops above it (the light client, the walked run, the remembered
+  tops); then height by height in the first chunk whose top differs, as far as the held records are in memory.
+  Where they are not (a chunk below a client restored at a seal or rebased), the fork counts from that chunk's first
+  height minus one: a lower bound, so more names are marked, not fewer. No store read (the adoption is a serialized op,
+  and one that awaited the acquirer would wait on itself) and no request; at most one compare per chunk top and one chunk of compares.
+- The depth is the held tip minus the fork point. It counts real held blocks because a chain is adopted only when it
+  verified above the held tip (invariant 5, `adopts`). Above 100, the fact `{v: 1, fork, heldTip, adoptedTip, until}`
+  with `until = adoptedTip + 10,080` is kept in memory at once and written under the `meta` key `replaced` in the
+  adoption's own rewrite: one transaction with its truncation, puts, head and seal list
+  (test/headerstore-kill-chrome.test.mjs). A browser killed there leaves the old branch without the fact, which the
+  next sync breaks and re-adopts, or the new branch with it; a source dropped before its adoption writes none, and the
+  next source re-adopts and writes it. Every later suffix write carries the fact too while it marks, so when the
+  rewrite is refused (a quota error; the detached writer warns and drops it) the next write that lands headers of the
+  adopted chain lands the fact in the same transaction, and a worker stopped before that write leaves the old branch,
+  which the next start re-adopts (test/namespv-replaced.test.mjs (2c), (2d)). Once the held tip has reached `until`
+  the fact rides no write, and marks nothing. A second deep adoption merges (the lowest fork, the highest `until`); an
+  adoption of 100 blocks or less leaves an existing fact as it is; a fact whose `until` the held tip has reached is
+  not merged into a new one, which replaces it. One function decides this (`headerstore.ts` `nextReplaced`), for the
+  fact in memory and for two queued writes (`mergeStoreWrites`), so the store holds the fact memory holds. An expired
+  fact otherwise stays in the store, inert.
+- The restore reads the fact once (`getReplaced`), after the stored chunks it describes, so an adoption write of a
+  dropped source that lands during the restore leaves the fact in memory over the adopted chunks or the held ones, not
+  the adopted chunks without it (test/namespv-replaced.test.mjs (2e), (2f)). It keeps the fact only in a shape an
+  adoption or a merge can write (`readReplaced`): safe integers with `newest <= fork`, `fork` below both tips,
+  `heldTip - fork > 100` and `adoptedTip < until <= adoptedTip + 10,080`. The two tips are not ordered against each
+  other: this release adopts only a higher tip, an adoption by work alone can take a lower one, and either fact reads
+  back. A merge keeps the relation, since it takes the highest `adoptedTip` and the highest `until`. Anything else is
+  read as no fact, so a damaged value marks no name; a writer of the database can still write a well-formed one
+  (below). The store's `write` applies the same check and leaves a fact out of shape out of the write, with a warning
+  and no throw: the headers, head and seals land as without a fact, and the stored fact stays as it was (clearing it
+  would need a delete form in the write for a caution, and the stored fact still expires at its own `until`).
+- The mark: `verifyNameUnion` sets `replaced` (the depth) on a verified result whose `completedAt` lies above the fork
+  while the verified tip is below `until` (`recentlyReplaced`, memory only); on the recovered result also when a
+  unioned record lies above the fork, since a replaced branch can have left a real transfer out of the union and the
+  recovery then proves an older holding. When only such an unproven record lies above the fork the result also carries
+  `replacedUnproven`, and the Details read "The chain changed recently and up to N blocks were replaced. A record for
+  this name may be newer than that change." (`A13_HINT`, proposed 2026-11-28 and not yet in the owner's sheet), since
+  the proven holding is older than the change. `names.ts` carries both to the popup, which shows `[A13]` in place of
+  `[A18]` and above the name's paragraph in every other verified state (one source, a disagreeing source, a recovered
+  result), with the default buttons. In this release every marked name already meets `[A18]`'s condition (the fork is
+  not below the newest table entry, a checkpoint), so on the agreeing state `[A13]` replaces `[A18]`'s words; it adds
+  a line in the other states.
+- Rollback: the database stays at version 1, and 0.3.4 and 0.3.5 read only `head` in `meta`, so they open a store
+  this build wrote and leave the fact alone; a store they wrote opens here with no fact.
+- A writer of the extension's database can delete the fact, which removes the caution and nothing else, or write a
+  well-formed one, which shows the caution and nothing else; a MAC over it was declined with the WL2 design.
+- Tests: test/namespv-replaced.test.mjs (101 and 100 held blocks, a 3-block reorg through the bounded reseed, a name
+  completed below the fork, the paragraph states, a hint flood, a restart, a dropped source, the limit, a deep
+  adoption after it, the merge in memory and in queued writes, a fork chunk not held, the recorded names unchanged,
+  the stored shape).
+
 ## Work above the newest anchor
 
 Above the newest anchor the light client checks each header against its parent (prev link, time rules, LWMA bits,
@@ -595,6 +656,7 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
 | an unreadable node tip (SPV-5) | `test/spv-unknown-tip.test.mjs` |
 | the runner (the adaptive width, order, reads between pages, a waiting lookup first, resume, transient stop, the per-run target, the 60 s gap, the popup's prewarm, a dropped source) | `test/namespv-sync-runner.test.mjs`, `test/popup-prewarm-order-dom.test.mjs`, `test/namespv-partial-persist.test.mjs`, `test/spv-serializer.test.mjs`, `test/namespv-dropped-source.test.mjs`, `test/fill-dropped-source.test.mjs` |
 | the reseed's seeds, the bounded background reseed, the adoption site | `test/namespv-reseed-bounded.test.mjs` (generated chains on the cut table), `test/namespv-reseed-recover.test.mjs` |
+| the caution after a deep replacement (the fork point, the `replaced` fact, its merge, restore and mark) | `test/namespv-replaced.test.mjs`, `test/headerstore-kill-chrome.test.mjs` (the fact in a reseed rewrite killed in Chrome) |
 | the session pin (`walkToPin`, the pin-seeded restore) | `test/namespv-session-pin.test.mjs`, `test/namespv-store-chrome.test.mjs` |
 | sealed chunks (`checkSeals`, `sealSeed`, sealed reads, seal writes, catch-up, rebase, the locked wait) | `test/namespv-seal-heal.test.mjs` (a seal mismatch never refuses and heals, as a property), `test/namespv-seal-restore.test.mjs`, `test/spvseal.test.mjs`, `test/headerstore-kill-chrome.test.mjs` (a write killed in Chrome) |
 

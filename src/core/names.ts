@@ -9,7 +9,7 @@ import { foregroundFetch } from "./netgate.js";
 
 // What resolveName and confirmName answer: a refusal (ok false, with error), or the address to send to and how
 // far it was verified.
-export type NameResolution = { ok: boolean; name?: string; addr?: string; via?: string; owner?: string; lapsed?: boolean; lapseUnconfirmed?: boolean; addrProven?: boolean; error?: string; verified?: boolean; verifyReason?: string; depth?: number; completedAt?: number; sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean };
+export type NameResolution = { ok: boolean; name?: string; addr?: string; via?: string; owner?: string; lapsed?: boolean; lapseUnconfirmed?: boolean; addrProven?: boolean; error?: string; verified?: boolean; verifyReason?: string; depth?: number; completedAt?: number; replaced?: number; replacedUnproven?: boolean; sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean };
 // What name resolution reads through the wallet. verifyName is called through the wallet so an instance override
 // applies (test/resolve-lapse-corroborate replaces it to test the resolve logic without SPV). spvGen is bumped on
 // every endpoint change: a verification that began under an older value caches nothing.
@@ -69,7 +69,7 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
       // the lapse holds at a verified height -> refuse; anything else -> the unconfirmed-lapse caution.
       const lv = await wallet.verifyName(nm).catch(() => null);
       if (lv?.verified && lv.addr)
-        return { ok: true, name: nm, addr: lv.addr, via: j.via, owner: j.owner, lapsed: false, verified: true, depth: lv.depth, completedAt: lv.completedAt, sources: lv.sources, disagree: lv.disagree, soleSource: lv.soleSource };
+        return { ok: true, name: nm, addr: lv.addr, via: j.via, owner: j.owner, lapsed: false, verified: true, depth: lv.depth, completedAt: lv.completedAt, ...replacedOf(lv), sources: lv.sources, disagree: lv.disagree, soleSource: lv.soleSource };
       if (lv?.lapsed === true) return { ok: false, lapsed: true, error: `${nm}.csd lease has lapsed: can't send to it` };
       return unconfirmedLapse(nm, j, lv);
     }
@@ -82,7 +82,7 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
     // "does NOT match / hostile resolver" refusal branch is deleted; the union replaced that
     // refusal with serve-the-proven-winner + disagree, so no emitted reason ever matched it.)
     const v = await wallet.verifyName(nm).catch(() => null);
-    if (v?.verified && v.addr) return { ...base, addr: v.addr, verified: true, depth: v.depth, completedAt: v.completedAt, sources: v.sources, disagree: v.disagree, soleSource: v.soleSource };
+    if (v?.verified && v.addr) return { ...base, addr: v.addr, verified: true, depth: v.depth, completedAt: v.completedAt, ...replacedOf(v), sources: v.sources, disagree: v.disagree, soleSource: v.soleSource };
     // NS-2: gate on the PROVEN lapse, not a served flag. A resolver that OMITS `lapsed` but serves an
     // address for a genuinely-lapsed name reaches here; verifyName's union already computed the lapse
     // (resolve(events, lapseTip).expired, corroborated by the persisted floor at namespv.ts). Refuse a
@@ -95,6 +95,10 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
     return { ...base, verified: false, verifyReason: v?.reason ?? "on-chain verification unavailable", viaFill: v?.viaFill === true };
   } catch { return { ok: false, error: "name lookup failed" }; }
 }
+
+// A verified answer's [A13] mark (namespv.ts NameVerification.replaced, replacedUnproven), carried to the popup.
+const replacedOf = (v: NameVerification): { replaced?: number; replacedUnproven?: true } =>
+  typeof v.replaced === "number" ? { replaced: v.replaced, ...(v.replacedUnproven === true ? { replacedUnproven: true as const } : {}) } : {};
 
 // The served record's address when it is a well-formed one, lower case.
 const servedAddr = (j: { addr?: unknown } | null | undefined): string | null =>

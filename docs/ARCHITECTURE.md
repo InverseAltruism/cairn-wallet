@@ -239,6 +239,12 @@ Beside it:
     holds a record with the final `claimId` and `effectiveHeight`, not pending). The popup shows `[A18]` when it is
     above the release's newest table entry (`spvnewest.ts`), since such a holding rests on headers above the table
     that the answering servers also serve (test/name-completed-at.test.mjs, test/popup-checks-dom.test.mjs 9d).
+  - An adoption whose fork point (found in memory, a lower bound where the held records are not) lies more than 100
+    below the held tip writes the `replaced` fact (`headerstore.ts` `ReplacedFact`, `meta` key `replaced`) in its own
+    rewrite and in each later suffix write while the fact marks; while the verified tip is below its `until` (the
+    adopted tip plus 10,080), a verified result whose holding completed above the fork carries `replaced` (the depth),
+    and the popup shows `[A13]` in place of `[A18]`, or above the paragraph (`DESIGN-namespv-scaling.md`, "The caution
+    after a deep replacement"; test/namespv-replaced.test.mjs).
   - The sync: one runner per source holds a target per run (a lookup's height, or the node tip for the background
     run the popup's `prewarmSpv` starts once the balance has answered), requests up to five 512-aligned pages at once
     (two at first, more after fast pages, one after a timeout), aims at a waiting lookup's height first, and
