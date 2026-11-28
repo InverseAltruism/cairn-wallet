@@ -35,10 +35,13 @@ const lock = readJson(join(WALLET, "package-lock.json"));
 const NOBLE = ["@noble/curves", "@noble/hashes"];
 const walletNoble = Object.fromEntries(NOBLE.map((k) => [k, pkg.dependencies?.[k]]));
 const shas = Object.fromEntries(FILES.map((f) => [f, sha256(readFileSync(join(VENDOR, f)))]));
-// The csd-sdk packages the bundle is built from: every @inversealtruism dev dependency, with the integrity
-// package-lock.json records for its registry tarball.
+// The csd-sdk packages the bundle is built from: the @inversealtruism packages its entry in
+// scripts/build-spv-vendor.sh imports, each at its dev dependency pin, with the integrity package-lock.json records
+// for its registry tarball. A dev dependency the entry does not import (csd-anchors, the table
+// src/core/spvanchors.ts is rendered from, pinned by test/spvanchors.test.mjs) is not part of the bundle.
+const entryPackages = new Set([...readFileSync(join(WALLET, "scripts/build-spv-vendor.sh"), "utf8").matchAll(/from "(@inversealtruism\/[a-z0-9-]+)"/g)].map((m) => m[1]));
 const packages = Object.fromEntries(Object.entries(pkg.devDependencies ?? {})
-  .filter(([name]) => name.startsWith("@inversealtruism/"))
+  .filter(([name]) => entryPackages.has(name))
   .map(([name, version]) => [name, { version, integrity: lock.packages?.[`node_modules/${name}`]?.integrity ?? null }]));
 const cryptoPkgPath = join(WALLET, "node_modules/@inversealtruism/csd-crypto/package.json");
 const sdkNoble = existsSync(cryptoPkgPath) ? Object.fromEntries(NOBLE.map((k) => [k, readJson(cryptoPkgPath).dependencies?.[k]])) : null;
