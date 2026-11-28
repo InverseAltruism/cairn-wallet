@@ -11,7 +11,7 @@
 //       85,000-coin balance, 16.1 MiB, reads as on master).
 //   (5) an opaque answer passes through untouched; 204 and 304 have a null body.
 //   (6) csdClient: the vendored client's requests go through netFetch, so its default (the global fetch) is never
-//       reached and its origin is checked.
+//       reached and its origin is checked; the client's timeoutMs is netFetch's.
 // Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); cap loopback too (4);
 // drop credentials (2); drop the opaque guard or the null-body status guard (5).
 // The refused redirect (a 302 to a loopback node) waits for `redirect: "error"`, which the wallet sets once the server
@@ -157,6 +157,11 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   const via = [];
   await csdClient({ baseUrl: DEFAULT_RPC }, (u, i) => { via.push(u); return netFetch(u, i); }).tip();
   check("(6) a csdClient built with a counted wrapper reads through it", via.length === 1 && via[0] === `${DEFAULT_RPC}/tip`);
+  const timers = [], realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => { timers.push(ms); return realTimeout.call(AbortSignal, ms); };
+  await csdClient({ baseUrl: DEFAULT_RPC, timeoutMs: 25_000 }).tip();
+  AbortSignal.timeout = realTimeout;
+  check(`(6) a csdClient's timeoutMs is netFetch's too (timers ${timers.join(", ")})`, timers.length === 2 && timers.every((ms) => ms === 25_000));
   sent.length = 0;
   let e;
   try { await csdClient({ baseUrl: "https://evil.example/api/rpc" }).tip(); } catch (x) { e = x; }
