@@ -1,7 +1,8 @@
 // build.mjs aborts on a host the source names that the manifest does not cover (scripts/check-hosts.mjs): run on a copy
 // of the tree with one planted host, it exits 1 with its message before anything is bundled; the same copy with the
-// host covered (in host_permissions) passes that check.
-// Mutations (each in a copy, red): build.mjs not calling hostCoverage; build.mjs not exiting on a missing host.
+// host covered (in host_permissions) passes that check and builds, shipping every extension page the popup opens.
+// Mutations (each in a copy, red): build.mjs not calling hostCoverage; build.mjs not exiting on a missing host;
+// build.mjs not copying help-server.html.
 // Run: node test/build-host-tripwire.test.mjs   (offline; copies src/, public/ and scripts/ to two temporary folders,
 // removed at the end)
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
@@ -47,6 +48,9 @@ check("nothing is bundled", !existsSync(join(planted, "dist", "background.js")))
 const covered = copy("https://unlisted.example/*");
 const ok = run(covered);
 check(`the same host in host_permissions passes the check (${(ok.stdout.match(/✓ source-host coverage[^\n]*/) ?? ["no line"])[0]})`, /✓ source-host coverage: .*unlisted\.example/.test(ok.stdout));
+// The extension pages the popup opens (the help page behind [M14]'s "What is this?") ship in dist/.
+const opened = existsSync(join(covered, "dist", "popup.html")) ? [...readFileSync(join(covered, "dist", "popup.html"), "utf8").matchAll(/href="([\w-]+\.html)"/g)].map((m) => m[1]) : [];
+check(`the build (exit ${ok.status}) ships every page the popup opens (${opened.join(", ") || "none found"})`, ok.status === 0 && opened.length > 0 && opened.every((f) => existsSync(join(covered, "dist", f))));
 removeCopies();
 check(`both copies are removed, the real node_modules stays (${made.filter((d) => existsSync(d)).length} left)`, made.length === 2 && made.every((d) => !existsSync(d)) && existsSync(join(ROOT, "node_modules", "typescript")));
 done("build-host-tripwire");
