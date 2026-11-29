@@ -69,7 +69,7 @@ export type TransitionIn = { stored: StoredHigh; outside: DipStart | null; tip: 
 
 /** The one decision of a main-host pass at the commit. `write` is stored before any row height; `ifLanded` applies when
  *  it was stored (or there is nothing to store), `ifFailed` when the store refused it. Rules: a pass that read no
- *  statuses changes nothing but the dip's start, and a dip's start is planted only by a pass decided as a dip before
+ *  statuses is allowed nothing but the dip's start (the coin-list settling history.ts does is not decided here), and a dip's start is planted only by a pass decided as a dip before
  *  the network; a pass whose tip is under the high (not expired) moves no height and settles only on the main host's
  *  coin list; the high rises only by a write that lands first and falls only by an expired dip in a pass that read
  *  statuses and heals in it; a pass made with an origin that is no longer the main host's writes nothing. */

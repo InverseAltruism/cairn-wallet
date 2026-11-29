@@ -264,8 +264,9 @@ function, `src/core/tiphigh.ts` `tipHighTransition`, of the high as read at the 
 kept outside local storage, the pass's tip, the time, the pass's origin and the main host's origin now, and what the
 pass did before the network (read statuses, or skipped them for a dip or an unreadable high, `tipHighClass` and
 `beforeOf`); history.ts gathers those inputs, calls it once inside the history chain before the rows, stores the high
-first and obeys the result (test/tiphigh-table.test.mjs checks its rules over every combination of the inputs). A pass
-that read no statuses changes nothing but the dip's start, and only a pass decided as a dip before the network plants
+first and obeys the result (test/tiphigh-table.test.mjs checks its rules over every combination of the inputs). The
+transition allows a pass that read no statuses nothing but the dip's start (history.ts still settles rows on the main
+host's coin list, which the transition does not decide), and only a pass decided as a dip before the network plants
 one. A main pass under the high, including an older pass committing after a newer one, is a dip (a node replaying after
 a restart, a lagging node, a short reorg): it writes and heals no clock, raises and clears no notice, moves no gone
 mark and settles only on the main host's coin list. The high rises only by a write that lands before any row height,
