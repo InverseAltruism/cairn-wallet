@@ -12,6 +12,8 @@
 //   (5) an opaque answer passes through untouched; 204 and 304 have a null body.
 //   (6) csdClient: the vendored client's requests go through netFetch, so its default (the global fetch) is never
 //       reached and its origin is checked; the client's timeoutMs is netFetch's.
+//   (7) the call released at the body's end, on a body error, on the cap and on cancel; cancel reaching the platform
+//       body; url, redirected and type kept.
 // Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); cap loopback too (4);
 // drop credentials (2); drop the opaque guard or the null-body status guard (5).
 // The refused redirect (a 302 to a loopback node) waits for `redirect: "error"`, which the wallet sets once the server
@@ -189,4 +191,35 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
 }
 
 clearInterval(alive);
+// (7) the call is released when the body ends, errors, passes the cap or is cancelled (no listener left on the
+// caller's signal); cancel reaches the platform body; the answer's url, redirected and type are the platform's
+{
+  const { getEventListeners } = await import("node:events");
+  const held = (sig) => getEventListeners(sig, "abort").length;
+  const ended = async (make, use, init = {}) => {
+    const own = new AbortController();
+    answer = make;
+    const rr = await netFetch(`${DEFAULT_RPC}/tip`, { ...init, signal: own.signal });
+    const during = held(own.signal);
+    await use(rr).catch(() => undefined);
+    await new Promise((ok) => setTimeout(ok, 5));
+    return { during, after: held(own.signal) };
+  };
+  const chunks = (n) => () => new Response(new ReadableStream({ pull(c) { if (n-- > 0) c.enqueue(new Uint8Array(10)); else c.close(); } }), { status: 200 });
+  let h = await ended(chunks(3), (rr) => rr.arrayBuffer());
+  check(`(7) the body read to its end releases the call (${h.during} then ${h.after} listeners)`, h.during === 1 && h.after === 0);
+  h = await ended(() => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(1)); setTimeout(() => c.error(new TypeError("terminated")), 2); } }), { status: 200 }), (rr) => rr.text());
+  check(`(7) a body error releases the call (${h.after})`, h.after === 0);
+  h = await ended(chunks(200), (rr) => rr.arrayBuffer(), { capBytes: 100 });
+  check(`(7) the cap releases the call (${h.after})`, h.after === 0);
+  let reason;
+  h = await ended(() => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(1)); }, cancel(r) { reason = r; } }), { status: 200 }), (rr) => rr.body.cancel("enough"));
+  check(`(7) cancelling releases the call and reaches the platform body (${h.after}, reason ${reason})`, h.after === 0 && reason === "enough");
+  const platform = new Response("{}", { status: 200 });
+  Object.defineProperties(platform, { url: { value: `${DEFAULT_RPC}/moved` }, redirected: { value: true }, type: { value: "cors" } });
+  answer = () => platform;
+  const rr = await netFetch(`${DEFAULT_RPC}/tip`, {});
+  check(`(7) the answer's url, redirected and type are the platform's (${rr.url}, ${rr.redirected}, ${rr.type})`, rr.url === `${DEFAULT_RPC}/moved` && rr.redirected === true && rr.type === "cors");
+}
+
 done("net-fetch");
