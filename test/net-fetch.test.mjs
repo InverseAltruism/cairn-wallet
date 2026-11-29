@@ -92,7 +92,24 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   answer = (_u, init) => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true }); } }), { status: 200 });
   const r = await netFetch(`${DEFAULT_RPC}/tip`, { timeoutMs: 30 });
   try { await r.text(); e = undefined; } catch (x) { e = x; }
-  check(`(3) a body that stalls past the timeout: the status at once, the body read ends with TimeoutError (${r.status}, ${e?.name})`, r.status === 200 && e?.name === "TimeoutError");
+  check(`(3) a body that stalls past the timeout: the status at once; reading ends in NetError timeout, still named TimeoutError, the platform's error its cause (${r.status}, ${e?.cls}, ${e?.name}, cause ${e?.cause?.name})`, r.status === 200 && e instanceof NetError && e.cls === "timeout" && e.name === "TimeoutError" && e.cause?.name === "TimeoutError");
+  // the body-phase rule: a reset is NetError transport with the platform's message and cause; an AbortError the
+  // platform raises at the deadline keeps its name (namespv.ts lanePage tests it); the caller's own abort is its reason
+  const midBody = (err, after = 5) => () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); setTimeout(() => c.error(err), after); } }), { status: 200 });
+  const bodyErr = async (init = {}) => { const rr = await netFetch(`${DEFAULT_RPC}/tip`, init); try { await rr.text(); return undefined; } catch (x) { return x; } };
+  answer = midBody(new TypeError("terminated"));
+  e = await bodyErr();
+  check(`(3) a reset mid-body: NetError transport, the platform's message and cause (${e?.name} ${e?.cls} "${e?.message}" cause ${e?.cause?.name})`, e instanceof NetError && e.cls === "transport" && e.name === "NetError" && e.message === "terminated" && e.cause instanceof TypeError);
+  answer = (_u, init) => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); init.signal.addEventListener("abort", () => c.error(new DOMException("The operation was aborted.", "AbortError")), { once: true }); } }), { status: 200 });
+  e = await bodyErr({ timeoutMs: 30 });
+  check(`(3) an AbortError at the deadline: NetError timeout, still named AbortError (${e?.cls} ${e?.name})`, e instanceof NetError && e.cls === "timeout" && e.name === "AbortError");
+  const mine = new AbortController(), why = new Error("mine");
+  answer = (_u, init) => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true }); } }), { status: 200 });
+  const rr = await netFetch(`${DEFAULT_RPC}/tip`, { signal: mine.signal });
+  const pending = rr.text().catch((x) => x);
+  mine.abort(why);
+  e = await pending;
+  check("(3) the caller's own abort mid-body: its reason as it is", e === why);
 }
 
 // (4) the cap

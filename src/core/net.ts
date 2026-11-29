@@ -1,5 +1,6 @@
-// Where a request leaves the wallet. Every request goes through netFetch, to an origin sources.ts allows; the build and
-// test/net-tripwire.test.mjs fail on any other way out (scripts/check-net.mjs).
+// Where a request leaves the wallet. Every request goes through netFetch, which checks the origin it is given against
+// sources.ts; a redirect's hops are confined by the manifest's connect-src until pull request 4 refuses redirects. The
+// build and test/net-tripwire.test.mjs fail on any other way out (scripts/check-net.mjs).
 import { isLoopbackUrl, originAllowed } from "./sources.js";
 import { CsdClient } from "../vendor/cairnx-spv.js";
 
@@ -56,8 +57,9 @@ const NULL_BODY = new Set([204, 205, 304]);
  * reason is thrown as it is; returns when the headers arrive, with the status, headers, url, type and redirected of
  * the answer and its body capped at `capBytes` (CAP_BYTES for a remote host, none for a node on this computer, unless
  * the caller names one): a body over it errors NetError "cap" when read. An opaque response and a response without a
- * body pass through untouched. A failure before the headers is a NetError (the caller's abort: its reason); one while
- * the body is read is the platform's own error, as with fetch.
+ * body pass through untouched. A failure, before the headers or while the body is read, is a NetError carrying the
+ * platform's error (the caller's own abort: its reason as it is); a body-phase TimeoutError or AbortError keeps its
+ * name.
  */
 export async function netFetch(url: string, init: NetInit): Promise<Response> {
   if (!originAllowed(url)) throw new NetError("origin", url, `${url}: not a host this wallet uses`);
@@ -100,14 +102,24 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
     body.cancel().catch((e: unknown) => console.warn("[net] cancelling a refused body failed:", e));
     return wrap(new ReadableStream<Uint8Array>({ start(c) { c.error(over(declared)); } }));
   }
+  // A failure while the body is read: the caller's own abort is its reason as it is; otherwise a NetError carrying the
+  // platform's error (timeout when the timer fired or it is a TimeoutError, else transport), named as the platform
+  // named it when that is TimeoutError or AbortError (namespv.ts lanePage tests the name).
+  const bodyError = (e: unknown): unknown => {
+    if (own?.aborted) return own.reason ?? e;
+    const pe = e as Error;
+    const err = new NetError(timer?.aborted || pe?.name === "TimeoutError" ? "timeout" : "transport", url, pe?.message || String(e), e);
+    if (pe?.name === "TimeoutError" || pe?.name === "AbortError") err.name = pe.name;
+    return err;
+  };
   // The answer returns with its headers, as fetch's does; its body is read on demand through the cap, and the timer
-  // and the caller's signal keep covering it until it ends. A body error reaches the reader as the platform raised it.
+  // and the caller's signal keep covering it until it ends.
   const reader = body.getReader();
   let total = 0;
   const capped = new ReadableStream<Uint8Array>({
     async pull(c) {
       let x: ReadableStreamReadResult<Uint8Array>;
-      try { x = await reader.read(); } catch (e) { call.done(); c.error(e); return; }
+      try { x = await reader.read(); } catch (e) { call.done(); c.error(bodyError(e)); return; }
       if (x.done) { call.done(); c.close(); return; }
       total += x.value.byteLength;
       if (total > capBytes) {
