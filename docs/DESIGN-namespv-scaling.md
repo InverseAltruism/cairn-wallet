@@ -129,17 +129,42 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
 - A structural break (a page that does not link to the held tip or fails a check) gets one reseed per run. One
   function seeds a fresh client at a seed: the newest sealable top this source verified (from the seal list, its own
   chain or a rebase), with the 46 records ending there from memory or from that sealed chunk, or the table's newest
-  entry from the anchor chunk in memory. One decision adopts it: the fresh chain verified above the held tip and
-  carries more work counted from the same base (`adopts`, `reseedAdopts`), so the held tip never falls
-  (reseed-bounded 4, 5 and 5b, the last a more-work chain stopped below the held tip). With a lookup
+  entry from the anchor chunk in memory. One decision adopts it: the fresh chain carries more work counted from the
+  same base (`adopts`, `reseedAdopts`), whatever its tip, so a heavier chain that ends below the held tip is adopted
+  and the held tip falls to it (test/namespv-adopt-work.test.mjs (1) to (3); reseed-bounded 4 refuses less work through
+  every seed, and 5b adopts a heavier chain stopped below the held tip). With a lookup
   waiting, the reseed runs from the newest seal and, when the served chain does not link there, from the table, to
   the lookup's height and on to the node tip when the work is undecided there, as before; a refused chain gives
   today's refusals. With no lookup waiting it is the bounded reseed: from the newest seal, or from the table while
   the held tip is at most 8,191 above it (`RESEED_BOUND`), to at most 17 pages (`BOUNDED_PAGES`); anything else, and
   any failure of it, stops the run without a refusal and waits for a lookup, so the background never runs the
   unbounded table reseed (reseed-bounded 2). It yields to a lookup that arrives while it runs: its pages stop, the
-  chain it reached goes to the adoption site, which refuses it below the held tip whatever its work (5b), and the
-  lookup's own reseed runs next, so the lookup's wait is its own work (6b). What one background run can cost a
+  chain it reached goes to the adoption site and is judged by its work, whether the stop ended the sync with a page in
+  flight or between pages (adopt-work (1), (2); 5b), and when it is not adopted the lookup's own reseed runs next, so
+  the lookup's wait is its own work (6b). A lookup's own reseed ends above the held tip: it syncs to the
+  lookup's height, which is above it, and fails on anything short.
+- An adoption below the held tip moves what rested on the replaced chain's height. The lapse floor drops to the
+  adopted tip plus `FLOOR_SLACK` in memory, in the session's `floorTip` and in the stored floor (`floorDrop`, one
+  function for the three), and only when the adoption replaced the block the floor rests on: each floor keeps that
+  block (`FloorRest`, the held header at the floor's height or the verified tip when it was set; stored beside the
+  floor), and the floor drops only when the chain held before the adoption holds that block above the fork. That block
+  is read from the light client's memory alone, since the adoption is a serialized op and a chunk read would wait on
+  it; a block below what memory holds is unknown and the floor stays (namespv-floor-rest H6). The test is chain
+  identity, never heights: an adoption that keeps the block, or one that meets a floor whose block the held chain
+  never held (a store that lagged its floor, a cheap extension synced over it), lowers nothing,
+  so no server can make a lapsed name read live by a reseed it causes without work (adopt-fixes (1) A to C,
+  namespv-floor-rest H1). A floor stored without its block (every wallet before this) is never lowered, as before; a
+  block that could not be read is unknown, not absent, and is read again before the floor's next write
+  (namespv-floor-rest H3, H4). The block is written before its floor, so a failed block write leaves the stored floor
+  as it was (H7). The floor rises again only through `floorAdvance`, and the stored floor's writes run one at a
+  time, each writing the floor held when it runs (adopt-fixes (1) D). A stored floor that could not be read at the
+  start is unknown, not 0: the first write
+  reads it again and keeps the higher of the two, and skips the write while it stays unreadable; nothing waits or is
+  refused for it (adopt-fixes (1) F). The adoption's rewrite carries its seal list even when it is empty, with or without the
+  vault's key (an empty list has no MAC), so the replaced chain's list goes, and a restart's catch-up replaces a stored
+  list that no longer holds with the empty one (adopt-work (5), adopt-fixes (4)). While a lookup waits on a reseed,
+  `syncProgress` reports the fresh client's progress toward the reseed's aim, and after an adoption inside a run the
+  run's progress counts from the adopted tip (adopt-work (4), adopt-fixes (3)). What one background run can cost a
   hostile header host's target: the window that broke (at most `IN_FLIGHT` pages), the reseed (at most
   `BOUNDED_PAGES`) and, after an adoption, the rest of the way to the node tip; 22 requests and about 3.6 MB before an
   adoption (166 kB a page: 36,982,177 bytes over 223 pages measured), at most one run a minute while the popup is open.
@@ -248,6 +273,36 @@ corrupt or short stored suffix (the restore stops below the bad record and the o
 no reseed is needed). A deep reorg below the stored suffix is the same path with the honest chain carrying more
 work; a lower-work replacement is refused (test/namespv-reseed-work.test.mjs states what that test can and cannot
 show offline).
+
+## Rule H: the hosts' headers against the held chain
+
+Above the table a new install holds whatever chain the first host served, checked by work but not compared with
+anything. Rule H compares each host's header with the held chain and says so when one differs; it never syncs a
+host's chain of its own (test/namespv-ruleh.test.mjs).
+
+- When: once per unlock (`compareHosts`, which `Wallet.syncSpv` starts after the prewarm's background run and nothing
+  awaits; `spvRuleH.unlockRan`, cleared by `Wallet.lock`), after that run settles: each default host's header at the
+  held tip minus 6, one request each, no tip read; the user's server is not asked. `checkHosts` is the name verdicts'
+  call: a host not already `on` at or above the height asked is read at min(that height, the held tip). Name lookups,
+  fill checks and proofs read nothing.
+- What a check is: the hash the host served at the height, checked against its own header (`verifyLinkedRecords`),
+  kept per `Host.origin` in `chrome.storage.session` `spvRuleH` (`hostcheck.ts`). `checkState` (memory only) reads it
+  against the held chain now: `on` when the hashes match (the headers link, so the host agrees at and below), `off`
+  when they differ, its bound the higher of the table's newest entry and a marking replaced fact's fork, and null when
+  there is no check or the held chain does not hold that height (after an adoption below it, until the next unlock).
+- A host with no header at that height (behind the held tip, or an error) is unknown: its record goes, it neither
+  lifts a name nor reads off, and nothing asks it again before the next unlock.
+- A default host that reads `off` is asked after the other defaults for an unprovable read (`hosts.ts` `offLast` in
+  `askHosts`: the balance, the history, a name's records). The light source's tip read and header pages and every
+  proven read keep the host order: the adoption by work, the merkle bind or the txid decides those, so the order
+  protects nothing there, and moving a host marked off would keep the wallet on a forging default's chain while the
+  main host it marked serves the heavier one (namespv-ruleh (8)). With a node on this computer as the RPC, or a
+  loopback API, rule H asks nothing.
+- What it does not do: under a forged chain from one default host the wallet says the hosts disagree until that host
+  serves the real chain again; then its pages stop linking, the ordinary reseed runs and the adoption by work brings
+  the real chain back. A rule H reseed of a differing host's chain was built and not shipped: it runs only under such
+  a forgery, its memory grows with the chain's distance above the table, and the wait a new install needed for it
+  bought nothing at today's distance. Adding it later is one release and no migration.
 
 ## Session pin
 
@@ -393,8 +448,7 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
   Where they are not (a chunk below a client restored at a seal or rebased), the fork counts from that chunk's first
   height minus one: a lower bound, so more names are marked, not fewer. No store read (the adoption is a serialized op,
   and one that awaited the acquirer would wait on itself) and no request; at most one compare per chunk top and one chunk of compares.
-- The depth is the held tip minus the fork point. It counts real held blocks because a chain is adopted only when it
-  verified above the held tip (invariant 5, `adopts`). Above 100, the fact `{v: 1, fork, heldTip, adoptedTip, until}`
+- The depth is the held tip minus the fork point, real held blocks whichever tip is higher. Above 100, the fact `{v: 1, fork, heldTip, adoptedTip, until}`
   with `until = adoptedTip + 10,080` is kept in memory at once and written under the `meta` key `replaced` in the
   adoption's own rewrite: one transaction with its truncation, puts, head and seal list
   (test/headerstore-kill-chrome.test.mjs). A browser killed there leaves the old branch without the fact, which the
@@ -403,19 +457,26 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
   rewrite is refused (a quota error; the detached writer warns and drops it) the next write that lands headers of the
   adopted chain lands the fact in the same transaction, and a worker stopped before that write leaves the old branch,
   which the next start re-adopts (test/namespv-replaced.test.mjs (2c), (2d)). Once the held tip has reached `until`
-  the fact rides no write, and marks nothing. A second deep adoption merges (the lowest fork, the highest `until`); an
-  adoption of 100 blocks or less leaves an existing fact as it is; a fact whose `until` the held tip has reached is
-  not merged into a new one, which replaces it. One function decides this (`headerstore.ts` `nextReplaced`), for the
-  fact in memory and for two queued writes (`mergeStoreWrites`), so the store holds the fact memory holds. An expired
-  fact otherwise stays in the store, inert.
+  the fact rides no write, and marks nothing. Expiry is final: an adoption keeps the held fact only while it still
+  marks there (the held tip below its `until`), since an adoption below the held tip would otherwise make an expired
+  fact mark again, and an adoption that leaves no fact deletes the stored one (`StoreWrite.replaced` null), whatever
+  memory held; a fact the restore could not read is unknown, not absent: the next adoption reads it again and applies
+  this rule to what it finds, and while it stays unreadable no write deletes or replaces it (adopt-fixes (2g)); the
+  deletion rides every later write without a fact in force until a write that stored it lands (a write's landed consequence follows what the merged write stored: a
+  deletion merged under a later fact settles nothing), so a failed write does not leave the expired fact to mark after
+  a restart (adopt-fixes (2), (2e), (2f)). A
+  second deep adoption merges with a fact still marking (the lowest fork, the highest `until`, `nextReplaced`); an
+  adoption of 100 blocks or less leaves a marking fact as it is. Queued writes take the newer write's fact or its
+  deletion and merge no older one (`mergeStoreWrites`), since memory already decided the newer fact from the older:
+  the store holds the fact memory holds (test/namespv-adopt-work.test.mjs (6), Probe D's sequence among them). An
+  expired fact that no adoption met stays in the store, inert.
 - The restore reads the fact once (`getReplaced`), after the stored chunks it describes, so an adoption write of a
   dropped source that lands during the restore leaves the fact in memory over the adopted chunks or the held ones, not
   the adopted chunks without it (test/namespv-replaced.test.mjs (2e), (2f)). It keeps the fact only in a shape an
   adoption or a merge can write (`readReplaced`, read with the floor as its bound, as the store's write checks it):
   safe integers with `fork` at or above the floor 29,960, `fork` below both tips,
   `heldTip - fork > 100` and `adoptedTip < until <= adoptedTip + 10,080`. The two tips are not ordered against each
-  other: this release adopts only a higher tip, an adoption by work alone can take a lower one, and either fact reads
-  back. A merge keeps the relation, since it takes the highest `adoptedTip` and the highest `until`. Anything else is
+  other: an adoption by work alone can take a lower tip, and either fact reads back (adopt-work (1)). A merge keeps the relation, since it takes the highest `adoptedTip` and the highest `until`. Anything else is
   read as no fact, so a damaged value marks no name; a writer of the database can still write a well-formed one
   (below). The store's `write` applies the same check and leaves a fact out of shape out of the write, with a warning
   and no throw: the headers, head and seals land as without a fact, and the stored fact stays as it was (clearing it

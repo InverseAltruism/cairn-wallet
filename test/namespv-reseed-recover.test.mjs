@@ -50,7 +50,7 @@ check("the reseed runs only after the transient stop: structural breaks only", r
 // the adoption site sets persistedTip only after it took the fresh client, then persists the new suffix.
 const body = (fn) => code.slice(code.indexOf(fn), code.indexOf("\n  };", code.indexOf(fn)));
 const line = (fn) => code.slice(code.indexOf(fn), code.indexOf("\n", code.indexOf(fn)));
-const reseeds = [...["const lookupReseed = ", "const boundedReseed = ", "const sealSeedNow = "].map(body), ...["const seedClient = ", "const syncFresh = "].map(line)].join("\n");
+const reseeds = [...["const lookupReseed = ", "const boundedReseed = ", "const sealSeedNow = ", "const syncFresh = "].map(body), ...["const seedClient = "].map(line)].join("\n");
 check("the reseed does not write the store between seeding and adoption (no clear-before-reseed nuke)",
   reseeds.length > 400 && !/persist\(|detachStoreWrite|store\.|deleteAbove|persistedTip =/.test(reseeds));
 check("the table seed is the anchor chunk held in memory: no request, every pin enforced by seedTrusted",
@@ -58,7 +58,7 @@ check("the table seed is the anchor chunk held in memory: no request, every pin 
   && /const tableBase = \{ height: newest, hash: table\.newestHash, work: null as bigint \| null, tail: anchor\.subarray\(anchor\.length - SEED \* HB\) \};/.test(code)
   && /const seedClient = \(s: Seed\) => seededClient\(s\.tail, s\.top, s\.hash, s\.work, lcOpts\);/.test(code));
 const adoptSite = body("const adopt = ");
-const takeIdx = adoptSite.indexOf("LC = fresh.client;"), resetIdx = adoptSite.indexOf("persistedTip = seed.top;"), persistAt = adoptSite.indexOf("await persist();");
+const takeIdx = adoptSite.indexOf("LC = fresh.client;"), resetIdx = adoptSite.indexOf("persistedTip = seed.top;"), persistAt = adoptSite.indexOf("await persist(true);");
 check("the adoption site resets persistedTip only AFTER taking the fresh client, then persists the new suffix", takeIdx > 0 && resetIdx > takeIdx && persistAt > resetIdx);
 check("a lookup's reseed syncs the fresh client to `want` BEFORE asking the adoption site (a lying-high header still throws)",
   body("const lookupReseed = ").indexOf("await syncFresh(fresh, want, lookupPage)") > 0 && body("const lookupReseed = ").indexOf("await syncFresh(fresh, want, lookupPage)") < body("const lookupReseed = ").indexOf("await adopt(fresh, seed)"));

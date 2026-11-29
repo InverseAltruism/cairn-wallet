@@ -151,6 +151,7 @@ export function memStore({ failWrite = () => false } = {}) {
       if (w.head) st.head = { ...w.head };
       if (w.seals) st.seals = structuredClone(w.seals);
       if (w.replaced) st.replaced = structuredClone(w.replaced);
+      else if (w.replaced === null) st.replaced = null;
     },
     close() {},
     /** A byte image of the store, to compare before and after. */

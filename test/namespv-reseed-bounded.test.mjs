@@ -1,9 +1,11 @@
 // The reseed with second chains above the table: one reseed function (seeded at the newest seal or at the table), one
-// decision (a chain verified above the held tip with more work), one adoption site, and the background's bounded
+// decision (more work counted from the same seed), one adoption site, and the background's bounded
 // reseed. Chain A is the real headers to 146,829, sealed at chunks 32 and 33. The other chains are generated from a
 // fork point with the bits the vendored light client computes (LWMA): B1 replaces A's tip block (a 1-block orphan),
 // B34 forks inside chunk 34 above seal 33, B33 and B32 fork inside chunks 33 and 32 below it, L34 (to 152,000, past
-// what the bounded reseed may fetch) and L33 fork the same places with less work, and S forks inside chunk 34 with more work but ends below the held tip; X extends A. The production liveSpvSource runs
+// what the bounded reseed may fetch, taller than A and lighter) and L33 fork the same places with less work, and S
+// forks inside chunk 34 and is served with a break above 146,000, below the held tip; X extends A. A heavier chain
+// adopted below the held tip: test/namespv-adopt-work.test.mjs. The production liveSpvSource runs
 // from test/helpers/cuttable.mjs (the table cut at 131,071; proof of work accepted for the generated hashes, in that
 // test bundle only).
 // Run: npx tsx test/namespv-reseed-bounded.test.mjs   (offline)
@@ -198,7 +200,7 @@ for (const [how, chain] of [["table (a lookup, the seal does not link)", "L33"],
 // The numbers the docs state (DESIGN-namespv-scaling.md, SECURITY.md): the bound and the pages, by value.
 check(`the bound is 8,191 headers above the seed (${C.RESEED_BOUND}) and the bounded reseed asks at most 17 pages (${C.BOUNDED_PAGES})`, C.RESEED_BOUND === 8191 && C.BOUNDED_PAGES === 17);
 
-console.log("5. a chain with more work that ends below the held tip is never adopted, through any seed:");
+console.log("5. a chain whose pages break above 146,000, below the held tip, is not adopted through any seed:");
 for (const how of ["lookup", "background"]) {
   const st = copyOf(sealedA);
   serve("A", SEAL_TOP);
@@ -209,10 +211,11 @@ for (const how of ["lookup", "background"]) {
     (await src.hashAt(145000)) === hashOf(145000) && (await src.prepare(0)).verifiedTip === SEAL_TOP && !out.startsWith("verified"));
 }
 
-console.log("5b. a more-work chain the background reseed stopped short below the held tip is not adopted:");
+console.log("5b. a chain the background reseed stopped short, its page in flight, is judged by its work: S, heavier, is adopted below the held tip:");
 {
-  // S carries more work than A at heights below A's tip. The background reseed syncs it from seal 33 until a lookup
-  // arrives at its page 145,920; it stops there with S's tip at 145,919, which the adoption site judges.
+  // The background reseed syncs S from seal 33 until a lookup arrives at its page 145,920, which is in flight and ends
+  // with the stop. S's chain to 145,919 already carries more work than A's to 146,829, so it is adopted there; the
+  // lookup's run then syncs S to its break above 146,000 and ends without a verify.
   const st = copyOf(sealedA);
   serve("A", SEAL_TOP);
   const src = await C.liveSpvSource(opts(st));
@@ -224,8 +227,8 @@ console.log("5b. a more-work chain the background reseed stopped short below the
   release();
   const out = await lookup;
   await settled();
-  check(`A is kept at its tip (${(await src.hashAt(146500)) === hashOf(146500)}, tip ${(await src.prepare(0)).verifiedTip}); the lookup ends without a verify (${out.slice(0, 50)})`,
-    (await src.hashAt(146500)) === hashOf(146500) && (await src.prepare(0)).verifiedTip === SEAL_TOP && !out.startsWith("verified"));
+  check(`S is adopted (${(await src.hashAt(145000)) === hashOn("S", 145000)}, tip ${(await src.prepare(0)).verifiedTip}, below A's ${SEAL_TOP}); the lookup ends without a verify (${out.slice(0, 50)})`,
+    (await src.hashAt(145000)) === hashOn("S", 145000) && (await src.prepare(0)).verifiedTip === 146000 && !out.startsWith("verified"));
 }
 
 console.log("6. the bounded reseed never stands in a lookup's way:");

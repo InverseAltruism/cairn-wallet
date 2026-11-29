@@ -282,8 +282,13 @@ When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX 
   refused, with no fallback to an older hash, and the wallet says to update or try again later. Above the newest
   built-in hash every header is consensus-checked (PoW, LWMA difficulty, timestamps, prev link). When the served
   chain stops linking to the wallet's stored chain and the wallet re-syncs from its newest sealed chunk or the
-  built-in hash, the replacement is adopted only if it verified above the wallet's verified tip and carries more
-  proof of work than the chain the wallet already verified. When the adopted chain replaced more than 100 blocks the
+  built-in hash, the replacement is adopted only if it carries more proof of work than the chain the wallet already
+  verified, counted from the same point; it may end below the wallet's verified tip, which then falls to it. Once per
+  unlock the wallet compares each Cairn server's block header near its tip with the chain it holds; a server whose
+  header differs is asked last for the reads nothing proves (balance, history), and the name checks can say the
+  servers disagree. The tip, the headers and the blocks are asked in the usual order, so a server marked this way
+  still brings a heavier chain to the wallet. It does not sync that server's chain: a server that lies about its own
+  header changes only its own comparison. When the adopted chain replaced more than 100 blocks the
   wallet held, a name whose current holding was completed above the point where the two chains part shows "The
   record for this name changed recently. Check the address before you send." until the verified chain is 10,080
   blocks past the adoption (about 14 days); nothing is refused. The wallet keeps that record in its header database;

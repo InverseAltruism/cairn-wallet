@@ -17,7 +17,8 @@
 //       adoption write landing in the middle of the next source's restore leaves that source with the fact; (2g) a
 //       fact read that rejects leaves the restore going.
 //   (3) the verified tip at `until - 1` marks, at `until` not; (3c) a deep adoption after `until` takes its own fact
-//       alone; (3d) two queued writes take the fact by that rule.
+//       alone; (3d) two queued writes take the newer write's fact, which memory already decided from the older one
+//       (namespv.ts mergeStoreWrites, A8), and the older fact only when the newer write carries none.
 //   (4) a second deep adoption merges (lowest fork, highest `until`), a later 3-block adoption keeps the fact, and a
 //       new source reads the merged fact back.
 //   (5) a fork inside a chunk the light client no longer holds counts from that chunk's first height minus one; with
@@ -31,10 +32,10 @@
 // `>=` for `>` at MUTATE_DEPTH_100 fails (1b); mergeReplaced returning its second fact (MUTATE_NO_MERGE) fails (4a);
 // the fact left out of the write (MUTATE_FACT_MEMORY_ONLY) fails (2a) and (2b); the depth from the adopted tip fails
 // (1b) and (1a)'s Details; `until` ignored (MUTATE_UNTIL) fails (3b). On 5c1c45c (1h) (the spread of every hint into
-// Math.max throws) and (3d) fail; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c) and (3d); the fact
-// dropped from a merged write (MUTATE_MERGE_DROPS_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
+// Math.max throws) and (3d) fail; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c); the older fact
+// merged into a newer write's (MUTATE_MERGE_OLDER_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
 // MUTATE_READ_SHAPE fails (7a); the Details of an unproven record never chosen (MUTATE_UNPROVEN) fails (1g) and (1h);
-// `>=` for `>` at MUTATE_FORK_EDGE fails (1a)'s fork edge; `<=` at MUTATE_EXPIRED_MERGES fails (3d)'s until case;
+// `>=` for `>` at MUTATE_FORK_EDGE fails (1a)'s fork edge;
 // the safe-integer test dropped from the recovery's hint loop fails (1g)'s 1e20 case;
 // the mark dropped from names.ts's served-lapsed verified return fails (1i); the catch on the restore's fact read
 // dropped fails (2g); (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
@@ -385,19 +386,18 @@ console.log("3. the limit:");
     held >= end && f2?.fork === H + 10_080 && f2?.heldTip === held && f2.until === f2.adoptedTip + SPAN && kato.verified === true && kato.replaced === held - (H + 10_080) && hugo.verified === true && hugo.replaced === undefined);
 }
 {
-  // Two queued writes take the fact by the rule memory takes it (headerstore.ts nextReplaced).
+  // Two queued writes: the newer write's fact stands, since memory decided it from the older one at that adoption
+  // (replacedBy, nextReplaced), and the older fact stands when the newer write carries none.
   const f1 = { v: 1, fork: 146000, heldTip: 146200, adoptedTip: 146250, until: 156330 };
   const f2 = { v: 1, fork: 156400, heldTip: 156600, adoptedTip: 156650, until: 166730 };
   const f3 = { v: 1, fork: 146100, heldTip: 146300, adoptedTip: 146350, until: 156430 };
   const m = (a, b) => C.mergeStoreWrites({ put: [], ...(a ? { replaced: a } : {}) }, { put: [], ...(b ? { replaced: b } : {}) }).replaced;
   check(`(3d) a queued write whose fact expired before the newer adoption gives way to the newer fact (${JSON.stringify(m(f1, f2))})`, JSON.stringify(m(f1, f2)) === JSON.stringify(f2));
-  check(`(3d) honest: a fact still marking merges (${JSON.stringify(m(f1, f3))}); a newer write without a fact keeps the older one (${JSON.stringify(m(f1, null))})`,
-    JSON.stringify(m(f1, f3)) === JSON.stringify({ v: 1, fork: 146000, heldTip: 146300, adoptedTip: 146350, until: 156430 }) && JSON.stringify(m(f1, null)) === JSON.stringify(f1) && JSON.stringify(m(null, f2)) === JSON.stringify(f2));
-  // At the older fact's until it no longer marks (markingFact: the tip below until), so a newer adoption held exactly
-  // there takes its own fact; one block below, they merge.
+  check(`(3d) a newer write's fact is not merged with the older one's (${JSON.stringify(m(f1, f3))}); a newer write without a fact keeps the older one (${JSON.stringify(m(f1, null))})`,
+    JSON.stringify(m(f1, f3)) === JSON.stringify(f3) && JSON.stringify(m(f1, null)) === JSON.stringify(f1) && JSON.stringify(m(null, f2)) === JSON.stringify(f2));
   const atUntil = { v: 1, fork: 156200, heldTip: f1.until, adoptedTip: 156400, until: 166480 }, below = { ...atUntil, heldTip: f1.until - 1 };
-  check(`(3d) a newer adoption held at the older fact's until takes its own fact (${JSON.stringify(m(f1, atUntil))}); one block below merges (fork ${m(f1, below)?.fork})`,
-    JSON.stringify(m(f1, atUntil)) === JSON.stringify(atUntil) && m(f1, below)?.fork === f1.fork);
+  check(`(3d) a newer write's fact stands at and below the older fact's until (${JSON.stringify(m(f1, atUntil))}, fork ${m(f1, below)?.fork})`,
+    JSON.stringify(m(f1, atUntil)) === JSON.stringify(atUntil) && JSON.stringify(m(f1, below)) === JSON.stringify(below));
 }
 
 console.log("4. two deep adoptions, then a small one:");

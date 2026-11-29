@@ -1,0 +1,230 @@
+// Rule H, compare and caution: each host's header at the held tip minus 6, once per unlock, compared with the held
+// chain; a host that differs reads off (and is asked after the other defaults), one with no header there reads as
+// unknown; nothing starts a sync. The rig (hosts A1, A2 one zone, B a second zone, U a user's server; chains R and F)
+// is test/helpers/rulehrig.mjs.
+//   (1) an unlock's requests: the background run's, plus one header per default host at the held tip minus 6 and no
+//       tip read of its own, warm and cold, with today's two defaults and with three; none to the user's server; a name
+//       lookup and a fill check after it make only their tip read, as before.
+//   (2) the honest pair: a host serving another chain differs there and reads off, the others on; no page is asked of
+//       it, no reseed; the light source's tip and pages keep the host order, and the off mark goes with the source.
+//   (3) a host with no header at that height (behind its tip, or an error) is unknown: its earlier record goes, it reads
+//       null, and nothing asks it again before the next unlock. Its 502 (behind) or 429 is asked once, not retried. A
+//       header whose served hash is not its own reads unknown, not on.
+//   (4) once per unlock: a second call and a restarted source on the same session slot ask nothing; after a lock it
+//       compares again.
+//   (5) a node on this computer as the RPC, or a loopback API: no host is asked.
+//   (6) the session record: a lock that lands while a source write is in flight keeps `unlockRan` false; the Wallet's
+//       slot is chrome.storage.session `spvRuleH`, nothing new in the local area, reset deletes it. Wallet.syncSpv
+//       starts the source's compare once when unlocked, and none while locked (the build only).
+//   (7) checkHosts on demand: a host not on at the height asked is read there; one on at or above it is not.
+//   (8) a forging second default: the held chain is the second default's forged one (the main host was down), the main
+//       host comes back with the heavier real chain and the compare marks it off; the next run still reads the tip and
+//       pages from the main host and adopts the real chain.
+// Run: npx tsx test/namespv-ruleh.test.mjs   (offline)
+import { checker } from "./helpers/check.mjs";
+import { C, F, R, A1, A2, B, U, serve, net, log, resetLog, of, memSlot, stopAll, opts, settled, heldTo, memStore, tick, until, hashOf, advance, genChain, row, FORK, SEAL_TOP } from "./helpers/rulehrig.mjs";
+import { forge } from "./helpers/spvfixture.mjs";
+
+const { check, done } = checker("rule H: compare and caution");
+const ones = (who) => of(who, /\/api\/headers\/\d+\/1$/);
+const tips = (who) => of(who, /tip$/);
+const pages = (who) => of(who, /\/api\/headers\/\d+\/(?!1$)\d+$/);
+const unlock = async (src) => { src.background(); await src.compareHosts(); await settled(); };
+
+console.log("1. an unlock's requests:");
+for (const hosts of [[A1, A2], [A1, A2, B]]) {
+  for (const cold of [false, true]) {
+    for (const h of hosts) serve(h, R, SEAL_TOP);
+    const src = await C.liveSpvSource(opts(cold ? memStore() : heldTo(SEAL_TOP), { ruleH: memSlot(), hosts }));
+    resetLog();
+    await unlock(src);
+    const names = hosts.map((h) => (h === A1 ? "A1" : h === A2 ? "A2" : "B"));
+    const at = log.filter((q) => /\/api\/headers\/\d+\/1$/.test(q.path)).map((q) => q.path);
+    check(`(1) ${names.length} defaults, ${cold ? "cold" : "warm"}: ${log.length} requests (${names.map((w) => `${w} tip ${tips(w)} one ${ones(w)} pages ${pages(w)}`).join("; ")}); the headers at ${[...new Set(at)].join(",")}`,
+      names.every((w) => ones(w) === 1) && tips("A1") === 1 && names.slice(1).every((w) => tips(w) === 0) && at.every((p) => p === `/api/headers/${SEAL_TOP - 6}/1`)
+      && log.length === (cold ? 32 : 1) + names.length && hosts.every((h) => "on" in (src.checkState(h) ?? {})));
+    // After it, a name lookup and a fill check make the requests they made before rule H: the node tip, nothing more.
+    resetLog();
+    await src.prepare(140000); await src.prepare(Number.MAX_SAFE_INTEGER);
+    check(`  then a name lookup and a fill check: ${log.length} requests (${log.map((q) => `${q.who} ${q.path}`).join(", ")})`, log.length === 2 && log.every((q) => /tip$/.test(q.path)));
+    await stopAll();
+  }
+}
+{
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(U, R, SEAL_TOP);
+  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot(), hosts: [A1, A2, U] }));
+  resetLog();
+  await unlock(src);
+  check(`(1) with the user's server: nothing asked of it (${log.filter((q) => q.who === "U").map((q) => q.path).join(",") || "none"}); ${log.length} requests`, of("U", /./) === 0 && log.length === 1 + 2);
+  await stopAll();
+}
+
+console.log("2. the honest pair: a host that differs reads off, nothing syncs from it:");
+{
+  serve(A1, F, 147000); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
+  const src = await C.liveSpvSource(opts(heldTo(146000), { ruleH: memSlot() }));
+  resetLog();
+  await src.compareHosts(); await settled();
+  const a1 = src.checkState(A1);
+  check(`(2) A1 serves F: off (${JSON.stringify(a1)}) at the table's newest or above; A2 ${JSON.stringify(src.checkState(A2))}, B ${JSON.stringify(src.checkState(B))} on; no page asked of anyone (${pages("A1") + pages("A2") + pages("B")})`,
+    a1 && "off" in a1 && "on" in (src.checkState(A2) ?? {}) && "on" in (src.checkState(B) ?? {}) && pages("A1") + pages("A2") + pages("B") === 0 && ones("A1") === 1);
+  resetLog();
+  src.background(); await settled();
+  const first = log.find((q) => /\/api\/headers\/\d+\/(?!1$)\d+$/.test(q.path));
+  const tipFrom = log.find((q) => /tip$/.test(q.path));
+  check(`  the light source keeps the host order: the tip from ${tipFrom?.who}, the run's first page from ${first?.who}; A1's lighter chain refused, held ${(await src.prepare(0)).verifiedTip} real (${(await src.hashAt(146000)) === hashOf(146000)})`,
+    tipFrom?.who === "A1" && first?.who === "A1" && (await src.prepare(0)).verifiedTip === 146000 && (await src.hashAt(146000)) === hashOf(146000));
+  const offBefore = C.isOffHost(A1);
+  await stopAll();
+  check(`  the source dropped, its off mark goes with it (A1 off before ${offBefore}, after ${C.isOffHost(A1)})`, offBefore && !C.isOffHost(A1));
+}
+
+console.log("3. a host with no header at that height is unknown:");
+{
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
+  const slot = memSlot();
+  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: slot }));
+  await src.compareHosts(); await settled();
+  const before = src.checkState(B);
+  // The next unlock: B is behind (its tip 100 below, a 502 there) and A2 answers its header 429.
+  serve(B, R, SEAL_TOP - 100); serve(A2, R, SEAL_TOP, { fail: (_f, n) => n === 1, failStatus: 429 });
+  await C.patchRuleH(slot, (r) => ({ ...r, unlockRan: false }));
+  resetLog();
+  await src.compareHosts(); await settled();
+  check(`(3) one header request each, none retried (A1 ${ones("A1")}, A2 ${ones("A2")}, B ${ones("B")})`, ones("A1") === 1 && ones("A2") === 1 && ones("B") === 1);
+  check(`(3) B on before (${JSON.stringify(before)}), behind now: ${JSON.stringify(src.checkState(B))}; A2 erring: ${JSON.stringify(src.checkState(A2))}; their records gone (${Object.keys(slot.value?.hosts ?? {}).length} left); A1 ${JSON.stringify(src.checkState(A1))}`,
+    before && "on" in before && src.checkState(B) === null && src.checkState(A2) === null && !slot.value?.hosts?.[B.origin] && !slot.value?.hosts?.[A2.origin] && "on" in (src.checkState(A1) ?? {}));
+  resetLog();
+  await src.compareHosts(); await tick(100);
+  check(`  nothing asks them again before the next unlock (${log.length} requests)`, log.length === 0);
+  await stopAll();
+}
+{
+  // B serves the real hash at the compared height with another header (its merkle root changed).
+  const at = SEAL_TOP - 6;
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, { rowOn: (h) => (h === at ? forge(row(h)) : row(h)) }, SEAL_TOP);
+  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot() }));
+  await src.compareHosts(); await settled();
+  check(`(3) a header whose served hash is not its own: B ${JSON.stringify(src.checkState(B))} (unknown), A1 ${JSON.stringify(src.checkState(A1))}`, src.checkState(B) === null && src.checkState(A1)?.on === at);
+  await stopAll();
+}
+
+console.log("4. once per unlock:");
+{
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
+  const slot = memSlot();
+  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: slot }));
+  await src.compareHosts(); await settled();
+  resetLog();
+  await src.compareHosts();
+  const restarted = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: slot }));
+  await restarted.compareHosts();
+  check(`(4) a second call and a restarted source on the same slot ask nothing (${log.length}); the restarted source keeps the checks (${JSON.stringify(restarted.checkState(B))})`,
+    log.length === 0 && restarted.checkState(B)?.on === SEAL_TOP - 6);
+  await C.patchRuleH(slot, (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null));
+  await restarted.compareHosts();
+  check(`  after a lock the next unlock compares again (${log.length} requests)`, log.length === 3);
+  await stopAll();
+}
+
+console.log("5. a node on this computer as the RPC, or a loopback API: no host is asked:");
+for (const [what, extra] of [["RPC", { rpcBase: "http://127.0.0.1:2699/api/rpc" }], ["API", { headersBase: "http://127.0.0.1:2698" }]]) {
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
+  net.set("http://127.0.0.1:2699", { chain: R, tip: SEAL_TOP, shownTip: SEAL_TOP, fail: () => false });
+  net.set("http://127.0.0.1:2698", { chain: R, tip: SEAL_TOP, shownTip: SEAL_TOP, fail: () => false });
+  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot(), ...extra }));
+  resetLog();
+  await src.compareHosts(); await src.checkHosts([A1, A2, B], SEAL_TOP);
+  check(`(5) a loopback ${what}: ${log.filter((q) => ["A1", "A2", "B"].includes(q.who)).length} requests to the default hosts`, log.filter((q) => ["A1", "A2", "B"].includes(q.who)).length === 0);
+  await stopAll();
+}
+
+console.log("6. the session record:");
+{
+  // A source's write reads the record, then waits; a lock is queued behind it and lands after it.
+  let release = null;
+  const slot = memSlot();
+  slot.value = { v: 2, unlockRan: true, hosts: {} };
+  const realGet = slot.get;
+  slot.get = async () => { const v = await realGet(); if (release === null) await new Promise((r) => { release = r; }); return v; };
+  const sourceWrite = C.patchRuleH(slot, (r) => ({ ...r, hosts: { [B.origin]: { height: SEAL_TOP, hash: hashOf(SEAL_TOP) } } }));
+  await until(() => release !== null, 100);
+  const lockWrite = C.patchRuleH(slot, (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null));
+  release();
+  await sourceWrite; await lockWrite;
+  check(`(6) a lock queued behind a source write in flight: unlockRan ${slot.value.unlockRan}, the source's check kept (${!!slot.value.hosts[B.origin]})`, slot.value.unlockRan === false && !!slot.value.hosts[B.origin]);
+}
+{
+  const local = C.memoryStore(), session = C.memoryStore(), localKeys = [];
+  const realSet = local.set;
+  local.set = async (k, v) => { localKeys.push(k); return realSet(k, v); };
+  const w = new C.Wallet(local, session);
+  let seen = null;
+  w.spvBuildForTest = async (o) => { seen = o; return { prepare: async () => ({}) }; };
+  w.prewarmSpv();
+  await tick(0);
+  await seen?.ruleH?.set({ v: 2, unlockRan: true, hosts: {} });
+  const inSession = await session.get("spvRuleH");
+  await w.lock();
+  const afterLock = await session.get("spvRuleH");
+  await w.reset();
+  const afterReset = await session.get("spvRuleH");
+  check(`  the Wallet's slot is chrome.storage.session spvRuleH (${!!inSession}); a lock clears unlockRan (${afterLock?.unlockRan}); reset deletes it (${afterReset}); IndexedDB stays version ${C.DB_VERSION}`,
+    inSession?.v === 2 && !localKeys.includes("spvRuleH") && (await local.get("spvRuleH")) == null && afterLock?.unlockRan === false && afterReset == null && C.DB_VERSION === 1);
+}
+
+{
+  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const calls = { background: 0, compare: 0 };
+  w.spvBuildForTest = async () => ({ prepare: async () => ({}), background: () => { calls.background++; }, compareHosts: async () => { calls.compare++; } });
+  w.syncSpv(); await tick(20);
+  const locked = { ...calls };
+  await w.importKey("11".repeat(32), "pw-rule-h-sync-1");
+  w.syncSpv(); await tick(20);
+  check(`  Wallet.syncSpv: locked, no run and no compare (${JSON.stringify(locked)}); unlocked, the background run and one compare (${JSON.stringify(calls)})`,
+    locked.background === 0 && locked.compare === 0 && calls.background === 1 && calls.compare === 1);
+}
+
+console.log("7. checkHosts on demand:");
+{
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
+  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot() }));
+  await src.compareHosts(); await settled();
+  resetLog();
+  await src.checkHosts([A1, A2, B], SEAL_TOP - 10);
+  const below = log.length;
+  await src.checkHosts([B], SEAL_TOP);
+  check(`(7) all on at ${SEAL_TOP - 6}: a check at ${SEAL_TOP - 10} asks nothing (${below}); B at the held tip is asked once (${ones("B")} at ${log.find((q) => q.who === "B")?.path}), on there (${JSON.stringify(src.checkState(B))})`,
+    below === 0 && ones("B") === 1 && src.checkState(B)?.on === SEAL_TOP);
+  await stopAll();
+}
+
+console.log("8. a forging second default, the honest main host back and marked off:");
+{
+  // The real chain here: forks R where F does, heavier than F (200 fast blocks, then 120 s), to 150,000.
+  const real = await genChain(C, { fork: FORK, tip: 150000, spacing: (h) => (h <= FORK + 200 ? 60 : 120) });
+  serve(A2, F, 147010);
+  net.delete(A1.origin);
+  const src = await C.liveSpvSource(opts(memStore(), { hosts: [A1, A2], ruleH: memSlot() }));
+  src.background(); await settled();
+  const forged = (await src.prepare(0)).verifiedTip === 147010 && (await src.hashAt(147010)) === F.rowOn(147010).hash;
+  serve(A1, real, 150000);
+  await src.compareHosts(); await settled();
+  const marked = "off" in (src.checkState(A1) ?? {}) && "on" in (src.checkState(A2) ?? {});
+  advance(61_000);
+  resetLog();
+  // The background run's pages from A1 break at the forged chain's seal; the lookup's reseed from the table then
+  // adopts by work.
+  src.background(); await settled();
+  advance(61_000);
+  const lookup = await Promise.race([src.prepare(150000).then((p) => p.verifiedTip, (e) => String(e?.message ?? e).slice(0, 120)), tick(60_000).then(() => "timed out")]);
+  const tipFrom = [...new Set(log.filter((q) => /tip$/.test(q.path)).map((q) => q.who))].join(",");
+  const pagesFrom = [...new Set(log.filter((q) => /\/api\/headers\/\d+\/(?!1$)\d+$/.test(q.path)).map((q) => q.who))].join(",");
+  const onReal = (await src.hashAt(147010)) === real.rowOn(147010).hash;
+  check(`(8) held on A2's forged chain (${forged}), A1 marked off (${marked}); the tips from ${tipFrom}, the pages from ${pagesFrom}; a lookup at 150,000: ${lookup}; real at 147,010 (${onReal})`,
+    forged && marked && tipFrom === "A1" && pagesFrom === "A1" && lookup === 150000 && onReal);
+  await stopAll();
+}
+
+await stopAll();
+done("namespv-ruleh");

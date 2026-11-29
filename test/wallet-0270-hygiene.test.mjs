@@ -46,10 +46,15 @@ const persistUses = [...namespv.matchAll(/\bpersist\b(?=[()])/g)].map((m) => m.i
 const adoptOp = [namespv.indexOf("const adopt = (fresh: Seeded, seed: Seed) => serializeSync(async () => {"), namespv.indexOf("\n  });", namespv.indexOf("const adopt = "))];
 const inLock = (i) => namespv.startsWith("serializeSync(persist)", i - "serializeSync(".length) || (i > adoptOp[0] && i < adoptOp[1]);
 const rebaseFn = namespv.slice(namespv.indexOf("const rebase = "), namespv.indexOf("const persist = "));
+// persist's body: the write is built by suffixWrite, then only detached; its awaits are the seal key (withSeals) and
+// the rebase.
+const persistFn = namespv.slice(namespv.indexOf("const persist = async"), namespv.indexOf("\n  };", namespv.indexOf("const persist = async")));
+const persistAwaits = [...persistFn.matchAll(/await\s+([A-Za-z_.]+)\(/g)].map((m) => m[1]);
+const persistOnlyDetaches = /const w = suffixWrite\(\)/.test(persistFn) && /detachStoreWrite\(store!, sealed, live/.test(persistFn) && persistAwaits.join() === "withSeals,rebase";
 // The rebase serializes only its seed's records (lcRecords) and re-ingests the headers above from the held client.
 ok("LC.toRecords is read in suffixWrite() only, which persist() calls and detaches; the rebase reads its seed's records",
   (namespv.match(/LC\.toRecords\(/g) || []).length === 1 && /LC\.toRecords\(/.test(suffixFn.slice(0, suffixFn.indexOf("const knownTops"))) && /seededClient\(lcRecords\(top - SEED \+ 1, top\)/.test(rebaseFn)
-  && /const persist = async \(\) => \{\s*const w = suffixWrite\(\), fact = markingFact\(\);\s*if \(w\) \{ const sealed = await withSeals\(fact \? \{ \.\.\.w, replaced: fact \} : w, persistedTip\); if \(live\(\)\) detachStoreWrite\(store!, sealed, live\); \} \/\/ MUTATE_FACT_MEMORY_ONLY\s*if \(LC\.chain\.length > REBASE_SPAN\) await rebase\(\);\s*\};/.test(namespv));
+  && persistOnlyDetaches);
 ok("persist() is used only inside serialized ops: the runner's three and the adoption (the write is built under the lock)",
   adoptOp[0] > 0 && adoptOp[1] > adoptOp[0] && persistUses.length === 4 && persistUses.every(inLock));
 ok("the detached write is never awaited on the proof path (no await on detachStoreWrite or a store write in prepare)",
