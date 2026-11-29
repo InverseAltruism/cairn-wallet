@@ -15,13 +15,17 @@
 //       second host first, as a StatusError 503 from a netFetch read does.
 //   (6) a user's server in the list (a test host) with both defaults healthy: it is asked nothing (invariant 18; the
 //       light source keeps the default order).
-//   (7) every host failing a page with its own status: the refusal names the main host's.
+//   (7) the main host's 404 on every page does not move the run (a 4xx is no host not working): the check fails with
+//       it and the second host is asked no page. A block body every host fails, each with its own status: the error
+//       names the main host's (the host order of a read down the list).
 //   (8) a tip that is not a height from the main host: malformed, the second host's tip decides.
 //   (9) the run's host 429 with Retry-After 60 on the later pages: each wait is the 15 s cap, never 60 s.
 //   (10) a user's server in the list: both defaults down, its header pages carry the check (it is the last host of a
-//        run); both defaults 429 on every page, it is asked no page (a 429 never admits it).
+//        run); both defaults 429 on every page, it is asked no page (a 429 never admits it); both defaults 429 on the
+//        tip, it is not asked the tip (an unprovable read).
 // Mutations (each red): a 429 moving the run (3); a 5xx not moving it (3); replyOfError without the plain status (5);
-// the light source asking in the user's order (6); a failure reported in reverse host order (7).
+// the light source asking in the user's order (6); a 404 moving the run, or a failure reported in reverse host order
+// (7); the tip read as a proven read (10).
 // Run: npx tsx test/spv-light-hosts.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -150,10 +154,18 @@ const LADDER = [1_200, 2_400, 3_600, 4_800, 6_000, 7_200];
   const bAgain = log.filter((l) => l.includes("/api/rpc/block/0x")).map((l) => l.split(" ")[0]).join(" ");
   check(`(5) the vendored client's 503 on a block body opens the window for proven reads: ${bFirst}, then ${bAgain}`, bFirst === "H1 H2" && bAgain === "H2");
 }
-// (7) every host failing a page, each with its own status: the refusal names the main host's (inOrder's host order).
+// (7) the main host's 404 on every page; then a block body that every host fails with its own status.
 {
   const r = await scenario({}, { H1: (p) => (p.includes("/api/headers/") ? json(404, { ok: false }) : undefined), H2: (p) => (p.includes("/api/headers/") ? json(400, { ok: false }) : undefined) });
-  check(`(7) the main host's 404 and the second host's 400 on every page: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}`, r.v.verified === false && /\/api\/headers 404/.test(r.v.reason ?? "") && !/400/.test(r.v.reason ?? ""));
+  const h2Pages = r.h2.filter((l) => l.includes("/api/headers/")).length;
+  check(`(7) the main host's 404 on every page: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}; the second host asked ${h2Pages} pages`, r.v.verified === false && /\/api\/headers 404/.test(r.v.reason ?? "") && h2Pages === 0);
+  nextScenario();
+  mode = {};
+  const src = await build();
+  await src.prepare(TIP - 12);
+  mode = { H1: (p) => (p.includes("/api/rpc/block/0x") ? json(404, { ok: false }) : undefined), H2: (p) => (p.includes("/api/rpc/block/0x") ? json(400, { ok: false }) : undefined) };
+  const said = await src.blockAt(Number(Object.keys(NAMES.home.blocks)[0])).then(() => "answered", (e) => String(e?.message ?? e));
+  check(`(7) a block body the main host answers 404 and the second 400: ${said}`, /404/.test(said) && !/400/.test(said));
 }
 // (8) the main host's tip not a height
 {
@@ -197,6 +209,11 @@ const LADDER = [1_200, 2_400, 3_600, 4_800, 6_000, 7_200];
   const both = await withU({}, { H1: busy, H2: busy });
   check(`(10) both defaults down: home.csd ${down.v.verified ? "verified" : `not verified (${down.v.reason})`}, the user's server asked ${downPages} pages; both defaults 429: ${both.v.verified ? "verified" : "not verified"}, the user's server asked ${pagesOfU()} pages`,
     down.v.verified === true && downPages > 0 && both.v.verified === false && pagesOfU() === 0);
+  uLog.length = 0;
+  const tipBusy = (p) => (p.endsWith("/api/rpc/tip") ? json(429, { ok: false }) : undefined);
+  const tip = await withU({}, { H1: tipBusy, H2: tipBusy });
+  const uTips = uLog.filter((l) => l.endsWith("/api/rpc/tip")).length;
+  check(`(10) both defaults 429 on the tip: home.csd ${tip.v.verified ? "verified" : `not verified (${tip.v.reason})`}, the user's server asked the tip ${uTips} times`, uTips === 0);
 }
 globalThis.fetch = fixture;
 done("spv-light-hosts");

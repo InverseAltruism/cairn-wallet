@@ -41,9 +41,11 @@
   servers healthy, slow or throttled, the header requests are the ones the wallet sent before, to the main server
   only: a header sync moves to the backup server only when the main server does not work (no connection, no answer
   in time, a redirect, or a server error after the usual retries), and stays there while the main server is not
-  working. The cost: when the main server failed a request in the last minute and works again while the backup server
-  is throttling, a header sync waits out the backup server's throttling and fails as it would on a throttled main
-  server.
+  working. A block read the main server has not answered within 1.5 s, and a chain height it answers with a 429, are
+  also asked of the backup server. The costs: when the main server failed a request in the last minute and works
+  again while the backup server is throttling, a header sync waits out the backup server's throttling and fails as it
+  would on a throttled main server; on a connection too slow for the first header pages, a check that fails takes
+  longer to fail; and with both servers failing, a check also takes longer to fail.
 - A header page whose download broke off part way on every server was read as a break in the chain, and the wallet
   dropped its verified headers and fetched them again from the built-in table (0.3.5). It is now read as a network
   failure: the stored headers are kept and the next check tries again.

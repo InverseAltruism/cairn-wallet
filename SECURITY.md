@@ -173,15 +173,29 @@ the main host's next status read or move the 10-block notice, and a user's serve
 
 The light client's reads (the chain tip, the headers, the blocks of a name's records and the coins they spend, for the
 name checks, the fill checks and the block checks of history and seals) go to the second host too, in the same order
-whatever the user chooses (`src/core/namespv.ts`): the tip 1.5 s after the main host has not answered or at once when
-it failed; a run of header pages on the main host, or on the second while the main host is not working or once the
-main host stops working during the run (a 429 is waited out on the run's host, as with one host); a block or a spent
-coin from the next host when one fails its check. What the second host serves is checked as the main host's is: headers by the built-in
+whatever the user chooses (`src/core/namespv.ts`): the tip, and a block with the coins its records spend, from the
+second host 1.5 s after the main host has not answered, or at once when it failed or answered the tip 429 (then, for
+the main host's 60 s window, the check's blocks and coins too), or when a block or coin failed its check there; a run
+of header pages on the main host, or on the second while the main host is not working or once the main host stops
+working during the run (a 429 is waited out on the run's host, as with one host). What the second host serves is checked as the main host's is: headers by the built-in
 table and proof of work, a block against its verified header, a coin against its source transaction's txid, and a
 record whose real-coin spend the block shows unsigned or signed by another key is a block that host altered, so the
 next host's block is taken and, when every host altered it, the check ends short (test/spv-body-hosts.test.mjs,
 test/fill-body-hosts.test.mjs, test/spv-light-hosts.test.mjs). The tip is the second host's word when it answered:
 a low tip can stop a name check below a recent transfer, as the main host's can.
+
+The second host is therefore asked while the main one works in three cases:
+a main host slower than 1.5 s on a block read (its coin reads run inside that read: with every request answered in
+0.8 s, one name check sent 4 block requests to the second host and one fill check 1, at 0.7 s none, the check's time
+unchanged), a main host answering the tip 429 (the second answers it, and the check then verifies where one host fails
+at once), and a header page that times out on a slow link of the user's own, read as the main host not working (on a
+link that carries one page in 3 s and no two at once, a first name check failed at 96.0 s against 51.0 s with one host,
+and the next verified at 6.0 s on both). A page failure moves the run but does not open the main host's window
+(`mainNotWorking`), so with the main host's pages failing and its node reads answering, each run pays the main host's
+own retries again before the second host (pages 502 for good: 25.2 s a run that syncs, where one host fails at
+75.6 s; pages silent: 15 s). With both hosts failing a check also takes longer to fail: both silent 40.5 s against
+36.0 s; the main host refused and the second silent, 36.0 s against an immediate failure. (Measured on the virtual
+clock against master.)
 
 Submits (`hosts.ts` `submitEach`, `submitverdict.ts` `decideSubmit`): every signed transaction goes to both hosts at
 once, the same bytes from one signing, so the txid is one. The result comes at the first host that accepts it, and

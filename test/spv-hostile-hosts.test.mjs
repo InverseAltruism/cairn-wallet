@@ -10,7 +10,9 @@
 //   (d) the accepted cost: the main host failed the tip read once (its window open) and works again, while the second
 //       answers 429 on every page: the runs wait out the second's ladder and the check fails at 75.6 s, as master does
 //       on a throttled main host, the main host asked no page meanwhile.
-// Mutations (each red): a 429 moving the run (a); the main host first whatever its window (b's later runs, d); the run
+//   (e) a background run whose pages give way to a foreground read (the main host healthy, its pages 2 s each): the
+//       pages it stopped are asked again of the main host, the second asked no page, and the run reaches the tip.
+// Mutations (each red): a stopped page read as a host not working (e); a 429 moving the run (a); the main host first whatever its window (b's later runs, d); the run
 // not moving on a host that is not working (b).
 // Run: npx tsx test/spv-hostile-hosts.test.mjs   (offline: every request is answered here, virtual time)
 import { readFileSync } from "node:fs";
@@ -20,7 +22,7 @@ import * as fx from "./helpers/spvfixture.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { DEFAULT_API, DEFAULT_RPC } from "../src/core/sources.ts";
 
-const { check, done } = checker("=== a lookup fails only when every default has had its turn ===");
+const { check, done } = checker("=== the second default while the main host throttles or is down ===");
 const C = await cutTableBundle('export { liveSpvSource, verifyNameUnion } from "./src/core/namespv.ts"; export { LightClient, serializeHeader } from "./src/vendor/cairnx-spv.js";', { powList: true });
 
 const realDateNow = Date.now;
@@ -134,7 +136,7 @@ async function wallet(held, a2, { busy = true } = {}) {
   };
   const background = async () => { const mark = log.length; src.background(); await driveUntil(() => false, 30_000); return log.slice(mark).filter((x) => x.page && x.w === "A2").length; };
   const header = async (h) => { const x = await src.hashAt(h); return x === fx.hashOf(h) ? "real" : x ? "FORGED" : "none"; };
-  return { lookup, background, header, at };
+  return { lookup, background, header, at, src };
 }
 const MASTER_MS = 62_400, MASTER_PAGES = 38;
 const said = (r) => `${r.verified ? "verified" : `not verified (${String(r.reason).slice(0, 90)})`} after ${r.ms} ms; pages A1 ${r.a1}, A2 ${r.a2}`;
@@ -180,6 +182,30 @@ const nolink = async (path, page) => {
   };
   const l1 = await w.lookup();
   check(`(d) the main host's window open after a blip, the second throttled: ${said(l1)} (master on a throttled main host: fails after 75600 ms)`, !l1.verified && /429/.test(String(l1.reason)) && l1.ms === 75_600 && l1.a1 === 0);
+}
+
+{
+  // (e) a background run gives way to a foreground read
+  const sleep = (ms, signal) => new Promise((res, rej) => {
+    if (signal?.aborted) return rej(signal.reason);
+    const id = setTimeout(res, ms);
+    signal?.addEventListener("abort", () => { clearTimeout(id); rej(signal.reason); }, { once: true });
+  });
+  const w = await wallet(147000, async () => null, { busy: false });
+  route = async (who, path, page, init) => { if (who === "A1" && page) await sleep(2_000, init?.signal); return null; };
+  await w.lookup();
+  const mark = log.length;
+  w.src.background();
+  await driveUntil(() => false, 1_000);
+  const inFlight = log.slice(mark).filter((x) => x.page && x.status === 0).length;
+  let fin = false;
+  w.src.prepare(140000).then(() => { fin = true; }, () => { fin = true; });
+  await driveUntil(() => fin);
+  await driveUntil(() => false, 120_000);
+  const pages = log.slice(mark).filter((x) => x.page);
+  const tip = await w.header(TIP);
+  check(`(e) a background run giving way to a foreground read: ${inFlight} pages in flight at the read; the main host asked ${pages.filter((x) => x.w === "A1").length} pages, the second ${pages.filter((x) => x.w === "A2").length}; the header at ${TIP} ${tip}`,
+    inFlight > 0 && pages.every((x) => x.w === "A1") && tip === "real");
 }
 
 done("spv-hostile-hosts");

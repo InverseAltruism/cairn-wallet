@@ -825,8 +825,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     const d = await askHosts(kind, "defaults", (h, signal) => read(routeOf(h, path), signal), hosts);
     return "value" in d ? { value: d.value, base: routeOf(d.host, path) } : null;
   };
-  // A read down the list that no host answered reports the failure of the first host in the host order that has one,
-  // the main host's when it failed, as with one host.
+  // A read of the tip, a block or a spent coin down the list that no host answered reports the failure of the first
+  // host in the host order that has one, the main host's when it failed, as with one host. A run of header pages that
+  // fails throws its last host's failure (pageRun).
   const inOrder = <X>(bases: readonly string[], by: Map<string, X>): X | undefined => bases.map((b) => by.get(b)).find((x) => x !== undefined);
   const nodeBases = nodeHosts ? nodeHosts.map((h) => routeOf(h, RPC_PATH)) : [rpcBase];
   // The node tip, from the first host that answers a height (an unprovable read); a throw when none did.
