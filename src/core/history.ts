@@ -42,7 +42,7 @@ type From = "main" | "default" | "none";
 /** Another default's clocks for one row, from a pass the main host did not answer. */
 type OtherClocks = { chk?: number; sub?: number; claim?: number };
 /** The session record of those clocks, per account: never written into a history row or local storage, gone at
- *  browser restart, deleted at lock and reset (Wallet.clearSession, doReset). It gates nothing the main host does: the
+ *  browser restart, deleted at lock, and so at reset, which locks first (Wallet.clearSession). It gates nothing the main host does: the
  *  main host's first reading replaces it. */
 export const OTHER_CLOCKS_KEY = "inclusionOther";
 
@@ -348,9 +348,9 @@ export class TxHistory {
         if (mainPass && reads.tip != null) for (const c of ["chkTip", "subTip", "claimTip"]) if (Number(e[c]) > reads.tip) { delete e[c]; dirty = true; }
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
         // A coin set says a row is still open only when it is the main host's, or another default's while the main host
-        // gave no reading this pass (its tip read failed); a user's server's never does, nor does its "mined".
+        // gave no reading this pass (its tip read failed); a user's server's never does (its pass writes nothing below).
         const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && from !== "main"));
-        const claimed = claimedBySet || (minedByReads && from !== "none");
+        const claimed = claimedBySet || minedByReads;
         const settled = settledBySet(e) || (minedByReads && (mainPass || (defaultPass && plain(e)))) || reads.proven.has(id);
         // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone; a
         // user's server's readings are no evidence at all (only a proof of what it names settles)
