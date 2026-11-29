@@ -358,10 +358,13 @@ async function verifyInputValues(
   // With the step on, a verdict the spend's host gave earlier in this spend is reused, and only a horizon or a transient,
   // or a coin it was not asked for because it had failed by not working, is asked of the other hosts.
   const verifyOne = async (i: { txid: string; vout: number }): Promise<InputVerdict> => {
-    const k = opKey(i.txid, i.vout), hit = verified.get(k);
-    if (hit !== undefined) return hit;
-    const sk = skipKey(host, k);
+    const k = opKey(i.txid, i.vout), sk = skipKey(host, k);
     let own = step?.on ? step.own.get(sk) : undefined;
+    // The spend's host's definite verdict (not found, numbers it cannot keep exact, a forged body) wins over a value
+    // another host proved for the coin in this spend, whatever the skip caches have forgotten since.
+    if (own && typeof own.verdict !== "number" && own.verdict !== "horizon" && own.verdict !== "transient") return own.verdict;
+    const hit = verified.get(k);
+    if (hit !== undefined) return hit;
     if (!own) {
       own = step?.on && step.failed.has(host) ? { verdict: "transient", reply: NOT_ASKED } : await readSource(host, i);
       if (step) step.own.set(sk, own);
