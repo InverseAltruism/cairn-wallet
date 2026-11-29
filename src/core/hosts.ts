@@ -135,8 +135,8 @@ export type DefaultsRead = "answered" | "failed" | "neither";
  *  the host does not hold can cause one) says nothing; any other reply is a server not working. */
 const FOR_NOTICE: { readonly [C in ReplyClass]: DefaultsRead } = { transport: "failed", timeout: "failed", redirect: "failed", "5xx": "failed", "4xx": "failed", malformed: "failed", busy: "neither", proof: "neither", answer: "answered" };
 let recorder: ((r: DefaultsRead) => void) | null = null;
-/** Installs the recorder of how each read ended for Cairn's servers (the background's, at start); it is called, never
- *  awaited. */
+/** Installs the recorder of how each read ended for Cairn's servers (the background's, at start); it returns nothing
+ *  a read waits for. */
 export function setDefaultsRecorder(f: ((r: DefaultsRead) => void) | null): void { recorder = f; }
 const noteDefaults = (r: DefaultsRead) => { try { recorder?.(r); } catch (e) { console.warn("[hosts] the defaults' recorder threw:", e); } };
 
