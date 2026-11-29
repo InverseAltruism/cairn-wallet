@@ -23,9 +23,11 @@
 //   (10) a user's server in the list: both defaults down, its header pages carry the check (it is the last host of a
 //        run); both defaults 429 on every page, it is asked no page (a 429 never admits it); both defaults 429 on the
 //        tip, it is not asked the tip (an unprovable read).
+//   (11) every default's pages not working (the main host's 503 for good, the second host's 500): the check fails with
+//        the last host's own error, not "no host".
 // Mutations (each red): a 429 moving the run (3); a 5xx not moving it (3); replyOfError without the plain status (5);
 // the light source asking in the user's order (6); a 404 moving the run, or a failure reported in reverse host order
-// (7); the tip read as a proven read (10).
+// (7); the tip read as a proven read (10); a run past its last host (11).
 // Run: npx tsx test/spv-light-hosts.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -214,6 +216,13 @@ const LADDER = [1_200, 2_400, 3_600, 4_800, 6_000, 7_200];
   const tip = await withU({}, { H1: tipBusy, H2: tipBusy });
   const uTips = uLog.filter((l) => l.endsWith("/api/rpc/tip")).length;
   check(`(10) both defaults 429 on the tip: home.csd ${tip.v.verified ? "verified" : `not verified (${tip.v.reason})`}, the user's server asked the tip ${uTips} times`, uTips === 0);
+}
+// (11) the source built; then every default's pages not working: the main host's 503 for good, the second host's 500.
+{
+  const r = await scenario({}, { H1: (p) => (p.includes("/api/headers/") ? json(503, { ok: false }) : undefined), H2: (p) => (p.includes("/api/headers/") ? json(500, { ok: false }) : undefined) });
+  const h2Pages = r.h2.filter((l) => l.includes("/api/headers/")).length;
+  check(`(11) every default's pages not working: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}; the second host asked ${h2Pages} pages`,
+    r.v.verified === false && /\/api\/headers 500/.test(r.v.reason ?? "") && !/no host/.test(r.v.reason ?? "") && h2Pages > 0);
 }
 globalThis.fetch = fixture;
 done("spv-light-hosts");
