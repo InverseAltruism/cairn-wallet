@@ -141,6 +141,13 @@ const reconcile = async () => { leaveWindows(); TIP++; await hist.pendingMerge([
   tx = id(1).replace(/1/g, "a");
   r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: false }, backup: { up: true, status: { [tx]: { state: "mined", height: TIP - 1 } } } }, [], A2H, true);
   check(`(4) paired: a proof clears a stuck merge with the main host down (stuck ${r.stuck}, confirmed ${r.confirmed})`, !r.stuck && r.confirmed === true);
+  // a plain merge row (neither maybe nor noticed): the second default's list confirms it, a user's server's never does
+  tx = "0x" + "c1".repeat(32);
+  r = await one({ type: "consolidate", txid: tx, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: true }, backup: { up: true } }, [{ txid: tx, vout: 0 }], U);
+  check(`(4) U's set listing a plain merge row confirms nothing (confirmed ${r.confirmed})`, !r.confirmed);
+  tx = "0x" + "c2".repeat(32);
+  r = await one({ type: "consolidate", txid: tx, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: true }, backup: { up: true } }, [{ txid: tx, vout: 0 }], A2H);
+  check(`(4) paired: the second default's set listing a plain merge row confirms it (confirmed ${r.confirmed})`, r.confirmed === true);
   // H1 to H4: the two hosts honest. A host's coin set lists only mined outputs (the node's /utxos?available=true is the
   // UTXO set less what its mempool spends), so with both in step a listed output is one both read "mined", and the main
   // host's reading settles the row in the same pass (H1, H2). H3 is not a state honest hosts in step produce. H4 is the
