@@ -521,7 +521,8 @@ export class TxHistory {
   // The main host's tip `t` against its high (TIP_HIGH_KEY): at or above it raises it (a write only on a new block or at
   // a dip's end); below it is a dip (a node replaying after a restart, a lagging node, a short reorg) while it is
   // younger than TIP_DIP_LIMIT_MS, timed from the first pass under the high; after that the present tip is the new high.
-  // A start time that is not a number or lies in the future (the device clock moved back) starts the limit over.
+  // A start that is not a time (not a positive whole number of ms) or lies in the future (the device clock moved back)
+  // starts the limit over.
   // Returns whether this pass is a dip.
   private tipHighStep(t: number): Promise<boolean> {
     return this.inHistChain(async () => {
@@ -530,8 +531,8 @@ export class TxHistory {
       let next: TipHigh | null = null, dip = false;
       if (!cur || t > cur.h) next = { h: t };
       else if (t === cur.h) { if ("below" in cur) next = { h: t }; }
-      else if (typeof cur.below !== "number" || !Number.isFinite(cur.below) || cur.below > now) { next = { h: cur.h, below: now }; dip = true; }
-      else if (now - cur.below > TIP_DIP_LIMIT_MS) next = { h: t };
+      else if (!(Number.isSafeInteger(cur.below) && (cur.below as number) > 0 && (cur.below as number) <= now)) { next = { h: cur.h, below: now }; dip = true; }
+      else if (now - (cur.below as number) > TIP_DIP_LIMIT_MS) next = { h: t };
       else dip = true;
       if (next) await this.store.set(TIP_HIGH_KEY, next).catch((e: unknown) => console.warn("[history] the main host's high not kept:", e));
       return dip;

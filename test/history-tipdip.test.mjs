@@ -17,8 +17,9 @@
 //   (7) a wrong high (one main pass at 999,999,999) holds the rows only for TIP_DIP_LIMIT_MS: within it a dip (no
 //       read, "sent, not yet included", the main host's coin list still settles), after it the present tip is the new
 //       high, the reads resume and the clocks heal.
-//   (8) the device clock moved back (a dip start in the future) or a dip start that is not a number starts the limit
-//       over; a malformed stored high is no high.
+//   (8) the device clock moved back (a dip start in the future) or a dip start that is not a time (not a number, 0, a
+//       negative, a fraction, 1e300) starts the limit over; a malformed stored high (0, a negative, a fraction, 1e300,
+//       not a number) is no high.
 //   (9) no write with no open rows; one per new block; reset keeps the key.
 //   (10) a dip pass gives no clock to a row first seen in it, leaves no start behind once it ends at the same tip, and
 //       keeps another default's outage clocks.
@@ -222,15 +223,16 @@ for (const how of ["a worker restart", "a lock"]) {
   skew += TIP_DIP_LIMIT_MS + 60_000;
   await w.mainAt(3_001);
   check(`(8) ...so a day later the dip ends (high ${JSON.stringify(await w.store.get(TIP_HIGH_KEY))})`, (await w.store.get(TIP_HIGH_KEY))?.h === 3_001);
-  for (const bad of [{ h: 6_003, below: "yesterday" }, { h: 6_003, below: null }]) {
+  for (const bad of [{ h: 6_003, below: "yesterday" }, { h: 6_003, below: null }, { h: 6_003, below: 0 }, { h: 6_003, below: -5 }, { h: 6_003, below: 1.5 }, { h: 6_003, below: 1e300 }]) {
     const v = world();
     await seedSend(v);
     for (let t = 6_000; t <= 6_003; t++) await v.mainAt(t);
     await v.store.set(TIP_HIGH_KEY, bad);
     await v.mainAt(3_000);
-    check(`(8) a dip start that is not a number (${JSON.stringify(bad.below)}) is taken as now (${JSON.stringify(await v.store.get(TIP_HIGH_KEY))})`, typeof (await v.store.get(TIP_HIGH_KEY)).below === "number" && !(await v.row()).stuck);
+    const kept = await v.store.get(TIP_HIGH_KEY);
+    check(`(8) a dip start that is not a time (${JSON.stringify(bad.below)}) is taken as now: still a dip, the limit from now (${JSON.stringify(kept)})`, kept.h === 6_003 && Number.isSafeInteger(kept.below) && kept.below <= Date.now() && Date.now() - kept.below < 600_000 && !(await v.row()).stuck);
   }
-  for (const bad of ["6003", { h: "6003" }, { h: -1 }, { h: 1.5 }, 42]) {
+  for (const bad of ["6003", { h: "6003" }, { h: -1 }, { h: 1.5 }, 42, { h: 0 }, { h: -6_003 }, { h: 6_003.5 }, { h: 1e300 }]) {
     const v = world();
     await seedSend(v, { subTip: 6_000, chkTip: 6_003 });
     await v.store.set(TIP_HIGH_KEY, bad);
