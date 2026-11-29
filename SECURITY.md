@@ -273,11 +273,12 @@ profile keys) stays on screen, escaped, and the cards say where it comes from.
 
 A user may save one server of their own in Settings (`src/core/userserver.ts`; the host in `src/core/sources.ts`). It
 is a third host after Cairn's two, never a default: with the default order the wallet asks it a read when every Cairn
-server failed by no answer, a timeout or a 5xx, or when none has answered within 4.5 seconds (1.5 seconds for a minute
-after it answered a read every Cairn server failed), and takes its answer. A 429 or a wrong answer from Cairn's servers
-does not hand it an unprovable read (the balance, the tip, `/resolve`; test/spv-light-hosts.test.mjs (10)); a proven
-read such as `/tx/<id>` goes to it as the last host when both answer 429 or junk, and its answer is checked as any
-host's (the transaction must recompute to its id). It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
+server is not working (no answer, a timeout, a redirect, a 5xx, a 4xx other than 429, or a body that is not the
+route's reply), or when none has answered within 4.5 seconds (1.5 seconds for a minute after it answered a read every
+Cairn server failed), and takes its answer. A 429 from Cairn's servers does not hand it an unprovable read (the
+balance, the tip, `/resolve`; test/spv-light-hosts.test.mjs (10), test/hosts-notworking.test.mjs); a proven read such
+as `/tx/<id>` goes to it as the last host then too, and its answer is checked as any host's (the transaction must
+recompute to its id). It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
 no Cairn server gave a definite verdict within 4.5 seconds or every one answered unclear. A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
 without the header route. With a node on this computer set as the RPC that node stays the only host of node reads and
 submits.
