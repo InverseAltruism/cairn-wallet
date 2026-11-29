@@ -24,12 +24,6 @@
   host, and then every host the wallet reads must allow cross-origin requests. Once connect-src admits https:, neither
   the manifest nor the build's syntax check stops a request made outside the one request function; what stops it is
   that no such code exists and each change's review.
-- With Cairn's main server down, a coin merge showing "still not included after 10 blocks" is no longer marked done
-  when the backup server lists its coin or calls it mined; the main server's answer or the wallet's own check of the
-  block does that. When the main server reports that a send's coins were spent by another transaction, the backup
-  server listing the send's coins no longer keeps the history row from saying so.
-- A name lookup no longer fails when one Cairn server sends a broken or empty answer while the other is fine; the
-  other server is asked.
 - "Sent, not yet included" no longer turns into "still not included after 10 blocks" on reopening the wallet when the
   one status check of that moment fails; the notice waits for a real reading. With Cairn's main server unreachable,
   the checks of several such rows run together instead of one after another.
@@ -142,6 +136,18 @@
   of the new entry (test/spv-table-upgrade-chrome.test.mjs).
   A replaced-branch fact stored under an older table keeps marking the names completed above the new entry; a name
   completed at or below it, in a block the table pins, carries no mark (test/namespv-replaced-table.test.mjs).
+
+### Fixes of today's behaviour
+
+- A sent payment or a coin merge that is not settled yet is now settled only by Cairn's main server or by the
+  wallet's own check of the block. Before, the backup server could keep a payment at "sent, not yet included" after
+  the main server had reported its coins spent by another transaction, where it now says "not included: its coins
+  were spent by another transaction; check the explorer before sending again"; and it could clear "Merge of X CSD
+  still not included after 10 blocks: check the explorer." while the main server still said the merge was waiting.
+  The cost: while the main server is down, a merge that was in fact mined keeps that line until the main server
+  answers again.
+- A name lookup no longer fails when one Cairn server sends a cut-off, broken or empty answer while the other is
+  fine; the other server is asked.
 
 ## 0.3.5
 
