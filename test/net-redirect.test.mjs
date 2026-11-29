@@ -1,12 +1,14 @@
 // A redirect is refused on every request (src/core/net.ts netFetch, `redirect: "error"`): no request reaches an origin
 // the allowlist did not admit, whatever the manifest's connect-src allows.
 //   (1) every request reaches the platform with redirect "error", a caller's "follow" or "manual" included, through
-//       netFetch and through the vendored client's factory.
+//       netFetch and through the vendored client's factory: reads and POSTs, on both default hosts, the content POST
+//       included (a payment's submit on a redirect: test/net-redirect-submit.test.mjs).
 //   (2) the manifest's connect-src admits a whole scheme (https:) only while (1) holds.
 //   (3) real loopback servers: a 302 to another loopback port gets no request there; the 302 is NetError "transport"
 //       (this build produces no "redirect" class); the honest 200 on the same server reads as before.
 //   (4) a host whose route answers 302 is a host not working: askHosts asks the next host, whose answer decides.
-// Mutations (each in a copy, red): the redirect not forced (1, 3, 4); forced before the caller's init is spread (1).
+// Mutations (each in a copy, red): the redirect not forced (1, 3, 4); forced before the caller's init is spread (1);
+// "follow" for a POST, for the second host, or for /api/content only (1).
 // Run: npx tsx test/net-redirect.test.mjs   (offline: binds two ephemeral ports on 127.0.0.1)
 // routes the second host itself: its stub answers every request, and no request goes to the second host
 import { readFileSync } from "node:fs";
@@ -14,7 +16,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { netFetch, csdClient, NetError } from "../src/core/net.ts";
 import { askHosts, replyOfError } from "../src/core/hosts.ts";
-import { DEFAULT_RPC } from "../src/core/sources.ts";
+import { A1, A2, BACKUP_RPC, DEFAULT_RPC } from "../src/core/sources.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== netFetch refuses every redirect ===");
@@ -28,6 +30,20 @@ for (const asked of [undefined, "follow", "manual", "error"]) {
   sent.length = 0;
   await netFetch(`${DEFAULT_RPC}/tip`, asked === undefined ? {} : { redirect: asked });
   check(`(1) a request with redirect ${asked ?? "unset"} reaches fetch with redirect "error" (${sent[0]?.init?.redirect})`, sent[0]?.init?.redirect === "error");
+}
+// Every kind of request, on each default host: a payment POST, a content POST, a read of the second host.
+for (const [what, url, init] of [
+  ["a submit POST to the main host", `${DEFAULT_RPC}/tx/submit`, { method: "POST", body: "{}" }],
+  ["a submit POST to the second host", `${BACKUP_RPC}/tx/submit`, { method: "POST", body: "{}" }],
+  ["a content POST", `${A1.origin}/api/content`, { method: "POST", body: "{}" }],
+  ["a read of the second host", `${BACKUP_RPC}/tip`, {}],
+  ["a name read of the second host", `${A2.origin}/trade/api/cairnx/name-history/cairn`, {}],
+]) {
+  for (const asked of [undefined, "follow"]) {
+    sent.length = 0;
+    await netFetch(url, asked === undefined ? init : { ...init, redirect: asked });
+    check(`(1) ${what} with redirect ${asked ?? "unset"} reaches fetch with redirect "error" (${sent[0]?.init?.redirect})`, sent.length === 1 && sent[0].init.redirect === "error");
+  }
 }
 sent.length = 0;
 await csdClient({ baseUrl: DEFAULT_RPC, timeoutMs: 12_000 }).tip();
