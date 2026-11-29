@@ -29,11 +29,11 @@
 //   again fails (R), (1f), (1g).
 //   Fix round 5, (P1) and (P2) compare the rendered [A13] mark beside the key: the unproven flag taken from the fresh
 //   verdict alone survived every row before and now fails (P2); the flag of either (some) fails (T9e), (P1), (P2).
-//   Fix round 5, the fallback: the user's server answers a name only when no default did, so (T6b) to (T6g), (T6k)
-//   and NEW-2 ([A21]: it beside a default's answer) went; (T11a) to (T11c), sections 11, 13 and 13b take a third default
-//   B in another zone where they took the user's server; on 90634e5 NEW-3b and NEW-4a honest fail (it was asked and
-//   marked the verdict).
-//   (D19): /resolve's "lapsed" without an address passed on as nothing (the Chromium reader's surviving D19) fails it.
+//   The fallback: the user's server answers a name only when no default did; (T11a) to (T11c), sections 11, 13 and 13b
+//   take a third default B in another zone; on 90634e5 NEW-3b and NEW-4a honest fail (it was asked and marked the
+//   verdict).
+//   (D19): /resolve's "lapsed" without an address passed on as nothing (the Chromium reader's surviving D19) fails it;
+//   (D19b): the user's server's /resolve counted as a claim again (MUTATE_USER_CLAIM) fails it.
 //   The reader's finding A, second shape: on 3a1ebf9 (1i) and the (R) rows of a later copy fail (any ncommit of the
 //   hash counted); counting every ncommit of the hash again (MUTATE_COMMIT_EARLIEST) fails them too.
 //   The fallback's lapse mark: before it both (L4) rows fail ([A4] alone); the lapse's place left out
@@ -102,9 +102,8 @@ console.log("2. the user's server's place: it answers only when no default did")
   check(`(T6a) only the user's server answered: [A20] (${keyOf(alone)})`, keyOf(alone) === "A20" && alone.userAlone.origin === U.origin);
   const silentU = v([ans(U, { ok: false, served: [], claim: null })]);
   check("(T6h) the user's server answered nothing usable: no mark", !silentU.userAlone);
-  // (T6b) to (T6g) and (T6k) judged the user's server beside a default's answer: since fix round 5 it is asked only
-  // when no default answered (hosts.ts askHosts "names"; test/hosts-table.test.mjs (1), (8), (10),
-  // test/name-groups-wallet.test.mjs (1)), so that state does not arise.
+  // The user's server beside a default's answer does not arise: it is asked only when no default answered (hosts.ts
+  // askHosts "names"; test/hosts-table.test.mjs (1), (8), (10), test/name-groups-wallet.test.mjs (1)).
 }
 
 console.log("3. the machines: only a party whose records were part of the proof");
@@ -215,6 +214,8 @@ console.log("6d. the records that count as a party's: the name's ownership, addr
     ["nxfer of this name", ev(nameXfer({ name: "nova", to: HIM })), true],
     ["nset of this name", ev(nameSet({ name: "nova", addr: HIM })), true],
     ["nrenew of this name", ev(nameRenew({ name: "nova" })), true],
+    // listed before the copy at position 0 of the same block, which the replay keeps (the earlier position)
+    ["a copy of the matching ncommit's hash later in the same block, by another key", { ...ev(nameCommitRecord({ commit: nameCommit("nova", S, ME) }), HIM, 90), pos: 1 }, false],
     ["ncommit matching a reveal of this name (its salt, its signer)", ev(nameCommitRecord({ commit: nameCommit("nova", S, ME) }), ME, 90), true],
     ["an attest on a counted record (the replay reads attests for offers, fclaims and bids only)", at(reveal), false],
     ["ncommit of this name with another salt", ev(nameCommitRecord({ commit: nameCommit("nova", "6b".repeat(16), ME) })), false],
@@ -315,8 +316,11 @@ try {
       const r = await w.resolveName("nova");
       check(`(NEW-1${label === "lapsed" ? "b" : "a"}) the user's server served ${label} and no history, the defaults' records prove ${A.slice(0, 8)}: [A12], no mark (${key(r)})`, r.ok === true && r.verified === true && r.addr === A && !r.userAlone && key(r) === "A12");
     }
+    globalThis.fetch = stub({ [A1.origin]: { resolve: { lapsed: true }, history: body(A, hints) }, [A2.origin]: { resolve: 500, history: body(A, hints) }, [U.origin]: { resolve: 500, history: 500 } });
+    const g = await w.resolveName("nova"); check(`(D19) the defaults' records claim the proven address, the main host's /resolve served "lapsed" without an address: the existence cause, [A12] (${key(g)})`, g.ok === true && g.verified === true && key(g) === "A12");
+    // the user's server's /resolve is no claim (the design note's SC2): its "lapsed" reads as an agreeing answer would
     globalThis.fetch = stub({ [A1.origin]: { resolve: 500, history: body(A, hints) }, [A2.origin]: { resolve: 500, history: body(A, hints) }, [U.origin]: { resolve: { lapsed: true }, history: 500 } });
-    const g = await w.resolveName("nova"); check(`(D19) the defaults' records claim the proven address, /resolve served "lapsed" without an address: the existence cause, [A12] (${key(g)})`, g.ok === true && g.verified === true && key(g) === "A12");
+    const gu = await w.resolveName("nova"); check(`(D19b) the same records, the user's server's /resolve served "lapsed": the agreeing line (${key(gu)})`, gu.ok === true && gu.verified === true && gu.addr === A && key(gu) === "A8");
     setUserHost(U);
     w.nameHintCacheForTest().clear();
     globalThis.fetch = stub({ [A1.origin]: { resolve: { addr: A, owner: A }, history: body(OTHER, hints) }, [A2.origin]: { resolve: 500, history: body(OTHER, hints) }, [U.origin]: { resolve: { addr: OTHER, owner: OTHER }, history: 500 } });
@@ -354,8 +358,8 @@ try {
 
   console.log("8. the skip is never plainer than the full check (MUST 2)");
   {
-    // NEW-2 (a review on [A21]) went with fix round 5: the user's server answers only when no default did; the skip
-    // keeping a reviewed [A20] is (T9b) and test/name-alone-by-records.test.mjs (3a).
+    // The user's server answers only when no default did; the skip keeping a reviewed [A20] is (T9b) and
+    // test/name-alone-by-records.test.mjs (3a).
     setUserHost(null);
     w.nameHintCacheForTest().clear();
     w.nameSpvForTest = spv();
