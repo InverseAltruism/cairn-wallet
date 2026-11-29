@@ -29,13 +29,13 @@ for (const dir of ["src", "public"]) {
 // (v0.2.21 once shipped a manifest/inpage left at the previous version).
 const PKG_VERSION = JSON.parse(readFileSync("package.json", "utf8")).version;
 
-// Source-host tripwire: every https host the wallet's source names is one the packaged extension can reach
-// (scripts/check-hosts.mjs; test/source-hosts.test.mjs).
+// Source-host tripwire: every https host the wallet's source writes as a literal is admitted by connect-src and named in
+// host_permissions or the CORS list (scripts/check-hosts.mjs; test/build-host-tripwire.test.mjs).
 {
   const hosts = sourceHosts(".");
   const missing = hostCoverage(JSON.parse(readFileSync("public/manifest.json", "utf8")), hosts);
   if (missing.length) {
-    console.error(`✗ build aborted: wallet fetches host(s) the manifest does not let it reach (the packaged worker would fail on them):\n   - ${missing.join("\n   - ")}`);
+    console.error(`✗ build aborted: the source names host(s) outside connect-src, or in neither host_permissions nor the CORS list (scripts/check-hosts.mjs):\n   - ${missing.join("\n   - ")}`);
     process.exit(1);
   }
   console.log(`✓ source-host coverage: ${[...hosts].filter((h) => !NEVER_FETCHED.has(h)).join(", ")} in connect-src and in host_permissions or the CORS list`);

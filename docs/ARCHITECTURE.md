@@ -14,10 +14,13 @@ The build, plus the tripwires that abort it:
 - a forbidden external message surface: `externally_connectable`, `onMessageExternal` or `onConnectExternal` anywhere
   in `src/` or `public/`;
 - source-host coverage (`scripts/check-hosts.mjs`): every https host written as a literal in `src/` must be admitted
-  by the manifest's CSP `connect-src` and be in `host_permissions` or in the CORS list (hosts reached without host
-  permission, which must answer CORS; empty), unless it is only opened in a tab. It finds literals only: a host
-  assembled at run time or read from storage is not discovered, and netFetch's origin allowlist refuses it before any
-  request (test/source-hosts.test.mjs (5));
+  by the manifest's CSP `connect-src` and be in `host_permissions` (an https permission) or in the CORS list (other
+  fetched hosts, named so adding one is reviewed; empty), unless it is only opened in a tab. Neither list decides
+  whether Chrome asks a host for CORS: with the wallet's default site access Chrome counts the content script's https
+  matches as host access and asks no host for CORS; a user who restricts the wallet's site access withholds every
+  host, `host_permissions` included, and then every host the wallet reads must allow cross-origin requests. It finds
+  literals only: a host assembled at run time or read from storage is not discovered, and netFetch's origin allowlist
+  refuses it before any request (test/source-hosts.test.mjs (5));
 - the network tripwire (`scripts/check-net.mjs`, read from the TypeScript syntax tree): no request outside
   `src/core/net.ts`: `fetch` as a value elsewhere, a `CsdClient` built outside `csdClient` or without `fetch:`, a
   vendored `LightClient` built from a `baseUrl`, `XMLHttpRequest`, `EventSource`, `sendBeacon`, `WebSocket`,
@@ -25,7 +28,9 @@ The build, plus the tripwires that abort it:
   request's redirect mode named (a name, a string or a constant computed key) or set outside `net.ts`. It is a
   tripwire against an ordinary slip: what a syntax check cannot see is not chased (a spelling computed at run time, a
   redirect key built at run time or parsed from text). A caller's redirect mode is harmless however it is written,
-  because `netFetch` sets its own after the caller's options (test/net-redirect.test.mjs (1));
+  because `netFetch` sets its own after the caller's options (test/net-redirect.test.mjs (1)). Once `connect-src`
+  admits `https:`, neither the manifest nor this check stops a request made outside `netFetch` in a way the check
+  cannot see; what stops it is that no such code exists and each change's review;
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
   `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
   whose dev path would inline the Wallet;
@@ -412,7 +417,8 @@ entry.
 
 - `public/manifest.json`: permissions only `storage`, `alarms` and `unlimitedStorage` (the SPV header store grows
   with the chain); CSP `connect-src 'self' https: http://127.0.0.1:* http://localhost:*` (the hosts a request reaches
-  are `netFetch`'s allowlist, `sources.ts` `originAllowed`); `web_accessible_resources`
+  are `netFetch`'s allowlist, `sources.ts` `originAllowed`; the policy no longer stops a request made outside
+  `netFetch` to an https host); `web_accessible_resources`
   only `inpage.js`; no `externally_connectable`. test/pentest.ts section 10 pins the web-accessible resource, the
   absent `externally_connectable` and the scope of `host_permissions`; test/store-listing-hosts.test.mjs requires the
   store listing to justify each host permission.

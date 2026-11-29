@@ -18,7 +18,12 @@
   the connect rule before any feature uses it: until the server field lands, the origin allowlist in the one request
   function still admits only Cairn's two servers and a node on this computer, so no request to another host can be
   made through the wallet's code, and no request changes. The build's host check takes the wider policy: a host the
-  wallet's source names must be in the host permissions or in a list of hosts reached under CORS (empty).
+  wallet's source writes as a literal must be in the host permissions or in a reviewed list of other fetched hosts
+  (empty). Neither list decides whether Chrome asks a host for CORS: with the default site access the content script's
+  https matches give the wallet host access everywhere; a user who restricts the wallet's site access withholds every
+  host, and then every host the wallet reads must allow cross-origin requests. Once connect-src admits https:, neither
+  the manifest nor the build's syntax check stops a request made outside the one request function; what stops it is
+  that no such code exists and each change's review.
 - A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,

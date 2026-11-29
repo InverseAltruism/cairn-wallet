@@ -16,8 +16,8 @@ const read = (f) => readFileSync(join(ROOT, f), "utf8");
 const manifest = JSON.parse(read("public/manifest.json"));
 const listing = read("store/STORE-LISTING.md");
 for (const host of manifest.host_permissions) check(`the listing justifies the host permission ${host}`, listing.includes(`Host permission \`${host}\``));
-// The content-script note says what Chrome counts (the matches widen host access) and what limits the wallet's own
-// requests: connect-src. It names every declared host and every remote connect-src host, so neither can drift.
+// The content-script note says what Chrome counts (the matches widen host access) and names every declared host, so
+// the list cannot drift.
 const scope = /beside the declared host_permissions \(([^)]*)\)/.exec(listing)?.[1] ?? "";
 for (const h of manifest.host_permissions.map((p) => new URL(p.replace(/\*$/, "")).hostname).filter((h) => h !== "127.0.0.1"))
   check(`the content-script note's host list names ${h} (${scope})`, scope.includes(h));
