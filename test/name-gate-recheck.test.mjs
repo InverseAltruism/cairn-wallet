@@ -3,7 +3,8 @@
 // none (the design note's section 9 item 5, the lead's ruling 6: never the user's server directly). The block's text
 // stays as it is.
 //   RED-FIRST: the file needs readNameRecordChecked, new in this commit; on 6946b58 nameActApproveGate blocks every clean
-//   404 of the main host. Mutation: let the 404 stand after the records (MUTATE_GATE_404) fails (2a).
+//   404 of the main host. Mutation: let the 404 stand after the records (MUTATE_GATE_404) fails (2a). (3d): on fc40250
+//   (6 s for the other host, then 6 s for the records) it took 12 s.
 // Run: node --import tsx test/name-gate-recheck.test.mjs   (offline)
 import { readNameRecordChecked, otherDefaultTrade, nameActApproveGate, NAME_READ_TIMEOUT_MS } from "../src/core/namegate.ts";
 import { DEFAULT_TRADE_API, CLARVIS_TRADE_API } from "../src/core/sources.ts";
@@ -56,6 +57,19 @@ console.log("3. what still refuses, with today's text");
   const hung = await readNameRecordChecked(host("main", notFound), host("other", notFound), () => new Promise((_resolve) => undefined), "nova");
   const ms = Date.now() - t0;
   check(`(3c) a name check that does not end: the 404 stands at NAME_READ_TIMEOUT_MS (${ms} ms)`, hung.record === null && ms >= NAME_READ_TIMEOUT_MS && ms < NAME_READ_TIMEOUT_MS + 1_000);
+}
+{
+  // one deadline over the other host's read and the records: an other host silent until its own 6 s timeout leaves
+  // no second 6 s for the records
+  const late = (ms, answer) => async () => { await new Promise((r) => setTimeout(r, ms)); return answer(); };
+  let t0 = Date.now();
+  const silent = await readNameRecordChecked(host("main", notFound), late(NAME_READ_TIMEOUT_MS, notFound), () => new Promise((_resolve) => undefined), "nova");
+  let ms = Date.now() - t0;
+  check(`(3d) the other host silent and the records unended: the 404 stands at NAME_READ_TIMEOUT_MS in all (${ms} ms)`, silent.record === null && ms >= NAME_READ_TIMEOUT_MS - 50 && ms < NAME_READ_TIMEOUT_MS + 1_000);
+  t0 = Date.now();
+  const proven = await readNameRecordChecked(host("main", notFound), late(1_000, notFound), async () => { await new Promise((r) => setTimeout(r, 2_000)); return { ok: true, verified: true, owner: ME }; }, "nova");
+  ms = Date.now() - t0;
+  check(`(3e) paired: the other host's 404 at 1 s, the records proving at 3 s: the records' owner, inside the deadline (${ms} ms)`, proven.record?.owner === ME && ms < NAME_READ_TIMEOUT_MS);
 }
 
 console.log("4. the honest path reads nothing more");

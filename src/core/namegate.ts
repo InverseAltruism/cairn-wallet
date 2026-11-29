@@ -32,19 +32,25 @@ export function otherDefaultTrade(tradeApi: string): string | null {
 }
 
 /** The record for a name action, checked before a clean 404 stands: the other default host's record (`other`, never the
- *  user's server), then the name's own verified records (`records`, the background's name verification, waited for at
- *  most NAME_READ_TIMEOUT_MS). A 404 stands only when neither host knows the name and the records prove none in time;
- *  verified records give the record their owner. A failed first read is as before. */
+ *  user's server), then the name's own verified records (`records`, the background's name verification). Both share one
+ *  NAME_READ_TIMEOUT_MS past the first read's 404; a 404 stands only when neither host knows the name and the records
+ *  prove none by then. Verified records give the record their owner. A failed first read is as before. */
 export async function readNameRecordChecked(get: (path: string) => Promise<Response>, other: ((path: string) => Promise<Response>) | null, records: () => Promise<{ ok?: boolean; verified?: boolean; owner?: unknown } | null>, name: string): Promise<NameFetchResult> {
   const first = await readNameRecord(get, name);
   if (first.failed || first.record !== null) return first;
-  const second = other ? await readNameRecord(other, name) : null;
+  const until = Date.now() + NAME_READ_TIMEOUT_MS; // MUTATE_ONE_DEADLINE
+  const second = other ? await by(until, readNameRecord(other, name)) : null;
   if (second && !second.failed && second.record !== null) return second;
-  const v = await new Promise<Awaited<ReturnType<typeof records>>>((res) => {
-    const t = setTimeout(() => res(null), NAME_READ_TIMEOUT_MS);
-    records().then((x) => { clearTimeout(t); res(x); }, () => { clearTimeout(t); res(null); });
-  });
+  const v = Date.now() < until ? await by(until, records()) : null;
   return v?.ok === true && v.verified === true && typeof v.owner === "string" ? { record: { owner: v.owner } } : { record: null }; // MUTATE_GATE_404
+}
+
+/** `p`'s value, or null once `until` passed first or when it rejects. */
+function by<T>(until: number, p: Promise<T>): Promise<T | null> {
+  return new Promise((res) => {
+    const t = setTimeout(() => res(null), Math.max(0, until - Date.now()));
+    p.then((x) => { clearTimeout(t); res(x); }, () => { clearTimeout(t); res(null); });
+  });
 }
 
 // Both records ride a fee (nrenew the treasury renewal fee, nset the 0.25 CSD anchor) that is spent when the resolver
