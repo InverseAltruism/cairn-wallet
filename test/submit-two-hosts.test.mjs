@@ -1,5 +1,7 @@
-// Every send goes to both hosts of the default RPC (src/core/hosts.ts submitEach): one signing, the same bytes to each,
-// and the outcome by submitverdict.ts decideSubmit. This file routes the second host itself (no helpers/backup-host.mjs).
+// Every send goes to every host of the default RPC (src/core/hosts.ts submitEach): one signing, the same bytes to each,
+// and the outcome by submitverdict.ts decideSubmit. This file routes the second host itself (no helpers/backup-host.mjs),
+// and B (sources.ts) as the second host's twin: B is served by the second host's machine, so it answers as the second
+// host does, and every outcome below is the two hosts' outcome.
 //
 // RED-FIRST against the previous commit (one host): with the main host refusing or unclear and the second host
 // accepting, the send read as refused or unclear (T rows with backup A); the second host got no submit (B1).
@@ -17,7 +19,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.js";
+import { B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.js";
 import { submitEach, MAIN_REFUSED_WAIT_MS } from "../src/core/hosts.js";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { SENTENCES } from "../src/popup/sentences.ts";
@@ -46,6 +48,7 @@ const ANSWER = {
 };
 // submit answers per host: a letter, or { a: letter, after: ms }, or "hang" (ends at the wallet's own timeout)
 let plan = { main: "A", backup: "A" };
+const B_RPC = routeOf(B, RPC_PATH);
 let submits = [];
 async function answer(spec, init) {
   if (spec === "hang") {
@@ -60,9 +63,9 @@ async function answer(spec, init) {
 }
 globalThis.fetch = async (url, init) => {
   const u = String(url);
-  const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
-  if (u.endsWith("/tx/submit")) { submits.push({ host, body: init.body, t: realNow() }); return answer(plan[host], init); }
-  if (host === "backup") throw new TypeError("reads stay on the main host in this file");
+  const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(B_RPC + "/") ? "b" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+  if (u.endsWith("/tx/submit")) { submits.push({ host, body: init.body, t: realNow() }); return answer(plan[host === "b" ? "backup" : host], init); }
+  if (host === "backup" || host === "b") throw new TypeError("reads stay on the main host in this file");
   if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [COIN.coin] });
   return txReply(u, [COIN]) ?? json(404, {});
 };
@@ -74,7 +77,7 @@ async function sendWith(p) {
   const r = await w.send(RCPT, 1e8, 1e6);
   return { r, ms: realNow() - t0, hist: await w.history(), w, t0 };
 }
-const sameBytes = () => submits.length === 2 && submits[0].body === submits[1].body && new Set(submits.map((s) => s.host)).size === 2;
+const sameBytes = () => submits.length === 3 && submits.every((s) => s.body === submits[0].body) && new Set(submits.map((s) => s.host)).size === 3;
 
 // ── the table: every pair of answers, both immediate ──
 // Sent with a maybe row when the main host had not taken it (test/submit-main-late.test.mjs has that rule); its
@@ -97,13 +100,13 @@ const L = ["A", "D", "C", "R", "U", "N"];
 for (const m of L) for (const b of L) {
   const out = await sendWith({ main: m, backup: b });
   const want = expect(m, b);
-  check(`T ${m}+${b}: ${want} (${out.r.ok ? "ok" : out.r.code}${out.r.reason ? " " + out.r.reason : ""}), the same bytes to both hosts`, shape[want](out) && sameBytes());
+  check(`T ${m}+${b}: ${want} (${out.r.ok ? "ok" : out.r.code}${out.r.reason ? " " + out.r.reason : ""}), the same bytes to the three hosts`, shape[want](out) && sameBytes());
 }
 const cr = await sendWith({ main: "C", backup: "R" });
 check("T C+R: the refusal carries the main host's reason (CONFLICT); the node's text only in the internal log", cr.r.reason === "CONFLICT" && !/mempool conflict/.test(String(cr.r.error)) && /mempool conflict/.test(cr.r.hosts[0].text));
 const rc = await sendWith({ main: "N", backup: "U" });
 check("T N+U: unclear, the wallet's sentence in error", rc.r.code === "SUBMIT_MAYBE_INFLIGHT" && /may hold it/.test(rc.r.error));
-check("B1: the second host received the submit", submits.some((s) => s.host === "backup"));
+check("B1: the second host and B received the submit", submits.some((s) => s.host === "backup") && submits.some((s) => s.host === "b"));
 
 // ── timing ──
 const h1 = await sendWith({ main: "A", backup: { a: "A", after: 600 } });
@@ -174,7 +177,7 @@ for (const bad of ["H400", "H502"]) {
 }
 const hm = await settles({ main: "H502", backup: "R" });
 check(`X1: the same from the main host: ${hm.r.code} after ${hm.ms} ms`, hm.ms < 2_000 && hm.r.code === "SUBMIT_MAYBE_INFLIGHT" && hm.hist.length === 1);
-const rej = await submitEach(DEFAULT_RPC, (h) => (h === BACKUP_RPC ? Promise.reject(new Error("boom")) : Promise.resolve({ kind: "refused", reason: "FEE", text: "feerate too low" })));
+const rej = await submitEach(DEFAULT_RPC, (h) => (h !== DEFAULT_RPC ? Promise.reject(new Error("boom")) : Promise.resolve({ kind: "refused", reason: "FEE", text: "feerate too low" })));
 check(`X2: a host whose send rejects counts as unclear: the outcome is ${rej.outcome.kind}, not a wait`, rej.outcome.kind === "unclear");
 const rejA = await submitEach(DEFAULT_RPC, (h) => (h === DEFAULT_RPC ? Promise.reject(new Error("boom")) : Promise.resolve({ kind: "accepted" })));
 check("X2: paired: the other host's acceptance still decides sent", rejA.outcome.kind === "sent");

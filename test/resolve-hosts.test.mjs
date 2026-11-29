@@ -24,7 +24,7 @@
 // for past the defaults' (2); the role check removed, or the body not read for the second host (5).
 // Run: npx tsx test/resolve-hosts.test.mjs   (offline)
 import { resolveName } from "../src/core/names.ts";
-import { setUserHost, DEFAULT_TRADE_API, CLARVIS_TRADE_API, DEFAULT_RPC, RPC_PATH, DEFAULT_HOSTS } from "../src/core/sources.ts";
+import { setUserHost, B, DEFAULT_TRADE_API, CLARVIS_TRADE_API, DEFAULT_RPC, RPC_PATH, TRADE_PATH, DEFAULT_HOSTS, routeOf } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS, HEDGE_MS, firstAnswer, askBeside } from "../src/core/hosts.ts";
 import { checker } from "./helpers/check.mjs";
 
@@ -36,15 +36,17 @@ const leaveWindows = () => { skew += BACKUP_FIRST_MS + 1_000; };
 
 const U = { origin: "http://127.0.0.1:21", zone: "u", machine: "u", role: "user", clearsMarks: false };
 const U_TRADE = U.origin + "/trade/api";
-const ADDR = { A1: "0x" + "a1".repeat(20), A2: "0x" + "a2".repeat(20), U: "0x" + "b5".repeat(20) };
+const ADDR = { A1: "0x" + "a1".repeat(20), A2: "0x" + "a2".repeat(20), B: "0x" + "a2".repeat(20), U: "0x" + "b5".repeat(20) };
+const B_TRADE = routeOf(B, TRADE_PATH);
 let mode = {}, asked = [];
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-// routes the second host itself: each host answers from `mode`, and nothing here submits
+// routes the second host itself: each host answers from `mode`, and nothing here submits. B, the third default, is
+// served by the second host's machine: it answers as the second host does unless `mode.B` says otherwise.
 globalThis.fetch = (url, init) => {
   const u = String(url);
-  const who = u.startsWith(CLARVIS_TRADE_API) ? "A2" : u.startsWith(DEFAULT_TRADE_API) ? "A1" : u.startsWith(U_TRADE) ? "U" : "other";
+  const who = u.startsWith(CLARVIS_TRADE_API) ? "A2" : u.startsWith(B_TRADE) ? "B" : u.startsWith(DEFAULT_TRADE_API) ? "A1" : u.startsWith(U_TRADE) ? "U" : "other";
   asked.push(who);
-  const m = mode[who] ?? "ok";
+  const m = mode[who] ?? (who === "B" ? mode.A2 : undefined) ?? "ok";
   if (m === "hang") return new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason), { once: true }));
   if (m === "down") return Promise.reject(new TypeError("fetch failed (host down)"));
   if (m === "slow") return new Promise((res) => setTimeout(() => res(json(200, { addr: ADDR[who], owner: ADDR[who], via: "owner" })), HEDGE_MS + 500));
@@ -220,14 +222,14 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   for (const m of ["404html", "404empty", "404other", "404nook"]) {
     const label = m === "404html" ? "a parking page's 404" : m === "404empty" ? "an empty 404" : m === "404other" ? "a 404 about another name" : "a JSON 404 without ok false";
     const both = await lookup({ A1: m, A2: m });
-    check(`(5) both defaults answering ${label}: not "not registered" (${both.r.error}; ${both.asked})`, both.r.ok === false && !/not registered/.test(both.r.error) && both.asked === "A1 A2");
+    check(`(5) both defaults answering ${label}: not "not registered" (${both.r.error}; ${both.asked})`, both.r.ok === false && !/not registered/.test(both.r.error) && both.asked === "A1 A2 B");
     const second = await lookup({ A1: m });
     check(`(5) the main host answering ${label}, the second healthy: its address (${second.served ?? second.r.error}; ${second.asked})`, second.served === ADDR.A2 && second.asked === "A1 A2");
     setUserHost(U, false);
     const user = await lookup({ A1: m, A2: "down" });
     check(`(5) with a user's server set: the main host answering ${label}, the second down: the user's server's address (${user.served ?? user.r.error}; ${user.asked})`, user.served === ADDR.U && user.asked.endsWith("U"));
     const bothU = await lookup({ A1: m, A2: m });
-    check(`(5) with a user's server set: both defaults answering ${label}: the user's server's address (${bothU.served ?? bothU.r.error}; ${bothU.asked})`, bothU.served === ADDR.U && bothU.asked === "A1 A2 U");
+    check(`(5) with a user's server set: both defaults answering ${label}: the user's server's address (${bothU.served ?? bothU.r.error}; ${bothU.asked})`, bothU.served === ADDR.U && bothU.asked === "A1 A2 B U");
     setUserHost(null);
   }
   // paired: with a user's server set, the route's own 404 keeps its role's meaning: the main host's is "not
@@ -238,7 +240,7 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
     const main = await lookup({ A1: m, A2: m });
     check(`(5) U set, the main host's route 404 (${m}): not registered, the second host asked only by the refusal's look, U not asked (${main.r.error}; ${main.asked})`, /not registered/.test(main.r.error) && main.asked === "A1 A2");
     const second = await lookup({ A1: "down", A2: m });
-    check(`(5) U set, the main host down, the second's route 404 (${m}): U not asked, name lookup failed (${second.r.error}; ${second.asked})`, second.r.error === "name lookup failed" && second.asked === "A1 A2");
+    check(`(5) U set, the main host down, the second's route 404 (${m}): U not asked, name lookup failed (${second.r.error}; ${second.asked})`, second.r.error === "name lookup failed" && second.asked === "A1 A2 B");
   }
   setUserHost(null);
 }

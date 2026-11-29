@@ -33,7 +33,7 @@
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
+import { B as HOST_B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.ts";
 import { HEDGE_MS, BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import * as node from "../src/core/node.ts";
 import { mkCoin, txReply } from "./_coin.ts";
@@ -74,9 +74,10 @@ function route(main, backup) {
   log = [];
   globalThis.fetch = async (url, init) => {
     const u = String(url);
-    const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+    const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(routeOf(HOST_B, RPC_PATH) + "/") ? "b" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
     log.push({ host, u, body: init?.body, t: realNow() });
     if (host === "other") return json(404, {});
+    // B, the third default, is served by the second host's machine: it answers as the second host does.
     return (host === "main" ? main : backup)(u, init);
   };
 }
@@ -105,7 +106,7 @@ try {
     const gated = await node.balance(DEFAULT_RPC, ADDR, 2e8);
     const ms = realNow() - t0;
     check(`(1b) honest, both funded: the gate read makes the plain read's requests (${log.map((e) => `${e.host} ${e.u.replace(DEFAULT_RPC, "")}`).join(", ")})`,
-      JSON.stringify(log.map((e) => `${e.host} ${e.u}`)) === JSON.stringify(plainLog) && reads("backup").length === 0 && gated.confirmed === plain.confirmed);
+      JSON.stringify(log.map((e) => `${e.host} ${e.u}`)) === JSON.stringify(plainLog) && reads("backup").length + reads("b").length === 0 && gated.confirmed === plain.confirmed);
     check(`(1b) ...and answers without waiting for the second host (${ms} ms < ${HEDGE_MS})`, ms < HEDGE_MS);
   }
   {
@@ -173,8 +174,8 @@ try {
     nextMinute();
     route(nodeOf([A]), nodeOf([A]));
     await review();
-    check(`(2b) honest, both healthy: Confirm is live and the second host got no request (${reads("backup").length})`,
-      byId("btn-send-confirm").disabled === false && reads("backup").length === 0 && !shortShown());
+    check(`(2b) honest, both healthy: Confirm is live and the second host and B got no request (${reads("backup").length}, ${reads("b").length})`,
+      byId("btn-send-confirm").disabled === false && reads("backup").length + reads("b").length === 0 && !shortShown());
   }
   {
     nextMinute();
@@ -192,7 +193,7 @@ try {
     route(nodeOf([A], { forge: true }), nodeOf([A]));
     const r = await x.send(RCPT, 1e8, 1e6);
     check(`(3a) the main host's source body does not recompute: the send completes from the second host (${r.ok ? "ok" : r.code})`,
-      r.ok === true && submits().length === 2 && reads("backup").some((e) => /\/tx\/0x[0-9a-f]{64}$/i.test(e.u)));
+      r.ok === true && submits().length === 3 && reads("backup").some((e) => /\/tx\/0x[0-9a-f]{64}$/i.test(e.u)));
   }
   {
     nextMinute();
@@ -214,7 +215,7 @@ try {
     const x = await wallet();
     route(nodeOf([A]), nodeOf([A]));
     const r = await x.send(RCPT, 1e8, 1e6);
-    check(`(3d) honest, both healthy: the send reads only the main host (${reads("backup").length} reads at the second host) and is sent`, r.ok === true && reads("backup").length === 0);
+    check(`(3d) honest, both healthy: the send reads only the main host (${reads("backup").length} reads at the second host, ${reads("b").length} at B) and is sent`, r.ok === true && reads("backup").length + reads("b").length === 0);
   }
   {
     nextMinute();

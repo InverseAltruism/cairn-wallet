@@ -1,13 +1,15 @@
 // Imported (for its effect) by every test file that stubs globalThis.fetch while the wallet uses the default RPC. The
-// wallet also sends every submit to the default RPC's second host (src/core/hosts.ts), and reads from it when the main
-// host fails or is slow. The file's own stub keeps answering the main host only, so the file's counts stay counts of
-// the main host's requests. This helper answers the second host itself:
+// wallet also sends every submit to the default RPC's other default hosts (the second host and B, src/core/hosts.ts), and
+// reads from them when the main host fails or is slow. The file's own stub keeps answering the main host only, so the
+// file's counts stay counts of the main host's requests. This helper answers the other default hosts itself:
 //   - a submit with the main host's answer to the byte-equal body. A body the main host was never sent in this file is
 //     a second signing: the file fails at exit, whatever its own tally says.
 //   - a read, and a header page, as an unreachable host (a TypeError), so a read's outcome is the main host's alone.
 // Files that route the second host themselves (the ones about it) do not import this; test/backup-host-guard.test.mjs
 // fails when a file that stubs fetch does neither.
-import { A2, BACKUP_RPC } from "../../src/core/sources.js";
+import { DEFAULT_HOSTS, RPC_PATH } from "../../src/core/sources.js";
+
+const others = DEFAULT_HOSTS.filter((h) => !h.clearsMarks).map((h) => h.origin);
 
 const WRAPPED = Symbol("backup-host");
 const mainAnswers = new Map();   // the submitted body text -> the main host's answer (a promise)
@@ -21,8 +23,8 @@ function wrap(fn) {
   const w = async (url, init) => {
     const u = String(url);
     const submit = u.endsWith("/tx/submit");
-    if (u.startsWith(A2.origin + "/api/headers/")) throw new TypeError("fetch failed (backup host unreachable in this test)");
-    if (u.startsWith(BACKUP_RPC + "/")) {
+    if (others.some((o) => u.startsWith(o + "/api/headers/"))) throw new TypeError("fetch failed (backup host unreachable in this test)");
+    if (others.some((o) => u.startsWith(o + RPC_PATH + "/"))) {
       if (!submit) throw new TypeError("fetch failed (backup host unreachable in this test)");
       const answer = mainAnswers.get(bodyText(init));
       if (!answer) {
