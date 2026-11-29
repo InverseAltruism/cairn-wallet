@@ -24,6 +24,12 @@
   host, and then every host the wallet reads must allow cross-origin requests. Once connect-src admits https:, neither
   the manifest nor the build's syntax check stops a request made outside the one request function; what stops it is
   that no such code exists and each change's review.
+- With Cairn's main server down, a coin merge showing "still not included after 10 blocks" is no longer marked done
+  when the backup server lists its coin or calls it mined; the main server's answer or the wallet's own check of the
+  block does that. When the main server reports that a send's coins were spent by another transaction, the backup
+  server listing the send's coins no longer keeps the history row from saying so.
+- A name lookup no longer fails when one Cairn server sends a broken or empty answer while the other is fine; the
+  other server is asked.
 - "Sent, not yet included" no longer turns into "still not included after 10 blocks" on reopening the wallet when the
   one status check of that moment fails; the notice waits for a real reading. With Cairn's main server unreachable,
   the checks of several such rows run together instead of one after another.
