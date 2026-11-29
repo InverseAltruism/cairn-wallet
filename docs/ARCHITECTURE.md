@@ -225,8 +225,8 @@ host's transport, timeout, redirect or 5xx. With no default a user's server is a
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
 refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5xx and a 4xx as busy with its
 Retry-After, the platform's TimeoutError or AbortError (the vendored client's own timer) as timeout, anything else
-as malformed. `hostsFor(rpc)` is the default hosts' RPC bases for the default RPC, else
-the RPC alone. `firstAnswer(rpc, read, first)` is `askHosts` with the unprovable row: it returns the first answer
+as malformed. A node on this computer as the RPC is read alone and is its own main host (`mainBase`).
+`firstAnswer(rpc, read, first)` is `askHosts` with the unprovable row: it returns the first answer
 with its host's RPC base, `more` (another default host is there to ask) and `later()`, the other default hosts'
 answers on demand, reusing a read askHosts started;
 a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through

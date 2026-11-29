@@ -23,11 +23,6 @@ const userSoonUntil: Partial<Record<Kind, number>> = {};
 // The user's order: the user's server after the defaults (A3, invariant 27).
 let userLastUntil = 0;
 
-/** The node RPC bases a submit goes to: the default hosts' for the default RPC, else the one RPC. */
-export function hostsFor(rpc: string): readonly string[] {
-  return rpc === DEFAULT_RPC ? hostList().filter((h) => h.role === "default").map((h) => routeOf(h, RPC_PATH)) : [rpc];
-}
-
 /** The main host's RPC base for `rpc`: the default that clears marks (the first default when none does), whatever its
  *  place in the list; a node on this computer is its own main host. */
 export function mainBase(rpc: string, list: readonly Host[] = hostList()): string {
