@@ -239,7 +239,7 @@ for (const first of ["defaults", "user"]) {
     await runUntil(now + ms);
     return asked.join(",");
   };
-  for (const cls of ["proof", "busy", "malformed", "transport", "timeout", "redirect", "5xx"]) {
+  for (const cls of ["proof", "busy", "4xx", "malformed", "transport", "timeout", "redirect", "5xx"]) {
     now += BACKUP_FIRST_MS + 1_000;
     const proven = await once("proven", { A1: REPLY[cls], A2: { answer: "a2" } }, 100);
     const next = await once("unprovable", { A1: { answer: "a1" }, A2: { answer: "a2" } }, 100);
@@ -314,6 +314,7 @@ for (const first of ["defaults", "user"]) {
     ["StatusError 429, Retry-After 30", new StatusError("/x", res(429, "30")), { busy: 30 }],
     ["StatusError 404, no Retry-After", new StatusError("/x", res(404, null)), { noAnswer: "4xx" }],
     ["StatusError 403, Retry-After 30", new StatusError("/x", res(403, "30")), { noAnswer: "4xx" }],
+    ["StatusError 451 (above 429, still not busy)", new StatusError("/x", res(451, null)), { noAnswer: "4xx" }],
     ["StatusError 429, Retry-After 0 (retry at once)", new StatusError("/x", res(429, "0")), { busy: 0 }],
     ["SyntaxError", new SyntaxError("Unexpected token"), { wrong: "malformed" }],
     ["the vendored client's own timer: a TimeoutError", new DOMException("signal timed out", "TimeoutError"), { noAnswer: "timeout" }],
@@ -442,6 +443,12 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   await nextRead("unprovable", "defaults", { A2: { reply: { answer: "a2" }, after: 1_000 } });
   const closed = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(14) that default answer closed the window: U at U_WAIT_MS again (${closed.asked})`, closed.asked.endsWith(` U@${U_WAIT_MS}`));
+  // a 4xx the route gives no meaning and a malformed body are not working too: the same window
+  for (const cls of ["4xx", "malformed"]) {
+    const moved = await scenario("unprovable", "defaults", { A1: { reply: REPLY[cls] }, A2: { reply: REPLY[cls] }, U: { reply: { answer: "u" } } });
+    const next = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+    check(`(14) every default ${cls === "4xx" ? "a 4xx" : "malformed"}, U decides; the next read asks it at HEDGE_MS (${moved.asked}; next ${next.asked})`, val(moved, "u", U) && next.asked === `A2@0 A1@${HEDGE_MS} U@${HEDGE_MS}`);
+  }
   await scenario("unprovable", "defaults", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" } } });
   const notN = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(14) a busy default is no failure: no window (${notN.asked})`, notN.asked.endsWith(` U@${U_WAIT_MS}`));

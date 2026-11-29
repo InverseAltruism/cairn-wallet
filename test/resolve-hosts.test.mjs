@@ -10,6 +10,8 @@
 //       wallet's tradeGet; with U set in the default order, the second host's 404 keeps U from being the sole word.
 //   (2) U's answer closes its window; the defaults' failure waits for U's reply.
 //   (3) askBeside clears its grace timer once it settled.
+//   (4) both defaults answering a lookup with a 403 or a parking page: with a user's server set, its address.
+//   (2) also: U's own 403 or 400 on a lookup opens no window.
 //   (1, 2) a 200 whose body is cut off, is not JSON or names no address is that host's malformed reply: the next host
 //       is asked, U's leaves the read to the defaults; a lapsed name's 200 with no address is still the answer.
 // Mutations (each in a copy, each red): a 404 as the answer from any host (1, 2); the user's server's answer waited
@@ -178,6 +180,17 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
     const left = [...live.values()];
     check(`(3) askBeside settled by the defaults before its grace: no timer left (${"value" in decided ? decided.value : "no value"}; ${left.length} left: ${left.join(", ")})`, "value" in decided && left.length === 0);
   } finally { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; }
+}
+
+// (4) a default answering a lookup not as the route (a blocking proxy's 403, a parking page's 200) is a server not
+// working: with a user's server set, not first, its address
+{
+  setUserHost(U, false);
+  for (const [label, m] of [["a 403", "403"], ["a parking page (200 text/html)", "nonjson"]]) {
+    const r = await lookup({ A1: m, A2: m });
+    check(`(4) both defaults answering ${label}: the user's server's address (${r.served ?? r.r.error}; ${r.asked})`, r.served === ADDR.U && r.asked.endsWith("U"));
+  }
+  setUserHost(null);
 }
 
 done("resolve-hosts");
