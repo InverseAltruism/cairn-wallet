@@ -400,6 +400,10 @@
 @layer page {
   /* Chrome caps an action popup at 800 by 600: the popup is exactly 360 by 600 and scrolls inside. */
   .page-popup { width: 360px; height: 600px; overflow: hidden; }
+  .page-help main { max-width: 36rem; margin: 0 auto; padding: var(--ui-space-5) var(--ui-space-4); display: flex; flex-direction: column; gap: var(--ui-space-3); }
+  .page-help h1 { font-size: var(--ui-text-xl); }
+  .page-help h2 { margin-top: var(--ui-space-3); font-size: var(--ui-text-lg); }
+  .page-help :is(ol, ul) { margin: 0; padding-left: var(--ui-space-5); display: flex; flex-direction: column; gap: var(--ui-space-2); }
   .page-popup #app { position: relative; height: 100%; display: flex; flex-direction: column; }
 
   .view { flex: 1; min-height: 0; overflow-y: auto; padding: var(--ui-space-6) var(--ui-space-5) var(--ui-space-5); }
@@ -472,6 +476,8 @@
   @keyframes skeleton { 50% { opacity: 0.55; } }
   .bal-usd { margin-top: var(--ui-space-2); font-size: var(--ui-text-xs); color: var(--ui-muted); font-variant-numeric: tabular-nums; }
   .merge-note { margin-top: var(--ui-space-2); font-size: var(--ui-text-xs); color: var(--ui-muted); }
+  #silence { margin-top: var(--ui-space-3); font-size: var(--ui-text-xs); }
+  #silence p { margin: 0 0 var(--ui-space-2); }
   /* a failed read (popup-balance.ts balanceFailed): the earlier amount dimmed with the caption under it, or, with none, the
      caption alone in the amount's place, at the caption scale; the refresh button beside it retries */
   .bal-xl.stale { color: var(--ui-muted); }

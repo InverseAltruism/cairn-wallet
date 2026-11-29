@@ -10,7 +10,7 @@ import { forgetTokenMeta } from "./popup-assets.js";
 import { renderCoinsInfo } from "./popup-coins.js";
 import { render } from "./popup-render.js";
 import { DEFAULT_API, isLoopbackUrl, serverOrigin } from "../core/sources.js";
-import { SERVER_BUTTONS, SERVER_FIELD, hostOf, sentenceOf, type SentenceKey } from "./sentences.js";
+import { SERVER_BUTTONS, SERVER_FIELD, TONE_CLASS, hostOf, sentenceOf, type SentenceKey } from "./sentences.js";
 import type { ServerCheck } from "../core/userserver.js";
 import type { ServerStatus } from "../core/wallet.js";
 
@@ -83,7 +83,6 @@ const WHY_LINE = { noAnswer: "X15", behind: "X15_BEHIND", otherNetwork: "X16" } 
 function failedLine(c: Exclude<Check, { ok: true }>): string {
   return lineHtml(c.why === "address" ? ADDRESS_LINE[c.problem] : WHY_LINE[c.why]);
 }
-const TONE_CLASS = { grey: "callout", amber: "callout caution", red: "callout danger" } as const;
 function lineHtml(key: SentenceKey, host = ""): string {
   const s = sentenceOf(key, undefined, { host });
   return `<div class="${TONE_CLASS[s.tone]}" data-line="${key}">${escapeHtml(s.text)}</div>`;

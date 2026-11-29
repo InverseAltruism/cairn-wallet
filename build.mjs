@@ -93,6 +93,7 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
 writeFileSync("dist/manifest.json", JSON.stringify({ ...JSON.parse(readFileSync("public/manifest.json", "utf8")), version: PKG_VERSION }, null, 2) + "\n");
 cpSync("src/popup/popup.html", "dist/popup.html");
 cpSync("src/popup/approve.html", "dist/approve.html");
+cpSync("src/popup/help-server.html", "dist/help-server.html");
 cpSync("src/popup/popup.css", "dist/popup.css");
 cpSync("src/popup/icons.svg", "dist/icons.svg");
 cpSync("src/popup/icons.LICENSE.txt", "dist/icons.LICENSE.txt");

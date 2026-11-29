@@ -129,6 +129,17 @@ export function replyOfError(e: unknown): HostReply<never> {
 const HEDGED = new Set<Kind>(["unprovable", "proven"]);
 const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5xx"]);
 
+/** How a read ended for Cairn's servers: a default answered; every default failed; neither (a 429, a failed proof). */
+export type DefaultsRead = "answered" | "failed" | "neither";
+/** A default's reply for the notice (silence.ts): an answer clears it; a 429 (busy) or a failed proof (a hint for a block
+ *  the host does not hold can cause one) says nothing; any other reply is a server not working. */
+const FOR_NOTICE: { readonly [C in ReplyClass]: DefaultsRead } = { transport: "failed", timeout: "failed", redirect: "failed", "5xx": "failed", "4xx": "failed", malformed: "failed", busy: "neither", proof: "neither", answer: "answered" };
+let recorder: ((r: DefaultsRead) => void) | null = null;
+/** Installs the recorder of how each read ended for Cairn's servers (the background's, at start); it is called, never
+ *  awaited. */
+export function setDefaultsRecorder(f: ((r: DefaultsRead) => void) | null): void { recorder = f; }
+const noteDefaults = (r: DefaultsRead) => { try { recorder?.(r); } catch (e) { console.warn("[hosts] the defaults' recorder threw:", e); } };
+
 /**
  * Asks the hosts for one request and returns what the table decides.
  *
@@ -177,6 +188,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
   return new Promise((resolve, reject) => {
     const asked = new Map<Host, { reply: Promise<HostReply<T>>; ctl: AbortController }>();
     const cells = new Map<Host, Cell>();
+    const classes = new Map<Host, ReplyClass>();
     const parties: { value: T; host: Host }[] = [];
     let nextDefault = 0, userAsked = false, settled = false, pending = 0, byUser = false;
     let hedge: ReturnType<typeof setTimeout> | undefined, wait: ReturnType<typeof setTimeout> | undefined;
@@ -192,6 +204,13 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
     // The user's server may answer only while no default answered and every default reply so far admits it.
     const userAdmitted = () => defaultReplies().every((c) => c === "next");
     const allDefaultsReplied = () => defaults.every((h) => cells.has(h));
+    // The read ends for the notice at a default's answer, or once every default replied without one.
+    const forNotice = (cls: ReplyClass) => {
+      const of = (d: Host) => FOR_NOTICE[classes.get(d)!];
+      if (FOR_NOTICE[cls] === "answered") return noteDefaults("answered");
+      if (!allDefaultsReplied() || defaults.some((d) => of(d) === "answered")) return;
+      noteDefaults(defaults.every((d) => of(d) === "failed") ? "failed" : "neither");
+    };
     // Invariant 22: the user's server decided an unprovable read that every default failed by not working (each
     // default's reply admitted it).
     const checkSoon = () => {
@@ -232,6 +251,8 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         const cls = classOf(reply), cell: Cell | undefined = (row as Partial<Record<string, Cell>>)[cls];
         if (cell === undefined || cell === "invalid") { fail(new Error(`askHosts: a ${String(cls)} reply is not admitted for a ${kind} request`)); return; }
         cells.set(h, cell);
+        classes.set(h, cls);
+        if (h.role === "default") forNotice(cls);
         // The windows move on every reply the read weighed, one after the decision included.
         if (hedged && h.clearsMarks && h.role === "default") {
           // A proven read opens the main host's window only when it is not working: a 4xx, a malformed body or a

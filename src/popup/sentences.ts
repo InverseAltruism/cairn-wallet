@@ -7,8 +7,8 @@ export type Tone = "grey" | "amber" | "red";
 export type Sentence = { text: string; tone: Tone; details: string };
 /** The variable parts a line or its Details names, already formatted by the caller: `{amount}` and `{cap}` are
  *  "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{host}` a server's host
- *  name in full ("node.example.org"). */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string };
+ *  name in full ("node.example.org"), `{day}` noticeDay's. */
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
@@ -84,6 +84,9 @@ export const SENTENCES = {
   SERVER_NOT_SAVED: { text: "Couldn't save this change, so it may not last.", tone: "amber", details: "Your browser didn't store it, so the wallet may go back to the earlier setting. Try again." },
   API_LOCAL: { text: "Using {host} on this computer instead of Cairn's server.", tone: "grey", details: "A Cairn API or CairnX API on this computer, saved in Settings by an earlier version." },
   MR_OTHER: { text: "Cairn's server refused this payment. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused and the backup server had not answered in 4 s." },
+  // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
+  M13: { text: "Cairn's servers are unreachable. Using {host}.", tone: "grey", details: "Every read of Cairn's servers has failed for 7 days or more, the last one included; your server is saved." },
+  M14: { text: "Cairn's servers are unreachable since {day}. Add a server to keep using the wallet.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more, the last one included." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;
 /** [A19]'s two buttons in a send review: the review's Confirm and Back, relabelled while the line is shown. */
@@ -103,6 +106,12 @@ export const hostOf = (origin: string): string => { try { return new URL(origin)
 export const SERVER_FIELD = { label: "Custom server", hint: "https://node.example.org", save: "Save" } as const;
 export const SERVER_BUTTONS = { retry: "Try again", first: "Use this server first", confirm: "Confirm", use: "Use this server", cancel: "Cancel", remove: "Remove", useCairn: "Use Cairn's server" } as const;
 export type ReviewButtons = { readonly confirm: string; readonly back: string };
+/** [M14]'s two buttons. */
+export const NOTICE_BUTTONS = { add: "Add a server", help: "What is this?" } as const;
+/** {day} of [M14]: the UTC day in one English form ("12 March 2027") whatever the browser's language. */
+export const noticeDay = (ms: number): string => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(ms);
+/** The callout class of each tone. */
+export const TONE_CLASS = { grey: "callout", amber: "callout caution", red: "callout danger" } as const;
 
 // The codes worded wherever they appear; any other code keeps the engine's own text in a flow whose lines are not built
 // yet (names, merges, posts, seals, fills).
@@ -137,7 +146,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
  *  machine code's shape, never a server's text. */
 export function sentenceOf(key: SentenceKey, code?: unknown, vars: Vars = {}): Sentence {
   const s: Sentence = SENTENCES[key];
-  const fill = (t: string) => t.replace(/\{(amount|cap|name|pct|blocks|host)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
+  const fill = (t: string) => t.replace(/\{(amount|cap|name|pct|blocks|host|day)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
   const details = fill(s.details);
   return { ...s, text: fill(s.text), details: typeof code === "string" && CODE_SHAPE.test(code) ? `${details} (${code})` : details };
 }
