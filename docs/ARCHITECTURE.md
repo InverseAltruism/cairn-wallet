@@ -135,7 +135,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   errors `NetError` cap past 16 MiB from a remote host (a node on this computer has no cap unless the caller names
   one) and that the timer and the caller's signal cover until it ends (a declared length over the cap returns the
   status too, the body erroring on its first read; a failure while the body is read is a `NetError` carrying the
-  platform's error, a TimeoutError or AbortError keeping its name), `NetError`
+  platform's error, a TimeoutError or AbortError keeping its name; the answer's own `json()`, `text()` and
+  `arrayBuffer()` read the body through its reader, because Chrome's would report any such error as "Failed to
+  fetch", and `blob()`, `formData()`, `bytes()` and `clone()` throw), `NetError`
   with its class (origin, transport, timeout, redirect, cap); `csdClient`, the one way to build the vendored node
   client, whose requests end at its `timeoutMs`.
 - `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node

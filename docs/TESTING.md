@@ -64,6 +64,9 @@ measurements the approval window's layout tests share (`measure`, `settle`, the 
 playwright-core's) on a temporary persistent profile, with the DevTools port the OS picks, so it can send SIGKILL to
 that one PID mid-write and relaunch on the same profile.
 
+A rule about what an error is when a caller gets it (its class, its name) is pinned in Chrome as well as in Node: Chrome
+rewraps errors that Node passes through (`net-body-chrome` for netFetch's body).
+
 Not part of `npm test`:
 
 - `node scripts/ux-shots.mjs`: the UI harness (a headless walk with zero-page-error and element-ID assertions).
