@@ -130,8 +130,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   routes below them, and `originAllowed`, the set a request may go to: the default hosts and a loopback node, as the
   manifest's `connect-src` admits them.
 - `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
-  `credentials: "omit"`, the timeouts (12 s for a read, 20 s for a POST, unless the caller names one), a remote
-  host's body read to at most 16 MiB (a node on this computer has no cap unless the caller names one), `NetError`
+  `credentials: "omit"`, the timeouts (12 s for a read, 20 s for a POST, unless the caller names one; Infinity sets
+  none, as for `/api/domains`), the answer returned with its headers as `fetch` returns it, its body a stream that
+  errors `NetError` cap past 16 MiB from a remote host (a node on this computer has no cap unless the caller names
+  one) and that the timer and the caller's signal cover until it ends, `NetError`
   with its class (origin, transport, timeout, redirect, cap); `csdClient`, the one way to build the vendored node
   client, whose requests end at its `timeoutMs`.
 - `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node
