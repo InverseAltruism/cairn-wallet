@@ -216,17 +216,17 @@ await tick(); await flush(); await settle();
 const blockRe = /not registered, so the renewal would be ignored on-chain/;
 check("(6a) setup: on a FIRST paint Approve is live at the 700ms timer while the verdict is still in flight (the gate fails OPEN by design: approval never gains a hard network dependency, and resolve() awaits the verdict as the belt)",
   registry.get("btn-approve").disabled === false);
-await settle(700);                       // the verdict lands (1.2s fetch)
+await settle(1900);                      // the verdict lands: the main host's 404 (1.2s), then the other default's (1.2s)
 check("(6a) baseline: a 404 nrenew paints the BLOCKING note", blockRe.test(registry.get("req").innerHTML));
 check("(6a) baseline: and the landed verdict DISABLES Approve", registry.get("btn-approve").disabled === true);
-check("(6a) the gate fetched once", nameFetches === 1);
+check("(6a) the gate read the main host and, on its clean 404, the other default host (core/namegate.ts readNameRecordChecked)", nameFetches === 2);
 
 state.unlocked = false; await tick(); await flush();
 state.unlocked = true;  await tick(); await flush(); await settle();   // 800ms: past the 700ms timer, INSIDE the window a re-armed 1.2s fetch would still be in flight
 check("(6b) W8: the BLOCKING note is re-attached after the unlock repaint", blockRe.test(registry.get("req").innerHTML));
 check("(6b) HAPPY-PATH: Approve is STILL DISABLED at the repaint's own 700ms re-enable timer (THE TRAP: re-arming the gate here would clear nfinBlocked, and this button would go live on a request the gate had already BLOCKED until a fresh verdict landed)",
   registry.get("btn-approve").disabled === true);
-check("(6c) HAPPY-PATH: the unlock repaint fired ZERO new gate fetches", nameFetches === 1);
+check("(6c) HAPPY-PATH: the unlock repaint fired ZERO new gate fetches", nameFetches === 2);
 await settle(700);                       // drain any verdict a mutation may have put in flight
 fetchDelayMs = 0;
 
@@ -235,12 +235,12 @@ console.log("\nPAIRED HAPPY-PATH (W8): an ungated request is unchanged and inher
 state.pending = [sendReq("g3", RCPT_B, 1_00000000)];
 await tick(); await flush(); await settle();
 check("(7) a plain send after a gated request carries NO gate note", !blockRe.test(registry.get("req").innerHTML) && !noteRe.test(registry.get("req").innerHTML));
-check("(7) ...fires no gate fetch", nameFetches === 1);
+check("(7) ...fires no gate fetch", nameFetches === 2);
 check("(7) ...and Approve is enabled again (the block belonged to the previous request)", registry.get("btn-approve").disabled === false);
 nameRecord = { name: "satoshi", owner: ME, pending: true };
 state.pending = [nrenewReq("g4")];
 await tick(); await flush(); await settle();
-check("(7) a genuinely NEW nrenew request DOES re-arm the gate (one new fetch)", nameFetches === 2);
+check("(7) a genuinely NEW nrenew request DOES re-arm the gate (one new fetch)", nameFetches === 3);
 check("(7) ...and paints its own verdict", noteRe.test(registry.get("req").innerHTML));
 check("(7) the window was never closed during the W8 section", closes() === 0);
 

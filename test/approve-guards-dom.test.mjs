@@ -130,7 +130,8 @@ state.pending = [nrenewReq("g1")];
 await tick(); await flush(); await settle();
 check("(2) setup: Approve is armed while the verdict is still in flight (fail-open by design)", approveBtn().disabled === false);
 click("btn-approve");
-await settle(1000);            // the verdict lands while resolve() awaits it
+// the verdict lands while resolve() awaits it: the main host's 404, then the other default host's 404 (each 1.5 s here)
+await settle(2600);
 check("(2a) the click is refused: nothing reaches the signer", resolves.length === 0);
 check("(2a) the refusal shows the gate's reason", /not registered/.test(registry.get("msg").textContent) && registry.get("msg").className === "msg err");
 check("(2a) the request is not consumed: its view is still shown", registry.get("view-req").hidden === false);
