@@ -40,7 +40,8 @@ const normName = (name: unknown): string => String(name || "").toLowerCase().rep
 /**
  * The served `/resolve` answer for `nm`: a 200 response, "notRegistered", or null when no host answered. With the
  * default trade API (either default host's) the hosts of sources.ts are asked (hosts.ts): a 404 is the answer
- * "not registered" only from the main host, and busy from any other, so no other host's word refuses a name; the
+ * "not registered" only from the main host and only as the route's reply, and busy from any other, so no other host's
+ * word refuses a name; the
  * wallet's own trade API is read through `tradeGet`, the others through foregroundFetch, 12 s each (above the proxy's
  * 10 s upstream wait). With the user's server first it is asked beside the defaults (askBeside). With another trade
  * API (a node on this computer) it is read first and clarvis on its failure; only a positive answer of clarvis counts.
@@ -58,7 +59,15 @@ async function servedResolve(wallet: NameIo, nm: string): Promise<Served | "notR
       try {
         const base = routeOf(h, TRADE_PATH);
         const r = base === own ? await wallet.tradeGet(path) : await foregroundFetch(base + path, { timeoutMs: 12_000 });
-        if (r.status === 404) return h.clearsMarks ? { answer: "notRegistered" } : { busy: null };
+        if (r.status === 404) {
+          if (!h.clearsMarks) return { busy: null };
+          // "not registered" is the route's reply: a JSON object with ok false that names this name or none (the
+          // resolver's body since 2026-06). Any other 404 (a parking page, an empty body) is a server not working.
+          let j: unknown = null;
+          try { j = await r.json(); } catch (e) { if (!(e instanceof SyntaxError)) return replyOfError(e); }
+          const o = j !== null && typeof j === "object" && !Array.isArray(j) ? (j as { ok?: unknown; name?: unknown }) : null;
+          return o && o.ok === false && (!("name" in o) || o.name === nm) ? { answer: "notRegistered" } : replyOfError(new StatusError(path, r));
+        }
         if (!r.ok) return replyOfError(new StatusError(path, r));
         // The body is read inside the host's read: a 200 whose body is cut off, is not JSON or names no address (and no
         // lapse) is that host's malformed reply, and the next host is asked.

@@ -200,8 +200,15 @@ test/provider-discovery.test.mjs pins the discovery part.
 
 `askHosts(kind, first, read)` asks the hosts of `sources.ts` for one read and returns what `TABLE` decides: per
 kind (unprovable, proven, names; a submit goes through `submitEach`, a fixed-host request through `netFetch` on its
-one base) and reply class (transport, timeout, redirect, 5xx, busy, malformed,
-proof, answer), an answer, the next host, busy or wrong, as the WL3 design's ordering rule sets them. `first` (the
+one base) and reply class (transport, timeout, redirect, 5xx, 4xx, busy, malformed,
+proof, answer), an answer, the next host or busy, as the WL3 design's ordering rule sets them. Busy is a 429, a working
+server refusing this client, and keeps the user's server out of an unprovable or names read; a 4xx the route gives no
+meaning and a body that is not the route's reply (a lapsed domain's parking page, a blocking proxy's 403, a gone
+route's 404) are a server not working, like a 5xx, so the user's server is asked (test/hosts-notworking.test.mjs).
+Route meanings stay with their routes: the main host's 404 on `/resolve` is "not registered" only as the route's reply
+(a JSON object with `ok` false that names this name or none, the resolver's body since 2026-06; a parking page's or an
+empty 404 is a server not working), another default's 404 is busy (`names.ts`), and a submit's answers are verdicts
+(`submitverdict.ts`). `first` (the
 defaults, or the user's server) is chosen at the call site and never read from storage: the account reads in
 `node.ts` (a review's tip, proposals, the balance, a spend's coin list, the merge preview) pass `sources.ts`
 `first()`, and the reconcile's reads pass the defaults. `first()` is `"user"` only when a user's server is set
@@ -212,8 +219,8 @@ reads, a merge row's balance included, keep the defaults. With three or more def
 failing after the second was started leaves the third to its `HEDGE_MS`. Three windows, each 60 s and kept in the
 worker's memory: the main host last among the defaults after it failed a hedged read or another default answered
 first; in the default order and per kind, the user's server asked at `HEDGE_MS` instead of `U_WAIT_MS` (still only
-while every default reply admits it) after it decided an unprovable read every default failed by transport,
-timeout, redirect or 5xx, those failures coming before its answer or after it (any default answer ends it); in the user's order, the user's server after the defaults,
+while every default reply admits it) after it decided an unprovable read every default failed by not working (every
+reply the next host's), those failures coming before its answer or after it (any default answer ends it); in the user's order, the user's server after the defaults,
 asked whatever their classes, after it gave a hedged read no answer (a proven read: only transport, timeout,
 redirect or 5xx) or a default answered first (its answer ends it). The decision
 aborts no request, so a late answer still moves the windows; a read's signal aborts only when the caller stops that
@@ -226,10 +233,10 @@ not working (its transport, timeout, redirect or 5xx on a hedged read, no answer
 merely by another default answering first; the light source's header page runs read it (test/hosts-table.test.mjs
 21). Its one timestamp (`mainDownUntil`) is the least state that tells the two apart. With no default a user's server is asked at once, and with no host the
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
-refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5xx and a 4xx as busy with its
-Retry-After, another error carrying a numeric HTTP error `status` (the vendored `CsdClient` throws those) the same
-way, the platform's TimeoutError or AbortError (the vendored client's own timer) as timeout, anything else as
-malformed. A node on this computer as the RPC is read alone and is its own main host (`mainBase`).
+refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5xx, a 429 as busy with its
+Retry-After and any other 4xx as 4xx, another error carrying a numeric HTTP error `status` (the vendored `CsdClient`
+throws those) the same way, the platform's TimeoutError or AbortError (the vendored client's own timer) as timeout,
+anything else as malformed. A node on this computer as the RPC is read alone and is its own main host (`mainBase`).
 `firstAnswer(rpc, read, first)` is `askHosts` with the unprovable row: it returns the first answer
 with its host's RPC base, `more` (another default host is there to ask) and `later()`, the other default hosts'
 answers on demand, reusing a read askHosts started;
@@ -373,8 +380,8 @@ Beside it:
     acquisition), taken from the list: the defaults, the main host last while `mainNotWorking()`, then a user's server.
     A 429 or a 502/503 is retried on that host as with one host (Retry-After capped at 15 s, else 1.2 to 7.2 s steps,
     six retries); the run moves to the next host, for that page and the rest of the run, only when its host is not
-    working (transport, timeout, redirect, or a 5xx after those retries), never on a 429, another 4xx, a malformed page
-    or a chain the wallet refuses, which fail the run as with one host. With the main host throttling, the second host
+    working (transport, timeout, redirect, a 5xx after those retries, or a 4xx other than 429), never on a 429, a
+    malformed page or a chain the wallet refuses, which fail the run as with one host. With the main host throttling, the second host
     is asked no page; with it down, the second carries the run (test/spv-light-hosts.test.mjs,
     test/spv-hostile-hosts.test.mjs).
     Block bodies and spent coins are proven reads: the bind (`spvbind.ts` `bindBlock`, with the signers of the records

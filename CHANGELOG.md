@@ -40,8 +40,8 @@
   proof of work, a block against its verified header, a coin against the transaction that created it. With both
   servers healthy, slow or throttled, the header requests are the ones the wallet sent before, to the main server
   only: a header sync moves to the backup server only when the main server does not work (no connection, no answer
-  in time, a redirect, or a server error after the usual retries), and stays there while the main server is not
-  working. A block read the main server has not answered within 1.5 s, and a chain height it answers with a 429, are
+  in time, a redirect, a server error after the usual retries, or a refusal other than throttling), and stays there
+  while the main server is not working. A block read the main server has not answered within 1.5 s, and a chain height it answers with a 429, are
   also asked of the backup server. A chain height the backup server gives first does not decide a check against a
   name's newest record while the main server works: the check takes the main server's answer to the same request
   (a main server answering in 3 s: the check takes 3 s, as before). The costs: while the main server is down, a

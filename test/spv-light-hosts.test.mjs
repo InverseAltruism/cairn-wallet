@@ -15,9 +15,9 @@
 //       second host first, as a StatusError 503 from a netFetch read does.
 //   (6) a user's server in the list (a test host) with both defaults healthy: it is asked nothing (invariant 18; the
 //       light source keeps the default order).
-//   (7) the main host's 404 on every page does not move the run (a 4xx is no host not working): the check fails with
-//       it and the second host is asked no page. A block body every host fails, each with its own status: the error
-//       names the main host's (the host order of a read down the list).
+//   (7) the main host's 404 on every page moves the run (a 4xx other than 429 is a server not working): the check
+//       verifies from the second host. A block body every host fails, each with its own status: the error names the
+//       main host's (the host order of a read down the list).
 //   (8) a tip that is not a height from the main host: malformed, the second host's tip decides.
 //   (9) the run's host 429 with Retry-After 60 on the later pages: each wait is the 15 s cap, never 60 s.
 //   (10) a user's server in the list: both defaults down, its header pages carry the check (it is the last host of a
@@ -26,8 +26,8 @@
 //   (11) every default's pages not working (the main host's 503 for good, the second host's 500): the check fails with
 //        the last host's own error, not "no host".
 // Mutations (each red): a 429 moving the run (3); a 5xx not moving it (3); replyOfError without the plain status (5);
-// the light source asking in the user's order (6); a 404 moving the run, or a failure reported in reverse host order
-// (7); the tip read as a proven read (10); a run past its last host (11).
+// the light source asking in the user's order (6); a 404 not moving the run, or a failure reported in reverse host
+// order (7); the tip read as a proven read (10); a run past its last host (11).
 // Run: npx tsx test/spv-light-hosts.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -158,9 +158,9 @@ const LADDER = [1_200, 2_400, 3_600, 4_800, 6_000, 7_200];
 }
 // (7) the main host's 404 on every page; then a block body that every host fails with its own status.
 {
-  const r = await scenario({}, { H1: (p) => (p.includes("/api/headers/") ? json(404, { ok: false }) : undefined), H2: (p) => (p.includes("/api/headers/") ? json(400, { ok: false }) : undefined) });
+  const r = await scenario({}, { H1: (p) => (p.includes("/api/headers/") ? json(404, { ok: false }) : undefined) });
   const h2Pages = r.h2.filter((l) => l.includes("/api/headers/")).length;
-  check(`(7) the main host's 404 on every page: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}; the second host asked ${h2Pages} pages`, r.v.verified === false && /\/api\/headers 404/.test(r.v.reason ?? "") && h2Pages === 0);
+  check(`(7) the main host's 404 on every page: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}; the second host asked ${h2Pages} pages`, r.v.verified === true && r.v.addr === owner && h2Pages > 0);
   nextScenario();
   mode = {};
   const src = await build();
