@@ -17,6 +17,13 @@
 //   (6) a user's server's coin list confirms nothing and claims nothing: through the reconcile's own balance read with
 //       the defaults down, through the popup's call (the wallet keeps a handed-over user's server one), and beside the
 //       second default's pass; paired, the second default's list handed over confirms a plain merge.
+//   (7) lock or reset during a pass leaves no record; a wallet created after a reset finds none.
+//   (8) no default answering and a user's server naming the block: a proof settles a plain merge too, once per tip; a
+//       block without it settles nothing; with a default answering no proof starts for a plain row.
+//   (9) the record holds only rows open now: it goes when the last rows settle by the main host's list, and drops a row
+//       that left the history during the outage.
+//   (10) a notice on another default's clock is taken back at the main host's next reading even at the same tip; an
+//       honest one it bears out stays; goneTip is healed like the others; no empty record; no tip drops nothing.
 // Run: npx tsx test/history-clocks.test.mjs   (offline)
 import { TxHistory, histKey, OTHER_CLOCKS_KEY } from "../src/core/history.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -227,6 +234,128 @@ const HIGH = 999_999_999;
   await seedSend(w, { subTip: 6_000 });
   for (let t = 6_001; t <= 6_010; t++) await w.pass({ main: host({ up: false }), backup: host({ tip: t }) }, [{ txid: TX, vout: 0 }], { origin: U.origin, clearsMarks: false, role: "user" });
   check(`(6) beside the second default's pass, the user's server's list naming a maybe send holds back no notice (${clocks(await w.row())})`, (await w.row()).stuck === true);
+}
+
+// (7) the session record against lock and reset: a pass in flight when the wallet locks or resets writes nothing back,
+// and a wallet created after a reset finds no record. The record's read inside the pass is held until lock or reset ran.
+{
+  const gated = () => {
+    const inner = memoryStore();
+    let n = 0, release, held = new Promise((r) => { release = r; });
+    return {
+      store: { async get(k) { if (k === OTHER_CLOCKS_KEY && ++n === 2) await held; return inner.get(k); }, set: (k, v) => inner.set(k, v), del: (k) => inner.del(k) },
+      release: () => release(), reads: () => n,
+    };
+  };
+  for (const how of ["lock", "reset"]) {
+    const g = gated(), local = memoryStore();
+    const wl = new Wallet(local, g.store);
+    const { addr } = await wl.create("history-clocks-pw7");
+    await local.set("txHistory:" + addr, [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: [] }]);
+    nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: 6_000 }) }; reads = {};
+    const pass = wl.pendingMerge([], null, null);
+    for (let i = 0; i < 200 && g.reads() < 2; i++) await new Promise((r) => setTimeout(r, 5));
+    const done7 = how === "lock" ? wl.lock() : wl.reset();
+    await new Promise((r) => setTimeout(r, 20));
+    g.release();
+    await done7; await pass.catch(() => undefined);
+    const left = await g.store.get(OTHER_CLOCKS_KEY);
+    check(`(7) ${how} during a pass (held at the record's read: ${g.reads() >= 2}): the record is gone afterwards (${JSON.stringify(left)})`, g.reads() >= 2 && left === null);
+    if (how === "reset") {
+      const again = new Wallet(local, g.store);
+      await again.create("history-clocks-pw7b");
+      check(`(7) a wallet created after the reset finds no record (${JSON.stringify(await g.store.get(OTHER_CLOCKS_KEY))})`, (await g.store.get(OTHER_CLOCKS_KEY)) === null);
+    }
+  }
+}
+
+// (8) with no default answering and a user's server naming the block, a proof settles a plain merge row too; a block
+// that does not hold the transaction settles nothing; with a default answering no proof starts for a plain row
+{
+  setUserHost(U, false);
+  const MERGE = "0x" + "aa".repeat(32);
+  const proofs = [];
+  const mkP = (ok) => {
+    const store = memoryStore(), session = memoryStore();
+    const hist = new TxHistory(store, { unlocked: () => true, wiped: () => false, addr: () => ADDR, rpc: () => DEFAULT_RPC, provenMined: async (txid, h) => { proofs.push(`${txid.slice(2, 4)}@${h}`); return ok; }, session: () => session });
+    return { store, hist };
+  };
+  const row = { type: "consolidate", txid: MERGE, amount: 10, fee: 1, inputs: [], subTip: 5_995 };
+  const named = { main: host({ up: false }), backup: host({ up: false }), user: host({ status: { [MERGE]: { state: "mined", height: 5_998 } } }) };
+  for (const ok of [true, false]) {
+    const p = mkP(ok);
+    await p.store.set(histKey(ADDR), [{ ...row, ts: Date.now() }]);
+    proofs.length = 0;
+    nextMinute(); hosts = named; reads = {};
+    await p.hist.pendingMerge([], null, null);
+    nextMinute(); reads = {};
+    await p.hist.pendingMerge([], null, null);
+    const r = ((await p.store.get(histKey(ADDR))) || [])[0];
+    check(`(8) the defaults down, the user's server naming the block of a plain merge, the proof ${ok ? "holds" : "fails"}: ${ok ? "settled" : "nothing settled"}, at most one proof at this tip (confirmed ${r.confirmed}; proofs ${proofs.join(" ")})`,
+      (ok ? r.confirmed === true : !r.confirmed) && proofs.length === 1);
+  }
+  const p = mkP(true);
+  await p.store.set(histKey(ADDR), [{ ...row, ts: Date.now() }]);
+  proofs.length = 0;
+  nextMinute(); hosts = { main: host({ up: false }), backup: host(), user: named.user }; reads = {};
+  await p.hist.pendingMerge([], null, null);
+  check(`(8) paired: with the second default answering, no proof starts for a plain row (${proofs.length} proofs)`, proofs.length === 0);
+  setUserHost(null);
+}
+
+// (9) the record holds entries only for rows open now, of accounts that exist now
+{
+  const w = world();
+  const T2 = "0x" + "71".repeat(32), T3 = "0x" + "72".repeat(32);
+  await w.store.set(histKey(ADDR), [TX, T2, T3].map((txid) => ({ type: "send", txid, ts: Date.now(), maybe: true, inputs: [] })));
+  for (let t = 6_000; t <= 6_002; t++) await w.pass({ main: host({ up: false }), backup: host({ tip: t }) });
+  const before = Object.keys((await w.record()) ?? {}).length;
+  // the main host back with its coin list naming every row: they settle by the list alone (no status read), and the
+  // record must go with them
+  nextMinute(); hosts = { main: host({ tip: 6_003 }), backup: host() }; reads = {};
+  await w.hist.pendingMerge([TX, T2, T3].map((txid) => ({ txid, vout: 0 })), null, { origin: "https://cairn-substrate.com", clearsMarks: true, role: "default" });
+  const after = await w.record();
+  check(`(9) the last open rows settled by the main host's list: the record goes with them (${before} entries, then ${JSON.stringify(after)})`, before === 3 && after === undefined);
+  // during an outage, a row that leaves the history leaves the record
+  const w2 = world();
+  await w2.store.set(histKey(ADDR), [TX, T2].map((txid) => ({ type: "send", txid, ts: Date.now(), maybe: true, inputs: [] })));
+  await w2.pass({ main: host({ up: false }), backup: host({ tip: 6_000 }) });
+  await w2.store.set(histKey(ADDR), [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: [] }]);
+  await w2.pass({ main: host({ up: false }), backup: host({ tip: 6_001 }) });
+  const keys = Object.keys((await w2.record()) ?? {});
+  check(`(9) during an outage the record keeps only the rows open now (${keys.map((k) => k.slice(2, 4)).join(" ")})`, keys.length === 1 && keys[0] === TX);
+}
+
+// (10) a notice raised on another default's clock during a blip is taken back when the main host answers again at the
+// same tip; an honest outage's notice that the main host bears out stays; every stored clock above the main host's tip
+// is unset, goneTip included; no empty record is written, and a main host with no tip drops nothing
+{
+  const w = world();
+  await seedSend(w, { subTip: 6_000 });
+  await w.pass({ main: host({ tip: 6_000 }), backup: host() });
+  await w.pass({ main: host({ up: false }), backup: host({ tip: HIGH }) });
+  const raised = (await w.row()).stuck;
+  const again = await w.pass({ main: host({ tip: 6_000 }), backup: host() });
+  check(`(10) the main host back at the same tip: the row read at once and the forged notice taken back (raised ${raised}; ${again.main ?? 0} read; stuck ${(await w.row()).stuck})`, raised === true && (again.main ?? 0) === 1 && !(await w.row()).stuck);
+  const h = world();
+  await seedSend(h, { subTip: 5_990 });
+  await h.pass({ main: host({ tip: 5_995 }), backup: host() });
+  for (let t = 5_996; t <= 6_001; t++) await h.pass({ main: host({ up: false }), backup: host({ tip: t }) });
+  await h.pass({ main: host({ tip: 6_001 }), backup: host() });
+  check(`(10) paired: an honest outage's notice that the main host's clock bears out stays (${clocks(await h.row())})`, (await h.row()).stuck === true);
+  const g = world();
+  await g.store.set(histKey(ADDR), [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: [], goneTip: HIGH }]);
+  await g.pass({ main: host({ tip: 6_000, status: { [TX]: { state: "unknown", definite: true } } }), backup: host() });
+  check(`(10) a stored goneTip above the main host's tip is unset (${(await g.row()).goneTip})`, !((await g.row()).goneTip > 6_000));
+  const e = world();
+  await e.store.set(histKey(ADDR), [{ type: "consolidate", txid: TX, ts: Date.now(), amount: 10, fee: 1, inputs: [], subTip: 5_995 }]);
+  await e.pass({ main: host({ up: false }), backup: host({ tip: 6_000, status: { [TX]: { state: "mined", height: 5_999 } } }) });
+  check(`(10) a pass with nothing left to remember writes no record (${JSON.stringify(await e.session.get(OTHER_CLOCKS_KEY))})`, (await e.session.get(OTHER_CLOCKS_KEY)) === null);
+  const z = world();
+  await seedSend(z);
+  await z.pass({ main: host({ up: false }), backup: host({ tip: 6_000 }) });
+  await z.pass({ main: host({ tip: 0 }), backup: host({ up: false }) });
+  check(`(10) a main host answering no tip drops nothing (${JSON.stringify(await z.record())})`, (await z.record())?.[TX]?.sub === 6_000);
 }
 
 done("history-clocks");

@@ -42,8 +42,9 @@ type From = "main" | "default" | "none";
 /** Another default's clocks for one row, from a pass the main host did not answer. */
 type OtherClocks = { chk?: number; sub?: number; claim?: number };
 /** The session record of those clocks, per account: never written into a history row or local storage, gone at
- *  browser restart, deleted at lock, and so at reset, which locks first (Wallet.clearSession). It gates nothing the main host does: the
- *  main host's first reading replaces it. */
+ *  browser restart, deleted at lock, and so at reset, which locks first (Wallet.clearSession). One serialized path
+ *  writes it (otherWrite), and a pass that began before the last clear writes nothing. It gates nothing the main host
+ *  does: the main host's first reading replaces it. */
 export const OTHER_CLOCKS_KEY = "inclusionOther";
 
 // Per-account transaction history in the store under histKey(addr): the recording chokepoint (maybeRecord),
@@ -64,10 +65,28 @@ export class TxHistory {
     if (!s) { this.otherMem = all; return; }
     await s.set(OTHER_CLOCKS_KEY, all).catch((e: unknown) => console.warn("[history] another host's clocks not kept for the session:", e));
   }
-  /** Drops the session record of another default's clocks (at lock and reset). */
-  async clearOtherClocks(): Promise<void> {
-    this.otherMem = {};
-    await this.w.session?.()?.del(OTHER_CLOCKS_KEY).catch((e: unknown) => console.warn("[history] another host's clocks not cleared:", e));
+  // The record's one writer: each change runs in turn and is decided when it runs. A change made for a pass that began
+  // before the last clear (`gen` older than otherGen), or while the wallet is locked, writes nothing.
+  private otherGen = 0;
+  private otherChain: Promise<void> = Promise.resolve();
+  private otherWrite(gen: number, change: (all: Record<string, Record<string, OtherClocks>>) => Record<string, Record<string, OtherClocks>> | null): Promise<void> {
+    const run = this.otherChain.then(async () => {
+      if (gen !== this.otherGen || !this.w.unlocked()) return;
+      const next = change(await this.otherAll());
+      if (next) await this.otherSave(next);
+    });
+    this.otherChain = run.then(() => undefined, () => undefined);
+    return run;
+  }
+  /** Drops the session record of another default's clocks (at lock, and so at reset); no earlier pass writes it back. */
+  clearOtherClocks(): Promise<void> {
+    this.otherGen++;
+    const run = this.otherChain.then(async () => {
+      this.otherMem = {};
+      await this.w.session?.()?.del(OTHER_CLOCKS_KEY).catch((e: unknown) => console.warn("[history] another host's clocks not cleared:", e));
+    });
+    this.otherChain = run.then(() => undefined, () => undefined);
+    return run;
   }
   // Class A durability (P75-6): this write chain and the sealed-claims one follow the Wallet's persistChain idiom.
   // EVERY read-modify-write of a per-account history / sealed-claims list rides its chain, so two
@@ -309,6 +328,7 @@ export class TxHistory {
   async pendingMerge(utxos?: { txid: string; vout?: number }[], via?: "backup", host?: { readonly clearsMarks: boolean; readonly role?: string }): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
     const quiet = { pending: false, amount: 0, maybe: false, stuck: false };
     const addr = this.w.addr(), k = histKey(addr); // captured once (F5): history, latch and balance stay on ONE account
+    const gen = this.otherGen;   // a lock or reset after this point: the pass writes nothing to the session record
     // pre-read ONLY for the early return, the fetch decision and the read list; the chained work RE-READS fresh.
     const peek: any[] = (await this.store.get(k)) || [];
     const hasCandidates = peek.some(isMergeCandidate);
@@ -336,8 +356,7 @@ export class TxHistory {
       // back clobbered anything recorded during them (P75-6 correction 1).
       const h: any[] = (await this.store.get(k)) || [];
       const { from } = reads, mainPass = from === "main", defaultPass = from === "default";
-      const otherAll = defaultPass || mainPass ? await this.otherAll() : {};
-      const other: Record<string, OtherClocks> = defaultPass ? { ...(otherAll[addr] ?? {}) } : {};
+      const other: Record<string, OtherClocks> = defaultPass ? { ...((await this.otherAll())[addr] ?? {}) } : {};
       let dirty = false;
       for (const e of h) {
         if (!isOpenRow(e)) continue;
@@ -394,8 +413,8 @@ export class TxHistory {
         }
       }
       // The main host's reading replaces the record; another default's pass keeps its clocks there.
-      if (mainPass && otherAll[addr]) { const rest = { ...otherAll }; delete rest[addr]; await this.otherSave(rest); }
-      if (defaultPass) await this.otherSave({ ...otherAll, [addr]: other });
+      if (mainPass) await this.otherWrite(gen, (all) => { if (!all[addr]) return null; const rest = { ...all }; delete rest[addr]; return rest; });
+      if (defaultPass) await this.otherWrite(gen, (all) => ({ ...all, [addr]: other }));
       let amount = 0, maybe = false, pending = false, stuck = false;
       for (const e of h) {
         if (!isMergeCandidate(e)) continue;
