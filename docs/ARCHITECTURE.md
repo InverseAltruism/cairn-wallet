@@ -202,22 +202,38 @@ test/provider-discovery.test.mjs pins the discovery part.
 kind (unprovable, proven, names; a submit goes through `submitEach`, a fixed-host request through `netFetch` on its
 one base) and reply class (transport, timeout, redirect, 5xx, busy, malformed,
 proof, answer), an answer, the next host, busy or wrong, as the WL3 design's ordering rule sets them. `first` (the
-defaults, or the user's server) is chosen at the call site and never read from storage; every call site passes the
-defaults. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
+defaults, or the user's server) is chosen at the call site and never read from storage: the account reads in
+`node.ts` (a review's tip, proposals, the balance, a spend's coin list, the merge preview) pass `sources.ts`
+`first()`, and the reconcile's reads pass the defaults. `first()` is `"user"` only when a user's server is set
+with `setUserHost(host, true)`; nothing calls the setter before the server field (pull request 4), so the list is
+the two defaults and the order the default order (test/hosts-account-order.test.mjs pins that); the reconcile's
+reads, a merge row's balance included, keep the defaults. With three or more defaults the next one is asked
+`HEDGE_MS` after the one before, or at once when the latest one asked replies without an answer: the main host
+failing after the second was started leaves the third to its `HEDGE_MS`. Three windows, each 60 s and kept in the
+worker's memory: the main host last among the defaults after it failed a hedged read or another default answered
+first; in the default order and per kind, the user's server asked at `HEDGE_MS` instead of `U_WAIT_MS` (still only
+while every default reply admits it) after it decided an unprovable read every default failed by transport,
+timeout, redirect or 5xx, those failures coming before its answer or after it (any default answer ends it); in the user's order, the user's server after the defaults,
+asked whatever their classes, after it gave a hedged read no answer (a proven read: only transport, timeout,
+redirect or 5xx) or a default answered first (its answer ends it). The decision
+aborts no request, so a late answer still moves the windows; a read's signal aborts only when the caller stops that
+host (`later()`), and a stopped request is no reply: it moves no window; nor does a request `later()` makes after
+the decision, in either direction (the windows move on the replies the read weighed). `setUserHost` stores a frozen copy by the
+URL's origin and refuses a default's origin however it is spelt. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
 the last default reply once a default answered; a proven read opens the main-host-last window only on the main
 host's transport, timeout, redirect or 5xx. With no default a user's server is asked at once, and with no host the
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
 refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5xx and a 4xx as busy with its
 Retry-After, the platform's TimeoutError or AbortError (the vendored client's own timer) as timeout, anything else
-as malformed. `hostsFor(rpc)` is the default RPC and `BACKUP_RPC` for the
-default RPC, else the RPC alone. `firstAnswer(rpc, read)` is `askHosts` with the unprovable row and the default
-order: it asks the preferred host, the other after `HEDGE_MS` or on the preferred host's failure, and returns the
-first answer with its host; a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through
+as malformed. `hostsFor(rpc)` is the default hosts' RPC bases for the default RPC, else
+the RPC alone. `firstAnswer(rpc, read, first)` is `askHosts` with the unprovable row: it returns the first answer
+with its host's RPC base, `more` (another default host is there to ask) and `later()`, the other default hosts'
+answers on demand, reusing a read askHosts started;
+a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through
 it; a step that must stay on one host passes the host it got: a spend's source reads (`selectVerified`, `consolidate`) and a reconcile pass
-(`history.ts` `inclusionReads`). `balance()` adds `via: "backup"` when the second host answered. `firstAnswerThen`
-(on `firstAnswer`) also hands back the other hosts' answers on demand, reusing a read firstAnswer started: a refused spend selection is
-made again whole from the other host (`selectVerified`, `consolidate`). `firstAnswerUnless(rpc, read, enough,
-waitMs)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
+(`history.ts` `inclusionReads`). `balance()` adds `via: "backup"` when the second host answered. With `later()` a
+refused spend selection is made again whole from another default host (`selectVerified`, `consolidate`).
+`firstAnswerUnless(rpc, read, enough, waitMs, first)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
 of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS) and the merge sheet's preview
 (`consolidatePreview(..., forMerge)`; Settings' coin count asks for no spend and reads with firstAnswer). It answers as soon as
 nothing still running can change the answer and aborts the reads still running then, so none holds the foreground

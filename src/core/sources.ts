@@ -21,8 +21,29 @@ export const A2: Host = { origin: "https://clarvis.cairn-substrate.com", zone: "
 /** The default hosts in the default order. */
 export const DEFAULT_HOSTS: readonly Host[] = [A1, A2];
 
-/** The hosts askHosts (hosts.ts) iterates: the defaults, and from a later release the user's server. */
-export function hostList(): readonly Host[] { return DEFAULT_HOSTS; }
+// The user's server and whether the user put it first. Nothing in this build sets them, so the list is the defaults
+// and every order the default order.
+let userHost: Host | null = null, userFirst = false;
+
+/** The hosts askHosts (hosts.ts) iterates: the defaults, then the user's server when one is set. */
+export function hostList(): readonly Host[] { return userHost ? [...DEFAULT_HOSTS, userHost] : DEFAULT_HOSTS; }
+
+/** The order of the account reads and submits: "user" only when a user's server is set and the user put it first. */
+export function first(): "defaults" | "user" { return userHost && userFirst ? "user" : "defaults"; }
+
+/** Sets the user's server, or none. Its origin must be one netFetch allows (a node on this computer until the server
+ *  field widens the allowlist) and no default's; it is stored as the URL's origin, with its zone and machine, as a
+ *  user's server that clears no mark, frozen. */
+export function setUserHost(host: Host | null, putFirst = false): void {
+  if (!host) { userHost = null; userFirst = false; return; }
+  let origin: string;
+  try { origin = new URL(String(host.origin)).origin; } catch { origin = ""; }
+  const named = (x: unknown) => typeof x === "string" && x.length > 0;
+  if (!origin || origin === "null" || !originAllowed(origin) || DEFAULT_HOSTS.some((h) => h.origin === origin) || !named(host.zone) || !named(host.machine))
+    throw new Error(`setUserHost: not a user's server: ${String(host.origin)}`);
+  userHost = Object.freeze({ origin, zone: host.zone, machine: host.machine, role: "user", clearsMarks: false });
+  userFirst = putFirst;
+}
 
 export const RPC_PATH = "/api/rpc";
 export const TRADE_PATH = "/trade/api";

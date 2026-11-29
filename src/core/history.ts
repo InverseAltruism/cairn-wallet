@@ -286,7 +286,7 @@ export class TxHistory {
     // Nothing to derive AND nothing reconcilable against a caller-supplied utxo set: no network at all.
     if (!hasCandidates && !(utxos && peek.some(isOpenRow))) return quiet;
     let set = utxos, setByMain = via !== "backup";
-    if (!set) { try { const b = await node.balance(this.w.rpc(), addr); set = b.utxos; setByMain = b.via !== "backup"; } catch { return quiet; } }
+    if (!set) { try { const b = await node.balance(this.w.rpc(), addr, undefined, "defaults"); set = b.utxos; setByMain = b.via !== "backup"; } catch { return quiet; } }
     // filter hostile/degenerate elements (0.2.57, reviewer nit): a null utxo entry from a hostile RPC
     // used to throw here and land in the caller's ambiguous catch; a misleading "pending unknown".
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));
@@ -350,7 +350,8 @@ export class TxHistory {
   // the light client (`proven`); a proof costs a header sync to that height and one block read, never on the main host.
   private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; byMain: boolean; proven: Set<string> }> {
     const states = new Map<string, TxInclusion>(), proven = new Set<string>();
-    const got0 = await firstAnswer(this.w.rpc(), node.tipAt).catch(() => null);
+    // The reconcile keeps the default order whatever the account order: its marks are the main host's (MD4, MD2).
+    const got0 = await firstAnswer(this.w.rpc(), node.tipAt, "defaults").catch(() => null);
     const t = got0?.value ?? 0, host = got0?.host ?? "";
     const byMain = !!got0 && host === hostsFor(this.w.rpc())[0];
     if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, byMain, proven };
