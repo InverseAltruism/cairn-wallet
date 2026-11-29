@@ -2,13 +2,14 @@
 // the allowlist did not admit, whatever the manifest's connect-src allows.
 //   (1) every request reaches the platform with redirect "error", a caller's "follow" or "manual" included, through
 //       netFetch and through the vendored client's factory: reads and POSTs, on both default hosts, the content POST
-//       included (a payment's submit on a redirect: test/net-redirect-submit.test.mjs).
+//       included, a node on this computer over http and https, a caller's mode "no-cors" (a payment's submit on a
+//       redirect: test/net-redirect-submit.test.mjs).
 //   (2) the manifest's connect-src admits a whole scheme (https:) only while (1) holds.
 //   (3) real loopback servers: a 302 to another loopback port gets no request there; the 302 is NetError "transport"
 //       (this build produces no "redirect" class); the honest 200 on the same server reads as before.
 //   (4) a host whose route answers 302 is a host not working: askHosts asks the next host, whose answer decides.
 // Mutations (each in a copy, red): the redirect not forced (1, 3, 4); forced before the caller's init is spread (1);
-// "follow" for a POST, for the second host, or for /api/content only (1).
+// "follow" for a POST, for the second host, for /api/content, for https://localhost or for a no-cors request only (1).
 // Run: npx tsx test/net-redirect.test.mjs   (offline: binds two ephemeral ports on 127.0.0.1)
 // routes the second host itself: its stub answers every request, and no request goes to the second host
 import { readFileSync } from "node:fs";
@@ -43,6 +44,8 @@ for (const [what, url, init] of [
   ["the domain list", `${A1.origin}/api/domains`, {}],
   ["a sign-in POST", `${A1.origin}/auth/nonce`, { method: "POST", body: "{}" }],
   ["a node on this computer", "http://localhost:8789/tip", {}],
+  ["a node on this computer over https", "https://localhost:8789/tip", {}],
+  ["a read a caller asks as no-cors", `${DEFAULT_RPC}/tip`, { mode: "no-cors" }],
 ]) {
   for (const asked of [undefined, "follow", "manual"]) {
     sent.length = 0;

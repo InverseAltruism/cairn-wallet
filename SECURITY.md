@@ -439,7 +439,7 @@ redirect, so a request reaches only the origin that was checked (test/net-fetch.
 This widens the connect rule before any feature uses it: until the server field lands, the origin allowlist in that
 function still admits only Cairn's two servers and loopback, so no request to another host can be made through the
 wallet's code. The build fails on a request written the usual ways outside it (fetch, XMLHttpRequest, EventSource,
-sendBeacon, WebSocket, a node client built without it; test/net-tripwire.test.mjs). That build check reads the
+sendBeacon, WebSocket, the Cache API, a node client built without it; test/net-tripwire.test.mjs). That build check reads the
 source's syntax, so a native call spelled at run time (`globalThis["fe" + "tch"]`) would pass it, and since the content
 security policy admits any https host it would not stop such a request either; what stops it is that no such code
 exists and that each change is reviewed (WebRTC, which nothing in the wallet uses, is outside `connect-src`).

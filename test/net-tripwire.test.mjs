@@ -5,10 +5,12 @@
 //       globalThis, a shorthand property, a string key), a CsdClient built outside the factory, one built without
 //       `fetch:`, a vendored LightClient built from a baseUrl, XMLHttpRequest, EventSource, sendBeacon, WebSocket,
 //       importScripts, CsdClient named outside net.ts (imported, aliased, through a namespace), LightClient named
-//       outside spvseed.ts and spvpin.ts, fetch read by a destructuring assignment or under a key in parentheses or cast,
+//       outside spvseed.ts and spvpin.ts, fetch read by a destructuring assignment (nested, inside an array) or under a
+//       key in parentheses or cast,
 //       the Cache API, a redirect mode named (a name, a string, in parentheses or cast, a constant computed key; any
 //       mode, "error" included, or a value from a variable) or set (=, ??=, ||=, &&=) outside net.ts.
-//   (3) what is not a request passes: `typeof fetch` in a type and in a value, `fetch:` as a key, the word in a comment
+//   (3) what is not a request passes: `typeof fetch` in a type and in a value, `fetch:` as a key (an object assigned
+//       included), the word in a comment
 //       or a string, net.ts's own call, a LightClient built from records in its two homes; and, by design, what a syntax
 //       check cannot see: a redirect key built at run time or parsed from text (netFetch's own mode wins over it,
 //       test/net-redirect.test.mjs (1)).
@@ -51,6 +53,8 @@ const planted = [
   ["a redirect mode set by a string key", F, `const init: any = {}; init["redirect"] = "follow";`],
   ["a redirect mode under a constant computed key", F, `export const init = { ["redirect"]: "follow" };`],
   ["fetch read by a destructuring assignment", F, `let f: unknown; ({ fetch: f } = globalThis); export { f };`],
+  ["fetch read by a nested destructuring assignment", F, `let f: unknown; ({ g: { fetch: f } } = { g: globalThis }); export { f };`],
+  ["fetch read by a destructuring assignment inside an array", F, `let f: unknown; [{ fetch: f }] = [globalThis]; export { f };`],
   ["fetch under a key in parentheses", F, `export const f = (globalThis as any)[("fetch")];`],
   ["fetch under a key cast as const", F, `export const f = (globalThis as any)["fetch" as const];`],
   ["the Cache API (Cache.add makes a request)", F, `caches.open("x").then((c) => c.add("https://cairn-substrate.com/"));`],
@@ -74,6 +78,7 @@ const allowed = [
   ["typeof fetch in a type", F, `export type F = typeof fetch; export type P = Parameters<typeof fetch>[0];`],
   ["typeof fetch in a value", F, `export const has = typeof fetch === "function";`],
   ["fetch: as a key and in a signature", F, `export const o = { fetch: (u: string) => u }; export interface I { fetch?: (u: string) => void }`],
+  ["fetch: as a key of an object assigned (not a destructuring)", F, `let o: unknown; o = { fetch: (u: string) => u }; export { o };`],
   ["the word in comments and strings", F, `// fetch( XMLHttpRequest EventSource sendBeacon\nexport const s = "fetch(x) new CsdClient({ baseUrl })";`],
   ["net.ts's own call", NET_HOME, `export const r = () => globalThis.fetch("https://cairn-substrate.com/");`],
   ["a CsdClient with fetch: in net.ts", NET_HOME, `import { CsdClient } from "../vendor/cairnx-spv.js"; export const c = new CsdClient({ baseUrl: "x", fetch: (u: string) => u as any });`],

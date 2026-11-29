@@ -24,7 +24,7 @@ The build, plus the tripwires that abort it:
 - the network tripwire (`scripts/check-net.mjs`, read from the TypeScript syntax tree): no request outside
   `src/core/net.ts`: `fetch` as a value elsewhere, a `CsdClient` built outside `csdClient` or without `fetch:`, a
   vendored `LightClient` built from a `baseUrl`, `XMLHttpRequest`, `EventSource`, `sendBeacon`, `WebSocket`,
-  `importScripts`, `CsdClient` named outside `net.ts`, `LightClient` named outside `spvseed.ts` and `spvpin.ts`, a
+  `importScripts`, `caches` (the Cache API), `CsdClient` named outside `net.ts`, `LightClient` named outside `spvseed.ts` and `spvpin.ts`, a
   request's redirect mode named (a name, a string or a constant computed key) or set outside `net.ts`. It is a
   tripwire against an ordinary slip: what a syntax check cannot see is not chased (a spelling computed at run time, a
   redirect key built at run time or parsed from text). A caller's redirect mode is harmless however it is written,
