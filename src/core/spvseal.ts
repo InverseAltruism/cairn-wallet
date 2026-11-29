@@ -69,6 +69,10 @@ export function sealMessage(k: number, prevTop: string, top: string, work: bigin
 
 const macHex = (key: SealKey, msg: Uint8Array): string => bytesToHex(hmac(sha256, key, msg));
 
+/** The record that seals nothing: an adoption's write when the adopted chain has no sealable chunk, so a replaced
+ *  chain's list goes. It carries no MAC, so it needs no key. */
+export const noSeals = (table: SealTable): SealRecord => ({ v: 1, newest: table.newest, list: [] });
+
 /** The record sealing `chunks`, which must run contiguous and ascending from chunkOf(table.newest) + 1. */
 export function sealRecord(key: SealKey, table: SealTable, chunks: readonly SealedChunk[]): SealRecord {
   let prevTop = table.newestHash, next = chunkOf(table.newest) + 1;

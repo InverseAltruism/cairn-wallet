@@ -16,6 +16,7 @@ import { EPOCH_LEN } from "../vendor/cairnx-spv.js";
 import { heightOf, lowestChainHeight } from "./chainbound.js";
 import { liveSpvSource, type LiveSpvOpts, type NameVerification, type SpvSource } from "./namespv.js";
 import type { SpvPin } from "./spvpin.js";
+import { patchRuleH, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
 import { sealKeyGetter } from "./spvseal.js";
 import { openHeaderStore } from "./headerstore.js";
 import { liveFillSpvSource, provenOfferPayto } from "./fillspv.js";
@@ -467,6 +468,11 @@ export class Wallet {
     // service worker and die at SW idle kill regardless, so this buys survival across lock/unlock inside ONE
     // service-worker lifetime, and is not durability.
     await this.clearSession(); // wipe the in-RAM session key BEFORE returning, so "locked" can't race a still-persisted key (audit LOCK-ASYNC)
+    if (this.session) await patchRuleH(this.ruleHSlot(this.session), (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null)); // the next unlock compares the hosts again
+  }
+  /** chrome.storage.session `spvRuleH` (hostcheck.ts); a source writes it only while `mine` (its vault is current). */
+  private ruleHSlot(session: Store, mine: () => boolean = () => true): RuleHSlot {
+    return { get: () => session.get("spvRuleH"), set: (v: SpvRuleH) => (mine() ? session.set("spvRuleH", v) : Promise.resolve()) };
   }
 
   // ── account management (require unlocked) ──────────────────────────────────
@@ -921,9 +927,11 @@ export class Wallet {
         bytes: async () => (this.store.bytesInUse ? await this.store.bytesInUse("spvHeaderChain") : null),
         attempts: { get: async () => Number(await this.store.get("spvMigrateAttempts")) || 0, set: (n) => (n ? this.store.set("spvMigrateAttempts", n) : this.store.del("spvMigrateAttempts")) },
       },
-      floor: { get: async () => Number(await this.store.get("spvNodeTipFloor")) || 0, set: (v) => this.store.set("spvNodeTipFloor", v) },
+      floor: { get: async () => Number(await this.store.get("spvNodeTipFloor")) || 0, set: (v) => this.store.set("spvNodeTipFloor", v),
+        getRest: () => this.store.get("spvNodeTipFloorRest"), setRest: (r) => this.store.set("spvNodeTipFloorRest", r) },
       // The source pins and seals only under the vault it was built for: a new vault gets a new source (spvSource).
       ...(session ? { pin: { get: () => session.get("spvPin"), set: (p: SpvPin) => (this.vaultIdNow === vault ? session.set("spvPin", p) : Promise.resolve()) } } : {}),
+      ...(session ? { ruleH: this.ruleHSlot(session, () => this.vaultIdNow === vault) } : {}),
       sealKey: () => (this.vaultIdNow === vault ? this.sealKey() : Promise.resolve(null)),
       // A source dropped while parked here wakes and ends its restore without work.
       unlocked: () => (this.headersReleased || signal?.aborted ? Promise.resolve() : new Promise<void>((r) => {
@@ -967,7 +975,7 @@ export class Wallet {
   // lookup after it finds the headers there. Locked, the build only (the install hook's prewarm).
   syncSpv(): void {
     if (!this.accts) return this.prewarmSpv();
-    void this.headerSource().then((s) => s.background?.(), () => { /* best-effort, as prewarmSpv */ });
+    void this.headerSource().then((s) => { s.background?.(); void s.compareHosts?.(); }, () => { /* best-effort, as prewarmSpv */ });
   }
   // v1.8: the height-gated renewal fee priced at the CURRENT tip; for the popup's pre-spend estimate, so
   // the displayed cost matches what cairnxNameRenew will actually sign (WL-V18-1). Returns base units.
@@ -1215,6 +1223,7 @@ export class Wallet {
     // The header source, its hints and the session pin belong to the vault being reset.
     this.endpointChanged();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
+    try { await this.session?.del("spvRuleH"); } catch (e) { console.warn("[wallet] rule H record not cleared at reset:", e); }
     const wallets: PubAcct[] = (await this.store.get("wallets")) || [];
     await this.lock();
     const wipe = () => this.doReset(wallets);

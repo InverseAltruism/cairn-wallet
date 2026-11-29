@@ -88,8 +88,8 @@ export function mergeReplaced(a: ReplacedFact, b: ReplacedFact): ReplacedFact {
 }
 
 /** The fact after a newer adoption's `fact`: merged with `prev` while `prev` still marked at that adoption (its held tip
- *  below `prev.until`), else `fact` alone. The one rule for the fact in memory (namespv.ts `replacedBy`) and for two
- *  queued writes (namespv.ts `mergeStoreWrites`), so the store and memory hold the same fact. */
+ *  below `prev.until`), else `fact` alone. The rule for the fact in memory (namespv.ts `replacedBy`); queued writes
+ *  take the newer write's fact, which memory decided by this rule (namespv.ts `mergeStoreWrites`). */
 export function nextReplaced(prev: ReplacedFact | null | undefined, fact: ReplacedFact): ReplacedFact {
   return prev && fact.heldTip < prev.until ? mergeReplaced(prev, fact) : fact; // MUTATE_EXPIRED_MERGES
 }
@@ -104,8 +104,9 @@ export interface StoreWrite {
   /** The whole seal record (core/spvseal.ts), `meta` key "seals"; read back only through checkSeals. */
   seals?: SealRecord;
   /** The replaced fact while it marks: an adoption's rewrite and each later suffix write carry it (namespv.ts
-   *  `persist`); a write leaves out a fact readReplaced refuses. */
-  replaced?: ReplacedFact;
+   *  `persist`); a write leaves out a fact readReplaced refuses. Null deletes the stored fact: an adoption that drops
+   *  the held fact (it had expired) writes that. */
+  replaced?: ReplacedFact | null;
 }
 
 export interface HeaderStore {
@@ -198,8 +199,8 @@ function wrap(db: IDBDatabase): HeaderStore {
       if (w.head !== undefined && !isHeadHint(w.head)) throw new TypeError("header store head is malformed");
       for (const e of w.seals?.list ?? []) checkKey(e.k);
       // The headers land whatever the caution: a fact out of shape is left out of this write, and the stored one stays.
-      const replaced = w.replaced === undefined ? null : readReplaced(w.replaced, SPV_FLOOR.height); // MUTATE_FACT_THROWS
-      if (w.replaced !== undefined && !replaced) console.warn("[headerstore] replaced fact out of shape; the write goes without it:", w.replaced);
+      const replaced = w.replaced == null ? null : readReplaced(w.replaced, SPV_FLOOR.height); // MUTATE_FACT_THROWS
+      if (w.replaced != null && !replaced) console.warn("[headerstore] replaced fact out of shape; the write goes without it:", w.replaced);
       // One transaction, every request issued in this task: once control returns to the event loop with no
       // request pending, IndexedDB auto-commits, so a request after a timer or fetch await lands outside it
       // (test/headerstore-chrome.test.mjs pins both the single transaction and that failure in real Chrome).
@@ -213,6 +214,7 @@ function wrap(db: IDBDatabase): HeaderStore {
       if (w.head) tx.objectStore(META).put(w.head, "head");
       if (w.seals) tx.objectStore(META).put(w.seals, "seals");
       if (replaced) tx.objectStore(META).put(replaced, "replaced");
+      else if (w.replaced === null) tx.objectStore(META).delete("replaced");
       return done;
     },
     close() { db.close(); },

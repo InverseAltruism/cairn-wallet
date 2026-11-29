@@ -23,6 +23,30 @@ const userSoonUntil: Partial<Record<Kind, number>> = {};
 // The user's order: the user's server after the defaults (A3, invariant 27).
 let userLastUntil = 0;
 
+// Off last (rule H): a default host whose header the light source found off its held chain is asked after the other
+// defaults for the reads that have an order. The predicate is the live light source's (namespv.ts), registered when it
+// is built and cleared when it is dropped; like the windows it dies with the worker, and the next source registers it
+// again from its restored records. Without one, or with no host off, the order is unchanged.
+let offCheck: ((h: Host) => boolean) | null = null;
+/** Registers the predicate that names a host off the held chain; null clears it. Returns a clear that removes only this
+ *  one, so a dropped source cannot clear a newer source's. */
+export function setOffCheck(isOff: ((h: Host) => boolean) | null): () => void {
+  offCheck = isOff;
+  return () => { if (offCheck === isOff) offCheck = null; };
+}
+/** The registered predicate, or one that names no host. */
+export const isOffHost = (h: Host): boolean => offCheck?.(h) === true;
+/** `hosts` with each default host `isOff` names moved after the other defaults, every other place unchanged. */
+export function offLast(hosts: readonly Host[], isOff: (h: Host) => boolean = isOffHost): Host[] {
+  if (!hosts.some((h) => h.role === "default" && isOff(h))) return [...hosts];
+  const off = hosts.filter((h) => h.role === "default" && isOff(h));
+  const at = hosts.map((h, i) => (h.role === "default" ? i : -1)).filter((i) => i >= 0);
+  const defaults = [...hosts.filter((h) => h.role === "default" && !isOff(h)), ...off];
+  const out = [...hosts];
+  at.forEach((i, j) => { out[i] = defaults[j]!; });
+  return out;
+}
+
 /** The main host failed its last read by transport, timeout, redirect or 5xx, or an unprovable read by a 4xx other than
  *  429 or a malformed body, within BACKUP_FIRST_MS (no answer since):
  *  a run of header pages then takes the other default first (namespv.ts pageRun). Another default answering first
@@ -136,6 +160,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
   const inHostOrder = hosts.filter((h) => h.role === "default");
   let defaults = inHostOrder;
   if (hedged && now < backupFirstUntil) defaults = [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)];
+  if (hedged) defaults = offLast(defaults); // MUTATE_OFF_ORDER
   const user = hosts.find((h) => h.role === "user");
   const userOrder = first === "user" && user !== undefined && kind !== "names";
   const userLast = userOrder && hedged && now < userLastUntil;

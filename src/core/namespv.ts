@@ -38,13 +38,15 @@ import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
 import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, replacedFact, REPLACED_DEPTH, REPLACED_SPAN, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
 import { heightOf } from "./chainbound.js";
 import { readPin, walkToPin, latestTimeHolds, type PinSlot, type SpvPin } from "./spvpin.js";
-import { checkSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
+import { checkSeals, noSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
 import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
-import { askHosts, mainNotWorking, replyOfError, type HostReply, type Later } from "./hosts.js";
+import { askHosts, mainNotWorking, offLast, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
 import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
+import type { HostChecks } from "./hostcheck.js";
+import { patchRuleH, type HostCheckState, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
 
 
 export interface NameVerification {
@@ -151,7 +153,7 @@ export async function fetchNameUnion(name: string, sources: ResolverSource[], fe
 
 // The SPV data seam. Production wires the real LightClient (liveSpvSource); tests inject synthetic
 // PoW-verified blocks so the merkle-bind + replay + fail-closed logic is exercised without a chain.
-export interface SpvSource {
+export interface SpvSource extends Partial<HostChecks> {
   // Ensure verified headers cover up to `maxEventHeight` (the name's most recent record; no need to
   // sync the whole chain to tip for an old, sparse name). Returns the PoW-VERIFIED tip actually reached
   // AND the (untrusted) node-reported chain tip used ONLY for the lease-lapse epoch (a deflated value is
@@ -164,7 +166,8 @@ export interface SpvSource {
   // `servedTip`: the node tip this call read, unfloored (absent when unknown); a caller that needs burial to the tip
   // compares the verified tip with it (fillspv.ts).
   // A source the wallet dropped rejects a call it has not answered whose height lies above its verified tip.
-  prepare(maxEventHeight: number): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number; tipKnown?: boolean; servedTip?: number }>;
+  // `tipHost`: the host whose answer gave `nodeTip`; absent when the tip is unknown or came from a node on this computer.
+  prepare(maxEventHeight: number): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number; tipKnown?: boolean; servedTip?: number; tipHost?: Host }>;
   // The PoW-VERIFIED merkle root for `height` + that block's /block response body as text. THROWS if it cannot verify.
   blockAt(height: number): Promise<{ merkle: string; body: string }>;
   /** The block read with the bind inside the host loop (spvbind.ts BlockReader); absent on a one-host source. */
@@ -195,6 +198,8 @@ export interface SpvSource {
   /** A read of memory only: the held blocks a recent adoption replaced when `height` lies above its fork and the
    *  verified tip below its `until` (core/headerstore.ts ReplacedFact), else null. */
   recentlyReplaced?(height: number): number | null;
+  /** Rule H's comparison of the default hosts' headers with the held chain, once per unlock (Wallet.syncSpv). */
+  compareHosts?(): Promise<void>;
 }
 
 // Headers to sync past the last record so its inclusion proof has a confirmation cushion. The verifier
@@ -547,7 +552,7 @@ export interface LiveSpvOpts {
   // already trusted. A single integer, written (awaited) only when the observed tip ADVANCES, on the .csd
   // name-resolve path; off the send hot path; a write failure is swallowed (the floor just degrades to
   // within-session, the prior behaviour).
-  floor?: { get(): Promise<number | null>; set(v: number): Promise<void> };
+  floor?: { get(): Promise<number | null>; set(v: number): Promise<void>; getRest?(): Promise<unknown>; setRest?(r: FloorRest): Promise<void> };
   /** The session pin (chrome.storage.session); without it a restore runs every consensus check. */
   pin?: PinSlot;
   /** The seal key getter (spvseal.ts sealKeyGetter), called at each use; null while locked. Without it seals are
@@ -561,6 +566,8 @@ export interface LiveSpvOpts {
   signal?: AbortSignal;
   /** sources.ts hostList(), which the reads of the default RPC and of a default API go down; tests pass their own. */
   hosts?: readonly Host[];
+  /** Rule H's browser-session record (hostcheck.ts SpvRuleH): the Wallet's chrome.storage.session `spvRuleH`. */
+  ruleH?: RuleHSlot;
 }
 
 // M9 (B5a): the lapse-floor advance rule, ONE pure function so the clamp and its use-site cannot drift.
@@ -581,6 +588,20 @@ export function floorAdvance(seenFloor: number, nodeTip: number, verifiedTip: nu
   const cand = Math.min(raw, heightOf(verifiedTip) + FLOOR_SLACK);
   return cand > seenFloor ? cand : seenFloor;
 }
+/** A floor after an adoption that replaced the block it rests on: the adopted tip plus FLOOR_SLACK, never higher than
+ *  it was. The one way down; `adopt` applies it only when the replaced chain held the floor's resting block above the
+ *  fork (a chain-identity test, `FloorRest`), never from heights. */
+export function floorDrop(floor: number, adoptedTip: number): number {
+  return Math.min(floor, heightOf(adoptedTip) + FLOOR_SLACK);
+}
+/** The block a lapse floor rests on: the held header at min(floor, the verified tip) when the floor was set
+ *  (chrome.storage.local `spvNodeTipFloorRest`). A floor stored without one is never lowered. */
+export interface FloorRest { readonly height: number; readonly hash: string }
+/** The stored resting block when it is in the shape written, else null. */
+export const floorRestOf = (raw: unknown): FloorRest | null => {
+  const r = raw as Partial<FloorRest> | null;
+  return r && Number.isSafeInteger(r.height) && (r.height as number) > 0 && typeof r.hash === "string" && /^0x[0-9a-f]{64}$/.test(r.hash) ? { height: r.height as number, hash: r.hash } : null;
+};
 
 // M8 (B5e): the transient-vs-STRUCTURAL sync-failure classifier, ONE exported source so prepare()'s catch
 // and the test cannot drift. Transient (rate limit / gateway / timeout / non-dense range / a 200 with a
@@ -785,6 +806,12 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // A source the wallet dropped (opts.signal aborted) requests no further header page and writes nothing; each request
   // and each write checks this at the moment it would go out (test/namespv-dropped-source.test.mjs).
   const live = () => !opts.signal?.aborted;
+  // Rule H's record in memory (set once the restore read it), and whether a default host is off the held chain now;
+  // registered with hosts.ts, whose askHosts asks such a host after the other defaults on every hedged read, this
+  // source's own included (offLast). Cleared when the source is dropped.
+  let rh: SpvRuleH | null = null;
+  let clearOff: () => void = () => undefined;
+  const isOff = (h: Host): boolean => { const st = rh ? checkState(h) : null; return !!st && "off" in st; };
   const dropped = () => new Error("the header source was replaced; its sync stopped");
   // The node reads of a lookup or a fill are foreground (netgate.ts); the background run's own tip read is not.
   // timeoutMs 12s (> the /api/rpc proxy's 4s+6s failover worst case): the vendored client's 10s
@@ -830,10 +857,10 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // fails throws its last host's failure (pageRun).
   const inOrder = <X>(bases: readonly string[], by: Map<string, X>): X | undefined => bases.map((b) => by.get(b)).find((x) => x !== undefined);
   const nodeBases = nodeHosts ? nodeHosts.map((h) => routeOf(h, RPC_PATH)) : [rpcBase];
-  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did. `mainTip`, when
-  // another host's tip decided: the main host's reply to the same read (its request still running, or one made then;
-  // askHosts later()), a height or null.
-  const readTip = async (background: boolean): Promise<{ height: number; mainTip?: () => Promise<number | null> }> => {
+  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did. `host`: the
+  // host whose answer gave it. `mainTip`, when another host's tip decided: the main host's reply to the same read (its
+  // request still running, or one made then; askHosts later()), a height or null.
+  const readTip = async (background: boolean): Promise<{ height: number; host?: Host; mainTip?: () => Promise<number | null> }> => {
     const errors = new Map<string, unknown>();
     const got = await down<number>("unprovable", nodeHosts, rpcBase, RPC_PATH, async (base) => {
       try {
@@ -843,9 +870,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       } catch (e) { errors.set(base, e); return replyOfError(e); }
     });
     if (!got) throw inOrder(nodeBases, errors) ?? new Error("the node tip is not a height");
-    const later = got.later;
-    if (!later || !got.by || got.by.clearsMarks) return { height: got.value };
-    return { height: got.value, mainTip: async () => {
+    const later = got.later, host = got.by ? { host: got.by } : {};
+    if (!later || !got.by || got.by.clearsMarks) return { height: got.value, ...host };
+    return { height: got.value, ...host, mainTip: async () => {
       const main = later().find((l) => l.host.clearsMarks);
       const r = main ? await main.reply : null;
       return r && "answer" in r ? r.answer : null;
@@ -862,7 +889,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // Client timeout 15s sits ABOVE the server's 10s deadline (the server answers first by design).
   // `cancel` ends the request and its retries with the window that asked for it; the source's own signal ends them all.
   // One host's header pages (`base` its origin), retried there as above; a failure keeps its status for replyOfError.
-  const headersFrom = (base: string) => async (from: number, count: number, cancel?: AbortSignal): Promise<{ header: BlockHeader; hash: string }[]> => {
+  // `ladder` false asks once and retries nothing (rule H's one request per host, servedHash).
+  const headersFrom = (base: string, ladder = true) => async (from: number, count: number, cancel?: AbortSignal): Promise<{ header: BlockHeader; hash: string }[]> => {
     const stops = [opts.signal, cancel].filter((x): x is AbortSignal => !!x);
     for (let attempt = 0; ; attempt++) {
       if (!live()) throw dropped();
@@ -870,12 +898,12 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       const call = following(stops);
       try {
         const r = await netFetch(`${base}/api/headers/${from}/${count}`, { signal: call.signal, timeoutMs: HEADERS_TIMEOUT_MS });
-        if (r.status === 429 && attempt < 6) {
+        if (r.status === 429 && ladder && attempt < 6) { // MUTATE_ONE_REQUEST
           const ra = Number(r.headers.get("retry-after")) || 0;
           await pause(Math.min(ra > 0 ? ra * 1000 : 1200 * (attempt + 1), 15_000), stops);
           continue;
         }
-        if ((r.status === 502 || r.status === 503) && attempt < 6) { await pause(1200 * (attempt + 1), stops); continue; }
+        if ((r.status === 502 || r.status === 503) && ladder && attempt < 6) { await pause(1200 * (attempt + 1), stops); continue; }
         if (!r.ok) throw Object.assign(new Error(`/api/headers ${r.status}`), { status: r.status });
         const rows = (await r.json())?.headers;
         if (!Array.isArray(rows) || rows.length !== count) throw new Error("/api/headers: non-dense range");
@@ -885,7 +913,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     }
   };
   // A run of header pages has one host. With a default API it is taken from the host list: the defaults, the main host
-  // last while it is not working (hosts.ts mainNotWorking), then the user's server. A 429 or a 502/503 is answered on
+  // last while it is not working (hosts.ts mainNotWorking) and a default off the held chain after the others (rule H,
+  // offLast, as askHosts orders them), then the user's server. A 429 or a 502/503 is answered on
   // that host by its own retries (headersFrom), as with one host; the run moves to the next host, for this page and the
   // rest of the run, only when its host is not working (transport, timeout, redirect, a 5xx after those retries, or a
   // 4xx other than 429), never on a 429, a malformed page or a chain the wallet refuses. With a loopback API, that host
@@ -894,7 +923,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const pageRun = (): HeaderPage => {
     if (!headerHosts) return headersFrom(headersBase);
     const defaults = headerHosts.filter((h) => h.role === "default");
-    const order = mainNotWorking() ? [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)] : defaults; // MUTATE_MAIN_LAST
+    const order = offLast(mainNotWorking() ? [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)] : defaults, isOff); // MUTATE_MAIN_LAST MUTATE_PAGES_OFF_LAST
     const hosts = [...order, ...headerHosts.filter((h) => h.role === "user")];
     let at = 0;
     return async (from, count, cancel) => {
@@ -1037,7 +1066,10 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // fact, over the adopted chunks or the held ones (a caution), not the adopted chunks without it. Memory from here on.
   // Read in the shape the store's write takes (the floor as its bound), so a fact a build with an older table wrote,
   // its fork below this table's newest entry, still marks the names above that entry (recentlyReplaced).
-  let replaced: ReplacedFact | null = store ? readReplaced(await store.getReplaced().catch((e) => { console.warn("[namespv] stored replaced fact unreadable; none this session:", e); return null; }), SPV_FLOOR.height) : null; // MUTATE_FACT_FIRST
+  // A fact that could not be read is unknown, not absent: an adoption reads it again (`adopt`), and while it stays
+  // unreadable no write deletes or replaces it.
+  let factUnread = false;
+  let replaced: ReplacedFact | null = store ? readReplaced(await store.getReplaced().catch((e) => { console.warn("[namespv] stored replaced fact unreadable; read again at the next adoption:", e); factUnread = true; return null; }), SPV_FLOOR.height) : null; // MUTATE_FACT_FIRST
   // The fact while it marks: the held tip below its `until`.
   const markingFact = (): ReplacedFact | null => (replaced && tipOf(LC) < replaced.until ? replaced : null); // MUTATE_UNTIL
   const storedSuffix = concatBytes(stored);
@@ -1125,11 +1157,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     }
   };
   // The key is fetched for this write and dropped after it (invariant 4: no key held across a lock). Without it, or with
-  // nothing sealable yet, the write carries no list and the stored one is left for the restore to judge.
-  const withSeals = async (w: StoreWrite, upTo: number): Promise<StoreWrite> => {
-    const list = opts.sealKey ? knownTops(sealableK(upTo)) : [];
-    if (!list.length) return w;
-    const key = await opts.sealKey!();
+  // nothing sealable yet outside an adoption, the write carries no list and the stored one is left for the restore to
+  // judge; an adoption's write carries its list, the empty one included.
+  const withSeals = async (w: StoreWrite, upTo: number, adopted = false): Promise<StoreWrite> => {
+    if (!opts.sealKey) return w;
+    const list = knownTops(sealableK(upTo));
+    if (!list.length) return adopted ? { ...w, seals: noSeals(table) } : w; // MUTATE_SKIP_EMPTY_SEALS
+    const key = await opts.sealKey();
     return key ? { ...w, seals: sealRecord(key, table, list) } : w;
   };
   // The held header at `h` above the newest anchor, from memory: the light client at or above its base (null above its
@@ -1169,9 +1203,20 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // The fact rides every suffix write while it marks, the adoption's rewrite first: a write that lands headers of the
   // adopted chain carries it in the same transaction, whatever became of an earlier write (the detached writer warns
   // a failed one and drops it).
-  const persist = async () => {
-    const w = suffixWrite(), fact = markingFact();
-    if (w) { const sealed = await withSeals(fact ? { ...w, replaced: fact } : w, persistedTip); if (live()) detachStoreWrite(store!, sealed, live); } // MUTATE_FACT_MEMORY_ONLY
+  // An adoption's write (`adopted`) carries its seal list even when it is empty, so the replaced chain's list goes.
+  // The fact's deletion: an adoption that leaves no fact makes one owed; every write without a fact in force carries it
+  // while it is owed, and it is settled only when a write that stored it lands (the merged content: a deletion merged
+  // under a later fact settles nothing), or by a fact in force, whose write replaces whatever was stored.
+  let factDeletionOwed = false;
+  const persist = async (adopted = false) => {
+    const w = suffixWrite(), fact = factUnread ? null : markingFact(); // MUTATE_UNREAD_FACT_WRITTEN
+    if (fact) factDeletionOwed = false; // MUTATE_FACT_SETTLES
+    const owed = !fact && factDeletionOwed;
+    if (w) {
+      const sealed = await withSeals(fact ? { ...w, replaced: fact } : owed ? { ...w, replaced: null } : w, persistedTip, adopted); // MUTATE_FACT_MEMORY_ONLY
+      const settles = (stored: StoreWrite) => { if (stored.replaced === null) factDeletionOwed = false; }; // MUTATE_SETTLE_BY_CONTENT
+      if (live()) detachStoreWrite(store!, sealed, live, owed ? settles : undefined);
+    }
     if (LC.chain.length > REBASE_SPAN) await rebase();
   };
 
@@ -1216,8 +1261,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       if (!live()) return;
       await walkedTops(sealableK(persistedTip));
       const list = knownTops(sealableK(persistedTip));
-      if (list.length && !sameTops(storedTops, list)) {
-        const w = await withSeals({}, persistedTip);
+      // An empty list replaces a stored one that no longer holds (a replaced chain's), as an adoption's write does.
+      if ((list.length || storedTops?.length) && !sameTops(storedTops, list)) { // MUTATE_STALE_SEALS_KEPT
+        const w = await withSeals({}, persistedTip, true);
         if (w.seals && live()) { storedTops = list; detachStoreWrite(store, w, live); }
       }
       await rebase();
@@ -1249,11 +1295,18 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     } catch (err) { console.warn(`[namespv] seal ${e.k} unreadable for a reseed; seeding lower:`, err); return null; }
   };
   const seedClient = (s: Seed) => seededClient(s.tail, s.top, s.hash, s.work, lcOpts);
-  // Invariant 5: a chain replaces the held one only when it verified above the held tip and carries more work, so the
-  // held tip never falls (test/namespv-reseed-bounded.test.mjs 4 and 5, through each seed).
-  const adopts = (fresh: Seeded) => tipOf(fresh.client) > tipOf(LC) && reseedAdopts(heldWork(), { chainwork: fresh.client.chainwork + fresh.workBase }); // MUTATE_ABOVE_HELD
+  // A chain replaces the held one when it carries more work counted from the same seed, whatever its tip: a heavier
+  // chain may end below the held tip (rule H, a sync cut short), and the held tip then falls to it
+  // (test/namespv-adopt-work.test.mjs; less work is refused through every seed, test/namespv-reseed-bounded.test.mjs 4).
+  const adopts = (fresh: Seeded) => reseedAdopts(heldWork(), { chainwork: fresh.client.chainwork + fresh.workBase }); // MUTATE_ADOPT_WORK
   type Page = (from: number, count: number, cancel?: AbortSignal) => Promise<{ header: BlockHeader; hash: string }[]>;
-  const syncFresh = (fresh: Seeded, to: number, page: Page, going: () => boolean = live) => syncPages(() => fresh.client, to, page, { step: async (op) => op(), live: going, width: laneWidth });
+  // The fresh client a reseed is syncing, which syncProgress reports while it runs.
+  let reseeding: { fresh: Seeded; from: number; to: number } | null = null;
+  const syncFresh = async (fresh: Seeded, to: number, page: Page, going: () => boolean = live) => {
+    const mine = reseeding = { fresh, from: tipOf(fresh.client), to };
+    try { await syncPages(() => fresh.client, to, page, { step: async (op) => op(), live: going, width: laneWidth }); }
+    finally { if (reseeding === mine) reseeding = null; }
+  };
   // The one adoption site. The acquirer's detached writes, decided under the replaced tops, land before this chain's
   // rewrite is queued, so both writers then write only this chain's bytes for a chunk. Nothing of the replaced chain
   // above the seed stays: the LRU entries and tops above the seed chunk go (an LRU entry also answers only its spec's
@@ -1283,18 +1336,40 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     }
     return fork;
   };
-  // The fact an adoption of `fresh` leaves: none when it replaces at most REPLACED_DEPTH held blocks (an existing fact
-  // stays as it is), else merged with an existing fact by nextReplaced.
-  const replacedBy = (fresh: Seeded, seed: Seed): ReplacedFact | null => {
-    const fact = replacedFact(forkPoint(fresh, seed), tipOf(LC), tipOf(fresh.client));
-    return fact && nextReplaced(replaced, fact);
+  // The fact an adoption of `fresh` leaves. Expiry is final: the held fact is kept only while it still marks at this
+  // adoption (the held tip below its `until`), since a lower adopted tip would otherwise make an expired fact mark
+  // again. Kept, it stays as it is when the adoption replaces at most REPLACED_DEPTH held blocks, else it merges with
+  // the adoption's own fact by nextReplaced.
+  const replacedBy = (fresh: Seeded, fork: number): ReplacedFact | null => {
+    const kept = markingFact(); // MUTATE_KEEP_EXPIRED_FACT
+    const fact = replacedFact(fork, tipOf(LC), tipOf(fresh.client));
+    return fact ? nextReplaced(kept, fact) : kept;
   };
   const adopt = (fresh: Seeded, seed: Seed) => serializeSync(async () => {
     if (!live() || !adopts(fresh)) return false;
     await acq.writes();
     if (!live()) return false;
-    const fact = replacedBy(fresh, seed);
-    if (fact) replaced = fact;
+    if (factUnread) {
+      try { replaced = readReplaced(await store!.getReplaced(), SPV_FLOOR.height); factUnread = false; } // MUTATE_FACT_READ_AGAIN
+      catch (e) { console.warn("[namespv] stored replaced fact still unreadable; this adoption leaves it as stored:", e); }
+      if (!live()) return false;
+    }
+    const fork = forkPoint(fresh, seed);
+    const fact = replacedBy(fresh, fork);
+    // Whether a floor rested on the replaced chain: the held chain (memory, else the store) holds its resting block above
+    // the fork. A floor whose block the held chain never held (a store behind its floor) or one at or below the fork
+    // stays.
+    const onReplaced = async (r: FloorRest | null): Promise<boolean> => {
+      if (!r || r.height <= fork) return false;
+      const held = heldHeader(r.height);
+      return (held === undefined ? (await headerOrNull(r.height))?.hash : held?.hash) === r.hash; // MUTATE_FLOOR_IDENTITY
+    };
+    const dropSeen = await onReplaced(seenRest), dropPersisted = await onReplaced(persistedRest);
+    if (!live()) return false;
+    // An adoption that leaves no fact deletes the stored one, whatever memory held (a fact the restore could not read
+    // included); the deletion is owed until a write that stored it lands, which persist settles.
+    if (fact === null && !factUnread) factDeletionOwed = true; // MUTATE_DELETE_GUARD
+    replaced = fact;
     adoptions++;
     endBackoff();
     LC = fresh.client;
@@ -1306,7 +1381,17 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     base = { height: seed.top, hash: seed.hash, work: seed.work, tail: seed.tail };
     tops = seed.tops;
     persistedTip = seed.top;
-    await persist();
+    // The run's progress counts from the adopted client.
+    if (syncing) syncing = { from: tipOf(LC) }; // MUTATE_PROGRESS_FROM
+    // A floor whose resting block the adoption replaced follows the adopted chain down (floorDrop, its three places),
+    // resting then on the adopted tip; it rises again only through floorAdvance.
+    const tipRest = restAt(tipOf(LC));
+    if (dropPersisted) { persistedFloor = floorDrop(persistedFloor, tipOf(LC)); persistedRest = tipRest; }
+    if (dropSeen) {
+      const floor = floorDrop(seenFloor, tipOf(LC));
+      if (floor < seenFloor) { seenFloor = floor; seenRest = tipRest; void saveFloor(); } // MUTATE_FLOOR_KEPT
+    }
+    await persist(true);
     return true;
   });
   // The failure of a fresh client's sync as the caller sees it: the clock and transient failures as they are; a chain
@@ -1366,11 +1451,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     try {
       const fresh = await seedClient(seed);
       // It yields to a lookup that arrives meanwhile: its pages stop, those in flight or waiting are cancelled, and the
-      // lookup's own reseed runs next. A chain it stopped short is judged like any other: below the held tip it is not
-      // adopted, whatever its work.
+      // lookup's own reseed runs next. A chain it stopped short is judged like any other, by its work: adopted when it
+      // already outweighs the held chain, whatever its tip.
       const stop = arrival.signal, page = runPage(() => true);
       const yielding: Page = (f, n, c) => { if (!c) return page(f, n, stop); const both = following([c, stop]); return page(f, n, both.signal).finally(both.done); };
-      await syncFresh(fresh, Math.min(target, seed.top + BOUNDED_PAGES * PAGE), yielding, () => live() && !lookupWant()); // MUTATE_BOUNDED_YIELDS
+      // A page in flight at the yield ends the sync with its abort: the chain reached so far is judged as well.
+      try { await syncFresh(fresh, Math.min(target, seed.top + BOUNDED_PAGES * PAGE), yielding, () => live() && !lookupWant()); } // MUTATE_BOUNDED_YIELDS
+      catch (e) { if (!stop.aborted) throw e; } // MUTATE_CUT_SHORT_JUDGED
       if (await adopt(fresh, seed)) return true;
       refused();
       return false;
@@ -1481,6 +1568,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     } finally {
       running = false;
       syncing = null;
+      for (const r of idleWaits.splice(0)) r();
       // One rule for what comes next: a run that stopped short on a failure leaves no aim behind (the next run's target
       // is what is asked then), and anything still to reach (a waiter, or an aim raised while this run was closing)
       // starts the next run.
@@ -1489,6 +1577,14 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       else if (live()) settle();
       else failAbove(dropped());
     }
+  };
+  // Rule H's comparison waits for the runner to go idle (and for the background's tip read before its run starts), so
+  // it reads the held tip that run reached.
+  const idleWaits: (() => void)[] = [];
+  let tipRead: Promise<void> | null = null;
+  const idle = async (): Promise<void> => {
+    if (tipRead) await tipRead;
+    if (running) await new Promise<void>((r) => idleWaits.push(r));
   };
   const raise = (to: number) => {
     if (!live() || to <= tipOf(LC)) return;
@@ -1506,7 +1602,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       raise(want);
     });
   };
-  opts.signal?.addEventListener("abort", () => failAbove(dropped()), { once: true }); // MUTATE_DROP_REJECTS
+  opts.signal?.addEventListener("abort", () => { clearOff(); failAbove(dropped()); }, { once: true }); // MUTATE_DROP_REJECTS
   // No background run offline, with Save-Data on, or within BACKGROUND_GAP_MS of the last one.
   function background(): void {
     const nav = globalThis.navigator as { onLine?: boolean; connection?: { saveData?: boolean } } | undefined;
@@ -1520,7 +1616,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     if (backoffUntil - now > backoff) backoffUntil = now + backoff;
     if (now < backoffUntil) return; // MUTATE_BACKOFF
     lastBackground = now;
-    readTip(true).then(({ height: n }) => { nodeTipSeen = n; raise(n); }, (e) => console.warn("[namespv] node tip unreadable; no background sync this time:", e));
+    const read = tipRead = readTip(true).then(({ height: n }) => { nodeTipSeen = n; raise(n); }, (e) => console.warn("[namespv] node tip unreadable; no background sync this time:", e)).finally(() => { if (tipRead === read) tipRead = null; });
   }
 
   // The verified header at `h`: from a walked chunk at or below the newest anchor, from the light client above it,
@@ -1573,22 +1669,112 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     throw inOrder(nodeBases, errors) ?? new Error(`block ${height}: no host answered`);
   }
 
-  let seenFloor = 0;
-  if (opts.floor) { try { seenFloor = heightOf(Number(await opts.floor.get())); } catch { /* no persisted floor → start at 0 */ } }
+  // ── rule H: each host's header against the held chain ──
+  // The record (hostcheck.ts SpvRuleH) is read once here and kept in memory; writes go to the session slot. A host's
+  // check is its own header at a height, compared with the held chain; it never starts a sync of its own.
+  const slot = opts.ruleH;
+  const firstRecord = (): SpvRuleH => ({ v: 2, unlockRan: false, hosts: {} });
+  rh = (slot ? await patchRuleH(slot, (cur) => (cur ? null : firstRecord())) : null) ?? firstRecord();
+  const rec = rh;
+  let ranHere = false;
+  const saveRH = () => { if (slot && live()) void patchRuleH(slot, (cur) => ({ ...(cur ?? rec), hosts: rec.hosts })); };
+  function checkState(h: Host): HostCheckState {
+    const c = rec.hosts[h.origin];
+    if (!c || c.height <= newest) return null;
+    const mine = heldHeader(c.height)?.hash;
+    if (!mine) return null;
+    return mine === c.hash ? { on: c.height } : { off: Math.max(newest, markingFact()?.fork ?? 0) }; // MUTATE_OFF_BOUND
+  }
+  if (live()) clearOff = setOffCheck(isOff);
+  // Rule H compares only where the hosts serve the pages: not with a node on this computer as the RPC or a loopback API.
+  const ruleHosts = nodeHosts && headerHosts ? listed : null;
+  // A host's header at `height` as served, its hash checked against the header itself, or null when it did not answer.
+  const servedHash = async (h: Host, height: number): Promise<string | null> => {
+    try {
+      const [r] = await headersFrom(h.origin, false)(height, 1);
+      const hash = String(r?.hash ?? "").toLowerCase();
+      verifyLinkedRecords(serializeHeader(r!.header), { firstHeight: height, lastHeight: height, firstHash: hash, lastHash: hash });
+      return hash;
+    } catch (e) { console.warn(`[namespv] rule H: no header from ${h.origin} at ${height}:`, messageOf(e)); return null; }
+  };
+  // Reads the host's header at `height` (at or below the held tip) and records it. A host with no header there (behind,
+  // or an error) is unknown: its record goes, so it neither lifts a name nor reads off until it is compared again.
+  const compareAt = async (h: Host, height: number): Promise<void> => {
+    if (height <= newest || !live()) return;
+    const hash = await servedHash(h, height);
+    if (!live()) return;
+    if (hash) rec.hosts[h.origin] = { height, hash }; else delete rec.hosts[h.origin]; // MUTATE_UNKNOWN_CLEARED
+    saveRH();
+  };
+  // Once per unlock (Wallet.syncSpv, after the prewarm's background run): each host's header at the held tip minus 6,
+  // one request each, read off the foreground gate and awaited by nothing the user waits on.
+  const compareHosts = async (): Promise<void> => {
+    if (!ruleHosts || !live()) return;
+    let ran = ranHere;
+    if (slot) await patchRuleH(slot, (cur) => { ran = !!cur?.unlockRan; return ran ? null : { ...(cur ?? rec), unlockRan: true }; });
+    if (ran) return; // MUTATE_UNLOCK_RAN
+    ranHere = true;
+    await idle();
+    const at = tipOf(LC) - 6; // MUTATE_COMPARE_HEIGHT
+    await Promise.all(ruleHosts.map((h) => compareAt(h, at)));
+  };
+  // The name verdicts' call: each host not already on at or above min(height, the held tip) is read and compared there.
+  const checkHosts = async (hosts: readonly Host[], height: number): Promise<void> => {
+    const at = Math.min(height, tipOf(LC));
+    if (!ruleHosts || at <= newest) return;
+    await Promise.all(hosts.map((h) => {
+      const st = checkState(h);
+      return st && "on" in st && st.on >= at ? undefined : compareAt(h, at);
+    }));
+  };
+
+  // A floor that could not be read is unknown, not 0: nothing is written over the stored one until a read succeeded
+  // (saveFloor reads again first). An absent floor reads as 0, so a store that never had one gets its first.
+  let seenFloor = 0, floorKnown = false;
+  if (opts.floor) { try { seenFloor = heightOf(Number(await opts.floor.get())); floorKnown = true; } catch (e) { console.warn("[namespv] stored floor unreadable; read again before it is written:", e); } }
   // WALLET-LAPSE-TIP-1: freeze the floor as seeded from PRIOR sessions, BEFORE any current-session read
   // advances seenFloor. This is the trusted-across-sessions tip used ONLY to corroborate a lease-lapse
   // verdict (replayName re-runs the audited resolver at it). On a fresh install it is 0 → a lapse rests on
   // the current node tip alone → caution; on an established install it is high → a genuine lapse is confident.
-  const persistedFloor = seenFloor;
+  // A current-session read does not raise it; an adoption lowers it with the chain it rested on (`adopt`, floorDrop).
+  let persistedFloor = seenFloor;
+  // The block each floor rests on (FloorRest); unread, it is unknown: read again before the floor is written.
+  let seenRest: FloorRest | null = null, restKnown = !opts.floor?.getRest;
+  if (opts.floor?.getRest) { try { seenRest = floorRestOf(await opts.floor.getRest()); restKnown = true; } catch (e) { console.warn("[namespv] stored floor's resting block unreadable; read again before it is written:", e); } }
+  let persistedRest = seenRest;
+  const restAt = (h: number): FloorRest | null => { const vh = heldHeader(h); return vh ? { height: h, hash: vh.hash } : null; };
+  // The stored floor's writes, one at a time, each writing the floor held when it runs, so an adoption's lowered floor
+  // and a lookup's advanced one land in the order memory took them. A failed write is warned; the floor stays in memory.
+  // While the stored floor is unknown it is read first: read, it counts as at the startup read (both floors take it
+  // when higher); still unreadable, the write is skipped.
+  let floorWrites: Promise<void> = Promise.resolve();
+  const saveFloor = (): Promise<void> => {
+    if (!opts.floor || !live()) return floorWrites;
+    const slot = opts.floor;
+    return (floorWrites = floorWrites.then(async () => {
+      if (!floorKnown || !restKnown) { // MUTATE_FLOOR_UNKNOWN_WRITTEN
+        const stored = heightOf(Number(await slot.get()));
+        const storedRest = slot.getRest ? floorRestOf(await slot.getRest()) : null;
+        floorKnown = restKnown = true;
+        if (stored > seenFloor || (stored === seenFloor && !seenRest)) { seenFloor = stored; seenRest = storedRest; }
+        if (stored > persistedFloor || (stored === persistedFloor && !persistedRest)) { persistedFloor = stored; persistedRest = storedRest; }
+      }
+      // The resting block first: a floor written without its own block keeps the older one, which the held chain holds.
+      if (live() && slot.setRest && seenRest) await slot.setRest(seenRest);
+      if (live()) await slot.set(seenFloor);
+    }).catch((e) => console.warn("[namespv] floor not saved:", e))); // MUTATE_FLOOR_RACE
+  };
   return {
     async prepare(maxEventHeight: number) {
-      let nodeTip = 0;
+      let nodeTip = 0, tipHost: Host | undefined;
       try {
         const tip = await readTip(false);
         nodeTip = tip.height;
+        tipHost = tip.host;
         // A tip another host gave does not set the verified height below the record asked for while the main host is
         // working: its own reply to the read decides then, as with the main host alone (test/spv-lagging-tip.test.mjs).
         if (tip.mainTip && maxEventHeight > Math.max(nodeTip, tipOf(LC)) && !mainNotWorking()) nodeTip = Math.max(nodeTip, (await tip.mainTip()) ?? 0); // MUTATE_MAIN_TIP
+        if (nodeTip > tip.height) tipHost = nodeHosts?.find((h) => h.clearsMarks); // the main host's reply gave it
       } catch { /* node tip unknown → lapse uses the floor / verified tip */ }
       const tipKnown = Number.isSafeInteger(nodeTip) && nodeTip > 0;
       if (tipKnown) nodeTipSeen = nodeTip;
@@ -1605,18 +1791,27 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       // ACROSS SESSIONS is clamped to PoW evidence.
       const verifiedTip = tipOf(LC);
       const cand = floorAdvance(seenFloor, nodeTip, verifiedTip);
-      if (cand > seenFloor) { seenFloor = cand; if (opts.floor && live()) { try { await opts.floor.set(seenFloor); } catch { /* persist best-effort */ } } }
+      if (cand > seenFloor) { seenFloor = cand; seenRest = restAt(Math.min(cand, verifiedTip)); await saveFloor(); }
       // Report the floored tip so verifyName's lapse epoch (max(verifiedTip, nodeTip)) can only move FORWARD.
       // floorTip is the PRIOR-session high-water (WALLET-LAPSE-TIP-1), for lapse corroboration only.
-      return { verifiedTip, nodeTip: Math.max(seenFloor, tipKnown ? nodeTip : 0), floorTip: persistedFloor, tipKnown, ...(tipKnown ? { servedTip: nodeTip } : {}) };
+      return { verifiedTip, nodeTip: Math.max(seenFloor, tipKnown ? nodeTip : 0), floorTip: persistedFloor, tipKnown, ...(tipKnown ? { servedTip: nodeTip } : {}), ...(tipKnown && tipHost ? { tipHost } : {}) };
     },
+    checkState,
+    checkHosts,
+    compareHosts,
     blockAt: (height: number) => blockFromHosts(height, async (got) => ({ pass: true, result: got })),
     blockFromHosts,
     bodySource: opts.rpcBase.replace(/\/$/, ""),
     headerSource: headersBase,
     dropped: () => !live(),
-    // The run's progress toward the highest height a lookup waits for; none while no lookup waits (a background run).
-    syncProgress() { const want = lookupWant(); return syncing && want ? { done: Math.max(0, tipOf(LC) - syncing.from), total: Math.max(0, want - syncing.from) } : null; },
+    // The run's progress toward the highest height a lookup waits for, or the reseeding client's toward its aim while a
+    // reseed runs; none while no lookup waits (a background run).
+    syncProgress() {
+      const want = lookupWant();
+      if (!want) return null;
+      if (reseeding) return { done: Math.max(0, tipOf(reseeding.fresh.client) - reseeding.from), total: Math.max(0, reseeding.to - reseeding.from) }; // MUTATE_PROGRESS_FROM_LC
+      return syncing ? { done: Math.max(0, tipOf(LC) - syncing.from), total: Math.max(0, want - syncing.from) } : null;
+    },
     background,
     recentlyReplaced(height: number) {
       const f = markingFact();
@@ -1661,7 +1856,7 @@ function pause(ms: number, stops: readonly AbortSignal[]): Promise<void> {
 // arrives while another is pending is merged into it by chunk key, so a burst of advances costs one transaction
 // and no chunk a pending write carried is lost. A write error is warned, never a refusal: every chunk is
 // verified when it is read, and a missing one is refetched.
-const storeWriters = new Map<HeaderStore, { tail: Promise<void>; busy: boolean; pending: StoreWrite | null; live: () => boolean }>();
+const storeWriters = new Map<HeaderStore, { tail: Promise<void>; busy: boolean; pending: StoreWrite | null; landed: ((stored: StoreWrite) => void)[]; live: () => boolean }>();
 const acquirers = new Map<HeaderStore, { writes(): Promise<void> }>();
 
 /**
@@ -1670,9 +1865,10 @@ const acquirers = new Map<HeaderStore, { writes(): Promise<void> }>();
  * newer's, else older's cut below the lowest chunk newer puts or deletes; either is cut at the first entry for a chunk
  * the merged write deletes. So the list stays contiguous from below and the merge leaves no entry over a chunk it
  * deletes, nor an older entry over a chunk newer rewrites; newer's own list is kept over the chunks newer puts, since
- * a write's list describes the store once that write lands (test/spvseal.test.mjs, the merge property). Two replaced
- * facts merge by nextReplaced, the rule replacedBy applies in memory, so an adoption's fact survives a write merged
- * after it and the store holds the fact memory holds (test/namespv-replaced.test.mjs).
+ * a write's list describes the store once that write lands (test/spvseal.test.mjs, the merge property). The replaced
+ * fact, or its deletion, is newer's when newer carries either, else older's: memory decides the fact at each adoption
+ * (`adopt`), and a newer write's fact already holds what it kept of the older one, so an expired fact is never merged
+ * back and an adoption's fact survives a plain write merged after it (test/namespv-adopt-work.test.mjs, A8).
  */
 export function mergeStoreWrites(older: StoreWrite, newer: StoreWrite): StoreWrite {
   if (older.del?.length || newer.del?.length) throw new Error("mergeStoreWrites: suffix writes carry no del");
@@ -1687,26 +1883,29 @@ export function mergeStoreWrites(older: StoreWrite, newer: StoreWrite): StoreWri
   const kept = (k: number) => (deleteAbove === undefined || k <= deleteAbove || put.has(k)) && (newer.seals !== undefined || k < newerLow);
   const cut = source ? source.list.findIndex((e) => !kept(e.k)) : -1;
   const seals = source && cut >= 0 ? { ...source, list: source.list.slice(0, cut) } : source;
-  const replaced = newer.replaced ? nextReplaced(older.replaced, newer.replaced) : older.replaced; // MUTATE_MERGE_DROPS_FACT
-  return { put: [...put].map(([k, records]) => ({ k, records })), ...(deleteAbove !== undefined ? { deleteAbove } : {}), ...(head ? { head } : {}), ...(seals ? { seals } : {}), ...(replaced ? { replaced } : {}) };
+  const replaced = newer.replaced !== undefined ? newer.replaced : older.replaced; // MUTATE_MERGE_OLDER_FACT
+  return { put: [...put].map(([k, records]) => ({ k, records })), ...(deleteAbove !== undefined ? { deleteAbove } : {}), ...(head ? { head } : {}), ...(seals ? { seals } : {}), ...(replaced !== undefined ? { replaced } : {}) };
 }
 
-/** `live` false (the writing source was dropped) ends the writer: what is pending is not written. */
-export function detachStoreWrite(store: HeaderStore, w: StoreWrite, live: () => boolean = () => true): void {
+/** `live` false (the writing source was dropped) ends the writer: what is pending is not written. `landed` runs once the
+ *  transaction that carries `w` (merged or not) has completed, with what that transaction stored, so a consequence of
+ *  `w` holds only for what of `w` the merged write kept. */
+export function detachStoreWrite(store: HeaderStore, w: StoreWrite, live: () => boolean = () => true, landed?: (stored: StoreWrite) => void): void {
   let s = storeWriters.get(store);
-  if (!s) storeWriters.set(store, s = { tail: Promise.resolve(), busy: false, pending: null, live });
+  if (!s) storeWriters.set(store, s = { tail: Promise.resolve(), busy: false, pending: null, landed: [], live });
   const st = s;
   st.live = live;
   st.pending = st.pending ? mergeStoreWrites(st.pending, w) : w;
+  if (landed) st.landed.push(landed);
   if (st.busy) return;
   st.busy = true;
   st.tail = st.tail.then(async () => {
     try {
       while (st.pending) {
-        const job = st.pending;
+        const job = st.pending, done = st.landed.splice(0);
         st.pending = null;
         if (!st.live()) break;
-        try { await store.write(job); }
+        try { await store.write(job); for (const f of done) f(job); } // MUTATE_LANDED_NEVER
         catch (e) { console.warn("[namespv] header store write failed (the sync refetches next session):", e); }
       }
     } finally { st.busy = false; }
