@@ -22,7 +22,7 @@ const { check, done } = checker("=== the height that completed a name's holding 
 const keyA = "0x" + "11".repeat(32), keyB = "0x" + "22".repeat(32);
 const A = addrFromPriv(keyA).toLowerCase(), B = addrFromPriv(keyB).toLowerCase();
 const TARGET = "0x" + "cd".repeat(20);
-const SRC = [{ label: "primary", base: "https://primary.example/trade/api" }];
+const SRC = [{ label: "primary", base: "http://127.0.0.1:17/trade/api" }];
 const union = (nm, claim, w, tip) => verifyNameUnion(nm, SRC, source(w.blocks, tip), mkFetch({ [SRC[0].base]: { ok: true, resolve: claim, events: w.hints } }));
 const registration = (nm, salt, key) => ({
   commit: proposeTx({ ...pick(nameCommitRecord({ commit: nameCommit(nm, salt, addrFromPriv(key).toLowerCase()) })), priv: key }),
@@ -97,7 +97,7 @@ console.log("2d. the confirm-time cache gives the reviewed height back");
   const w = world([{ height: C, tx: reg.commit }, { height: C + 5, tx: reg.reveal }, { height: F, tx: reg.finalize }]);
   const history = { ok: true, resolve: { addr: A, owner: A }, events: w.hints, scopedReplaySufficient: true };
   const origFetch = globalThis.fetch;
-  const { CLARVIS_TRADE_API } = await import("../src/core/endpoints.ts");
+  const { CLARVIS_TRADE_API } = await import("../src/core/sources.ts");
   globalThis.fetch = mkFetch({ [SRC[0].base]: history, [CLARVIS_TRADE_API]: history });
   let bodies = 0;
   const base = source(w.blocks, TIP);

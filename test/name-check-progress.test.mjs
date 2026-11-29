@@ -16,7 +16,7 @@ import { memoryStore } from "../src/core/storage.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== the name check's progress read ===");
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 
 console.log("1. the header sync's progress");
 {
@@ -87,8 +87,8 @@ console.log("4. lookups in order, and the answers cleared");
   held[0](); await tick();
   check(`(4b) lookup 1 answering late does not replace it (${w.nameCheck("alice").served?.addr})`, w.nameCheck("alice").served?.addr === NEW);
   const clears = [
-    ["another name service (setTradeApi)", (i) => w.setTradeApi(`https://other${i}.example/trade/api`)],
-    ["another API (setApi)", (i) => w.setApi(`https://api${i}.example`)],
+    ["another name service (setTradeApi)", (i) => w.setTradeApi(`http://127.0.0.1:${100 + i}/trade/api`)],
+    ["another API (setApi)", (i) => w.setApi(`http://127.0.0.1:${200 + i}`)],
     ["lock", () => w.lock()],
   ];
   for (const [label, act] of clears) {

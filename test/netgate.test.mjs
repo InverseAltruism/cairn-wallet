@@ -16,7 +16,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 
 const { check, done } = checker("the foreground comes first");
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const CH = 4096;
 const net = { tip: SEAL_TOP };
 serveFixture(net);
@@ -254,15 +254,17 @@ console.log("5e. a cut page in the middle of a wide window ends that window; the
 console.log("6. every wallet request in src/core and the worker goes through the gate:");
 {
   const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
-  const files = ["src/background.ts", ...readdirSync(new URL("../src/core/", import.meta.url)).filter((f) => f.endsWith(".ts")).map((f) => `src/core/${f}`)];
+  // net.ts is where a request leaves (scripts/check-net.mjs keeps every other way out of src/); here, every call of it
+  // that is not counted by the gate: netFetch itself, and a node client built on it.
+  const files = ["src/background.ts", ...readdirSync(new URL("../src/core/", import.meta.url)).filter((f) => f.endsWith(".ts") && f !== "net.ts").map((f) => `src/core/${f}`)];
   const bare = [];
   for (const f of files) {
     const code = strip(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"));
-    for (const m of code.matchAll(/(?<![\w.])fetch\(/g)) bare.push(`${f}: ${code.slice(m.index, code.indexOf("\n", m.index)).slice(0, 70)}`);
+    for (const m of code.matchAll(/(?<![\w.])netFetch\(|(?<![\w.])csdClient\((?![^\n]*foregroundFetch)/g)) bare.push(`${f}: ${code.slice(m.index, code.indexOf("\n", m.index)).slice(0, 70)}`);
   }
   // The gate's own call, the background run's page requests (they give way in runPage) and tip read, and the USD line,
   // which the popup reads in its own context.
-  const allowed = [/^src\/core\/netgate\.ts: fetch\(input, init\)/, /^src\/core\/namespv\.ts: fetch\(`\$\{headersBase\}\/api\/headers\//, /^src\/core\/namespv\.ts: fetch\(\.\.\.a\) \}\);/, /^src\/core\/market\.ts: fetch\(`\$\{apiBase/];
+  const allowed = [/^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{headersBase\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOpts, netFetch\);/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
   const stray = bare.filter((b) => !allowed.some((a) => a.test(b)));
   check(`no request bypasses the gate (${stray.length ? stray.join(" | ") : "none"}; ${bare.length} bare fetch calls, each allowed)`, stray.length === 0 && bare.length === allowed.length);
 }

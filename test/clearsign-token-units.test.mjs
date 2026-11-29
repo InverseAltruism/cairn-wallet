@@ -120,7 +120,7 @@ console.log("4. PAIRED HAPPY-PATH: the signed bytes of the same bid request are 
     if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 50000 }) };
     return txReply(u, [coin]) ?? { ok: false, status: 404, json: async () => ({}) };
   };
-  const res = await propose("http://rpc.test", r.params, PRIV);
+  const res = await propose("http://127.0.0.1:5", r.params, PRIV);
   globalThis.fetch = origFetch;
   const digest = body ? createHash("sha256").update(body).digest("hex") : "";
   check(`the bid signs and submits (txid ${res?.txid})`, res?.ok === true && res?.txid === "0x3fbbb6d242be641af60bb99893ba78855542e9e5e8d9b1ce927be30bfdfb8d7c");

@@ -36,7 +36,7 @@ const C = await cutTableBundle([
 ].join("\n"), { powList: true });
 
 const F = 146000, H = 146400, T2 = 146431, TOP = 147200, SEED = 46;
-const API_A = "https://cairn-substrate.com", API_B = "https://headers-b.cairn-substrate.test";
+const API_A = "https://cairn-substrate.com", API_B = "http://127.0.0.1:13";
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, n = 2000) => { for (let i = 0; i < n && !f(); i++) await tick(); return f(); };
 const sha256d = (b) => createHash("sha256").update(createHash("sha256").update(b).digest()).digest();

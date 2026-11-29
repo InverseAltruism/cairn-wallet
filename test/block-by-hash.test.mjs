@@ -14,7 +14,7 @@ import { liveSpvSource } from "../src/core/namespv.ts";
 import { bindBlock } from "../src/core/spvbind.ts";
 
 const { check, done } = checker("block bodies by verified hash:");
-const API = "https://cairn-substrate.test", RPC = `${API}/api/rpc`;
+const API = "http://127.0.0.1:1", RPC = `${API}/api/rpc`;
 const net = {};
 serveFixture(net);
 const urls = [];

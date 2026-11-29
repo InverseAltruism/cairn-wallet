@@ -17,7 +17,7 @@ const { check, done } = checker("the reseed: seeds, the bounded background resee
 const C = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites, BOUNDED_PAGES, RESEED_BOUND, IN_FLIGHT, RESEED_BACKOFF_MS, RESEED_BACKOFF_MAX_MS, BACKGROUND_GAP_MS } from "./src/core/namespv.ts"; export { sealKeyGetter, checkSeals } from "./src/core/spvseal.ts"; export { importKeyRaw } from "./src/core/keystore.ts"; export { LightClient, serializeHeader } from "./src/vendor/cairnx-spv.js";', { powList: true });
 
 const CH = 4096, SEED = 46, PAGE = 512;
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const topOf = (k) => k * CH + CH - 1;
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 const until = async (f, n = 600) => { for (let i = 0; i < n && !(await f()); i++) await tick(); };

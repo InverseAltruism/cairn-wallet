@@ -1,0 +1,160 @@
+// netFetch returns when the headers arrive, as fetch does (src/core/net.ts): the status is known while the body is
+// still coming, and a body that fails later does not hide it. The second read of pull request 1 (F1 to F5) found each
+// case below changed when netFetch read the whole body first.
+//   (1) a 404, 429, 502, 503 or 413 whose body then breaks: the status and Retry-After at once; the body's error only
+//       when the body is read.
+//   (1b) a status outside 200 to 599 (600, 700): NetError transport, the body cancelled, the caller's signal released; 599
+//       returns as it is.
+//   (1d) a declared length over the cap: the status at once at every caller (the name gate, /resolve, the status read,
+//       a content 413, tipAt), the body erroring NetError cap with nothing read.
+//   (2) callers: /resolve's 404 with a broken body is "not registered"; a transaction status 404 with a broken body
+//       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
+//   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
+//       the read at once; headers at 0 and a body at 300 ms leave the foreground gate quiet 250 ms after the headers.
+//   (4) /api/domains has no timer, as before (its call passes timeoutMs Infinity, which sets none).
+// Run: npx tsx test/net-status-first.test.mjs   (offline)
+import { netFetch } from "../src/core/net.ts";
+import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
+import { txInclusion, tipAt, registerContent } from "../src/core/node.ts";
+import { firstAnswer } from "../src/core/hosts.ts";
+import { foregroundQuiet } from "../src/core/netgate.ts";
+import { resolveName } from "../src/core/names.ts";
+import { checker } from "./helpers/check.mjs";
+
+const { check, done } = checker("=== netFetch: the status before the body ===");
+const realNow = Date.now.bind(Date);
+let skew = 0;
+Date.now = () => realNow() + skew;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// a body that sends a byte and then breaks (after `ms`), or that ends with `text` after `ms`
+const breaking = (ms = 1) => new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); setTimeout(() => c.error(new TypeError("terminated")), ms); } });
+const late = (text, ms) => new ReadableStream({ start(c) { setTimeout(() => { c.enqueue(new TextEncoder().encode(text)); c.close(); }, ms); } });
+let route = () => new Response("{}", { status: 200 });
+const asked = [];
+// routes the second host itself: each request is answered by `route`, and nothing here submits a transaction
+globalThis.fetch = async (url, init) => { asked.push(String(url)); return route(String(url), init); };
+
+// (1) the status at once, the body's error only when read
+for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502, { "retry-after": "5" }], [503, { "retry-after": "7" }], [413, {}]]) {
+  route = () => new Response(breaking(), { status, headers });
+  let r, e;
+  try { r = await netFetch(`${DEFAULT_RPC}/x`, {}); } catch (x) { e = x; }
+  let bodyErr;
+  try { await r?.json(); } catch (x) { bodyErr = x; }
+  check(`(1) ${status} with a breaking body: the status ${r?.status}${headers["retry-after"] ? `, Retry-After ${r?.headers.get("retry-after")}` : ""}, the body's error on reading (${e?.message ?? bodyErr?.message})`, !e && r.status === status && r.headers.get("retry-after") === (headers["retry-after"] ?? null) && bodyErr?.message === "terminated");
+}
+{
+  route = () => new Response("{\"ok\":true}", { status: 200, headers: { "x-k": "v" } });
+  const r = await netFetch(`${DEFAULT_RPC}/x`, {});
+  check(`(1) paired: an honest answer reads as before (${r.status} ${r.ok} ${r.headers.get("x-k")} ${JSON.stringify(await r.json())})`, r.status === 200 && r.ok && r.headers.get("x-k") === "v");
+}
+
+// (1b) a status the platform's Response cannot carry (below 200, above 599) is a host not working: NetError transport
+// naming it, the body cancelled, nothing held on the caller's signal; 599 still returns its status and body
+{
+  const { getEventListeners } = await import("node:events");
+  let cancelled = false;
+  const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); }, cancel() { cancelled = true; } });
+  route = () => ({ type: "basic", status: 700, ok: false, statusText: "", headers: new Headers(), body, url: "", redirected: false });
+  const own = new AbortController();
+  let e;
+  try { await netFetch(`${DEFAULT_RPC}/tip`, { signal: own.signal }); } catch (x) { e = x; }
+  await sleep(5);
+  const held = getEventListeners(own.signal, "abort").length;
+  check(`(1b) status 700: NetError transport naming it, the body cancelled, no listener left (${e?.name} ${e?.cls} "${e?.message}", cancelled ${cancelled}, ${held} listeners)`, e?.name === "NetError" && e.cls === "transport" && /HTTP 700/.test(e.message) && cancelled && held === 0);
+  // 600, the first status past the range (Chrome's fetch resolves with 600 and 700 from a broken server)
+  route = () => ({ type: "basic", status: 600, ok: false, statusText: "", headers: new Headers(), body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); } }), url: "", redirected: false });
+  let e600;
+  try { await netFetch(`${DEFAULT_RPC}/tip`, {}); } catch (x) { e600 = x; }
+  check(`(1b) status 600: NetError transport naming it (${e600?.name} ${e600?.cls} "${e600?.message}")`, e600?.name === "NetError" && e600.cls === "transport" && /HTTP 600/.test(e600.message));
+  route = () => new Response("{\"x\":1}", { status: 599 });
+  const r = await netFetch(`${DEFAULT_RPC}/tip`, {});
+  check(`(1b) paired: 599 returns its status and body (${r.status} ${await r.text()})`, r.status === 599);
+}
+
+// (1d) a declared Content-Length over the cap: the status at once as for any answer; the body errors NetError cap on
+// its first read, nothing read from the network (the platform body cancelled at once)
+{
+  const { NetError } = await import("../src/core/net.ts");
+  const BIG = String(16 * 1024 * 1024 + 100);
+  let cancelled = false, pulled = 0;
+  const big = () => new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(1024)); }, cancel() { cancelled = true; } });
+  route = () => new Response(big(), { status: 404, headers: { "content-length": BIG } });
+  let r, e;
+  try { r = await netFetch(`${DEFAULT_RPC}/x`, {}); await r.arrayBuffer(); } catch (x) { e = x; }
+  check(`(1d) a 404 declaring ${BIG} bytes: the status, then NetError cap on reading, the body cancelled (${r?.status}, ${e?.cls}, cancelled ${cancelled})`, r?.status === 404 && e instanceof NetError && e.cls === "cap" && cancelled);
+  route = (u) => (u.includes("/cairnx/resolve/") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response("{}", { status: 200 }));
+  asked.length = 0;
+  const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
+  const nr = await resolveName(io, "dora");
+  check(`(1d) /resolve: a 404 declaring an oversize body is "not registered", the second host not asked (${nr.error}; ${asked.length} requests)`, /not registered/.test(nr.error ?? "") && asked.length === 1);
+  const TX = "0x" + "ce".repeat(32);
+  route = (u) => (u.endsWith("/status") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response(JSON.stringify({ ok: true, height: 99 }), { status: 200 }));
+  const st = await txInclusion(DEFAULT_RPC, TX);
+  check(`(1d) a status 404 declaring an oversize body falls to /tx/:id (${JSON.stringify(st)})`, st?.state === "mined" && st.height === 99);
+  route = () => new Response(big(), { status: 413, headers: { "content-length": BIG } });
+  const c = await registerContent("https://cairn-substrate.com", { kind: "post" }, TX);
+  check(`(1d) a content 413 declaring an oversize body keeps its status (${JSON.stringify(c)})`, c.ok === false && c.status === 413);
+  route = () => new Response(big(), { status: 500, headers: { "content-length": BIG } });
+  let te;
+  try { await tipAt(DEFAULT_RPC); } catch (x) { te = x; }
+  check(`(1d) tipAt: a 500 declaring an oversize body is "/tip -> 500" (${te?.message})`, te?.message === "/tip -> 500");
+  const { readNameRecord } = await import("../src/core/namegate.ts");
+  route = () => new Response(big(), { status: 404, headers: { "content-length": BIG } });
+  const rec = await readNameRecord((p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), "dora");
+  check(`(1d) the name gate: a 404 declaring an oversize body is no record (${JSON.stringify(rec)})`, rec && rec.record === null && !rec.failed);
+  void pulled;
+}
+
+// (2) callers
+{
+  route = (u) => (u.includes("/cairnx/resolve/") ? new Response(breaking(), { status: 404 }) : new Response("{}", { status: 200 }));
+  const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
+  const r = await resolveName(io, "dora");
+  check(`(2) /resolve: a 404 with a broken body is "not registered" (${r.error})`, r.ok === false && /not registered/.test(r.error));
+  asked.length = 0;
+  const TX = "0x" + "cd".repeat(32);
+  route = (u) => (u.endsWith("/status") ? new Response(breaking(), { status: 404 }) : new Response(JSON.stringify({ ok: true, height: 77 }), { status: 200 }));
+  const st = await txInclusion(DEFAULT_RPC, TX);
+  check(`(2) a status 404 with a broken body still asks /tx/:id (${JSON.stringify(st)}; ${asked.length} requests)`, st?.state === "mined" && st.height === 77 && asked.some((u) => u.endsWith(`/tx/${TX}`)));
+  route = () => new Response(breaking(), { status: 413 });
+  const c = await registerContent("https://cairn-substrate.com", { kind: "post" }, TX);
+  check(`(2) a content post's 413 with a broken body keeps its status (${JSON.stringify(c)})`, c.ok === false && c.status === 413);
+}
+
+// (3) timing
+{
+  skew += 120_000;
+  route = (u) => (u.startsWith(BACKUP_RPC) ? new Response(JSON.stringify({ height: 2 }), { status: 200 }) : new Response(late("{}", 300), { status: 500 }));
+  const t0 = realNow();
+  const got = await firstAnswer(DEFAULT_RPC, tipAt, "defaults");
+  const ms = realNow() - t0;
+  check(`(3) a 500 whose body comes later is the main host's failure at once: the second answers at once (${got.value} from ${got.host === BACKUP_RPC ? "A2" : "A1"}, ${ms} ms)`, got.host === BACKUP_RPC && got.value === 2 && ms < 200);
+  await sleep(400);
+  route = () => new Response(late("{\"height\":1}", 300), { status: 200 });
+  const t1 = realNow();
+  const { foregroundFetch } = await import("../src/core/netgate.ts");
+  const r = await foregroundFetch(`${DEFAULT_RPC}/tip`, {});
+  await foregroundQuiet();
+  const quiet = realNow() - t1;
+  await r.text();
+  check(`(3) headers at once, body at 300 ms: the foreground is quiet 250 ms after the headers (${quiet} ms)`, quiet >= 240 && quiet < 300 + 150);
+}
+
+// (4) /api/domains: no timer
+{
+  const { netFetch: nf } = await import("../src/core/net.ts");
+  let timers = 0;
+  const realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => { timers++; return realTimeout.call(AbortSignal, ms); };
+  route = () => new Response("{}", { status: 200 });
+  await (await nf("https://cairn-substrate.com/api/domains", { timeoutMs: Number.POSITIVE_INFINITY })).json();
+  AbortSignal.timeout = realTimeout;
+  check(`(4) an unbounded call sets no timer (${timers})`, timers === 0);
+  // the one caller that had no timer on master asks for none (popup-publish.ts, the categories list)
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/popup/popup-publish.ts", import.meta.url), "utf8");
+  check("(4) /api/domains is called with no timer, as before", /netFetch\(`\$\{st\.api\}\/api\/domains`, \{ timeoutMs: Number\.POSITIVE_INFINITY \}\)/.test(src));
+}
+
+done("net-status-first");

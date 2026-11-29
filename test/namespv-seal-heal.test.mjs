@@ -14,7 +14,7 @@ import { importKeyRaw } from "../src/core/keystore.ts";
 import { deserializeHeader, verifyLinkedRecords } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("seal heal: a seal mismatch never refuses and heals without help (invariant 1)");
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const net = { tip: SEAL_TOP };
 serveFixture(net);
 const CH = 4096, SEED = 46, NEWEST_K = 31;

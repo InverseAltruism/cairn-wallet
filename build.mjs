@@ -5,6 +5,7 @@ import * as esbuild from "esbuild";
 import { assertStampedVersion, assertVersionLockstep, manifestVersionInDist } from "./scripts/package.mjs";
 import { UI_SHIP, UI_VENDOR_DIR, verifyUiVendor } from "./scripts/check-ui-vendor.mjs";
 import { thirdPartyNotices } from "./scripts/third-party-notices.mjs";
+import { netViolations } from "./scripts/check-net.mjs";
 import { cpSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 
 // F12 tripwire: the popup-isolation argument rests on the extension having NO external message
@@ -73,6 +74,17 @@ const PKG_VERSION = JSON.parse(readFileSync("package.json", "utf8")).version;
     process.exit(1);
   }
   console.log(`✓ source-host coverage: ${[...fetchedHosts].join(", ")} all in connect-src + host_permissions`);
+}
+
+// Network tripwire: every request leaves through src/core/net.ts, which applies the origin allowlist, the timeout and the
+// body cap (scripts/check-net.mjs; test/net-tripwire.test.mjs).
+{
+  const bad = netViolations(".");
+  if (bad.length) {
+    console.error(`✗ build aborted: a request that does not go through src/core/net.ts:\n   - ${bad.join("\n   - ")}`);
+    process.exit(1);
+  }
+  console.log("✓ network: every request goes through src/core/net.ts");
 }
 
 rmSync("dist", { recursive: true, force: true });

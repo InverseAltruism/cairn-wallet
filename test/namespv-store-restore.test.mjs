@@ -13,7 +13,7 @@ import { SPV_ANCHORS, SPV_FLOOR } from "../src/core/spvanchors.ts";
 const t = checker("namespv over the header store: indexing, routing, restore, write volume");
 const { check } = t;
 
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const RPC = `${API}/api/rpc`;
 const net = {};
 serveFixture(net);

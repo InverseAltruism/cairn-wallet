@@ -89,7 +89,7 @@ await test("real headers: the work the honest suffix adds per block equals the a
 // breaks once at 115,001, the name's `want` is 115,050 (50 headers above the held tip) and the node tip is 115,199.
 // RED-FIRST: without the extra sync (the MUTATE_RESEED_TO_TIP line) prepare refuses with the less-work copy;
 // with it the fresh client syncs to the node tip, carries more work than the held branch and is adopted.
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 async function reseedBelowTip({ inflateHeld }) {
   const net = { tip: 115000 };
   const restore = serveFixture(net);

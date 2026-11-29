@@ -9,7 +9,7 @@ import { liveSpvSource, flushSpvStoreWrites, syncPages, SPV_CHECKPOINTS } from "
 import { LightClient } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("namespv-pin-reseed-lesswork: a reseed after a pin restore refuses a lower-work fork at the node tip");
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const net = {};
 serveFixture(net);
 const SEED = 46;

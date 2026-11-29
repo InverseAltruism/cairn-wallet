@@ -77,7 +77,7 @@ export function startSecondSourceRead(base: string, route: "offer" | "record", i
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   (async () => {
     try {
-      const r = await foregroundFetch(`${base}/cairnx/${route}/${encodeURIComponent(key)}`, { signal: ac.signal });
+      const r = await foregroundFetch(`${base}/cairnx/${route}/${encodeURIComponent(key)}`, { signal: ac.signal, timeoutMs });
       ans = { ok: r.ok, status: r.status, body: await r.json().catch(() => null) };
     } catch { ans = null; /* network error, timeout or abort: no evidence */ }
     finally { clearTimeout(timer); }

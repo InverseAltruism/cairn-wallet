@@ -14,7 +14,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 
 const { check, done } = checker("the background sync: six in flight, order, resume, stops");
-const API = "https://cairn-substrate.test", API_B = "https://headers-b.cairn-substrate.test";
+const API = "http://127.0.0.1:1", API_B = "http://127.0.0.1:13";
 const CH = 4096, PAGE = 512;
 const topOf = (k) => k * CH + CH - 1;
 const net = { tip: SEAL_TOP };
@@ -29,7 +29,7 @@ const hdr = { reqs: [], inflight: 0, max: 0, hold: () => false, held: [], delay:
 const release = () => { for (const r of hdr.held.splice(0)) r(); };
 globalThis.fetch = async (url, init) => {
   const u = String(url);
-  const m = /^(https:\/\/[^/]+)\/api\/headers\/(\d+)\/(\d+)$/.exec(u);
+  const m = /^(https?:\/\/[^/]+)\/api\/headers\/(\d+)\/(\d+)$/.exec(u);
   if (!m) return served(url, init);
   const req = { host: m[1], from: Number(m[2]), n: Number(m[3]) };
   const i = hdr.reqs.push(req) - 1;

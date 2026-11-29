@@ -32,7 +32,7 @@
 // keeps a loud caution for high-value sends; the COMPLETENESS cure is a second-source / multi-resolver
 // cross-check (doc 34 §6 follow-on), still unbuilt. Everything here fails CLOSED: any gap, mismatch, or
 // error returns verified:false with a reason; never a false pass against FABRICATION.
-import { CsdClient, rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord } from "../vendor/cairnx-spv.js";
+import { rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord } from "../vendor/cairnx-spv.js";
 import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
 import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, replacedFact, REPLACED_DEPTH, REPLACED_SPAN, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
@@ -41,7 +41,8 @@ import { readPin, walkToPin, latestTimeHolds, type PinSlot, type SpvPin } from "
 import { checkSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
 import { bindBlock, bindSigner, toChainEvent, type ChainEvent } from "./spvbind.js";
-import { following, foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
+import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
+import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
 
 
 export interface NameVerification {
@@ -118,7 +119,7 @@ export interface NameUnionFetch {
 }
 
 /** Fetch + union name-history hints (no merkle). Shared by verifyNameUnion and confirm-time skip. */
-export async function fetchNameUnion(name: string, sources: ResolverSource[], fetchImpl: typeof fetch = foregroundFetch): Promise<NameUnionFetch> {
+export async function fetchNameUnion(name: string, sources: ResolverSource[], fetchImpl: NetFetch = foregroundFetch): Promise<NameUnionFetch> {
   const seen = new Set<string>();
   const uniq = sources.filter((s) => s.base && !seen.has(s.base.replace(/\/$/, "")) && seen.add(s.base.replace(/\/$/, "")));
   const fetched = await Promise.all(uniq.map((s) => fetchNameHistory(s, name, fetchImpl)));
@@ -360,9 +361,9 @@ const scopeInsufficientReason = (name: string): string =>
   `a name source reported that ${name}.csd cannot be name-scope-proven (its replay may disagree with the full chain): confirm the address out-of-band before sending`;
 
 // Fetch one resolver's /cairnx/name-history. Fail-soft: any error → ok:false (the union tolerates a down source).
-async function fetchNameHistory(s: ResolverSource, name: string, fetchImpl: typeof fetch): Promise<SourceResult> {
+async function fetchNameHistory(s: ResolverSource, name: string, fetchImpl: NetFetch): Promise<SourceResult> {
   try {
-    const r = await fetchImpl(`${s.base.replace(/\/$/, "")}/cairnx/name-history/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(8000) });
+    const r = await fetchImpl(`${s.base.replace(/\/$/, "")}/cairnx/name-history/${encodeURIComponent(name)}`, { timeoutMs: 8000 });
     if (r.status === 404) return { label: s.label, ok: false, unregistered: true, hints: [] };
     if (!r.ok) return { label: s.label, ok: false, hints: [], error: `${r.status}` };
     const j: any = await r.json();
@@ -387,7 +388,7 @@ async function fetchNameHistory(s: ResolverSource, name: string, fetchImpl: type
  * it is flagged. Fail-soft: 1 usable source → single-source (caution); ≥2 agree → strong; a disagreement is
  * flagged but the send still goes to the proven winner (the disagreeing source was lying/stale, not trusted).
  */
-export async function verifyNameUnion(name: string, sources: ResolverSource[], src: SpvSource, fetchImpl: typeof fetch = foregroundFetch): Promise<NameVerification> {
+export async function verifyNameUnion(name: string, sources: ResolverSource[], src: SpvSource, fetchImpl: NetFetch = foregroundFetch): Promise<NameVerification> {
   try {
     const { results, usable, pairs, hints, conflict, existenceDisagree, belowFloor, scopeInsufficient } = await fetchNameUnion(name, sources, fetchImpl);
     if (usable.length === 0) {
@@ -577,8 +578,14 @@ export function floorAdvance(seenFloor: number, nodeTip: number, verifiedTip: nu
 // and the test cannot drift. Transient (rate limit / gateway / timeout / non-dense range / a 200 with a
 // non-JSON body) KEEPS the cache and rethrows fail-closed; a STRUCTURAL break (prev-link / PoW / bits / hash)
 // reseeds. See prepare()'s catch for why the JSON-parse markers are transport, not chain, faults.
+/** A sync failure that is the network's, not the chain's: a NetError of class transport or timeout by its class (a body
+ *  that broke after its status says "terminated" or "network error"), anything else by its message. */
+export function transientSync(e: unknown): boolean {
+  return (e instanceof NetError && (e.cls === "transport" || e.cls === "timeout")) || isTransientSyncError(messageOf(e)); // MUTATE_TRANSIENT_CLASS
+}
+// "network error" is Chrome's text for a body that broke after its status, "terminated" Node's for the same event.
 export function isTransientSyncError(msg: string): boolean {
-  return /\b(429|50[0-9]|timeout|timed out|abort|aborted|headers|non-dense|failed to fetch|fetch failed|networkerror|load failed)\b/i.test(msg)
+  return /\b(429|50[0-9]|timeout|timed out|abort|aborted|headers|non-dense|failed to fetch|fetch failed|networkerror|network error|terminated|load failed)\b/i.test(msg)
     || /unexpected (token|end)|json/i.test(msg);
 }
 
@@ -772,17 +779,16 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const live = () => !opts.signal?.aborted;
   const dropped = () => new Error("the header source was replaced; its sync stopped");
   // The node reads of a lookup or a fill are foreground (netgate.ts); the background run's own tip read is not.
-  const boundFetch = (...a: Parameters<typeof fetch>) => foregroundFetch(...a);
   // timeoutMs 12s (> the /api/rpc proxy's 4s+6s failover worst case): the vendored client's 10s
   // default TIED the inner chain exactly; an abort could fire the instant the proxy's fallback
   // would have answered (timeout-inversion class, docs/Plans/66 B2).
   // No parseJson: the client's default, parseJsonExact, keeps a Propose's u64 expires_epoch above 2^53 exact, so the
   // txid recompute of a prevout source tx carrying one still matches (test/spv-poison-e2e.test.mjs). Block bodies
   // are read as text through `bodyClient` (same transport, timeout and size cap): bindBlockBody parses them itself.
-  const rpcOpts = { baseUrl: opts.rpcBase.replace(/\/$/, ""), fetch: boundFetch, timeoutMs: 12_000 };
-  const client = new CsdClient(rpcOpts);
-  const backgroundClient = new CsdClient({ ...rpcOpts, fetch: (...a: Parameters<typeof fetch>) => fetch(...a) });
-  const bodyClient = new CsdClient({ ...rpcOpts, parseJson: (text: string) => ({ text }) });
+  const rpcOpts = { baseUrl: opts.rpcBase.replace(/\/$/, ""), timeoutMs: 12_000 };
+  const client = csdClient(rpcOpts, foregroundFetch);
+  const backgroundClient = csdClient(rpcOpts, netFetch);
+  const bodyClient = csdClient({ ...rpcOpts, parseJson: (text: string) => ({ text }) }, foregroundFetch);
   const headersBase = opts.headersBase.replace(/\/$/, "");
   // The /api/headers endpoint is budget-limited (DOS-HDR-1) and deadline-bounded (it answers a clean
   // 502 at ~10s instead of grinding on a slow indexer). A legit cold sync paces itself:
@@ -799,9 +805,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     for (let attempt = 0; ; attempt++) {
       if (!live()) throw dropped();
       if (cancel?.aborted) throw new Error("/api/headers request aborted with its window");
-      const call = following([AbortSignal.timeout(HEADERS_TIMEOUT_MS), ...stops]);
+      const call = following(stops);
       try {
-        const r = await fetch(`${headersBase}/api/headers/${from}/${count}`, { signal: call.signal });
+        const r = await netFetch(`${headersBase}/api/headers/${from}/${count}`, { signal: call.signal, timeoutMs: HEADERS_TIMEOUT_MS });
         if (r.status === 429 && attempt < 6) {
           const ra = Number(r.headers.get("retry-after")) || 0;
           await pause(Math.min(ra > 0 ? ra * 1000 : 1200 * (attempt + 1), 15_000), stops);
@@ -1217,7 +1223,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const freshFailure = (e: unknown, fresh: Seeded, seedTop: number): unknown => {
     const m = messageOf(e);
     if (CLOCK_FAULT.test(m)) return clockRefusal(m);
-    if (isTransientSyncError(m)) return e;
+    if (transientSync(e)) return e;
     if (tipOf(fresh.client) === seedTop && seedTop === newest) return pinRefusal(newest, e);
     const pinned = PIN_MISMATCH.exec(m);
     if (pinned) return pinRefusal(Number(pinned[1]), e);
@@ -1236,7 +1242,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
         catch (e) {
           const m = messageOf(e);
           if (CLOCK_FAULT.test(m)) throw clockRefusal(m);
-          if (isTransientSyncError(m)) throw e;
+          if (transientSync(e)) throw e;
           console.warn(`[namespv] served headers do not link above seal ${chunkOf(sealed.top)}; reseeding from the table:`, m);
         }
       }
@@ -1279,7 +1285,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       return false;
     } catch (e) {
       console.warn("[namespv] background reseed stopped; the next lookup syncs:", e);
-      if (!isTransientSyncError(messageOf(e))) refused();
+      if (!transientSync(e)) refused();
       return false;
     }
   };
@@ -1359,7 +1365,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
           await serializeSync(persist);
           const msg = messageOf(e);
           if (CLOCK_FAULT.test(msg)) { refuse(clockRefusal(msg)); break; }
-          if (isTransientSyncError(msg)) { refuse(e); break; }
+          if (transientSync(e)) { refuse(e); break; }
           // A structural break (a reorg orphaned the held tip): one reseed per run.
           const want = lookupWant();
           if (reseeded) { refuse(headersRefusal(headersBase, tipOf(LC))); break; }

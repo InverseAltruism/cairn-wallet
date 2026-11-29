@@ -1,7 +1,7 @@
 // Which host answers the wallet's node reads and takes its submits. The default RPC (Cairn's proxy) has a second host,
 // BACKUP_RPC, a constant of the release; any other RPC (a node on this computer) is the only host. The second host is
 // chosen here only, never from a setting or a page: rpcAllowed refuses it as an RPC (endpoints.ts).
-import { DEFAULT_RPC, BACKUP_RPC } from "./endpoints.js";
+import { DEFAULT_RPC, BACKUP_RPC } from "./sources.js";
 import { decideSubmit, mainRefusedOr, type HostVerdict, type SubmitOutcome } from "./submitverdict.js";
 
 /** A read goes to the second host when the first has not answered this long after it was asked. */

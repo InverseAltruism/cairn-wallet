@@ -17,7 +17,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/endpoints.js";
+import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.js";
 import { submitEach, MAIN_REFUSED_WAIT_MS } from "../src/core/hosts.js";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { SENTENCES } from "../src/popup/sentences.ts";

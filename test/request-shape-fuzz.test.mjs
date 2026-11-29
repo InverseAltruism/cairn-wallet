@@ -217,7 +217,7 @@ check(`4. all ${GOLDEN.length} golden calls pass the checks (${goldenRefused.map
   const state = { pending: [] };
   globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
   const { registry } = mountApproveWindow({
-    status: () => ({ unlocked: true, hasVault: true, accounts: [{ label: "Main", addr: ME }], active: 0, addr: ME }),
+    status: () => ({ unlocked: true, hasVault: true, accounts: [{ label: "Main", addr: ME }], active: 0, addr: ME, tradeApi: "http://127.0.0.1:18/trade/api" }),
     pending: () => state.pending,
     balance: () => ({ confirmed: 5_000_00000000 }), history: () => [], tokenDisplayMeta: () => ({}), sealedClaims: () => [],
     tip: () => 140_000, epoch: () => 4_666, tipFloor: () => 0, fillOfferView: () => null, attestTarget: () => null, tokenFillQuote: () => null,

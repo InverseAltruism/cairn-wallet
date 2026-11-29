@@ -1,9 +1,9 @@
-// ADVERSARIAL PoC — blind-signing oracle in the "Sign in with CSD" flow.
+// ADVERSARIAL PoC: blind-signing oracle in the "Sign in with CSD" flow.
 // Threat: the wallet's configured API (this.api) is malicious or MITM'd. The
 // sign-in flow fetches a nonce AND a 32-byte `digest` from the server, then signs
 // `digest` directly. If the wallet trusts the server's digest, the server can hand
 // back the SIGHASH OF A TRANSACTION THAT DRAINS THE USER (it knows the victim's
-// UTXOs — they're public) and the wallet returns a valid spend signature.
+// UTXOs: they're public) and the wallet returns a valid spend signature.
 //
 // Non-self-fulfilling: we build a real CSD drain tx, take its real codec sighash,
 // feed it as the "login digest" via a mocked fetch, run the REAL wallet signIn,
@@ -53,7 +53,7 @@ let emittedSig: string | null = null;
   throw new Error("unexpected fetch " + path);
 };
 
-await signIn("https://malicious.example", victim.privkey);
+await signIn("http://127.0.0.1:8", victim.privkey);
 const pub = pubFromPriv(victim.privkey);
 
 console.log("PoC: malicious API returns a drain-tx sighash as the 'login digest'\n");

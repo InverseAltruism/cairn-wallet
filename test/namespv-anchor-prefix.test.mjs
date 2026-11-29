@@ -15,7 +15,7 @@ const CONTRADICTED = 114687;
 SPV_ANCHORS[20] = hashOf(CONTRADICTED - 1);   // a real hash, at the wrong height
 const { liveSpvSource, flushSpvStoreWrites, SPV_CHECKPOINTS } = await import("../src/core/namespv.ts");
 
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const net = {};
 serveFixture(net);
 const PREFIX = FIX_ANCHORS.slice(0, 20);

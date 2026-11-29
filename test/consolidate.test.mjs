@@ -1,10 +1,10 @@
 // Consolidate + send-error-precision suite (0.2.55). Covers the three node.ts behavior changes
 // shipped together (2026-07-09):
-//   1. consolidate(): merge up to MAX_TX_INPUTS smallest coins into ONE self-output — every input
+//   1. consolidate(): merge up to MAX_TX_INPUTS smallest coins into ONE self-output: every input
 //      chain-verified (TXB-1), output ONLY to the signing key's own address, ghost/tamper/transient
 //      handling identical in spirit to selectVerified's, popup-only (never a dApp method).
 //   2. TOO_MANY_INPUTS vs INSUFFICIENT: a null selection where the spendable set COVERS the need is
-//      the input-cap case and must say so — "insufficient confirmed balance" was a false statement
+//      the input-cap case and must say so: "insufficient confirmed balance" was a false statement
 //      for a rich holder of many small coins.
 //   3. SUBMIT_MAYBE_INFLIGHT vs SUBMIT_REJECTED: only a thrown/unreadable submit is ambiguous; a
 //      server that ANSWERED a rejection definitively did NOT ingest the tx. The popup shows the
@@ -26,7 +26,7 @@ const FEE = 1_000_000; // 0.01 CSD, the popup's SEND_FEE
 
 // URL-routed fetch stub (ghostcoin pattern): /utxos from `coins`, /tx/<id> from `served`,
 // /tx/submit captured (overridable). `txDelayMs` adds a real await per /tx read and tracks the
-// max number of CONCURRENT reads — the mapLimit(8) bound assertion.
+// max number of CONCURRENT reads: the mapLimit(8) bound assertion.
 function mkStub({ coins, served, overrides = {}, submit, txDelayMs = 0 }) {
   const stats = { tx: 0, submits: [], maxConcurrent: 0 };
   let inflight = 0;
@@ -201,7 +201,7 @@ try {
     check("node 4xx rejection → SUBMIT_REJECTED with the reason classed (definitive, not in mempool); the server's text only in the internal log", r.ok === false && r.code === "SUBMIT_REJECTED" && r.reason === "PROXY" && !/feerate/.test(r.error) && r.hosts.some((h) => /feerate/.test(h.text)));
   }
   {
-    // Fable-5 audit fix: a GATEWAY 5xx is AMBIGUOUS — the cairn proxy 502s the node after 4s, but the node
+    // Fable-5 audit fix: a GATEWAY 5xx is AMBIGUOUS: the cairn proxy 502s the node after 4s, but the node
     // may have ingested the POST. Must be SUBMIT_MAYBE_INFLIGHT (cautious copy), NOT SUBMIT_REJECTED, else a
     // resend double-pays. Same for 503/504 and an unparseable non-2xx (a Cloudflare HTML error page).
     for (const [status, label] of [[502, "502 node-unreachable"], [503, "503"], [504, "504 gateway timeout"]]) {
@@ -293,7 +293,7 @@ try {
     check("output present in utxos → not pending", p2.pending === false);
     const hist = await store.get("txHistory:" + addr);
     check("confirmed latch PERSISTED on the history entry", hist.find((x) => x.txid === r.txid)?.confirmed === true);
-    // confirmed-then-SPENT: the output vanishes again (the designed next step) — the latch must
+    // confirmed-then-SPENT: the output vanishes again (the designed next step): the latch must
     // keep this from re-deriving "pending" after a popup reopen
     const p3 = await w.pendingMerge([]);
     check("spent-after-confirm stays not-pending (latch survives)", p3.pending === false);
@@ -360,17 +360,17 @@ try {
     check("popup.html carries the merge-pending element", html.includes('id="merge-pending"'));
     const manifest = JSON.parse(readFileSync(new URL("../public/manifest.json", import.meta.url), "utf8"));
     check("manifest pins unlimitedStorage (the SPV snapshot is multi-MB and grows with the chain)", manifest.permissions.includes("unlimitedStorage"));
-    const nodeSrc = readFileSync(new URL("../src/core/node.ts", import.meta.url), "utf8");
-    check("GET timeout raised above the proxy's 10s failover chain", /GET_TIMEOUT_MS = 12_000/.test(nodeSrc));
+    const netSrc = readFileSync(new URL("../src/core/net.ts", import.meta.url), "utf8");
+    check("GET timeout raised above the proxy's 10s failover chain", /GET_TIMEOUT_MS = 12_000/.test(netSrc));
     const nsv = readFileSync(new URL("../src/core/namespv.ts", import.meta.url), "utf8");
-    check("namespv headers client sits above the server's 10s deadline", /const HEADERS_TIMEOUT_MS = 15_000;/.test(nsv) && /AbortSignal\.timeout\(HEADERS_TIMEOUT_MS\)/.test(nsv));
+    check("namespv headers client sits above the server's 10s deadline", /const HEADERS_TIMEOUT_MS = 15_000;/.test(nsv) && /timeoutMs: HEADERS_TIMEOUT_MS/.test(nsv));
     check("namespv honours Retry-After on 429", /retry-after/.test(nsv));
     check("namespv retries 502/503 (the server's clean deadline answer)", /r\.status === 502 \|\| r\.status === 503/.test(nsv));
     check("vendored CsdClient gets an explicit 12s bound (was a 10s-vs-10s tie)", /timeoutMs: 12_000/.test(nsv));
     const walletSrc = readFileSync(new URL("../src/core/wallet.ts", import.meta.url), "utf8");
     check("tradeGet default raised above the trade proxy's 10s upstream", /timeoutMs = 12000/.test(walletSrc));
   }
-  // ── 16. spend-latch chokepoint: SPENDING a merge's output proves it confirmed — the entry
+  // ── 16. spend-latch chokepoint: SPENDING a merge's output proves it confirmed: the entry
   //        latches even if no balance refresh ever saw the output (the final-combining-pass case) ──
   {
     const coins = [mkCoin(51e8), mkCoin(52e8), mkCoin(53e8)];
@@ -423,7 +423,7 @@ try {
   }
   // ── 18. F1 (0.2.56): a maybe-inflight SEND records maybe:true with the local txid at the
   //        maybeRecord chokepoint, and a later definitive answer clears the flag IN PLACE
-  //        (same entry object: ts and position survive — never a replace) ──
+  //        (same entry object: ts and position survive: never a replace) ──
   {
     const coins = [mkCoin(71e8), mkCoin(72e8)];
     let mode = "gateway502";
@@ -487,7 +487,7 @@ try {
     const hist2 = (await store2.get("txHistory:" + addr2)) || [];
     check("a dup with no prior maybe entry inserts NOTHING", r3.code === "SUBMIT_DUPLICATE" && hist2.length === 0);
   }
-  // ── 20. F13: ambiguous outcomes keep their durable side-payloads — a maybe-inflight cairnPost
+  // ── 20. F13: ambiguous outcomes keep their durable side-payloads: a maybe-inflight cairnPost
   //        still queues its off-chain content; a maybe-inflight sealClaim still saves the reveal
   //        preimage (both are lost forever if the tx mines and nothing was persisted) ──
   {
@@ -506,14 +506,14 @@ try {
     const sealed = await w.sealedClaims();
     const sealAddr = (await w.status()).addr;
     const rawSealed = (await store.get("sealedClaims:" + sealAddr)) || [];
-    // L5: the maybe-inflight seal STILL persists the preimage so a landed commit is revealable — now ENCRYPTED
+    // L5: the maybe-inflight seal STILL persists the preimage so a landed commit is revealable: now ENCRYPTED
     // at rest (enc blob, no plaintext claim/nonce on disk) while the display view decrypts the claim text.
     check("maybe-inflight seal SAVED the reveal preimage (recoverable, encrypted at rest)",
       rs.code === "SUBMIT_MAYBE_INFLIGHT"
       && sealed.some((x) => x.txid === rs.txid && x.claim === "prediction: 42")
       && rawSealed.some((x) => x.txid === rs.txid && !!x.enc && x.nonce === undefined && x.claim === undefined));
   }
-  // ── 21. F2 (0.2.56): the generic maybe-reconcile runs even with NO consolidate pending — a
+  // ── 21. F2 (0.2.56): the generic maybe-reconcile runs even with NO consolidate pending: a
   //        send-maybe entry clears the moment its txid (via its change output) appears in the
   //        utxo set the popup already fetched; and with no utxo set supplied, pendingMerge stays
   //        zero-extra-requests (early return, no fetch, flag untouched) ──
@@ -546,8 +546,8 @@ try {
     await w.create("super-secret-pw");
     const r = await w.send("0x" + "77".repeat(20), 90e8, FEE);
     check("unparseable 2xx submit answer classifies SUBMIT_MAYBE_INFLIGHT (server processed it)", r.ok === false && r.code === "SUBMIT_MAYBE_INFLIGHT" && !!r.txid);
-    const nodeSrc = readFileSync(new URL("../src/core/node.ts", import.meta.url), "utf8");
-    check("POST timeout pinned at 20s (submit must outwait the proxy's 4s+6s failover chain)", /POST_TIMEOUT_MS = 20_000/.test(nodeSrc));
+    const netSrc = readFileSync(new URL("../src/core/net.ts", import.meta.url), "utf8");
+    check("POST timeout pinned at 20s (submit must outwait the proxy's 4s+6s failover chain)", /POST_TIMEOUT_MS = 20_000/.test(netSrc));
     const popupSrc = scriptSource("popup.ts");
     check("token send pre-checks the CSD anchor fee with a message naming the actual problem", /needs \$\{fmtCsd\(CAIRNX_FEE\)\} for the on-chain anchor fee/.test(popupSrc));
   }

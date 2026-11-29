@@ -166,7 +166,7 @@ async function main() {
     if (u.includes("/api/content")) return { ok: true, status: 200, json: async () => ({ ok: contentOk }) };
     return { ok: false, status: 404, json: async () => ({}) };
   };
-  const mkWallet = async (item: any) => { const s = memoryStore(); const w = new Wallet(s); w.rpc = "http://t/rpc"; w.api = "http://t"; await s.set("pendingContent", [item]); return { w, s }; };
+  const mkWallet = async (item: any) => { const s = memoryStore(); const w = new Wallet(s); w.rpc = "http://127.0.0.1:3/rpc"; w.api = "http://127.0.0.1:3"; await s.set("pendingContent", [item]); return { w, s }; };
   const C = { v: 1, domain: "csd:apps", title: "t", body: "b", links: [] };
   const now = Date.now();
   try {

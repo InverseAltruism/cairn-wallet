@@ -73,14 +73,14 @@ console.log("E. registerContent timeout");
   const orig = globalThis.fetch;
   let seen = null;
   globalThis.fetch = (url, init) => { seen = init; return new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason))); };
-  const p0 = registerContent("https://api.example", { v: 1 }, PID);
+  const p0 = registerContent("http://127.0.0.1:7", { v: 1 }, PID);
   check("E1 the production call passes an abort signal to fetch", seen?.signal instanceof AbortSignal && seen.signal.aborted === false);
   p0.catch(() => {});
-  const r = await Promise.race([registerContent("https://api.example", { v: 1 }, PID, 50), new Promise((res) => setTimeout(() => res("hung"), 2000))]);
+  const r = await Promise.race([registerContent("http://127.0.0.1:7", { v: 1 }, PID, 50), new Promise((res) => setTimeout(() => res("hung"), 2000))]);
   check("E2 a hung POST resolves {ok:false} once the timeout fires", r !== "hung" && r?.ok === false);
   let posted = null;
   globalThis.fetch = async (_u, init) => { posted = JSON.parse(init.body); return { ok: true, status: 200, json: async () => ({ ok: true, echo: posted.txid }) }; };
-  const good = await registerContent("https://api.example", { v: 1 }, PID);
+  const good = await registerContent("http://127.0.0.1:7", { v: 1 }, PID);
   // the result is the wallet's { ok: true } alone (served-text-off-screen 1d); the POST carries the txid
   check("E3 honest: a prompt answer resolves ok, and the POST carried the txid", JSON.stringify(good) === '{"ok":true}' && posted?.txid === PID);
   globalThis.fetch = orig;

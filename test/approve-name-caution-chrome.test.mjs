@@ -30,7 +30,7 @@ const nfinTip = 117_200;
 const req = (id, method, origin, params) => ({ id, method, origin, params });
 const prop = (rec) => ({ domain: cx.CAIRNX_DOMAIN, uri: rec.uri, payloadHash: rec.payloadHash, fee: 25_000_000, expiresEpoch: 4_100 });
 const base = {
-  status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "https://x.invalid" },
+  status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "http://127.0.0.1:19" },
   balance: { confirmed: 128_473_500_000 }, history: [], epoch: Math.floor(nfinTip / 30), tip: nfinTip, tipFloor: 0,
 };
 // a current profile at the 16-key cap, every key 32 characters

@@ -41,7 +41,7 @@ const sendTo = (outs, fee = 1_000_000) => ({ outputs: outs.map(([to, value]) => 
 const prop = (rec, extra = {}) => ({ domain: cx.CAIRNX_DOMAIN, uri: rec.uri, payloadHash: rec.payloadHash, fee: 25_000_000, expiresEpoch: 4_100, ...extra });
 const seen = { history: [{ type: "send", to: RCPT, amount: 1, txid: "0x" + "a1".repeat(32) }] };
 const base = {
-  status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "https://x.invalid" },
+  status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "http://127.0.0.1:19" },
   balance: { confirmed: 128_473_500_000 }, history: [], epoch: Math.floor(nfinTip / 30), tip: nfinTip, tipFloor: 0,
 };
 

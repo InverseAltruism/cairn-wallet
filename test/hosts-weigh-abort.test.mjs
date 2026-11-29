@@ -12,7 +12,7 @@
 //   the early finish when every other host failed and (3) fails on time.
 // Run: node --import tsx test/hosts-weigh-abort.test.mjs   (offline; about 3 s)
 // routes the second host itself
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/endpoints.ts";
+import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS, HEDGE_MS } from "../src/core/hosts.ts";
 import { QUIET_MS, foregroundBusy } from "../src/core/netgate.ts";
 import * as node from "../src/core/node.ts";

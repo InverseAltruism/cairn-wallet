@@ -32,7 +32,7 @@ const read = (value) => () => {
   return value;
 };
 const h = {
-  status: () => ({ unlocked: true, accounts: [{ label: "A1", addr: ME }], active: 0, addr: ME, tradeApi: "https://x/trade/api" }),
+  status: () => ({ unlocked: true, accounts: [{ label: "A1", addr: ME }], active: 0, addr: ME, tradeApi: "http://127.0.0.1:16/trade/api" }),
   pending: () => state.pending,
   balance: () => ({ confirmed: 100e8 }),
   history: () => [],

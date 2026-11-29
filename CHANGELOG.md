@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Every request the wallet makes goes through one function, which refuses an address outside the wallet's own servers
+  and a node on this computer before anything is sent, sends no cookies, keeps today's time limits (12 s for a read,
+  20 s for a submit) and reads at most 16 MiB of a Cairn server's answer (a node on this computer has no limit, as
+  before); the build fails on a request written the usual ways outside it. With
+  Cairn's two servers the wallet sends the same requests in the same order as before. The Cairn API and CairnX API
+  settings take Cairn's server or a node on this computer; an address elsewhere saved by an older version, which the
+  wallet could not reach, is kept in storage and not used.
+- The text of some network failures changes: the `error` a page gets after a transport failure now begins
+  "NetError:" where it began "TypeError:". Error codes are unchanged.
 - A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,

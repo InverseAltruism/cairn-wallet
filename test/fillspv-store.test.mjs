@@ -22,7 +22,7 @@ import { mkCoin, txReply } from "./_coin.ts";
 let n = 0;
 const test = async (name, fn) => { await fn(); n++; console.log("  ok " + name); };
 
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const PROXY = `${API}/api/rpc`;
 const LOCAL = "http://127.0.0.1:18999";
 const net = {};
@@ -185,7 +185,7 @@ await test("a Local node on another chain: fillOffer refuses RPC_BLOCK_MISMATCH 
 
 await test("the API setting changed while the fill reads the block: the refusal names the header source the fill used", async () => {
   const other = { ...JSON.parse(readFileSync(new URL("./fixtures/name-cairn-30224.json", import.meta.url), "utf8")).block, height: OFFER.height };
-  const API2 = "https://api2.cairn-substrate.test";
+  const API2 = "http://127.0.0.1:11";
   const { r, submits, switched } = await walletFill(LOCAL, { block: other, switchApiTo: API2 });
   assert.ok(switched, "setup: the setting changed during the block read");
   assert.equal(r.code, "RPC_BLOCK_MISMATCH", `${r.code}: ${r.error}`);
@@ -261,7 +261,7 @@ await test("setApi: headers for a chunk not yet held come from the new API", asy
   const w = await settingsWallet();
   const oldApi = (await w.status()).api;
   await w.spvSource();
-  const API2 = "https://api2.cairn-substrate.test";
+  const API2 = "http://127.0.0.1:11";
   await w.setApi(API2);
   const { out: hash, urls } = await logged(async () => (await w.spvSource()).hashAt(OFFER.height));
   assert.equal(hash, OFFER.block.hash);
@@ -289,7 +289,7 @@ await test("a build on the old endpoints that fails after the switch does not dr
   const { out } = await logged(async () => {
     const oldBuild = w.spvSource().then(() => "built", (e) => String(e?.message ?? e));
     await w.setRpc(LOCAL);
-    await w.setApi("https://api2.cairn-substrate.test");
+    await w.setApi("http://127.0.0.1:11");
     const freshP = w.spvSource();                    // started on the new endpoints before the old build fails
     release();
     const old = await oldBuild, fresh = await freshP;

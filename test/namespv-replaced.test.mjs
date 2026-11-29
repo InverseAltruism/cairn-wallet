@@ -249,12 +249,14 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   net.second = (h) => [...h, junk];
   const recHugo = await review(w, "hugo");
   check(`(1g) recovered, the proven holding above the fork: the first Details (${shown(recHugo)}, sole source ${recHugo.r.soleSource}, Details ${detailsOf(recHugo.warn)})`, recHugo.r.verified === true && recHugo.r.soleSource === true && recHugo.r.replaced === 101 && recHugo.r.replacedUnproven === undefined && recHugo.warn.includes(A13) && detailsOf(recHugo.warn) === "proven");
-  // More distinct hints from one server than a call takes as spread arguments: the union and that server's own replay
-  // fail on the hint cap, the other server's own records recover lena, as on the base.
-  const flood = Array.from({ length: 150_000 }, (_, i) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), height: H - 50, pos: 0, kind: "name" }));
+  // More distinct hints from one server than a call takes as spread arguments (Node's limit lies between 125,000 and
+  // 130,000): the union and that server's own replay fail on the hint cap, the other server's own records recover lena,
+  // as on the base. 140,000 keeps the body (16.2 MB) under netFetch's 16 MiB cap, which refuses a larger one whole.
+  // Refused whole, it is that server failing: on master a 500, a bad body or a timeout from it also leaves lena unmarked.
+  const flood = Array.from({ length: 140_000 }, (_, i) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), height: H - 50, pos: 0, kind: "name" }));
   net.second = (h) => [...h, ...flood];
   const fl = await review(w, "lena");
-  check(`(1h) a server flooding 150,000 hints: lena still recovered from the other server, marked (${shown(fl)}, sole source ${fl.r.soleSource}, ${fl.r.verifyReason ?? ""})`, fl.r.verified === true && fl.r.addr === A && fl.r.soleSource === true && fl.r.replaced === 101 && fl.warn.includes(A13) && detailsOf(fl.warn) === "hinted");
+  check(`(1h) a server flooding 140,000 hints: lena still recovered from the other server, marked (${shown(fl)}, sole source ${fl.r.soleSource}, ${fl.r.verifyReason ?? ""})`, fl.r.verified === true && fl.r.addr === A && fl.r.soleSource === true && fl.r.replaced === 101 && fl.warn.includes(A13) && detailsOf(fl.warn) === "hinted");
   serve(chainA, H + 200);
   net.second = (h) => [...h, { ...junk, height: H + 300 }];
   const honest = await review(await walletOn(chainA.storeTo(H)), "lena");
@@ -288,7 +290,7 @@ console.log("2. the fact across sources:");
   const st = chainA.storeTo(H), w = await walletOn(st);
   let above = false;
   // The first page above the held tip breaks; the next page below it is the reseed's: the source is dropped there.
-  net.onPage = (from) => { if (from > H) above = true; else if (above && w.sources.length === 1) { net.onPage = null; void w.setApi("https://headers.cairn-substrate.test"); } };
+  net.onPage = (from) => { if (from > H) above = true; else if (above && w.sources.length === 1) { net.onPage = null; void w.setApi("http://127.0.0.1:13"); } };
   const r = await w.resolveName("hugo");
   await settle();
   const [first, second] = w.sources;
@@ -346,7 +348,7 @@ for (const [label, at] of [["(2e) the write lands before the restore reads chunk
   const land = async () => { if (release) { const go = release; release = null; go(); await tick(10); } };
   st.getChunk = async (k) => { if (at === "chunk" && k === 35) await land(); return getChunk(k); };
   st.getReplaced = async () => { if (at === "fact") await land(); return getReplaced(); };
-  await w.setApi("https://headers.cairn-substrate.test");
+  await w.setApi("http://127.0.0.1:13");
   const lena = await w.resolveName("lena");
   const src = w.sources[1].src, adopted = (await src.hashAt(H)) === B101.rowOn(H).hash, mark = src.recentlyReplaced(H - 100);
   const hugo = await w.resolveName("hugo");
@@ -428,7 +430,7 @@ console.log("5. the fork chunk outside memory:");
   await w.resolveName("lena");                                  // the unlocked source seals chunks 32 and 33
   await settle();
   serve(B5);
-  await w.setApi("https://headers.cairn-substrate.test");      // the next source restores at the seal of 33
+  await w.setApi("http://127.0.0.1:13");      // the next source restores at the seal of 33
   const orig = C.LightClient.fromRecords, seeds = [];
   C.LightClient.fromRecords = function (recs, at, ...rest) { seeds.push(at.anchorHeight); return orig.call(this, recs, at, ...rest); };
   const r = await w.resolveName("hugo").finally(() => { C.LightClient.fromRecords = orig; });

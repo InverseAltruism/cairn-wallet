@@ -83,7 +83,7 @@ const pages = [
   ["popup locked", "popup", { ...base, status: signed }, "#view-locked:not([hidden])"],
   ["popup main", "popup", { ...base, cairnxTokens: tokens(PINNED_TOKENS.CAIRN.deployId) }, '#assets [data-tsend="CAIRN"]'],
   ["approval locked", "approve", { status: signed, pending: [] }, "#view-locked:not([hidden])"],
-  ["approval request", "approve", { status: { ...base.status, tradeApi: "https://x.invalid" }, balance: { confirmed: 128_473_500_000 }, history: [], tip: 128_000, epoch: 4_000, tipFloor: 0, sealedClaims: [], tokenDisplayMeta: {},
+  ["approval request", "approve", { status: { ...base.status, tradeApi: "http://127.0.0.1:19" }, balance: { confirmed: 128_473_500_000 }, history: [], tip: 128_000, epoch: 4_000, tipFloor: 0, sealedClaims: [], tokenDisplayMeta: {},
     pending: [{ id: "r1", method: "send", origin: "https://cairn-substrate.com", params: { to: "0x" + "42".repeat(20), amount: 150_000_000, fee: 1_000_000 } }] }, "#view-req:not([hidden])"],
 ];
 for (const theme of ["light", "dark"]) {

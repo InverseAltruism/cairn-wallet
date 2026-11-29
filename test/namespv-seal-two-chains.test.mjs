@@ -14,7 +14,7 @@ const { check, done } = checker("an adoption across sealed chunks: the list and 
 const C = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts"; export { sealKeyGetter, checkSeals } from "./src/core/spvseal.ts"; export { importKeyRaw } from "./src/core/keystore.ts"; export { LightClient, serializeHeader } from "./src/vendor/cairnx-spv.js";', { powList: true });
 
 const CH = 4096, SEED = 46, FORK = 131700, B_TIP = 160000;
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const topOf = (k) => k * CH + CH - 1;
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const sha256d = (b) => createHash("sha256").update(createHash("sha256").update(b).digest()).digest();

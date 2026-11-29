@@ -158,8 +158,8 @@ address never involves a name service. Details are in [SECURITY.md](SECURITY.md)
 
 * **Node RPC.** Switch in Settings › Network. Choose the Cairn proxy (`https://cairn-substrate.com/api/rpc`) or a node on your own computer: `http://127.0.0.1:8789`, or another `http://127.0.0.1` or `localhost` port added in the menu. A saved remote RPC from an older version is moved to the Cairn proxy, and the wallet says so once.
 * Remote RPC servers are not supported; they may come in a later release.
-* **Cairn API.** Set in Settings. Defaults to `https://cairn-substrate.com`. It also serves the CSD/USD price behind the balance's USD line (`/api/market/csd`); while the site has no market data the line is not shown.
-* **CairnX API.** Set in Settings. The read-only endpoint for token balances and `.csd` names; defaults to `https://cairn-substrate.com/trade/api`. If it's unreachable the wallet shows no assets (with a retry) and the CSD balance and sends to a `0x` address are unaffected. Name lookups fall back to the second name source; offer fills need it.
+* **Cairn API.** Set in Settings: Cairn's server (`https://cairn-substrate.com`, the default) or a node on your own computer. An address elsewhere saved by an older version is not used; it could not be reached. It also serves the CSD/USD price behind the balance's USD line (`/api/market/csd`); while the site has no market data the line is not shown.
+* **CairnX API.** Set in Settings, like the Cairn API. The read-only endpoint for token balances and `.csd` names; defaults to `https://cairn-substrate.com/trade/api`. If it's unreachable the wallet shows no assets (with a retry) and the CSD balance and sends to a `0x` address are unaffected. Name lookups fall back to the second name source; offer fills need it.
 
 The derivation path `m/44'/7779'/0'/0/i` is public metadata. It describes which keys are
 derived, not the keys themselves. 7779 is an unregistered SLIP-44 coin type, used as Cairn

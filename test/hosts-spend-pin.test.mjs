@@ -14,7 +14,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/endpoints.js";
+import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.js";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.js";
 import { histKey } from "../src/core/history.js";
 import { mkCoin, txReply } from "./_coin.js";

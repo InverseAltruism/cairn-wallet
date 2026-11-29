@@ -12,7 +12,7 @@ import { liveFillSpvSource } from "../src/core/fillspv.ts";
 let n = 0;
 const test = async (name, fn) => { await fn(); n++; console.log("  ok " + name); };
 
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const RPC = `${API}/api/rpc`;
 const net = {};
 serveFixture(net);

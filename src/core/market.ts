@@ -1,6 +1,7 @@
 // The CSD/USD rate behind the balance's USD line, read from the Cairn API's /api/market/csd. Display only: nothing that
 // is signed, and no send amount, fee or check, reads it. The route answers 503 while the site's market data is off;
 // then, and on any other failure or an answer without a usable price, there is no rate and the line is absent.
+import { netFetch } from "./net.js";
 
 /** A rate as the line shows it: USD per CSD, the venue it came from and the notes the API attaches. */
 export interface CsdUsdRate { ok: true; rate: number; source: "SafeTrade" | "CoinPaprika"; stale: boolean; ageSecs: number; disagree: boolean }
@@ -22,7 +23,7 @@ export function parseCsdMarket(body: unknown): CsdMarket {
 /** Reads the rate from the Cairn API at `apiBase`; never throws. */
 export async function csdMarket(apiBase: string, timeoutMs = 8000): Promise<CsdMarket> {
   try {
-    const r = await fetch(`${apiBase.replace(/\/+$/, "")}/api/market/csd`, { signal: AbortSignal.timeout(timeoutMs) });
+    const r = await netFetch(`${apiBase.replace(/\/+$/, "")}/api/market/csd`, { timeoutMs });
     if (!r.ok) return { ok: false };
     return parseCsdMarket(await r.json());
   } catch { return { ok: false }; }

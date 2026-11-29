@@ -24,37 +24,37 @@ const quiet = console.info; console.info = () => { /* the server texts this file
 console.log("1. the content server's refusal of a body (a reveal shows it)");
 for (const [status, body] of [[413, { ok: false, error: EVIL }], [400, { err: EVIL }], [422, { error: { text: EVIL } }]]) {
   globalThis.fetch = async () => reply(status, body);
-  const r = await registerContent("https://api.example", { v: 1 }, "0x" + "11".repeat(32));
+  const r = await registerContent("http://127.0.0.1:7", { v: 1 }, "0x" + "11".repeat(32));
   check(`(1a) HTTP ${status}: the error is the wallet's label with the status (${r.error})`, r.ok === false && r.status === status && r.error === `/api/content -> ${status}` && !has(r.error));
 }
 globalThis.fetch = async () => reply(200, { ok: true, txid: "0x" + "11".repeat(32) });
-check("(1b) honest: an accepted body still answers ok", (await registerContent("https://api.example", { v: 1 }, "0x" + "11".repeat(32))).ok === true);
+check("(1b) honest: an accepted body still answers ok", (await registerContent("http://127.0.0.1:7", { v: 1 }, "0x" + "11".repeat(32))).ok === true);
 // Nothing of the server's object reaches the result: not its text, not a `code` that would pose as the wallet's own.
 for (const [status, body] of [[200, { ok: false, code: "SEAL_UNKNOWN", error: EVIL }], [413, { code: "SEAL_UNKNOWN" }], [400, { code: "toString", error: EVIL }], [200, { ok: "yes", error: EVIL }], [200, { ok: 1 }], [200, "ok"]]) {
   globalThis.fetch = async () => reply(status, body);
-  const r = await registerContent("https://api.example", { v: 1 }, "0x" + "11".repeat(32));
+  const r = await registerContent("http://127.0.0.1:7", { v: 1 }, "0x" + "11".repeat(32));
   check(`(1c) HTTP ${status} ${JSON.stringify(body).slice(0, 40)}: refused with only the wallet's fields (${JSON.stringify(r)})`, r.ok === false && r.status === status && Object.keys(r).sort().join() === "error,ok,status" && !has(r));
 }
 globalThis.fetch = async () => reply(200, { ok: true, code: "WALLET_LOCKED", error: EVIL });
-{ const r = await registerContent("https://api.example", { v: 1 }, "0x" + "11".repeat(32)); check(`(1d) an accepted body is exactly { ok: true } (${JSON.stringify(r)})`, JSON.stringify(r) === '{"ok":true}'); }
+{ const r = await registerContent("http://127.0.0.1:7", { v: 1 }, "0x" + "11".repeat(32)); check(`(1d) an accepted body is exactly { ok: true } (${JSON.stringify(r)})`, JSON.stringify(r) === '{"ok":true}'); }
 
 console.log("2. the sign-in check's refusal");
 const PRIV = "11".repeat(32);
 for (const verify of [reply(401, { error: EVIL }), reply(200, { ok: false, error: EVIL }), reply(500, { err: EVIL })]) {
   globalThis.fetch = async (u) => String(u).endsWith("/auth/nonce") ? reply(200, { ok: true, nonce: "abcdef0123456789" }) : verify;
-  const r = await signIn("https://api.example", PRIV);
+  const r = await signIn("http://127.0.0.1:7", PRIV);
   check(`(2a) HTTP ${verify.status}: the error is the wallet's words (${r.error})`, r.ok === false && r.error === "sign-in failed" && !has(r));
 }
 globalThis.fetch = async (u) => String(u).endsWith("/auth/nonce") ? reply(200, { ok: true, nonce: "abcdef0123456789" }) : reply(200, { ok: true, addr: "0x" + "ab".repeat(20), session: "s" });
-const ok = await signIn("https://api.example", PRIV);
+const ok = await signIn("http://127.0.0.1:7", PRIV);
 check("(2b) honest: an accepted sign-in still returns the server's session", ok.ok === true && ok.session === "s");
 for (const verify of [reply(200, { ok: "yes", addr: "0x" + "ab".repeat(20), session: "s" }), reply(200, { ok: 1 })]) {
   globalThis.fetch = async (u) => String(u).endsWith("/auth/nonce") ? reply(200, { ok: true, nonce: "abcdef0123456789" }) : verify;
-  const r = await signIn("https://api.example", PRIV);
+  const r = await signIn("http://127.0.0.1:7", PRIV);
   check(`(2c) a truthy ok that is not true is a refusal (${JSON.stringify(r)})`, r.ok === false && r.error === "sign-in failed");
 }
 globalThis.fetch = async (u) => String(u).endsWith("/auth/nonce") ? reply(200, { ok: true, nonce: "abcdef0123456789" }) : reply(200, { ok: true, addr: "0x" + "ab".repeat(20), session: "s", code: "WALLET_LOCKED", error: EVIL });
-{ const r = await signIn("https://api.example", PRIV); check(`(2d) an accepted sign-in carries only ok, addr and session (${Object.keys(r).join()})`, Object.keys(r).sort().join() === "addr,ok,session" && !has(r)); }
+{ const r = await signIn("http://127.0.0.1:7", PRIV); check(`(2d) an accepted sign-in carries only ok, addr and session (${Object.keys(r).join()})`, Object.keys(r).sort().join() === "addr,ok,session" && !has(r)); }
 
 console.log("3. the offer service's status in a fill refusal");
 const OFFER = "0x" + "22".repeat(32), ME = "0x" + "ab".repeat(20);

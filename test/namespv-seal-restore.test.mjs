@@ -16,7 +16,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 
 const { check, done } = checker("sealed restore: reads, work, the locked wait, stale lists, wiring");
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const net = { tip: SEAL_TOP };
 serveFixture(net);
 const CH = 4096, SEED = 46, NEWEST_K = 31;

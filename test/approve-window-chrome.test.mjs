@@ -19,7 +19,7 @@ const t = checker("approval window: live theme and the visible latch");
 const ME = "0x" + "7a3f9c21".repeat(5);
 const send = { id: "r-send", method: "send", origin: "https://dapp.example", params: { to: "0x" + "31".repeat(20), amount: 150_000_000, fee: 1_000_000 } };
 const answers = {
-  status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "https://x.invalid" },
+  status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "http://127.0.0.1:19" },
   balance: { confirmed: 128_473_500_000 }, history: [], pending: [send],
 };
 const themeOf = (page) => page.evaluate(() => ({ mode: document.documentElement.getAttribute("data-theme"), bg: getComputedStyle(document.body).backgroundColor }));

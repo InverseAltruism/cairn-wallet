@@ -7,7 +7,7 @@
 //   - a read as an unreachable host (a TypeError), so a read's outcome is the main host's alone.
 // Files that route the second host themselves (the ones about it) do not import this; test/backup-host-guard.test.mjs
 // fails when a file that stubs fetch does neither.
-import { BACKUP_RPC } from "../../src/core/endpoints.js";
+import { BACKUP_RPC } from "../../src/core/sources.js";
 
 const WRAPPED = Symbol("backup-host");
 const mainAnswers = new Map();   // the submitted body text -> the main host's answer (a promise)

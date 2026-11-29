@@ -35,8 +35,9 @@ try {
 // The page's /api/headers and node RPC requests are answered by the fixture's fetch in this process.
 const net = {};
 serveFixture(net);
-// https: crypto.subtle (the chunk digests below) exists only in a secure context, as in the extension origin.
-const ORIGIN = "https://spv.test";
+// https on localhost: a secure context, as the extension origin is (crypto.subtle, for the chunk digests below), and an
+// origin netFetch admits; every request to it is routed, so nothing reaches the port.
+const ORIGIN = "https://localhost:9";
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
 // Wallet.spvOpts() inside the page: the real openHeaderStore(), the chrome.storage keys as in-page doubles.

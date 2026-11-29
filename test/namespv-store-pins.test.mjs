@@ -12,7 +12,7 @@ import { SPV_ANCHORS } from "../src/core/spvanchors.ts";
 const t = checker("namespv over the header store: pins, reorg, clock, corrupt chunks, concurrency");
 const { check } = t;
 
-const API = "https://cairn-substrate.test";
+const API = "http://127.0.0.1:1";
 const net = {};
 serveFixture(net);
 // A gate on the chunk-26 pages, to hold an acquisition in flight.

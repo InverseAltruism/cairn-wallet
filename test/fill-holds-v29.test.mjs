@@ -90,7 +90,7 @@ function fourBuys({ count = 3, fills = { 0: "full", 1: "full", 2: "full" }, gran
 
 const heightsOf = (s, lie = {}) => async (id) => (id in lie ? lie[id] : (s.offerIds.includes(id) || id === s.mainOffer ? H_OFF : null));
 const live = (s, opts = {}) => liveFillSpvSource({
-  rpcBase: "http://x", headersBase: "http://x", spvSource: fillSource(s.blocks, opts.tip ?? TIP),
+  rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: fillSource(s.blocks, opts.tip ?? TIP),
   hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF },
   ...(opts.noLookup ? {} : { offerHeightOf: opts.offerHeightOf ?? heightsOf(s) }),
 });
@@ -194,7 +194,7 @@ await test("attests by someone else that name my claims cause no prevout read an
   const base = fillSource(s.blocks, TIP), read = [];
   let lookups = 0;
   const io = await liveFillSpvSource({
-    rpcBase: "http://x", headersBase: "http://x",
+    rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16",
     spvSource: { ...base, prevoutScriptPubkey: async (t, v) => { read.push(String(t).toLowerCase()); return base.prevoutScriptPubkey(t, v); } },
     hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF },
     offerHeightOf: async (id) => { lookups++; return heightsOf(s)(id); },
@@ -307,7 +307,7 @@ const claimOn = (w, oid, h, key = meKey) => w.place(h, proposeTx({ ...pick(fclai
 const fillOn = (w, cid, h, outputs, key = meKey) => w.place(h, attestTx({ proposalId: cid, score: SCORE_FILL, priv: key, outputs }), addrFromPriv(key).toLowerCase());
 const outsAt = (id, pay, extra = {}) => requiredFillOutputs(servedShape(id, extra), BigInt(pay)).map(({ to, value }) => ({ to, value: Number(value) }));
 const liveAt = (s, tip, offerHeightOf) => liveFillSpvSource({
-  rpcBase: "http://x", headersBase: "http://x", spvSource: fillSource(s.blocks, tip),
+  rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: fillSource(s.blocks, tip),
   hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF },
   offerHeightOf: offerHeightOf ?? (async (id) => (s.others.includes(id) ? H_OFF : null)),
 });
@@ -471,9 +471,9 @@ async function belowAnchorWorld(acquirable) {
   serveOffer(net);
   if (!acquirable) net.unserved = (from) => from < 32768;
   try {
-    const live = await liveSpvSource({ rpcBase: "https://cairn-substrate.test/api/rpc", headersBase: "https://cairn-substrate.test", anchors: FIX_ANCHORS, store: async () => memStore(), legacy: legacyOf(new Map()) });
+    const live = await liveSpvSource({ rpcBase: "http://127.0.0.1:1/api/rpc", headersBase: "http://127.0.0.1:1", anchors: FIX_ANCHORS, store: async () => memStore(), legacy: legacyOf(new Map()) });
     const io = await liveFillSpvSource({
-      rpcBase: "https://cairn-substrate.test/api/rpc", headersBase: "https://cairn-substrate.test", spvSource: splitSource(live, fillSource(s.blocks, TIP)),
+      rpcBase: "http://127.0.0.1:1/api/rpc", headersBase: "http://127.0.0.1:1", spvSource: splitSource(live, fillSource(s.blocks, TIP)),
       hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF },
       offerHeightOf: async (id) => (id === OFFER.offerId ? OFFER.height : others.includes(id) ? H_OFF : null),
     });

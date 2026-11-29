@@ -11,7 +11,7 @@ import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_TRADE_API } from "../src/core/endpoints.ts";
+import { DEFAULT_TRADE_API } from "../src/core/sources.ts";
 import { world, source } from "./_spvrig.ts";
 
 const { check, done } = checker("a name is checked before any request:");
