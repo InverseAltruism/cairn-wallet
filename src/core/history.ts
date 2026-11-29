@@ -69,14 +69,14 @@ export class TxHistory {
     await s.set(OTHER_CLOCKS_KEY, all).catch((e: unknown) => console.warn("[history] another host's clocks not kept for the session:", e));
   }
   // The record's one writer: each change runs in turn and is decided when it runs. A change made for a pass that began
-  // before the last clear (`gen` older than otherGen), or while the wallet is locked, writes nothing.
+  // before the last clear (`gen` older than otherGen: every lock and reset clears) writes nothing.
   private otherGen = 0;
   // The tip each open row's proof last ran at: at most one proof per row per tip.
   private proofTip = new Map<string, number>();
   private otherChain: Promise<void> = Promise.resolve();
   private otherWrite(gen: number, change: (all: Record<string, Record<string, OtherClocks>>) => Record<string, Record<string, OtherClocks>> | null): Promise<void> {
     const run = this.otherChain.then(async () => {
-      if (gen !== this.otherGen || !this.w.unlocked()) return;
+      if (gen !== this.otherGen) return;
       const next = change(await this.otherAll());
       if (next) await this.otherSave(next);
     });

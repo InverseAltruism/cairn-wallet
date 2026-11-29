@@ -255,12 +255,13 @@ const HIGH = 999_999_999;
     nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: 6_000 }) }; reads = {};
     const pass = wl.pendingMerge([], null, null);
     for (let i = 0; i < 200 && g.reads() < 2; i++) await new Promise((r) => setTimeout(r, 5));
-    const done7 = how === "lock" ? wl.lock() : wl.reset();
-    await new Promise((r) => setTimeout(r, 20));
+    // lock, then unlock again before the held pass goes on (the user back at once); reset, which waits for the pass
+    const done7 = how === "lock" ? wl.lock().then(() => wl.unlock("history-clocks-pw7")) : wl.reset();
+    if (how === "lock") await done7; else await new Promise((r) => setTimeout(r, 20));
     g.release();
     await done7; await pass.catch(() => undefined);
     const left = await g.store.get(OTHER_CLOCKS_KEY);
-    check(`(7) ${how} during a pass (held at the record's read: ${g.reads() >= 2}): the record is gone afterwards (${JSON.stringify(left)})`, g.reads() >= 2 && left === null);
+    check(`(7) ${how === "lock" ? "lock and unlock" : how} during a pass (held at the record's read: ${g.reads() >= 2}): the pass writes nothing back (${JSON.stringify(left)})`, g.reads() >= 2 && left === null);
     if (how === "reset") {
       const again = new Wallet(local, g.store);
       await again.create("history-clocks-pw7b");
@@ -297,9 +298,9 @@ const HIGH = 999_999_999;
   const p = mkP(true);
   await p.store.set(histKey(ADDR), [{ ...row, ts: Date.now() }]);
   proofs.length = 0;
-  nextMinute(); hosts = { main: host({ up: false }), backup: host(), user: named.user }; reads = {};
+  nextMinute(); hosts = { main: host({ up: false }), backup: host({ status: { [MERGE]: { state: "mined", height: 5_998 } } }), user: named.user }; reads = {};
   await p.hist.pendingMerge([], null, null);
-  check(`(8) paired: with the second default answering, no proof starts for a plain row (${proofs.length} proofs)`, proofs.length === 0);
+  check(`(8) paired: with the second default answering "mined", no proof starts for a plain row, its word settles it (${proofs.length} proofs; confirmed ${((await p.store.get(histKey(ADDR))) || [])[0].confirmed})`, proofs.length === 0 && ((await p.store.get(histKey(ADDR))) || [])[0].confirmed === true);
   setUserHost(null);
 }
 
@@ -315,8 +316,8 @@ const HIGH = 999_999_999;
   // record must go with them
   nextMinute(); hosts = { main: host({ tip: 6_003 }), backup: host() }; reads = {};
   await w.hist.pendingMerge([TX, T2, T3].map((txid) => ({ txid, vout: 0 })), null, { origin: "https://cairn-substrate.com", clearsMarks: true, role: "default" });
-  const after = await w.record();
-  check(`(9) the last open rows settled by the main host's list: the record goes with them (${before} entries, then ${JSON.stringify(after)})`, before === 3 && after === undefined);
+  const after = await w.session.get(OTHER_CLOCKS_KEY);
+  check(`(9) the last open rows settled by the main host's list: the record goes with them, key and all (${before} entries, then ${JSON.stringify(after)})`, before === 3 && after === null);
   // during an outage, a row that leaves the history leaves the record
   const w2 = world();
   await w2.store.set(histKey(ADDR), [TX, T2].map((txid) => ({ type: "send", txid, ts: Date.now(), maybe: true, inputs: [] })));
@@ -377,8 +378,13 @@ const HIGH = 999_999_999;
   check(`(10) a stored goneTip above the main host's tip counts as unset: its "spent" at two tips marks the row gone (goneTip ${gr.goneTip}, gone ${gr.gone})`, gr.gone === true && gr.goneTip === 6_000);
   const e = world();
   await e.store.set(histKey(ADDR), [{ type: "consolidate", txid: TX, ts: Date.now(), amount: 10, fee: 1, inputs: [], subTip: 5_995 }]);
+  let recWrites = 0;
+  const set0 = e.session.set, del0 = e.session.del;
+  e.session.set = async (k, v) => { if (k === OTHER_CLOCKS_KEY) recWrites++; return set0(k, v); };
+  e.session.del = async (k) => { if (k === OTHER_CLOCKS_KEY) recWrites++; return del0(k); };
   await e.pass({ main: host({ up: false }), backup: host({ tip: 6_000, status: { [TX]: { state: "mined", height: 5_999 } } }) });
-  check(`(10) a pass with nothing left to remember writes no record (${JSON.stringify(await e.session.get(OTHER_CLOCKS_KEY))})`, (await e.session.get(OTHER_CLOCKS_KEY)) === null);
+  await e.pass({ main: host({ up: false }), backup: host({ tip: 6_001 }) });
+  check(`(10) passes with nothing to remember write nothing to the record (${recWrites} writes; ${JSON.stringify(await e.session.get(OTHER_CLOCKS_KEY))})`, recWrites === 0 && (await e.session.get(OTHER_CLOCKS_KEY)) === null);
   const z = world();
   await seedSend(z);
   await z.pass({ main: host({ up: false }), backup: host({ tip: 6_000 }) });
