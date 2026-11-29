@@ -11,8 +11,10 @@
 //   (2) honest: the main host's tip answers at once: B as above, the second host asked no tip.
 //   (3) a fill's sync to the tip (prepare to the top) with the main host's tip slow: the served tip is the main host's.
 //   (4) the stated cost: the main host's tip refused (its node down, its name server up): the second host's tip
-//       decides as before, so its own records prove A, flagged as one source alone.
-// Mutation (red): prepare not taking the main host's reply (MUTATE_MAIN_TIP) makes (1) and (3) fail.
+//       decides as before, so its own records prove A, flagged as one source alone; the main host, in its not-working
+//       window after its refusal, is asked the tip no second time.
+// Mutations (red): prepare not taking the main host's reply (MUTATE_MAIN_TIP) makes (1) and (3) fail; taking it also
+// while the main host is not working makes (4) fail.
 // Run: npx tsx test/spv-lagging-tip.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
@@ -132,8 +134,8 @@ console.log("3. a fill's sync to the tip, the main host's tip slow:");
 console.log("4. the stated cost: the main host's node down, its name server up:");
 {
   const { r } = await lookup("down");
-  check(`(4) the second host's tip decides as before: ${line(r)}`,
-    r.ok === true && r.addr === A && r.verified === true && r.soleSource === true);
+  check(`(4) the second host's tip decides as before: ${line(r)}; the main host asked the tip ${tips("A1")} times`,
+    r.ok === true && r.addr === A && r.verified === true && r.soleSource === true && tips("A1") === 1);
 }
 
 await new Promise((r) => realSetTimeout(r, 50)); await C.flushSpvStoreWrites();
