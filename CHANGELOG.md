@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A send was refused when the Cairn server that listed its coins could not show the transaction a coin came from (its
+  scan could not reach it, a 5xx or a timeout) and the other server could not take the send over, for example while
+  the first held a payment of yours not yet mined (0.3.5). Before such a refusal, that coin's transaction is now read
+  from the other server, and the coin is spent when the transaction checks against the coin; the coin list stays the
+  first server's. A send the wallet already made goes as before, with the same requests. A server's "no such
+  transaction" for a coin it listed still keeps the coin unspent, a transaction that does not check still refuses that
+  server's coins, and a server that times out or fails on such a read is not asked again during that send.
 - Every request the wallet makes goes through one function, which refuses an address outside the wallet's own servers
   and a node on this computer before anything is sent, sends no cookies, follows no redirect (a server's redirect fails
   that request, and the next server is asked as when one is down), keeps today's time limits (12 s for a read,

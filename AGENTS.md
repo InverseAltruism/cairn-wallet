@@ -80,10 +80,12 @@ Signing and funds:
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,
   never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs). With Cairn's two
-  servers each class is one server's verdict: a selection one server refuses is made again whole from the other
-  before the spend is refused (test/hosts-short-answer.test.mjs), except a main server's refusal while it holds a
-  pending spend of this account, its coin list was cut or its mined set could not be read in 1.5 s, which stands
-  (test/hosts-pending-spend.test.mjs).
+  servers each class is the verdict of the server that listed the coins: a selection one server refuses is made again
+  whole from the other before the spend is refused (test/hosts-short-answer.test.mjs), except a main server's refusal
+  while it holds a pending spend of this account, its coin list was cut or its mined set could not be read in 1.5 s,
+  which stands (test/hosts-pending-spend.test.mjs). Only where that still refuses on a source the first server
+  answered with a horizon or a transient is its selection made again with those coins read from the other servers,
+  each counting only on a body that recomputes to its txid (test/hosts-spend-source.test.mjs).
 - Fee caps refuse, never rebuild.
 - What you see is what you sign: frozen review snapshots; confirm-time name re-resolve (another address or a proven
   lapse refuses; a look-up that cannot check again, a verified-regression or a lapse the review did not show asks a

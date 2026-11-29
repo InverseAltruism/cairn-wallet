@@ -125,9 +125,16 @@ main host has not answered, or at once when it fails, and the first answer wins.
 short. After a main failure, or a read the second host answered first, the second host is asked first for 60 s; a
 main answer ends that window. With both hosts healthy the second host gets no
 read, except where one host's answer must not decide alone (below): a balance a review gate finds short, a spend
-selection the main host refused, and a "no such proposal". The popup says "Using Cairn's backup server." under a balance it answered. One spend reads one host: the
-host that answered its coin list answers every source transaction read, so the coin-value check above runs on that
-host exactly as on the main host, and a forged body there refuses that host's selection (test/hosts-spend-pin.test.mjs).
+selection the main host refused, and a "no such proposal". The popup says "Using Cairn's backup server." under a balance it answered. One spend takes one host's coin list: the
+host that answered it answers every source transaction read, so the coin-value check above runs on that host exactly
+as on the main host, and a forged body there refuses that host's selection (test/hosts-spend-pin.test.mjs). Where
+that host's selection and the retry below would still refuse on a source it answered with a horizon or a transient
+(an error, a timeout, a 5xx), those coins are asked of the other hosts, and only a body that recomputes to the coin's
+txid counts, so another host can supply a coin's value but never a coin. Every other answer that host gave in that
+spend stands: its "not found" for a coin it listed, or numbers it cannot keep exact, keeps the coin unspent. That
+host's own answers are handed over without a request and move no host order; a request the step makes to another
+host follows the ordinary rule, so its failure opens that host's 60 s window as any failed read does (the main host's
+when the spend's host is another, the user's server's when the user put it first) (test/hosts-spend-source.test.mjs).
 A selection one host refuses (a forged or unreadable source transaction, a coin list too short, coins it cannot
 prove) is made again whole from the other host before the spend is refused, so one host's coin answer does not refuse
 a spend the other serves. `VERIFY_TAMPER` then means the first host's selection did not verify and no other host that
