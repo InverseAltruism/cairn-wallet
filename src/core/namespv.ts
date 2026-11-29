@@ -1790,7 +1790,7 @@ export async function syncPages(lc: () => Ingesting, want: number | (() => numbe
         const { from, count } = plan[i]!;
         const rows = await pages[i]!;
         if (!going()) return; // MUTATE_PAGE_RECHECK
-        // A request answers exactly the rows it asked (headersBatch), so fewer rows than planned is a page the runner cut
+        // A request answers exactly the rows it asked (headersFrom), so fewer rows than planned is a page the runner cut
         // at a waiting lookup's height.
         if (!rows.length || rows.length > count) throw new Error("/api/headers: non-dense range");
         // A task boundary before each page's ingest, so the worker answers a balance or a send between pages.
