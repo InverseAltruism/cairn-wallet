@@ -20,6 +20,8 @@
 //   (8) the device clock moved back (a dip start in the future) or a dip start that is not a number starts the limit
 //       over; a malformed stored high is no high.
 //   (9) no write with no open rows; one per new block; reset keeps the key.
+//   (10) a dip pass gives no clock to a row first seen in it, leaves no start behind once it ends at the same tip, and
+//       keeps another default's outage clocks.
 // Run: npx tsx test/history-tipdip.test.mjs   (offline)
 import { TxHistory, histKey, TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/history.ts";
 import { Wallet } from "../src/core/wallet.ts";
@@ -255,6 +257,36 @@ for (const how of ["a worker restart", "a lock"]) {
   await local.set(TIP_HIGH_KEY, { h: 6_004 });
   await wl.reset();
   check(`(9) reset keeps the high (chain data) (${JSON.stringify(await local.get(TIP_HIGH_KEY))})`, (await local.get(TIP_HIGH_KEY))?.h === 6_004);
+}
+
+// (10) what a dip pass must leave alone: a row with no clock yet, the end of an earlier dip, another default's clocks
+{
+  // a send recorded after the main host's last pass, first seen in a dip: no clock from the dip tip
+  const w = world();
+  await w.store.set(TIP_HIGH_KEY, { h: 6_003 });
+  await seedSend(w);
+  await w.mainAt(3_000);
+  check(`(10) a row first seen in a dip gets no clock from it (${clocks(await w.row())})`, (await w.row()).subTip === undefined);
+  await w.mainAt(6_004);
+  check(`(10) ...its first clock is the main host's next tip at or above its high (${clocks(await w.row())})`, (await w.row()).subTip === 6_004);
+  // a dip that ended at the same tip, the wallet then idle for a day: the next dip is young, not expired
+  const e = world();
+  await seedSend(e);
+  for (let t = 6_000; t <= 6_003; t++) await e.mainAt(t);
+  await e.mainAt(3_000);
+  await e.mainAt(6_003);
+  skew += TIP_DIP_LIMIT_MS + 60_000;
+  await e.mainAt(3_000);
+  await e.mainAt(6_004);
+  check(`(10) a dip that ended back at the same tip leaves no start behind: a dip a day later is young (${JSON.stringify(await e.store.get(TIP_HIGH_KEY))}; ${clocks(await e.row())})`, !(await e.row()).stuck && (await e.row()).subTip === 6_000);
+  // another default's outage clocks survive a dip pass of the main host between two outages
+  const o = world();
+  await o.store.set(TIP_HIGH_KEY, { h: 6_003 });
+  await seedSend(o);
+  for (let t = 6_004; t <= 6_008; t++) await o.pass({ main: host({ up: false }), backup: host({ tip: t }) });
+  await o.mainAt(3_000);
+  for (let t = 6_009; t <= 6_014; t++) await o.pass({ main: host({ up: false }), backup: host({ tip: t }) });
+  check(`(10) another default's clocks outlive a main-host dip between two outages: the outage notice at 10 blocks (${clocks(await o.row())})`, (await o.row()).stuck === true);
 }
 
 done("history-tipdip");
