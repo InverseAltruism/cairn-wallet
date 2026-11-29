@@ -6,7 +6,8 @@
 // PAIRED UNTOUCHED CASE: with both hosts healthy the second host gets no read at all and the balance carries no `via`
 // (U1), and a main answer slower than 0.3.4's typical read but inside HEDGE_MS still asks the second host nothing (U2).
 // The second host is never asked for an RPC a page or a setting names: a loopback RPC sends it nothing, reads or
-// submit (L1, L2), and BACKUP_RPC cannot be set as the RPC (L3, L4).
+// submit (L1, L2), nor weighed by a mined-set read when the one host's coins fall short (L2), and BACKUP_RPC cannot be
+// set as the RPC (L3, L4).
 // Mutations (run in a copy): ask the second host for any RPC (hostsFor returning both for every rpc) and L1, L2 fail;
 // ask it only after the main host's timeout and F1 fails.
 //
@@ -142,6 +143,12 @@ for (const local of ["http://127.0.0.1:8789", "http://localhost:3000"]) {
   log = [];
   const s2 = await lw.send(RCPT, 1e8, 1e6);
   check(`L2: RPC ${local}, a send that goes through: 0 requests to the second host, reads or submit (${asked("backup")})`, s2.ok === true && asked("backup") === 0 && log.some((e) => e.u.endsWith("/tx/submit")));
+  // a node on this computer is the one host: a send its coins do not cover is refused on its answer, with no read of
+  // its mined set to weigh another host (selectVerified's `more`)
+  log = [];
+  const s3 = await lw.send(RCPT, 9e8, 1e6);
+  const minedReads = log.filter((e) => e.u.includes("/utxos-all/")).length;
+  check(`L2: RPC ${local}, a send over the balance: refused with no mined-set read (${s3.code}; ${minedReads} /utxos-all, ${log.length} requests)`, s3.ok === false && minedReads === 0 && asked("backup") === 0);
 }
 check("L3: BACKUP_RPC is not an allowed RPC", rpcAllowed(BACKUP_RPC) === false);
 const lw = await wallet();
