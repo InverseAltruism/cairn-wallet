@@ -321,9 +321,10 @@ blocks the server. The key belongs to the wallet that saved it: it records that 
 vault is deleted when read, so a reset in 0.3.4 (which keeps the key) and a new wallet there do not hand the old server
 to the new wallet after the update (test/user-server.test.mjs).
 
-After 7 days in which every read of Cairn's servers failed while the browser was online, the main screen says so and
-offers "Add a server" (test/silence.test.mjs). Whoever can block both of Cairn's servers from the user's network for
-that long can show it; the notice refuses nothing, and a server is still saved only after its check and [X19].
+When every read of Cairn's servers has failed for 7 days while the browser was online, with no 3 days between two
+failed reads, and the latest read failed too, the main screen says so and offers "Add a server"
+(test/silence.test.mjs). Whoever can make both of Cairn's servers fail from the user's network on each of those reads
+can show it; the notice refuses nothing, and a server is still saved only after its check and [X19].
 
 ### Sending to a `.csd` name
 
