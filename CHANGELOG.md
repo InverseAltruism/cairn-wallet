@@ -13,6 +13,12 @@
   wallet could not reach, is kept in storage and not used.
 - The text of some network failures changes: the `error` a page gets after a transport failure now begins
   "NetError:" where it began "TypeError:". Error codes are unchanged.
+- The manifest's content security policy lets the wallet's pages connect to any https host (connect-src
+  `'self' https: http://127.0.0.1:* http://localhost:*`); permissions and host permissions are unchanged. This widens
+  the connect rule before any feature uses it: until the server field lands, the origin allowlist in the one request
+  function still admits only Cairn's two servers and a node on this computer, so no request to another host can be
+  made through the wallet's code, and no request changes. The build's host check takes the wider policy: a host the
+  wallet's source names must be in the host permissions or in a list of hosts reached under CORS (empty).
 - A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,

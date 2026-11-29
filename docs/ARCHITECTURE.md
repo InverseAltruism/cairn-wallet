@@ -13,8 +13,9 @@ The build, plus the tripwires that abort it:
 
 - a forbidden external message surface: `externally_connectable`, `onMessageExternal` or `onConnectExternal` anywhere
   in `src/` or `public/`;
-- source-host coverage: every hardcoded https fetch host must be in the manifest's CSP `connect-src` and in
-  `host_permissions`;
+- source-host coverage (`scripts/check-hosts.mjs`): every hardcoded https host in `src/` must be admitted by the
+  manifest's CSP `connect-src` and be in `host_permissions` or in the CORS list (hosts reached without host permission,
+  which must answer CORS; empty), unless it is only opened in a tab;
 - the network tripwire (`scripts/check-net.mjs`, read from the TypeScript syntax tree): no request outside
   `src/core/net.ts`: `fetch` as a value elsewhere, a `CsdClient` built outside `csdClient` or without `fetch:`, a
   vendored `LightClient` built from a `baseUrl`, `XMLHttpRequest`, `EventSource`, `sendBeacon`, `WebSocket`,
@@ -127,8 +128,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   through a small IO object or host the class builds from closures, called when the code runs. Every flow captures its
   histKey before its first await so entries file under the account that signed.
 - `sources.ts`: the default hosts (the main host and clarvis, each with its zone, machine, role and `clearsMarks`), the
-  routes below them, and `originAllowed`, the set a request may go to: the default hosts and a loopback node, as the
-  manifest's `connect-src` admits them.
+  routes below them, and `originAllowed`, the set a request may go to: the default hosts and a loopback node (the
+  manifest's `connect-src` admits more: any https host).
 - `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
   `credentials: "omit"`, `redirect: "error"` whatever the caller asks (a refused redirect rejects as a lost connection
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
@@ -405,7 +406,8 @@ entry.
 ## Manifest, icons, store
 
 - `public/manifest.json`: permissions only `storage`, `alarms` and `unlimitedStorage` (the SPV header store grows
-  with the chain); CSP `connect-src` limited to cairn-substrate.com, clarvis and loopback; `web_accessible_resources`
+  with the chain); CSP `connect-src 'self' https: http://127.0.0.1:* http://localhost:*` (the hosts a request reaches
+  are `netFetch`'s allowlist, `sources.ts` `originAllowed`); `web_accessible_resources`
   only `inpage.js`; no `externally_connectable`. test/pentest.ts section 10 pins the web-accessible resource, the
   absent `externally_connectable` and the scope of `host_permissions`; test/store-listing-hosts.test.mjs requires the
   store listing to justify each host permission.

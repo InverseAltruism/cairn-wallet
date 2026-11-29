@@ -1,7 +1,8 @@
 // Where a request leaves the wallet. Every request goes through netFetch, which checks the origin it is given against
 // sources.ts and refuses every redirect, so no request reaches an origin the check did not see
 // (test/net-redirect.test.mjs). The build and test/net-tripwire.test.mjs fail on a request written the usual ways
-// outside it (scripts/check-net.mjs); connect-src confines the rest.
+// outside it (scripts/check-net.mjs); connect-src admits any https host, so what that check cannot see is kept out by
+// review alone.
 import { isLoopbackUrl, originAllowed } from "./sources.js";
 import { CsdClient } from "../vendor/cairnx-spv.js";
 

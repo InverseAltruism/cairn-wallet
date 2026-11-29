@@ -431,14 +431,16 @@ The provider is injected
 on all sites (like MetaMask) so any dApp can request a connection, but injection scope is
 **not** the security boundary: the content script only relays requests, exposes no keys and makes no network request.
 Chrome counts its matches as host access (`chrome.permissions.getAll()` lists `https://*/*` beside the declared
-`host_permissions`); what limits the wallet's own requests is the manifest's content security policy, whose
-`connect-src` allows only the extension itself, cairn-substrate.com, clarvis.cairn-substrate.com and localhost or
-127.0.0.1, and every request goes through one function (`src/core/net.ts`) that refuses any other origin before it is
-sent, sends no cookies or other credentials and follows no redirect, so a request reaches only the origin that was
-checked (test/net-fetch.test.mjs, test/net-redirect.test.mjs). The build fails on a request written the usual ways
-outside it (fetch, XMLHttpRequest, EventSource, sendBeacon, WebSocket, a node client built without it;
-test/net-tripwire.test.mjs); a spelling made to get around that scan is not caught, and `connect-src` confines it
-like any other request (WebRTC, which nothing in the wallet uses, is outside `connect-src`).
+`host_permissions`); the manifest's content security policy lets the wallet's pages and worker connect to the
+extension itself, any https host and localhost or 127.0.0.1, and what limits the wallet's own requests is that every
+request goes through one function (`src/core/net.ts`) that sends it only to Cairn's two servers or a node on this
+computer, refuses any other origin before it is sent, sends no cookies or other credentials and follows no
+redirect, so a request reaches only the origin that was checked (test/net-fetch.test.mjs, test/net-redirect.test.mjs).
+This widens the connect rule before any feature uses it: until the server field lands, the origin allowlist in that
+function still admits only Cairn's two servers and loopback, so no request to another host can be made through the
+wallet's code. The build fails on a request written the usual ways outside it (fetch, XMLHttpRequest, EventSource,
+sendBeacon, WebSocket, a node client built without it; test/net-tripwire.test.mjs); a spelling made to get around that
+scan is not caught (WebRTC, which nothing in the wallet uses, is outside `connect-src`).
 The provider exposes a fixed set of actions: connect, getAddress, sign in, propose, attest,
 sealed claims, **send** (a plain CSD transfer), and **fillOffer** (a CairnX offer fill: one transaction pays
 the recipients and records the fill, and CairnX then decides delivery; if it refuses the fill, the payment is not
