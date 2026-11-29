@@ -352,8 +352,9 @@ Beside it:
     of the pages. The tip is an unprovable read. Header pages: one host per run of the runner (and per chunk
     acquisition), the first host that answers one of its pages. Each page before then is asked down the list, where a
     read never waits: a 429 is a busy reply at once (the next default is asked, the user's server is not), a 502 or 503
-    a 5xx at once. When every host asked answered busy the page waits the largest of their own waits (each host's
-    Retry-After, capped at 15 s, or the ladder's step: 1.2, 2.4, 4.8, 9.6, 19.2 and 23.8 s) and asks them again; when
+    a 5xx at once. When no host answered and some answered 429 the page waits the largest of their own waits (each
+    host's Retry-After, capped at 15 s, or the ladder's step: 1.2, 2.4, 4.8, 9.6, 19.2 and 23.8 s) and asks those
+    again (another 4xx is that host's answer for the range: with no 429 the page fails at once); when
     no host answered and some answered 502 or 503, 1.2 s steps over those (a host down by transport or timeout is not
     asked again); six rounds at most. A page another host answered first is asked
     again of the run's host, after what that host said for it. Once the run has its host every later page goes to it

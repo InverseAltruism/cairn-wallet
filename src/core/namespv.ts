@@ -885,8 +885,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // A run of pages has one host: the first host that answers one of its pages down the list (askHosts "pages", the
   // default order whatever the user's order says: the user's server first covers the account reads and submits; the
   // light client's chain is rule H's). In that host loop a read never waits: a 429 is busy at once (the next default is
-  // asked, the user's server is not), a 502 or 503 a 5xx at once. When the loop ends busy, the page waits the largest of
-  // the busy hosts' own waits (a Retry-After, capped at 15 s, else the ladder's step) and asks those hosts again; when
+  // asked, the user's server is not), a 502 or 503 a 5xx at once. When the loop ends busy with a 429, the page waits the
+  // largest of those hosts' own waits (a Retry-After, capped at 15 s, else the ladder's step) and asks them again; when
   // no host answered and some answered 502 or 503, it waits 1.2 s steps and asks those again; six rounds at most. A page another host
   // answered first is asked again of the run's host, after what that host said for it. Once the run has its host, every
   // later page goes to it alone, by its own ladder; still failing, the run fails with that failure and the next run asks
