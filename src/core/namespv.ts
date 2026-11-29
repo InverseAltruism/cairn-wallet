@@ -43,7 +43,7 @@ import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "
 import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
-import { askHosts, mainNotWorking, replyOfError, type HostReply } from "./hosts.js";
+import { askHosts, mainNotWorking, replyOfError, type HostReply, type Later } from "./hosts.js";
 import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
 
 
@@ -819,19 +819,21 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const nodeHosts = rpcBase === DEFAULT_RPC ? listed : null;
   const headerHosts = isLoopbackUrl(headersBase) ? null : listed;
   // One read down `hosts` (askHosts `kind`, the default order), or at the one base. The value comes with the base that
-  // gave it.
-  const down = async <T>(kind: "unprovable" | "proven", hosts: readonly Host[] | null, one: string, path: string, read: (base: string, signal?: AbortSignal) => Promise<HostReply<T>>): Promise<{ value: T; base: string } | null> => {
+  // gave it, and down the list with askHosts' deciding host and `later`.
+  const down = async <T>(kind: "unprovable" | "proven", hosts: readonly Host[] | null, one: string, path: string, read: (base: string, signal?: AbortSignal) => Promise<HostReply<T>>): Promise<{ value: T; base: string; by?: Host; later?: () => Later<T>[] } | null> => {
     if (!hosts) { const r = await read(one); return "answer" in r ? { value: r.answer, base: one } : null; }
     const d = await askHosts(kind, "defaults", (h, signal) => read(routeOf(h, path), signal), hosts);
-    return "value" in d ? { value: d.value, base: routeOf(d.host, path) } : null;
+    return "value" in d ? { value: d.value, base: routeOf(d.host, path), by: d.host, later: d.later } : null;
   };
   // A read of the tip, a block or a spent coin down the list that no host answered reports the failure of the first
   // host in the host order that has one, the main host's when it failed, as with one host. A run of header pages that
   // fails throws its last host's failure (pageRun).
   const inOrder = <X>(bases: readonly string[], by: Map<string, X>): X | undefined => bases.map((b) => by.get(b)).find((x) => x !== undefined);
   const nodeBases = nodeHosts ? nodeHosts.map((h) => routeOf(h, RPC_PATH)) : [rpcBase];
-  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did.
-  const readTip = async (background: boolean): Promise<number> => {
+  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did. `mainTip`, when
+  // another host's tip decided: the main host's reply to the same read (its request still running, or one made then;
+  // askHosts later()), a height or null.
+  const readTip = async (background: boolean): Promise<{ height: number; mainTip?: () => Promise<number | null> }> => {
     const errors = new Map<string, unknown>();
     const got = await down<number>("unprovable", nodeHosts, rpcBase, RPC_PATH, async (base) => {
       try {
@@ -841,7 +843,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       } catch (e) { errors.set(base, e); return replyOfError(e); }
     });
     if (!got) throw inOrder(nodeBases, errors) ?? new Error("the node tip is not a height");
-    return got.value;
+    const later = got.later;
+    if (!later || !got.by || got.by.clearsMarks) return { height: got.value };
+    return { height: got.value, mainTip: async () => {
+      const main = later().find((l) => l.host.clearsMarks);
+      const r = main ? await main.reply : null;
+      return r && "answer" in r ? r.answer : null;
+    } };
   };
   // The /api/headers endpoint is budget-limited (DOS-HDR-1) and deadline-bounded (it answers a clean
   // 502 at ~10s instead of grinding on a slow indexer). A legit cold sync paces itself:
@@ -1511,7 +1519,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     if (backoffUntil - now > backoff) backoffUntil = now + backoff;
     if (now < backoffUntil) return; // MUTATE_BACKOFF
     lastBackground = now;
-    readTip(true).then((n) => { nodeTipSeen = n; raise(n); }, (e) => console.warn("[namespv] node tip unreadable; no background sync this time:", e));
+    readTip(true).then(({ height: n }) => { nodeTipSeen = n; raise(n); }, (e) => console.warn("[namespv] node tip unreadable; no background sync this time:", e));
   }
 
   // The verified header at `h`: from a walked chunk at or below the newest anchor, from the light client above it,
@@ -1574,7 +1582,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   return {
     async prepare(maxEventHeight: number) {
       let nodeTip = 0;
-      try { nodeTip = await readTip(false); } catch { /* node tip unknown → lapse uses the floor / verified tip */ }
+      try {
+        const tip = await readTip(false);
+        nodeTip = tip.height;
+        // A tip another host gave does not set the verified height below the record asked for while the main host is
+        // working: its own reply to the read decides then, as with the main host alone (test/spv-lagging-tip.test.mjs).
+        if (tip.mainTip && maxEventHeight > Math.max(nodeTip, tipOf(LC)) && !mainNotWorking()) nodeTip = Math.max(nodeTip, (await tip.mainTip()) ?? 0); // MUTATE_MAIN_TIP
+      } catch { /* node tip unknown → lapse uses the floor / verified tip */ }
       const tipKnown = Number.isSafeInteger(nodeTip) && nodeTip > 0;
       if (tipKnown) nodeTipSeen = nodeTip;
       // Inclusion only needs headers up to the record + cushion (kept cheap; an old, sparse name does not
