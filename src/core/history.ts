@@ -297,7 +297,9 @@ export class TxHistory {
     // filter hostile/degenerate elements (0.2.57, reviewer nit): a null utxo entry from a hostile RPC
     // used to throw here and land in the caller's ambiguous catch; a misleading "pending unknown".
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));
-    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || !x.maybe);
+    // A row that is maybe or carries the notice is settled only by the main host's set (or reading, or a proof below);
+    // another default's set settles a plain row; a set that is no evidence settles nothing.
+    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || (setFrom === "default" && !x.maybe && !x.stuck));
     const open = peek.filter((x) => isOpenRow(x) && !settledBySet(x));
     const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, byMain: false, proven: new Set<string>() };
     return this.inHistChain(async () => {
@@ -315,7 +317,7 @@ export class TxHistory {
         // gave this row no reading; a user's server's never does.
         const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && !(reads.byMain && st)));
         const claimed = claimedBySet || minedByReads;
-        const settled = settledBySet(e) || (minedByReads && (reads.byMain || !e.maybe)) || reads.proven.has(id);
+        const settled = settledBySet(e) || (minedByReads && (reads.byMain || (!e.maybe && !e.stuck))) || reads.proven.has(id);
         // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone
         const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
         if (verdict === "included") {
@@ -375,7 +377,7 @@ export class TxHistory {
       const provenMined = this.w.provenMined.bind(this.w);
       await Promise.all(due.map(async (x) => {
         const id = String(x.txid).toLowerCase(), st = states.get(id);
-        if (x.maybe && st?.state === "mined" && await provenMined(id, Number(st.height))) proven.add(id);
+        if ((x.maybe || x.stuck) && st?.state === "mined" && await provenMined(id, Number(st.height))) proven.add(id);
       }));
     }
     if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, byMain, proven };

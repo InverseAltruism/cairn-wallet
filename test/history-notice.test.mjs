@@ -119,6 +119,21 @@ const reconcile = async () => { leaveWindows(); TIP++; await hist.pendingMerge([
   tx = id(6);
   r = await one({ type: "send", txid: tx, maybe: true, inputs: [opKey(IN, 1)] }, 15, { main: { up: false }, backup: { up: true } }, [{ txid: tx, vout: 0 }], A2H);
   check(`(4) paired: the main host down, the second default's set lists it: open, no notice, not gone (stuck ${r.stuck}, gone ${r.gone}, maybe ${r.maybe})`, !r.stuck && !r.gone && r.maybe === true);
+  // the read's B1: U lists a stuck merge while the main host says pending: the notice stays, not confirmed
+  tx = id(7);
+  r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: true }, backup: { up: true } }, [{ txid: tx, vout: 0 }], U);
+  check(`(4) U's set listing a stuck merge clears nothing (stuck ${r.stuck}, confirmed ${r.confirmed})`, r.stuck === true && !r.confirmed);
+  // the read's B2: the main host down, the second default's unproven "mined" for a stuck merge: the notice stays
+  tx = id(8);
+  r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: false }, backup: { up: true, status: { [tx]: { state: "mined", height: TIP - 1 } } } }, [], A2H);
+  check(`(4) the second default's unproven "mined" for a stuck merge clears nothing (stuck ${r.stuck}, confirmed ${r.confirmed}, ${proofLog.length} proof)`, r.stuck === true && !r.confirmed && proofLog.length === 1);
+  // the honest pairs: the main host's "mined" clears a stuck merge at once; a proof clears it with the main host down
+  tx = id(9);
+  r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: true, status: { [tx]: { state: "mined", height: TIP - 1 } } }, backup: { up: true } }, [], A2H);
+  check(`(4) paired: the main host's "mined" clears a stuck merge at once (stuck ${r.stuck}, confirmed ${r.confirmed})`, !r.stuck && r.confirmed === true);
+  tx = id(1).replace(/1/g, "a");
+  r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: false }, backup: { up: true, status: { [tx]: { state: "mined", height: TIP - 1 } } } }, [], A2H, true);
+  check(`(4) paired: a proof clears a stuck merge with the main host down (stuck ${r.stuck}, confirmed ${r.confirmed})`, !r.stuck && r.confirmed === true);
 }
 
 done("history-notice");
