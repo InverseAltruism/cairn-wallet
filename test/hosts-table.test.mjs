@@ -34,8 +34,9 @@
 //   (19) a read that throws synchronously rejects the request at once. (11) also: Retry-After 0.
 //   (20) a request the read itself made, stopped by the wallet (the weighed gate's stop of the main host), is no reply.
 //   (21) mainNotWorking (the light source's page runs take the other default first while it holds): on after the main
-//        host's transport, timeout, redirect or 5xx on a hedged read; not after its 429, nor when another default only
-//        answered first (the window of A3 open all the same); off after its answer, and BACKUP_FIRST_MS later.
+//        host's transport, timeout, redirect or 5xx on a hedged read, and its 4xx or malformed body on an unprovable
+//        one; not after its 429, a proven read's 4xx or malformed body, nor when another default only answered first
+//        (the window of A3 open all the same); off after its answer, and BACKUP_FIRST_MS later.
 //   (16) three defaults: the next at HEDGE_MS, or at once when the latest one asked fails: the main host failing
 //       before, just after and long after the second was started, the second failing as the latest asked and while
 //       the third is pending.
@@ -699,6 +700,12 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
     ["the main host's 5xx on a block", "proven", { A1: { reply: REPLY["5xx"] }, A2: { reply: { answer: "a2" } } }, true],
     ["the main host's timeout after the second answered", "unprovable", { A1: { reply: REPLY.timeout, after: 12_000 }, A2: { reply: { answer: "a2" } } }, true],
     ["the main host's 429 on the tip", "unprovable", { A1: { reply: REPLY.busy }, A2: { reply: { answer: "a2" } } }, false],
+    // a parking page or a blocking proxy on the tip: no reply of the route, a server not working
+    ["the main host's 4xx on the tip", "unprovable", { A1: { reply: REPLY["4xx"] }, A2: { reply: { answer: "a2" } } }, true],
+    ["the main host's malformed tip", "unprovable", { A1: { reply: REPLY.malformed }, A2: { reply: { answer: "a2" } } }, true],
+    // a proven read's 4xx or malformed body can be caused at will by a hint for a block the main host does not hold
+    ["the main host's 4xx on a block", "proven", { A1: { reply: REPLY["4xx"] }, A2: { reply: { answer: "a2" } } }, false],
+    ["the main host's malformed block", "proven", { A1: { reply: REPLY.malformed }, A2: { reply: { answer: "a2" } } }, false],
     ["the main host slower than the second (answers after it)", "unprovable", { A1: { reply: { answer: "a1" }, after: 3_000 }, A2: { reply: { answer: "a2" } } }, false],
     ["the main host silent, the second answering", "unprovable", { A2: { reply: { answer: "a2" } } }, false],
   ];

@@ -23,7 +23,8 @@ const userSoonUntil: Partial<Record<Kind, number>> = {};
 // The user's order: the user's server after the defaults (A3, invariant 27).
 let userLastUntil = 0;
 
-/** The main host failed its last read by transport, timeout, redirect or 5xx within BACKUP_FIRST_MS (no answer since):
+/** The main host failed its last read by transport, timeout, redirect or 5xx, or an unprovable read by a 4xx other than
+ *  429 or a malformed body, within BACKUP_FIRST_MS (no answer since):
  *  a run of header pages then takes the other default first (namespv.ts pageRun). Another default answering first
  *  moves no page run: the main host's pages stay its own while it works. */
 export function mainNotWorking(): boolean {
@@ -212,7 +213,9 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
           // failed proof there can be caused at will by a hint for a block the main host does not hold.
           if (cell === "answer") backupFirstUntil = mainDownUntil = 0;
           else if (kind === "unprovable" || NOT_WORKING.has(cls)) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
-          if (NOT_WORKING.has(cls)) mainDownUntil = Date.now() + BACKUP_FIRST_MS;
+          // An unprovable read's 4xx or malformed body is no reply of the route (a parking page on the tip); a proven
+          // read's is not counted, as for the window above.
+          if (NOT_WORKING.has(cls) || (kind === "unprovable" && (cls === "4xx" || cls === "malformed"))) mainDownUntil = Date.now() + BACKUP_FIRST_MS; // MUTATE_DOWN_UNPROVABLE
         }
         if (h.role === "default" && cell === "answer") userSoonUntil[kind] = 0;
         // As the main host's: a proven read opens the user's server's window only when it is not working.

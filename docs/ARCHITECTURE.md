@@ -229,7 +229,8 @@ the decision, in either direction (the windows move on the replies the read weig
 URL's origin and refuses a default's origin however it is spelt. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
 the last default reply once a default answered; a proven read opens the main-host-last window only on the main
 host's transport, timeout, redirect or 5xx. `mainNotWorking()` says whether that window was opened by the main host
-not working (its transport, timeout, redirect or 5xx on a hedged read, no answer since, within `BACKUP_FIRST_MS`), not
+not working (its transport, timeout, redirect or 5xx on a hedged read, or its 4xx other than 429 or malformed body on
+an unprovable read, no answer since, within `BACKUP_FIRST_MS`), not
 merely by another default answering first; the light source's header page runs read it (test/hosts-table.test.mjs
 21). Its one timestamp (`mainDownUntil`) is the least state that tells the two apart. With no default a user's server is asked at once, and with no host the
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
