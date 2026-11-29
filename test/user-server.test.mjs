@@ -23,17 +23,18 @@
 //       origin is refused, and the header source is built again; after a change of origin only the new server is asked
 //       and the header source is built again; with one server saved the allowlist admits exactly its origin beside
 //       the fixed hosts.
-//   (5) a server is saved only after a check recognised it: the unknown layout an earlier build saved with no answer is
-//       refused by setServer and not used when stored (3); no check runs beside a balance read, with or without a
-//       server saved.
+//   (5) a server is saved only after a check recognised it: a record of another shape (layout "unknown") is refused
+//       by setServer and not used when stored (3); no check runs beside a balance read, with or without a server
+//       saved.
 //   (6) what is asked of whom: a bare node's RPC at its root; a server without name routes is not asked /resolve, one
 //       with them is (with every default down); with healthy defaults, slow ones included, the server is asked no
-//       read (invariant 18) once the 60 s window its answers opened has passed (hosts.ts userSoonUntil).
+//       read (invariant 18) once the 60 s window its answers opened has passed (hosts.ts userSoonUntil); with it first,
+//       a bare node and a server without name routes are sent no name, one with them is.
 // Mutations (each in a copy, red): names on any 200 (2); the anchor compared without folding case or 0x (2);
 // parseSaved without its families check (3); init using a record of another vault (3); accept a trailing dot (1); refuse on no answer (2); default first true on save (3);
 // keep first after removeServer (3); removeServer without endpointChanged (4); setServer without endpointChanged (4);
 // every https origin admitted once a server is saved (4); read stored `api` unconditionally (see
-// test/endpoints-stored.test.mjs); bump DB_VERSION (3); a check beside a balance read (5); drop the names filter at /resolve (6);
+// test/endpoints-stored.test.mjs); bump DB_VERSION (3); a check beside a balance read (5); drop the names filter at /resolve, in either order (6);
 // put the user's server in the hedge of an unprovable read (6).
 // Run: npx tsx test/user-server.test.mjs   (offline)
 // routes the second host itself
@@ -350,6 +351,19 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
   await w.balance();
   await w.tip();
   check(`(6) slow healthy defaults: the user's server is asked nothing (${asked(U).length})`, asked(U).length === 0);
+  // With "Use this server first" on, /resolve asks it beside the defaults: a bare node and a server without name routes
+  // are still sent no name; one with them is (the control).
+  healthy();
+  const firstNames = [];
+  for (const [given, host] of [[{ origin: U, layout: "node", provides: ["rpc"] }, nodeHost()], [{ origin: U, layout: "cairn", provides: ["rpc", "headers"] }, cairnHost({ names: false })], [OPEN, cairnHost()]]) {
+    hosts[U] = host;
+    await w.setServer(given);
+    await w.setServerFirst(true);
+    log.length = 0;
+    await w.resolveName("alice");
+    firstNames.push(asked(U).filter((l) => l.includes("/cairnx/")).length);
+  }
+  check(`(6) first on, healthy defaults: a bare node and a server without name routes are sent no name, one with them is (${firstNames.join(", ")})`, firstNames[0] === 0 && firstNames[1] === 0 && firstNames[2] === 1);
   await w.removeServer();
 }
 check("the default RPC is unchanged", DEFAULT_RPC === A1.origin + RPC_PATH);
