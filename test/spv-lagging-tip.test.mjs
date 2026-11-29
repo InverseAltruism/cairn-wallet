@@ -10,11 +10,16 @@
 //       verified height below the transfer, and its own records proved A, the previous owner, as one source alone.
 //   (2) honest: the main host's tip answers at once: B as above, the second host asked no tip.
 //   (3) a fill's sync to the tip (prepare to the top) with the main host's tip slow: the served tip is the main host's.
-//   (4) the stated cost: the main host's tip refused (its node down, its name server up): the second host's tip
-//       decides as before, so its own records prove A, flagged as one source alone; the main host, in its not-working
-//       window after its refusal, is asked the tip no second time.
+//   (4) the main host's tip failing outright (refused, 429, 403, a parked HTML page, 503) while its name server works:
+//       the transfer lies above the second host's tip, so the replay is short and the result is the served B,
+//       unverified, as with the main host alone; no older records of the second host prove A over it. The main host,
+//       in its not-working window after its refusal, is asked the tip no second time.
+//   (5) honest: the main host's node down and the second host current: B verified from the second host's tip; the main
+//       host down entirely (its name server too) with the second host lagging: the second host's records prove A, the
+//       only records the wallet was given, as before.
 // Mutations (red): prepare not taking the main host's reply (MUTATE_MAIN_TIP) makes (1) and (3) fail; taking it also
-// while the main host is not working makes (4) fail.
+// while the main host is not working makes (4) fail; a record above another host's tip not short
+// (MUTATE_OTHER_TIP_SHORT) makes (4) fail.
 // Run: npx tsx test/spv-lagging-tip.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
@@ -57,13 +62,15 @@ const fillerHashes = new Set([...chain.rows.values()].map((r) => r.hash));
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const history = (claimed, events) => ({ ok: true, resolve: { addr: claimed, owner: claimed, via: "owner" }, events });
-// `mainTip`: "fast", "slow" (3 s) or "down" (refused).
-const net = { mainTip: "fast" };
+// `mainTip`: "fast", "slow" (3 s), "down" (refused), "429", "403", "html200" (a parked page) or "503". `a2Tip`: the
+// second host's node tip. `mainDown`: every request to the main host refused (its name server too).
+const net = { mainTip: "fast", a2Tip: at.xfer - 1, mainDown: false };
 const log = [];
 const route = async (url) => {
   const u = String(url), w = u.startsWith(A2 + "/") ? "A2" : u.startsWith(A1 + "/") ? "A1" : null;
   if (!w) throw new TypeError(`not a host of this test: ${u}`);
   log.push(`${w} ${u.replace(/^https?:\/\/[^/]+/, "")}`);
+  if (w === "A1" && net.mainDown) throw new TypeError("fetch failed (the main host is down)");
   const m = /\/api\/headers\/(\d+)\/(\d+)$/.exec(u);
   if (m) {
     const from = Number(m[1]), n = Number(m[2]);
@@ -76,12 +83,17 @@ const route = async (url) => {
   if (blk && chain.bodyByHash.has(blk[1])) return new Response(nodeBlockBody(chain.bodyByHash.get(blk[1]).txs), { status: 200 });
   if (blk && fillerHashes.has(blk[1])) return new Response(nodeBlockBody([FILLER]), { status: 200 });
   if (u.endsWith("/api/rpc/tip")) {
-    if (w === "A2") return json({ height: at.xfer - 1, hash: chain.rows.get(at.xfer - 1).hash });
+    if (w === "A2") return json({ height: net.a2Tip, hash: chain.rows.get(net.a2Tip).hash });
     if (net.mainTip === "down") throw new TypeError("fetch failed (the main host's node is down)");
+    if (net.mainTip === "429") return json({ ok: false }, 429);
+    if (net.mainTip === "403") return new Response("<html>forbidden</html>", { status: 403 });
+    if (net.mainTip === "html200") return new Response("<html>parked</html>", { status: 200 });
+    if (net.mainTip === "503") return json({ ok: false }, 503);
     if (net.mainTip === "slow") await new Promise((r) => setTimeout(r, 3000));
     return json({ height: TOP, hash: chain.rows.get(TOP).hash });
   }
   if (u.startsWith(`${A1}/trade/api/cairnx/resolve/`)) return json({ addr: B, owner: B, via: "owner" });
+  if (u.startsWith(`${A2}/trade/api/cairnx/resolve/`)) return json({ addr: A, owner: A, via: "owner" });
   if (u.startsWith(`${A1}/trade/api/cairnx/name-history/`)) return json(history(B, full));
   if (u.startsWith(`${A2}/trade/api/cairnx/name-history/`)) return json(history(A, full.slice(0, 3)));
   return json({ ok: false }, 404);
@@ -103,9 +115,9 @@ async function walletOn() {
 const who = (a) => (a === A ? "A (the previous owner)" : a === B ? "B (the owner)" : String(a));
 const line = (r) => `${who(r?.addr)}, verified ${r?.verified === true}, sole source ${r?.soleSource === true}, disagree ${r?.disagree === true}`;
 const tips = (w) => log.filter((l) => l.startsWith(`${w} `) && l.endsWith("/api/rpc/tip")).length;
-async function lookup(mainTip) {
+async function lookup(mainTip, { a2Tip = at.xfer - 1, mainDown = false } = {}) {
   nextScenario();
-  net.mainTip = mainTip;
+  Object.assign(net, { mainTip, a2Tip, mainDown });
   const w = await walletOn();
   log.length = 0;
   return { r: await w.resolveName(NM) };
@@ -131,11 +143,19 @@ console.log("3. a fill's sync to the tip, the main host's tip slow:");
   check(`(3) the served tip ${p.servedTip}, the verified tip ${p.verifiedTip} (the main host's ${TOP})`, p.servedTip === TOP && p.verifiedTip === TOP);
 }
 
-console.log("4. the stated cost: the main host's node down, its name server up:");
+console.log("4. the main host's tip failing outright, its name server up, the second host behind the transfer:");
+for (const mode of ["down", "429", "403", "html200", "503"]) {
+  const { r } = await lookup(mode);
+  check(`(4) the main host's tip ${mode}: the served address unverified, not the second host's older records: ${line(r)}; the main host asked the tip ${tips("A1")} times`,
+    r.ok === true && r.addr === B && r.verified === false && r.soleSource !== true && (mode !== "down" || tips("A1") === 1));
+}
+
+console.log("5. honest: the second host's tip decides where no record lies above it:");
 {
-  const { r } = await lookup("down");
-  check(`(4) the second host's tip decides as before: ${line(r)}; the main host asked the tip ${tips("A1")} times`,
-    r.ok === true && r.addr === A && r.verified === true && r.soleSource === true && tips("A1") === 1);
+  const { r } = await lookup("down", { a2Tip: TOP });
+  check(`(5) the main host's node down, the second host current: ${line(r)}`, r.ok === true && r.addr === B && r.verified === true && r.soleSource !== true);
+  const { r: out } = await lookup("down", { mainDown: true });
+  check(`(5) the main host down entirely, the second host lagging with its own records: ${line(out)}`, out.ok === true && out.addr === A && out.verified === true);
 }
 
 await new Promise((r) => realSetTimeout(r, 50)); await C.flushSpvStoreWrites();

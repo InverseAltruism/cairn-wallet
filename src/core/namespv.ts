@@ -292,10 +292,13 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
   let prepared: Awaited<ReturnType<SpvSource["prepare"]>>;
   try { prepared = await src.prepare(maxHeight); }
   catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
-  const { verifiedTip, nodeTip, floorTip, tipKnown, servedTip } = prepared;
+  const { verifiedTip, nodeTip, floorTip, tipKnown, servedTip, tipHost } = prepared;
   if (maxHeight > verifiedTip) {
-    // A record above the node's tip is a hint no header can back yet, so the per-server recovery still answers it.
-    const short = tipKnown === false || (servedTip !== undefined && maxHeight <= servedTip);
+    // A record above the main host's tip is a hint no header can back yet, so the per-server recovery still answers it.
+    // Above a tip another host gave (`tipHost` not the main host) it may be a record that host's node has not reached:
+    // short, so no server's older records prove a holder over it (test/spv-lagging-tip.test.mjs). A node on this
+    // computer gives no `tipHost` and is its own main host; an unknown tip is short already.
+    const short = tipKnown === false || (servedTip !== undefined && maxHeight <= servedTip) || tipHost?.clearsMarks === false; // MUTATE_OTHER_TIP_SHORT
     return { ok: false, short, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` };
   }
   const lapseTip = Math.max(verifiedTip, heightOf(nodeTip));
