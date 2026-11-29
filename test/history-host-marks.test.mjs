@@ -35,13 +35,15 @@
 // (5a) to (5d): the host that answered travels with the balance to the popup's call; (5d) a user's server removed
 // while its read is in flight is still named, and its coin set clears nothing. (6) via "backup" comes from the host
 // that answered (a default that does not clear marks), so a third default is "backup" too; red on 1d30a34.
+// (7) the main host is the default that clears marks wherever it is listed: with the list reversed the second host's
+// "mined", its acceptance and its short balance are still another host's.
 // Run: node --import tsx test/history-host-marks.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_HOSTS, setUserHost } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
-import { opKey } from "../src/core/node.ts";
+import { opKey, balance } from "../src/core/node.ts";
 import { nodeTx, source } from "./_spvrig.ts";
 import { repeatedFillRefusal } from "../src/core/fillpreflight.ts";
 import { OWN_FILL_INDEX_WAIT_MS } from "../src/core/history.ts";
@@ -357,6 +359,33 @@ try {
       const b = await t.w.balance();
       check(`(6) a third default that does not clear marks answers: via backup, the host named (via ${b.via}, host ${b.host?.origin})`, b.via === "backup" && b.host?.origin === B.origin);
     } finally { DEFAULT_HOSTS.splice(DEFAULT_HOSTS.indexOf(B), 1); }
+  }
+  // (7) the main host is the default that clears marks, not the first in the list: with the list in the other order the
+  // second host's word is still the second host's (the reconcile's reads, the submit's mainHolds, the gate's weighing)
+  {
+    DEFAULT_HOSTS.reverse();
+    try {
+      nextMinute();
+      const t = await mkWallet({ proof: false });
+      await t.seed();
+      route(host({ up: false }), host({ status: { state: "mined", height: H } }));
+      await t.refresh();
+      check(`(7a) listed first, the second host's "mined" without a proof leaves the row maybe (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === true);
+      const MERGED = mkCoin(5e8);
+      const spender = (o = {}) => ({ ...host(o), coins: [MERGED] });
+      nextMinute();
+      const t2 = await mkWallet();
+      await t2.w.hist.store.set("txHistory:" + t2.addr, [{ type: "consolidate", txid: MERGED.coin.txid, amount: 5e8, fee: 1e6, ts: Date.now(), maybe: true }]);
+      nextMinute();
+      route(spender({ up: false }), spender());
+      const r = await t2.w.send("0x" + "11".repeat(20), 1e8, 1e6);
+      check(`(7b) listed first, a spend only the second host took: mainHolds false (${r.ok ? "sent" : r.code}, mainHolds ${r.mainHolds})`, r.ok === true && r.mainHolds === false);
+      nextMinute();
+      route(host({ utxos: [coinOf(TXID, 9)] }), host({ utxos: [] }));
+      const b = await balance(DEFAULT_RPC, t2.addr, 5);
+      const minedReads = log.filter((e) => e.which === "backup" && e.u.includes("/utxos-all/")).length;
+      check(`(7c) listed first and short, the second host's answer is weighed as another host's: its mined set unread, the main host's balance (${b.confirmed}, ${minedReads} reads)`, minedReads === 0 && b.confirmed === 9);
+    } finally { DEFAULT_HOSTS.reverse(); }
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

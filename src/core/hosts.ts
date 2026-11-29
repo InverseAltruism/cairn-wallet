@@ -28,6 +28,14 @@ export function hostsFor(rpc: string): readonly string[] {
   return rpc === DEFAULT_RPC ? hostList().filter((h) => h.role === "default").map((h) => routeOf(h, RPC_PATH)) : [rpc];
 }
 
+/** The main host's RPC base for `rpc`: the default that clears marks (the first default when none does), whatever its
+ *  place in the list; a node on this computer is its own main host. */
+export function mainBase(rpc: string, list: readonly Host[] = hostList()): string {
+  if (rpc !== DEFAULT_RPC) return rpc;
+  const defaults = list.filter((h) => h.role === "default");
+  return routeOf(defaults.find((h) => h.clearsMarks) ?? defaults[0]!, RPC_PATH);
+}
+
 /** unprovable: decided by the first answer and checked by nothing. proven: decided by the first answer that passes its
  *  proof. names: every answer is a party. A submit goes through submitEach; a fixed-host request calls netFetch on its
  *  one base. */
@@ -363,7 +371,7 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
   const defaults = own ? [] : list.filter((h) => h.role === "default");
   const user = own ? undefined : list.find((h) => h.role === "user");
   const bases = own ? [rpc] : [...defaults, ...(user ? [user] : [])].map((h) => routeOf(h, RPC_PATH));
-  const main = own ? rpc : routeOf(defaults.find((h) => h.clearsMarks) ?? defaults[0]!, RPC_PATH);
+  const main = mainBase(rpc, list);
   const userBase = user ? routeOf(user, RPC_PATH) : undefined;
   const verdicts = new Map<string, HostVerdict>();
   const sent = new Set<string>();

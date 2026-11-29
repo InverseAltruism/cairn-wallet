@@ -2,7 +2,7 @@
 // reads it back; nothing here signs.
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
-import { firstAnswer, hostsFor } from "./hosts.js";
+import { firstAnswer, mainBase } from "./hosts.js";
 import { DEFAULT_RPC } from "./sources.js";
 import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, type TxInclusion } from "./inclusion.js";
 
@@ -367,7 +367,7 @@ export class TxHistory {
     // The reconcile keeps the default order whatever the account order: its marks are the main host's (MD4, MD2).
     const got0 = await firstAnswer(this.w.rpc(), node.tipAt, "defaults").catch(() => null);
     const t = got0?.value ?? 0, host = got0?.host ?? "";
-    const byMain = !!got0 && host === hostsFor(this.w.rpc())[0];
+    const byMain = !!got0 && host === mainBase(this.w.rpc());
     if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, byMain, proven };
     const due = open.filter((x) => !(Number(x.chkTip) >= t) && !(x.gone && t - Number(x.chkTip) < INCLUSION_GONE_READ_INTERVAL)).slice(0, INCLUSION_READS_MAX);
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));

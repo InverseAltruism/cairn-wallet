@@ -8,7 +8,7 @@ import { fmtCsd, csdBase } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
-import { firstAnswer, firstAnswerUnless, hostsFor, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
+import { firstAnswer, firstAnswerUnless, mainBase, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
 import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
@@ -117,7 +117,7 @@ export async function balance(rpc: string, addr: string, need?: number, order: "
 // aborted), a malformed one, or one its node cut, keeps the main host's answer, as with one host. One read, on a
 // shortfall or a refused selection only; for a gate it runs beside the other host's read inside the same HEDGE_MS.
 async function othersMayServe(rpc: string, addr: string, first: { host: string; value: Balance }, stop?: AbortSignal): Promise<boolean> {
-  if (first.host !== hostsFor(rpc)[0]) return true;
+  if (first.host !== mainBase(rpc)) return true;
   const mined = await confirmedUtxos(first.host, addr, HEDGE_MS, stop);
   if (!mined || !mined.complete || first.value.truncated) return false;
   const free = new Set(first.value.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
@@ -613,7 +613,7 @@ async function signAndSubmit(rpc: string, tx: Tx, priv: string): Promise<SubmitR
   // the first acceptance; another host's later answer is logged and changes nothing in the result. A later answer
   // that settles the history row is kept for it (laterFact).
   const body = { tx: txToNodeJson(tx) };
-  const main = hostsFor(rpc)[0]!;
+  const main = mainBase(rpc);
   let settle: (f: LaterFact) => void = () => undefined;
   const later = new Promise<LaterFact>((res) => { settle = res; });
   const { outcome, answers, capped } = await submitEach(rpc, (h) => submitTo(h, body), accountOrder(), (a, afterCap, all) => {
