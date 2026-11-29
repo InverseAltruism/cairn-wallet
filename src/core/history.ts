@@ -2,7 +2,8 @@
 // reads it back; nothing here signs.
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
-import { firstAnswer } from "./hosts.js";
+import { firstAnswer, mainBase } from "./hosts.js";
+import { TIP_HIGH_KEY, DIP_START_KEY, dipStartOf, tipHighClass, beforeOf, tipHighTransition, type Allowed, type Before, type DipStart, type StoredHigh } from "./tiphigh.js";
 import { DEFAULT_RPC } from "./sources.js";
 import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, type TxInclusion } from "./inclusion.js";
 
@@ -48,7 +49,6 @@ type OtherClocks = { chk?: number; sub?: number; claim?: number };
  *  writes it (otherWrite), and a pass that began before the last clear writes nothing. It gates nothing the main host
  *  does: the main host's first reading replaces it. */
 export const OTHER_CLOCKS_KEY = "inclusionOther";
-
 // Per-account transaction history in the store under histKey(addr): the recording chokepoint (maybeRecord),
 // its write chain, rows parked in RAM when a write fails or the wallet is locked, and the inclusion reconcile
 // behind the popup's pending line.
@@ -373,13 +373,18 @@ export class TxHistory {
     // below); another default's set settles a plain row; a set that is no evidence settles nothing.
     const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || (setFrom === "default" && isPlainRow(x)));
     const open = peek.filter((x) => isOpenRow(x) && !settledBySet(x));
-    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, from: "none" as From, proven: new Set<string>() };
+    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, from: "none" as From, proven: new Set<string>(), before: { kind: "read" } as Before, origin: "" };
     return this.inHistChain(async () => {
       if (!this.w.unlocked()) return quiet;
       // RE-READ inside the chain: the pre-network read above is stale across the reads, and writing it
       // back clobbered anything recorded during them (P75-6 correction 1).
       const h: any[] = (await this.store.get(k)) || [];
       const { from } = reads, mainPass = from === "main", defaultPass = from === "default";
+      // whether this main pass may change heights, decided against the high as it is now
+      const mainTip = mainPass ? reads.tip : null;
+      const allowed = mainTip != null ? await this.tipHighCommit(mainTip, reads.origin, reads.before) : null;
+      // notices equals heights in every transition (test/tiphigh-table.test.mjs), so the one gate below covers both
+      const heights = !!allowed?.heights && allowed.notices, settleMined = allowed ? allowed.settleMined : true;
       const other: Record<string, OtherClocks> = defaultPass ? { ...((await this.otherAll())[addr] ?? {}) } : {};
       let dirty = false;
       for (const e of h) {
@@ -388,13 +393,13 @@ export class TxHistory {
         const st = reads.states.get(id) ?? null;
         // A stored clock is believed only up to the main host's own tip: one above it (another host's, written by an
         // older wallet) counts as never set; one rule for every stored height.
-        if (mainPass && reads.tip != null) for (const c of ["chkTip", "subTip", "claimTip", "goneTip"]) if (Number(e[c]) > reads.tip) { delete e[c]; dirty = true; }
+        if (heights && mainTip != null) for (const c of ["chkTip", "subTip", "claimTip", "goneTip"]) if (Number(e[c]) > mainTip) { delete e[c]; dirty = true; }
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
         // A coin set says a row is still open only when it is the main host's, or another default's while the main host
         // gave no reading this pass (its tip read failed); a user's server's never does (its pass writes nothing below).
         const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && from !== "main"));
         const claimed = claimedBySet || minedByReads;
-        const settled = settledBySet(e) || (minedByReads && (mainPass || (defaultPass && isPlainRow(e)))) || reads.proven.has(id);
+        const settled = settledBySet(e) || (minedByReads && ((mainPass && settleMined) || (defaultPass && isPlainRow(e)))) || reads.proven.has(id);
         // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone (a
         // "mined" is always a claim here, so inclusionVerdict's "included" never settles a row the rules above did not)
         const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
@@ -405,7 +410,9 @@ export class TxHistory {
           dirty = true;
           continue;
         }
-        if (reads.tip == null || from === "none") continue;
+        // A main pass moves heights, notices and gone marks only as tiphigh.ts tipHighTransition allows: not in a dip (the
+        // main host under its own high), where a replaying node's coin set lacks the send's inputs and would read "spent".
+        if (reads.tip == null || from === "none" || (mainPass && !heights)) continue;
         const t = reads.tip;
         // `gone` is set from the main host's reads only: a row another host calls spent stays open, so it keeps counting
         // for the repeated-fill refusal (recentFillsOf). With the main host down, a fill that truly lost its coins waits
@@ -438,7 +445,7 @@ export class TxHistory {
       }
       // The record keeps entries only for rows open now: the main host's reading (a tip) drops the account's whole
       // entry, another default's pass keeps its clocks, and any pass drops the rows that settled or left the history.
-      await this.otherKeepOnly(gen, addr, h, mainPass && reads.tip != null ? {} : defaultPass ? other : undefined);
+      await this.otherKeepOnly(gen, addr, h, heights ? {} : defaultPass ? other : undefined);
       let amount = 0, maybe = false, pending = false, stuck = false;
       for (const e of h) {
         if (!isMergeCandidate(e)) continue;
@@ -457,7 +464,7 @@ export class TxHistory {
   // The pass stays on the host that answered the tip (hosts.ts firstAnswer), so its tip, statuses and mined set are one
   // host's view. `byMain`: that host is the main host. From another host, a maybe row it reports mined is checked with
   // the light client (`proven`); a proof costs a header sync to that height and one block read, never on the main host.
-  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; from: From; proven: Set<string> }> {
+  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; from: From; proven: Set<string>; before: Before; origin: string }> {
     const states = new Map<string, TxInclusion>(), proven = new Set<string>();
     // The reconcile keeps the default order whatever the account order: its marks are the main host's (MD4, MD2).
     const got0 = await firstAnswer(this.w.rpc(), node.tipAt, "defaults").catch(() => null);
@@ -465,7 +472,13 @@ export class TxHistory {
     // Who answered, from the host the answer carries (a node on this computer as the RPC carries none: the main host).
     const from: From = !got0 ? "none" : !got0.by ? "main" : got0.by.clearsMarks ? "main" : got0.by.role === "default" ? "default" : "none";
     const byMain = from === "main";
-    if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, from, proven };
+    if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, from, proven, before: { kind: "read" }, origin: host };
+    // The main host under its own high, or a high that cannot be read: no status read this pass (tiphigh.ts beforeOf;
+    // the commit decides with what the pass did, tipHighCommit).
+    if (byMain) {
+      const before = beforeOf(tipHighClass(await this.tipHighStored(), (await this.dipStartLoad()) ?? null, t, Date.now(), host));
+      if (before.kind !== "read") return { tip: t, states, mined: null, from, proven, before, origin: host };
+    }
     // The row's last status read: the main host's stored clock (above its tip it counts as unset), or for another
     // default's pass the later of that and the session record's.
     const other = from === "default" ? ((await this.otherAll())[addr] ?? {}) : {};
@@ -493,10 +506,50 @@ export class TxHistory {
         if (await provenMined(id, Number(st.height))) proven.add(id);
       }));
     }
-    if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, from, proven };
+    if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, from, proven, before: { kind: "read" }, origin: host };
     const list = await node.confirmedUtxos(host, addr);
     const live = (list?.utxos || []).filter((u) => u && u.txid != null);
     const mined = list ? { ops: new Set(live.map((u) => node.opKey(u.txid, u.vout))), txids: new Set(live.map((u) => String(u.txid).toLowerCase())), complete: list.complete } : null;
-    return { tip: t, states, mined, from, proven };
+    return { tip: t, states, mined, from, proven, before: { kind: "read" }, origin: host };
+  }
+  // The dip start kept outside local storage (DIP_START_KEY); `undefined` until this worker has read it once.
+  private dipStart: DipStart | null | undefined = undefined;
+  /** The outside start, or `undefined` when the session store could not be read (unknown: nothing is cached, the next
+   *  pass reads again). A read that resolves after another pass set the memory does not overwrite it. */
+  private async dipStartLoad(): Promise<DipStart | null | undefined> {
+    if (this.dipStart !== undefined) return this.dipStart;
+    const s = this.w.session?.() ?? null;
+    if (!s) return (this.dipStart = null);
+    const got = await s.get(DIP_START_KEY).then((v) => ({ ok: true as const, v }), (e: unknown) => {
+      console.warn("[history] the dip start could not be read from the session:", e);
+      return { ok: false as const };
+    });
+    if (!got.ok) return undefined;
+    if (this.dipStart === undefined) this.dipStart = dipStartOf(got.v);
+    return this.dipStart;
+  }
+  private async dipStartSave(v: DipStart | null): Promise<void> {
+    this.dipStart = v;
+    const s = this.w.session?.() ?? null;
+    if (s) await (v ? s.set(DIP_START_KEY, v) : s.del(DIP_START_KEY)).catch((e: unknown) => console.warn("[history] the dip start not kept for the session:", e));
+  }
+  private tipHighStored(): Promise<StoredHigh> {
+    return this.store.get(TIP_HIGH_KEY).then((value) => ({ ok: true as const, value }), (e: unknown) => {
+      console.warn("[history] the main host's high could not be read:", e);
+      return { ok: false as const };
+    });
+  }
+  /** Inside the history chain, before the rows: tiphigh.ts tipHighTransition on the high as read now, the outside dip
+   *  start, the pass's tip and origin, the main host's origin now and what the pass did before the network. The high is
+   *  written first; the outside start is saved after that write's outcome, so it is cleared only once it has landed. */
+  private async tipHighCommit(tip: number, passOrigin: string, before: Before): Promise<Allowed> {
+    const stored = await this.tipHighStored();
+    const loaded = await this.dipStartLoad(), outside = loaded ?? null;
+    const tr = tipHighTransition({ stored, outside, tip, now: Date.now(), passOrigin, originNow: mainBase(this.w.rpc()), before });
+    const landed = tr.write ? await this.store.set(TIP_HIGH_KEY, tr.write).then(() => true, (e: unknown) => { console.warn("[history] the main host's high not kept:", e); return false; }) : true;
+    const out = landed ? tr.ifLanded : tr.ifFailed;
+    // an outside start that could not be read is left as it is
+    if (loaded !== undefined && JSON.stringify(out.start) !== JSON.stringify(outside)) await this.dipStartSave(out.start);
+    return out;
   }
 }
