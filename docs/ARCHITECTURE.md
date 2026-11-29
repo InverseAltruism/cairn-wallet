@@ -152,6 +152,12 @@ test/provider-discovery.test.mjs pins the discovery part.
   `first()`) and `removeServer` (popup-only) change the server in memory, call `endpointChanged`, then
   write the key on one chain that stores the server as it is when the write runs, so a removed or replaced server
   never returns from the store (test/user-server-writes.test.mjs); `reset` waits for that chain and deletes the key.
+- `silence.ts`: the main screen's notice. One stored time, `defaultsFailingSince`: askHosts reports how each read ended
+  for Cairn's servers (hosts.ts `FOR_NOTICE`); a read every default failed while `navigator.onLine` is true sets it if
+  unset, a default's answer clears it, a 429, a failed proof, an offline read and the user's server move nothing. The
+  background installs the recorder at start (no request waits for its write) and serves `defaultsNotice` (READ_ONLY):
+  the time once 7 days have passed and the latest read failed. `popup-balance.ts` asks it after each balance read and
+  shows [M13] (a server saved) or [M14] with "Add a server" and "What is this?" (`help-server.html`, a static page).
 - `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
   `credentials: "omit"`, `redirect: "error"` whatever the caller asks (a refused redirect rejects as a lost connection
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a

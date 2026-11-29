@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- When every read of Cairn's servers has failed for 7 days, the last one included, the main screen says "Cairn's
+  servers are unreachable since 12 March 2027. Add a server to keep using the wallet." with "Add a server" and "What
+  is this?" (a page in the wallet on what a server is, how to add one and what it sees), or "Cairn's servers are
+  unreachable. Using node.example.org." with a server saved. A read made offline or answered with a 429 moves nothing,
+  a parked domain's page counts as a failure, and an answer from Cairn's servers ends it. One stored time holds it.
 - A name lookup with a server of your own saved now asks that server when both Cairn servers answer with a 404 that
   is not the name service's reply (a parked domain's page, an empty page); it ended "name lookup failed" before. The
   name service's own "not registered" is unchanged: from Cairn's main server it refuses the name, from the second it
