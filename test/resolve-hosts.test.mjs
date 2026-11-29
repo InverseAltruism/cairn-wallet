@@ -42,6 +42,8 @@ globalThis.fetch = (url, init) => {
   if (m === "slow") return new Promise((res) => setTimeout(() => res(json(200, { addr: ADDR[who], owner: ADDR[who], via: "owner" })), HEDGE_MS + 500));
   if (m === "404") return Promise.resolve(json(404, { ok: false }));
   if (m === "502") return Promise.resolve(json(502, {}));
+  if (m === "403") return Promise.resolve(new Response("<html>Forbidden</html>", { status: 403, headers: { "content-type": "text/html" } }));
+  if (m === "400") return Promise.resolve(json(400, { error: "bad request" }));
   if (m === "empty") return Promise.resolve(json(200, {}));
   if (m === "nonjson") return Promise.resolve(new Response("<html>busy</html>", { status: 200, headers: { "content-type": "text/html" } }));
   if (m === "badjson") return Promise.resolve(new Response('{"addr": "0x', { status: 200, headers: { "content-type": "application/json" } }));
@@ -119,6 +121,14 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
 // (2) the user's server first
 {
   setUserHost(U, true);
+  // asked before any lookup that hangs a host: a hung request's timeout, 12 s on, is a late reply and opens a window
+  const firstAsked0 = async () => { let h0; await firstAnswer(DEFAULT_RPC, async (h) => { h0 ??= h; return 1; }, "user"); return h0; };
+  // its own refusal of the request (a 403, a 400) is its word on this request too: no window
+  for (const st of ["403", "400"]) {
+    await lookup({ U: st });
+    const after = await firstAsked0();
+    check(`(2) U's ${st} on a lookup opens no window: the next account read asks U first (${after})`, after === U.origin + RPC_PATH);
+  }
   const ours = await lookup({ A1: "hang", A2: "hang" });
   check(`(2) our hosts blackholed, U healthy: U's answer in its time (${ours.served}, ${ours.ms} ms; ${ours.asked})`, ours.served === ADDR.U && ours.ms < 1_000);
   // which host the next account read with U first asks first: U's 404 opens no window (the read of 498895a, 3). Asked
