@@ -35,8 +35,7 @@
   is shown as plainly verified only when two agreeing servers in different domains and on different machines were each
   checked against the wallet's own block headers at that height; Cairn's two servers share a domain, so this does not
   happen yet. A server the user added is asked about a name only when no Cairn server answers; a name it then answers,
-  and a balance it answered, will say so ("Only node.example.org confirmed this ..."; "via node.example.org"); no
-  release sets such a server yet.
+  and a balance it answered, will say so ("Only node.example.org confirmed this ..."; "via node.example.org").
 - "Not registered" and "has no address" on a name (also when the answer says the name may have expired and gives no
   address), and the refusal to renew or set a name the name service does not know, now first ask Cairn's other server
   and check the name's own records: a name either knows is no longer refused because the main server missed it. A
@@ -44,8 +43,9 @@
   server answers at once. With the other server silent, "not registered" comes after 12 s (at once before) and "has no
   address" on an answer that says the name may have expired after 20 s (8 s before); the refusal to renew or set a
   name comes after at most 6 s in all (at once before).
-- Every request the wallet makes goes through one function, which refuses an address outside the wallet's own servers
-  and a node on this computer before anything is sent, sends no cookies, follows no redirect (a server's redirect fails
+- Every request the wallet makes goes through one function, which refuses an address outside the wallet's own servers,
+  a node on this computer and the server saved in Settings before anything is sent, sends no cookies, follows no
+  redirect (a server's redirect fails
   that request, and the next server is asked as when one is down), keeps today's time limits (12 s for a read,
   20 s for a submit) and reads at most 16 MiB of a Cairn server's answer (a node on this computer has no limit, as
   before); the build fails on a request written the usual ways outside it. The choice of which server answers a read
@@ -62,8 +62,9 @@
 - Settings has a field for a server of your own (one; an https address). Saving it checks the server first, and only a server
   the check recognised is saved: one on another network, one that does not answer and one still catching up are not,
   and the screen says which. A node that is still syncing can be saved once it has synced. The wallet
-  asks before it uses one ("Use node.example.org? It sees your payments. ..."). The wallet asks it when Cairn's
-  servers cannot be reached or have not answered within 4.5 seconds, and sends it a copy of each payment a Cairn server
+  asks before it uses one ("Use node.example.org? It sees your payments. ..."). The wallet asks it for the balance, the
+  tip, the coin list and the names you look up only when Cairn's servers are not working or have not answered within
+  4.5 seconds, or always with "Use this server first" on, and sends it a copy of each payment a Cairn server
   accepted; a server without name routes
   is not asked for names. Saving asks for no permission, and no page can set, change, read or remove it. The Cairn
   API and CairnX API fields are gone; one on this computer saved by an earlier version still works and shows with a

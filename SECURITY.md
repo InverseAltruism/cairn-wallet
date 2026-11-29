@@ -274,8 +274,10 @@ profile keys) stays on screen, escaped, and the cards say where it comes from.
 A user may save one server of their own in Settings (`src/core/userserver.ts`; the host in `src/core/sources.ts`). It
 is a third host after Cairn's two, never a default: with the default order the wallet asks it a read when every Cairn
 server failed by no answer, a timeout or a 5xx, or when none has answered within 4.5 seconds (1.5 seconds for a minute
-after it answered a read every Cairn server failed), and takes its answer (a 429 or a wrong answer from Cairn's servers
-never hands it a read). It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
+after it answered a read every Cairn server failed), and takes its answer. A 429 or a wrong answer from Cairn's servers
+does not hand it an unprovable read (the balance, the tip, `/resolve`; test/spv-light-hosts.test.mjs (10)); a proven
+read such as `/tx/<id>` goes to it as the last host when both answer 429 or junk, and its answer is checked as any
+host's (the transaction must recompute to its id). It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
 no Cairn server gave a definite verdict within 4.5 seconds or every one answered unclear. A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
 without the header route. With a node on this computer set as the RPC that node stays the only host of node reads and
 submits.
@@ -306,8 +308,8 @@ with fixed requests that carry nothing of the user's (the tip, the block at this
 name-history of the public name `cairn`): only a server the check recognised is saved; one on another network, one
 that does not answer and one still behind this release's newest checkpoint are not (test/user-server-chrome.test.mjs). The check finds which routes the server
 answers; it is not a trust check: a server that repeats the public block passes it, and nothing it serves afterwards
-is believed beyond the checks above. No page can set, change, remove or read it: the three methods are popup-only
-(test/server-boundary.test.mjs). Removing or changing it takes effect for every request issued after the call returns
+is believed beyond the checks above. No page can set, change, remove or read it: the four methods (`checkServer`,
+`setServer`, `setServerFirst`, `removeServer`) are popup-only (test/server-boundary.test.mjs). Removing or changing it takes effect for every request issued after the call returns
 (test/user-server.test.mjs), and a removed or replaced server stays gone after the wallet's background worker restarts
 (test/user-server-writes.test.mjs). A rollback to 0.3.4 ignores the stored `userServer` key, and its content security policy
 blocks the server. The key belongs to the wallet that saved it: it records that wallet's vault, and a key of another
