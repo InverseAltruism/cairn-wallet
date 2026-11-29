@@ -104,6 +104,10 @@ await fresh();
 const every2 = Date.now();
 route(down); for (let d = 0; d <= 8; d += 2) { if (d) later(2); await read(); }
 check("(13) the wallet opened every two days through an outage: the notice on day 8, from day 0", (await rec.notice()) !== null && (await rec.notice()) - every2 < 5_000);
+for (const [what, how] of [["a 503", status(503)], ["a timeout", timedOut]]) {
+  await fresh(); route(how); await read();
+  check(`(13) ${what} on every default starts a span`, (await span()) !== null);
+}
 await fresh(); route(status(429), down); await read();
 check("(13) a 429 beside a default that does not answer: no span", (await span()) === null);
 
