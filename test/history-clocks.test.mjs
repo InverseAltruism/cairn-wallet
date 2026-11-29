@@ -24,6 +24,9 @@
 //       host's list, drops a row that left the history during the outage, and an account's entry at its removal.
 //   (10) a notice on another default's clock is taken back at the main host's next reading even at the same tip; an
 //       honest one it bears out stays; goneTip is healed like the others; no empty record; no tip drops nothing.
+//   (11) without a session store the in-memory record behaves as the session store; a row with nothing to remember
+//       adds no entry; the proofs' per-tip memory is per account, pruned to open rows and cleared with the record; a
+//       gone plain merge is not proven on a user's server's word.
 // Run: npx tsx test/history-clocks.test.mjs   (offline)
 import { TxHistory, histKey, OTHER_CLOCKS_KEY } from "../src/core/history.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -241,29 +244,31 @@ const HIGH = 999_999_999;
 // (7) the session record against lock and reset: a pass in flight when the wallet locks or resets writes nothing back,
 // and a wallet created after a reset finds no record. The record's read inside the pass is held until lock or reset ran.
 {
-  const gated = () => {
+  const gated = (at) => {
     const inner = memoryStore();
     let n = 0, release, held = new Promise((r) => { release = r; });
     return {
-      store: { async get(k) { if (k === OTHER_CLOCKS_KEY && ++n === 2) await held; return inner.get(k); }, set: (k, v) => inner.set(k, v), del: (k) => inner.del(k) },
-      release: () => release(), reads: () => n,
+      store: { async get(k) { if (k === OTHER_CLOCKS_KEY && ++n === at) await held; return inner.get(k); }, set: (k, v) => inner.set(k, v), del: (k) => inner.del(k) },
+      release: () => release(), reads: () => n, at,
     };
   };
-  for (const how of ["lock", "reset"]) {
-    const g = gated(), local = memoryStore();
+  // read 2 is the pass's own read of the record, before the writer; read 3 is the writer's, after its check
+  for (const [how, at] of [["lock", 2], ["reset", 2], ["lock", 3]]) {
+    const g = gated(at), local = memoryStore();
     const wl = new Wallet(local, g.store);
     const { addr } = await wl.create("history-clocks-pw7");
     await local.set("txHistory:" + addr, [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: [] }]);
     nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: 6_000 }) }; reads = {};
     const pass = wl.pendingMerge([], null, null);
-    for (let i = 0; i < 200 && g.reads() < 2; i++) await new Promise((r) => setTimeout(r, 5));
-    // lock, then unlock again before the held pass goes on (the user back at once); reset, which waits for the pass
+    for (let i = 0; i < 200 && g.reads() < at; i++) await new Promise((r) => setTimeout(r, 5));
+    // held before the writer: lock, then unlock again before the pass goes on (the user back at once); reset, which
+    // waits for the pass. Held inside the writer: the lock's clear waits for it, so it is released first.
     const done7 = how === "lock" ? wl.lock().then(() => wl.unlock("history-clocks-pw7")) : wl.reset();
-    if (how === "lock") await done7; else await new Promise((r) => setTimeout(r, 20));
+    if (how === "lock" && at === 2) await done7; else await new Promise((r) => setTimeout(r, 20));
     g.release();
     await done7; await pass.catch(() => undefined);
     const left = await g.store.get(OTHER_CLOCKS_KEY);
-    check(`(7) ${how === "lock" ? "lock and unlock" : how} during a pass (held at the record's read: ${g.reads() >= 2}): the pass writes nothing back (${JSON.stringify(left)})`, g.reads() >= 2 && left === null);
+    check(`(7) ${how === "lock" ? "lock and unlock" : how} during a pass (held at the record's read ${at}: ${g.reads() >= at}): the pass writes nothing back (${JSON.stringify(left)})`, g.reads() >= at && left === null);
     if (how === "reset") {
       const again = new Wallet(local, g.store);
       await again.create("history-clocks-pw7b");
@@ -392,6 +397,90 @@ const HIGH = 999_999_999;
   await z.pass({ main: host({ up: false }), backup: host({ tip: 6_000 }) });
   await z.pass({ main: host({ tip: 0 }), backup: host({ up: false }) });
   check(`(10) a main host answering no tip drops nothing (${JSON.stringify(await z.record())})`, (await z.record())?.[TX]?.sub === 6_000);
+}
+
+// (11) without a session store (the in-memory record every Node run uses), the record behaves as the session store
+// does; a row with nothing to remember adds no entry; the proofs' per-tip memory is per account, pruned to open rows,
+// cleared with the record; a gone plain merge is not proven on a user's server's word
+{
+  // a pass from before a lock, held at its status read, must not reach the record a pass after the unlock wrote
+  let hold = null;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { if (hold && /\/status$/.test(String(url))) { const h = hold; hold = null; await h.p; } return realFetch(url, init); };
+  const store = memoryStore();
+  let unlocked = true;
+  const hist = new TxHistory(store, { unlocked: () => unlocked, wiped: () => false, addr: () => ADDR, rpc: () => DEFAULT_RPC, provenMined: async () => false });
+  await store.set(histKey(ADDR), [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: [] }]);
+  // an earlier pass leaves this row's clocks in the record, so the held pass's copy shares them
+  nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: 5_990 }) }; reads = {};
+  await hist.pendingMerge([], null, null);
+  let rel; hold = { p: new Promise((r) => { rel = r; }) };
+  nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: HIGH }) }; reads = {};
+  const old = hist.pendingMerge([], null, null);
+  for (let i = 0; i < 200 && hold; i++) await new Promise((r) => setTimeout(r, 5));
+  unlocked = false; await hist.clearOtherClocks(); unlocked = true;
+  nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: 6_000 }) }; reads = {};
+  await hist.pendingMerge([], null, null);
+  rel(); await old;
+  const after = await hist["otherAll"]();
+  nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: 6_001 }) }; reads = {};
+  await hist.pendingMerge([], null, null);
+  const at6001 = reads.backup ?? 0;
+  globalThis.fetch = realFetch;
+  check(`(11) without a session store, a pass from before a lock leaves the new record alone (${JSON.stringify(after[ADDR]?.[TX])}; reads at 6001: ${at6001})`, after[ADDR]?.[TX]?.chk === 6_000 && at6001 === 1);
+
+  // an open row with nothing to remember this pass adds no entry, and nothing is written
+  const w = world();
+  await seedSend(w, { subTip: 6_000, chkTip: 6_000 });
+  let recWrites = 0;
+  const set0 = w.session.set;
+  w.session.set = async (k, v) => { if (k === OTHER_CLOCKS_KEY) recWrites++; return set0(k, v); };
+  await w.pass({ main: host({ up: false }), backup: host({ tip: 6_000 }) });
+  check(`(11) a row with nothing to remember adds no entry (${recWrites} writes; ${JSON.stringify(await w.session.get(OTHER_CLOCKS_KEY))})`, recWrites === 0 && (await w.session.get(OTHER_CLOCKS_KEY)) === null);
+
+  // the proofs' per-tip memory
+  setUserHost(U, false);
+  const MERGE = "0x" + "ab".repeat(32), M2 = "0x" + "ac".repeat(32);
+  const mergeOf = (txid, extra = {}) => ({ type: "consolidate", txid, ts: Date.now(), amount: 10, fee: 1, inputs: [], subTip: 5_995, ...extra });
+  const named = (ids) => ({ main: host({ up: false }), backup: host({ up: false }), user: host({ status: Object.fromEntries(ids.map((x) => [x, { state: "mined", height: 5_998 }])) }) });
+  const mk = (addrOf, ok = false) => {
+    const st = memoryStore(), proofs = [];
+    const h = new TxHistory(st, { unlocked: () => true, wiped: () => false, addr: addrOf, rpc: () => DEFAULT_RPC, provenMined: async (txid) => { proofs.push(txid.slice(2, 4)); return ok; } });
+    return { st, h, proofs };
+  };
+  const run = async (h, net) => { nextMinute(); hosts = net; reads = {}; await h.pendingMerge([], null, null); };
+  // cleared with the record: a proof that failed at a tip runs again at that tip after a lock
+  let p = mk(() => ADDR);
+  await p.st.set(histKey(ADDR), [mergeOf(MERGE)]);
+  await run(p.h, named([MERGE]));
+  await p.h.clearOtherClocks();
+  await run(p.h, named([MERGE]));
+  check(`(11) the proofs' per-tip memory is cleared with the record: after a lock the proof runs again at the same tip (${p.proofs.length})`, p.proofs.length === 2);
+  // per account: a pass for another account does not prune this account's memory
+  const B = "0x" + "cd".repeat(20);
+  let who = ADDR;
+  p = mk(() => who);
+  await p.st.set(histKey(ADDR), [mergeOf(MERGE)]);
+  await p.st.set(histKey(B), [mergeOf(M2)]);
+  await run(p.h, named([MERGE, M2]));
+  who = B; await run(p.h, named([MERGE, M2]));
+  who = ADDR; await run(p.h, named([MERGE, M2]));
+  check(`(11) per account: switching to another account and back proves nothing twice at a tip (${p.proofs.join(" ")})`, p.proofs.join(" ") === "ab ac");
+  // pruned to open rows: a row that left the history leaves the memory
+  p = mk(() => ADDR);
+  await p.st.set(histKey(ADDR), [mergeOf(MERGE), mergeOf(M2)]);
+  await run(p.h, named([MERGE, M2]));
+  await p.st.set(histKey(ADDR), [mergeOf(M2)]);
+  await run(p.h, named([M2]));
+  const mem = [...(p.h["proofTip"].get(ADDR) ?? new Map()).keys()].map((x) => x.slice(2, 4));
+  check(`(11) the proofs' memory keeps only open rows (${mem.join(" ")})`, mem.join(" ") === "ac");
+  // a gone plain merge is not proven on a user's server's word
+  p = mk(() => ADDR, true);
+  await p.st.set(histKey(ADDR), [mergeOf(MERGE, { gone: true, goneTip: 5_991, chkTip: 5_891 })]);
+  await run(p.h, named([MERGE]));
+  const g = ((await p.st.get(histKey(ADDR))) || [])[0];
+  check(`(11) a gone merge a user's server names is not proven (${p.proofs.length} proofs; confirmed ${g.confirmed})`, p.proofs.length === 0 && !g.confirmed);
+  setUserHost(null);
 }
 
 done("history-clocks");

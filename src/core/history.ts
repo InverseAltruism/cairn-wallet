@@ -54,17 +54,18 @@ export const OTHER_CLOCKS_KEY = "inclusionOther";
 // behind the popup's pending line.
 export class TxHistory {
   constructor(private store: Store, private w: RecordHost) {}
-  // Without a session store (Node, tests) the record lives here, for this object's life.
+  // Without a session store (Node, tests) the record lives here, for this object's life, handed out and taken in as
+  // copies, as the session store does, so no pass can change it except through the writer.
   private otherMem: Record<string, Record<string, OtherClocks>> = {};
   private async otherAll(): Promise<Record<string, Record<string, OtherClocks>>> {
     const s = this.w.session?.() ?? null;
-    if (!s) return this.otherMem;
+    if (!s) return structuredClone(this.otherMem);
     const v = await s.get(OTHER_CLOCKS_KEY).catch(() => null);
     return v && typeof v === "object" ? (v as Record<string, Record<string, OtherClocks>>) : {};
   }
   private async otherSave(all: Record<string, Record<string, OtherClocks>>): Promise<void> {
     const s = this.w.session?.() ?? null;
-    if (!s) { this.otherMem = all; return; }
+    if (!s) { this.otherMem = structuredClone(all); return; }
     if (!Object.keys(all).length) { await s.del(OTHER_CLOCKS_KEY).catch((e: unknown) => console.warn("[history] another host's clocks not cleared:", e)); return; }
     await s.set(OTHER_CLOCKS_KEY, all).catch((e: unknown) => console.warn("[history] another host's clocks not kept for the session:", e));
   }
@@ -425,7 +426,7 @@ export class TxHistory {
           }
           if (!e.stuck && st && t - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
         } else {
-          const o: OtherClocks = other[id] ?? {};
+          const o: OtherClocks = { ...other[id] };
           if (!(Number(e.subTip) > 0) && !(Number(o.sub) > 0)) o.sub = t;
           if (st) o.chk = t;
           if (claimed) o.claim = t;
