@@ -1,10 +1,13 @@
-// The notice's stored time (src/core/silence.ts, fed by hosts.ts askHosts) on a real Wallet's balance read through
+// The notice's stored span (src/core/silence.ts, fed by hosts.ts askHosts) on a real Wallet's balance read through
 // the real netFetch, the network scripted, the clock and navigator.onLine stubbed, the recorder installed as the
-// background installs it. Invariants 13 (set, keep, clear, the 7 days), 14 (defaults healthy) and 15 (one key).
+// background installs it. Invariants 13 (start, extend, clear, the 7 days of watched time), 14 (defaults healthy) and
+// 15 (one key, the rollback).
 // Mutations (each in a copy, red): drop silence.ts's `!online()` check (13 offline); a malformed reply "answered" in
-// hosts.ts FOR_NOTICE (13 parking); a busy reply "failed" (13 429); note the user's server's replies too (13 user);
-// NOTICE_AFTER_MS of 6 days (13 day 6); drop `lastFailed &&` (13 latest); drop `if (next === since) return;` (14); a
-// second key written beside the time (15); `"4xx": "neither"` (13 403, 404).
+// hosts.ts FOR_NOTICE (13 parking); busy, 5xx, timeout or 4xx as another class (13 429, 503, timeout, 403); `some` for
+// `every` in forNotice (13 a 429 beside a failure); note the user's server's replies too (13 user); NOTICE_AFTER_MS of 6
+// days (13 day 7); SPAN_GAP_MS of 1 day or 9 days (13 every two days, asleep); drop `lastFailed &&` (13 latest); drop
+// `if (next === span) return;` (14); a second key written (15); rethrow a failed write, or set `span` before the write
+// (the storage rows).
 // Run: npx tsx test/silence.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
@@ -15,7 +18,7 @@ import { DEFAULTS_FAILING_KEY, silenceRecorder } from "../src/core/silence.js";
 import { mkCoin } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
 
-const { check, done } = checker("=== the notice's stored time ===");
+const { check, done } = checker("=== the notice's stored span ===");
 const DAY = 24 * 60 * 60 * 1000;
 const realNow = Date.now.bind(Date);
 let skew = 0;
@@ -25,91 +28,105 @@ const COIN = mkCoin(5e8);
 const json = (status, body) => ({ ok: status < 300, status, headers: new Headers(), json: async () => body, text: async () => JSON.stringify(body) });
 const healthy = async (u) => (u.includes("/utxos/") ? json(200, { confirmed_balance: 5e8, utxos: [COIN.coin] }) : json(200, { height: 1000 }));
 const down = async () => { throw new TypeError("fetch failed"); };
+const timedOut = async () => { throw new DOMException("The operation timed out.", "TimeoutError"); };
 const parked = async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => { throw new SyntaxError("Unexpected token <"); }, text: async () => "<html>For sale</html>" });
-const busy = async () => json(429, {});
+const status = (n) => async () => json(n, {});
 const U = "https://node.example.org";
-let log = [];
 function route(main, backup = main, user = healthy) {
+  globalThis.fetch = async (url) => { const u = String(url); log.push(u); return (u.startsWith(BACKUP_RPC) ? backup : u.startsWith(DEFAULT_RPC) ? main : user)(u); };
   log = [];
-  globalThis.fetch = async (url) => {
-    const u = String(url);
-    log.push(u);
-    return (u.startsWith(BACKUP_RPC) ? backup : u.startsWith(DEFAULT_RPC) ? main : user)(u);
-  };
 }
+let log = [];
+const warned = [];
+const warn = console.warn;
+console.warn = (...a) => { warned.push(a.map(String).join(" ")); };
+// A store that counts the writes it receives and refuses the next one when `refuse` is set.
+const allWrites = [];
 function spied() {
   const s = memoryStore(), writes = [];
-  return { writes, get: s.get, set: (k, v) => { writes.push(k); return s.set(k, v); }, del: (k) => { writes.push(k); return s.del(k); } };
+  const w = { writes, refuse: false, get: s.get };
+  const write = (f) => async (k, v) => { writes.push(k); allWrites.push(k); if (w.refuse) { w.refuse = false; throw new Error("QUOTA_BYTES quota exceeded"); } return f(k, v); };
+  return Object.assign(w, { set: write(s.set), del: write(s.del) });
 }
 const w = new Wallet(memoryStore());
 await w.create("super-secret-pw");
 const read = async () => { try { return await w.balance(); } catch (e) { return { thrown: String(e?.message ?? e) }; } };
 const later = (days) => { skew += days * DAY; };
+let store, rec;
+const worker = (s = store) => { store = s; rec = silenceRecorder(store, () => Date.now(), () => online); setDefaultsRecorder(rec.note); };
+const span = () => store.get(DEFAULTS_FAILING_KEY);
+const fresh = async () => { worker(spied()); route(healthy); await read(); };
 
 // (14) defaults healthy: nothing written, no notice, the requests of a wallet with no recorder
-route(healthy);
-setDefaultsRecorder(null);
-await read();
+route(healthy); setDefaultsRecorder(null); await read();
 const without = [...log];
-let store = spied(), rec = silenceRecorder(store, () => Date.now(), () => online);
-setDefaultsRecorder(rec.note);
-route(healthy);
+worker(spied()); route(healthy);
 for (let i = 0; i < 3; i++) await read();
 check(`(14) defaults healthy: no write (${store.writes.length}), no notice`, store.writes.length === 0 && (await rec.notice()) === null);
-check(`(14) the same requests as with no recorder (${JSON.stringify(log.slice(0, without.length)) === JSON.stringify(without)}, ${log.length} = 3 x ${without.length})`, JSON.stringify(log.slice(0, without.length)) === JSON.stringify(without) && log.length === 3 * without.length);
+check(`(14) the same requests as with no recorder (${log.length} = 3 x ${without.length})`, JSON.stringify(log.slice(0, without.length)) === JSON.stringify(without) && log.length === 3 * without.length);
 
-// (13) offline: a failed read sets nothing
-route(down);
-online = false;
-await read();
-const stored = () => store.get(DEFAULTS_FAILING_KEY);
-check("(13) every default down while offline: no time stored", (await stored()) === null && (await rec.notice()) === null);
+// (13) offline sets nothing; online starts the span; failures within the gap extend it; the 7 days watched daily
+route(down); online = false; await read();
+check("(13) every default down while offline: no span stored", (await span()) === null && (await rec.notice()) === null);
 online = true;
 const t0 = Date.now();
 await read();
-const since = await stored();
-check(`(13) every default down while online: the time of that read is stored (${since - t0} ms after it began)`, typeof since === "number" && since >= t0 && since - t0 < 5_000);
-later(1); await read();
-check("(13) a later failure keeps the first time", (await stored()) === since);
-
-// a parking page's 200 and a 429 neither clear nor set it; the user's server answering clears nothing
+const start = (await span())?.start;
+check(`(13) every default down while online: a span starts at that read (${start - t0} ms after it began)`, start >= t0 && start - t0 < 5_000);
 later(1); route(parked); await read();
-check("(13) a parking page answering 200 on both defaults: the time stays", (await stored()) === since);
-route(busy); await read();
-check("(13) a 429 on both defaults: the time stays", (await stored()) === since);
+check("(13) a parking page answering 200 on both defaults, a day later: the span keeps its start and moves its last read", (await span()).start === start && (await span()).last > start + DAY - 5_000);
+route(status(429)); await read();
+check("(13) a 429 on both defaults: the span stays", (await span()).start === start);
 setUserHost(userServerHost(U, "node", ["rpc"]));
 route(down, down, healthy);
 const viaUser = await read();
-check(`(13) the user's server answers the balance (${viaUser.confirmed}) with the defaults down: the time stays`, viaUser.confirmed === 5e8 && (await stored()) === since);
+check(`(13) the user's server answers the balance (${viaUser.confirmed}) with the defaults down: the span stays`, viaUser.confirmed === 5e8 && (await span()).start === start);
 setUserHost(null);
-
-// the notice: from 7 days on, while the latest read failed
-route(down);
-skew += since + 7 * DAY - 60_000 - Date.now(); await read();
-check("(13) a minute before 7 days: no notice", (await rec.notice()) === null);
+for (let d = 2; d < 7; d++) { later(1); route(d % 2 ? status(503) : timedOut); await read(); }
+skew += start + 7 * DAY - 60_000 - Date.now(); route(status(403)); await read();
+check("(13) failed reads every day (503s, timeouts, a 403): a minute before 7 days, no notice", (await rec.notice()) === null && (await span()).start === start);
 later(1 / 24); await read();
-check("(13) 7 days on, the latest read failed: the notice, with the stored time", (await rec.notice()) === since);
-route(busy); await read();
-check("(13) the latest read a 429: no notice, the time stays", (await rec.notice()) === null && (await stored()) === since);
+check("(13) 7 days watched, the latest read failed: the notice, with the span's start", (await rec.notice()) === start);
+route(status(429)); await read();
+check("(13) the latest read a 429: no notice, the span stays", (await rec.notice()) === null && (await span()).start === start);
 route(down); online = false; await read();
-check("(13) an offline read moves nothing", (await rec.notice()) === null && (await stored()) === since);
+check("(13) an offline read moves nothing", (await rec.notice()) === null && (await span()).start === start);
 online = true; await read();
-check("(13) online and failing again: the notice", (await rec.notice()) === since);
+check("(13) online and failing again: the notice", (await rec.notice()) === start);
 route(down, healthy); await read();
-check("(13) the second default answers: the time is cleared, no notice", (await stored()) === null && (await rec.notice()) === null);
-for (const status of [403, 404]) {
-  route(async () => json(status, {})); await read();
-  check(`(13) a ${status} the balance route gives no meaning, from every default: the time is set`, typeof (await stored()) === "number");
-  route(healthy); await read();
-}
+check("(13) the second default answers: the span is cleared, no notice", (await span()) === null && (await rec.notice()) === null);
 
-// (15) one key; a time left from before a rollback is cleared by the first answer
-check(`(15) the recorder wrote one key only (${[...new Set(store.writes)].join(", ")})`, [...new Set(store.writes)].join() === DEFAULTS_FAILING_KEY);
-store = spied();
-await store.set(DEFAULTS_FAILING_KEY, Date.now() - 40 * DAY);
-rec = silenceRecorder(store, () => Date.now(), () => online);
-setDefaultsRecorder(rec.note);
+// (13) the gap: a wallet asleep past it starts again; one read every two days keeps counting
+await fresh(); route(status(503)); await read();
+later(8); worker(); route(down); await read();
+check("(13) a 503 on the last read, 8 days asleep, a worker restart, one failed read on wake: no notice, a new span", (await rec.notice()) === null && (await span()).start > Date.now() - 5_000);
+await fresh();
+const every2 = Date.now();
+route(down); for (let d = 0; d <= 8; d += 2) { if (d) later(2); await read(); }
+check("(13) the wallet opened every two days through an outage: the notice on day 8, from day 0", (await rec.notice()) !== null && (await rec.notice()) - every2 < 5_000);
+await fresh(); route(status(429), down); await read();
+check("(13) a 429 beside a default that does not answer: no span", (await span()) === null);
+
+// (15) one key; a span left from before a rollback
+const old = { start: Date.now() - 40 * DAY, last: Date.now() - 39 * DAY };
+worker(spied()); await store.set(DEFAULTS_FAILING_KEY, old); worker();
+route(down); await read();
+check("(15) back from a rollback with a span 40 days old, the first read fails: no notice, a new span", (await rec.notice()) === null && (await span()).start > Date.now() - 5_000);
+worker(spied()); await store.set(DEFAULTS_FAILING_KEY, old); worker();
 route(healthy); await read();
-check("(15) back from a rollback with a stored time 40 days old: the first answer clears it", (await stored()) === null && (await rec.notice()) === null);
+check("(15) back from a rollback, the first read answers: the span is cleared", (await span()) === null);
+
+// a write the browser refuses is warned and dropped, and the next one is made
+worker(spied()); store.refuse = true; warned.length = 0;
+route(down); await read();
+check(`a refused write: warned (${warned.length}), no span, the notice still answers`, warned.some((x) => x.includes("not written")) && (await span()) === null && (await rec.notice()) === null);
+await read();
+check("the next failed read writes the span", (await span()) !== null);
+store.refuse = true; route(healthy); await read(); await rec.notice();
+const kept = await span();
+await read();
+check(`a refused clear keeps the span (${kept !== null}); the next answer clears it`, kept !== null && (await span()) === null);
+check(`(15) the recorder wrote one key only, in every case above (${[...new Set(allWrites)].join(", ")})`, [...new Set(allWrites)].join() === DEFAULTS_FAILING_KEY);
+console.warn = warn;
 setDefaultsRecorder(null);
 done("silence");
