@@ -149,12 +149,14 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
   block (`FloorRest`, the held header at the floor's height or the verified tip when it was set; stored beside the
   floor), and the floor drops only when the chain held before the adoption holds that block above the fork. The test
   is chain identity, never heights: an adoption that keeps the block, or one that meets a floor whose block the held
-  chain never held (a store that lagged its floor, a cheap extension synced over it), lowers nothing, so no server can
-  make a lapsed name read live by a reseed it causes without work (adopt-fixes (1) A to C, (1H) H1). A floor stored
-  without its block (every wallet before this) is never lowered, as before; a block that could not be read is
-  unknown, not absent, and is read again before the floor's next write (adopt-fixes (1H) H3, H4). The floor rises again
-  only through `floorAdvance`, and the stored floor's writes run one at a time, each writing the floor held when it
-  runs (adopt-fixes (1) D). A stored floor that could not be read at the start is unknown, not 0: the first write
+  chain never held (a store that lagged its floor, a cheap extension synced over it), lowers nothing,
+  so no server can make a lapsed name read live by a reseed it causes without work (adopt-fixes (1) A to C,
+  namespv-floor-rest H1). A floor stored without its block (every wallet before this) is never lowered, as before; a
+  block that could not be read is unknown, not absent, and is read again before the floor's next write
+  (namespv-floor-rest H3, H4). The block is written before its floor, so a failed block write leaves the stored floor
+  as it was (H7). The floor rises again only through `floorAdvance`, and the stored floor's writes run one at a
+  time, each writing the floor held when it runs (adopt-fixes (1) D). A stored floor that could not be read at the
+  start is unknown, not 0: the first write
   reads it again and keeps the higher of the two, and skips the write while it stays unreadable; nothing waits or is
   refused for it (adopt-fixes (1) F). The adoption's rewrite carries its seal list even when it is empty, with or without the
   vault's key (an empty list has no MAC), so the replaced chain's list goes, and a restart's catch-up replaces a stored

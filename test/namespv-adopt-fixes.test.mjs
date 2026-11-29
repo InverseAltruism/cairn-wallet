@@ -26,94 +26,22 @@
 // through three adoptions (a deletion merged under a fact, then a second deletion that fails once).
 // RED on bb1349d: (1) A, B, C, C2, D; (2a), (2b); (3); (4); none of (2c), (4b), (5), which pin what must stay.
 // (2g) the second read's SHOULD: a fact the restore could not read is read again at the adoption, never deleted unread.
-// (1H) the third read's SHOULD: the floor is lowered only when the adoption replaced the block it rests on (FloorRest):
-// (H1) a cheap extension, then the real chain cut short: the floor stays; (H2) the honest pair, a real deep reorg below
-// the floor lowers it, in one session and after a restart; (H3) a floor with no resting block is not lowered; (H4) an
-// unreadable resting block is unknown. RED on 7cdf9a5: (H1), (H3), (H4)'s first check.
 // RED on dcc7e8f: (1F); (2e), (2f). (2f) is also red with the landed callback clearing the deletion whatever the write
 // stored (the settle-by-content mutation). (1E), (2b)'s last check and (2d) pin what that head already did (the mutations F15, F14
 // and F08 of the confirm read turn them red).
 // Run: npx tsx test/namespv-adopt-fixes.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
-import { cutTableBundle } from "./helpers/cuttable.mjs";
-import { genChain } from "./helpers/genchain.mjs";
-import { memStore, records, hashOf, headerOf, row, forge, rehash, SEAL_NEWEST, SEAL_TOP } from "./helpers/spvfixture.mjs";
 import { buildNameClaim, buildNameSet, addrFromPriv, proposeTx, world, source, feeOut, pick, mkFetch } from "./_spvrig.ts";
+import { C, FLOOR, topOf, tick, until, A, heavy, H, net, release, serve, vk, setVk, opts, listOf, floorSlot, restOn, sealedTo, cutShortH, memStore, hashOf, SEAL_TOP, genChain } from "./helpers/floorrig.mjs";
 
 const { check, done } = checker("adoption by work alone, fix round 1");
-const C = await cutTableBundle([
-  'export { liveSpvSource, flushSpvStoreWrites, verifyNameUnion, detachStoreWrite, FLOOR_SLACK } from "./src/core/namespv.ts";',
-  'export { readReplaced } from "./src/core/headerstore.ts";',
-  'export { sealKeyGetter, checkSeals } from "./src/core/spvseal.ts";',
-  'export { importKeyRaw } from "./src/core/keystore.ts";',
-  'export { LightClient, serializeHeader } from "./src/vendor/cairnx-spv.js";',
-].join("\n"), { powList: true });
-
-const CH = 4096, API = "http://127.0.0.1:1", FLOOR = 29960;
-const topOf = (k) => k * CH + CH - 1;
-const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
-const until = async (f, n = 2000) => { for (let i = 0; i < n && !(await f()); i++) await tick(); return f(); };
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-Date.now = () => (Number(headerOf(SEAL_TOP).time) + 400 * 86400) * 1000;
-
-const A = { rowOn: (h) => row(h) };
-const heavy = (fork) => (h) => (h <= fork + 200 ? 60 : 120);
-const H = await genChain(C, { fork: 141000, tip: 147600, spacing: heavy(141000) });
 const S1 = await genChain(C, { fork: 146360, tip: 147600, spacing: 60 });
 const E = await genChain(C, { fork: 136000, tip: 140000, spacing: heavy(136000) });
 // D forks at 141,000, heavier, and runs past the fact its adoption at 147,000 leaves (until 157,080); D2 forks from D
 // at 157,100, heavier, 100 blocks below D's tip (a shallow adoption: no fact).
 const D = await genChain(C, { fork: 141000, tip: 157200, spacing: heavy(141000) });
 const D2 = await genChain(C, { fork: 157100, tip: 157400, spacing: 60, parent: D });
-
-// `chain` serves the pages to `tip` (and to `maxServe`); `broken` is a height served once with a broken header;
-// `hold(from)` keeps a page until release(), rejecting on its abort.
-const net = { chain: A, tip: SEAL_TOP, hold: () => false, held: [], log: [], maxServe: Infinity, broken: null };
-const release = () => { for (const r of net.held.splice(0)) r(); };
-globalThis.fetch = async (url, init) => {
-  const u = String(url);
-  const m = /\/api\/headers\/(\d+)\/(\d+)$/.exec(u);
-  if (m) {
-    const from = Number(m[1]), n = Number(m[2]);
-    net.log.push(from);
-    if (net.hold(from)) await new Promise((r, rej) => { net.held.push(r); init?.signal?.addEventListener("abort", () => rej(init.signal.reason), { once: true }); });
-    if (from + n - 1 > net.tip || from + n - 1 > net.maxServe) return json({ ok: false, error: "headers unavailable" }, 502);
-    const rows = [];
-    for (let h = from; h < from + n; h++) {
-      if (h === net.broken) { net.broken = null; rows.push(rehash(forge(net.chain.rowOn(h)))); } else rows.push(net.chain.rowOn(h));
-    }
-    return json({ ok: true, from, count: n, headers: rows });
-  }
-  if (u.endsWith("/tip")) return json({ height: net.tip, hash: net.chain.rowOn(net.tip)?.hash });
-  return json({ ok: false }, 404);
-};
-const serve = (chain, tip, extra = {}) => Object.assign(net, { chain, tip, hold: () => false, held: [], log: [], maxServe: Infinity, broken: null }, extra);
-
-const vk = await C.importKeyRaw("0a".repeat(32));
-let currentVk = vk;
-const sealKey = C.sealKeyGetter(() => currentVk);
-const K = await sealKey();
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
-const opts = (st, extra = {}) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, store: async () => st, sealKey, unlocked: () => Promise.resolve(), ...extra });
-const listOf = (st) => (C.checkSeals(K, st.seals, TABLE) ?? []).map((e) => e.k).join(",");
-// The floor and the block it rests on (namespv.ts FloorRest), as the Wallet's two local keys; `failGets` and
-// `failRestGets` make that many reads throw.
-const floorSlot = (v, delays = [], { failGets = 0, rest = null, failRestGets = 0 } = {}) => { const s = { value: v, rest, sets: [], rests: [], gets: 0, get: async () => { s.gets++; if (failGets-- > 0) throw new Error("storage read failed"); return s.value; }, set: async (x) => { const d = delays.shift(); if (d) await tick(d); s.value = x; s.sets.push(x); }, getRest: async () => { if (failRestGets-- > 0) throw new Error("storage read failed"); return s.rest; }, setRest: async (r) => { s.rest = r; s.rests.push(r); } }; return s; };
-const restOn = (h) => ({ height: h, hash: hashOf(h) });
-const heldTo = (tip) => {
-  const st = memStore();
-  for (let k = 31; k <= Math.floor(tip / CH); k++) st.chunks.set(k, records(k * CH, Math.min(topOf(k), tip)));
-  st.head = { v: 2, tip, tipHash: hashOf(tip) };
-  return st;
-};
-async function sealedTo(tip) {
-  const st = heldTo(tip);
-  serve(A, tip);
-  await C.liveSpvSource(opts(st));
-  await tick(50); await C.flushSpvStoreWrites();
-  return st;
-}
 
 console.log("1. an adoption at or above the held tip lowers no floor:");
 let srcA = null;
@@ -193,24 +121,6 @@ let srcA = null;
     JSON.stringify(fl.sets) === JSON.stringify([146431 + C.FLOOR_SLACK, 147600]) && fl.value === 147600 && p.verifiedTip === 147600);
 }
 
-// The cut-short heavier H below the held tip, with the floor slot `fl`; resolves when the lookup ends.
-async function cutShortH(fl) {
-  serve(A, SEAL_TOP);
-  const src = await C.liveSpvSource(opts(copyOfSealed(), { floor: fl }));
-  let arrived = false;
-  serve(H, 147600, { hold: (from) => from === 146432 && !arrived && net.log.includes(topOf(33) + 1) });
-  src.background();
-  await until(() => net.held.length > 0);
-  arrived = true;
-  const lookup = src.prepare(147600 - 12);
-  await tick(20); release();
-  const p = await lookup;
-  await tick(50);
-  return { src, p };
-}
-let sealedA = null;
-const copyOfSealed = () => { const c = memStore(); for (const [k, v] of sealedA.chunks) c.chunks.set(k, v.slice()); c.head = { ...sealedA.head }; c.seals = structuredClone(sealedA.seals); return c; };
-sealedA = await sealedTo(SEAL_TOP);
 {
   // (E) a new install's floor 0: the adoption below the held tip does not raise it.
   const fl = floorSlot(0);
@@ -248,92 +158,6 @@ sealedA = await sealedTo(SEAL_TOP);
   serve(A, 131200);
   await s3.prepare(131188); await tick(30);
   check(`  the next write after that reads nothing more (${JSON.stringify(flaky.sets)}, reads ${flaky.gets})`, JSON.stringify(flaky.sets) === JSON.stringify([131100, 131200]) && flaky.gets === 2);
-}
-
-console.log("1H. the floor is lowered only when the adoption replaced the block it rests on:");
-{
-  // (H1) the third read's sequence: the store lags its floor (A to 146,829; the floor 147,600 resting on A's block
-  // there); the host serves F, a cheap extension from 146,829 to 147,600 (no adoption decision), then the real chain,
-  // whose bounded reseed a lookup stops at 146,943. F never held the floor's block: the floor stays, after a restart too.
-  const F = await genChain(C, { fork: SEAL_TOP, tip: 147600, spacing: (h) => (h <= SEAL_TOP + 135 ? 1440 : 120) });
-  const st = await sealedTo(SEAL_TOP);
-  const fl = floorSlot(147600, [], { rest: restOn(147600) });
-  serve(F, 147600);
-  const src = await C.liveSpvSource(opts(st, { floor: fl }));
-  src.background();
-  await until(async () => (await src.hashAt(147600)) === F.rowOn(147600).hash, 1000);
-  await tick(50); await C.flushSpvStoreWrites();
-  // A minute later (the background's next run is not held back), the host serves the real chain.
-  const now0 = Date.now();
-  Date.now = () => now0 + 61_000;
-  let arrived = false;
-  const seal = Math.floor((147600 - 8191) / CH);
-  serve(A, 151600, { hold: (from) => from === 146944 && !arrived && net.log.includes(topOf(seal) + 1) });
-  src.background();
-  await until(() => net.held.length > 0, 4000);
-  await tick(300);
-  arrived = true;
-  net.maxServe = 146943;
-  const lookup = src.prepare(Number.MAX_SAFE_INTEGER).catch((e) => ({ error: String(e?.message ?? e) }));
-  await tick(20); release();
-  await lookup;
-  await tick(50); await C.flushSpvStoreWrites();
-  const p = await src.prepare(0);
-  serve(A, 146943);
-  const p2 = await (await C.liveSpvSource(opts(st, { floor: fl }))).prepare(0);
-  Date.now = () => now0;
-  check(`(H1) the real chain adopted at ${p.verifiedTip} (146,900 real: ${(await src.hashAt(146900)) === hashOf(146900)}) after F: the stored floor ${fl.value} (writes ${JSON.stringify(fl.sets)}), floorTip ${p.floorTip}; after a restart floorTip ${p2.floorTip}, the floored tip ${p2.nodeTip}`,
-    p.verifiedTip === 146943 && (await src.hashAt(146900)) === hashOf(146900) && fl.value === 147600 && fl.sets.length === 0 && p.floorTip === 147600 && p2.floorTip === 147600 && p2.nodeTip === 147600);
-}
-// A lookup on A raises the floor to 146,829 (resting on A's block there); the heavier H cut short at 146,431 replaces
-// that block. `restart` stops the first source and adopts in a second one on the same store and floor slot.
-async function raisedThenReplaced(restart) {
-  const st = copyOfSealed();
-  const fl = floorSlot(0);
-  serve(A, SEAL_TOP);
-  let src = await C.liveSpvSource(opts(st, { floor: fl }));
-  await src.prepare(SEAL_TOP - 12); await tick(30);
-  const raised = { floor: fl.value, rest: fl.rest };
-  if (restart) src = await C.liveSpvSource(opts(st, { floor: fl }));
-  let arrived = false;
-  serve(H, 147600, { hold: (from) => from === 146432 && !arrived && net.log.includes(topOf(33) + 1) });
-  src.background();
-  await until(() => net.held.length > 0);
-  arrived = true;
-  const lookup = src.prepare(147600 - 12);
-  await tick(20); release();
-  const p = await lookup;
-  await tick(50);
-  return { fl, raised, p, src };
-}
-for (const restart of [false, true]) {
-  // (H2) the honest pair: a real deep reorg below the floor lowers it, in the session that raised it and after a restart.
-  const { fl, raised, p, src } = await raisedThenReplaced(restart);
-  const dropped = 146431 + C.FLOOR_SLACK;
-  check(`(H2) ${restart ? "after a restart" : "in one session"}: the floor ${raised.floor} rests on A (${raised.rest?.height}, ${raised.rest?.hash === hashOf(SEAL_TOP)}); H replaces it: the floor drops to ${dropped} (writes ${JSON.stringify(fl.sets)}), resting on H (${JSON.stringify(fl.rests.map((r) => r.height))}), ${restart ? `floorTip ${p.floorTip}` : ""}; the lookup verifies on H (${p.verifiedTip})`,
-    raised.floor === SEAL_TOP && raised.rest?.height === SEAL_TOP && raised.rest.hash === hashOf(SEAL_TOP) && fl.sets.includes(dropped)
-    && fl.rests.some((r) => r.height === 146431 && r.hash === H.rowOn(146431).hash) && p.verifiedTip === 147600 && (await src.hashAt(146000)) === H.rowOn(146000).hash
-    && (!restart || p.floorTip === dropped));
-}
-{
-  // (H3) a floor stored without a resting block (every wallet before this one) is not lowered: the base's behaviour.
-  const fl = floorSlot(SEAL_TOP + 12);
-  const { src, p } = await cutShortH(fl);
-  check(`(H3) a floor with no resting block stays at ${SEAL_TOP + 12} when H is adopted below it: writes ${JSON.stringify(fl.sets)}, floorTip ${p.floorTip}; the lookup's advance rests the new floor on H (${fl.rest?.height})`,
-    (await src.hashAt(142000)) === H.rowOn(142000).hash && !fl.sets.includes(146431 + C.FLOOR_SLACK) && p.floorTip === SEAL_TOP + 12
-    && fl.value === 147600 && fl.rest?.height === 147600 && fl.rest.hash === H.rowOn(147600).hash);
-}
-{
-  // (H4) a resting block that could not be read is unknown: the floor is not lowered, and nothing is written over the
-  // stored block until a read succeeded (read again before the floor's next write; unreadable then too, no write).
-  const once = floorSlot(SEAL_TOP + 12, [], { rest: restOn(SEAL_TOP), failRestGets: 1 });
-  const a = await cutShortH(once);
-  check(`(H4) unreadable at the start: not lowered (writes ${JSON.stringify(once.sets)}, floorTip ${a.p.floorTip}); read again at the next write, which rests on H (${once.rest?.height})`,
-    !once.sets.includes(146431 + C.FLOOR_SLACK) && a.p.floorTip === SEAL_TOP + 12 && once.rest?.height === 147600 && once.rest.hash === H.rowOn(147600).hash);
-  const twice = floorSlot(SEAL_TOP + 12, [], { rest: restOn(SEAL_TOP), failRestGets: 2 });
-  const b = await cutShortH(twice);
-  check(`  unreadable twice: no floor or block written (${JSON.stringify(twice.sets)}, ${JSON.stringify(twice.rests)}); the stored block stays (${twice.rest?.height}); floorTip ${b.p.floorTip}`,
-    twice.sets.length === 0 && twice.rests.length === 0 && twice.rest?.height === SEAL_TOP && b.p.floorTip === SEAL_TOP + 12);
 }
 
 console.log("2. an expired fact stays deleted:");
@@ -550,7 +374,7 @@ console.log("4. the empty seal list:");
   check(`  setup: A to 139,300 sealed at ${listOf(st)}`, listOf(st) === "32");
   serve(A, 139300);
   const src = await C.liveSpvSource(opts(st));
-  currentVk = null; // locked; the source stays
+  setVk(null); // locked; the source stays
   let arrived = false;
   serve(E, 140000, { hold: (from) => from === 138752 && !arrived && net.log.includes(135168) });
   src.background();
@@ -561,7 +385,7 @@ console.log("4. the empty seal list:");
   release(); await p;
   await tick(50); await C.flushSpvStoreWrites();
   const tip = (await src.prepare(0)).verifiedTip, locked = JSON.stringify(st.seals?.list);
-  currentVk = vk;
+  setVk(vk);
   check(`(4) a locked adoption at ${tip} with nothing sealable writes the empty list (${locked})`, tip < 139263 && locked === "[]");
   // A stale list (the replaced chain's) put back by hand: the next restart's catch-up clears it.
   const stale = (await sealedTo(139300)).seals;

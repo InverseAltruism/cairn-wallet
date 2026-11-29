@@ -41,7 +41,7 @@ ok("NaN verifiedTip clamps to slack alone (never NaN)", floorAdvance(0, 500, NaN
 ok("FLOOR_SLACK is a small positive cushion (not a disarmed clamp)", Number.isFinite(FLOOR_SLACK) && FLOOR_SLACK > 0 && FLOOR_SLACK <= 64);
 
 // floorDrop lowers a floor only to the adopted tip plus FLOOR_SLACK, never raises one (a new install's floor 0 stays);
-// whether it applies is adopt's chain-identity test (namespv-adopt-fixes (H)).
+// whether it applies is adopt's chain-identity test (namespv-floor-rest).
 ok("floorDrop: a lower adoption keeps a floor already below the adopted tip plus the slack (0 stays 0)", floorDrop(0, 146431) === 0 && floorDrop(146000, 146431) === 146000);
 ok("floorDrop: a floor above the adopted tip plus the slack drops to it", floorDrop(146829 + FLOOR_SLACK, 146431) === 146431 + FLOOR_SLACK);
 

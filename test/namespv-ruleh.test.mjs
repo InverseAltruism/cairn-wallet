@@ -9,7 +9,8 @@
 //       it, no reseed; the off host is asked after the other defaults (the tip and the pages), until the source is
 //       dropped.
 //   (3) a host with no header at that height (behind its tip, or an error) is unknown: its earlier record goes, it reads
-//       null, and nothing asks it again before the next unlock. Its 502 (behind) or 429 is asked once, not retried.
+//       null, and nothing asks it again before the next unlock. Its 502 (behind) or 429 is asked once, not retried. A
+//       header whose served hash is not its own reads unknown, not on.
 //   (4) once per unlock: a second call and a restarted source on the same session slot ask nothing; after a lock it
 //       compares again.
 //   (5) a node on this computer as the RPC, or a loopback API: no host is asked.
@@ -18,7 +19,8 @@
 //   (7) checkHosts on demand: a host not on at the height asked is read there; one on at or above it is not.
 // Run: npx tsx test/namespv-ruleh.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
-import { C, F, R, A1, A2, B, U, serve, net, log, resetLog, of, memSlot, stopAll, opts, settled, heldTo, memStore, tick, until, hashOf, SEAL_TOP } from "./helpers/rulehrig.mjs";
+import { C, F, R, A1, A2, B, U, serve, net, log, resetLog, of, memSlot, stopAll, opts, settled, heldTo, memStore, tick, until, hashOf, row, SEAL_TOP } from "./helpers/rulehrig.mjs";
+import { forge } from "./helpers/spvfixture.mjs";
 
 const { check, done } = checker("rule H: compare and caution");
 const ones = (who) => of(who, /\/api\/headers\/\d+\/1$/);
@@ -92,6 +94,16 @@ console.log("3. a host with no header at that height is unknown:");
   resetLog();
   await src.compareHosts(); await tick(100);
   check(`  nothing asks them again before the next unlock (${log.length} requests)`, log.length === 0);
+  await stopAll();
+}
+
+{
+  // B serves the real hash at the compared height with another header (its merkle root changed).
+  const at = SEAL_TOP - 6;
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, { rowOn: (h) => (h === at ? forge(row(h)) : row(h)) }, SEAL_TOP);
+  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot() }));
+  await src.compareHosts(); await settled();
+  check(`(3) a header whose served hash is not its own: B ${JSON.stringify(src.checkState(B))} (unknown), A1 ${JSON.stringify(src.checkState(A1))}`, src.checkState(B) === null && src.checkState(A1)?.on === at);
   await stopAll();
 }
 
