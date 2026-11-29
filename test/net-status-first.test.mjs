@@ -7,7 +7,7 @@
 //       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
 //   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
 //       the read at once; headers at 0 and a body at 300 ms leave the foreground gate quiet 250 ms after the headers.
-//   (4) /api/domains has no timer, as before: an answer after 12 s is still read.
+//   (4) /api/domains has no timer, as before (its call passes timeoutMs Infinity, which sets none).
 // Run: npx tsx test/net-status-first.test.mjs   (offline)
 import { netFetch } from "../src/core/net.ts";
 import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
@@ -90,6 +90,10 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   await (await nf("https://cairn-substrate.com/api/domains", { timeoutMs: Number.POSITIVE_INFINITY })).json();
   AbortSignal.timeout = realTimeout;
   check(`(4) an unbounded call sets no timer (${timers})`, timers === 0);
+  // the one caller that had no timer on master asks for none (popup-publish.ts, the categories list)
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/popup/popup-publish.ts", import.meta.url), "utf8");
+  check("(4) /api/domains is called with no timer, as before", /netFetch\(`\$\{st\.api\}\/api\/domains`, \{ timeoutMs: Number\.POSITIVE_INFINITY \}\)/.test(src));
 }
 
 done("net-status-first");
