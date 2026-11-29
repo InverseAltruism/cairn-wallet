@@ -265,8 +265,9 @@ most it; a high that cannot be read, or a raise that cannot be stored, moves no 
 that high, including an older pass committing after a newer one, is a dip (a node replaying after a restart, a lagging node, a short reorg):
 it reads no status, writes and heals no clock, raises and clears no notice and moves no gone mark, while the main
 host's own coin list still settles; after TIP_DIP_LIMIT_MS (2 h) under the high its present tip becomes the high, so a
-wrong high holds the rows for two hours at most, showing "sent, not yet included"; a dip start that cannot be stored
-is kept in memory, so the limit still runs (test/history-tipdip.test.mjs). With
+wrong high holds the rows for two hours at most, showing "sent, not yet included"; a dip start local storage refuses
+is kept in chrome.storage.session (`DIP_START_KEY`, gone at browser restart; in memory without a session store), so the
+limit still runs across worker restarts, and it goes when its dip ends (test/history-tipdip.test.mjs). With
 no high (a new profile, cleared storage) the first pass heals a clock above its tip. Another default's clocks during an outage go to a
 session record (`OTHER_CLOCKS_KEY`, chrome.storage.session: it survives a worker kill, never reaches local storage, is
 dropped at lock and reset, and the main host's first reading replaces it), so the outage notice still comes after 10

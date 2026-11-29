@@ -28,6 +28,8 @@
 //       height above the stored high; a dip start that can never be stored is kept in memory, so the limit still runs;
 //       an older pass committing after a newer one heals nothing; a node on this computer as the RPC has its own high
 //       and the high of another main host is no high; a user's server moves no high; the limit's boundary.
+//   (13) a dip start never stored locally is kept in the session store across worker restarts (one worker's memory
+//       without one).
 // Run: npx tsx test/history-tipdip.test.mjs   (offline)
 import { TxHistory, histKey, TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/history.ts";
 import { Wallet } from "../src/core/wallet.ts";
@@ -69,9 +71,10 @@ globalThis.fetch = async (url) => {
 function world(inner = memoryStore(), session = memoryStore()) {
   let unlocked = true;
   // the high's storage can be made to fail: `failGet` reads and `failSet` writes of TIP_HIGH_KEY (counts; Infinity)
-  const f = { get: 0, set: 0 };
+  const f = { get: 0, set: 0, getPlan: [] };
+  const failRead = () => (f.getPlan.length ? f.getPlan.shift() : f.get > 0 && (f.get--, true));
   const store = {
-    get: (k) => (k === TIP_HIGH_KEY && f.get > 0 ? (f.get--, Promise.reject(new Error("storage read failed"))) : inner.get(k)),
+    get: (k) => (k === TIP_HIGH_KEY && failRead() ? Promise.reject(new Error("storage read failed")) : inner.get(k)),
     set: (k, v) => (k === TIP_HIGH_KEY && f.set > 0 ? (f.set--, Promise.reject(new Error("storage write failed"))) : inner.set(k, v)),
     del: (k) => inner.del(k),
   };
@@ -406,6 +409,22 @@ for (const how of ["a worker restart", "a lock"]) {
     const r = await b.pass({ main: host({ tip: 3_000 }), backup: host() });
     Date.now = saved;
     check(`(12) ${extra === 0 ? "exactly at" : "one millisecond past"} the limit: ${expect} (${r.main ?? 0} reads)`, ((r.main ?? 0) === 0 ? "dip" : "read") === expect);
+  }
+}
+
+// (13) the dip start across worker restarts; a failed read at the commit; a dip start that ended; the read's decision
+{
+  // the local write of a dip start always refused, a worker restart before each pass: the session store keeps the start,
+  // so the pass after the limit reads again; without a session store, one worker's memory does
+  for (const [label, session, restart] of [["the session store, a worker restart before each pass", memoryStore(), true], ["no session store, one worker", null, false]]) {
+    const w = world(memoryStore(), session);
+    await seedSend(w);
+    for (let t = 6_000; t <= 6_003; t++) await w.mainAt(t);
+    w.fail.set = Infinity;
+    const seen = [];
+    for (let i = 0; i < 5; i++) { if (restart) w.kill(); seen.push(((await w.mainAt(3_000 + i)).main ?? 0) === 0 ? "dip" : "read"); skew += TIP_DIP_LIMIT_MS / 4; }
+    w.fail.set = 0;
+    check(`(13) a dip start never stored locally, ${label}: the pass after the limit reads again (${seen.join(" ")})`, seen.join(" ") === "dip dip dip dip read");
   }
 }
 

@@ -58,6 +58,14 @@ export const TIP_HIGH_KEY = "inclusionTipHigh";
  *  node within a 30 s probe), so two hours covers it many times over while a wrong high costs two hours of no reads;
  *  a main host stale for longer falls back to the heal, whose worst case is the caution on a payment two hours old. */
 export const TIP_DIP_LIMIT_MS = 2 * 60 * 60 * 1000;
+/** A dip start local storage refused, kept in chrome.storage.session (the wallet's session store, a different store,
+ *  gone at browser restart) so the limit runs across worker restarts; in this object's memory without one. */
+export const DIP_START_KEY = "inclusionDipStart";
+type DipStart = { origin: string; h: number; below: number };
+const dipStartOfValue = (v: unknown): DipStart | null => {
+  const o = v && typeof v === "object" ? (v as { origin?: unknown; h?: unknown; below?: unknown }) : null;
+  return o && typeof o.origin === "string" && Number.isSafeInteger(o.h) && Number.isSafeInteger(o.below) ? { origin: o.origin, h: o.h as number, below: o.below as number } : null;
+};
 type TipHigh = { h: number; origin: string; below?: unknown };
 const tipHighOf = (v: unknown, origin: string): TipHigh | null => {
   const o = v && typeof v === "object" ? (v as { h?: unknown; origin?: unknown; below?: unknown }) : null;
@@ -503,7 +511,7 @@ export class TxHistory {
     // again against the high as it is then, tipHighCommit).
     if (byMain) {
       const got = await this.tipHighRead(host);
-      if (!got.ok || tipHighDecide(got.v, t, host, Date.now(), this.dipStartOf(got.v)).dip) return { tip: t, states, mined: null, from, proven, dip: true, origin: host };
+      if (!got.ok || tipHighDecide(got.v, t, host, Date.now(), await this.dipStartOf(got.v)).dip) return { tip: t, states, mined: null, from, proven, dip: true, origin: host };
     }
     // The row's last status read: the main host's stored clock (above its tip it counts as unset), or for another
     // default's pass the later of that and the session record's.
@@ -542,9 +550,22 @@ export class TxHistory {
   // dip's end); below it is a dip (a node replaying after a restart, a lagging node, a short reorg, or an older pass
   // committing after a newer one) while younger than TIP_DIP_LIMIT_MS, timed from the first pass under the high; after
   // that the present tip is the new high. A high that could not be read is unknown, never absent.
-  private dipStart: { origin: string; h: number; below: number } | null = null;
-  private dipStartOf(cur: TipHigh | null): number | undefined {
-    const m = this.dipStart;
+  // The dip start kept outside local storage (DIP_START_KEY); `undefined` until this worker has read it once.
+  private dipStart: DipStart | null | undefined = undefined;
+  private async dipStartLoad(): Promise<DipStart | null> {
+    if (this.dipStart === undefined) {
+      const s = this.w.session?.() ?? null;
+      this.dipStart = s ? dipStartOfValue(await s.get(DIP_START_KEY).catch(() => null)) : null;
+    }
+    return this.dipStart;
+  }
+  private async dipStartSave(v: DipStart | null): Promise<void> {
+    this.dipStart = v;
+    const s = this.w.session?.() ?? null;
+    if (s) await (v ? s.set(DIP_START_KEY, v) : s.del(DIP_START_KEY)).catch((e: unknown) => console.warn("[history] the dip start not kept for the session:", e));
+  }
+  private async dipStartOf(cur: TipHigh | null): Promise<number | undefined> {
+    const m = await this.dipStartLoad();
     return m && cur && m.origin === cur.origin && m.h === cur.h ? m.below : undefined;
   }
   private tipHighRead(origin: string): Promise<{ ok: true; v: TipHigh | null } | { ok: false }> {
@@ -555,14 +576,16 @@ export class TxHistory {
   }
   /** Inside the history chain, before the rows: whether this main pass may change heights. False on a dip, a high that
    *  could not be read, or a raise that could not be stored (the rows' clocks must stay at most the stored high). A dip
-   *  start that cannot be stored is kept in memory, so the limit still runs. */
+   *  start local storage refuses is kept in the session store (DIP_START_KEY), so the limit still runs. */
   private async tipHighCommit(t: number, origin: string): Promise<boolean> {
     const got = await this.tipHighRead(origin);
     if (!got.ok) return false;
-    const d = tipHighDecide(got.v, t, origin, Date.now(), this.dipStartOf(got.v));
-    if (!d.dip) this.dipStart = null;
+    const kept = await this.dipStartOf(got.v);
+    const d = tipHighDecide(got.v, t, origin, Date.now(), kept);
     const stored = d.next ? await this.store.set(TIP_HIGH_KEY, d.next).then(() => true, (e: unknown) => { console.warn("[history] the main host's high not kept:", e); return false; }) : true;
-    if (d.start !== undefined && got.v) this.dipStart = stored ? null : { origin, h: got.v.h, below: d.start };
+    // the start lives outside local storage only while local storage refuses it, and goes when its dip ends
+    const outside = d.dip && d.start !== undefined && got.v && !stored ? { origin, h: got.v.h, below: d.start } : null;
+    if (outside ? outside.below !== kept : this.dipStart) await this.dipStartSave(outside);
     return !d.dip && (stored || !d.raise);
   }
 }
