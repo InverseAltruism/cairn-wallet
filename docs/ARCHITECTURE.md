@@ -13,14 +13,19 @@ The build, plus the tripwires that abort it:
 
 - a forbidden external message surface: `externally_connectable`, `onMessageExternal` or `onConnectExternal` anywhere
   in `src/` or `public/`;
-- source-host coverage (`scripts/check-hosts.mjs`): every hardcoded https host in `src/` must be admitted by the
-  manifest's CSP `connect-src` and be in `host_permissions` or in the CORS list (hosts reached without host permission,
-  which must answer CORS; empty), unless it is only opened in a tab;
+- source-host coverage (`scripts/check-hosts.mjs`): every https host written as a literal in `src/` must be admitted
+  by the manifest's CSP `connect-src` and be in `host_permissions` or in the CORS list (hosts reached without host
+  permission, which must answer CORS; empty), unless it is only opened in a tab. It finds literals only: a host
+  assembled at run time or read from storage is not discovered, and netFetch's origin allowlist refuses it before any
+  request (test/source-hosts.test.mjs (5));
 - the network tripwire (`scripts/check-net.mjs`, read from the TypeScript syntax tree): no request outside
   `src/core/net.ts`: `fetch` as a value elsewhere, a `CsdClient` built outside `csdClient` or without `fetch:`, a
   vendored `LightClient` built from a `baseUrl`, `XMLHttpRequest`, `EventSource`, `sendBeacon`, `WebSocket`,
   `importScripts`, `CsdClient` named outside `net.ts`, `LightClient` named outside `spvseed.ts` and `spvpin.ts`, a
-  request's redirect mode named or set outside `net.ts` (computed spellings that work around it on purpose are not chased);
+  request's redirect mode named (a name, a string or a constant computed key) or set outside `net.ts`. It is a
+  tripwire against an ordinary slip: what a syntax check cannot see is not chased (a spelling computed at run time, a
+  redirect key built at run time or parsed from text). A caller's redirect mode is harmless however it is written,
+  because `netFetch` sets its own after the caller's options (test/net-redirect.test.mjs (1));
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
   `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
   whose dev path would inline the Wallet;

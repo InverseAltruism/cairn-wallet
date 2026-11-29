@@ -1,18 +1,23 @@
-// The source-host tripwire (scripts/check-hosts.mjs, which build.mjs runs): every https host the wallet's source names
-// is one the packaged extension can reach.
+// The source-host tripwire (scripts/check-hosts.mjs, which build.mjs runs): every https host the wallet's source writes
+// as a literal is one the packaged extension can reach.
 //   (1) the tree passes with the manifest as shipped, and the hosts found are the two default hosts.
 //   (2) under connect-src's https: a host outside host_permissions fails unless it is in the CORS list, which covers it.
 //   (3) under a connect-src that names its hosts, a host it does not name fails even when host_permissions has it.
 //   (4) a host only opened in a tab passes.
+//   (5) literals only: a static template's host is found; a host assembled at run time (a template with a variable, a
+//       concatenation, a value read from storage) is not discovered, by design, and netFetch refuses it before any
+//       request.
 // Mutations (each in a copy, red): https: read as covering nothing (1, 2); the CORS list ignored (2); host_permissions
 // no longer required (2).
 // Run: npx tsx test/source-hosts.test.mjs   (offline)
+// routes the second host itself: its fetch stub refuses every request, and none is made
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { hostCoverage, sourceHosts, NEVER_FETCHED, CORS_HOSTS } from "../scripts/check-hosts.mjs";
+import { hostCoverage, hostsIn, sourceHosts, NEVER_FETCHED, CORS_HOSTS } from "../scripts/check-hosts.mjs";
+import { netFetch, NetError } from "../src/core/net.ts";
 import { checker } from "./helpers/check.mjs";
 
-const { check, done } = checker("=== the source-host tripwire ===");
+const { check, done } = checker("=== the source-host tripwire: hosts written as literals ===");
 const ROOT = join(import.meta.dirname, "..");
 const manifest = JSON.parse(readFileSync(join(ROOT, "public", "manifest.json"), "utf8"));
 const withCsp = (connect, perms = manifest.host_permissions) => ({ ...manifest, host_permissions: perms, content_security_policy: { extension_pages: `default-src 'none'; connect-src ${connect}` } });
@@ -42,5 +47,15 @@ check("(3) a *. pattern covers a subdomain, not the apex", hostCoverage(withCsp(
 
 // (4)
 check("(4) a host only opened in a tab passes", hostCoverage(withCsp(NAMED), new Set(["explorer.computesubstrate.org"])).length === 0);
+
+// (5) Literals only. A host in a static template is found; one assembled at run time is not discovered, by design, and
+// netFetch refuses it before any request.
+check("(5) a host in a static template is found", hostsIn("const u = `https://unlisted.example/x`;").has("unlisted.example"));
+const assembled = ["const u = `https://${host}/x`;", 'const u = "https:" + "//unlisted.example/x";', 'const u = await store.get("api");'];
+check(`(5) ${assembled.length} hosts assembled at run time are not discovered (by design)`, assembled.every((t) => hostsIn(t).size === 0));
+globalThis.fetch = async () => { throw new Error("a request left"); };
+let refused = 0;
+for (const u of ["https://unlisted.example/x", "https://" + "unlisted.example" + "/x"]) { try { await netFetch(u, {}); } catch (e) { if (e instanceof NetError && e.cls === "origin") refused++; } }
+check(`(5) such a host is refused at run time before any request (${refused} of 2 NetError origin)`, refused === 2);
 
 done("source-hosts");

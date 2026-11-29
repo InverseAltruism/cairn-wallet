@@ -1,5 +1,8 @@
-// The source-host tripwire: every hardcoded https host in the wallet's own source (the vendored bundle left out, it takes
-// its base URL as a parameter) is one the packaged extension can reach. connect-src must admit it (a host token, a
+// The source-host tripwire: every https host written as a literal in the wallet's own source (the vendored bundle left
+// out, it takes its base URL as a parameter) is one the packaged extension can reach. It finds literals only: a host
+// assembled at run time (a template with a variable, a concatenation) or read from storage is not discovered, by
+// design; such a host is refused at run time by netFetch's origin allowlist before any request (sources.ts
+// originAllowed; test/source-hosts.test.mjs (5)). connect-src must admit it (a host token, a
 // `*.` pattern or the whole https: scheme), and it is either in host_permissions, where the browser asks no CORS, or in
 // CORS_HOSTS, a host the wallet reaches without host permission that must answer CORS on every route it calls (cairn's
 // WS1 contract checks those answers). A host missing from both fails silently in the packaged worker, as clarvis once
@@ -12,20 +15,23 @@ export const NEVER_FETCHED = new Set(["explorer.computesubstrate.org"]);
 /** Hosts fetched under CORS, without host permission. */
 export const CORS_HOSTS = Object.freeze([]);
 
-/** Every https host literal under `root`/src (vendor left out), lower case, without a trailing dot. */
+/** The https host literals in one file's text, lower case, without a trailing dot. */
+export function hostsIn(text) {
+  const hosts = new Set();
+  for (const m of String(text).matchAll(/https:\/\/([a-z0-9.-]+)/gi)) {
+    const host = m[1].toLowerCase().replace(/[.]+$/, "");
+    // A real fetch host has a dotted name; this skips placeholder fragments in comments and validation examples.
+    if (host.includes(".")) hosts.add(host);
+  }
+  return hosts;
+}
+
+/** Every https host literal under `root`/src (vendor left out). */
 export function sourceHosts(root = ".") {
   const files = [];
   const walk = (p) => { for (const e of readdirSync(p)) { const f = join(p, e); if (statSync(f).isDirectory()) { if (e !== "vendor") walk(f); } else if (/\.(ts|js|mjs)$/.test(e)) files.push(f); } };
   walk(join(root, "src"));
-  const hosts = new Set();
-  for (const f of files) {
-    for (const m of readFileSync(f, "utf8").matchAll(/https:\/\/([a-z0-9.-]+)/gi)) {
-      const host = m[1].toLowerCase().replace(/[.]+$/, "");
-      // A real fetch host has a dotted name; this skips placeholder fragments in comments and validation examples.
-      if (host.includes(".")) hosts.add(host);
-    }
-  }
-  return hosts;
+  return new Set(files.flatMap((f) => [...hostsIn(readFileSync(f, "utf8"))]));
 }
 
 /** The hosts of `hosts` the packaged extension could not reach, each with what it lacks; empty when all are covered. */
