@@ -1,6 +1,7 @@
 // The source-host tripwire (scripts/check-hosts.mjs, which build.mjs runs): every https host the wallet's source writes
 // as a literal is one the packaged extension can reach.
-//   (1) the tree passes with the manifest as shipped, and the hosts found are the two default hosts.
+//   (1) the tree passes with the manifest as shipped, and the hosts found are the three default hosts; the third, B, is
+//       outside host_permissions and is the CORS list's one host; without it in the list the tree fails on it alone.
 //   (2) under connect-src's https: a host outside host_permissions fails unless it is in the CORS list, which covers it.
 //   (3) under a connect-src that names its hosts, a host it does not name fails even when host_permissions has it.
 //   (4) a host only opened in a tab passes.
@@ -27,8 +28,11 @@ const hosts = sourceHosts(ROOT);
 const fetched = [...hosts].filter((h) => !NEVER_FETCHED.has(h)).sort();
 const miss = hostCoverage(manifest, hosts);
 check(`(1) the tree passes with the shipped manifest${miss.length ? ": " + miss.join("; ") : ""}`, miss.length === 0);
-check(`(1) the hosts it checks are the default hosts (${fetched.join(", ")})`, fetched.join() === "cairn-substrate.com,clarvis.cairn-substrate.com");
-check(`(1) the CORS list is empty (${CORS_HOSTS.length})`, CORS_HOSTS.length === 0);
+check(`(1) the hosts it checks are the default hosts (${fetched.join(", ")})`, fetched.join() === "cairn-substrate.com,clarvis.cairn-substrate.com,wallet.cairn-pool.com");
+const inPerms = manifest.host_permissions.some((p) => p.includes("cairn-pool.com"));
+check(`(1) B is the CORS list's one host (${CORS_HOSTS.join(", ")}) and not in host_permissions (${inPerms})`, CORS_HOSTS.join() === "wallet.cairn-pool.com" && !inPerms);
+const noCors = hostCoverage(manifest, hosts, []);
+check(`(1) without the CORS list the tree fails on B alone (${noCors.join("; ")})`, noCors.length === 1 && noCors[0].startsWith("wallet.cairn-pool.com (connect-src:ok, host_permissions or CORS list:MISSING)"));
 // connect-src is a reviewed decision: what it admits is what a request made outside netFetch could reach.
 const shippedConnect = manifest.content_security_policy.extension_pages.match(/connect-src([^;]*)/)[1].trim();
 check(`(1) connect-src is the reviewed one (${shippedConnect})`, shippedConnect === "'self' https: http://127.0.0.1:* http://localhost:*");

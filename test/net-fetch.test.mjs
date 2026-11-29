@@ -44,10 +44,10 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
 {
   // connect-src admits a request when a token names its origin, its host on any port (`:*`) or its whole scheme.
   const admits = (u) => { const x = new URL(u); return connectSrc.some((t) => t === x.protocol || t === x.origin || (t.endsWith(":*") && t.slice(0, -2) === `${x.protocol}//${x.hostname}`)); };
-  const allowed = ["https://cairn-substrate.com", "https://clarvis.cairn-substrate.com", "http://127.0.0.1:8789", "http://localhost:8789", "https://localhost:8789"];
+  const allowed = ["https://cairn-substrate.com", "https://clarvis.cairn-substrate.com", "https://wallet.cairn-pool.com", "http://127.0.0.1:8789", "http://localhost:8789", "https://localhost:8789"];
   check(`(1) the default hosts and a node on this computer pass, each admitted by connect-src (${connectSrc.join(" ")})`, allowed.every((o) => originAllowed(o + "/x") && admits(o + "/x")));
   const refused = ["https://evil.example", "https://cairn-substrate.com.evil.example", "http://cairn-substrate.com", "https://127.0.0.1:8789", "http://[::1]:8789",
-    "https://user:pw@cairn-substrate.com", "https://wallet.cairn-pool.com", "ftp://127.0.0.1", "not a url", "chrome-extension://x/popup.html"];
+    "https://user:pw@cairn-substrate.com", "https://cairn-pool.com", "http://wallet.cairn-pool.com", "ftp://127.0.0.1", "not a url", "chrome-extension://x/popup.html"];
   check(`(1) nothing else passes, whatever connect-src admits (${refused.length} cases)`, refused.every((u) => !originAllowed(u)));
   sent.length = 0;
   let e;

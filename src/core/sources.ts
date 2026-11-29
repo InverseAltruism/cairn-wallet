@@ -1,6 +1,6 @@
 // Where the wallet's requests may go: the default hosts, the routes below them, and the origin rule netFetch applies
-// (net.ts). Nothing else names a host. The manifest's connect-src and host_permissions must cover every https host here
-// (build.mjs fails otherwise).
+// (net.ts). Nothing else names a host. The manifest's connect-src must cover every https host here, and host_permissions
+// or the tripwire's CORS list must name it (build.mjs fails otherwise).
 
 /** The route families a host serves: rpc the node routes, headers `/api/headers`, names the CairnX name routes. */
 export type Family = "rpc" | "headers" | "names";
@@ -27,8 +27,13 @@ export const A1: Host = { origin: "https://cairn-substrate.com", zone: "cairn-su
 /** The second host, on the main host's operator and domain, so not independent of it (SECURITY.md). */
 export const A2: Host = { origin: "https://clarvis.cairn-substrate.com", zone: "cairn-substrate.com", machine: "clarvis", role: "default", clearsMarks: false, layout: "cairn", provides: FAMILIES };
 
+/** The third default host, under another registrable domain with its own registrar and DNS operator, served by the
+ *  second host's machine (SECURITY.md, "The second domain"): with A2 it is one machine, with A1 two. Not in
+ *  host_permissions, so every request to it is a CORS request (scripts/check-hosts.mjs CORS_HOSTS). */
+export const B: Host = { origin: "https://wallet.cairn-pool.com", zone: "cairn-pool.com", machine: "clarvis", role: "default", clearsMarks: false, layout: "cairn", provides: FAMILIES };
+
 /** The default hosts in the default order. */
-export const DEFAULT_HOSTS: readonly Host[] = [A1, A2];
+export const DEFAULT_HOSTS: readonly Host[] = [A1, A2, B];
 
 // The user's server (wallet.ts from the saved `userServer`) and whether the user put it first.
 let userHost: Host | null = null, userFirst = false;
