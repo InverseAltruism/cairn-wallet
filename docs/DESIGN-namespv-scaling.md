@@ -147,9 +147,11 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
   adopted tip plus `FLOOR_SLACK` in memory, in the session's `floorTip` and in the stored floor (`floorDrop`, one
   function for the three), and only when the adoption replaced the block the floor rests on: each floor keeps that
   block (`FloorRest`, the held header at the floor's height or the verified tip when it was set; stored beside the
-  floor), and the floor drops only when the chain held before the adoption holds that block above the fork. The test
-  is chain identity, never heights: an adoption that keeps the block, or one that meets a floor whose block the held
-  chain never held (a store that lagged its floor, a cheap extension synced over it), lowers nothing,
+  floor), and the floor drops only when the chain held before the adoption holds that block above the fork. That block
+  is read from the light client's memory alone, since the adoption is a serialized op and a chunk read would wait on
+  it; a block below what memory holds is unknown and the floor stays (namespv-floor-rest H6). The test is chain
+  identity, never heights: an adoption that keeps the block, or one that meets a floor whose block the held chain
+  never held (a store that lagged its floor, a cheap extension synced over it), lowers nothing,
   so no server can make a lapsed name read live by a reseed it causes without work (adopt-fixes (1) A to C,
   namespv-floor-rest H1). A floor stored without its block (every wallet before this) is never lowered, as before; a
   block that could not be read is unknown, not absent, and is read again before the floor's next write

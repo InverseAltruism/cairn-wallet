@@ -3,12 +3,14 @@
 // (H1) a cheap extension, then the real chain cut short: the floor stays; (H2) the honest pair, a real deep reorg below
 // the floor lowers it, in one session and after a restart; (H3) a floor with no resting block is not lowered; (H4) an
 // unreadable resting block is unknown. RED on 7cdf9a5: (H1), (H3), (H4)'s first check. (H5) the usual advance, the node
-// tip one ahead of the verified tip: the floor rests on the verified tip's block, and a real deep reorg lowers it. (H7)
-// the resting block is written before its floor: a block write that fails leaves the stored floor as it was.
+// tip one ahead of the verified tip: the floor rests on the verified tip's block, and a real deep reorg lowers it. (H6)
+// with the chunk cache at one slot, a resting block above the fork and below the light client, in no cached chunk:
+// the adoption completes, and the block it could not read from memory is unknown, so the floor stays. (H7) the
+// resting block is written before its floor: a block write that fails leaves the stored floor as it was.
 // Run: npx tsx test/namespv-floor-rest.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
-import { C, CH, topOf, tick, until, A, heavy, H, net, release, serve, opts, floorSlot, restOn, sealedTo, cutShortH, copyOfSealed, hashOf, SEAL_TOP, genChain } from "./helpers/floorrig.mjs";
+import { C, CH, topOf, tick, until, A, heavy, H, net, release, serve, opts, floorSlot, restOn, sealedTo, cutShortH, copyOfSealed, hashOf, SEAL_TOP, genChain, cutTableBundle } from "./helpers/floorrig.mjs";
 
 const { check, done } = checker("the floor's resting block");
 console.log("1H. the floor is lowered only when the adoption replaced the block it rests on:");
@@ -112,6 +114,24 @@ for (const restart of [false, true]) {
   await lookup; await tick(50);
   check(`(H5) the floor advances to ${raised.floor} with the node tip ahead, resting on the verified tip's block (${raised.rest?.height}, ${raised.rest?.hash === hashOf(SEAL_TOP)}); H then lowers it (writes ${JSON.stringify(fl.sets)})`,
     raised.floor === SEAL_TOP + 1 && raised.rest?.height === SEAL_TOP && raised.rest.hash === hashOf(SEAL_TOP) && fl.sets.includes(146431 + C.FLOOR_SLACK));
+}
+{
+  // (H6) E2 forks at 136,000, heavier than A to 147,600; the floor rests on A's block at 137,000, below the light
+  // client's base (A sealed at chunk 33, base 139,264). With one cache slot, reading 133,000 (chunk 32) evicts it.
+  const C1 = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts";', { powList: true, lruSlots: 1 });
+  const E2 = await genChain(C, { fork: 136000, tip: 147600, spacing: heavy(136000) });
+  const st = copyOfSealed();
+  const fl = floorSlot(137_012, [], { rest: restOn(137_000) });
+  serve(A, SEAL_TOP);
+  const src = await C1.liveSpvSource(opts(st, { floor: fl }));
+  await src.hashAt(133_000);
+  serve(E2, 147600);
+  src.background();
+  await tick(300);
+  const r = await Promise.race([src.prepare(147600 - 12).then((p) => p, (e) => String(e?.message ?? e).slice(0, 120)), tick(25_000).then(() => "timed out")]);
+  await tick(50);
+  check(`(H6) one cache slot, the resting block in no cached chunk: the lookup ends (${r?.verifiedTip ?? r}) on E2 (${(await src.hashAt(140000)) === E2.rowOn(140000).hash}); the floor is not lowered (floorTip ${r?.floorTip}, writes ${JSON.stringify(fl.sets)}: the lookup's advance only)`,
+    r?.verifiedTip === 147600 && (await src.hashAt(140000)) === E2.rowOn(140000).hash && r.floorTip === 137_012 && fl.sets.length === 1 && fl.sets[0] === 147600);
 }
 {
   // (H7) the lookup raises the floor to 146,829; the block's write fails once.

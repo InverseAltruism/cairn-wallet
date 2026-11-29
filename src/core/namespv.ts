@@ -1356,16 +1356,16 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     }
     const fork = forkPoint(fresh, seed);
     const fact = replacedBy(fresh, fork);
-    // Whether a floor rested on the replaced chain: the held chain (memory, else the store) holds its resting block above
-    // the fork. A floor whose block the held chain never held (a store behind its floor) or one at or below the fork
-    // stays.
-    const onReplaced = async (r: FloorRest | null): Promise<boolean> => {
+    // Whether a floor rested on the replaced chain: the held chain holds its resting block above the fork. Read from
+    // memory only (heldHeader): this is a serialized op, and a chunk read would wait on it. A block below what memory
+    // holds is unknown, and that floor stays (not lowered), as does one whose block the held chain never held (a store
+    // behind its floor) or one at or below the fork. Lowering a floor whose block lies below the light client's base
+    // (4,096 or more blocks under the held tip) would take a chain that outweighs those blocks and ends below them.
+    const onReplaced = (r: FloorRest | null): boolean => {
       if (!r || r.height <= fork) return false;
-      const held = heldHeader(r.height);
-      return (held === undefined ? (await headerOrNull(r.height))?.hash : held?.hash) === r.hash; // MUTATE_FLOOR_IDENTITY
+      return heldHeader(r.height)?.hash === r.hash; // MUTATE_FLOOR_IDENTITY
     };
-    const dropSeen = await onReplaced(seenRest), dropPersisted = await onReplaced(persistedRest);
-    if (!live()) return false;
+    const dropSeen = onReplaced(seenRest), dropPersisted = onReplaced(persistedRest);
     // An adoption that leaves no fact deletes the stored one, whatever memory held (a fact the restore could not read
     // included); the deletion is owed until a write that stored it lands, which persist settles.
     if (fact === null && !factUnread) factDeletionOwed = true; // MUTATE_DELETE_GUARD
