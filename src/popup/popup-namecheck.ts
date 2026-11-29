@@ -25,6 +25,20 @@ export function startNameCheck(name: string): NameCheck {
 }
 
 export type Served = { addr: string; lapsed: boolean };
+
+/** After the review showed [A18] with a check toward its lift running: re-reads `nameCheck` (memory, no request) until the
+ *  check lands, the background stops waiting for it (HEDGE_MS past the verdict) or `current()` turns false. What the
+ *  check found when it landed so: the lift, or a party off the held chain (the disagreement); null otherwise. */
+export async function awaitLift(name: string, current: () => boolean): Promise<"lifted" | "disagree" | null> {
+  while (current()) {
+    const st = await call("nameCheck", name).catch(() => null);
+    if (!current()) return null;
+    if (st?.lift === "lifted" || st?.lift === "disagree") return st.lift;
+    if (st?.lift !== "pending") return null; // MUTATE_LIFT_STOP
+    await new Promise((r) => setTimeout(r, POLL_MS));
+  }
+  return null;
+}
 export type CheckWait = { kind: "done"; res: any } | { kind: "chose"; served: Served } | { kind: "left" };
 let owner = 0;   // the wait that owns each sheet's line: a newer Review's line is not hidden by an older wait ending
 

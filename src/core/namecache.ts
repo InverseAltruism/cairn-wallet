@@ -5,6 +5,8 @@
 // header hash at each hinted height is unchanged AND the short TTL / tip-epoch bound still holds.
 // Re-point still refuses: a new nset/nxfer changes the pair set, so we fall through to full verify.
 
+import type { KeptVerdict } from "./nameverdict.js";
+
 export const HINTSET_TTL_MS = 120_000;
 
 export type HintPair = { txid: string; height: number };
@@ -20,6 +22,11 @@ export interface HintSetEntry {
   completedAt?: number;
   ts: number;
   epoch: number;
+  /** The txids of the name's events the reviewed proof used: the skip judges each source's records by them. */
+  used: string[];
+  /** The reviewed verdict's attributes; the skip shows the more cautious of them and the fresh ones (nameverdict.ts
+   *  cautious). */
+  kept: KeptVerdict;
 }
 
 export function sortHintPairs(hints: Iterable<{ txid: string; height: number }>): HintPair[] {
@@ -37,42 +44,17 @@ export function hintPairsEqual(a: HintPair[], b: HintPair[]): boolean {
   return true;
 }
 
-export function claimsMeta(
-  claims: { addr?: string; lapsed?: boolean }[],
-  provenAddr: string,
-  conflict: boolean,
-  existenceDisagree: boolean,
-  belowFloor: boolean,
-): { disagree: boolean; sources: number; anyLapsed: boolean } {
-  const want = provenAddr.toLowerCase();
-  let disagreeing = 0;
-  let anyLapsed = false;
-  for (const c of claims) {
-    if (c.lapsed === true) anyLapsed = true;
-    const a = c.addr ? String(c.addr).toLowerCase() : null;
-    if (a !== want) disagreeing++;
-  }
-  return {
-    disagree: disagreeing > 0 || conflict || existenceDisagree || belowFloor,
-    sources: claims.length,
-    anyLapsed,
-  };
-}
-
 export async function evaluateHintSetSkip(opts: {
   cache: HintSetEntry | undefined;
   pairs: HintPair[];
+  /** The usable sources' claims: one served lapsed:true refuses the skip. */
   claims: { addr?: string; lapsed?: boolean }[];
-  conflict: boolean;
-  existenceDisagree: boolean;
-  /** fetchNameUnion's belowFloor: a source served a hint below the names floor (flags disagree, as the full verify does). */
-  belowFloor: boolean;
   /** fetchNameUnion's scopeInsufficient: a source now reports the name not name-scope-provable. */
   scopeInsufficient: boolean;
   now: number;
   epoch: number | null;
   hashAt?: (height: number) => Promise<string | null>;
-}): Promise<{ skip: true; disagree: boolean; sources: number } | { skip: false; reason: string }> {
+}): Promise<{ skip: true } | { skip: false; reason: string }> {
   const { cache } = opts;
   if (!cache) return { skip: false, reason: "no reviewed hint-set" };
   if (opts.epoch == null || !Number.isFinite(opts.epoch)) return { skip: false, reason: "no tip epoch" };
@@ -80,8 +62,7 @@ export async function evaluateHintSetSkip(opts: {
   if (opts.epoch !== cache.epoch) return { skip: false, reason: "epoch" };
   if (opts.scopeInsufficient) return { skip: false, reason: "scope" };
   if (!hintPairsEqual(cache.pairs, opts.pairs)) return { skip: false, reason: "hint-set" };
-  const meta = claimsMeta(opts.claims, cache.addr, opts.conflict, opts.existenceDisagree, opts.belowFloor);
-  if (meta.anyLapsed) return { skip: false, reason: "lapsed" };
+  if (opts.claims.some((c) => c.lapsed === true)) return { skip: false, reason: "lapsed" };
   if (!opts.hashAt) return { skip: false, reason: "no hashAt" };
   const heights = [...new Set(cache.pairs.map((p) => p.height))];
   for (const h of heights) {
@@ -89,5 +70,5 @@ export async function evaluateHintSetSkip(opts: {
     const want = cache.hashes[h];
     if (!live || !want || live.toLowerCase() !== want.toLowerCase()) return { skip: false, reason: "header-hash" };
   }
-  return { skip: true, disagree: meta.disagree, sources: meta.sources };
+  return { skip: true };
 }

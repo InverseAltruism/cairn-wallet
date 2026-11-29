@@ -4,13 +4,14 @@ import { isPlainName } from "../core/cairnx.js";
 import { NAME_SAFE_DEPTH, recheckOutcome, type Recheck, recipientStatus, paidRecipients, lastPaidTo, isZeroAddr, short } from "./clearsign.js";
 import { call } from "./popup-bridge.js";
 import { SPV_NEWEST_HEIGHT } from "../core/spvnewest.js";
-import { sentenceOf, type Sentence } from "./sentences.js";
+import { hostnameOf, nameKeyOf, sentenceOf, type NameKey, type Sentence } from "./sentences.js";
 import { sentenceHtml } from "./popup-outcome.js";
-import { awaitCheck, startNameCheck, type CheckUi, type NameCheck, type Served } from "./popup-namecheck.js";
+import { awaitCheck, awaitLift, startNameCheck, type CheckUi, type NameCheck, type Served } from "./popup-namecheck.js";
 
 // Resolve a send recipient: a 0x… address as-is, or a .csd name (nset addr else owner; refuse lapsed).
 const looksLikeName = (s: string) => /\.csd$/i.test(s) || isPlainName(s.toLowerCase()); // L10: single-sourced NAME_RE
-export type Recipient = { ok: boolean; addr?: string; name?: string | null; label?: string | null; badge?: string; lowDepth?: boolean; error?: string; verified?: boolean; sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean; partly?: boolean; lapseUnconfirmed?: boolean; linesHtml?: string[]; aboveHtml?: string[]; unchecked?: NameCheck };
+// `liftPending` and `from`: a check toward [A18]'s lift runs, and the resolution the line was built from (liftedRecipient).
+export type Recipient = { ok: boolean; addr?: string; name?: string | null; label?: string | null; badge?: string; lowDepth?: boolean; error?: string; verified?: boolean; sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean; partly?: boolean; lapseUnconfirmed?: boolean; linesHtml?: string[]; aboveHtml?: string[]; unchecked?: NameCheck; key?: NameKey; liftPending?: boolean; from?: any };
 /** A Review's wait for a name: the sheet's line ([A16]) and whether the Review was left; `check` is the running check
  *  "Wait" goes back to. Without it the lookup is awaited as one call (the token and CSD reviews pass it). */
 export type ReviewWait = { ui: CheckUi; left: () => boolean; check?: NameCheck | null };
@@ -41,6 +42,21 @@ export async function resolveRecipient(raw: string, wait?: ReviewWait): Promise<
     // name comes back verified:false for the badge to caution. res.ok is false only for an invalid, unregistered,
     // address-less or proven-lapsed name, or a failed lookup.
     if (!res.ok) return { ok: false, error: res.error || `Couldn't resolve ${nm}.csd.` };
+    return nameRecipient(nm, res);
+  }
+  return { ok: false, error: "Enter a 0x… address or a name.csd." };
+}
+/** While a review shows [A18] with a check toward its lift running (`liftPending`), paints its recipient again once the
+ *  check lifts it, while `current()` holds. */
+export function repaintOnLift(rr: Recipient, current: () => boolean, paint: (lifted: Recipient) => void): void {
+  if (!rr.liftPending || !rr.name) return;
+  void awaitLift(rr.name, current).then((found) => {
+    if (!found || !current()) return;
+    paint(nameRecipient(String(rr.name), { ...rr.from, liftPending: false, ...(found === "lifted" ? { lifted: true } : { disagree: true }) }));
+  });
+}
+// A resolved name's recipient: the address, the line's key (sentences.ts nameKeyOf) and what the review shows for it.
+export function nameRecipient(nm: string, res: any): Recipient {
     if (isZeroAddr(res.addr)) return { ok: false, error: `${nm}.csd points at the zero address: refusing (sends would be burned)` };
     const verified = res.verified === true;
     const viaFill = res.viaFill === true;
@@ -52,30 +68,41 @@ export async function resolveRecipient(raw: string, wait?: ReviewWait): Promise<
     const lowDepth = typeof res.depth === "number" && res.depth > 0 && res.depth < NAME_SAFE_DEPTH;
     // D20 ([A18]): a holding completed above this release's newest table entry rests on the header chain above it,
     // which the servers that answered also serve; it takes the line the agreeing servers would get.
+    // Two agreeing servers in different zones and on different machines, each checked at that height, lift it (`lifted`).
     const partly = verified && !viaFill && !res.soleSource && !res.disagree && (res.sources ?? 1) >= 2
-      && typeof res.completedAt === "number" && res.completedAt > SPV_NEWEST_HEIGHT;
+      && typeof res.completedAt === "number" && res.completedAt > SPV_NEWEST_HEIGHT && res.lifted !== true; // MUTATE_NO_LIFT
     // [A4]: the name service or the served tip says the lease ran out and the wallet could not settle it. It stands
     // alone only on the address the name's verified records gave (`addrProven`); on the served one [A9] (or [A10] for a
     // bought name) comes first, since that address was not checked at all.
     const lapseUnconfirmed = res.lapseUnconfirmed === true;
-    const lapseLines = lapseUnconfirmed ? [...(res.addrProven === true ? [] : [sentenceOf(viaFill ? "A10" : "A9")]), sentenceOf("A4", undefined, { name: `${nm}.csd` })] : [];
+    // and on an address only the user's server's records gave (the fallback), its mark [A20] after it
+    const lapseMark = lapseUnconfirmed && res.addrProven === true && res.userAlone ? [sentenceOf("A20", undefined, { host: hostnameOf(String(res.userAlone.origin)) })] : []; // MUTATE_LAPSE_MARK
+    const lapseLines = lapseUnconfirmed ? [...(res.addrProven === true ? [] : [sentenceOf(viaFill ? "A10" : "A9")]), sentenceOf("A4", undefined, { name: `${nm}.csd` }), ...lapseMark] : [];
     // D26 ([A13]): a recent adoption replaced more than 100 blocks the wallet held and this holding completed above its
     // fork. It takes [A18]'s place, and stands above the paragraph of any other verified state. Its Details say a record
     // may be newer when only an unproven record of a recovered result lies above the fork.
     const replaced = verified && typeof res.replaced === "number" && res.replaced > 0 ? sentenceOf(res.replacedUnproven === true ? "A13_HINT" : "A13", undefined, { blocks: res.replaced.toLocaleString("en-US") }) : null;
+    const key = nameKeyOf({ verified, viaFill, lapseUnconfirmed, addrProven: res.addrProven === true, userAlone: res.userAlone, soleSource: res.soleSource, disagree: res.disagree, sources: res.sources, partly, replaced: replaced !== null, lowDepth });
+    // [A20]: the address rests on the user's server alone; it stands in place of the paragraph, under [A13].
+    const alone = key === "A20" ? sentenceOf(key, undefined, { host: hostnameOf(String(res.userAlone?.origin)) }) : null;
     // These lines and [A18] stand in place of the name's paragraph, each with its Details.
-    const lines: Sentence[] = lapseUnconfirmed ? lapseLines : partly ? [replaced ?? sentenceOf("A18")] : [];
+    const lines: Sentence[] = lapseUnconfirmed ? lapseLines : alone ? [...(replaced ? [replaced] : []), alone] : partly ? [replaced ?? sentenceOf("A18")] : [];
     const above = replaced && !lines.length ? [sentenceHtml(replaced)] : [];
-    const badge = lines.length ? lines.map((l) => l.text).join(" ") : !verified
-      ? (viaFill ? "Purchased name: it can't be name-scope-proven, so confirm the address." : "Not chain-verified: confirm the address.")
-      : res.soleSource ? `Only one name source could prove this address, and it isn't independently corroborated: confirm it out-of-band before sending${conf}.`
-      : res.disagree ? `Chain-backed, but a name source disagreed (or hasn't indexed it yet): verify the address${conf}.`
-      : (res.sources ?? 1) >= 2
-        ? (lowDepth ? `Chain-backed, ${res.sources} servers agree, only${conf}: it could still reorg.` : `Chain-backed, ${res.sources} name servers agree (same operator)${conf}.`)
-        : `Chain-backed, but only 1 source answered: the second server is unreachable, a weaker guarantee${conf}.`;
-    return { ok: true, addr: res.addr, name: nm, verified, sources: res.sources, disagree: res.disagree, soleSource: res.soleSource, viaFill, lowDepth, partly, lapseUnconfirmed, ...(lines.length ? { linesHtml: lines.map(sentenceHtml) } : {}), ...(above.length ? { aboveHtml: above } : {}), label: `${nm}.csd → ${short(res.addr)}`, badge };
+    const badge = lines.length ? lines.map((l) => l.text).join(" ") : legacyBadge(key, res.sources, conf);
+    return { ok: true, addr: res.addr, name: nm, verified, sources: res.sources, disagree: res.disagree, soleSource: res.soleSource, viaFill, lowDepth, partly, lapseUnconfirmed, ...(lines.length ? { linesHtml: lines.map(sentenceHtml) } : {}), ...(above.length ? { aboveHtml: above } : {}), label: `${nm}.csd → ${short(res.addr)}`, badge, key, ...(partly && res.liftPending === true ? { liftPending: true } : {}), from: res };
+}
+// The badge of a line the sheet's words have not replaced yet: today's text for its key.
+function legacyBadge(key: NameKey, sources: number | undefined, conf: string): string {
+  switch (key) {
+    case "A10": return "Purchased name: it can't be name-scope-proven, so confirm the address.";
+    case "A11_SOLE": return `Only one name source could prove this address, and it isn't independently corroborated: confirm it out-of-band before sending${conf}.`;
+    case "A12": return `Chain-backed, but a name source disagreed (or hasn't indexed it yet): verify the address${conf}.`;
+    case "A13_LOW": return `Chain-backed, ${sources} servers agree, only${conf}: it could still reorg.`;
+    case "A8": return `Chain-backed, ${sources} name servers agree (same operator)${conf}.`;
+    case "A11": return `Chain-backed, but only 1 source answered: the second server is unreachable, a weaker guarantee${conf}.`;
+    // [A9]; every other key is a sheet line shown in place of the badge
+    default: return "Not chain-verified: confirm the address.";
   }
-  return { ok: false, error: "Enter a 0x… address or a name.csd." };
 }
 // "Send without check": the review on the name service's answer, unverified, with [A17] in place of the name's paragraph,
 // and [A4] after it when the service calls the name expired; `unchecked` is the check still running, which Confirm reads.
