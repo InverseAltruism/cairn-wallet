@@ -5,8 +5,9 @@
 //       globalThis, a shorthand property, a string key), a CsdClient built outside the factory, one built without
 //       `fetch:`, a vendored LightClient built from a baseUrl, XMLHttpRequest, EventSource, sendBeacon, WebSocket,
 //       importScripts, CsdClient named outside net.ts (imported, aliased, through a namespace), LightClient named
-//       outside spvseed.ts and spvpin.ts, a redirect mode named (a name, a string, a constant computed key) or set
-//       outside net.ts.
+//       outside spvseed.ts and spvpin.ts, fetch read by a destructuring assignment or under a key in parentheses or cast,
+//       the Cache API, a redirect mode named (a name, a string, in parentheses or cast, a constant computed key; any
+//       mode, "error" included, or a value from a variable) or set (=, ??=, ||=, &&=) outside net.ts.
 //   (3) what is not a request passes: `typeof fetch` in a type and in a value, `fetch:` as a key, the word in a comment
 //       or a string, net.ts's own call, a LightClient built from records in its two homes; and, by design, what a syntax
 //       check cannot see: a redirect key built at run time or parsed from text (netFetch's own mode wins over it,
@@ -49,6 +50,19 @@ const planted = [
   ["a redirect mode set on an init", F, `const init: RequestInit = {}; init.redirect = "follow";`],
   ["a redirect mode set by a string key", F, `const init: any = {}; init["redirect"] = "follow";`],
   ["a redirect mode under a constant computed key", F, `export const init = { ["redirect"]: "follow" };`],
+  ["fetch read by a destructuring assignment", F, `let f: unknown; ({ fetch: f } = globalThis); export { f };`],
+  ["fetch under a key in parentheses", F, `export const f = (globalThis as any)[("fetch")];`],
+  ["fetch under a key cast as const", F, `export const f = (globalThis as any)["fetch" as const];`],
+  ["the Cache API (Cache.add makes a request)", F, `caches.open("x").then((c) => c.add("https://cairn-substrate.com/"));`],
+  ["a redirect mode under a key in parentheses", F, `const o: any = {}; o[("redirect")] = "follow";`],
+  ["a redirect mode under a key cast as const", F, `const o: any = {}; o["redirect" as const] = "follow";`],
+  ["a redirect mode set by ??=", F, `const o: any = {}; o.redirect ??= "follow";`],
+  ["a redirect mode set by ||=", F, `const o: any = {}; o.redirect ||= "follow";`],
+  ["a redirect mode set by &&=", F, `const o: any = {}; o.redirect &&= "follow";`],
+  ["a redirect mode in parentheses", F, `export const init = { redirect: ("follow") };`],
+  ["a redirect mode from a variable", F, `const m = "follow"; export const init = { redirect: m };`],
+  ["a redirect mode set from a variable", F, `const m = "follow"; const o: any = {}; o.redirect = m;`],
+  ["redirect \"error\" named outside net.ts", F, `export const init = { redirect: "error" };`],
 ];
 for (const [what, path, text] of planted) {
   const v = netViolationsIn(path, text);
