@@ -145,7 +145,7 @@ export class Wallet {
   private hist: TxHistory;
   private claims: SealedClaims;
   constructor(private store: Store, private session: Store | null = null) {
-    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height) });
+    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
       api: () => this.api, vaultKey: () => this.vaultKey, salt: () => this.salt, iter: () => this.iter,
@@ -442,6 +442,7 @@ export class Wallet {
   }
 
   private async clearSession(): Promise<void> {
+    await this.hist.clearOtherClocks();   // another host's clocks kept for the reconcile (history.ts OTHER_CLOCKS_KEY)
     if (!this.session) return;
     try { await this.session.del("session"); await this.session.del("sessionTs"); } catch { /* best-effort */ }
   }
@@ -1224,6 +1225,7 @@ export class Wallet {
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
+    await this.hist.clearOtherClocks();
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
     for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent"]) await this.store.del(k);

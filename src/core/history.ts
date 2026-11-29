@@ -2,7 +2,7 @@
 // reads it back; nothing here signs.
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
-import { firstAnswer, mainBase } from "./hosts.js";
+import { firstAnswer } from "./hosts.js";
 import { DEFAULT_RPC } from "./sources.js";
 import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, type TxInclusion } from "./inclusion.js";
 
@@ -34,14 +34,41 @@ const isOpenRow = (x: any): boolean => !!x && (x.maybe || isMergeCandidate(x) ||
 // The wallet state a record store reads when it acts: whether the wallet is unlocked (a write waits for an
 // unlock), whether reset() wiped it (nothing of the old wallet may land again), the active account and the node RPC.
 // `provenMined`: whether the light client proves `txid` in the verified block at `height` (spvbind.ts txidInBlock);
-// without it nothing is proven.
-export interface RecordHost { unlocked(): boolean; wiped(): boolean; addr(): string; rpc(): string; provenMined?(txid: string, height: number): Promise<boolean> }
+// without it nothing is proven. `session`: chrome.storage.session (in RAM, gone at browser restart), or none.
+export interface RecordHost { unlocked(): boolean; wiped(): boolean; addr(): string; rpc(): string; provenMined?(txid: string, height: number): Promise<boolean>; session?(): Store | null }
+
+/** Who answered a reconcile pass: the main host, another default, or no evidence (a user's server). */
+type From = "main" | "default" | "none";
+/** Another default's clocks for one row, from a pass the main host did not answer. */
+type OtherClocks = { chk?: number; sub?: number; claim?: number };
+/** The session record of those clocks, per account: never written into a history row or local storage, gone at
+ *  browser restart, deleted at lock and reset (Wallet.clearSession, doReset). It gates nothing the main host does: the
+ *  main host's first reading replaces it. */
+export const OTHER_CLOCKS_KEY = "inclusionOther";
 
 // Per-account transaction history in the store under histKey(addr): the recording chokepoint (maybeRecord),
 // its write chain, rows parked in RAM when a write fails or the wallet is locked, and the inclusion reconcile
 // behind the popup's pending line.
 export class TxHistory {
   constructor(private store: Store, private w: RecordHost) {}
+  // Without a session store (Node, tests) the record lives here, for this object's life.
+  private otherMem: Record<string, Record<string, OtherClocks>> = {};
+  private async otherAll(): Promise<Record<string, Record<string, OtherClocks>>> {
+    const s = this.w.session?.() ?? null;
+    if (!s) return this.otherMem;
+    const v = await s.get(OTHER_CLOCKS_KEY).catch(() => null);
+    return v && typeof v === "object" ? (v as Record<string, Record<string, OtherClocks>>) : {};
+  }
+  private async otherSave(all: Record<string, Record<string, OtherClocks>>): Promise<void> {
+    const s = this.w.session?.() ?? null;
+    if (!s) { this.otherMem = all; return; }
+    await s.set(OTHER_CLOCKS_KEY, all).catch((e: unknown) => console.warn("[history] another host's clocks not kept for the session:", e));
+  }
+  /** Drops the session record of another default's clocks (at lock and reset). */
+  async clearOtherClocks(): Promise<void> {
+    this.otherMem = {};
+    await this.w.session?.()?.del(OTHER_CLOCKS_KEY).catch((e: unknown) => console.warn("[history] another host's clocks not cleared:", e));
+  }
   // Class A durability (P75-6): this write chain and the sealed-claims one follow the Wallet's persistChain idiom.
   // EVERY read-modify-write of a per-account history / sealed-claims list rides its chain, so two
   // writers can never interleave a get..set and clobber each other. The idiom's discipline is
@@ -297,53 +324,78 @@ export class TxHistory {
     // filter hostile/degenerate elements (0.2.57, reviewer nit): a null utxo entry from a hostile RPC
     // used to throw here and land in the caller's ambiguous catch; a misleading "pending unknown".
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));
-    // A row that is maybe or carries the notice is settled only by the main host's set (or reading, or a proof below);
-    // another default's set settles a plain row; a set that is no evidence settles nothing.
-    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || (setFrom === "default" && !x.maybe && !x.stuck));
+    // A row that is maybe, carries the notice or is gone is settled only by the main host's set (or reading, or a proof
+    // below); another default's set settles a plain row; a set that is no evidence settles nothing.
+    const plain = (x: any): boolean => !x.maybe && !x.stuck && !x.gone;
+    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || (setFrom === "default" && plain(x)));
     const open = peek.filter((x) => isOpenRow(x) && !settledBySet(x));
-    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, byMain: false, proven: new Set<string>() };
+    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, from: "none" as From, proven: new Set<string>() };
     return this.inHistChain(async () => {
       if (!this.w.unlocked()) return quiet;
       // RE-READ inside the chain: the pre-network read above is stale across the reads, and writing it
       // back clobbered anything recorded during them (P75-6 correction 1).
       const h: any[] = (await this.store.get(k)) || [];
+      const { from } = reads, mainPass = from === "main", defaultPass = from === "default";
+      const otherAll = defaultPass || mainPass ? await this.otherAll() : {};
+      const other: Record<string, OtherClocks> = defaultPass ? { ...(otherAll[addr] ?? {}) } : {};
       let dirty = false;
       for (const e of h) {
         if (!isOpenRow(e)) continue;
         const id = String(e.txid).toLowerCase();
         const st = reads.states.get(id) ?? null;
+        // A stored clock is believed only up to the main host's own tip: one above it (another host's, written by an
+        // older wallet) counts as never set.
+        if (mainPass && reads.tip != null) for (const c of ["chkTip", "subTip", "claimTip"]) if (Number(e[c]) > reads.tip) { delete e[c]; dirty = true; }
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
         // A coin set says a row is still open only when it is the main host's, or another default's while the main host
-        // gave no reading this pass (its tip read failed); a user's server's never does.
-        const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && !reads.byMain));
-        const claimed = claimedBySet || minedByReads;
-        const settled = settledBySet(e) || (minedByReads && (reads.byMain || (!e.maybe && !e.stuck))) || reads.proven.has(id);
-        // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone
-        const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
+        // gave no reading this pass (its tip read failed); a user's server's never does, nor does its "mined".
+        const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && from !== "main"));
+        const claimed = claimedBySet || (minedByReads && from !== "none");
+        const settled = settledBySet(e) || (minedByReads && (mainPass || (defaultPass && plain(e)))) || reads.proven.has(id);
+        // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone; a
+        // user's server's readings are no evidence at all (only a proof of what it names settles)
+        const verdict = settled ? "included" : claimed ? "open" : from === "none" ? null : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
         if (verdict === "included") {
-          delete e.maybe; delete e.stuck; delete e.gone; delete e.goneTip; delete e.claimTip;
+          delete e.maybe; delete e.stuck; delete e.stuckFrom; delete e.gone; delete e.goneTip; delete e.claimTip;
           if (e.type === "consolidate") e.confirmed = true;
+          delete other[id];
           dirty = true;
           continue;
         }
-        if (reads.tip == null) continue;
+        if (reads.tip == null || from === "none") continue;
+        const t = reads.tip;
         // `gone` is set from the main host's reads only: a row another host calls spent stays open, so it keeps counting
         // for the repeated-fill refusal (recentFillsOf). With the main host down, a fill that truly lost its coins waits
-        // out OWN_FILL_INDEX_WAIT_MS instead. Any host's "open" still clears `gone`, the cautious side.
-        if ((verdict === "open" || (verdict === "spent" && reads.byMain)) && goneStep(e, verdict, reads.tip)) dirty = true;
-        if (!(Number(e.subTip) > 0)) { e.subTip = reads.tip; dirty = true; }
-        if (st && e.chkTip !== reads.tip) { e.chkTip = reads.tip; dirty = true; }
-        // "still not included after 10 blocks" is raised only when no host has reported the row included, unproven,
-        // for the whole window: `claimTip` keeps the tip of the last such report, stored, so a refresh in the same
-        // block (the row not read again), a status read that failed or a worker restart does not lose it. With the main
-        // host down (the light client reads from it) a mined send keeps "sent, not yet included" instead of a notice
-        // that would be false for it.
-        if (claimed && e.claimTip !== reads.tip) { e.claimTip = reads.tip; dirty = true; }
-        // Raised only on a status reading at this tip: a read that failed (the wallet reopened after ten blocks, one
-        // status read down) says nothing about the row. Cleared only by its settling (the main host or a proof).
-        const quietSince = Math.max(Number(e.subTip) || 0, Number(e.claimTip) || 0);
-        if (!e.stuck && st && reads.tip - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
+        // out OWN_FILL_INDEX_WAIT_MS instead. A default's "open" still clears `gone`, the cautious side.
+        if ((verdict === "open" || (verdict === "spent" && mainPass)) && goneStep(e, verdict, t)) dirty = true;
+        // "still not included after 10 blocks" is raised only on a status reading at this tip, when no host has reported
+        // the row included, unproven, for the whole window (`claimTip`, the tip of the last such report). The main host's
+        // clocks are stored on the row; another default's only in the session record, so no height it reported is ever
+        // stored; a user's server writes no clock and raises nothing.
+        if (mainPass) {
+          if (!(Number(e.subTip) > 0)) { e.subTip = t; dirty = true; }
+          if (st && e.chkTip !== t) { e.chkTip = t; dirty = true; }
+          if (claimed && e.claimTip !== t) { e.claimTip = t; dirty = true; }
+          const quietSince = Math.max(Number(e.subTip) || 0, Number(e.claimTip) || 0);
+          // a notice another default raised on its own clock stands only while the main host's clock bears it out
+          if (st && e.stuckFrom === "default") {
+            if (t - quietSince < INCLUSION_NOTICE_BLOCKS) delete e.stuck;
+            delete e.stuckFrom; dirty = true;
+          }
+          if (!e.stuck && st && t - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
+        } else {
+          const o: OtherClocks = other[id] ?? {};
+          if (!(Number(e.subTip) > 0) && !(Number(o.sub) > 0)) o.sub = t;
+          if (st) o.chk = t;
+          if (claimed) o.claim = t;
+          other[id] = o;
+          const quietSince = Math.max(Number(e.subTip) || Number(o.sub) || 0, Number(e.claimTip) || 0, Number(o.claim) || 0);
+          if (!e.stuck && st && t - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; e.stuckFrom = "default"; dirty = true; }
+        }
       }
+      // The main host's reading replaces the record; another default's pass keeps its clocks there.
+      if (mainPass && otherAll[addr]) { const rest = { ...otherAll }; delete rest[addr]; await this.otherSave(rest); }
+      if (defaultPass) await this.otherSave({ ...otherAll, [addr]: other });
       let amount = 0, maybe = false, pending = false, stuck = false;
       for (const e of h) {
         if (!isMergeCandidate(e)) continue;
@@ -362,14 +414,23 @@ export class TxHistory {
   // The pass stays on the host that answered the tip (hosts.ts firstAnswer), so its tip, statuses and mined set are one
   // host's view. `byMain`: that host is the main host. From another host, a maybe row it reports mined is checked with
   // the light client (`proven`); a proof costs a header sync to that height and one block read, never on the main host.
-  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; byMain: boolean; proven: Set<string> }> {
+  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; from: From; proven: Set<string> }> {
     const states = new Map<string, TxInclusion>(), proven = new Set<string>();
     // The reconcile keeps the default order whatever the account order: its marks are the main host's (MD4, MD2).
     const got0 = await firstAnswer(this.w.rpc(), node.tipAt, "defaults").catch(() => null);
     const t = got0?.value ?? 0, host = got0?.host ?? "";
-    const byMain = !!got0 && host === mainBase(this.w.rpc());
-    if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, byMain, proven };
-    const due = open.filter((x) => !(Number(x.chkTip) >= t) && !(x.gone && t - Number(x.chkTip) < INCLUSION_GONE_READ_INTERVAL)).slice(0, INCLUSION_READS_MAX);
+    // Who answered, from the host the answer carries (a node on this computer as the RPC carries none: the main host).
+    const from: From = !got0 ? "none" : !got0.by ? "main" : got0.by.clearsMarks ? "main" : got0.by.role === "default" ? "default" : "none";
+    const byMain = from === "main";
+    if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, from, proven };
+    // The row's last status read: the main host's stored clock (above its tip it counts as unset), or for another
+    // default's pass the later of that and the session record's.
+    const other = from === "default" ? ((await this.otherAll())[addr] ?? {}) : {};
+    const chkOf = (x: any): number => {
+      const c = Number(x.chkTip) || 0, stored = byMain && c > t ? 0 : c;
+      return Math.max(stored, Number(other[String(x.txid).toLowerCase()]?.chk) || 0);
+    };
+    const due = open.filter((x) => !(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL)).slice(0, INCLUSION_READS_MAX);
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));
     due.forEach((x, i) => { const st = got[i]; if (st) states.set(String(x.txid).toLowerCase(), st); });
     // The proofs run at once (they share the light client's sync), so rows the main host cannot settle cost one wait.
@@ -380,10 +441,10 @@ export class TxHistory {
         if ((x.maybe || x.stuck) && st?.state === "mined" && await provenMined(id, Number(st.height))) proven.add(id);
       }));
     }
-    if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, byMain, proven };
+    if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, from, proven };
     const list = await node.confirmedUtxos(host, addr);
     const live = (list?.utxos || []).filter((u) => u && u.txid != null);
     const mined = list ? { ops: new Set(live.map((u) => node.opKey(u.txid, u.vout))), txids: new Set(live.map((u) => String(u.txid).toLowerCase())), complete: list.complete } : null;
-    return { tip: t, states, mined, byMain, proven };
+    return { tip: t, states, mined, from, proven };
   }
 }
