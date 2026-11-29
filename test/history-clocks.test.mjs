@@ -367,10 +367,14 @@ const HIGH = 999_999_999;
   for (let t = 5_996; t <= 6_001; t++) await h.pass({ main: host({ up: false }), backup: host({ tip: t }) });
   await h.pass({ main: host({ tip: 6_001 }), backup: host() });
   check(`(10) paired: an honest outage's notice that the main host's clock bears out stays (${clocks(await h.row())})`, (await h.row()).stuck === true);
+  // a stored goneTip above the main host's tip: its "spent" at two tips must still mark the row gone
   const g = world();
-  await g.store.set(histKey(ADDR), [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: [], goneTip: HIGH }]);
-  await g.pass({ main: host({ tip: 6_000, status: { [TX]: { state: "unknown", definite: true } } }), backup: host() });
-  check(`(10) a stored goneTip above the main host's tip is unset (${(await g.row()).goneTip})`, !((await g.row()).goneTip > 6_000));
+  const spent = { [TX]: { state: "unknown", definite: true } };
+  await g.store.set(histKey(ADDR), [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: ["0x" + "5e".repeat(32) + ":0"], goneTip: HIGH }]);
+  await g.pass({ main: host({ tip: 6_000, status: spent }), backup: host() });
+  await g.pass({ main: host({ tip: 6_001, status: spent }), backup: host() });
+  const gr = await g.row();
+  check(`(10) a stored goneTip above the main host's tip counts as unset: its "spent" at two tips marks the row gone (goneTip ${gr.goneTip}, gone ${gr.gone})`, gr.gone === true && gr.goneTip === 6_000);
   const e = world();
   await e.store.set(histKey(ADDR), [{ type: "consolidate", txid: TX, ts: Date.now(), amount: 10, fee: 1, inputs: [], subTip: 5_995 }]);
   await e.pass({ main: host({ up: false }), backup: host({ tip: 6_000, status: { [TX]: { state: "mined", height: 5_999 } } }) });

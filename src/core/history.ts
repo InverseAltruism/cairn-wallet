@@ -385,8 +385,8 @@ export class TxHistory {
         const id = String(e.txid).toLowerCase();
         const st = reads.states.get(id) ?? null;
         // A stored clock is believed only up to the main host's own tip: one above it (another host's, written by an
-        // older wallet) counts as never set.
-        if (mainPass && reads.tip != null) for (const c of ["chkTip", "subTip", "claimTip"]) if (Number(e[c]) > reads.tip) { delete e[c]; dirty = true; }
+        // older wallet) counts as never set; one rule for every stored height.
+        if (mainPass && reads.tip != null) for (const c of ["chkTip", "subTip", "claimTip", "goneTip"]) if (Number(e[c]) > reads.tip) { delete e[c]; dirty = true; }
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
         // A coin set says a row is still open only when it is the main host's, or another default's while the main host
         // gave no reading this pass (its tip read failed); a user's server's never does (its pass writes nothing below).
