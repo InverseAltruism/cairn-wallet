@@ -4,8 +4,9 @@
 // cannot see what replyOfError is given here.
 //   The main host reset mid-body, or stalled mid-body past the read's 1.5 s timer (before U_WAIT_MS), with the second
 //   host down: the user's server is asked and answers, because a transport or timeout failure admits it; a proven read
-//   whose main host stalls opens the main host's window. A complete body of the wrong shape, cut off, or not JSON stays
-//   malformed: the user's server is not asked and the read fails. Paired: the main host healthy answers alone.
+//   whose main host stalls opens the main host's window. A complete body of the wrong shape, cut off, or not JSON is
+//   malformed (the read's error a TypeError or SyntaxError, not a NetError): a server not working, so the user's server
+//   is asked and answers. Paired: the main host healthy answers alone.
 // firstAnswer reads the fixed default list, so the hosts here are loopback ones passed to askHosts, each with its own
 // path on this file's server (127.0.0.1, a port the OS picks); the second host is a closed port. Each read starts past
 // every window (the page's clock moved two minutes).
@@ -104,7 +105,7 @@ try {
   t.check(`a proven read whose main host stalls mid-body opens its window: the next read asks the second first (${next})`, next.startsWith("A2"));
   for (const mode of ["shape", "truncated", "notjson"]) {
     const bad = await run(mode);
-    t.check(`a ${mode === "shape" ? "wrong-shaped" : mode === "truncated" ? "cut-off" : "non-JSON"} complete body from the main host stays malformed: the user's server not asked, the read fails (${JSON.stringify(bad)})`, !bad.asked.includes("U") && bad.failed === true && /TypeError|SyntaxError/.test(bad.errors.A1 ?? "") && !/NetError/.test(bad.errors.A1 ?? ""));
+    t.check(`a ${mode === "shape" ? "wrong-shaped" : mode === "truncated" ? "cut-off" : "non-JSON"} complete body from the main host is malformed, a server not working: the user's server answers (${JSON.stringify(bad)})`, bad.asked === "A1 A2 U" && bad.by === "U" && bad.value === "9" && /TypeError|SyntaxError/.test(bad.errors.A1 ?? "") && !/NetError/.test(bad.errors.A1 ?? ""));
   }
   const ok = await run("ok");
   t.check(`paired: the main host healthy answers alone (${JSON.stringify(ok)})`, ok.asked === "A1" && ok.by === "A1" && ok.value === "7");

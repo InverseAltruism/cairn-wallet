@@ -40,25 +40,28 @@ export type First = "defaults" | "user";
 export type HostReply<T> =
   | { answer: T }
   | { busy: number | null }
-  | { noAnswer: "transport" | "timeout" | "redirect" | "5xx" }
+  | { noAnswer: "transport" | "timeout" | "redirect" | "5xx" | "4xx" }
   | { wrong: "malformed" | "proof" };
 /** The deciding host travels with the value. `parties` is the result of a names request: every answering party. */
 export type Decided<T> = { value: T; host: Host; later: () => Later<T>[] } | { busy: Host[] } | { failed: true } | { parties: { value: T; host: Host }[] };
 /** Another default host's reply to a decided read, and `stop`, which aborts that host's request. */
 export type Later<T> = { host: Host; reply: Promise<HostReply<T>>; stop: () => void };
 
-export type ReplyClass = "transport" | "timeout" | "redirect" | "5xx" | "busy" | "malformed" | "proof" | "answer";
+export type ReplyClass = "transport" | "timeout" | "redirect" | "5xx" | "4xx" | "busy" | "malformed" | "proof" | "answer";
 /** answer: it answers (a party for names). next: no answer; the user's server may still
  *  answer. busy: no answer, and the user's server is not asked nor made the sole party; with no answer the request is
- *  busy. wrong: no answer, and the user's server is not asked; with no answer the request fails. invalid: a reply the
- *  table does not admit for the kind; askHosts rejects. Every non-answer moves to the next default host. */
-export type Cell = "answer" | "next" | "busy" | "wrong" | "invalid";
+ *  busy. invalid: a reply the table does not admit for the kind; askHosts rejects. Every non-answer moves to the next
+ *  default host. */
+export type Cell = "answer" | "next" | "busy" | "invalid";
 
-/** The default order's table (the WL3 design note, section 2): one row per kind, one cell per reply class. */
+/** The default order's table (the WL3 design note, section 2): one row per kind, one cell per reply class. `busy` is a
+ *  429, a working server refusing this client, and keeps the user's server out where it says so; a status the route
+ *  gives no meaning (`4xx`) or a body that is not the route's reply (`malformed`) is a server not working, like a
+ *  transport failure or a 5xx: a parking page, a blocking proxy or a gone route must not lock the user's server out. */
 export const TABLE: { readonly [K in Kind]: { readonly [C in ReplyClass]: Cell } } = {
-  unprovable: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "wrong", proof: "invalid", answer: "answer" },
-  proven: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "next", malformed: "next", proof: "next", answer: "answer" },
-  names: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
+  unprovable: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", "4xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
+  proven: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", "4xx": "next", busy: "next", malformed: "next", proof: "next", answer: "answer" },
+  names: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", "4xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
 };
 
 export function classOf<T>(r: HostReply<T>): ReplyClass {
@@ -75,7 +78,7 @@ export function replyOfError(e: unknown): HostReply<never> {
     if (e.cls === "cap") return { wrong: "malformed" };
     return { noAnswer: e.cls === "origin" ? "transport" : e.cls };
   }
-  if (e instanceof StatusError) return e.status >= 500 ? { noAnswer: "5xx" } : { busy: e.retryAfter };
+  if (e instanceof StatusError) return e.status >= 500 ? { noAnswer: "5xx" } : e.status === 429 ? { busy: e.retryAfter } : { noAnswer: "4xx" };
   // The vendored client's own timer (before or after the headers) raises the platform's TimeoutError or AbortError.
   const name = (e as Error)?.name;
   if (name === "TimeoutError" || name === "AbortError") return { noAnswer: "timeout" };
@@ -93,8 +96,9 @@ const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5x
  * to its HEDGE_MS after the second); the main host last for BACKUP_FIRST_MS after it failed or another default answered first (a proven
  * read opens that window only on its transport, timeout, redirect or 5xx). The user's server only when every default's
  * reply admits it, or for an unprovable read when no default answered within U_WAIT_MS, or within HEDGE_MS for
- * BACKUP_FIRST_MS after the user's server decided an unprovable read every default failed by transport, timeout,
- * redirect or 5xx (per kind; any default answer ends it; the user's server is still asked only while every default
+ * BACKUP_FIRST_MS after the user's server decided an unprovable read every default failed by not working (every
+ * default's reply the next host's: a transport failure, a timeout, a redirect, a 5xx, a 4xx other than 429 or a
+ * malformed body; per kind; any default answer ends it; the user's server is still asked only while every default
  * reply admits it); at once when there is no default; a proven read asks it as the
  * last host; with no host at all the request fails at once. names asks every host at once, and once every default
  * replied and one answered, waits HEDGE_MS more for the user's server.
@@ -127,7 +131,6 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
   return new Promise((resolve, reject) => {
     const asked = new Map<Host, { reply: Promise<HostReply<T>>; ctl: AbortController }>();
     const cells = new Map<Host, Cell>();
-    const classes = new Map<Host, ReplyClass>();
     const parties: { value: T; host: Host }[] = [];
     let nextDefault = 0, userAsked = false, settled = false, pending = 0, byUser = false;
     let hedge: ReturnType<typeof setTimeout> | undefined, wait: ReturnType<typeof setTimeout> | undefined;
@@ -143,9 +146,10 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
     // The user's server may answer only while no default answered and every default reply so far admits it.
     const userAdmitted = () => defaultReplies().every((c) => c === "next");
     const allDefaultsReplied = () => defaults.every((h) => cells.has(h));
-    // Invariant 22: the user's server decided an unprovable read that every default failed by not working.
+    // Invariant 22: the user's server decided an unprovable read that every default failed by not working (each
+    // default's reply admitted it).
     const checkSoon = () => {
-      if (byUser && defaults.length > 0 && allDefaultsReplied() && defaults.every((h) => NOT_WORKING.has(classes.get(h)!))) userSoonUntil[kind] = Date.now() + BACKUP_FIRST_MS;
+      if (byUser && defaults.length > 0 && allDefaultsReplied() && defaultReplies().every((c) => c === "next")) userSoonUntil[kind] = Date.now() + BACKUP_FIRST_MS;
     };
     const askUser = () => { if (!user || userAsked) return; userAsked = true; ask(user); };
     const startNextDefault = () => {
@@ -171,8 +175,6 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
       if (!userAsked && user && !userFirst && (userLast || userAdmitted()) && allDefaultsReplied()) { askUser(); return; }
       // names: a busy default keeps the user's server from being the sole party.
       if (parties.length && (kind !== "names" || parties.some((p) => p.host.role === "default") || !defaultReplies().includes("busy"))) { finish({ parties }); return; }
-      const all = [...cells.values()];
-      if (all.includes("wrong")) { finish({ failed: true }); return; }
       const busy = [...cells].filter(([, c]) => c === "busy").map(([h]) => h);
       finish(busy.length ? { busy } : { failed: true });
     };
@@ -191,7 +193,6 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         const cls = classOf(reply), cell: Cell | undefined = (row as Partial<Record<string, Cell>>)[cls];
         if (cell === undefined || cell === "invalid") { fail(new Error(`askHosts: a ${String(cls)} reply is not admitted for a ${kind} request`)); return; }
         cells.set(h, cell);
-        classes.set(h, cls);
         // The windows move on every reply the read weighed, one after the decision included.
         if (hedged && h.clearsMarks && h.role === "default") {
           // A proven read opens the main host's window only when it is not working: a 4xx, a malformed body or a
@@ -245,7 +246,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
  * server and the defaults (askHosts, the default order) are asked at once. The user's server's answer decides when it
  * comes; a default's answer decides once the user's server has not answered within HEDGE_MS of the start (at once
  * while its window is open, A3), and then opens that window; its answer, even late, ends it. A reply of the user's
- * server other than an answer leaves the read to the defaults and opens its window, except a busy one (a 4xx). `defaults` is the defaults' own decision, handed along
+ * server other than an answer leaves the read to the defaults and opens its window, except a 4xx (a 429 or any other). `defaults` is the defaults' own decision, handed along
  * for the call site's comparison. Without a user's server it is askHosts.
  */
 export function askBeside<T>(read: (host: Host, signal: AbortSignal) => Promise<HostReply<T>>, hosts: readonly Host[] = hostList()): Promise<{ decided: Decided<T>; defaults: Promise<Decided<T>> }> {
@@ -268,9 +269,9 @@ export function askBeside<T>(read: (host: Host, signal: AbortSignal) => Promise<
     read(user, new AbortController().signal).then((reply) => {
       userDone = true;
       if ("answer" in reply) { userLastUntil = 0; clearTimeout(timer); finish({ value: reply.answer, host: user, later: () => [] }); return; }
-      // A refusal or "not found" (a 4xx, busy) is the server's word on this request, not a sign it is not working: an
-      // honest server's 404 for a name nobody holds moves no window.
-      if (classOf(reply) !== "busy") userLastUntil = Date.now() + BACKUP_FIRST_MS;
+      // The user's server's own 4xx (a 429, a 404 for a name nobody holds, a 403 or 400 refusing the request) is its word
+      // on this request, not a sign it is not working: it moves no window.
+      if (classOf(reply) !== "busy" && classOf(reply) !== "4xx") userLastUntil = Date.now() + BACKUP_FIRST_MS;
       byDefaults();
     }, (e: unknown) => { console.warn("[hosts] the user's server's read threw:", e); userDone = true; userLastUntil = Date.now() + BACKUP_FIRST_MS; byDefaults(); });
     defaults.then((d) => { fromDefaults = d; byDefaults(); }, (e: unknown) => { clearTimeout(timer); if (!settled) { settled = true; reject(e); } });

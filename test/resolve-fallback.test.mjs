@@ -30,7 +30,8 @@ function mkResolveStub({ primary, clarvis }) {
   return { fetch: wrapped, stats };
 }
 const okBody = (extra = {}) => ({ ok: true, status: 200, json: async () => ({ addr: ADDR, via: "nset", owner: ADDR, ...extra }) });
-const s404 = () => ({ ok: false, status: 404, json: async () => ({ error: "not found" }) });
+// the resolver's own "not registered" body (csd-sdk replica readResolve; ok false and the name since 2026-06)
+const s404 = () => ({ ok: false, status: 404, json: async () => ({ ok: false, error: "name not found: alice.csd is not registered", name: "alice" }) });
 const s500 = () => ({ ok: false, status: 500, json: async () => ({ error: "boom" }) });
 const boom = () => { throw new Error("network down"); };
 
