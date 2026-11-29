@@ -1,6 +1,6 @@
 // Where a request leaves the wallet. Every request goes through netFetch, which checks the origin it is given against
 // sources.ts; a redirect's hops are confined by the manifest's connect-src. The build and test/net-tripwire.test.mjs
-// fail on any other way out (scripts/check-net.mjs).
+// fail on a request written the usual ways outside it (scripts/check-net.mjs); connect-src confines the rest.
 import { isLoopbackUrl, originAllowed } from "./sources.js";
 import { CsdClient } from "../vendor/cairnx-spv.js";
 
@@ -57,9 +57,9 @@ const NULL_BODY = new Set([204, 205, 304]);
  * reason is thrown as it is; returns when the headers arrive, with the status, headers, url, type and redirected of
  * the answer and its body capped at `capBytes` (CAP_BYTES for a remote host, none for a node on this computer, unless
  * the caller names one): a body over it errors NetError "cap" when read. An opaque response and a response without a
- * body pass through untouched. A failure, before the headers or while the body is read, is a NetError carrying the
- * platform's error (the caller's own abort: its reason as it is); a body-phase TimeoutError or AbortError keeps its
- * name.
+ * body pass through untouched. A failure, before the headers or while the body is read (json(), text(), arrayBuffer()
+ * or the body's reader), is a NetError carrying the platform's error (the caller's own abort: its reason as it is); a
+ * body-phase TimeoutError or AbortError keeps its name.
  */
 export async function netFetch(url: string, init: NetInit): Promise<Response> {
   if (!originAllowed(url)) throw new NetError("origin", url, `${url}: not a host this wallet uses`);
@@ -89,9 +89,38 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
     throw new NetError("transport", url, `${url}: HTTP ${r.status}`);
   }
   const over = (n: number) => new NetError("cap", url, `${url}: body over ${capBytes} bytes (${n})`);
+  // Chrome's own body methods report any error of a stream built here as its TypeError "Failed to fetch", whatever the
+  // stream was failed with; Node passes the error through. So the answer reads its own body through the stream's
+  // reader: json(), text() and arrayBuffer() give a caller what the stream was failed with in every runtime. bodyUsed
+  // and body are the platform's; a second read is the platform's TypeError. blob(), formData(), bytes() and clone()
+  // would give Chrome's rewrapped error, and no caller uses them: they throw.
   const wrap = (stream: ReadableStream<Uint8Array>): Response => {
     const out = new Response(stream, { status: r.status, statusText: r.statusText, headers: r.headers });
-    Object.defineProperties(out, { url: { value: r.url }, redirected: { value: r.redirected }, type: { value: r.type } });
+    const read = async (): Promise<Uint8Array> => {
+      if (out.bodyUsed) throw new TypeError(`${url}: the body was already read`);
+      const reader = stream.getReader();
+      const parts: Uint8Array[] = [];
+      let n = 0;
+      for (;;) {
+        const x = await reader.read();
+        if (x.done) break;
+        parts.push(x.value);
+        n += x.value.byteLength;
+      }
+      const all = new Uint8Array(n);
+      let at = 0;
+      for (const p of parts) { all.set(p, at); at += p.byteLength; }
+      return all;
+    };
+    const text = async (): Promise<string> => new TextDecoder().decode(await read());
+    const unread = (name: string) => (): never => { throw new TypeError(`${url}: ${name}() is not offered; read json(), text() or arrayBuffer()`); };
+    Object.defineProperties(out, {
+      url: { value: r.url }, redirected: { value: r.redirected }, type: { value: r.type },
+      text: { value: text },
+      json: { value: async (): Promise<unknown> => JSON.parse(await text()) },
+      arrayBuffer: { value: async (): Promise<ArrayBuffer> => (await read()).buffer as ArrayBuffer },
+      blob: { value: unread("blob") }, formData: { value: unread("formData") }, bytes: { value: unread("bytes") }, clone: { value: unread("clone") },
+    });
     return out;
   };
   // A declared length over the cap: the answer still comes with its status; nothing of the body is read, and reading
