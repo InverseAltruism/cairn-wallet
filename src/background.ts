@@ -244,6 +244,11 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "exportMnemonic": return wallet.exportMnemonic(args[0]);
     case "setRpc": return wallet.setRpc(args[0]);
     case "setApi": return wallet.setApi(args[0]);
+    // The user's server (Settings): popup-only, in neither list below, so no page can check, set, order, remove or read it.
+    case "checkServer": return wallet.checkServer(args[0]);
+    case "setServer": return wallet.setServer(args[0]);
+    case "setServerFirst": return wallet.setServerFirst(args[0]);
+    case "removeServer": return wallet.removeServer();
     case "rpcList": return wallet.rpcList();
     case "addRpc": return wallet.addRpc(args[0]);
     case "removeRpc": return wallet.removeRpc(args[0]);

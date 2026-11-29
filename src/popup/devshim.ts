@@ -62,6 +62,10 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "exportMnemonic": return w.exportMnemonic(args[0]);
     case "setRpc": return w.setRpc(args[0]);
     case "setApi": return w.setApi(args[0]);
+    case "checkServer": return w.checkServer(args[0]);
+    case "setServer": return w.setServer(args[0]);
+    case "setServerFirst": return w.setServerFirst(args[0]);
+    case "removeServer": return w.removeServer();
     case "rpcList": return w.rpcList();
     case "addRpc": return w.addRpc(args[0]);
     case "removeRpc": return w.removeRpc(args[0]);

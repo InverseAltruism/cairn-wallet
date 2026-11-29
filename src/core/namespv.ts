@@ -44,7 +44,7 @@ import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type 
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
 import { askHosts, mainNotWorking, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
-import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
+import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, serving, type Host } from "./sources.js";
 import type { HostChecks } from "./hostcheck.js";
 import { patchRuleH, type HostCheckState, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
 import { answersOf, askLift, groupOf, machinesOf, marksOf, routeKey, usedBy, verdictOf, type Answers, type LiftOutcome, type NameParty, type Served, type UserAlone } from "./nameverdict.js";
@@ -901,7 +901,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // list, not another party); a node on this computer is the one host of the node reads, a loopback API of the pages.
   const listed = opts.hosts ?? hostList();
   const nodeHosts = rpcBase === DEFAULT_RPC ? listed : null;
-  const headerHosts = isLoopbackUrl(headersBase) ? null : listed;
+  const headerHosts = isLoopbackUrl(headersBase) ? null : serving("headers", listed);
   // One read down `hosts` (askHosts `kind`, the default order, with no host moved for rule H: proof of work and the
   // proofs decide these reads), or at the one base. The value comes with the base that gave it, and down the list
   // with askHosts' deciding host and `later`.

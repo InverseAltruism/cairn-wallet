@@ -13,7 +13,7 @@ import { renderPending } from "./popup-pending.js";
 import { renderHistory } from "./popup-history.js";
 import { renderSealed } from "./popup-publish.js";
 import { renderReceive } from "./popup-receive.js";
-import { showRpcMoved } from "./popup-settings.js";
+import { renderNetworkSettings, showRpcMoved } from "./popup-settings.js";
 
 export async function render() {
   const st = await call("status");
@@ -31,8 +31,7 @@ export async function render() {
   $("addr").innerHTML = groupedAddr(String(st.addr || ""));
   if (st.addr !== curAddr) { setCurAddr(st.addr); clearSendDrafts(); invalidateAccountViews(); forgetBalance(); paintAvatar(null, curAddr); } // new account: old rows inert, reset identity + balance tween base
   if (st.addr) ($("addr-explorer") as HTMLAnchorElement).href = explorerLink(currentExplorer, "addr", st.addr);
-  (($("set-api") as HTMLInputElement)).value = st.api;
-  (($("set-tradeapi") as HTMLInputElement)).value = st.tradeApi || "";
+  renderNetworkSettings(st);
   // The header sync starts once the balance has its answer, so no header request goes before the balance request
   // (invariant 10 of the WL2 design); refreshBalance settles on a failed read too. Fire-and-forget; the wallet
   // self-heals a failed warm on the real call.

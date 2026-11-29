@@ -172,6 +172,7 @@
   }
   .callout { padding: var(--ui-space-3); background: var(--ui-sunken); color: var(--ui-ink); }
   .callout.caution { background: var(--ui-warn-tint); }
+  .callout.danger { background: var(--ui-down-tint); }
   .callout.caution b { color: var(--ui-warn); }
   /* review check rows: the tint and the icon carry the tier (positive, caution, danger); the text stays ink-2 */
   .warn { display: flex; flex-direction: column; gap: var(--ui-space-2); }

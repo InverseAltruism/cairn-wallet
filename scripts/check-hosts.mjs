@@ -11,8 +11,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-/** Hosts named in source that the wallet opens in a tab and never fetches. */
-export const NEVER_FETCHED = new Set(["explorer.computesubstrate.org"]);
+/** Hosts named in source that the wallet never fetches: one it opens in a tab, and the server field's example. */
+export const NEVER_FETCHED = new Set(["explorer.computesubstrate.org", "node.example.org"]);
 /** Hosts the wallet fetches that are not in host_permissions (named here so adding one is a reviewed decision). */
 export const CORS_HOSTS = Object.freeze([]);
 

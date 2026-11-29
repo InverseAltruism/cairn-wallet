@@ -6,7 +6,7 @@ import { verifyNameUnion, fetchNameUnion, type NameVerification, type SpvSource,
 import { answersOf, cautious, marksOf, usedBy, verdictOf, type LiftOutcome, type Served, type UserAlone } from "./nameverdict.js";
 import { evaluateHintSetSkip, sortHintPairs, type HintSetEntry } from "./namecache.js";
 import type { KeptVerdict } from "./nameverdict.js";
-import { CLARVIS_TRADE_API, TRADE_PATH, first, hostList, originOf, routeOf, type Host } from "./sources.js";
+import { CLARVIS_TRADE_API, TRADE_PATH, first, hostList, originOf, routeOf, serving, type Host } from "./sources.js";
 import { HEDGE_MS, askBeside, askHosts, replyOfError, type HostReply } from "./hosts.js";
 import { StatusError } from "./net.js";
 import { foregroundFetch } from "./netgate.js";
@@ -83,7 +83,9 @@ async function servedResolve(wallet: NameIo, nm: string): Promise<{ got: ServedB
         return j && (j.lapsed === true || servedAddr(j)) ? { answer: j } : { wrong: "malformed" };
       } catch (e) { return replyOfError(e); }
     };
-    const d = first() === "user" ? (await askBeside(read)).decided : await askHosts("unprovable", "defaults", read);
+    // A user's server without the name routes is not asked (a bare node answers no /resolve).
+    const hosts = serving("names");
+    const d = first() === "user" ? (await askBeside(read, hosts)).decided : await askHosts("unprovable", "defaults", read, hosts);
     return "value" in d ? { got: d.value, host: d.host } : null;
   }
   let r: Response | null = null;
