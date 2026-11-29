@@ -131,7 +131,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
     let hedge: ReturnType<typeof setTimeout> | undefined, wait: ReturnType<typeof setTimeout> | undefined;
     const stopTimers = () => { clearTimeout(hedge); clearTimeout(wait); hedge = wait = undefined; };
     const later = (decider: Host) => (): Later<T>[] => inHostOrder.filter((h) => h !== decider).map((h) => {
-      if (!asked.has(h)) ask(h);
+      if (!asked.has(h)) ask(h, true);
       const a = asked.get(h)!;
       return { host: h, reply: a.reply, stop: () => a.ctl.abort() };
     });
@@ -174,7 +174,8 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
       const busy = [...cells].filter(([, c]) => c === "busy").map(([h]) => h);
       finish(busy.length ? { busy } : { failed: true });
     };
-    function ask(h: Host): void {
+    // `afterDecision`: a request later() makes once the read was decided; it is no reply of the read and moves no window.
+    function ask(h: Host, afterDecision = false): void {
       pending++;
       const ctl = new AbortController();
       let p: Promise<HostReply<T>>;
@@ -182,13 +183,14 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
       asked.set(h, { reply: p, ctl });
       p.then((reply) => {
         pending--;
-        // A request the wallet stopped (later()'s stop) is no reply: it moves no window and counts as no class.
-        if (ctl.signal.aborted) return;
+        // A request the wallet stopped (later()'s stop), or one later() made after the decision, is no reply of the read:
+        // it moves no window and counts as no class.
+        if (ctl.signal.aborted || afterDecision) return;
         const cls = classOf(reply), cell: Cell | undefined = (row as Partial<Record<string, Cell>>)[cls];
         if (cell === undefined || cell === "invalid") { fail(new Error(`askHosts: a ${String(cls)} reply is not admitted for a ${kind} request`)); return; }
         cells.set(h, cell);
         classes.set(h, cls);
-        // The windows move on every reply, one after the decision included.
+        // The windows move on every reply the read weighed, one after the decision included.
         if (hedged && h.clearsMarks && h.role === "default") {
           // A proven read opens the main host's window only when it is not working: a 4xx, a malformed body or a
           // failed proof there can be caused at will by a hint for a block the main host does not hold.

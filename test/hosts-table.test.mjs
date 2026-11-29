@@ -28,6 +28,8 @@
 //   (17) fix round 1: a request the wallet stopped (later()'s stop) moves no window (the review's E1 and B3); a proven
 //       read in the user's order opens U's window only on not-working classes (E2); later() in host order inside the
 //       main host's window; the preference window kept per kind; none opened without a default.
+//   (18) a request later() makes after the decision moves no window, either way (the second read's two sequences); a
+//       late reply the read itself weighed still does.
 //   (16) three defaults: the next at HEDGE_MS, or at once when the latest one asked fails: the main host failing
 //       before, just after and long after the second was started, the second failing as the latest asked and while
 //       the third is pending.
@@ -578,6 +580,46 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } }, [U]);
   const noDefault = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(17) a read with no default opens no preference window (${noDefault.asked})`, noDefault.asked.endsWith(` U@${U_WAIT_MS}`));
+}
+
+// (18) a request later() makes after the read was decided is no reply of the read: it moves no window, either way. The
+// second read review's two sequences with today's two hosts (the proposal read's others(), a send's second selection):
+// (a) the main host fails, its window opens; a read 1 s later is decided by the second host, and later() then asks the
+//     main host, which answers: the window stays open, so a read 5 s after that still asks the second host first;
+// (b) the window opens as in (a); a read 50 s later is decided by the second host, later() asks the main host, which
+//     fails: the window is not opened again, so a read 20 s after that (past the first window's end) asks the main
+//     host first.
+// Each step is one read on the virtual clock, run for `ms`; `thenLater` calls later() and waits for its replies.
+{
+  const two = [A1, A2];
+  const step = async (script, ms, thenLater = false) => {
+    const t0 = now, asked = [];
+    let result;
+    askHosts("unprovable", "defaults", (h) => {
+      asked.push(`${nameOf(h)}@${now - t0}`);
+      const s = script[nameOf(h)];
+      return s ? new Promise((res) => setTimeout(() => res(s.reply), s.after ?? 10)) : new Promise(() => undefined);
+    }, two).then((r) => { result = r; });
+    await runUntil(t0 + 100);
+    if (thenLater && result && "later" in result) { for (const l of result.later()) l.reply.then(() => undefined, () => undefined); }
+    await runUntil(t0 + ms);
+    return asked.join(" ");
+  };
+  now += BACKUP_FIRST_MS + 1_000;
+  await step({ A1: { reply: REPLY["5xx"] }, A2: { reply: { answer: "a2" } } }, 1_000);
+  const decided = await step({ A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } }, 5_000, true);
+  const a = await step({ A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } }, 100);
+  check(`(18a) the main host's answer to later() after the decision leaves its window open: the next read asks the second host first (${decided} | ${a})`, decided.startsWith("A2@0") && decided.includes("A1@") && a.startsWith("A2@0"));
+  now += BACKUP_FIRST_MS + 1_000;
+  await step({ A1: { reply: REPLY["5xx"] }, A2: { reply: { answer: "a2" } } }, 50_000);
+  const decidedB = await step({ A1: { reply: REPLY["5xx"] }, A2: { reply: { answer: "a2" } } }, 20_000, true);
+  const b = await step({ A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } }, 100);
+  check(`(18b) the main host's failure to later() after the decision opens no window: a read past the first window asks the main host first (${decidedB} | ${b})`, decidedB.startsWith("A2@0") && decidedB.includes("A1@") && b.startsWith("A1@0"));
+  // paired: a reply the read itself weighed still moves the window, one after the decision included (A3)
+  now += BACKUP_FIRST_MS + 1_000;
+  await step({ A1: { reply: { answer: "a1" }, after: 2_000 }, A2: { reply: { answer: "a2" } } }, 3_000);
+  const c = await step({ A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } }, 100);
+  check(`(18) paired: the main host's late answer to a read it was asked in still ends its window: the next read asks it first (${c})`, c.startsWith("A1@0"));
 }
 
 done("hosts-table");
