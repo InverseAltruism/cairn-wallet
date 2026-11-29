@@ -916,9 +916,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // A run of header pages has one host. With a default API it is taken from the host list: the defaults, the main host
   // last while it is not working (hosts.ts mainNotWorking), then the user's server. A 429 or a 502/503 is answered on
   // that host by its own retries (headersFrom), as with one host; the run moves to the next host, for this page and the
-  // rest of the run, only when its host is not working (transport, timeout, redirect, a 5xx after those retries, or a
-  // 4xx other than 429), never on a 429, a malformed page or a chain the wallet refuses. With a loopback API, that host
-  // alone.
+  // rest of the run, only when its host is not working (transport, timeout, redirect, a 5xx after those retries, a 4xx
+  // other than 429, or a page that is not the route's reply: not JSON, not dense, over the size cap), never on a 429 or
+  // a chain the wallet refuses. With a loopback API, that host alone.
   type HeaderPage = (from: number, count: number, cancel?: AbortSignal) => Promise<{ header: BlockHeader; hash: string }[]>;
   const pageRun = (): HeaderPage => {
     if (!headerHosts) return headersFrom(headersBase);
@@ -932,7 +932,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
         if (!host) throw new Error("/api/headers: no host");
         try { return await headersFrom(host.origin)(from, count, cancel); }
         catch (e) {
-          if (cancel?.aborted || !live() || mine + 1 >= hosts.length || !("noAnswer" in replyOfError(e))) throw e; // MUTATE_NEXT_ON_NOT_WORKING
+          const r = replyOfError(e);
+          if (cancel?.aborted || !live() || mine + 1 >= hosts.length || !("noAnswer" in r || ("wrong" in r && r.wrong === "malformed"))) throw e; // MUTATE_NEXT_ON_NOT_WORKING
           if (at === mine) at = mine + 1;
         }
       }

@@ -8,8 +8,10 @@
 //   (3) both hosts strip it: null, the lane's could-not-read answer (VERIFY_UNAVAILABLE at the preflight).
 //   (4) a listed fill stripped on the first host: the second host's body counts it; on one host the lane answers null.
 //       The same with the fill mined in the offer's own block (bound with the offer, inside the host loop).
+//   (5) a parked main host (200 with an HTML page on every route): the fill check's own source build takes the header
+//       pages from the second host and the seller is proven.
 // Mutations (each red): bodyAltered false for unsigned (2, 4); the fill sites ignoring an altered record (4); a fill in
-// the offer's own block left out of the offer block's bind (4).
+// the offer's own block left out of the offer block's bind (4); a malformed page not moving the run (5).
 // Run: npx tsx test/fill-body-hosts.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -31,11 +33,13 @@ const H2 = { origin: "http://127.0.0.1:24", zone: "a.test", machine: "m2", role:
 const who = (u) => (u.startsWith(H2.origin) ? "H2" : "H1");
 const asked = { H1: [], H2: [] };
 const strip = { H1: false, H2: false };
+let parked = false;   // the main host answers 200 with an HTML page on every route
 const stripped = structuredClone(OFFER.block);
 stripped.txs.find((t) => t.txid === OFFER.offerId).inputs[0].script_sig = "0x";
 globalThis.fetch = async (url, init) => {
   const u = String(url), h = who(u);
   asked[h].push(u.replace(/^https?:\/\/[^/]+/, ""));
+  if (parked && h === "H1") return new Response("<html><body>This domain is parked</body></html>", { status: 200, headers: { "content-type": "text/html" } });
   const m = /\/block\/(0x[0-9a-f]{64})$/.exec(u);
   if (m && strip[h] && heightOfHash(m[1]) === OFFER.height) return new Response(JSON.stringify(stripped), { status: 200, headers: { "content-type": "application/json" } });
   return fixture(url, init);
@@ -53,6 +57,15 @@ const one = await lane(true, false);
 check(`(2) the main host strips the offer's scriptSig: the seller proven from the second host (${one.r?.seller}; ${one.h2.join(" ")})`, one.r?.seller === OFFER.seller && one.h2.length === 1 && /\/block\/0x/.test(one.h2[0]));
 const both = await lane(true, true);
 check(`(3) both hosts strip it: the lane's could-not-read answer (${JSON.stringify(both.r)})`, both.r === null);
+{
+  // (5) the fill check builds its own source (no earlier read opened the main host's window) on a parked main host
+  parked = true; strip.H1 = false; strip.H2 = false;
+  asked.H1.length = 0; asked.H2.length = 0;
+  const r = await provenOfferPayto({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, anchors: FIX_ANCHORS, hosts: [H1, H2], offerId: OFFER.offerId, offerHeight: OFFER.height });
+  parked = false;
+  check(`(5) a parked main host, the fill check's own build: the seller proven from the second host (${r?.seller}; the second asked ${asked.H2.filter((x) => x.includes("/api/headers/")).length} pages)`,
+    r?.seller === OFFER.seller && asked.H2.some((x) => x.includes("/api/headers/")));
+}
 globalThis.fetch = fixture;
 
 // (4) a listed fill on the offer-id lane, the rig's two-host source over real signed records.
