@@ -107,7 +107,7 @@ export async function refreshBalance(settleIn = 0) {
     const b = await call("balance");
     if (seq !== balSeq) return;                // a newer refresh superseded this one
     void updateMergePending(b.utxos, b.via, b.host);   // piggybacks the utxos this fetch already carried
-    void paintNotice();
+    void paintNotice(true);
     el.classList.remove("loading", "stale", "failed");
     const note = $("bal-note") as HTMLElement;
     const noteKey = balanceNoteKey(b);
@@ -136,22 +136,23 @@ export async function refreshBalance(settleIn = 0) {
       requestAnimationFrame(step);
     }
   }
-  catch { if (seq === balSeq) { balanceFailed(); void paintNotice(); } }
+  catch { if (seq === balSeq) { balanceFailed(); void paintNotice(false); } }
 }
-// [M13] or [M14] once Cairn's servers have failed every read for 7 days (core/silence.ts), asked after each balance
-// read, the latest read the notice weighs. Memory and storage only: no request.
+// [M13], [M13_DOWN] or [M14] once Cairn's servers have failed every read for 7 days (core/silence.ts), asked after each
+// balance read, the latest read the notice weighs; `answered`: the balance read got an answer (with Cairn's servers
+// failing, the saved server's). Memory and storage only: no request.
 $("silence-add").textContent = NOTICE_BUTTONS.add;
 $("silence-help").textContent = NOTICE_BUTTONS.help;
 $("silence-add").addEventListener("click", () => { $("btn-settings").click(); ($("server-url") as HTMLInputElement | null)?.focus(); });
 let noticeSeq = 0;
-async function paintNotice() {
+async function paintNotice(answered: boolean) {
   const seq = ++noticeSeq;
   const since: number | null = await call("defaultsNotice").catch((e: unknown) => { console.warn("[popup] the notice was not read:", e); return null; });
   if (seq !== noticeSeq) return;
   const box = $("silence") as HTMLElement;
   box.hidden = typeof since !== "number";
   if (typeof since !== "number") return;
-  const key = serverOrigin ? "M13" : "M14";
+  const key = !serverOrigin ? "M14" : answered ? "M13" : "M13_DOWN";
   const s = sentenceOf(key, undefined, { host: serverOrigin ? hostOf(serverOrigin) : "", day: noticeDay(since) });
   box.className = TONE_CLASS[s.tone];
   box.dataset.line = key;

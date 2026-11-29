@@ -85,8 +85,9 @@ export const SENTENCES = {
   API_LOCAL: { text: "Using {host} on this computer instead of Cairn's server.", tone: "grey", details: "A Cairn API or CairnX API on this computer, saved in Settings by an earlier version." },
   MR_OTHER: { text: "Cairn's server refused this payment. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused and the backup server had not answered in 4 s." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
-  M13: { text: "Cairn's servers are unreachable. Using {host}.", tone: "grey", details: "Every read of Cairn's servers has failed for 7 days or more, the last one included; your server is saved." },
-  M14: { text: "Cairn's servers are unreachable since {day}. Add a server to keep using the wallet.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more, the last one included." },
+  M13: { text: "Cairn's servers are unreachable. Using {host}.", tone: "grey", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, the last one included; your server answered the balance." },
+  M13_DOWN: { text: "Cairn's servers and {host} are unreachable.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, and your server did not answer the balance either." },
+  M14: { text: "Cairn's servers are unreachable since {day}. Add a server to keep using the wallet.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, the last one included. A pause of 3 days without a read starts the count again." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;
 /** [A19]'s two buttons in a send review: the review's Confirm and Back, relabelled while the line is shown. */
