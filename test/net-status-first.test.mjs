@@ -9,7 +9,8 @@
 //   (1d) a declared length over the cap: the status at once at every caller (the name gate, /resolve, the status read,
 //       a content 413, tipAt), the body erroring NetError cap with nothing read.
 //   (1e) replyOfError: a main host stalling or reset mid-body is not working (the user's server answers; a proven read
-//       opens the window); a wrong-shaped or truncated body stays malformed.
+//       opens the window); a wrong-shaped or truncated body is malformed (the user's server answers an unprovable read;
+//       a proven read opens no window).
 //   (2) callers: /resolve's 404 with a broken body is "not registered"; a transaction status 404 with a broken body
 //       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
 //   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
@@ -138,7 +139,8 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
 
 // (1e) replyOfError on a body-phase failure: a main host stalling or reset mid-body is not working, so with the second
 // down the user's server answers, and a proven read opens the main host's window; a body of the wrong shape (a reader
-// TypeError) and a truncated body (SyntaxError) stay malformed, so the user's server is not asked
+// TypeError) and a truncated body (SyntaxError) are malformed: a server not working for an unprovable read too (the user's
+// server answers), but a proven read opens no window on them (a hint for a block the main host lacks can cause one)
 {
   const { askHosts, replyOfError } = await import("../src/core/hosts.ts");
   const { routeOf, A1, A2 } = await import("../src/core/sources.ts");
@@ -169,8 +171,13 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   check(`(1e) a proven read whose main host stalls mid-body opens its window: the next read asks the second first (${asked.map(who).join(" ")})`, who(asked[0] ?? "") === "A2");
   for (const main of ["shape", "truncated"]) {
     const { d, log } = await run("unprovable", main);
-    check(`(1e) paired: a ${main === "shape" ? "wrong-shaped" : "truncated"} body from the main host stays malformed, the user's server not asked (${log}; ${JSON.stringify(d)})`, d.failed === true && !log.includes("U"));
+    check(`(1e) a ${main === "shape" ? "wrong-shaped" : "truncated"} body from the main host, the second down: malformed, a server not working, the user's server answers (${log}; ${JSON.stringify(d)})`, d.value === "7" && d.host === U && log.endsWith("U"));
   }
+  await run("proven", "shape");
+  asked.length = 0;
+  route = (u) => new Response(JSON.stringify({ height: who(u) === "A1" ? 1 : 2 }), { status: 200 });
+  await askHosts("unprovable", "defaults", read, [A1, A2]);
+  check(`(1e) paired: a proven read whose main host sends a wrong-shaped body opens no window: the next read asks it first (${asked.map(who).join(" ")})`, who(asked[0] ?? "") === "A1");
 }
 
 // (2) callers

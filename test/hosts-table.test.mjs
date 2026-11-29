@@ -84,7 +84,7 @@ const HOSTS = [A1, A2, U];
 const nameOf = (h) => (h === A1 ? "A1" : h === A2 ? "A2" : h === U ? "U" : "?");
 const REPLY = {
   transport: { noAnswer: "transport" }, timeout: { noAnswer: "timeout" }, redirect: { noAnswer: "redirect" }, "5xx": { noAnswer: "5xx" },
-  busy: { busy: 30 }, malformed: { wrong: "malformed" }, proof: { wrong: "proof" },
+  "4xx": { noAnswer: "4xx" }, busy: { busy: 30 }, malformed: { wrong: "malformed" }, proof: { wrong: "proof" },
 };
 const replyOf = (cls, who) => (cls === "answer" ? { answer: who.toLowerCase() } : REPLY[cls]);
 
@@ -108,10 +108,12 @@ const partiesOf = (r, ...hs) => Array.isArray(r.result?.parties) && r.result.par
 
 // The WL3 design note's table (section 2, the default order), written out here as the oracle: the walk expects these
 // cells, so a changed TABLE fails both the comparison and the walk.
+// A 429 (busy) is a working server refusing this client; a 4xx the route gives no meaning and a body that is not the
+// route's reply are a server not working, like a 5xx.
 const NOTE = {
-  unprovable: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "wrong", proof: "invalid", answer: "answer" },
-  proven: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "next", malformed: "next", proof: "next", answer: "answer" },
-  names: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
+  unprovable: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", "4xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
+  proven: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", "4xx": "next", busy: "next", malformed: "next", proof: "next", answer: "answer" },
+  names: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", "4xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
 };
 check("(1) TABLE is the note's table, cell for cell", JSON.stringify(TABLE) === JSON.stringify(NOTE));
 
@@ -170,8 +172,11 @@ for (const kind of ["unprovable", "proven"]) {
     const b = await scenario(kind, "defaults", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.busy }, U: { reply: { answer: "u" } } });
     check(`(3) ${kind}, every default busy: U decides nothing: asked ${b.asked}; ${show(b)}`, busyOf(b, A1, A2) && !b.result.value && !b.result.parties && (kind === "names" || !b.asked.includes("U")));
   }
-  const bad = await scenario("unprovable", "defaults", { A1: { reply: REPLY.malformed }, A2: { reply: REPLY.malformed }, U: { reply: { answer: "u" } } });
-  check(`(3) unprovable, every default malformed: the read fails and U is not asked: ${bad.asked}; ${show(bad)}`, bad.result?.failed === true && !bad.asked.includes("U"));
+  // a body that is not the route's reply, or a status the route gives no meaning, is a server not working: U decides
+  for (const [label, reply] of [["malformed", REPLY.malformed], ["a 4xx", REPLY["4xx"]]]) {
+    const bad = await scenario("unprovable", "defaults", { A1: { reply }, A2: { reply }, U: { reply: { answer: "u" } } });
+    check(`(3) unprovable, every default ${label}: U is asked once both replied, and decides: ${bad.asked}; ${show(bad)}`, val(bad, "u", U) && bad.asked === "A1@0 A2@10 U@20");
+  }
   const mixed = await scenario("names", "defaults", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" } } });
   check(`(3) names, one default busy and one down: U is no sole party: ${show(mixed)}`, busyOf(mixed, A1) && !mixed.result.parties);
 }
@@ -255,6 +260,9 @@ for (const first of ["defaults", "user"]) {
   const R = { ans: (n) => ({ answer: n.toLowerCase() }), N: () => REPLY.transport, Bz: () => ({ busy: null }), W: () => REPLY.malformed, P: () => REPLY.proof };
   const agg = (rs) => { if (rs.some(([, c]) => c === "W")) return "failed"; const b = rs.filter(([, c]) => c === "Bz").map(([h]) => h).sort(); return b.length ? `busy:${b.join(",")}` : "failed"; };
   function rule(kind, first, a1, a2, u) {
+    // a malformed reply is a server not working, as a transport failure is
+    const nw = (c) => (c === "W" ? "N" : c);
+    a1 = nw(a1); a2 = nw(a2); u = u && nw(u);
     const d = [["A1", a1], ["A2", a2]], all = u ? [...d, ["U", u]] : d;
     const firstAns = (rs) => rs.find(([, c]) => c === "ans")?.[0];
     const asked = kind === "names" ? all
@@ -304,7 +312,8 @@ for (const first of ["defaults", "user"]) {
     ["StatusError 503, Retry-After 30", new StatusError("/x", res(503, "30")), { noAnswer: "5xx" }],
     ["StatusError 500, no Retry-After", new StatusError("/x", res(500, null)), { noAnswer: "5xx" }],
     ["StatusError 429, Retry-After 30", new StatusError("/x", res(429, "30")), { busy: 30 }],
-    ["StatusError 404, no Retry-After", new StatusError("/x", res(404, null)), { busy: null }],
+    ["StatusError 404, no Retry-After", new StatusError("/x", res(404, null)), { noAnswer: "4xx" }],
+    ["StatusError 403, Retry-After 30", new StatusError("/x", res(403, "30")), { noAnswer: "4xx" }],
     ["StatusError 429, Retry-After 0 (retry at once)", new StatusError("/x", res(429, "0")), { busy: 0 }],
     ["SyntaxError", new SyntaxError("Unexpected token"), { wrong: "malformed" }],
     ["the vendored client's own timer: a TimeoutError", new DOMException("signal timed out", "TimeoutError"), { noAnswer: "timeout" }],
@@ -333,7 +342,7 @@ for (const first of ["defaults", "user"]) {
 {
   const r = await scenario("unprovable", "defaults", { A1: { reply: { weird: 1 } } });
   check(`(7) a reply of no class rejects: ${show(r)}`, !!r.error);
-  const CLASSES = ["transport", "timeout", "redirect", "5xx", "busy", "malformed", "proof", "answer"], CELLS = ["answer", "next", "busy", "wrong", "invalid"];
+  const CLASSES = ["transport", "timeout", "redirect", "5xx", "4xx", "busy", "malformed", "proof", "answer"], CELLS = ["answer", "next", "busy", "invalid"];
   check("(7) TABLE: three kinds, each with exactly the eight reply classes, each cell a known action",
     Object.keys(TABLE).sort().join() === "names,proven,unprovable" && Object.values(TABLE).every((row) => Object.keys(row).sort().join() === [...CLASSES].sort().join() && Object.values(row).every((c) => CELLS.includes(c))));
   // A submit goes through submitEach and a fixed-host request through netFetch on its one base: askHosts takes neither.
