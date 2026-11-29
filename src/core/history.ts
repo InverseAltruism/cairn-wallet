@@ -48,21 +48,34 @@ type OtherClocks = { chk?: number; sub?: number; claim?: number };
  *  writes it (otherWrite), and a pass that began before the last clear writes nothing. It gates nothing the main host
  *  does: the main host's first reading replaces it. */
 export const OTHER_CLOCKS_KEY = "inclusionOther";
-/** The highest tip the main host has reported to the reconcile, in local storage: `{ h, below? }`, `below` the time the
- *  main host was first seen under `h`. Every clock the main host writes is at most `h` (the pass raises `h` first), so a
- *  stored clock above max(h, tip) is not the main host's. Chain data: kept at lock and reset. */
+/** The highest tip the main host has reported to the reconcile, in local storage: `{ h, origin, below? }`, `origin` the
+ *  main host that reported it (a high of another origin is no high), `below` the time it was first seen under `h`. Every
+ *  clock the main host writes is at most `h` (the pass stores a raised `h` before any row height), so a stored clock
+ *  above max(h, tip) is not the main host's. Chain data: kept at lock and reset. */
 export const TIP_HIGH_KEY = "inclusionTipHigh";
 /** How long the main host may stay under its own high before its present tip replaces it. An honest dip is a block or
  *  two for a minute or two (a restarting node binds its RPC only after its rebuild, and the site moves to the fresher
  *  node within a 30 s probe), so two hours covers it many times over while a wrong high costs two hours of no reads;
  *  a main host stale for longer falls back to the heal, whose worst case is the caution on a payment two hours old. */
 export const TIP_DIP_LIMIT_MS = 2 * 60 * 60 * 1000;
-type TipHigh = { h: number; below?: unknown };
-const tipHighOf = (v: unknown): TipHigh | null => {
-  const o = v && typeof v === "object" ? (v as { h?: unknown; below?: unknown }) : null;
-  if (!o || !(Number.isSafeInteger(o.h) && (o.h as number) > 0)) return null;
-  return "below" in o ? { h: o.h as number, below: o.below } : { h: o.h as number };
+type TipHigh = { h: number; origin: string; below?: unknown };
+const tipHighOf = (v: unknown, origin: string): TipHigh | null => {
+  const o = v && typeof v === "object" ? (v as { h?: unknown; origin?: unknown; below?: unknown }) : null;
+  if (!o || !(Number.isSafeInteger(o.h) && (o.h as number) > 0) || o.origin !== origin) return null;
+  return "below" in o ? { h: o.h as number, origin, below: o.below } : { h: o.h as number, origin };
 };
+// A dip's start is a time: a positive whole number of ms not in the future.
+const isStart = (b: unknown, now: number): b is number => Number.isSafeInteger(b) && (b as number) > 0 && (b as number) <= now;
+/** What the main host's tip `t` does to its high `cur`: whether the pass is a dip, the value to store, and whether that
+ *  store must succeed before any row height (a raise). `mem`: a dip start kept in memory when storing it failed. */
+function tipHighDecide(cur: TipHigh | null, t: number, origin: string, now: number, mem: number | undefined): { dip: boolean; next: TipHigh | null; raise: boolean; start?: number } {
+  if (!cur || t > cur.h) return { dip: false, next: { h: t, origin }, raise: true };
+  if (t === cur.h) return { dip: false, next: "below" in cur ? { h: t, origin } : null, raise: false };
+  const start = isStart(cur.below, now) ? cur.below : isStart(mem, now) ? mem : undefined;
+  if (start === undefined) return { dip: true, next: { h: cur.h, origin, below: now }, raise: false, start: now };
+  if (now - start > TIP_DIP_LIMIT_MS) return { dip: false, next: { h: t, origin }, raise: false };
+  return { dip: true, next: start === cur.below ? null : { h: cur.h, origin, below: start }, raise: false, start };
+}
 
 // Per-account transaction history in the store under histKey(addr): the recording chokepoint (maybeRecord),
 // its write chain, rows parked in RAM when a write fails or the wallet is locked, and the inclusion reconcile
@@ -388,13 +401,16 @@ export class TxHistory {
     // below); another default's set settles a plain row; a set that is no evidence settles nothing.
     const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || (setFrom === "default" && isPlainRow(x)));
     const open = peek.filter((x) => isOpenRow(x) && !settledBySet(x));
-    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, from: "none" as From, proven: new Set<string>(), dip: false };
+    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, from: "none" as From, proven: new Set<string>(), dip: false, origin: "" };
     return this.inHistChain(async () => {
       if (!this.w.unlocked()) return quiet;
       // RE-READ inside the chain: the pre-network read above is stale across the reads, and writing it
       // back clobbered anything recorded during them (P75-6 correction 1).
       const h: any[] = (await this.store.get(k)) || [];
       const { from } = reads, mainPass = from === "main", defaultPass = from === "default";
+      // whether this main pass may change heights, decided against the high as it is now
+      const mainTip = mainPass ? reads.tip : null;
+      const heights = mainTip != null && await this.tipHighCommit(mainTip, reads.origin) && !reads.dip;
       const other: Record<string, OtherClocks> = defaultPass ? { ...((await this.otherAll())[addr] ?? {}) } : {};
       let dirty = false;
       for (const e of h) {
@@ -403,7 +419,7 @@ export class TxHistory {
         const st = reads.states.get(id) ?? null;
         // A stored clock is believed only up to the main host's own tip: one above it (another host's, written by an
         // older wallet) counts as never set; one rule for every stored height.
-        if (mainPass && reads.tip != null && !reads.dip) for (const c of ["chkTip", "subTip", "claimTip", "goneTip"]) if (Number(e[c]) > reads.tip) { delete e[c]; dirty = true; }
+        if (heights && mainTip != null) for (const c of ["chkTip", "subTip", "claimTip", "goneTip"]) if (Number(e[c]) > mainTip) { delete e[c]; dirty = true; }
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
         // A coin set says a row is still open only when it is the main host's, or another default's while the main host
         // gave no reading this pass (its tip read failed); a user's server's never does (its pass writes nothing below).
@@ -422,7 +438,7 @@ export class TxHistory {
         }
         // A dip (the main host under its own high, see tipHighStep) moves nothing on the strength of its tip: no clock, no
         // notice, no gone step either way (a replaying node's coin set lacks the send's inputs, so it would read "spent").
-        if (reads.tip == null || from === "none" || reads.dip) continue;
+        if (reads.tip == null || from === "none" || (mainPass && !heights)) continue;
         const t = reads.tip;
         // `gone` is set from the main host's reads only: a row another host calls spent stays open, so it keeps counting
         // for the repeated-fill refusal (recentFillsOf). With the main host down, a fill that truly lost its coins waits
@@ -455,7 +471,7 @@ export class TxHistory {
       }
       // The record keeps entries only for rows open now: the main host's reading (a tip) drops the account's whole
       // entry, another default's pass keeps its clocks, and any pass drops the rows that settled or left the history.
-      await this.otherKeepOnly(gen, addr, h, mainPass && reads.tip != null && !reads.dip ? {} : defaultPass ? other : undefined);
+      await this.otherKeepOnly(gen, addr, h, heights ? {} : defaultPass ? other : undefined);
       let amount = 0, maybe = false, pending = false, stuck = false;
       for (const e of h) {
         if (!isMergeCandidate(e)) continue;
@@ -474,7 +490,7 @@ export class TxHistory {
   // The pass stays on the host that answered the tip (hosts.ts firstAnswer), so its tip, statuses and mined set are one
   // host's view. `byMain`: that host is the main host. From another host, a maybe row it reports mined is checked with
   // the light client (`proven`); a proof costs a header sync to that height and one block read, never on the main host.
-  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; from: From; proven: Set<string>; dip: boolean }> {
+  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; from: From; proven: Set<string>; dip: boolean; origin: string }> {
     const states = new Map<string, TxInclusion>(), proven = new Set<string>();
     // The reconcile keeps the default order whatever the account order: its marks are the main host's (MD4, MD2).
     const got0 = await firstAnswer(this.w.rpc(), node.tipAt, "defaults").catch(() => null);
@@ -482,9 +498,13 @@ export class TxHistory {
     // Who answered, from the host the answer carries (a node on this computer as the RPC carries none: the main host).
     const from: From = !got0 ? "none" : !got0.by ? "main" : got0.by.clearsMarks ? "main" : got0.by.role === "default" ? "default" : "none";
     const byMain = from === "main";
-    if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, from, proven, dip: false };
-    // The main host under its own high: no status read this pass; the rows wait for it to come back.
-    if (byMain && await this.tipHighStep(t)) return { tip: t, states, mined: null, from, proven, dip: true };
+    if (!(Number.isSafeInteger(t) && t > 0)) return { tip: null, states, mined: null, from, proven, dip: false, origin: host };
+    // The main host under its own high, or a high that cannot be read: no status read this pass (the commit decides
+    // again against the high as it is then, tipHighCommit).
+    if (byMain) {
+      const got = await this.tipHighRead(host);
+      if (!got.ok || tipHighDecide(got.v, t, host, Date.now(), this.dipStartOf(got.v)).dip) return { tip: t, states, mined: null, from, proven, dip: true, origin: host };
+    }
     // The row's last status read: the main host's stored clock (above its tip it counts as unset), or for another
     // default's pass the later of that and the session record's.
     const other = from === "default" ? ((await this.otherAll())[addr] ?? {}) : {};
@@ -512,30 +532,37 @@ export class TxHistory {
         if (await provenMined(id, Number(st.height))) proven.add(id);
       }));
     }
-    if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, from, proven, dip: false };
+    if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, from, proven, dip: false, origin: host };
     const list = await node.confirmedUtxos(host, addr);
     const live = (list?.utxos || []).filter((u) => u && u.txid != null);
     const mined = list ? { ops: new Set(live.map((u) => node.opKey(u.txid, u.vout))), txids: new Set(live.map((u) => String(u.txid).toLowerCase())), complete: list.complete } : null;
-    return { tip: t, states, mined, from, proven, dip: false };
+    return { tip: t, states, mined, from, proven, dip: false, origin: host };
   }
-  // The main host's tip `t` against its high (TIP_HIGH_KEY): at or above it raises it (a write only on a new block or at
-  // a dip's end); below it is a dip (a node replaying after a restart, a lagging node, a short reorg) while it is
-  // younger than TIP_DIP_LIMIT_MS, timed from the first pass under the high; after that the present tip is the new high.
-  // A start that is not a time (not a positive whole number of ms) or lies in the future (the device clock moved back)
-  // starts the limit over.
-  // Returns whether this pass is a dip.
-  private tipHighStep(t: number): Promise<boolean> {
-    return this.inHistChain(async () => {
-      const now = Date.now();
-      const cur = tipHighOf(await this.store.get(TIP_HIGH_KEY).catch(() => null));
-      let next: TipHigh | null = null, dip = false;
-      if (!cur || t > cur.h) next = { h: t };
-      else if (t === cur.h) { if ("below" in cur) next = { h: t }; }
-      else if (!(Number.isSafeInteger(cur.below) && (cur.below as number) > 0 && (cur.below as number) <= now)) { next = { h: cur.h, below: now }; dip = true; }
-      else if (now - (cur.below as number) > TIP_DIP_LIMIT_MS) next = { h: t };
-      else dip = true;
-      if (next) await this.store.set(TIP_HIGH_KEY, next).catch((e: unknown) => console.warn("[history] the main host's high not kept:", e));
-      return dip;
+  // The main host's tip against its high (TIP_HIGH_KEY): at or above it raises it (a write only on a new block or at a
+  // dip's end); below it is a dip (a node replaying after a restart, a lagging node, a short reorg, or an older pass
+  // committing after a newer one) while younger than TIP_DIP_LIMIT_MS, timed from the first pass under the high; after
+  // that the present tip is the new high. A high that could not be read is unknown, never absent.
+  private dipStart: { origin: string; h: number; below: number } | null = null;
+  private dipStartOf(cur: TipHigh | null): number | undefined {
+    const m = this.dipStart;
+    return m && cur && m.origin === cur.origin && m.h === cur.h ? m.below : undefined;
+  }
+  private tipHighRead(origin: string): Promise<{ ok: true; v: TipHigh | null } | { ok: false }> {
+    return this.store.get(TIP_HIGH_KEY).then((v) => ({ ok: true as const, v: tipHighOf(v, origin) }), (e: unknown) => {
+      console.warn("[history] the main host's high could not be read:", e);
+      return { ok: false as const };
     });
+  }
+  /** Inside the history chain, before the rows: whether this main pass may change heights. False on a dip, a high that
+   *  could not be read, or a raise that could not be stored (the rows' clocks must stay at most the stored high). A dip
+   *  start that cannot be stored is kept in memory, so the limit still runs. */
+  private async tipHighCommit(t: number, origin: string): Promise<boolean> {
+    const got = await this.tipHighRead(origin);
+    if (!got.ok) return false;
+    const d = tipHighDecide(got.v, t, origin, Date.now(), this.dipStartOf(got.v));
+    if (!d.dip) this.dipStart = null;
+    const stored = d.next ? await this.store.set(TIP_HIGH_KEY, d.next).then(() => true, (e: unknown) => { console.warn("[history] the main host's high not kept:", e); return false; }) : true;
+    if (d.start !== undefined && got.v) this.dipStart = stored ? null : { origin, h: got.v.h, below: d.start };
+    return !d.dip && (stored || !d.raise);
   }
 }

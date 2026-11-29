@@ -24,11 +24,15 @@
 //   (10) a dip pass gives no clock to a row first seen in it, leaves no start behind once it ends at the same tip, and
 //       keeps another default's outage clocks.
 //   (11) the limit runs from the first pass under the high: passes a quarter of it apart do not keep a wrong high alive.
+//   (12) a read of the high that fails moves no height and keeps the high; a raise that cannot be stored writes no row
+//       height above the stored high; a dip start that can never be stored is kept in memory, so the limit still runs;
+//       an older pass committing after a newer one heals nothing; a node on this computer as the RPC has its own high
+//       and the high of another main host is no high; a user's server moves no high; the limit's boundary.
 // Run: npx tsx test/history-tipdip.test.mjs   (offline)
 import { TxHistory, histKey, TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/history.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
+import { DEFAULT_RPC, BACKUP_RPC, setUserHost } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { checker } from "./helpers/check.mjs";
 
@@ -45,10 +49,14 @@ const json = (status, body) => new Response(JSON.stringify(body), { status, head
 // counts status reads per host.
 let hosts = {}, reads = {};
 const host = (o = {}) => ({ up: true, tip: 6_000, status: {}, utxosAll: [{ txid: IN.slice(0, 66), vout: 0 }], ...o });
+const LOCAL = "http://127.0.0.1:7998", U = { origin: "http://127.0.0.1:21", zone: "u", machine: "u", role: "user", clearsMarks: false };
+// a status read held until released (two passes overlapping)
+let hold = null;
 // routes the second host itself: each host has its own script, and nothing here submits
 globalThis.fetch = async (url) => {
   const u = String(url);
-  const who = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+  if (hold && /\/status$/.test(u)) { const h = hold; hold = null; await h.p; }
+  const who = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : u.startsWith(LOCAL + "/") ? "local" : u.startsWith(U.origin + "/") ? "user" : "other";
   const h = hosts[who];
   if (!h || !h.up) throw new TypeError("fetch failed (host down)");
   if (u.endsWith("/tip")) return json(200, { height: h.tip });
@@ -58,10 +66,18 @@ globalThis.fetch = async (url) => {
   return json(404, {});
 };
 
-function world(store = memoryStore(), session = memoryStore()) {
+function world(inner = memoryStore(), session = memoryStore()) {
   let unlocked = true;
-  const mk = () => new TxHistory(store, { unlocked: () => unlocked, wiped: () => false, addr: () => ADDR, rpc: () => DEFAULT_RPC, provenMined: async () => false, session: () => session });
-  const w = { store, session, hist: mk() };
+  // the high's storage can be made to fail: `failGet` reads and `failSet` writes of TIP_HIGH_KEY (counts; Infinity)
+  const f = { get: 0, set: 0 };
+  const store = {
+    get: (k) => (k === TIP_HIGH_KEY && f.get > 0 ? (f.get--, Promise.reject(new Error("storage read failed"))) : inner.get(k)),
+    set: (k, v) => (k === TIP_HIGH_KEY && f.set > 0 ? (f.set--, Promise.reject(new Error("storage write failed"))) : inner.set(k, v)),
+    del: (k) => inner.del(k),
+  };
+  let rpc = DEFAULT_RPC;
+  const mk = () => new TxHistory(store, { unlocked: () => unlocked, wiped: () => false, addr: () => ADDR, rpc: () => rpc, provenMined: async () => false, session: () => session });
+  const w = { store, session, hist: mk(), fail: f, setRpc: (r) => { rpc = r; } };
   w.kill = () => { w.hist = mk(); };
   w.lock = async () => { unlocked = false; await w.hist.clearOtherClocks(); unlocked = true; };
   w.row = async () => ((await store.get(histKey(ADDR))) || [])[0];
@@ -216,14 +232,14 @@ for (const how of ["a worker restart", "a lock"]) {
   const w = world();
   await seedSend(w);
   for (let t = 6_000; t <= 6_003; t++) await w.mainAt(t);
-  await w.store.set(TIP_HIGH_KEY, { h: 6_003, below: Date.now() + 10 * TIP_DIP_LIMIT_MS });
+  await w.store.set(TIP_HIGH_KEY, { h: 6_003, origin: DEFAULT_RPC, below: Date.now() + 10 * TIP_DIP_LIMIT_MS });
   const back = await w.mainAt(3_000);
   const stored = await w.store.get(TIP_HIGH_KEY);
   check(`(8) a dip whose start lies in the future: still a dip, and the limit starts over from now (${back.main ?? 0} reads; below ${stored.below <= Date.now() ? "now" : "future"})`, (back.main ?? 0) === 0 && stored.h === 6_003 && stored.below <= Date.now());
   skew += TIP_DIP_LIMIT_MS + 60_000;
   await w.mainAt(3_001);
   check(`(8) ...so a day later the dip ends (high ${JSON.stringify(await w.store.get(TIP_HIGH_KEY))})`, (await w.store.get(TIP_HIGH_KEY))?.h === 3_001);
-  for (const bad of [{ h: 6_003, below: "yesterday" }, { h: 6_003, below: null }, { h: 6_003, below: 0 }, { h: 6_003, below: -5 }, { h: 6_003, below: 1.5 }, { h: 6_003, below: 1e300 }]) {
+  for (const bad of [{ h: 6_003, below: "yesterday" }, { h: 6_003, below: null }, { h: 6_003, below: 0 }, { h: 6_003, below: -5 }, { h: 6_003, below: 1.5 }, { h: 6_003, below: 1e300 }].map((x) => ({ ...x, origin: DEFAULT_RPC }))) {
     const v = world();
     await seedSend(v);
     for (let t = 6_000; t <= 6_003; t++) await v.mainAt(t);
@@ -258,7 +274,7 @@ for (const how of ["a worker restart", "a lock"]) {
   const local = memoryStore();
   const wl = new Wallet(local, memoryStore());
   await wl.create("history-tipdip-pw");
-  await local.set(TIP_HIGH_KEY, { h: 6_004 });
+  await local.set(TIP_HIGH_KEY, { h: 6_004, origin: DEFAULT_RPC });
   await wl.reset();
   check(`(9) reset keeps the high (chain data) (${JSON.stringify(await local.get(TIP_HIGH_KEY))})`, (await local.get(TIP_HIGH_KEY))?.h === 6_004);
 }
@@ -267,7 +283,7 @@ for (const how of ["a worker restart", "a lock"]) {
 {
   // a send recorded after the main host's last pass, first seen in a dip: no clock from the dip tip
   const w = world();
-  await w.store.set(TIP_HIGH_KEY, { h: 6_003 });
+  await w.store.set(TIP_HIGH_KEY, { h: 6_003, origin: DEFAULT_RPC });
   await seedSend(w);
   await w.mainAt(3_000);
   check(`(10) a row first seen in a dip gets no clock from it (${clocks(await w.row())})`, (await w.row()).subTip === undefined);
@@ -285,7 +301,7 @@ for (const how of ["a worker restart", "a lock"]) {
   check(`(10) a dip that ended back at the same tip leaves no start behind: a dip a day later is young (${JSON.stringify(await e.store.get(TIP_HIGH_KEY))}; ${clocks(await e.row())})`, !(await e.row()).stuck && (await e.row()).subTip === 6_000);
   // another default's outage clocks survive a dip pass of the main host between two outages
   const o = world();
-  await o.store.set(TIP_HIGH_KEY, { h: 6_003 });
+  await o.store.set(TIP_HIGH_KEY, { h: 6_003, origin: DEFAULT_RPC });
   await seedSend(o);
   for (let t = 6_004; t <= 6_008; t++) await o.pass({ main: host({ up: false }), backup: host({ tip: t }) });
   await o.mainAt(3_000);
@@ -309,6 +325,87 @@ for (const how of ["a worker restart", "a lock"]) {
   }
   check(`(11) dip passes spaced under the limit and spanning more than it: the pass past the limit reads again and heals (${seen.join(" ")}; high ${JSON.stringify(await w.store.get(TIP_HIGH_KEY))}; ${clocks(await w.row())})`,
     seen.join(" ") === "dip dip dip dip read" && (await w.store.get(TIP_HIGH_KEY))?.h === 6_005 && await underHigh(w));
+}
+
+// (12) the high when its storage fails, two passes overlapping, another main host, a user's server, the boundary
+{
+  // a read of the high that fails is unknown, not absent: no height moves, the high is kept; the next pass reads again
+  for (const n of [1, 2]) {
+    const w = world();
+    await seedSend(w);
+    for (let t = 6_000; t <= 6_003; t++) await w.mainAt(t);
+    const before = clocks(await w.row());
+    w.fail.get = n;
+    const r = await w.mainAt(3_000);
+    w.fail.get = 0;
+    const kept = await w.store.get(TIP_HIGH_KEY);
+    check(`(12) ${n === 1 ? "one read" : "every read"} of the high failing in a pass at 3000: no status read, no height moved, the high kept (${r.main ?? 0}; ${before} -> ${clocks(await w.row())}; ${JSON.stringify(kept)})`,
+      (r.main ?? 0) === 0 && clocks(await w.row()) === before && kept.h === 6_003);
+    await w.mainAt(3_010);
+    check(`(12) ...then 3010: still a dip, no notice (${clocks(await w.row())})`, !(await w.row()).stuck && (await w.row()).subTip === 6_000);
+  }
+  // a raise that cannot be stored: no row height above the stored high; the next pass stores it and goes on
+  const w = world();
+  await seedSend(w, { subTip: 5_990, chkTip: 6_000 });
+  await w.store.set(TIP_HIGH_KEY, { h: 6_000, origin: DEFAULT_RPC });
+  w.fail.set = 1;
+  await w.mainAt(6_003);
+  const r1 = await w.row();
+  check(`(12) the high's raise to 6003 cannot be stored: no row height moves above the stored 6000 (${clocks(r1)}; ${JSON.stringify(await w.store.get(TIP_HIGH_KEY))})`, r1.chkTip === 6_000 && (await w.store.get(TIP_HIGH_KEY)).h === 6_000 && await underHigh(w));
+  await w.mainAt(6_001);
+  check(`(12) ...the next pass at 6001 stores the high and reads on, no clock healed below an honest one (${clocks(await w.row())}; ${JSON.stringify(await w.store.get(TIP_HIGH_KEY))})`, (await w.row()).chkTip === 6_001 && (await w.store.get(TIP_HIGH_KEY)).h === 6_001 && await underHigh(w));
+  // a dip start that can never be stored: kept in memory, so the limit still runs and a pass after it reads again
+  const m = world();
+  await seedSend(m);
+  for (let t = 6_000; t <= 6_003; t++) await m.mainAt(t);
+  m.fail.set = Infinity;
+  const seen = [];
+  for (let i = 0; i < 5; i++) { seen.push(((await m.mainAt(3_000 + i)).main ?? 0) === 0 ? "dip" : "read"); skew += TIP_DIP_LIMIT_MS / 4; }
+  m.fail.set = 0;
+  check(`(12) the dip's start can never be stored: still a dip within the limit, reads again after it (${seen.join(" ")})`, seen.join(" ") === "dip dip dip dip read");
+  // two passes overlapping: the older pass, its status read held, commits after the newer one: it heals nothing
+  const o = world();
+  await seedSend(o);
+  await o.mainAt(5_999);
+  let rel; hold = { p: new Promise((res) => { rel = res; }) };
+  nextMinute(); hosts = { main: host({ tip: 6_000 }), backup: host() }; reads = {};
+  const older = o.hist.pendingMerge([], null, null);
+  for (let i = 0; i < 200 && hold; i++) await new Promise((res) => setTimeout(res, 5));
+  await o.mainAt(6_003);
+  const mid = clocks(await o.row());
+  rel(); await older;
+  check(`(12) an older pass committing after a newer one: the newer one's clocks stay (${mid} -> ${clocks(await o.row())}; ${JSON.stringify(await o.store.get(TIP_HIGH_KEY))})`, (await o.row()).chkTip === 6_003 && (await o.store.get(TIP_HIGH_KEY)).h === 6_003 && await underHigh(o));
+  // another main host: a node on this computer set as the RPC is its own main host; the high of another is no high
+  const l = world();
+  await seedSend(l);
+  for (let t = 6_000; t <= 6_003; t++) await l.mainAt(t);
+  l.setRpc(LOCAL);
+  const local = await l.pass({ local: host({ tip: 5_990 }) });
+  check(`(12) the RPC switched to a node on this computer at 5990: not a dip, it reads, and the high is its own (${local.local ?? 0}; ${JSON.stringify(await l.store.get(TIP_HIGH_KEY))})`, (local.local ?? 0) === 1 && (await l.store.get(TIP_HIGH_KEY)).h === 5_990 && (await l.store.get(TIP_HIGH_KEY)).origin === LOCAL);
+  l.setRpc(DEFAULT_RPC);
+  const back = await l.mainAt(5_995);
+  check(`(12) ...and back to Cairn's main host at 5995: the node's high is no high, it reads (${back.main ?? 0}; ${JSON.stringify(await l.store.get(TIP_HIGH_KEY))})`, (back.main ?? 0) === 1 && (await l.store.get(TIP_HIGH_KEY)).origin === DEFAULT_RPC);
+  // a user's server answering with both defaults down does not move the high
+  setUserHost(U, false);
+  const u = world();
+  await seedSend(u);
+  await u.mainAt(6_000);
+  await u.pass({ main: host({ up: false }), backup: host({ up: false }), user: host({ tip: HIGH }) });
+  check(`(12) a pass a user's server answered moves no high (${JSON.stringify(await u.store.get(TIP_HIGH_KEY))})`, (await u.store.get(TIP_HIGH_KEY)).h === 6_000);
+  setUserHost(null);
+  // the limit's boundary: at exactly the limit still a dip, one millisecond later not
+  for (const [extra, expect] of [[0, "dip"], [1, "read"]]) {
+    const b = world();
+    await seedSend(b);
+    for (let t = 6_000; t <= 6_003; t++) await b.mainAt(t);
+    const F = Date.now() + 120_000;
+    await b.store.set(TIP_HIGH_KEY, { h: 6_003, origin: DEFAULT_RPC, below: F - TIP_DIP_LIMIT_MS - extra });
+    const saved = Date.now;
+    Date.now = () => F;
+    const r = await b.pass({ main: host({ tip: 3_000 }), backup: host() });
+    Date.now = saved;
+    check(`(12) ${extra === 0 ? "exactly at" : "one millisecond past"} the limit: ${expect} (${r.main ?? 0} reads)`, ((r.main ?? 0) === 0 ? "dip" : "read") === expect);
+  }
 }
 
 done("history-tipdip");
