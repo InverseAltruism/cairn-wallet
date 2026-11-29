@@ -143,7 +143,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
     const allDefaultsReplied = () => defaults.every((h) => cells.has(h));
     // Invariant 22: the user's server decided an unprovable read that every default failed by not working.
     const checkSoon = () => {
-      if (byUser && allDefaultsReplied() && defaults.every((h) => NOT_WORKING.has(classes.get(h)!))) userSoonUntil[kind] = Date.now() + BACKUP_FIRST_MS;
+      if (byUser && defaults.length > 0 && allDefaultsReplied() && defaults.every((h) => NOT_WORKING.has(classes.get(h)!))) userSoonUntil[kind] = Date.now() + BACKUP_FIRST_MS;
     };
     const askUser = () => { if (!user || userAsked) return; userAsked = true; ask(user); };
     const startNextDefault = () => {
@@ -182,6 +182,8 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
       asked.set(h, { reply: p, ctl });
       p.then((reply) => {
         pending--;
+        // A request the wallet stopped (later()'s stop) is no reply: it moves no window and counts as no class.
+        if (ctl.signal.aborted) return;
         const cls = classOf(reply), cell: Cell | undefined = (row as Partial<Record<string, Cell>>)[cls];
         if (cell === undefined || cell === "invalid") { fail(new Error(`askHosts: a ${String(cls)} reply is not admitted for a ${kind} request`)); return; }
         cells.set(h, cell);
@@ -206,7 +208,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
           else {
             if (kind === "unprovable" && mainFirst && h.role === "default" && !h.clearsMarks) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
             // a default answered while the user's server, asked first, had not: it goes after the defaults
-            if (h.role === "default" && userFirst && !cells.has(user!)) userLastUntil = Date.now() + BACKUP_FIRST_MS;
+            if (kind === "unprovable" && h.role === "default" && userFirst && !cells.has(user!)) userLastUntil = Date.now() + BACKUP_FIRST_MS;
             if (h === user && kind === "unprovable" && !userOrder) { byUser = true; checkSoon(); }
             finish({ value: reply.answer, host: h, later: later(h) });
             return;
@@ -217,7 +219,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         // later one is pending leaves the next to its HEDGE_MS.
         else if (h.role === "default" && hedged && nextDefault < defaults.length && h === defaults[nextDefault - 1]) startNextDefault();
         done();
-      }, (e: unknown) => { pending--; fail(e); });
+      }, (e: unknown) => { pending--; if (!ctl.signal.aborted) fail(e); });
     }
     if (kind === "names") {
       for (const h of defaults) { nextDefault++; ask(h); }

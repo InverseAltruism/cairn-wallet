@@ -25,6 +25,9 @@
 //       closes it; a proven read opens nothing.
 //   (15) the user's order, the user's server's window (A3, invariant 27): after its timeout the defaults go first and
 //       it HEDGE_MS after the last of them; its answer ends it; blackholed, it costs HEDGE_MS about once a minute.
+//   (17) fix round 1: a request the wallet stopped (later()'s stop) moves no window (the review's E1 and B3); a proven
+//       read in the user's order opens U's window only on not-working classes (E2); later() in host order inside the
+//       main host's window; the preference window kept per kind; none opened without a default.
 //   (16) three defaults: the next at HEDGE_MS, or at once when the latest one asked fails: the main host failing
 //       before, just after and long after the second was started, the second failing as the latest asked and while
 //       the third is pending.
@@ -463,8 +466,8 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
     const n = await nextRead("proven", "user", { A1: { reply: { answer: "a1" } }, U: { reply: { answer: "u" } } });
     check(`(15) a proven read U answers ${cls}: ${opens ? "its window opens" : "no window"} (${n.asked})`, opens ? n.asked === "A1@0" : n.asked === "U@0");
   }
-  const names = await scenario("names", "user", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } }, U: { reply: { answer: "u" } } });
-  check(`(15) names unchanged by it (${names.asked})`, names.asked === "A1@0 A2@0 U@0");
+  const names = await nextRead("names", "user", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } }, U: { reply: { answer: "u" } } });
+  check(`(15) names unchanged by it, U's window open (${names.asked})`, names.asked === "A1@0 A2@0 U@0");
   // Blackholed U, defaults healthy, one read every 5 s for 3 minutes: the reads that wait HEDGE_MS.
   now += BACKUP_FIRST_MS + 1_000;
   let waited = 0;
@@ -509,6 +512,72 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
     const r = await three(script);
     check(`(16) ${label} (${r.asked}; decided by ${r.host})`, r.asked === want && r.host === "B");
   }
+}
+
+// (17) fix round 1: a request the wallet stopped is no reply; the user's window from a proven read; later()'s order
+// inside the main host's window; the preference window per kind; no preference window without a default.
+{
+  const delay = (reply, ms) => new Promise((res) => setTimeout(() => res(reply), ms));
+  // a read that, stopped, resolves as firstAnswer's wrapper does: the abort read as a malformed body
+  const stoppable = (reply, ms, signal) => new Promise((res) => { signal.addEventListener("abort", () => res(REPLY.malformed), { once: true }); setTimeout(() => res(reply), ms); });
+  // the review's E1: U first short, later() asks the defaults, the weighed gate stops the main host
+  now += BACKUP_FIRST_MS + 1_000;
+  let t0 = now, res;
+  askHosts("unprovable", "user", (h, signal) => (h === U ? delay({ answer: "u" }, 10) : h === A1 ? stoppable({ answer: "a1" }, 50, signal) : delay({ answer: "a2" }, 20)), HOSTS).then((r) => { res = r; });
+  await runUntil(t0 + 15);
+  const others = res.later();
+  await runUntil(now + 15);
+  others.find((o) => o.host === A1).stop();
+  await runUntil(now + 100);
+  const e1 = await nextRead("unprovable", "defaults", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } });
+  check(`(17) E1: the main host stopped through later() opens no window: the next read asks it first (${e1.asked})`, e1.asked === "A1@0");
+  // the review's B3, two defaults: the window open with 10 s left; the second answers, later() asks the main host,
+  // which is stopped; the window still ends at its time
+  now += BACKUP_FIRST_MS + 1_000;
+  await nextRead("unprovable", "defaults", { A1: { reply: REPLY.transport }, A2: { reply: { answer: "a2" } } });
+  now += 20_000;   // nextRead ran 30 s: the window has 10 s left
+  t0 = now; res = undefined;
+  askHosts("unprovable", "defaults", (h, signal) => (h === A2 ? delay({ answer: "a2" }, 10) : stoppable({ answer: "a1" }, 5_000, signal)), HOSTS).then((r) => { res = r; });
+  await runUntil(t0 + 20);
+  const o2 = res.later();
+  await runUntil(now + 1_490);
+  o2[0].stop();
+  await runUntil(now + 100);
+  now += 10_000;
+  const b3 = await nextRead("unprovable", "defaults", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } });
+  check(`(17) B3: a stopped main host does not extend its window: past its 60 s the next read asks it first (${b3.asked})`, b3.asked === "A1@0");
+  // the review's E2: a proven read in the user's order, the main host answering at 1,510 ms, U replying at 1,600 ms
+  for (const cls of ["proof", "busy", "malformed"]) {
+    now += BACKUP_FIRST_MS + 1_000;
+    t0 = now;
+    askHosts("proven", "user", (h) => (h === U ? delay(REPLY[cls], 1_600) : h === A1 ? delay({ answer: "a1" }, 10) : new Promise(() => undefined)), HOSTS);
+    await runUntil(t0 + 5_000);
+    const n = await nextRead("unprovable", "user", { U: { reply: { answer: "u" } }, A1: { reply: { answer: "a1" } } });
+    check(`(17) E2: a proven read, U replying ${cls} after the main host answered: no window for U (${n.asked})`, n.asked === "U@0");
+  }
+  // later() in host order while the main host's window is open (three defaults)
+  const B3H = { origin: "https://b.test", zone: "b.test", machine: "m2", role: "default", clearsMarks: false };
+  const THREE = [A1, A2, B3H, U];
+  now += BACKUP_FIRST_MS + 1_000;
+  t0 = now;
+  askHosts("unprovable", "defaults", (h) => (h === A1 ? delay(REPLY.transport, 10) : delay({ answer: "x" }, 10)), THREE);
+  await runUntil(t0 + 100);
+  t0 = now; res = undefined;
+  askHosts("unprovable", "defaults", (h) => (h === A2 ? delay({ answer: "a2" }, 10) : new Promise(() => undefined)), THREE).then((r) => { res = r; });
+  await runUntil(t0 + 100);
+  const order = res.later().map((o) => (o.host === A1 ? "A1" : o.host === B3H ? "B" : "?")).join(",");
+  check(`(17) inside the main host's window, later() gives the other defaults in host order (${order})`, order === "A1,B");
+  // the preference window per kind: a proven read a default answers leaves the unprovable window open
+  now += BACKUP_FIRST_MS + 1_000;
+  await nextRead("unprovable", "defaults", { A1: { reply: REPLY.transport }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" } } });
+  await nextRead("proven", "defaults", { A1: { reply: { answer: "a1" } } });
+  const perKind = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(17) per kind: a proven default answer leaves the unprovable read's window open (${perKind.asked})`, perKind.asked.endsWith(` U@${HEDGE_MS}`));
+  // no default: U deciding opens no preference window
+  now += BACKUP_FIRST_MS + 1_000;
+  await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } }, [U]);
+  const noDefault = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(17) a read with no default opens no preference window (${noDefault.asked})`, noDefault.asked.endsWith(` U@${U_WAIT_MS}`));
 }
 
 done("hosts-table");
