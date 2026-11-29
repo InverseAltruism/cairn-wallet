@@ -5,15 +5,15 @@
 //   (2) the user's server first, asked beside the defaults: our hosts blackholed and it healthy, the answer in its
 //       time, not 12 s; it blackholed and the main host healthy, the main host's answer by HEDGE_MS; the main host down
 //       and the second healthy, a default's answer; inside its window (opened by that wait) the main host's answer at
-//       once; its 404 leaves the read to the defaults (no refusal on its word).
+//       once; its 404 leaves the read to the defaults (no refusal on its word) and opens no window; its 502 opens it.
 //   (1, 2) a 200 whose body is cut off, is not JSON or names no address is that host's malformed reply: the next host
 //       is asked, U's leaves the read to the defaults; a lapsed name's 200 with no address is still the answer.
 // Mutations (each in a copy, each red): a 404 as the answer from any host (1, 2); the user's server's answer waited
 // for past the defaults' (2).
 // Run: npx tsx test/resolve-hosts.test.mjs   (offline)
 import { resolveName } from "../src/core/names.ts";
-import { setUserHost, DEFAULT_TRADE_API, CLARVIS_TRADE_API } from "../src/core/sources.ts";
-import { BACKUP_FIRST_MS, HEDGE_MS } from "../src/core/hosts.ts";
+import { setUserHost, DEFAULT_TRADE_API, CLARVIS_TRADE_API, DEFAULT_RPC, RPC_PATH } from "../src/core/sources.ts";
+import { BACKUP_FIRST_MS, HEDGE_MS, firstAnswer } from "../src/core/hosts.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== /resolve on the host list ===");
@@ -101,6 +101,15 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   setUserHost(U, true);
   const ours = await lookup({ A1: "hang", A2: "hang" });
   check(`(2) our hosts blackholed, U healthy: U's answer in its time (${ours.served}, ${ours.ms} ms; ${ours.asked})`, ours.served === ADDR.U && ours.ms < 1_000);
+  // which host the next account read with U first asks first: U's 404 opens no window (the read of 498895a, 3). Asked
+  // before any lookup that hangs U: that request's timeout, 12 s on, is a late reply and opens U's window.
+  const firstAsked = async () => { let h0; await firstAnswer(DEFAULT_RPC, async (h) => { h0 ??= h; return 1; }, "user"); return h0; };
+  const unknown404 = await lookup({ U: "404", A1: "404" });
+  const after404 = await firstAsked();
+  check(`(2) U's 404 for a name nobody holds opens no window: the next account read asks U first (${unknown404.r.error}; ${after404})`, /not registered/.test(unknown404.r.error) && after404 === U.origin + RPC_PATH);
+  await lookup({ U: "502" });
+  const after502 = await firstAsked();
+  check(`(2) paired: U's 502 opens its window: the next account read does not ask U first (${after502})`, after502 !== U.origin + RPC_PATH);
   const uDown = await lookup({ U: "hang" });
   check(`(2) U blackholed, the main host healthy: the main host's answer by HEDGE_MS (${uDown.served}, ${uDown.ms} ms; ${uDown.asked})`, uDown.served === ADDR.A1 && uDown.ms >= HEDGE_MS - 50 && uDown.ms < HEDGE_MS + 1_000);
   const inWindow = await lookup({ U: "hang" }, DEFAULT_TRADE_API, true);   // inside U's window, which that one opened

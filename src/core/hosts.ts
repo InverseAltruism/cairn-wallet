@@ -242,7 +242,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
  * server and the defaults (askHosts, the default order) are asked at once. The user's server's answer decides when it
  * comes; a default's answer decides once the user's server has not answered within HEDGE_MS of the start (at once
  * while its window is open, A3), and then opens that window; its answer, even late, ends it. A reply of the user's
- * server other than an answer leaves the read to the defaults. `defaults` is the defaults' own decision, handed along
+ * server other than an answer leaves the read to the defaults and opens its window, except a busy one (a 4xx). `defaults` is the defaults' own decision, handed along
  * for the call site's comparison. Without a user's server it is askHosts.
  */
 export function askBeside<T>(read: (host: Host, signal: AbortSignal) => Promise<HostReply<T>>, hosts: readonly Host[] = hostList()): Promise<{ decided: Decided<T>; defaults: Promise<Decided<T>> }> {
@@ -265,7 +265,9 @@ export function askBeside<T>(read: (host: Host, signal: AbortSignal) => Promise<
     read(user, new AbortController().signal).then((reply) => {
       userDone = true;
       if ("answer" in reply) { userLastUntil = 0; clearTimeout(timer); finish({ value: reply.answer, host: user, later: () => [] }); return; }
-      userLastUntil = Date.now() + BACKUP_FIRST_MS;
+      // A refusal or "not found" (a 4xx, busy) is the server's word on this request, not a sign it is not working: an
+      // honest server's 404 for a name nobody holds moves no window.
+      if (classOf(reply) !== "busy") userLastUntil = Date.now() + BACKUP_FIRST_MS;
       byDefaults();
     }, (e: unknown) => { console.warn("[hosts] the user's server's read threw:", e); userDone = true; userLastUntil = Date.now() + BACKUP_FIRST_MS; byDefaults(); });
     defaults.then((d) => { fromDefaults = d; byDefaults(); }, (e: unknown) => { clearTimeout(timer); if (!settled) { settled = true; reject(e); } });
