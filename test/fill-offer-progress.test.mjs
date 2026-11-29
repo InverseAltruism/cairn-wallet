@@ -4,11 +4,15 @@
 // (test/_spvrig.ts). Cost: one block bind per listed fill's block beside the offer's, counted here.
 //   - no listed fill: paid 0, and no read beyond the offer's block;
 //   - one or two listed fills: their paid and delivered, one more block read each;
-//   - a listed fill that is not in its block (kind "missing": an honest reorg can do that), is another offer's
-//     ("not-this-offer") or does not bind to its coin ("unbound"): unproven;
+//   - a listed fill that is not in its block (kind "missing": an honest reorg can do that) or is another offer's
+//     ("not-this-offer"): unproven;
+//   - a listed fill whose scriptSig is not its coin owner's: a body its server altered (the chain admits no such
+//     spend), so another host's body is taken and the fill counts; with no other host the block is one the wallet
+//     could not read (null, as for a failed read);
 //   - without `fills` (a whole offer) nothing changes: no progress, the offer's block only;
 //   - through the real Wallet.fillOffer: a listed fill whose spent coin cannot be read is missing evidence, a
-//     retryable VERIFY_UNAVAILABLE, and the retry signs; a listed fill not signed by its coin's owner is FILL_UNSAFE.
+//     retryable VERIFY_UNAVAILABLE, and the retry signs; a listed fill not signed by its coin's owner on every host is
+//     the same retryable VERIFY_UNAVAILABLE, nothing sent.
 // Run: npx tsx test/fill-offer-progress.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -19,6 +23,7 @@ import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { offer, deploy, mint, resolve, requiredFillOutputs, tradeFee, feeBpsAt, epochOf, V29_HEIGHT, TREASURY_ADDR, DEPLOY_FEE } from "../src/vendor/cairnx-spv.js";
 import { proposeTx, attestTx, world, source, pick, addrFromPriv, ctxid, rpcTxToTx, signSighash, buildScriptSig, vSighash } from "./_spvrig.ts";
+import { twoBodyHosts } from "./helpers/bodyhosts.mjs";
 
 const { check, done } = checker("offer-id lane: a partial offer's running state from its proven fills:");
 const keyS = "0x" + "51".repeat(32), keyA = "0x" + "52".repeat(32), keyX = "0x" + "53".repeat(32);
@@ -59,7 +64,13 @@ check(`a listed fill not in the block it is listed at: unproven (${JSON.stringif
 ({ r } = await run(w.blocks, [entry(fOther, h0 + 5)]));
 check(`a listed fill of another offer: unproven (${JSON.stringify(r?.progress)})`, r?.progress?.kind === "not-this-offer" && typeof r?.progress?.unproven === "string" && /not a fill of this offer/.test(r.progress.unproven));
 ({ r } = await run(swappedWorld.blocks, [entry(f1, h0 + 2), entry(swapped, h0 + 4)]));
-check(`a listed fill whose signature is not the coin owner's: unproven (${JSON.stringify(r?.progress)})`, r?.progress?.kind === "unbound" && typeof r?.progress?.unproven === "string" && /could not be bound/.test(r.progress.unproven));
+check(`a listed fill whose signature is not the coin owner's, one host: a block the wallet could not read (${JSON.stringify(r)})`, r === null);
+{
+  const honestWorld = world([{ height: h0, tx: off }, { height: h0 + 2, tx: f1 }, { height: h0 + 4, tx: f2 }]);
+  const two = twoBodyHosts(source(swappedWorld.blocks, TIP), source(honestWorld.blocks, TIP));
+  const r2 = await provenOfferPayto({ rpcBase: "http://x", headersBase: "http://x", spvSource: two, offerId: oid, offerHeight: h0, fills: [entry(f1, h0 + 2), entry(swapped, h0 + 4)] });
+  check(`...the same with a second host serving the signed body: that body is taken, paid 50,000,000 (${JSON.stringify(r2?.progress)}; second host asked ${two.asked.second})`, r2?.progress?.paid === "50000000" && two.asked.second === 1);
+}
 
 // ── Through the real Wallet.fillOffer and provenOfferPayto, the account being A (the offer's taker). The offer service
 // lists A's earlier fill f1 honestly; the wallet buys what is left. ──
@@ -114,7 +125,7 @@ check(`a listed fill whose signature is not the coin owner's: unproven (${JSON.s
     served = servedOf(wdX, plX, [S, A, A]);
     const { wal: walX } = await walletA(wdX.blocks, new Set());
     ({ r, submitted } = await buyRest(walX));
-    check(`a listed fill not signed by its coin's owner still refuses as unsafe (${r?.code}: ${r?.error})`, r?.ok === false && r?.code === "FILL_UNSAFE" && /fill list for this offer does not match the chain/.test(String(r?.error)) && submitted === 0);
+    check(`a listed fill not signed by its coin's owner on the one host: retryable, nothing sent (${r?.code}: ${r?.error})`, r?.ok === false && r?.code === "VERIFY_UNAVAILABLE" && submitted === 0);
   } finally { globalThis.fetch = origFetch; }
 }
 

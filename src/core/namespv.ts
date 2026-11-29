@@ -40,9 +40,11 @@ import { heightOf } from "./chainbound.js";
 import { readPin, walkToPin, latestTimeHolds, type PinSlot, type SpvPin } from "./spvpin.js";
 import { checkSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
-import { bindBlock, bindSigner, toChainEvent, type ChainEvent } from "./spvbind.js";
+import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
+import { askHosts, mainNotWorking, replyOfError, type HostReply, type Later } from "./hosts.js";
+import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
 
 
 export interface NameVerification {
@@ -165,6 +167,8 @@ export interface SpvSource {
   prepare(maxEventHeight: number): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number; tipKnown?: boolean; servedTip?: number }>;
   // The PoW-VERIFIED merkle root for `height` + that block's /block response body as text. THROWS if it cannot verify.
   blockAt(height: number): Promise<{ merkle: string; body: string }>;
+  /** The block read with the bind inside the host loop (spvbind.ts BlockReader); absent on a one-host source. */
+  blockFromHosts?<T>(height: number, take: (got: BlockRead) => Promise<Taken<T>>): Promise<T>;
   // NSPV-SIGSUB-1 (H3): resolve the scriptPubkey of a record's spent prevout, BOUND to its txid; the
   // fetched source tx must recompute to `prevTxid` (the consensus txid commits its outputs incl. scriptPubkey),
   // reusing the TXB-1 fetch+recompute pattern. Lets replayName require that the recovered signer actually OWNS
@@ -297,7 +301,7 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
     // that does not bind (another root, a field not as the node writes it, a repeated txid) is a block the wallet asked
     // for and did not get, so it is short like a failed read (test/namespv-union-short.test.mjs 10).
     let bound: Awaited<ReturnType<typeof bindBlock>>;
-    try { bound = await bindBlock(src, height); }
+    try { bound = await bindBlock(src, height, hs.map((h) => String(h.txid))); }
     catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
     if (!bound.ok) return { ok: false, short: true, reason: bound.reason }; // MUTATE_BIND_SHORT
     const { ids, rebuilt } = bound;
@@ -306,13 +310,15 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
       if (pos < 0) return { ok: false, reason: `record ${hint.txid} is not in verified block ${height}` };
       const tx = rebuilt[pos], id = ids[pos];   // ids is rebuilt.map(ctxid): a found id has its body
       if (!tx || id === undefined) throw new Error(`block ${height}: no rebuilt body for ${hint.txid}`);
-      // NSPV-SIGSUB-1 (H3): the signer must own the coin the record spends; each refusal keeps its own reason.
-      const author = await bindSigner(tx, src);
+      // NSPV-SIGSUB-1 (H3): the signer must own the coin the record spends; each refusal keeps its own reason. A
+      // signer only an altered body gives (bodyAltered) is a block the wallet asked for and did not get from any host,
+      // so it is short (test/spv-body-hosts.test.mjs).
+      const author = bound.signers.get(id.toLowerCase()) ?? await bindSigner(tx, src);
       if (!author.ok) {
         const why = author.kind === "unsigned" ? "couldn't be authenticated (not a signed cairnx record)"
           : author.kind === "no-input" ? "has no spendable authenticating input"
           : "signer does not own the coin it spends (rejected possible scriptSig substitution)";
-        return { ok: false, short: author.kind === "no-prevout", reason: `record ${hint.txid} ${why}` };
+        return { ok: false, short: author.kind === "no-prevout" || bodyAltered(tx, author), reason: `record ${hint.txid} ${why}` }; // MUTATE_ALTERED_SHORT
       }
       const ev = toChainEvent(tx, id, height, pos, author.signer);
       // A Propose maps to no event only in another application domain: the resolver never sees it, so it is
@@ -553,6 +559,8 @@ export interface LiveSpvOpts {
   /** Aborted when the wallet drops this source (an endpoint or vault change, a reset): from then on it requests no
    *  header page and writes nothing (no chunk, list, head, pin or floor), and a restore parked on `unlocked` ends. */
   signal?: AbortSignal;
+  /** sources.ts hostList(), which the reads of the default RPC and of a default API go down; tests pass their own. */
+  hosts?: readonly Host[];
 }
 
 // M9 (B5a): the lapse-floor advance rule, ONE pure function so the clamp and its use-site cannot drift.
@@ -785,11 +793,64 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // No parseJson: the client's default, parseJsonExact, keeps a Propose's u64 expires_epoch above 2^53 exact, so the
   // txid recompute of a prevout source tx carrying one still matches (test/spv-poison-e2e.test.mjs). Block bodies
   // are read as text through `bodyClient` (same transport, timeout and size cap): bindBlockBody parses them itself.
-  const rpcOpts = { baseUrl: opts.rpcBase.replace(/\/$/, ""), timeoutMs: 12_000 };
-  const client = csdClient(rpcOpts, foregroundFetch);
-  const backgroundClient = csdClient(rpcOpts, netFetch);
-  const bodyClient = csdClient({ ...rpcOpts, parseJson: (text: string) => ({ text }) }, foregroundFetch);
+  const rpcBase = opts.rpcBase.replace(/\/$/, "");
+  type NodeClient = ReturnType<typeof csdClient>;
+  const clients = new Map<string, { client: NodeClient; backgroundClient: NodeClient; bodyClient: NodeClient }>();
+  const clientsAt = (baseUrl: string) => {
+    let c = clients.get(baseUrl);
+    if (!c) {
+      const rpcOpts = { baseUrl, timeoutMs: 12_000 };
+      c = {
+        client: csdClient(rpcOpts, foregroundFetch),
+        backgroundClient: csdClient(rpcOpts, netFetch),
+        bodyClient: csdClient({ ...rpcOpts, parseJson: (text: string) => ({ text }) }, foregroundFetch),
+      };
+      clients.set(baseUrl, c);
+    }
+    return c;
+  };
+  const { client } = clientsAt(rpcBase);
   const headersBase = opts.headersBase.replace(/\/$/, "");
+  // The hosts each read goes down in the default order whatever the user chooses: the light source's reads are proven
+  // by work or by the bind, except the tip, and a user's server first would set the verifier's height. The node reads
+  // of the default RPC and the header pages of a default API go down the host list (a stored second-host API is that
+  // list, not another party); a node on this computer is the one host of the node reads, a loopback API of the pages.
+  const listed = opts.hosts ?? hostList();
+  const nodeHosts = rpcBase === DEFAULT_RPC ? listed : null;
+  const headerHosts = isLoopbackUrl(headersBase) ? null : listed;
+  // One read down `hosts` (askHosts `kind`, the default order), or at the one base. The value comes with the base that
+  // gave it, and down the list with askHosts' deciding host and `later`.
+  const down = async <T>(kind: "unprovable" | "proven", hosts: readonly Host[] | null, one: string, path: string, read: (base: string, signal?: AbortSignal) => Promise<HostReply<T>>): Promise<{ value: T; base: string; by?: Host; later?: () => Later<T>[] } | null> => {
+    if (!hosts) { const r = await read(one); return "answer" in r ? { value: r.answer, base: one } : null; }
+    const d = await askHosts(kind, "defaults", (h, signal) => read(routeOf(h, path), signal), hosts);
+    return "value" in d ? { value: d.value, base: routeOf(d.host, path), by: d.host, later: d.later } : null;
+  };
+  // A read of the tip, a block or a spent coin down the list that no host answered reports the failure of the first
+  // host in the host order that has one, the main host's when it failed, as with one host. A run of header pages that
+  // fails throws its last host's failure (pageRun).
+  const inOrder = <X>(bases: readonly string[], by: Map<string, X>): X | undefined => bases.map((b) => by.get(b)).find((x) => x !== undefined);
+  const nodeBases = nodeHosts ? nodeHosts.map((h) => routeOf(h, RPC_PATH)) : [rpcBase];
+  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did. `mainTip`, when
+  // another host's tip decided: the main host's reply to the same read (its request still running, or one made then;
+  // askHosts later()), a height or null.
+  const readTip = async (background: boolean): Promise<{ height: number; mainTip?: () => Promise<number | null> }> => {
+    const errors = new Map<string, unknown>();
+    const got = await down<number>("unprovable", nodeHosts, rpcBase, RPC_PATH, async (base) => {
+      try {
+        const c = clientsAt(base);
+        const n = Number((await (background ? c.backgroundClient : c.client).tip())?.height);
+        return Number.isSafeInteger(n) && n > 0 ? { answer: n } : { wrong: "malformed" };
+      } catch (e) { errors.set(base, e); return replyOfError(e); }
+    });
+    if (!got) throw inOrder(nodeBases, errors) ?? new Error("the node tip is not a height");
+    const later = got.later;
+    if (!later || !got.by || got.by.clearsMarks) return { height: got.value };
+    return { height: got.value, mainTip: async () => {
+      const main = later().find((l) => l.host.clearsMarks);
+      const r = main ? await main.reply : null;
+      return r && "answer" in r ? r.answer : null;
+    } };
+  };
   // The /api/headers endpoint is budget-limited (DOS-HDR-1) and deadline-bounded (it answers a clean
   // 502 at ~10s instead of grinding on a slow indexer). A legit cold sync paces itself:
   //  - 429 (budget) → sleep the server's own Retry-After hint (capped 15s; it says when the window
@@ -800,21 +861,22 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // transport carries zero trust. After bounded retries we still THROW → verify fails closed.
   // Client timeout 15s sits ABOVE the server's 10s deadline (the server answers first by design).
   // `cancel` ends the request and its retries with the window that asked for it; the source's own signal ends them all.
-  const headersBatch = async (from: number, count: number, cancel?: AbortSignal) => {
+  // One host's header pages (`base` its origin), retried there as above; a failure keeps its status for replyOfError.
+  const headersFrom = (base: string) => async (from: number, count: number, cancel?: AbortSignal): Promise<{ header: BlockHeader; hash: string }[]> => {
     const stops = [opts.signal, cancel].filter((x): x is AbortSignal => !!x);
     for (let attempt = 0; ; attempt++) {
       if (!live()) throw dropped();
       if (cancel?.aborted) throw new Error("/api/headers request aborted with its window");
       const call = following(stops);
       try {
-        const r = await netFetch(`${headersBase}/api/headers/${from}/${count}`, { signal: call.signal, timeoutMs: HEADERS_TIMEOUT_MS });
+        const r = await netFetch(`${base}/api/headers/${from}/${count}`, { signal: call.signal, timeoutMs: HEADERS_TIMEOUT_MS });
         if (r.status === 429 && attempt < 6) {
           const ra = Number(r.headers.get("retry-after")) || 0;
           await pause(Math.min(ra > 0 ? ra * 1000 : 1200 * (attempt + 1), 15_000), stops);
           continue;
         }
         if ((r.status === 502 || r.status === 503) && attempt < 6) { await pause(1200 * (attempt + 1), stops); continue; }
-        if (!r.ok) throw new Error(`/api/headers ${r.status}`);
+        if (!r.ok) throw Object.assign(new Error(`/api/headers ${r.status}`), { status: r.status });
         const rows = (await r.json())?.headers;
         if (!Array.isArray(rows) || rows.length !== count) throw new Error("/api/headers: non-dense range");
         // Served JSON: the light client checks every header (links, PoW, LWMA) before it is used.
@@ -822,12 +884,40 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       } finally { call.done(); }
     }
   };
+  // A run of header pages has one host. With a default API it is taken from the host list: the defaults, the main host
+  // last while it is not working (hosts.ts mainNotWorking), then the user's server. A 429 or a 502/503 is answered on
+  // that host by its own retries (headersFrom), as with one host; the run moves to the next host, for this page and the
+  // rest of the run, only when its host is not working (transport, timeout, redirect, a 5xx after those retries, or a
+  // 4xx other than 429), never on a 429, a malformed page or a chain the wallet refuses. With a loopback API, that host
+  // alone.
+  type HeaderPage = (from: number, count: number, cancel?: AbortSignal) => Promise<{ header: BlockHeader; hash: string }[]>;
+  const pageRun = (): HeaderPage => {
+    if (!headerHosts) return headersFrom(headersBase);
+    const defaults = headerHosts.filter((h) => h.role === "default");
+    const order = mainNotWorking() ? [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)] : defaults; // MUTATE_MAIN_LAST
+    const hosts = [...order, ...headerHosts.filter((h) => h.role === "user")];
+    let at = 0;
+    return async (from, count, cancel) => {
+      for (;;) {
+        const mine = at, host = hosts[mine];
+        if (!host) throw new Error("/api/headers: no host");
+        try { return await headersFrom(host.origin)(from, count, cancel); }
+        catch (e) {
+          if (cancel?.aborted || !live() || mine + 1 >= hosts.length || !("noAnswer" in replyOfError(e))) throw e; // MUTATE_NEXT_ON_NOT_WORKING
+          if (at === mine) at = mine + 1;
+        }
+      }
+    };
+  };
+  // The runner's current run (run() starts a new one); the restore's reads before any run share the first.
+  let runPages = pageRun();
   // A request that ends on a page top fetches the whole page: every row of it is at or below the sync target,
   // so it exists whenever the sync can succeed at all.
   const pageBatch = async (from: number, count: number, cancel?: AbortSignal) => {
+    const page = runPages;
     const a = from - (from % PAGE);
-    if (a !== from && from + count === a + PAGE) return (await headersBatch(a, PAGE, cancel)).slice(from - a);
-    return headersBatch(from, count, cancel);
+    if (a !== from && from + count === a + PAGE) return (await page(a, PAGE, cancel)).slice(from - a);
+    return page(from, count, cancel);
   };
   const lcOpts = { client, headersBatchProvider: pageBatch, checkpoints: SPV_CHECKPOINTS as Record<number, string> };
   // How many pages a sync of this source asks at once: two at first (two pages of 166 kB share a 50 kB/s link within
@@ -851,8 +941,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // A chunk acquisition is a read a lookup, a fill or the restore waits on: foreground.
   const fetchChunk = (spec: ChunkSpec): Promise<Uint8Array> => foreground(async () => {
     const out = new Uint8Array((spec.lastHeight - spec.firstHeight + 1) * HB);
+    const page = pageRun();   // a chunk's pages are one run
     for (let p = spec.firstHeight - (spec.firstHeight % PAGE); p <= spec.lastHeight; p += PAGE) {
-      const rows = await headersBatch(p, PAGE); // each request checks live() first, so a dropped source asks no next page
+      const rows = await page(p, PAGE); // each request checks live() first, so a dropped source asks no next page
       for (let i = Math.max(0, spec.firstHeight - p); i < PAGE; i++) {
         try { out.set(serializeHeader(rows[i]?.header as BlockHeader), (p + i - spec.firstHeight) * HB); }   // a short batch lands in the catch
         catch (e) { throw new Error(`chunk ${spec.k} (heights ${spec.firstHeight} to ${spec.lastHeight}) failed verification: the header served at ${p + i} is malformed (${(e as Error)?.message ?? e})`); }
@@ -1347,6 +1438,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const lookupWant = () => Math.max(0, ...[...waiters].map((w) => w.want).filter((h) => h > tipOf(LC)));
   const run = async (): Promise<void> => {
     running = true;
+    runPages = pageRun();
     syncing = { from: tipOf(LC) };
     let reseeded = false, failed = false;
     try {
@@ -1428,10 +1520,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     if (backoffUntil - now > backoff) backoffUntil = now + backoff;
     if (now < backoffUntil) return; // MUTATE_BACKOFF
     lastBackground = now;
-    backgroundClient.tip().then((t) => {
-      const n = Number(t?.height);
-      if (Number.isSafeInteger(n) && n > 0) { nodeTipSeen = n; raise(n); }
-    }, (e) => console.warn("[namespv] node tip unreadable; no background sync this time:", e));
+    readTip(true).then(({ height: n }) => { nodeTipSeen = n; raise(n); }, (e) => console.warn("[namespv] node tip unreadable; no background sync this time:", e));
   }
 
   // The verified header at `h`: from a walked chunk at or below the newest anchor, from the light client above it,
@@ -1458,6 +1547,32 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     catch (e) { console.warn(`[namespv] no verified header at ${h}:`, e); return null; }
   };
 
+  // A block body as a proven read: each host's body is read by the verified hash (a finalized /block/<hash> answer is
+  // edge-cached and the height route never is, and naming the hash means a height that moved serves no other block)
+  // and handed to `take` (bindBlock: the bind and the records' signers) inside the loop, so a body that fails it is
+  // taken from the next host. The bind needs only the verified merkle root, whichever host served the header.
+  async function blockFromHosts<T>(height: number, take: (got: BlockRead) => Promise<Taken<T>>): Promise<T> {
+    const vh = await headerAt(height);
+    if (!vh) throw new Error(`no PoW-verified header at ${height}`);
+    const refused = new Map<string, T>(), errors = new Map<string, unknown>();
+    const got = await down<T>("proven", nodeHosts, rpcBase, RPC_PATH, async (base) => {
+      let text: string;
+      // bodyClient's parseJson returns the raw body as { text }; RpcBlock is the parsed type the client declares.
+      try { text = ((await clientsAt(base).bodyClient.blockByHash(vh.hash)) as unknown as { text: string }).text; }
+      catch (e) { errors.set(base, e); return replyOfError(e); }
+      try {
+        const t = await take({ merkle: vh.merkle, body: text, from: base });
+        if (t.pass) return { answer: t.result };
+        refused.set(base, t.result);
+        return { wrong: "proof" };
+      } catch (e) { errors.set(base, e); return { wrong: "malformed" }; }
+    });
+    if (got) return got.value;
+    // No host's body passed: the first refusal in host order when a body reached the bind, else the first error.
+    if (refused.size) return inOrder(nodeBases, refused) as T;
+    throw inOrder(nodeBases, errors) ?? new Error(`block ${height}: no host answered`);
+  }
+
   let seenFloor = 0;
   if (opts.floor) { try { seenFloor = heightOf(Number(await opts.floor.get())); } catch { /* no persisted floor → start at 0 */ } }
   // WALLET-LAPSE-TIP-1: freeze the floor as seeded from PRIOR sessions, BEFORE any current-session read
@@ -1468,7 +1583,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   return {
     async prepare(maxEventHeight: number) {
       let nodeTip = 0;
-      try { nodeTip = Number((await client.tip())?.height); } catch { /* node tip unknown → lapse uses the floor / verified tip */ }
+      try {
+        const tip = await readTip(false);
+        nodeTip = tip.height;
+        // A tip another host gave does not set the verified height below the record asked for while the main host is
+        // working: its own reply to the read decides then, as with the main host alone (test/spv-lagging-tip.test.mjs).
+        if (tip.mainTip && maxEventHeight > Math.max(nodeTip, tipOf(LC)) && !mainNotWorking()) nodeTip = Math.max(nodeTip, (await tip.mainTip()) ?? 0); // MUTATE_MAIN_TIP
+      } catch { /* node tip unknown → lapse uses the floor / verified tip */ }
       const tipKnown = Number.isSafeInteger(nodeTip) && nodeTip > 0;
       if (tipKnown) nodeTipSeen = nodeTip;
       // Inclusion only needs headers up to the record + cushion (kept cheap; an old, sparse name does not
@@ -1489,15 +1610,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       // floorTip is the PRIOR-session high-water (WALLET-LAPSE-TIP-1), for lapse corroboration only.
       return { verifiedTip, nodeTip: Math.max(seenFloor, tipKnown ? nodeTip : 0), floorTip: persistedFloor, tipKnown, ...(tipKnown ? { servedTip: nodeTip } : {}) };
     },
-    async blockAt(height: number) {
-      const vh = await headerAt(height);
-      if (!vh) throw new Error(`no PoW-verified header at ${height}`);
-      // By the verified hash, not the height: a finalized /block/<hash> answer is edge-cached and the height route never
-      // is, and naming the hash means a height that moved serves no other block. bindBlock checks the body either way.
-      // bodyClient's parseJson returns the raw body as { text }; RpcBlock is the parsed type the client declares.
-      const raw = (await bodyClient.blockByHash(vh.hash)) as unknown as { text: string };
-      return { merkle: vh.merkle, body: raw.text };
-    },
+    blockAt: (height: number) => blockFromHosts(height, async (got) => ({ pass: true, result: got })),
+    blockFromHosts,
     bodySource: opts.rpcBase.replace(/\/$/, ""),
     headerSource: headersBase,
     dropped: () => !live(),
@@ -1516,17 +1630,19 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     // commits every output incl. its 20-byte scriptPubkey). A hostile node cannot serve a fake body whose
     // recomputed txid still matches the outpoint. Returns the 0x scriptPubkey, or null (→ fail-closed) on any
     // missing / not-yet-mined / mismatched / malformed body. Same untrusted-node read path as blockAt.
+    // A proven read: a host whose body is missing or does not recompute is no proof, and the next host is asked.
     async prevoutScriptPubkey(prevTxid: string, vout: number) {
-      try {
-        const body = (await client.tx(prevTxid))?.tx;
-        if (!body) return null;
-        const tx = rpcTxToTx(body);
-        if (String(ctxid(tx)).toLowerCase() !== String(prevTxid).toLowerCase()) return null; // forged source body
-        const out = tx.outputs?.[vout];
-        if (!out) return null;
-        const a = String(out.scriptPubkey ?? "").toLowerCase().replace(/^0x/, "");
-        return /^[0-9a-f]{40}$/.test(a) ? "0x" + a : null;
-      } catch { return null; }
+      const got = await down<string>("proven", nodeHosts, rpcBase, RPC_PATH, async (base) => {
+        try {
+          const body = (await clientsAt(base).client.tx(prevTxid))?.tx;
+          if (!body) return { wrong: "proof" };
+          const tx = rpcTxToTx(body);
+          if (String(ctxid(tx)).toLowerCase() !== String(prevTxid).toLowerCase()) return { wrong: "proof" }; // forged source body
+          const a = String(tx.outputs?.[vout]?.scriptPubkey ?? "").toLowerCase().replace(/^0x/, "");
+          return /^[0-9a-f]{40}$/.test(a) ? { answer: "0x" + a } : { wrong: "proof" };
+        } catch (e) { return replyOfError(e); }
+      });
+      return got?.value ?? null;
     },
   };
 }
@@ -1675,7 +1791,7 @@ export async function syncPages(lc: () => Ingesting, want: number | (() => numbe
         const { from, count } = plan[i]!;
         const rows = await pages[i]!;
         if (!going()) return; // MUTATE_PAGE_RECHECK
-        // A request answers exactly the rows it asked (headersBatch), so fewer rows than planned is a page the runner cut
+        // A request answers exactly the rows it asked (headersFrom), so fewer rows than planned is a page the runner cut
         // at a waiting lookup's height.
         if (!rows.length || rows.length > count) throw new Error("/api/headers: non-dense range");
         // A task boundary before each page's ingest, so the worker answers a balance or a send between pages.

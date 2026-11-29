@@ -171,12 +171,37 @@ reports is never stored on a history row: a host that answers the history check 
 the main host's next status read or move the 10-block notice, and a user's server's answers change no row at all
 (test/history-clocks.test.mjs).
 
-The name check of a send to a name does not use the second host for its node and header reads in this release: the
-chain tip, the headers and the name's blocks come from the main host only (`src/core/namespv.ts`), as in 0.3.4. With
-the main host hanging, each of those reads waits for its own time limit (12 s for the tip), so the check is slow; its
-name service answer comes from the second server after the main one's 12 s limit, and from then (10 s at the
-earliest) the send sheet offers "Send without check" (described under the name checks below). A send to a 0x address
-is not affected.
+The light client's reads (the chain tip, the headers, the blocks of a name's records and the coins they spend, for the
+name checks, the fill checks and the block checks of history and seals) go to the second host too, in the same order
+whatever the user chooses (`src/core/namespv.ts`): the tip, and a block with the coins its records spend, from the
+second host 1.5 s after the main host has not answered, or at once when it failed or answered the tip 429 (then, for
+the main host's 60 s window, the check's blocks and coins too), or when a block or coin failed its check there; a run
+of header pages on the main host, or on the second while the main host is not working or once the main host stops
+working during the run (a 429 is waited out on the run's host, as with one host). What the second host serves is checked as the main host's is: headers by the built-in
+table and proof of work, a block against its verified header, a coin against its source transaction's txid, and a
+record whose real-coin spend the block shows unsigned or signed by another key is a block that host altered, so the
+next host's block is taken and, when every host altered it, the check ends short (test/spv-body-hosts.test.mjs,
+test/fill-body-hosts.test.mjs, test/spv-light-hosts.test.mjs). The tip is the second host's word when it answered
+first, except where it would decide against a record: when a name's newest record (or a fill's sync to the tip) lies
+above it, the check takes the main host's reply to the same request, which is already running, so nothing is asked
+again (test/spv-lagging-tip.test.mjs). With the main host's tip answering in 3 s and the second host's node one block
+behind a name's newest record, the check verifies at 3.0 s, as with one host. While the main host is not working (a
+refusal, a timeout, a redirect or a 5xx in the last 60 s) the second host's tip decides: a low one then stops a name
+check below a recent transfer and the second host's own records decide, flagged as one source alone (main tip
+refused: at once; main tip silent: 12 s, its timeout). (Measured on the virtual clock.)
+
+The second host is therefore asked while the main one works in three cases:
+a main host slower than 1.5 s on a block read (its coin reads run inside that read: with every request answered in
+0.8 s, one name check sent 4 block requests to the second host and one fill check 1, at 0.7 s none, the check's time
+unchanged), a main host answering the tip 429 (the second answers it, and the check then verifies where one host fails
+at once), and a header page that times out on a slow link of the user's own, read as the main host not working (on a
+link that carries one page in 3 s and no two at once, a first name check failed at 96.0 s against 51.0 s with one host,
+and the next verified at 6.0 s on both). A page failure moves the run but does not open the main host's window
+(`mainNotWorking`), so with the main host's pages failing and its node reads answering, each run pays the main host's
+own retries again before the second host (pages 502 for good: 25.2 s a run that syncs, where one host fails at
+75.6 s; pages silent: 15 s). With both hosts failing a check also takes longer to fail: both silent 40.5 s against
+36.0 s; the main host refused and the second silent, 36.0 s against an immediate failure. (Measured on the virtual
+clock against master.)
 
 Submits (`hosts.ts` `submitEach`, `submitverdict.ts` `decideSubmit`): every signed transaction goes to both hosts at
 once, the same bytes from one signing, so the txid is one. The result comes at the first host that accepts it, and
@@ -201,8 +226,8 @@ leaves the row maybe.
 
 A send reported sent before the main host had taken it (only the second host had) is recorded as an unclear history
 row: the wallet reconciles it, and unmined after 10 blocks it says to check the explorer before sending again. While
-the main host is down, the wallet cannot prove such a send mined (its block check reads from the main host), so the
-row keeps "sent, not yet included" until the main host answers, and the 10-block notice comes only 10 blocks after
+the main host is down, the row keeps "sent, not yet included" until the main host answers or the light client proves the
+send in the block the second host names (that check reads the second host while the main one is down), and the 10-block notice comes only 10 blocks after
 the last time a host reported it included; that tip is kept on the row (`claimTip`), so a refresh in the same block or
 one failed read does not raise it (test/history-host-marks.test.mjs section 4). The
 wallet keeps no record that excludes a pending send's coins from the next send: the server that lists the coins leaves

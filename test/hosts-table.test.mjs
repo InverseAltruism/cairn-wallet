@@ -16,7 +16,8 @@
 //   (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx.
 //   (10) the note's rule with mixed replies (A6): 900 combinations of classes for A1, A2 and U, three kinds, both orders.
 //   (11) replyOfError: each NetError class, a StatusError 5xx or 4xx with and without Retry-After, a SyntaxError, a
-//       TimeoutError or AbortError of the vendored client's own timer (no answer), a reader's TypeError (malformed).
+//       TimeoutError or AbortError of the vendored client's own timer (no answer), a reader's TypeError (malformed), and
+//       a plain error with a numeric status (the vendored client's), a non-numeric one or none.
 //   (12) nothing left to ask: no host fails at once for every kind and order; a user's server alone is asked at once.
 //   (13) the decision aborts no request (the main host's late answer still ends its window); later(): the other
 //       defaults in host order, the requests already made, nothing asked before it is called, stop() aborting one.
@@ -32,6 +33,10 @@
 //       late reply the read itself weighed still does.
 //   (19) a read that throws synchronously rejects the request at once. (11) also: Retry-After 0.
 //   (20) a request the read itself made, stopped by the wallet (the weighed gate's stop of the main host), is no reply.
+//   (21) mainNotWorking (the light source's page runs take the other default first while it holds): on after the main
+//        host's transport, timeout, redirect or 5xx on a hedged read, and its 4xx or malformed body on an unprovable
+//        one; not after its 429, a proven read's 4xx or malformed body, nor when another default only answered first
+//        (the window of A3 open all the same); off after its answer, and BACKUP_FIRST_MS later.
 //   (16) three defaults: the next at HEDGE_MS, or at once when the latest one asked fails: the main host failing
 //       before, just after and long after the second was started, the second failing as the latest asked and while
 //       the third is pending.
@@ -40,7 +45,8 @@
 // kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
 // (9); no U_WAIT timer (3); the defaults asked with U at once for an unprovable read (4); U's busy ending the read (2,
 // 10); `first` admitted for names (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a
-// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport (11);
+// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport, a
+// plain error's status ignored (11); mainNotWorking on with the main host's window (21);
 // no settling when nothing was asked (12); the decision aborting the other requests (13); U asked at the same moment
 // as the first default inside the preference window, or no preference window, or U admitted inside it whatever the
 // defaults' classes (14); no window for U, or a proven read opening it on any non-answer (15); the next default
@@ -75,7 +81,7 @@ async function runUntil(end) {
   now = end;
 }
 
-const { askHosts, replyOfError, TABLE, HEDGE_MS, U_WAIT_MS, BACKUP_FIRST_MS } = await import("../src/core/hosts.ts");
+const { askHosts, replyOfError, mainNotWorking, TABLE, HEDGE_MS, U_WAIT_MS, BACKUP_FIRST_MS } = await import("../src/core/hosts.ts");
 const { NetError, StatusError } = await import("../src/core/net.ts");
 
 const A1 = { origin: "https://a1.test", zone: "a.test", machine: "m1", role: "default", clearsMarks: true };
@@ -321,6 +327,15 @@ for (const first of ["defaults", "user"]) {
     ["the vendored client's own timer: a TimeoutError", new DOMException("signal timed out", "TimeoutError"), { noAnswer: "timeout" }],
     ["the vendored client's own timer: an AbortError", new DOMException("This operation was aborted", "AbortError"), { noAnswer: "timeout" }],
     ["a reader's TypeError on a wrong-shaped body", new TypeError("Cannot read properties of undefined"), { wrong: "malformed" }],
+    // The vendored CsdClient throws a plain Error carrying the response's numeric status.
+    ["Error with status 500", Object.assign(new Error("GET /tip -> HTTP 500"), { status: 500 }), { noAnswer: "5xx" }],
+    ["Error with status 503", Object.assign(new Error("GET /tip -> HTTP 503"), { status: 503 }), { noAnswer: "5xx" }],
+    ["Error with status 429", Object.assign(new Error("GET /tip -> HTTP 429"), { status: 429 }), { busy: null }],
+    ["Error with status 429, retryAfter 30", Object.assign(new Error("GET /tip -> HTTP 429"), { status: 429, retryAfter: 30 }), { busy: 30 }],
+    ["Error with status 404", Object.assign(new Error("GET /tx -> HTTP 404"), { status: 404 }), { noAnswer: "4xx" }],
+    ["Error with status \"503\"", Object.assign(new Error("x"), { status: "503" }), { wrong: "malformed" }],
+    ["Error with status 200", Object.assign(new Error("x"), { status: 200 }), { wrong: "malformed" }],
+    ["Error without status", new Error("GET /tip -> node error"), { wrong: "malformed" }],
   ];
   for (const [name, e, want] of cases) check(`(11) replyOfError(${name}) is ${say(want)} (${say(replyOfError(e))})`, say(replyOfError(e)) === say(want));
 }
@@ -675,6 +690,39 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   askHosts("unprovable", "defaults", (h) => { asked.push(nameOf(h)); return Promise.resolve({ answer: "x" }); }, two);
   await runUntil(now + 100);
   check(`(20) the read's own request to the main host, stopped by the wallet, opens no window: at 61.7 s the main host is asked first (decided by ${result ? nameOf(result.host) : "?"}; stopped ${main ? "A1" : "none"}; next ${asked.join(" ")})`, result?.host === A2 && main !== undefined && asked[0] === "A1");
+}
+
+// (21) mainNotWorking after each kind of reply of the main host.
+{
+  const after = async (kind, script) => { await scenario(kind, "defaults", script, 20_000, [A1, A2]); return mainNotWorking(); };
+  const rows = [
+    ["the main host's transport on the tip", "unprovable", { A1: { reply: REPLY.transport }, A2: { reply: { answer: "a2" } } }, true],
+    ["the main host's 5xx on a block", "proven", { A1: { reply: REPLY["5xx"] }, A2: { reply: { answer: "a2" } } }, true],
+    ["the main host's timeout after the second answered", "unprovable", { A1: { reply: REPLY.timeout, after: 12_000 }, A2: { reply: { answer: "a2" } } }, true],
+    ["the main host's 429 on the tip", "unprovable", { A1: { reply: REPLY.busy }, A2: { reply: { answer: "a2" } } }, false],
+    // a parking page or a blocking proxy on the tip: no reply of the route, a server not working
+    ["the main host's 4xx on the tip", "unprovable", { A1: { reply: REPLY["4xx"] }, A2: { reply: { answer: "a2" } } }, true],
+    ["the main host's malformed tip", "unprovable", { A1: { reply: REPLY.malformed }, A2: { reply: { answer: "a2" } } }, true],
+    // a proven read's 4xx or malformed body can be caused at will by a hint for a block the main host does not hold
+    ["the main host's 4xx on a block", "proven", { A1: { reply: REPLY["4xx"] }, A2: { reply: { answer: "a2" } } }, false],
+    ["the main host's malformed block", "proven", { A1: { reply: REPLY.malformed }, A2: { reply: { answer: "a2" } } }, false],
+    ["the main host slower than the second (answers after it)", "unprovable", { A1: { reply: { answer: "a1" }, after: 3_000 }, A2: { reply: { answer: "a2" } } }, false],
+    ["the main host silent, the second answering", "unprovable", { A2: { reply: { answer: "a2" } } }, false],
+  ];
+  for (const [name, kind, script, want] of rows) {
+    const got = await after(kind, script);
+    check(`(21) ${name}: mainNotWorking ${got}`, got === want);
+  }
+  await after("unprovable", { A1: { reply: REPLY.transport }, A2: { reply: { answer: "a2" } } });
+  const on = mainNotWorking();
+  const t0 = now;
+  // Inside the window the second is asked first; it fails, and the main host answers.
+  askHosts("unprovable", "defaults", (h) => Promise.resolve(h === A1 ? { answer: "a1" } : REPLY.transport), [A1, A2]);
+  await runUntil(t0 + 2_000);
+  const offByAnswer = !mainNotWorking();
+  await after("unprovable", { A1: { reply: REPLY.transport }, A2: { reply: { answer: "a2" } } });
+  now += BACKUP_FIRST_MS;
+  check(`(21) on after a transport failure (${on}), off after the main host's next answer (${offByAnswer}) and BACKUP_FIRST_MS after a failure (${!mainNotWorking()})`, on && offByAnswer && !mainNotWorking());
 }
 
 done("hosts-table");

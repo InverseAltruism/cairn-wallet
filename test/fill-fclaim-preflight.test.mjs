@@ -29,6 +29,7 @@ import {
 import { proposeTx, attestTx, addrFromPriv, signSighash, buildScriptSig, ctxid, vSighash, merkleRoot, rpcTxToTx, prevoutFor, pick, nodeBlockBody, holdCountAt, FILLER } from "./_spvrig.ts";
 import { mkCoin, txReply } from "./_coin.js";
 import { withWalletMutant } from "./helpers/mutant.mjs";
+import { twoBodyHosts } from "./helpers/bodyhosts.mjs";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -387,8 +388,10 @@ const fcTxFor = (offerId = LOID, priv = meKey) => proposeTx({ ...pick(fclaim({ o
 }
 
 // DEFECT 2: authenticate each counted hold with the prevout-ownership bind. A me-hold whose scriptSig was SWAPPED
-// to a foreign valid signature (over the same sighash) but whose SPENT COIN is still mine is UNBINDABLE -> COUNTED
-// (over-count); a genuine stranger hold (foreign signs, foreign owns the coin) is bound to them -> NOT counted.
+// to a foreign valid signature (over the same sighash) but whose SPENT COIN is still mine is a body its server
+// altered (the chain admits no such spend): another host's body is taken, where the hold is mine -> COUNTED; with no
+// other host the scan could not read that block and the source fails closed. A genuine stranger hold (foreign signs,
+// foreign owns the coin) is bound to them -> NOT counted.
 {
   const fill = fcTxFor();
   const legit = fcTxFor(OID2);                                  // my coin, my sig
@@ -397,8 +400,11 @@ const fcTxFor = (offerId = LOID, priv = meKey) => proposeTx({ ...pick(fclaim({ o
   swapped.inputs[0].script_sig = buildScriptSig(sig.sig64, sig.pub33);   // re-attribute the author; txid unchanged
   const stranger = fcTxFor(OID3, foreignKey);                  // foreign coin, foreign sig
   const blocks = withOffer([{ height: Hfc, tx: swapped }, { height: Hfc, tx: stranger }, { height: Hfc, tx: fill }]);
-  const io = await runLive(blocks, ctxid(rpcTxToTx(fill)));
-  check(`DEFECT2: a scriptSig-swapped ME-hold is still COUNTED (bind rejects re-attribution) and a bound stranger is NOT (got ${io.myLiveHoldsAtGrant})`, io.myLiveHoldsAtGrant === 1);
+  const one = await runLive(blocks, ctxid(rpcTxToTx(fill))).then(() => "built", (e) => `refused: ${e?.message}`);
+  check(`DEFECT2: a scriptSig-swapped ME-hold on the one host fails the source closed (${one})`, /^refused: .*no host served/.test(one));
+  const two = twoBodyHosts(fillSource(blocks, TIP), fillSource(withOffer([{ height: Hfc, tx: legit }, { height: Hfc, tx: stranger }, { height: Hfc, tx: fill }]), TIP));
+  const io = await liveFillSpvSource({ rpcBase: "http://x", headersBase: "http://x", spvSource: two, hints: { offerId: LOID, fclaimTxid: ctxid(rpcTxToTx(fill)), me: ME, offerHeight: H0 + 2 } });
+  check(`DEFECT2: with a second host's signed body the ME-hold is COUNTED and the bound stranger is NOT (got ${io.myLiveHoldsAtGrant}; second host asked ${two.asked.second})`, io.myLiveHoldsAtGrant === 1 && two.asked.second === 1);
 }
 
 // OBS 3 → D1 (2026-09-12): the legacy SCORE_CLAIM scan+count is DELETED (the V28-transition gate at

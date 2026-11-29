@@ -264,7 +264,7 @@ console.log("6. every wallet request in src/core and the worker goes through the
   }
   // The gate's own call, the background run's page requests (they give way in runPage) and tip read, and the USD line,
   // which the popup reads in its own context.
-  const allowed = [/^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{headersBase\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOpts, netFetch\);/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
+  const allowed = [/^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{base\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOpts, netFetch\),/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
   const stray = bare.filter((b) => !allowed.some((a) => a.test(b)));
   check(`no request bypasses the gate (${stray.length ? stray.join(" | ") : "none"}; ${bare.length} bare fetch calls, each allowed)`, stray.length === 0 && bare.length === allowed.length);
 }

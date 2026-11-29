@@ -102,7 +102,7 @@ console.log("\nliveSpvSource runner use-site (BP8b wiring, source-pinned):");
 const src = readFileSync(new URL("../src/core/namespv.ts", import.meta.url), "utf8");
 const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
 const run = code.slice(code.indexOf("const run = async (): Promise<void> => {"), code.indexOf("const raise = "));
-const prep = code.slice(code.indexOf("async prepare(maxEventHeight"), code.indexOf("async blockAt("));
+const prep = code.slice(code.indexOf("async prepare(maxEventHeight"), code.indexOf("blockAt: (height"));
 t.check("the runner and prepare() located", run.length > 200 && prep.length > 200);
 const wired = /await syncPages\(\(\) => LC, \(\) => lookupWant\(\) \|\| target, runPage\(\(from\) => from > lookupWant\(\), \(\) => lookupWant\(\) \|\| Infinity\), \{[^}]*\bafterWindow: \(\) => serializeSync\(persist\)[^}]*\}\);/;
 t.check("the runner's page sync persists after each window, inside the serializer", wired.test(run));

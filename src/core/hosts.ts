@@ -16,12 +16,20 @@ export const MAIN_REFUSED_WAIT_MS = 4_000;
 export const BACKUP_FIRST_MS = 60_000;
 
 // The windows. Module state dies with the service worker, so a fresh worker asks in each order's first shape again.
-// The main host last among the defaults (A3).
-let backupFirstUntil = 0;
+// The main host last among the defaults (A3); `mainDownUntil` the part of it the main host's not working opened.
+let backupFirstUntil = 0, mainDownUntil = 0;
 // The default order, per kind: the user's server asked at HEDGE_MS instead of U_WAIT_MS (invariant 22).
 const userSoonUntil: Partial<Record<Kind, number>> = {};
 // The user's order: the user's server after the defaults (A3, invariant 27).
 let userLastUntil = 0;
+
+/** The main host failed its last read by transport, timeout, redirect or 5xx, or an unprovable read by a 4xx other than
+ *  429 or a malformed body, within BACKUP_FIRST_MS (no answer since):
+ *  a run of header pages then takes the other default first (namespv.ts pageRun). Another default answering first
+ *  moves no page run: the main host's pages stay its own while it works. */
+export function mainNotWorking(): boolean {
+  return Date.now() < mainDownUntil;
+}
 
 /** The main host's RPC base for `rpc`: the default that clears marks (the first default when none does), whatever its
  *  place in the list; a node on this computer is its own main host. */
@@ -71,14 +79,20 @@ export function classOf<T>(r: HostReply<T>): ReplyClass {
   return r.wrong;
 }
 
-/** The reply a read that threw stands for: a NetError by its class, a status by its range, the platform's TimeoutError
- *  or AbortError a timeout, anything else a body that could not be read. */
+/** The reply a read that threw stands for: a NetError by its class, a status by its range (a StatusError, or another
+ *  error carrying a numeric HTTP error `status`, as the vendored CsdClient throws), the platform's TimeoutError or
+ *  AbortError a timeout, anything else a body that could not be read. */
 export function replyOfError(e: unknown): HostReply<never> {
   if (e instanceof NetError) {
     if (e.cls === "cap") return { wrong: "malformed" };
     return { noAnswer: e.cls === "origin" ? "transport" : e.cls };
   }
   if (e instanceof StatusError) return e.status >= 500 ? { noAnswer: "5xx" } : e.status === 429 ? { busy: e.retryAfter } : { noAnswer: "4xx" };
+  const { status, retryAfter } = (e ?? {}) as { status?: unknown; retryAfter?: unknown };
+  if (typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599) {
+    if (status >= 500) return { noAnswer: "5xx" };
+    return status === 429 ? { busy: typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter : null } : { noAnswer: "4xx" };
+  }
   // The vendored client's own timer (before or after the headers) raises the platform's TimeoutError or AbortError.
   const name = (e as Error)?.name;
   if (name === "TimeoutError" || name === "AbortError") return { noAnswer: "timeout" };
@@ -197,8 +211,11 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         if (hedged && h.clearsMarks && h.role === "default") {
           // A proven read opens the main host's window only when it is not working: a 4xx, a malformed body or a
           // failed proof there can be caused at will by a hint for a block the main host does not hold.
-          if (cell === "answer") backupFirstUntil = 0;
+          if (cell === "answer") backupFirstUntil = mainDownUntil = 0;
           else if (kind === "unprovable" || NOT_WORKING.has(cls)) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
+          // An unprovable read's 4xx or malformed body is no reply of the route (a parking page on the tip); a proven
+          // read's is not counted, as for the window above.
+          if (NOT_WORKING.has(cls) || (kind === "unprovable" && (cls === "4xx" || cls === "malformed"))) mainDownUntil = Date.now() + BACKUP_FIRST_MS; // MUTATE_DOWN_UNPROVABLE
         }
         if (h.role === "default" && cell === "answer") userSoonUntil[kind] = 0;
         // As the main host's: a proven read opens the user's server's window only when it is not working.

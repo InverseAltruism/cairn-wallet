@@ -34,13 +34,35 @@
 - "Sent, not yet included" no longer turns into "still not included after 10 blocks" on reopening the wallet when the
   one status check of that moment fails; the notice waits for a real reading. With Cairn's main server unreachable,
   the checks of several such rows run together instead of one after another.
+- The name checks and fill checks read the chain from Cairn's backup server too when the main server does not answer
+  (block headers, the blocks that hold a name's records and the coins they spend, the chain's tip), in the same
+  order whatever the user chooses later. Each answer is still checked as before: headers by the built-in table and
+  proof of work, a block against its verified header, a coin against the transaction that created it. With both
+  servers healthy, slow or throttled, the header requests are the ones the wallet sent before, to the main server
+  only: a header sync moves to the backup server only when the main server does not work (no connection, no answer
+  in time, a redirect, a server error after the usual retries, or a refusal other than throttling), and stays there
+  while the main server is not working. A block read the main server has not answered within 1.5 s, and a chain height it answers with a 429, are
+  also asked of the backup server. A chain height the backup server gives first does not decide a check against a
+  name's newest record while the main server works: the check takes the main server's answer to the same request
+  (a main server answering in 3 s: the check takes 3 s, as before). The costs: while the main server is down, a
+  backup server whose chain is behind a recent transfer decides the name by its own records, flagged as one source
+  alone; when the main server failed a request in the last minute and works again while the backup server is
+  throttling, a header sync waits out the backup server's throttling and fails as it would on a throttled main server; on a connection too slow for the first header pages, a check that fails takes
+  longer to fail; and with both servers failing, a check also takes longer to fail.
+- A header page whose download broke off part way on every server was read as a break in the chain, and the wallet
+  dropped its verified headers and fetched them again from the built-in table (0.3.5). It is now read as a network
+  failure: the stored headers are kept and the next check tries again.
+- A server could hide a name's record, or a record a buy checks, by serving its block with that record's signature
+  removed or replaced: the block still matched its header and the record was dropped, so an older owner could show as
+  the name's current one and a buy's check could miss a record (0.3.5). Such a block is now taken from the other
+  server; when every server serves it so, the check ends as one that could not read the chain.
 - A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,
   read against the verified block headers, holds the transaction. A send that only the backup server took no longer
   marks the coin merge whose output it spends as done. The cost: while the main server is down, a send only the backup
-  server took keeps "sent, not yet included" until the main server answers again, even once it is mined
-  (SECURITY.md, "The second Cairn server").
+  server took keeps "sent, not yet included" until the main server answers again or the wallet's own check proves it
+  in the block the backup server names (SECURITY.md, "The second Cairn server").
 - With the main server down, the backup server alone could mark an earlier buy of an offer as not included (its coins
   spent by another transaction), and the wallet then let a second buy of the same offer through beside the first
   (0.3.5). Only the main server's answers mark a buy that way now. The cost: with the main server down, a second buy

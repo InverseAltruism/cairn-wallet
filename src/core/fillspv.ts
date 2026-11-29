@@ -22,7 +22,7 @@ import {
   type Tx, type FillSpvIo, type ProvenEvent, type ProvenPropose, type MintedProvenOfferTerms, type OfferRecord, type HoldCandidate,
 } from "../vendor/cairnx-spv.js";
 import { liveSpvSource, type LiveSpvOpts, type SpvSource } from "./namespv.js";
-import { BodyMismatchError, bindBlock, bindSigner, recoverSigner, toChainEvent } from "./spvbind.js";
+import { BodyMismatchError, bindBlock, bindSigner, bodyAltered, recoverSigner, toChainEvent, type SignerBind } from "./spvbind.js";
 import { heightOf as servedHeight } from "./chainbound.js";
 import { OfferNotAdmittedError } from "./fillpreflight.js";
 
@@ -68,12 +68,21 @@ function giveBacking(offerRec: OfferRecord | null, seller: string, verifiedTip: 
 
 // The fill boundary's bind contract: a body that fails the shared bind throws, so every read here fails closed;
 // a body mismatch (a merkle mismatch, or a body not written as the node writes it) throws BodyMismatchError, which
-// the reservation lane answers RPC_BLOCK_MISMATCH naming the RPC and the header source; the offer-id lanes' proof
-// read (provenOfferPayto) answers null for it, as for any failure, and refuses VERIFY_UNAVAILABLE.
-async function bindBlockOrThrow(spv: SpvSource, height: number): Promise<{ ids: string[]; rebuilt: Tx[] }> {
-  const b = await bindBlock(spv, height);
-  if (b.ok) return { ids: b.ids, rebuilt: b.rebuilt };
-  throw b.kind === "body-mismatch" ? new BodyMismatchError(height, spv.bodySource, spv.headerSource) : new Error(b.reason);
+// the reservation lane answers RPC_BLOCK_MISMATCH naming the RPC that served that body and the header source; the
+// offer-id lanes' proof read (provenOfferPayto) answers null for it, as for any failure, and refuses VERIFY_UNAVAILABLE.
+// `records` are the txids whose signers the caller binds: a body that hides one behind an altered scriptSig
+// (spvbind.ts bodyAltered) is taken from the next host, and when every host altered it the block is one the wallet
+// could not read, which throws like any failed read (test/fill-body-hosts.test.mjs).
+type Bound = { ids: string[]; rebuilt: Tx[]; signers: Map<string, SignerBind> };
+async function bindBlockOrThrow(spv: SpvSource, height: number, records: readonly string[] = []): Promise<Bound> {
+  const b = await bindBlock(spv, height, records);
+  if (!b.ok) throw b.kind === "body-mismatch" ? new BodyMismatchError(height, b.from, spv.headerSource) : new Error(b.reason); // MUTATE_MISMATCH_FROM
+  for (const k of records) {
+    const at = b.ids.findIndex((x) => x.toLowerCase() === String(k).toLowerCase());
+    const tx = b.rebuilt[at], bind = b.signers.get(String(k).toLowerCase());
+    if (tx && bind && bodyAltered(tx, bind)) throw new Error(`block ${height}: no host served ${String(k).slice(0, 12)}… with its signature`); // MUTATE_FILL_ALTERED_THROWS
+  }
+  return { ids: b.ids, rebuilt: b.rebuilt, signers: b.signers };
 }
 
 // Bounded-concurrency fan-out preserving fail-closed semantics (BP4/N11), for the block-window fetch and the
@@ -173,8 +182,8 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // Per-HEIGHT bind memo (BP4/N11): bindBlock (fetch + merkle-verify a whole block) is the scan's cost. The
   // scan populates this once per height; proveEventAt and step 3 then reuse those bodies instead of re-fetching,
   // so no block is bound twice per preflight. A tamper still THROWS (fail-closed) on first bind, verified once.
-  const blockMemo = new Map<number, { ids: string[]; rebuilt: Tx[] }>();
-  async function bindBlockMemo(height: number): Promise<{ ids: string[]; rebuilt: Tx[] }> {
+  const blockMemo = new Map<number, Bound>();
+  async function bindBlockMemo(height: number): Promise<Bound> {
     const hit = blockMemo.get(height);
     if (hit) return hit;
     const b = await bindBlockOrThrow(spv, height);
@@ -188,14 +197,25 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
     const k = id.toLowerCase();
     if (proven.has(k)) return proven.get(k) ?? null;
     let ev: ProvenEvent | null = null;
-    const { ids: bids, rebuilt } = await bindBlockMemo(height);
-    const pos = bids.findIndex((x) => x.toLowerCase() === k);
+    let { ids: bids, rebuilt } = await bindBlockMemo(height);
+    let pos = bids.findIndex((x) => x.toLowerCase() === k);
     if (pos >= 0) {
       // bids is rebuilt.map(ctxid), so a found id has its body; a gap throws, keeping the scan fail-closed.
-      const tx = rebuilt[pos], bid = bids[pos];
+      let tx = rebuilt[pos], bid = bids[pos];
       if (!tx || bid === undefined) throw new Error(`block ${height}: no rebuilt body for ${k}`);
       // NSPV-SIGSUB-1: the signer must own the coin the record spends; an unbindable record proves no event.
-      const author = await bindSigner(tx, spv);
+      let author = await bindSigner(tx, spv);
+      // A record the body's host altered: the block is read again down the host list for it (throws when every host
+      // altered it), and the scan goes on with that body.
+      if (bodyAltered(tx, author)) {
+        const again = await bindBlockOrThrow(spv, height, [k]);
+        blockMemo.set(height, again);
+        ({ ids: bids, rebuilt } = again);
+        pos = bids.findIndex((x) => x.toLowerCase() === k);
+        tx = rebuilt[pos]; bid = bids[pos];
+        if (!tx || bid === undefined) throw new Error(`block ${height}: no rebuilt body for ${k}`);
+        author = again.signers.get(k) ?? await bindSigner(tx, spv);
+      }
       if (author.ok) boundSigner.set(k, author.signer);
       const base = author.ok ? toChainEvent(tx, bid, height, pos, author.signer) : null;
       if (base) ev = { ...base, depth: verifiedTip - height + 1 };   // verifyFillSpv reads the PoW burial depth
@@ -412,7 +432,7 @@ export async function provenOfferPayto(
     const top = Math.max(offerHeight, ...(fills ?? []).map((f) => f.height));
     const { verifiedTip } = await spv.prepare(top);                // PoW-verify headers through the highest height read
     if (!Number.isFinite(verifiedTip) || verifiedTip < top) return null;   // couldn't reach it -> retry
-    const { ids: bids, rebuilt } = await bindBlockOrThrow(spv, offerHeight);   // merkle-COMPLETE bodies; throws on tamper
+    const { ids: bids, rebuilt, signers } = await bindBlockOrThrow(spv, offerHeight, [offerId, ...(fills ?? []).filter((f) => f.height === offerHeight).map((f) => f.txid)]);   // merkle-COMPLETE bodies; throws on tamper
     const pos = bids.findIndex((x) => x.toLowerCase() === offerId);
     const tx = rebuilt[pos];
     if (pos < 0 || !tx) return null;                               // the offer is not in its claimed block (tampered)
@@ -420,7 +440,7 @@ export async function provenOfferPayto(
     if (!app || app.type !== "Propose") return null;
     const rec = parseRecord(app.uri, String(app.payloadHash)) as { t?: string; want?: { payto?: string; value?: string; ticker?: string; amount?: string }; taker?: string; bid?: string; min?: string } | null;
     if (!rec || rec.t !== "offer") return null;
-    const author = await bindSigner(tx, spv);
+    const author = signers.get(offerId) ?? await bindSigner(tx, spv);
     if (!author.ok) return null;                                   // authorship not prevout-bound (tampered)
     const seller = author.signer;
     const refused = provenOfferRefusal(rec as OfferRecord, { domain: app.domain, height: offerHeight, expiresEpoch: app.expiresEpoch, seller });
@@ -435,15 +455,15 @@ export async function provenOfferPayto(
     const offerEv = toChainEvent(tx, offerId, offerHeight, pos, seller);
     if (!offerEv) return null;
     const heights = [...new Set(fills.map((f) => f.height))].filter((h) => h !== offerHeight);
-    const bound = new Map<number, { ids: string[]; rebuilt: Tx[] }>([[offerHeight, { ids: bids, rebuilt }]]);
-    await mapPool(heights, SCAN_POOL, async (h) => { bound.set(h, await bindBlockOrThrow(spv, h)); });
+    const bound = new Map<number, Bound>([[offerHeight, { ids: bids, rebuilt, signers }]]);
+    await mapPool(heights, SCAN_POOL, async (h) => { bound.set(h, await bindBlockOrThrow(spv, h, fills.filter((f) => f.height === h).map((f) => f.txid))); });
     const events: ProvenEvent[] = [...giveBacking(rec as OfferRecord, seller, verifiedTip), { ...offerEv, depth: verifiedTip - offerHeight + 1 } as ProvenEvent];
     for (const f of fills) {
       const b = bound.get(f.height)!;
       const at = b.ids.findIndex((x) => x.toLowerCase() === f.txid);
       const ftx = b.rebuilt[at];
       if (at < 0 || !ftx) return { ...base, progress: { kind: "missing", unproven: `listed fill ${f.txid.slice(0, 12)}… is not in block ${f.height}` } };
-      const author = await bindSigner(ftx, spv);
+      const author = b.signers.get(f.txid.toLowerCase()) ?? await bindSigner(ftx, spv);
       if (!author.ok && author.kind === "no-prevout") return { ...base, progress: { kind: "unavailable", unproven: `the coin listed fill ${f.txid.slice(0, 12)}… spends could not be read` } };
       if (!author.ok) return { ...base, progress: { kind: "unbound", unproven: `listed fill ${f.txid.slice(0, 12)}… could not be bound to the coin it spends` } };
       const ev = toChainEvent(ftx, f.txid, f.height, at, author.signer);

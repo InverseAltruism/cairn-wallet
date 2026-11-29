@@ -40,7 +40,7 @@ const namespv = src("src/core/namespv.ts");
 // The store write is built (LC.toRecords) only inside the serialized block and only its transaction is detached:
 // never awaited on the proof path. persist() awaits only the seal key for the write and a rebase, never the store.
 const suffixFn = namespv.slice(namespv.indexOf("const suffixWrite = "), namespv.indexOf("const persist = "));
-const prepBody = namespv.slice(namespv.indexOf("async prepare(maxEventHeight"), namespv.indexOf("async blockAt("));
+const prepBody = namespv.slice(namespv.indexOf("async prepare(maxEventHeight"), namespv.indexOf("blockAt: (height"));
 // Every use of persist outside its definition: handed to the serializer, or awaited inside the serialized adoption op.
 const persistUses = [...namespv.matchAll(/\bpersist\b(?=[()])/g)].map((m) => m.index);
 const adoptOp = [namespv.indexOf("const adopt = (fresh: Seeded, seed: Seed) => serializeSync(async () => {"), namespv.indexOf("\n  });", namespv.indexOf("const adopt = "))];

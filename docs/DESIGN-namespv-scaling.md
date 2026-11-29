@@ -177,9 +177,10 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
   verified, none recovered). A second drop during that retry leaves the address unverified with the caution, where
   0.3.5 verified it (test/name-source-dropped.test.mjs 1 to 2b, test/spv-endpoint-race.test.mjs 5 to 5c). A buy
   keeps the refusal. A restore or catch-up parked on the
-  unlock signal ends without work. The headers of one run and its reseed therefore come from the one host the source
-  was built on; a host change builds a new source (there is one header host per configured API: the second host of
-  the default RPC serves node reads, not `/api/headers`).
+  unlock signal ends without work. The headers of one run and its reseed therefore come from one host at a time: with a
+  default API the first of the defaults (the main host last while it is not working, hosts.ts `mainNotWorking`) and
+  then a user's server, the run moving to the next only when its host stops working (a 429 is waited out on it); with
+  a loopback API that host. A change of the configured API or RPC builds a new source.
 
 The width was decided on a modelled link, measured on 2026-11-23 (all hosts sharing one rate, six connections per
 origin, 40 ms each way, the wallet's own timeouts; the 2026-11-21 recording of `/api/headers`; raw data outside the

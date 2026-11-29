@@ -228,11 +228,16 @@ host (`later()`), and a stopped request is no reply: it moves no window; nor doe
 the decision, in either direction (the windows move on the replies the read weighed). `setUserHost` stores a frozen copy by the
 URL's origin and refuses a default's origin however it is spelt. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
 the last default reply once a default answered; a proven read opens the main-host-last window only on the main
-host's transport, timeout, redirect or 5xx. With no default a user's server is asked at once, and with no host the
+host's transport, timeout, redirect or 5xx. `mainNotWorking()` says whether that window was opened by the main host
+not working (its transport, timeout, redirect or 5xx on a hedged read, or its 4xx other than 429 or malformed body on
+an unprovable read, no answer since, within `BACKUP_FIRST_MS`), not
+merely by another default answering first; the light source's header page runs read it (test/hosts-table.test.mjs
+21). Its one timestamp (`mainDownUntil`) is the least state that tells the two apart. With no default a user's server is asked at once, and with no host the
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
 refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5xx, a 429 as busy with its
-Retry-After and any other 4xx as 4xx, the platform's TimeoutError or AbortError (the vendored client's own timer) as timeout, anything else
-as malformed. A node on this computer as the RPC is read alone and is its own main host (`mainBase`).
+Retry-After and any other 4xx as 4xx, another error carrying a numeric HTTP error `status` (the vendored `CsdClient`
+throws those) the same way, the platform's TimeoutError or AbortError (the vendored client's own timer) as timeout,
+anything else as malformed. A node on this computer as the RPC is read alone and is its own main host (`mainBase`).
 `firstAnswer(rpc, read, first)` is `askHosts` with the unprovable row: it returns the first answer
 with its host's RPC base, `more` (another default host is there to ask) and `later()`, the other default hosts'
 answers on demand, reusing a read askHosts started;
@@ -367,6 +372,27 @@ Beside it:
   - Then: full-block merkle bind, signer auth and prevout-ownership bind, and the two-source union (`verifyNameUnion`:
     primary and clarvis). A disagreeing source is a warning, not a refusal (the warn-over-block rule; `SECURITY.md`
     states it).
+  - The source's reads go down `hostList()` in the default order whatever the user chooses (a user's server first
+    would set the verifier's height and buys no check), with the default RPC and a default API (a stored second-host
+    API is the same list); a node on this computer is the one host of the tip, bodies and spent coins, a loopback API
+    of the pages. The tip is an unprovable read; when another host's tip decided and the height `prepare` asks lies
+    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`
+    (test/spv-lagging-tip.test.mjs). Header pages: one host per run of the runner (and per chunk
+    acquisition), taken from the list: the defaults, the main host last while `mainNotWorking()`, then a user's server.
+    A 429 or a 502/503 is retried on that host as with one host (Retry-After capped at 15 s, else 1.2 to 7.2 s steps,
+    six retries); the run moves to the next host, for that page and the rest of the run, only when its host is not
+    working (transport, timeout, redirect, a 5xx after those retries, or a 4xx other than 429), never on a 429, a
+    malformed page or a chain the wallet refuses, which fail the run as with one host. With the main host throttling, the second host
+    is asked no page; with it down, the second carries the run (test/spv-light-hosts.test.mjs,
+    test/spv-hostile-hosts.test.mjs).
+    Block bodies and spent coins are proven reads: the bind (`spvbind.ts` `bindBlock`, with the signers of the records
+    the caller needs) and the source transaction's txid recompute run inside each host's read, so a body that fails
+    them is taken from the next host. A record whose first input spends a real coin while the body shows it unsigned
+    or signed by a key that does not own the coin (`bodyAltered`) is a body its host altered (the merkle root does not
+    commit a scriptSig, and the chain admits no such spend): the next host's body is taken, and when every host
+    altered it a name check is short and a fill check answers as for a block it could not read; a coinbase or
+    input-less record stays a refused hint (test/spv-body-hosts.test.mjs, test/fill-body-hosts.test.mjs,
+    test/spv-light-hosts.test.mjs).
   - The replay also returns `completedAt`, the height of the event that completed the name's current holding
     (`completingHeight`: the lowest event height at which the vendored resolver over the events up to it already
     holds a record with the final `claimId` and `effectiveHeight`, not pending). The popup shows `[A18]` when it is
@@ -520,7 +546,8 @@ entry.
   read after a short gate answer) shows no pending spend of this account. Every submit goes to both at once. A
   loopback RPC has no second host. A seal's reveal reads the headers to the commit's height and one block body.
 - Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains, /api/headers at 15 s with
-  Retry-After-aware 429 and 502/503 backoff, at most five header pages in flight per sync of a source (`IN_FLIGHT`,
+  Retry-After-aware 429 and 502/503 backoff, the second host's /api/headers for a run whose host stopped working (or
+  first while the main host is not working), at most five header pages in flight per sync of a source (`IN_FLIGHT`,
   adapting to the link), one background header run per 60 s (`BACKGROUND_GAP_MS`), none offline or with Save-Data,
   none for 2 to 32 minutes after a refused background reseed (`RESEED_BACKOFF_MS`, `RESEED_BACKOFF_MAX_MS`), and no
   background page while a foreground request is in flight or within 250 ms of one (`QUIET_MS`, `netgate.ts`).
