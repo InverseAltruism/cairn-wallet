@@ -6,6 +6,7 @@
 // NOTICE_AFTER_MS of 6 days (13 day 6); drop `lastFailed &&` (13 latest); drop `if (next === since) return;` (14); a
 // second key written beside the time (15).
 // Run: npx tsx test/silence.test.mjs   (offline)
+// routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { BACKUP_RPC, DEFAULT_RPC, setUserHost, userServerHost } from "../src/core/sources.js";
