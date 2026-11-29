@@ -11,7 +11,8 @@
 //   (20) a proven value is reused in the same spend; (c-429, c-404, c-badjson, c-horizon) a host that is working is
 //   asked again; (9) A2's 404 asked and no answer; (r4) a path as a txid reaches no other host, the real coin is
 //   served; (T1) pending, every A1 source read times out, 512 inputs: one timeout; (s1-ttl, s1-cap) A1's 404 for a
-//   coin wins over A2's proof of it in the same spend, after the ghost cache's 120 s or its cap.
+//   coin wins over A2's proof of it in the same spend, after the ghost cache's 120 s or its cap; (s1-unrep) the same for
+//   A1's unrepresentable body, with no cache forgetting.
 //   GUARDS (pass on 178b87fd too): (1, 2, 3, T0) the base's own retry serves the spend: its requests exactly;
 //   (6) healthy; (7) A1's forged body; (8) A2's body that does not recompute; (11, 11b) A1's 404 a ghost; (12b) U
 //   unasked; (5u) unrepresentable gets no second step; (13b) caches; (c-503, c-transport, c-bodytimeout) a host not
@@ -318,6 +319,16 @@ try {
     const r = await w.send(RCPT, 10.1e8, 1e6);
     check(`(s1-cap) A1's 404 for g, A2 proved g in its retry and its ghosts overflowed the cache: ${said(r)} (the first spend ${said(r0)}), g ${spentIds().includes(id(g)) ? "SPENT" : "not spent"}, ${submits().length} submits`,
       r0.code === "VERIFY_UNAVAILABLE" && r.code === "VERIFY_HORIZON" && !spentIds().includes(id(g)) && submits().length === 0);
+  }
+  // The same for numbers the spend's host cannot keep exact, with no cache forgetting: a round that ends "horizon"
+  // leaves such a coin unexcluded, A2's retry proves it at once, and the last resort meets it again.
+  {
+    nextMinute();
+    const g = mkCoin(5.09e8), h = mkCoin(4.09e8), d = mkCoin(1.09e8);
+    route(nodeOf([g, h], { src: { ...on(g, "unrep"), ...on(h, "horizon") } }), nodeOf([g, d], { all: [g, h, d], src: on(d, 404) }));
+    const r = await w.send(RCPT, 6e8, 1e6);
+    check(`(s1-unrep) A1's unrepresentable body for g beside a horizon, A2 proves g in its retry: ${said(r)}, g ${spentIds().includes(id(g)) ? "SPENT" : "not spent"}, ${submits().length} submits`,
+      r.code === "VERIFY_HORIZON" && !spentIds().includes(id(g)) && submits().length === 0);
   }
   // The merge's last resort.
   for (const hostile of [false, true]) {
