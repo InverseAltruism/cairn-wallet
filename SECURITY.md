@@ -181,8 +181,14 @@ working during the run (a 429 is waited out on the run's host, as with one host)
 table and proof of work, a block against its verified header, a coin against its source transaction's txid, and a
 record whose real-coin spend the block shows unsigned or signed by another key is a block that host altered, so the
 next host's block is taken and, when every host altered it, the check ends short (test/spv-body-hosts.test.mjs,
-test/fill-body-hosts.test.mjs, test/spv-light-hosts.test.mjs). The tip is the second host's word when it answered:
-a low tip can stop a name check below a recent transfer, as the main host's can.
+test/fill-body-hosts.test.mjs, test/spv-light-hosts.test.mjs). The tip is the second host's word when it answered
+first, except where it would decide against a record: when a name's newest record (or a fill's sync to the tip) lies
+above it, the check takes the main host's reply to the same request, which is already running, so nothing is asked
+again (test/spv-lagging-tip.test.mjs). With the main host's tip answering in 3 s and the second host's node one block
+behind a name's newest record, the check verifies at 3.0 s, as with one host. While the main host is not working (a
+refusal, a timeout, a redirect or a 5xx in the last 60 s) the second host's tip decides: a low one then stops a name
+check below a recent transfer and the second host's own records decide, flagged as one source alone (main tip
+refused: at once; main tip silent: 12 s, its timeout). (Measured on the virtual clock.)
 
 The second host is therefore asked while the main one works in three cases:
 a main host slower than 1.5 s on a block read (its coin reads run inside that read: with every request answered in
