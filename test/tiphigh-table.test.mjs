@@ -2,7 +2,7 @@
 // the inputs' classes, with the rules checked as properties over the whole table.
 //   stored: unreadable, none, malformed, another origin, at the tip, above it (the tip under the high), below it (a
 //   raise); for the last three, its own dip start absent, young, past the limit, malformed or in the future.
-//   outside start: none, young, past the limit, malformed, in the future, for another high.
+//   outside start: none, young, past the limit, malformed, in the future, for another high, for another origin.
 //   pass: read statuses, skipped them for a dip, skipped them for an unreadable high. write: lands, fails.
 //   origin: the main host's now, or changed during the pass.
 // Properties: (i) a pass that read no statuses changes nothing but the dip's start; (ii) a pass whose tip is under the
@@ -10,8 +10,9 @@
 // rises only by a write that lands before any height; (iv) it falls only by an expired dip in a pass that read statuses
 // and heals in it; (v) a dip start is written only by a pass decided as a dip before the network; (vi) from every state,
 // with writes landing or refused for good, the status reads resume within the limit plus one pass; (vii) a pass made
-// with an origin that is no longer the main host's writes nothing to the key; and the outside start is never dropped
-// on a write that did not land.
+// with an origin that is no longer the main host's writes nothing to the key; the outside start is never dropped on a
+// write that did not land; no write leaves the stored value as it was; an outside start of another high or origin is
+// never this dip's start.
 // Run: npx tsx test/tiphigh-table.test.mjs   (pure, offline)
 import { tipHighTransition, tipHighClass, tipHighOf, beforeOf, TIP_DIP_LIMIT_MS as L } from "../src/core/tiphigh.ts";
 import { checker } from "./helpers/check.mjs";
@@ -25,17 +26,20 @@ const storedKinds = { unreadable: { ok: false }, none: { ok: true, value: null }
 for (const [rel, h] of [["at", T], ["above", T + 3], ["below", T - 3]]) {
   for (const [bk, b] of Object.entries(belowKinds)) storedKinds[`${rel}/${bk}`] = { ok: true, value: b === undefined ? { h, origin: ORIGIN } : { h, origin: ORIGIN, below: b } };
 }
-const outsideKinds = { none: null, young: { origin: ORIGIN, h: T + 3, below: N - L / 2 }, expired: { origin: ORIGIN, h: T + 3, below: N - L - 1 }, malformed: { origin: ORIGIN, h: T + 3, below: -5 }, future: { origin: ORIGIN, h: T + 3, below: N + 1_000 }, otherHigh: { origin: ORIGIN, h: T + 9, below: N - L / 2 } };
+const outsideKinds = { none: null, young: { origin: ORIGIN, h: T + 3, below: N - L / 2 }, expired: { origin: ORIGIN, h: T + 3, below: N - L - 1 }, malformed: { origin: ORIGIN, h: T + 3, below: -5 }, future: { origin: ORIGIN, h: T + 3, below: N + 1_000 }, otherHigh: { origin: ORIGIN, h: T + 9, below: N - L - 1 }, otherOrigin: { origin: OTHER, h: T + 3, below: N - L - 1 } };
 const passes = ["read", "skipDip", "skipUnread"];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 let cases = 0;
-const bad = { i: [], ii: [], iii: [], iv: [], v: [], vii: [], keep: [], eq: [] };
+const bad = { i: [], ii: [], iii: [], iv: [], v: [], vii: [], keep: [], eq: [], idle: [], scope: [] };
 for (const [sk, stored] of Object.entries(storedKinds)) for (const [ok, outside] of Object.entries(outsideKinds)) for (const before of passes) for (const originNow of [ORIGIN, OTHER]) {
   const x = { stored, outside, tip: T, now: N, passOrigin: ORIGIN, originNow, before };
   const tr = tipHighTransition(x);
   const high = stored.ok ? tipHighOf(stored.value, ORIGIN) : null;
   const cls = tipHighClass(stored, outside, T, N, ORIGIN).cls;
+  // an outside start of another high or another origin is never this dip's start
+  const own = tipHighClass(stored, null, T, N, ORIGIN);
+  if ((ok === "otherHigh" || ok === "otherOrigin") && !same(tipHighClass(stored, outside, T, N, ORIGIN), own)) bad.scope.push(`${sk} | outside ${ok}`);
   for (const landed of [true, false]) {
     cases++;
     const out = !tr.write || landed ? tr.ifLanded : tr.ifFailed;
@@ -48,6 +52,7 @@ for (const [sk, stored] of Object.entries(storedKinds)) for (const [ok, outside]
     if (originNow !== ORIGIN && (tr.write || !same(out.start, outside) || out.heights)) bad.vii.push(name);
     if (tr.write && outside && tr.ifFailed.start === null) bad.keep.push(name);
     if (out.heights !== out.notices) bad.eq.push(name);
+    if (tr.write && stored.ok && same(tr.write, stored.value)) bad.idle.push(name);
   }
 }
 const show = (l) => (l.length ? `; first: ${l[0]}` : "");
@@ -59,6 +64,8 @@ check(`(iv) the high falls only by an expired dip in a pass that read statuses a
 check(`(v) a dip start is written only by a pass decided as a dip before the network (${bad.v.length}${show(bad.v)})`, bad.v.length === 0);
 check(`(vii) a pass made with an origin no longer the main host's writes nothing (${bad.vii.length}${show(bad.vii)})`, bad.vii.length === 0);
 check(`the outside start is never dropped on a write that did not land (${bad.keep.length}${show(bad.keep)})`, bad.keep.length === 0);
+check(`no write leaves the stored value as it was (${bad.idle.length}${show(bad.idle)})`, bad.idle.length === 0);
+check(`an outside start of another high or origin is never this dip's start (${bad.scope.length}${show(bad.scope)})`, bad.scope.length === 0);
 check(`a notice or gone step may run exactly when heights may move (history.ts gates both on one condition) (${bad.eq.length}${show(bad.eq)})`, bad.eq.length === 0);
 
 // (vi) from every readable state, with writes landing or refused for good, a main host that stays under the high: the
