@@ -80,15 +80,21 @@ merge = { pending: false, amount: 0, maybe: false, stuck: false };
 await refresh();
 check("(6) the merge line hides once nothing is open", byId("merge-pending").hidden === true);
 // ── (5b) the balance answer's host reaches the reconcile (history.ts pendingMerge: the second host's coin set does not
-//   clear a maybe row). RED-FIRST: drop `via` from updateMergePending's call in popup-balance.ts and the first fails.
+//   clear a maybe row). RED-FIRST: drop `via` or `host` from updateMergePending's call in popup-balance.ts and a check
+//   fails.
 {
   const plain = h.balance;
-  h.balance = () => ({ confirmed: 100e8, utxos: UTXOS, via: "backup" });
+  const SECOND = { origin: "https://clarvis.cairn-substrate.com", clearsMarks: false };
+  h.balance = () => ({ confirmed: 100e8, utxos: UTXOS, via: "backup", host: SECOND });
   await refresh();
-  check(`(5b) a balance the second host answered: pendingMerge gets its utxos and "backup" (${JSON.stringify(mergeArgs.at(-1)?.slice(1))})`, mergeArgs.at(-1)?.length === 2 && mergeArgs.at(-1)[1] === "backup" && mergeArgs.at(-1)[0] === UTXOS);
+  check(`(5b) a balance the second host answered: pendingMerge gets its utxos, "backup" and the host (${JSON.stringify(mergeArgs.at(-1)?.slice(1))})`, mergeArgs.at(-1)?.length === 3 && mergeArgs.at(-1)[1] === "backup" && mergeArgs.at(-1)[2] === SECOND && mergeArgs.at(-1)[0] === UTXOS);
+  const MAIN = { origin: "https://cairn-substrate.com", clearsMarks: true, role: "default" };
+  h.balance = () => ({ confirmed: 100e8, utxos: UTXOS, host: MAIN });
+  await refresh();
+  check(`(5b) paired: a balance the main host answered: the utxos, no via, the main host (${JSON.stringify(mergeArgs.at(-1)?.slice(1))})`, mergeArgs.at(-1)?.length === 3 && mergeArgs.at(-1)[0] === UTXOS && mergeArgs.at(-1)[1] === null && mergeArgs.at(-1)[2] === MAIN);
   h.balance = plain;
   await refresh();
-  check(`(5b) paired: a balance the main host answered: the call carries the utxos alone, the production shape (${mergeArgs.at(-1)?.length} argument)`, mergeArgs.at(-1)?.length === 1);
+  check(`(5b) paired: a balance without a host (a node on this computer): the utxos, no via, no host (${JSON.stringify(mergeArgs.at(-1)?.slice(1))})`, mergeArgs.at(-1)?.length === 3 && mergeArgs.at(-1)[1] === null && mergeArgs.at(-1)[2] === null);
 }
 
 // ── (6b) a post whose text the server refused for good (flushPending marks its row bodyRefused) ────────────

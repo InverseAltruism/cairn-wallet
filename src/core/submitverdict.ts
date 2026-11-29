@@ -83,18 +83,18 @@ function classify(a: SubmitAnswer, path: string): HostVerdict {
 }
 
 /**
- * The outcome of a submit from each host's verdict, in host order (the main host first); `undefined` while a host has
- * not answered. Returns null while the outcome can still change. Only an acceptance decides before every host has
+ * The outcome of a submit from each host's verdict, in host order; `undefined` while a host has not answered. `main`:
+ * the main host's verdict (the host whose refusal leads an unclear outcome's text), by default the first. Returns null while the outcome can still change. Only an acceptance decides before every host has
  * answered: any other answer could be followed by another host's acceptance, and reporting it first could prompt a
  * second payment. Once all have answered: a host that may hold it makes it unclear, then a duplicate, else refused
  * with the first refusing host's reason.
  */
-export function decideSubmit(vs: readonly (HostVerdict | undefined)[]): SubmitOutcome | null {
+export function decideSubmit(vs: readonly (HostVerdict | undefined)[], main: HostVerdict | undefined = vs[0]): SubmitOutcome | null {
   if (vs.some((v) => v?.kind === "accepted")) return { kind: "sent" };
   if (vs.some((v) => v === undefined)) return null;
   const all = vs as readonly HostVerdict[];
   const unclear = all.find((v) => v.kind === "unclear");
-  if (unclear) return mainRefusedOr(all[0], { kind: "unclear", text: unclear.text });
+  if (unclear) return mainRefusedOr(main, { kind: "unclear", text: unclear.text });
   if (all.some((v) => v.kind === "duplicate")) return { kind: "duplicate" };
   const r = all.find((v) => v.kind === "refused") as Extract<HostVerdict, { kind: "refused" }>;
   return { kind: "refused", reason: r.reason, text: r.text };

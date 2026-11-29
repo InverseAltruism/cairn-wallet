@@ -1,0 +1,164 @@
+// submitEach (src/core/hosts.ts) over the host list with roles, on a virtual clock: who is sent the transaction, and
+// what the user is told, for every assignment of verdicts to two, three and four hosts in both orders; the timing rows
+// of the user's server's send; and the settle of a late answer (node.ts lateFact) on the whole vector.
+//   (1) the matrix: A1 and A2; A1, A2 and U; A1, A2, B and U; each host accepted, duplicate, refused or unclear; the
+//       default order and the user's order. The oracle is written here from the rule: the default order sends U the
+//       copy once a default accepted it, or the transaction when every default answered unclear, never when a default
+//       refused and none accepted; the user's order sends every host at once. The outcome over the hosts whose
+//       verdicts count: an acceptance is "sent"; else an unclear one is "unclear", carrying the main host's refusal;
+//       else a duplicate; else refused with the first refusing host's reason. The copy's verdict never counts.
+//   (2) timing: no default verdict by U_WAIT_MS sends U then; a default's refusal before it keeps U out; the cap after
+//       the main host's refusal; with U first, U's refusal is never the main host's.
+//   (3) lateFact: the main host holding it settles at once; otherwise only once every host it was sent to answered;
+//       "none took it" only after the cap and when every host sent it refused, a host never sent it not waited for
+//       (the cap rows driven through submitEach, its onLate and its vector).
+// Mutations (each in a copy, each red): send U at once in the default order (1); send U on a default's refusal (1, 2);
+// count the copy's verdict (1); the main host's refusal from slot 0 (2); lateFact on the first late answer (3);
+// lateFact on the last late answer alone (3); lateFact counting hosts never sent it (3).
+// Run: npx tsx test/submit-matrix.test.mjs   (offline, virtual time)
+import { checker } from "./helpers/check.mjs";
+
+const { check, done } = checker("=== submitEach: who is sent it, what the user is told ===");
+
+let now = 0, seq = 0;
+const timers = new Map();
+const realSetImmediate = setImmediate;
+globalThis.setTimeout = (f, ms = 0) => { const id = ++seq; timers.set(id, { at: now + Math.max(0, ms), f }); return id; };
+globalThis.clearTimeout = (id) => { timers.delete(id); };
+const settle = () => new Promise((r) => realSetImmediate(r));
+async function runUntil(end) {
+  for (;;) {
+    await settle(); await settle();
+    let next;
+    for (const [id, t] of timers) if (t.at <= end && (!next || t.at < next[1].at)) next = [id, t];
+    if (!next) break;
+    timers.delete(next[0]);
+    now = next[1].at;
+    next[1].f();
+  }
+  now = end;
+}
+
+const { submitEach, U_WAIT_MS, MAIN_REFUSED_WAIT_MS } = await import("../src/core/hosts.ts");
+const { lateFact } = await import("../src/core/node.ts");
+const { DEFAULT_RPC, A1, A2 } = await import("../src/core/sources.ts");
+const B = { origin: "https://b.test", zone: "b.test", machine: "clarvis", role: "default", clearsMarks: false };
+const U = { origin: "http://127.0.0.1:21", zone: "u", machine: "u", role: "user", clearsMarks: false };
+const base = (h) => h.origin + "/api/rpc";
+const nameOf = (b) => ({ [base(A1)]: "A1", [base(A2)]: "A2", [base(B)]: "B", [base(U)]: "U" })[b] ?? "?";
+const VERDICT = {
+  accepted: { kind: "accepted" }, duplicate: { kind: "duplicate", text: "already have it" },
+  refused: { kind: "refused", reason: "FEE", text: "fee too low" }, unclear: { kind: "unclear", text: "502" },
+};
+const KINDS = Object.keys(VERDICT);
+
+// One submit; `script[name]` is a verdict kind and its delay ({ kind, after }), or absent for a host that never answers.
+async function submit(list, first, script, horizon = 30_000) {
+  now += 100_000;
+  const t0 = now, sentLog = [], late = [], facts = [];
+  let result;
+  submitEach(DEFAULT_RPC, (b) => {
+    sentLog.push(`${nameOf(b)}@${now - t0}`);
+    const s = script[nameOf(b)];
+    return s ? new Promise((res) => setTimeout(() => res(VERDICT[s.kind]), s.after ?? 10)) : new Promise(() => undefined);
+  }, first, (a, capped, all) => { late.push(nameOf(a.host)); facts.push(lateFact(a, capped, all)); }, MAIN_REFUSED_WAIT_MS, list).then((r) => { result = { ...r, at: now - t0 }; });
+  await runUntil(t0 + horizon);
+  return { sent: sentLog.join(" "), result, late, facts };
+}
+
+// The oracle, from the rule.
+function expected(list, first, kinds) {
+  const defaults = list.filter((h) => h.role === "default"), user = list.find((h) => h.role === "user");
+  const dk = defaults.map((h) => kinds[list.indexOf(h)]);
+  const copy = first === "defaults" && !!user && dk.includes("accepted");
+  const noVerdict = first === "defaults" && !!user && dk.every((k) => k === "unclear");
+  const uSent = !user ? false : first === "user" || copy || noVerdict;
+  const counted = list.filter((h) => h.role === "default" || first === "user" || noVerdict).map((h) => kinds[list.indexOf(h)]);
+  const mainKind = kinds[list.indexOf(A1)];
+  let outcome;
+  if (counted.includes("accepted")) outcome = "sent";
+  else if (counted.includes("unclear")) outcome = mainKind === "refused" ? "unclear+mainRefused" : "unclear";
+  else if (counted.includes("duplicate")) outcome = "duplicate";
+  else outcome = "refused";
+  return { uSent, outcome };
+}
+const got = (r) => (r.result?.outcome.kind === "unclear" && r.result.outcome.mainRefused ? "unclear+mainRefused" : r.result?.outcome.kind);
+
+// (1) the matrix
+const LISTS = [["two hosts", [A1, A2]], ["three hosts", [A1, A2, U]], ["four hosts", [A1, A2, B, U]]];
+for (const [label, list] of LISTS) {
+  let rows = 0, bad = [];
+  const combos = KINDS.length ** list.length;
+  for (const first of ["defaults", "user"]) {
+    for (let c = 0; c < combos; c++) {
+      const kinds = list.map((_, i) => KINDS[Math.floor(c / KINDS.length ** i) % KINDS.length]);
+      const script = Object.fromEntries(list.map((h, i) => [nameOf(base(h)), { kind: kinds[i] }]));
+      const r = await submit(list, first, script);
+      const want = expected(list, first, kinds);
+      const uSent = r.sent.includes("U@");
+      const once = new Set(r.sent.split(" ").map((x) => x.split("@")[0])).size === r.sent.split(" ").length;
+      rows++;
+      if (got(r) !== want.outcome || uSent !== want.uSent || !once) bad.push(`${first} ${kinds.join(",")}: ${got(r)} (want ${want.outcome}), sent ${r.sent} (U ${want.uSent ? "" : "not "}expected)`);
+    }
+  }
+  check(`(1) ${label}: ${rows} combinations in both orders match the rule${bad.length ? ": " + bad.slice(0, 3).join("; ") : ""}`, bad.length === 0 && rows === 2 * combos);
+}
+{
+  const honest = await submit([A1, A2, U], "defaults", { A1: { kind: "accepted" }, A2: { kind: "accepted" }, U: { kind: "accepted" } });
+  check(`(1) honest, three hosts, the default order: sent at the first acceptance, U sent the copy after (${honest.sent}; ${got(honest)} at ${honest.result?.at} ms)`, got(honest) === "sent" && honest.sent === "A1@0 A2@0 U@10" && honest.result.at === 10);
+  const refusedCopy = await submit([A1, A2, U], "defaults", { A1: { kind: "accepted" }, A2: { kind: "accepted" }, U: { kind: "refused" } });
+  check(`(1) U's refusal of the copy changes nothing: still sent, U's answer only late (${got(refusedCopy)}; late ${refusedCopy.late})`, got(refusedCopy) === "sent" && refusedCopy.late.includes("U"));
+}
+
+// (2) timing
+{
+  const quiet = await submit([A1, A2, U], "defaults", { U: { kind: "accepted" } });
+  check(`(2) no default answers: U is sent it at U_WAIT_MS and its acceptance is "sent" (${quiet.sent}; ${got(quiet)})`, quiet.sent === `A1@0 A2@0 U@${U_WAIT_MS}` && got(quiet) === "sent");
+  const unclearOne = await submit([A1, A2, U], "defaults", { A1: { kind: "unclear" }, U: { kind: "accepted" } });
+  check(`(2) one default unclear, the other silent: U at U_WAIT_MS (${unclearOne.sent})`, unclearOne.sent === `A1@0 A2@0 U@${U_WAIT_MS}`);
+  const refusedOne = await submit([A1, A2, U], "defaults", { A2: { kind: "refused" }, U: { kind: "accepted" } });
+  check(`(2) a default refused, the other silent: U is never sent it (${refusedOne.sent}; ${got(refusedOne) ?? "pending"})`, refusedOne.sent === "A1@0 A2@0" && refusedOne.result === undefined);
+  const capped = await submit([A1, A2, U], "defaults", { A1: { kind: "refused" }, U: { kind: "accepted" } });
+  check(`(2) the main host refused, the second silent: the cap gives unclear carrying the main refusal, U never sent (${capped.sent}; ${got(capped)} at ${capped.result?.at}, capped ${capped.result?.capped})`, capped.sent === "A1@0 A2@0" && got(capped) === "unclear+mainRefused" && capped.result.capped === true && capped.result.at === 10 + MAIN_REFUSED_WAIT_MS);
+  const uRefuses = await submit([A1, A2, U], "user", { U: { kind: "refused", after: 5 }, A1: { kind: "unclear" }, A2: { kind: "unclear" } });
+  check(`(2) U first refuses, the defaults unclear: unclear, and U's refusal is not the main host's (${JSON.stringify(uRefuses.result?.outcome)})`, uRefuses.result?.outcome.kind === "unclear" && uRefuses.result.outcome.mainRefused === undefined);
+  const secondFirst = await submit([A2, A1, U], "defaults", { A2: { kind: "refused" }, A1: { kind: "unclear" } });
+  check(`(2) a list whose first slot is not the main host: the second host's refusal is not reported as the main host's (${JSON.stringify(secondFirst.result?.outcome)})`, secondFirst.result?.outcome.kind === "unclear" && secondFirst.result.outcome.mainRefused === undefined);
+  const uFirstAccepts = await submit([A1, A2, U], "user", { U: { kind: "accepted", after: 5 }, A1: { kind: "refused" }, A2: { kind: "refused" } });
+  check(`(2) U first accepts alone: sent (U's acceptance alone; the row stays maybe, only A1 clears it) (${got(uFirstAccepts)}; ${uFirstAccepts.sent})`, got(uFirstAccepts) === "sent" && uFirstAccepts.sent === "A1@0 A2@0 U@0");
+  const uFirstRefusesDefaultsAccept = await submit([A1, A2, U], "user", { U: { kind: "refused", after: 5 }, A1: { kind: "accepted", after: 20 }, A2: { kind: "unclear" } });
+  check(`(2) U first's clean refusal does not end the send the defaults accept (${got(uFirstRefusesDefaultsAccept)})`, got(uFirstRefusesDefaultsAccept) === "sent");
+  // the cap starts on the main host's refusal wherever it is listed, not on the first slot's (the user's order, U silent)
+  const mainSecond = await submit([A2, A1, U], "user", { A2: { kind: "refused", after: 5 }, A1: { kind: "refused", after: 1_000 } });
+  check(`(2) the user's order, the main host listed second: the cap runs from its refusal at 1 s, not the first slot's at 5 ms (capped ${mainSecond.result?.capped} at ${mainSecond.result?.at})`,
+    mainSecond.result?.capped === true && mainSecond.result.at === 1_000 + MAIN_REFUSED_WAIT_MS);
+}
+
+// (3) lateFact on the whole vector
+{
+  const M = base(A1), S = base(A2), UU = base(U);
+  const ans = (host, kind) => ({ host, verdict: VERDICT[kind] });
+  const vec = (sent, answers) => ({ sent, answers, main: M });
+  check("(3) the main host holding it settles at once", lateFact(ans(M, "accepted"), false, vec([M, S, UU], [ans(S, "accepted"), ans(M, "accepted")])) === "mainHolds");
+  check("(3) the main host refusing late with U still out: nothing yet", lateFact(ans(M, "refused"), false, vec([M, S, UU], [ans(S, "accepted"), ans(M, "refused")])) === undefined);
+  check("(3) every host sent it answered, none the main host holding: open", lateFact(ans(UU, "accepted"), false, vec([M, S, UU], [ans(S, "accepted"), ans(M, "refused"), ans(UU, "accepted")])) === "open");
+  check("(3) every host refused, the result not after the cap: open, never \"none took it\"", lateFact(ans(S, "refused"), false, vec([M, S], [ans(M, "refused"), ans(S, "refused")])) === "open");
+  // through submitEach: the main host refuses, the second refuses after the cap; its late answer is the fact
+  const lateRefusal = { A1: { kind: "refused" }, A2: { kind: "refused", after: MAIN_REFUSED_WAIT_MS + 1_000 } };
+  const two = await submit([A1, A2], "defaults", lateRefusal);
+  check(`(3) two hosts, the cap, the second refusing late: none took it (as before) (${two.late}: ${two.facts}; capped ${two.result?.capped})`, two.result?.capped === true && two.late.join() === "A2" && two.facts.join() === "noneTook");
+  const three = await submit([A1, A2, U], "defaults", { ...lateRefusal, U: { kind: "accepted" } });
+  check(`(3) three hosts, the cap, the second refusing late, U never sent: none took it, U not waited for (${three.sent}; ${three.late}: ${three.facts})`, !three.sent.includes("U") && three.late.join() === "A2" && three.facts.join() === "noneTook");
+  // "none took it" needs every host sent it to have refused, not the last one: U is sent it at U_WAIT_MS, the main host
+  // refuses at 5 s, the cap at 9 s, U accepts at 9.5 s, the second default refuses at 20 s, the last answer
+  const lateAccept = await submit([A1, A2, U], "defaults", { A1: { kind: "refused", after: 5_000 }, A2: { kind: "refused", after: 20_000 }, U: { kind: "accepted", after: 5_000 } });
+  check(`(3) three hosts sent it, the cap, U accepting late before the last late refusal: the row stays (${lateAccept.sent}; ${lateAccept.late}: ${lateAccept.facts}; capped ${lateAccept.result?.capped})`,
+    lateAccept.result?.capped === true && lateAccept.late.join() === "U,A2" && lateAccept.facts.join() === ",open");
+  const lateAllRefuse = await submit([A1, A2, U], "defaults", { A1: { kind: "refused", after: 5_000 }, A2: { kind: "refused", after: 20_000 }, U: { kind: "refused", after: 5_000 } });
+  check(`(3) paired, every one refusing: none took it (${lateAllRefuse.late}: ${lateAllRefuse.facts})`,
+    lateAllRefuse.result?.capped === true && lateAllRefuse.late.join() === "U,A2" && lateAllRefuse.facts.join() === ",noneTook");
+  check("(3) the user's order, the cap, the second refusing late, U still out: nothing yet", lateFact(ans(S, "refused"), true, vec([M, S, UU], [ans(M, "refused"), ans(S, "refused")])) === undefined);
+  check("(3) then U accepting late: open, the row stays", lateFact(ans(UU, "accepted"), true, vec([M, S, UU], [ans(M, "refused"), ans(S, "refused"), ans(UU, "accepted")])) === "open");
+}
+
+done("submit-matrix");

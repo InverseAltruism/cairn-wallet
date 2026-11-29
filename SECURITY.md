@@ -153,7 +153,16 @@ it names, a header sync to that height and one block read (test/history-host-mar
 that only the second host took does not mark the merge whose output it spends as confirmed (section 3). Nor do its
 readings mark a row gone (its coins spent by another transaction), which would end the repeated-fill refusal below:
 only the main host's readings set `gone`. The cost: with the main host down, a buy whose first fill truly lost its
-coins is refused `FILL_ALREADY_SENT` until 30 minutes after that fill's last send (section 2 of the same test).
+coins is refused `FILL_ALREADY_SENT` until 30 minutes after that fill's last send (section 2 of the same test). The
+same rule covers a coin merge that already shows "still not included after 10 blocks": only the main host's coin
+list or reading, or the light client's proof, clears that line, so during a main-host outage a merge that was mined
+keeps it until the main host answers again; it is a caution to check the explorer, not a refusal
+(test/history-notice.test.mjs section 4, H4). The same holds for the two other lines a pending merge shows: "A
+previous merge (X CSD) is confirming; merging more coins now is safe." on the merge sheet, and "A coin merge of X is
+still confirming. Try again once it is." after a refusal for too little balance or too many coins. A tip another host
+reports is never stored on a history row: a host that answers the history check while the main host blips cannot stop
+the main host's next status read or move the 10-block notice, and a user's server's answers change no row at all
+(test/history-clocks.test.mjs).
 
 The name check of a send to a name does not use the second host for its node and header reads in this release: the
 chain tip, the headers and the name's blocks come from the main host only (`src/core/namespv.ts`), as in 0.3.4. With

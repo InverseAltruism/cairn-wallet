@@ -145,7 +145,7 @@ export class Wallet {
   private hist: TxHistory;
   private claims: SealedClaims;
   constructor(private store: Store, private session: Store | null = null) {
-    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height) });
+    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
       api: () => this.api, vaultKey: () => this.vaultKey, salt: () => this.salt, iter: () => this.iter,
@@ -442,6 +442,7 @@ export class Wallet {
   }
 
   private async clearSession(): Promise<void> {
+    await this.hist.clearOtherClocks();   // another host's clocks kept for the reconcile (history.ts OTHER_CLOCKS_KEY)
     if (!this.session) return;
     try { await this.session.del("session"); await this.session.del("sessionTs"); } catch { /* best-effort */ }
   }
@@ -556,7 +557,7 @@ export class Wallet {
     // P75-6: ride the chains so a parked write for this account cannot land AFTER these writes
     // and resurrect a removed account's history; purge its parked retries too.
     const hk2 = histKey(gone);
-    await this.hist.inHistChain(async () => { this.hist.pendingHist = this.hist.pendingHist.filter((p) => p.k !== hk2); await this.store.del(hk2); });
+    await this.hist.inHistChain(async () => { this.hist.pendingHist = this.hist.pendingHist.filter((p) => p.k !== hk2); await this.store.del(hk2); await this.hist.dropOtherClocksOf(gone); });
     await this.persistVault();
   }
 
@@ -811,7 +812,13 @@ export class Wallet {
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee)); }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
-  pendingMerge(utxos?: { txid: string; vout?: number }[], via?: unknown): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> { return this.hist.pendingMerge(utxos, via === "backup" ? "backup" : undefined); }
+  // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host,
+  // and only role "default" another default.
+  pendingMerge(utxos?: { txid: string; vout?: number }[], via?: unknown, host?: unknown): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
+    const h = host && typeof host === "object" ? (host as { clearsMarks?: unknown; role?: unknown }) : undefined;
+    const named = h ? { clearsMarks: h.clearsMarks === true, role: h.role === "default" ? "default" : "user" } : undefined;
+    return this.hist.pendingMerge(utxos, via === "backup" ? "backup" : undefined, named);
+  }
   // The light client's proof that `txid` is in the verified block at `height` (spvbind.ts txidInBlock); a source that
   // cannot be built proves nothing.
   private provenMined(txid: string, height: number): Promise<boolean> {

@@ -31,13 +31,20 @@
 // included after 10 blocks" for a mined send. With the fix it keeps "sent, not yet included". PAIRED: (4b) a send no
 // host reports included still gets the notice after ten blocks.
 //   Mutation (in a copy): raise the notice whatever another host reports and (4a) fails.
+//
+// (5a) to (5d): the host that answered travels with the balance to the popup's call; (5d) a user's server removed
+// while its read is in flight is still named, and its coin set clears nothing. (5e) the reconcile's own balance read
+// keeps the host that answered it; (5f) only a strict clearsMarks: true is the main host. (6) via "backup" comes from the host
+// that answered (a default that does not clear marks), so a third default is "backup" too; red on 1d30a34.
+// (7) the main host is the default that clears marks wherever it is listed: with the list reversed the second host's
+// "mined", its acceptance and its short balance are still another host's.
 // Run: node --import tsx test/history-host-marks.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
+import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_HOSTS, setUserHost } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
-import { opKey } from "../src/core/node.ts";
+import { opKey, balance } from "../src/core/node.ts";
 import { nodeTx, source } from "./_spvrig.ts";
 import { repeatedFillRefusal } from "../src/core/fillpreflight.ts";
 import { OWN_FILL_INDEX_WAIT_MS } from "../src/core/history.ts";
@@ -61,15 +68,17 @@ const json = (status, body) => ({ ok: status >= 200 && status < 300, status, jso
 // `mined` its /utxos-all list.
 const host = (o = {}) => ({ up: true, tip: H + 3, utxos: [], status: { state: "pending" }, mined: [], ...o });
 let hosts, log;
-function route(main, backup) {
-  hosts = { main, backup }; log = [];
+const U = { origin: "http://127.0.0.1:21", zone: "u", machine: "u", role: "user", clearsMarks: false };
+function route(main, backup, user) {
+  hosts = { main, backup, user }; log = [];
   globalThis.fetch = async (url) => {
     const u = String(url);
-    const which = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+    const which = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : u.startsWith(U.origin + "/api/rpc/") ? "user" : "other";
     log.push({ which, u });
     const h = hosts[which];
     if (!h) return json(404, {});
     if (!h.up) throw new TypeError("fetch failed (host down)");
+    if (h.delay) await new Promise((r) => setTimeout(r, h.delay));
     if (u.endsWith("/tip")) return json(200, { height: h.tip });
     if (u.includes("/utxos-all/")) return json(200, { utxos: h.mined });
     if (u.includes("/utxos/")) { const list = h.coins ? h.coins.map((c) => c.coin) : h.utxos; return json(200, { confirmed_balance: list.reduce((s, x) => s + x.value, 0), utxos: list }); }
@@ -93,8 +102,8 @@ async function mkWallet({ proof = true } = {}) {
   const rows = async () => (await store.get("txHistory:" + addr)) || [];
   const row = async () => (await rows()).find((x) => x.txid === TXID);
   const seed = (patch = {}) => store.set("txHistory:" + addr, [{ type: "send", txid: TXID, ts: Date.now(), maybe: true, inputs: [opKey("0x" + "e0".repeat(32), 0)], ...patch }]);
-  // the popup's chain: call("balance"), then call("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : []))
-  const refresh = async () => { const b = await w.balance(); return w.pendingMerge(b.utxos, ...(b.via === "backup" ? [b.via] : [])); };
+  // the popup's chain: call("balance"), then call("pendingMerge", b.utxos, b.via === "backup" ? b.via : null, b.host ?? null)
+  const refresh = async () => { const b = await w.balance(); return w.pendingMerge(b.utxos, b.via === "backup" ? b.via : null, b.host ?? null); };
   return { w, addr, row, seed, refresh, proofs };
 }
 const asked = (which) => log.filter((e) => e.which === which).length;
@@ -301,8 +310,8 @@ try {
     const bg = globalThis.__cairnBgWallet;
     const seedBg = () => bg.hist.store.set("txHistory:" + me, [{ type: "send", txid: TXID, ts: Date.now(), maybe: true, inputs: [opKey("0x" + "e0".repeat(32), 0)] }]);
     const rowBg = async () => ((await bg.hist.store.get("txHistory:" + me)) || [])[0];
-    // as popup-balance.ts calls them: call("balance"), then call("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : []))
-    const refreshBg = async () => { const b = await popup("balance"); await popup("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : [])); return b; };
+    // as popup-balance.ts calls them: call("balance"), then call("pendingMerge", b.utxos, b.via === "backup" ? b.via : null, b.host ?? null)
+    const refreshBg = async () => { const b = await popup("balance"); await popup("pendingMerge", b.utxos, b.via === "backup" ? b.via : null, b.host ?? null); return b; };
     await seedBg();
     route(host({ up: false }), host({ utxos: [coinOf(TXID)] }));
     const b1 = await refreshBg();
@@ -311,6 +320,100 @@ try {
     route(host({ utxos: [coinOf(TXID)] }), host());
     const b2 = await refreshBg();
     check(`(5b) paired, through the worker: the main host's coin set clears it (via ${b2.via ?? "main"})`, b2.via === undefined && (await rowBg())?.maybe === undefined);
+    // (5c) the user's server first answers the balance listing the send: its coin set leaves the row maybe
+    await seedBg();
+    nextMinute();
+    setUserHost(U, true);
+    route(host(), host(), host({ utxos: [coinOf(TXID)] }));
+    const b3 = await refreshBg();
+    setUserHost(null);
+    check(`(5c) through the worker: a user's server's coin set leaves the row maybe (host ${b3.host?.origin}, via ${b3.via}, maybe ${(await rowBg())?.maybe})`, b3.host?.origin === U.origin && b3.via === undefined && (await rowBg())?.maybe === true);
+    // (5d) the user's server removed while its balance read is in flight: the answer still names it, and its coin set
+    // clears nothing (the host is carried with the value, never looked up again in the changed list)
+    await seedBg();
+    nextMinute();
+    setUserHost(U, true);
+    route(host(), host(), host({ utxos: [coinOf(TXID)], delay: 150 }));
+    const pending = popup("balance");
+    await new Promise((r) => setTimeout(r, 30));
+    setUserHost(null);
+    const b4 = await pending;
+    await popup("pendingMerge", b4.utxos, b4.via === "backup" ? b4.via : null, b4.host ?? null);
+    check(`(5d) the user's server removed mid-read: the answer names it and its coin set leaves the row maybe (host ${b4.host?.origin}, maybe ${(await rowBg())?.maybe})`, b4.host?.origin === U.origin && (await rowBg())?.maybe === true);
+  }
+  // (5e) the reconcile's own balance read (no set handed over, as the background's pass): the main host's set clears
+  // the row, the second host's leaves it maybe; (5f) a host handed over without a strict clearsMarks: true is not the
+  // main host
+  {
+    // a merge row makes the reconcile read the balance itself
+    const merge = { type: "consolidate", amount: 5e8, fee: 1e6 };
+    nextMinute();
+    const t = await mkWallet();
+    await t.seed(merge);
+    route(host({ utxos: [coinOf(TXID)] }), host());
+    await t.w.pendingMerge();
+    check(`(5e) its own balance read, the main host lists the merge: the row clears (maybe ${(await t.row())?.maybe}, confirmed ${(await t.row())?.confirmed})`, (await t.row())?.maybe === undefined && (await t.row())?.confirmed === true);
+    nextMinute();
+    await t.seed(merge);
+    route(host({ up: false }), host({ utxos: [coinOf(TXID)] }));
+    await t.w.pendingMerge();
+    check(`(5e) paired: its own balance read, the main host down, the second lists it: the row stays maybe (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === true);
+    nextMinute();
+    await t.seed();
+    route(host({ utxos: [coinOf(TXID)] }), host());
+    await t.w.pendingMerge([coinOf(TXID)], null, { origin: "https://cairn-substrate.com", role: "default" });
+    check(`(5f) a host handed over with no clearsMarks field clears nothing (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === true);
+    await t.w.pendingMerge([coinOf(TXID)], null, { origin: "https://cairn-substrate.com", role: "default", clearsMarks: "true" });
+    check(`(5f) a clearsMarks that is not the value true clears nothing (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === true);
+    await t.w.pendingMerge([coinOf(TXID)], null, { origin: "https://cairn-substrate.com", role: "default", clearsMarks: true });
+    check(`(5f) paired: the main host as the balance names it clears the row (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === undefined);
+  }
+  // (6) a third default that does not clear marks (a second domain): its answer is "backup" like the second host's,
+  // so the popup names the backup server; via comes from the host that answered, not from its address
+  {
+    nextMinute();
+    const t = await mkWallet();
+    const B = Object.freeze({ origin: "https://wallet.second-domain.test", zone: "second-domain.test", machine: "b", role: "default", clearsMarks: false });
+    DEFAULT_HOSTS.push(B);
+    try {
+      route(host({ up: false }), host({ up: false }));
+      const routed = globalThis.fetch;
+      globalThis.fetch = async (url) => {
+        const u = String(url);
+        if (!u.startsWith(B.origin + "/api/rpc/")) return routed(url);
+        if (u.endsWith("/tip")) return json(200, { height: H + 3 });
+        return json(200, { confirmed_balance: 7, utxos: [coinOf(TXID)] });
+      };
+      const b = await t.w.balance();
+      check(`(6) a third default that does not clear marks answers: via backup, the host named (via ${b.via}, host ${b.host?.origin})`, b.via === "backup" && b.host?.origin === B.origin);
+    } finally { DEFAULT_HOSTS.splice(DEFAULT_HOSTS.indexOf(B), 1); }
+  }
+  // (7) the main host is the default that clears marks, not the first in the list: with the list in the other order the
+  // second host's word is still the second host's (the reconcile's reads, the submit's mainHolds, the gate's weighing)
+  {
+    DEFAULT_HOSTS.reverse();
+    try {
+      nextMinute();
+      const t = await mkWallet({ proof: false });
+      await t.seed();
+      route(host({ up: false }), host({ status: { state: "mined", height: H } }));
+      await t.refresh();
+      check(`(7a) listed first, the second host's "mined" without a proof leaves the row maybe (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === true);
+      const MERGED = mkCoin(5e8);
+      const spender = (o = {}) => ({ ...host(o), coins: [MERGED] });
+      nextMinute();
+      const t2 = await mkWallet();
+      await t2.w.hist.store.set("txHistory:" + t2.addr, [{ type: "consolidate", txid: MERGED.coin.txid, amount: 5e8, fee: 1e6, ts: Date.now(), maybe: true }]);
+      nextMinute();
+      route(spender({ up: false }), spender());
+      const r = await t2.w.send("0x" + "11".repeat(20), 1e8, 1e6);
+      check(`(7b) listed first, a spend only the second host took: mainHolds false (${r.ok ? "sent" : r.code}, mainHolds ${r.mainHolds})`, r.ok === true && r.mainHolds === false);
+      nextMinute();
+      route(host({ utxos: [coinOf(TXID, 9)] }), host({ utxos: [] }));
+      const b = await balance(DEFAULT_RPC, t2.addr, 5);
+      const minedReads = log.filter((e) => e.which === "backup" && e.u.includes("/utxos-all/")).length;
+      check(`(7c) listed first and short, the second host's answer is weighed as another host's: its mined set unread, the main host's balance (${b.confirmed}, ${minedReads} reads)`, minedReads === 0 && b.confirmed === 9);
+    } finally { DEFAULT_HOSTS.reverse(); }
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

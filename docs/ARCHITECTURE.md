@@ -225,8 +225,8 @@ host's transport, timeout, redirect or 5xx. With no default a user's server is a
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
 refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5xx and a 4xx as busy with its
 Retry-After, the platform's TimeoutError or AbortError (the vendored client's own timer) as timeout, anything else
-as malformed. `hostsFor(rpc)` is the default hosts' RPC bases for the default RPC, else
-the RPC alone. `firstAnswer(rpc, read, first)` is `askHosts` with the unprovable row: it returns the first answer
+as malformed. A node on this computer as the RPC is read alone and is its own main host (`mainBase`).
+`firstAnswer(rpc, read, first)` is `askHosts` with the unprovable row: it returns the first answer
 with its host's RPC base, `more` (another default host is there to ask) and `later()`, the other default hosts'
 answers on demand, reusing a read askHosts started;
 a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through
@@ -242,8 +242,35 @@ gate past it (test/hosts-weigh-abort.test.mjs). `proposalReads` (and
 proposals. After a short or refused answer from the main host, `node.ts`
 `othersMayServe` reads the main host's mined set (aborted at HEDGE_MS; for a gate beside the other host's read): a coin
 its pending pool holds, or a set it cannot read, keeps the main host's answer. Only the main host's readings clear a history row's maybe mark or set
-`gone` (`history.ts`). `submitEach(rpc, send)` sends to every host at once and resolves with the outcome as soon as
-`decideSubmit` decides it.
+`gone` (`history.ts`); `balance()` names the answering host (`host`, the Host as it was asked, never looked up again),
+and the reconcile reads its `clearsMarks` and `role`: a row that is maybe or carries the notice is settled only by the
+main host's coin set or reading, or by a proof; another default's set settles only a plain row and holds a row open
+only on a pass the main host did not answer; a user's server's set, or one that names no host with the default RPC,
+is no evidence either way. The main host is the default that clears marks wherever it is listed (`hosts.ts`
+`mainBase`); `via: "backup"` is any default that does not. The reconcile's pass knows who answered its tip from the
+host the answer names (main, another default, or a user's server, which is no evidence: only a proof of what it names
+settles a row, and it writes nothing). Only the main host's clocks (`subTip`, `chkTip`, `claimTip`) are stored on a
+row, and a stored one above the main host's tip counts as unset; another default's clocks during an outage go to a
+session record (`OTHER_CLOCKS_KEY`, chrome.storage.session: it survives a worker kill, never reaches local storage, is
+dropped at lock and reset, and the main host's first reading replaces it), so the outage notice still comes after 10
+blocks. One serialized path writes the record, and a pass that began before a lock or reset writes nothing; it holds
+entries only for rows open now, of accounts that exist (an account's entry goes at its removal). A notice raised on
+another default's clock (`stuckFrom`) is read again at the main host's next reading and stands only while the main
+host's clock bears it out. With no default answering, the light client's proof of the block a user's server names
+settles a plain merge too (never a gone one), at most once per row per tip; that memory is per account and is cleared
+with the record (test/history-clocks.test.mjs). `submitEach(rpc, send, first)` resolves with the outcome as soon as
+`decideSubmit` decides it, over the hosts it sent the transaction to. The default order sends it to every default at
+once and to a user's server only as a copy once a default accepted it, or when no default gave a definite verdict
+(accepted, duplicate, refused) by `U_WAIT_MS` or every default answered unclear, never when a default refused and none
+accepted; the user's order sends it to every host at once (test/submit-matrix.test.mjs walks both orders for two,
+three and four hosts). The main host's refusal (the 4 s cap, the unclear text) is the `clearsMarks` host's. A later
+answer settles the history row on the whole vector (`node.ts` `lateFact`): the main host holding it at once, else
+only once every host sent it answered. `/resolve` (`names.ts`) asks the hosts through `askHosts`, hedged, with a 404
+the answer only from the main host; each host's read parses the body, and a 200 that is cut off, is not JSON or names
+no address and no lapse is that host's malformed reply. With the user's server first it is asked beside the defaults
+(`askBeside`), and its 4xx opens no window. A stored trade API is matched to a host by origin; a loopback trade API
+keeps its own path. The "still not included" notice is raised only on a status reading at the
+tip and cleared only by the row settling; the proofs of open rows the main host cannot settle run at once.
 
 ### The send engine (`node.ts`)
 

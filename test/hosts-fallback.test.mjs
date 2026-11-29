@@ -8,8 +8,8 @@
 // The second host is never asked for an RPC a page or a setting names: a loopback RPC sends it nothing, reads or
 // submit (L1, L2), nor weighed by a mined-set read when the one host's coins fall short (L2), and BACKUP_RPC cannot be
 // set as the RPC (L3, L4).
-// Mutations (run in a copy): ask the second host for any RPC (hostsFor returning both for every rpc) and L1, L2 fail;
-// ask it only after the main host's timeout and F1 fails.
+// Mutations (run in a copy): ask the second host for any RPC (firstAnswer's and submitEach's one-RPC path for a
+// loopback RPC skipped) and L1, L2 fail; ask it only after the main host's timeout and F1 fails.
 //
 // Run: node --import tsx test/hosts-fallback.test.mjs   (offline; about 20 s, the hedge waits are real time)
 // routes the second host itself
@@ -17,7 +17,7 @@ import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.js";
 import { rpcAllowed } from "../src/core/endpoints.js";
-import { HEDGE_MS, BACKUP_FIRST_MS, hostsFor } from "../src/core/hosts.js";
+import { HEDGE_MS, BACKUP_FIRST_MS } from "../src/core/hosts.js";
 import * as node from "../src/core/node.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
@@ -63,7 +63,6 @@ const asked = (host, pred = () => true) => log.filter((e) => e.host === host && 
 async function wallet() { const w = new Wallet(memoryStore()); await w.create("super-secret-pw"); return w; }
 async function timed(fn) { const t0 = realNow(); try { return { v: await fn(), ms: realNow() - t0 }; } catch (e) { return { err: e, ms: realNow() - t0 }; } }
 
-check("the default RPC has two hosts, main first", JSON.stringify(hostsFor(DEFAULT_RPC)) === JSON.stringify([DEFAULT_RPC, BACKUP_RPC]));
 
 // ── U1, U2: both hosts healthy ──
 let w = await wallet();

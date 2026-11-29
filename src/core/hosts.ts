@@ -1,7 +1,7 @@
 // Which host answers a request and whose reply counts. askHosts asks the hosts of sources.ts in the order the request's
 // kind and the call site's `first` give, and TABLE decides, per kind and reply class, what a reply means; nothing else
 // picks a host. A node on this computer set as the RPC is the only host of the wallet's node reads and submits.
-import { A1, BACKUP_RPC, DEFAULT_RPC, RPC_PATH, hostList, routeOf, type Host } from "./sources.js";
+import { A1, DEFAULT_RPC, RPC_PATH, hostList, routeOf, type Host } from "./sources.js";
 import { NetError, StatusError } from "./net.js";
 import { decideSubmit, mainRefusedOr, type HostVerdict, type SubmitOutcome } from "./submitverdict.js";
 
@@ -23,11 +23,13 @@ const userSoonUntil: Partial<Record<Kind, number>> = {};
 // The user's order: the user's server after the defaults (A3, invariant 27).
 let userLastUntil = 0;
 
-/** The node RPC bases a submit goes to: the default hosts' for the default RPC, else the one RPC. */
-export function hostsFor(rpc: string): readonly string[] {
-  return rpc === DEFAULT_RPC ? hostList().filter((h) => h.role === "default").map((h) => routeOf(h, RPC_PATH)) : [rpc];
+/** The main host's RPC base for `rpc`: the default that clears marks (the first default when none does), whatever its
+ *  place in the list; a node on this computer is its own main host. */
+export function mainBase(rpc: string, list: readonly Host[] = hostList()): string {
+  if (rpc !== DEFAULT_RPC) return rpc;
+  const defaults = list.filter((h) => h.role === "default");
+  return routeOf(defaults.find((h) => h.clearsMarks) ?? defaults[0]!, RPC_PATH);
 }
-export const isBackup = (host: string): boolean => host === BACKUP_RPC;
 
 /** unprovable: decided by the first answer and checked by nothing. proven: decided by the first answer that passes its
  *  proof. names: every answer is a party. A submit goes through submitEach; a fixed-host request calls netFetch on its
@@ -238,8 +240,45 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
   });
 }
 
+/**
+ * An unprovable read with the user's server first where it is asked beside the defaults (`/resolve`): the user's
+ * server and the defaults (askHosts, the default order) are asked at once. The user's server's answer decides when it
+ * comes; a default's answer decides once the user's server has not answered within HEDGE_MS of the start (at once
+ * while its window is open, A3), and then opens that window; its answer, even late, ends it. A reply of the user's
+ * server other than an answer leaves the read to the defaults and opens its window, except a busy one (a 4xx). `defaults` is the defaults' own decision, handed along
+ * for the call site's comparison. Without a user's server it is askHosts.
+ */
+export function askBeside<T>(read: (host: Host, signal: AbortSignal) => Promise<HostReply<T>>, hosts: readonly Host[] = hostList()): Promise<{ decided: Decided<T>; defaults: Promise<Decided<T>> }> {
+  const user = hosts.find((h) => h.role === "user");
+  const defaults = askHosts<T>("unprovable", "defaults", read, hosts.filter((h) => h.role === "default"));
+  if (!user) return defaults.then((decided) => ({ decided, defaults }));
+  const graceMs = Date.now() < userLastUntil ? 0 : HEDGE_MS;
+  return new Promise((resolve, reject) => {
+    let settled = false, userDone = false, graceOver = graceMs === 0, fromDefaults: Decided<T> | undefined;
+    const finish = (decided: Decided<T>) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ decided, defaults }); } };
+    const byDefaults = () => {
+      if (settled || fromDefaults === undefined) return;
+      // a default's answer waits out the grace for the user's server; a default's failure waits for its reply
+      if ("value" in fromDefaults ? graceOver || userDone : userDone) {
+        if (!userDone) userLastUntil = Date.now() + BACKUP_FIRST_MS;
+        finish(fromDefaults);
+      }
+    };
+    const timer = setTimeout(() => { graceOver = true; byDefaults(); }, graceMs);
+    read(user, new AbortController().signal).then((reply) => {
+      userDone = true;
+      if ("answer" in reply) { userLastUntil = 0; clearTimeout(timer); finish({ value: reply.answer, host: user, later: () => [] }); return; }
+      // A refusal or "not found" (a 4xx, busy) is the server's word on this request, not a sign it is not working: an
+      // honest server's 404 for a name nobody holds moves no window.
+      if (classOf(reply) !== "busy") userLastUntil = Date.now() + BACKUP_FIRST_MS;
+      byDefaults();
+    }, (e: unknown) => { console.warn("[hosts] the user's server's read threw:", e); userDone = true; userLastUntil = Date.now() + BACKUP_FIRST_MS; byDefaults(); });
+    defaults.then((d) => { fromDefaults = d; byDefaults(); }, (e: unknown) => { clearTimeout(timer); if (!settled) { settled = true; reject(e); } });
+  });
+}
+
 /** What `read` of firstAnswer gave each host: its value, or what it threw. */
-type HostRead<T> = { host: string; answer: Promise<T>; stop: () => void };
+type HostRead<T> = { host: string; by: Host; answer: Promise<T>; stop: () => void };
 
 /**
  * The first answer of `read` from the hosts of `rpc` in the order `first` (askHosts, the unprovable row), the host's RPC
@@ -248,7 +287,7 @@ type HostRead<T> = { host: string; answer: Promise<T>; stop: () => void };
  * was given. Nothing more is asked of any host until `later()` is called. A read fails when it throws; when no host
  * answered, this throws the main host's error. With one host (a node on this computer) it is `read(rpc)`.
  */
-export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, first: First): Promise<{ value: T; host: string; more: boolean; later: () => HostRead<T>[] }> {
+export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, first: First): Promise<{ value: T; host: string; by?: Host; more: boolean; later: () => HostRead<T>[] }> {
   if (rpc !== DEFAULT_RPC) { const ctl = new AbortController(); return read(rpc, ctl.signal).then((value) => ({ value, host: rpc, more: false, later: () => [] })); }
   const errors = new Map<Host, unknown>();
   const answerOf = (h: Host, reply: Promise<HostReply<T>>): Promise<T> => reply.then((r) => ("answer" in r ? r.answer : Promise.reject(errors.get(h))));
@@ -259,12 +298,12 @@ export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSign
     if (!("value" in d)) throw errors.has(A1) ? errors.get(A1) : errors.values().next().value;
     const later = d.later;
     return {
-      value: d.value, host: routeOf(d.host, RPC_PATH),
+      value: d.value, host: routeOf(d.host, RPC_PATH), by: d.host,
       more: hostList().some((h) => h.role === "default" && h !== d.host),
       later: () => later().map(({ host, reply, stop }) => {
         const answer = answerOf(host, reply);
         answer.catch(() => undefined);   // each caller awaits the answers it uses; one it never reaches is not a rejection
-        return { host: routeOf(host, RPC_PATH), answer, stop };
+        return { host: routeOf(host, RPC_PATH), by: host, answer, stop };
       }),
     };
   });
@@ -281,17 +320,17 @@ export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSign
  * is not waited for), and the reads still running then (the other hosts', `mayWeigh`'s through its signal) are
  * aborted, so none holds the foreground gate (netgate.ts) past the answer.
  */
-export async function firstAnswerUnless<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, enough: (v: T) => boolean, waitMs: number, first: First, mayWeigh?: (first: { value: T; host: string }, stop: AbortSignal) => Promise<boolean>): Promise<{ value: T; host: string }> {
+export async function firstAnswerUnless<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, enough: (v: T) => boolean, waitMs: number, first: First, mayWeigh?: (first: { value: T; host: string }, stop: AbortSignal) => Promise<boolean>): Promise<{ value: T; host: string; by?: Host }> {
   const got = await firstAnswer(rpc, read, first);
-  const fallback = { value: got.value, host: got.host };
+  const fallback = { value: got.value, host: got.host, by: got.by };
   if (enough(got.value)) return fallback;
   const others = got.later();
   if (!others.length) return fallback;
   const weighing = new AbortController();
   return new Promise((resolve) => {
     let left = others.length, done = false, allowed: boolean | undefined = mayWeigh ? undefined : true;
-    let found: { value: T; host: string } | undefined;
-    const finish = (a: { value: T; host: string }) => {
+    let found: { value: T; host: string; by?: Host } | undefined;
+    const finish = (a: { value: T; host: string; by?: Host }) => {
       if (done) return;
       done = true; clearTimeout(timer); weighing.abort();
       for (const o of others) o.stop();
@@ -303,43 +342,72 @@ export async function firstAnswerUnless<T>(rpc: string, read: (host: string, sto
       else if (allowed === true && found) finish(found);
     };
     if (mayWeigh) mayWeigh(fallback, weighing.signal).then((ok) => { allowed = ok; settle(); }, () => { allowed = false; settle(); });
-    for (const { host, answer } of others) answer.then((value) => { if (enough(value) && !found) found = { value, host }; left--; settle(); }, () => { left--; settle(); });
+    for (const { host, by, answer } of others) answer.then((value) => { if (enough(value) && !found) found = { value, host, by }; left--; settle(); }, () => { left--; settle(); });
   });
 }
 
 export type HostAnswer = { host: string; verdict: HostVerdict };
+/** What a late answer sees: the hosts the transaction was sent to and every answer so far, both in host order. */
+export type SubmitVector = { sent: readonly string[]; answers: readonly HostAnswer[]; main: string };
+const definite = (v: HostVerdict | undefined): boolean => !!v && v.kind !== "unclear";
 /**
- * One signed transaction sent to every host of `rpc` at once, and its outcome (submitverdict.ts decideSubmit) as soon
- * as it is decided: at the first acceptance, else once every host has answered (each POST ends at its own timeout).
- * `answers` holds the verdicts known at that moment, in host order. A host that answers later is passed to `onLate`
- * only: it never changes the outcome. A `send` that rejects counts as that host's unclear answer. Once the main host
- * has refused, the others get `capMs`: then the outcome is unclear, carrying the main host's refusal, and `capped`.
+ * One signed transaction sent to the hosts of `rpc`, and its outcome (submitverdict.ts decideSubmit) as soon as it is
+ * decided: at the first acceptance, else once every host it was sent to has answered (each POST ends at its own
+ * timeout). The default order sends it to every default at once and to the user's server only as a copy once a
+ * default accepted it, or when no default gave a definite verdict (accepted, duplicate, refused) by U_WAIT_MS or
+ * every default answered unclear; never when a default refused and none accepted. The user's order sends it to every
+ * host at once. `answers` holds the verdicts known at that moment, in host order. A host that answers later is passed
+ * to `onLate` with the whole vector so far: it never changes the outcome. A `send` that rejects counts as that host's
+ * unclear answer. Once the main host (`clearsMarks`) has refused, the others get `capMs`: then the outcome is unclear,
+ * carrying the main host's refusal, and `capped`.
  */
-export function submitEach(rpc: string, send: (host: string) => Promise<HostVerdict>, onLate?: (a: HostAnswer, capped: boolean) => void, capMs = MAIN_REFUSED_WAIT_MS): Promise<{ outcome: SubmitOutcome; answers: HostAnswer[]; capped: boolean }> {
-  const hosts = hostsFor(rpc);
-  const verdicts: (HostVerdict | undefined)[] = hosts.map(() => undefined);
+export function submitEach(rpc: string, send: (host: string) => Promise<HostVerdict>, first: First, onLate?: (a: HostAnswer, capped: boolean, all: SubmitVector) => void, capMs = MAIN_REFUSED_WAIT_MS, list: readonly Host[] = hostList()): Promise<{ outcome: SubmitOutcome; answers: HostAnswer[]; capped: boolean }> {
+  const own = rpc !== DEFAULT_RPC;
+  const defaults = own ? [] : list.filter((h) => h.role === "default");
+  const user = own ? undefined : list.find((h) => h.role === "user");
+  const bases = own ? [rpc] : [...defaults, ...(user ? [user] : [])].map((h) => routeOf(h, RPC_PATH));
+  const main = mainBase(rpc, list);
+  const userBase = user ? routeOf(user, RPC_PATH) : undefined;
+  const verdicts = new Map<string, HostVerdict>();
+  const sent = new Set<string>();
   return new Promise((resolve) => {
     let decided = false, capped = false;
-    let cap: ReturnType<typeof setTimeout> | undefined;
-    const answered = () => hosts.flatMap((h, k) => (verdicts[k] ? [{ host: h, verdict: verdicts[k]! }] : []));
-    hosts.forEach((host, i) => {
+    let cap: ReturnType<typeof setTimeout> | undefined, wait: ReturnType<typeof setTimeout> | undefined;
+    const inOrder = <X>(f: (b: string) => X | undefined): X[] => bases.flatMap((b) => { const x = f(b); return x === undefined ? [] : [x]; });
+    const answered = () => inOrder((b) => (verdicts.has(b) ? { host: b, verdict: verdicts.get(b)! } : undefined));
+    const vector = (): SubmitVector => ({ sent: inOrder((b) => (sent.has(b) ? b : undefined)), answers: answered(), main });
+    const defaultVerdicts = () => (own ? [] : defaults.map((h) => verdicts.get(routeOf(h, RPC_PATH))));
+    const finish = (outcome: SubmitOutcome, wasCapped: boolean) => {
+      decided = true; capped = wasCapped;
+      clearTimeout(cap); clearTimeout(wait);
+      // the copy: the user's server is sent a transaction a default accepted
+      if (outcome.kind === "sent" && userBase && !sent.has(userBase) && defaultVerdicts().some((v) => v?.kind === "accepted")) sendTo(userBase);
+      resolve({ outcome, answers: answered(), capped: wasCapped });
+    };
+    const decide = () => {
+      if (decided) return;
+      const counted = inOrder((b) => (sent.has(b) ? verdicts.get(b) ?? null : undefined)).map((v) => v ?? undefined);
+      const outcome = decideSubmit(counted, verdicts.get(main));
+      if (outcome) finish(outcome, false);
+    };
+    function sendTo(b: string): void {
+      sent.add(b);
       // a send that rejects is that host's unclear answer, so no failure can leave its slot empty and the send waiting
-      void send(host).catch((): HostVerdict => ({ kind: "unclear", text: "/tx/submit -> unreadable response" })).then((v) => {
-        if (decided) { onLate?.({ host, verdict: v }, capped); return; }
-        verdicts[i] = v;
-        const outcome = decideSubmit(verdicts);
-        if (!outcome) {
-          if (i === 0 && v.kind === "refused") cap = setTimeout(() => {
-            if (decided) return;
-            decided = capped = true;
-            resolve({ outcome: mainRefusedOr(v, { kind: "unclear", text: v.text }), answers: answered(), capped: true });
-          }, capMs);
-          return;
-        }
-        decided = true;
-        if (cap !== undefined) clearTimeout(cap);
-        resolve({ outcome, answers: answered(), capped: false });
+      void send(b).catch((): HostVerdict => ({ kind: "unclear", text: "/tx/submit -> unreadable response" })).then((v) => {
+        verdicts.set(b, v);
+        if (decided) { onLate?.({ host: b, verdict: v }, capped, vector()); return; }
+        if (b === main && v.kind === "refused") cap = setTimeout(() => {
+          if (decided) return;
+          finish(mainRefusedOr(v, { kind: "unclear", text: v.text }), true);
+        }, capMs);
+        // every default answered unclear: the user's server is sent it now, and decides with them
+        if (userBase && !sent.has(userBase) && first !== "user" && defaultVerdicts().every((x) => x?.kind === "unclear")) { sendTo(userBase); return; }
+        decide();
       });
-    });
+    }
+    for (const b of bases) if (b !== userBase || first === "user") sendTo(b);
+    if (userBase && first !== "user") wait = setTimeout(() => {
+      if (!decided && !sent.has(userBase) && !defaultVerdicts().some(definite)) sendTo(userBase);
+    }, U_WAIT_MS);
   });
 }

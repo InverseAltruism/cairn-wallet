@@ -42,7 +42,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "consolidate": return w.consolidate(args[0]);
     case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);
     case "maxSendable": return w.maxSendable(args[0]);
-    case "pendingMerge": return w.pendingMerge(args[0], args[1]);
+    case "pendingMerge": return w.pendingMerge(args[0], args[1], args[2]);
     case "cairnPost": return w.cairnPost(args[0]);
     case "cairnxAssets": return w.cairnxAssets();
     case "cairnxTokens": return w.cairnxTokens();

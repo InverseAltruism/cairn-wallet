@@ -8,8 +8,8 @@ import { fmtCsd, csdBase } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
-import { firstAnswer, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer } from "./hosts.js";
-import { first as accountOrder } from "./sources.js";
+import { firstAnswer, firstAnswerUnless, mainBase, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
+import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
@@ -100,10 +100,13 @@ async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promis
 // the short answer is the main host holding a pending spend of this address (othersMayServe). A first answer that
 // covers it returns at once, with firstAnswer's requests.
 // `order`: the account order, or the defaults for the reconcile's own read (history.ts pendingMerge).
-export async function balance(rpc: string, addr: string, need?: number, order: "defaults" | "user" = accountOrder()): Promise<Balance & { via?: "backup" }> {
+// `host`: the host that answered (none for a node on this computer); `via: "backup"` when it is a default other than the
+// main host (the popup's M11 line).
+export async function balance(rpc: string, addr: string, need?: number, order: "defaults" | "user" = accountOrder()): Promise<Balance & { via?: "backup"; host?: Host }> {
   const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
-  const { value, host } = need === undefined ? await firstAnswer(rpc, read, order) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, order, (f, stop) => othersMayServe(rpc, addr, f, stop));
-  return isBackup(host) ? { ...value, via: "backup" } : value;
+  const { value, by } = need === undefined ? await firstAnswer(rpc, read, order) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, order, (f, stop) => othersMayServe(rpc, addr, f, stop));
+  // the deciding host as it was asked, never looked up again: the list may change while the read is in flight
+  return { ...value, ...(by ? { host: by } : {}), ...(by?.role === "default" && !by.clearsMarks ? { via: "backup" as const } : {}) };
 }
 // Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
 // Yes when the first came from another host than the main host. When it came from the main host, only if that host
@@ -114,7 +117,7 @@ export async function balance(rpc: string, addr: string, need?: number, order: "
 // aborted), a malformed one, or one its node cut, keeps the main host's answer, as with one host. One read, on a
 // shortfall or a refused selection only; for a gate it runs beside the other host's read inside the same HEDGE_MS.
 async function othersMayServe(rpc: string, addr: string, first: { host: string; value: Balance }, stop?: AbortSignal): Promise<boolean> {
-  if (first.host !== hostsFor(rpc)[0]) return true;
+  if (first.host !== mainBase(rpc)) return true;
   const mined = await confirmedUtxos(first.host, addr, HEDGE_MS, stop);
   if (!mined || !mined.complete || first.value.truncated) return false;
   const free = new Set(first.value.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
@@ -610,13 +613,13 @@ async function signAndSubmit(rpc: string, tx: Tx, priv: string): Promise<SubmitR
   // the first acceptance; another host's later answer is logged and changes nothing in the result. A later answer
   // that settles the history row is kept for it (laterFact).
   const body = { tx: txToNodeJson(tx) };
-  const main = hostsFor(rpc)[0]!;
+  const main = mainBase(rpc);
   let settle: (f: LaterFact) => void = () => undefined;
   const later = new Promise<LaterFact>((res) => { settle = res; });
-  const { outcome, answers, capped } = await submitEach(rpc, (h) => submitTo(h, body), (a, afterCap) => {
+  const { outcome, answers, capped } = await submitEach(rpc, (h) => submitTo(h, body), accountOrder(), (a, afterCap, all) => {
     console.info("[node] a later submit answer", localTxid, hostLog(a));
-    if (a.host === main) settle(holds(a.verdict) ? "mainHolds" : "open");
-    else settle(afterCap && a.verdict.kind === "refused" ? "noneTook" : "open");
+    const fact = lateFact(a, afterCap, all);
+    if (fact) settle(fact);
   });
   // A server's own text goes to the worker's log only: the result's `error` is the wallet's sentence (submitResult).
   console.info("[node] submit answers", localTxid, answers.map(hostLog));
@@ -636,6 +639,14 @@ async function signAndSubmit(rpc: string, tx: Tx, priv: string): Promise<SubmitR
  *  other host refused after the cap on the main host's refusal), or nothing settled. */
 export type LaterFact = "mainHolds" | "noneTook" | "open";
 const holds = (v: HostVerdict): boolean => v.kind === "accepted" || v.kind === "duplicate";
+/** What a later answer settles, on the whole vector (invariant 6): the main host holding it; or, once every host it was
+ *  sent to answered, no host took it (after the cap on the main host's refusal, every one refused) or nothing; until
+ *  then, undefined. */
+export function lateFact(a: HostAnswer, capped: boolean, all: SubmitVector): LaterFact | undefined {
+  if (a.host === all.main && holds(a.verdict)) return "mainHolds";
+  if (all.answers.length < all.sent.length) return undefined;
+  return capped && all.answers.every((x) => x.verdict.kind === "refused") ? "noneTook" : "open";
+}
 // The later fact of a submit whose result came before the host that settles its row answered, by txid, until history
 // takes it. Bounded: an entry no flow takes is dropped with the oldest; module state dies with the worker, and the row
 // then stays maybe.

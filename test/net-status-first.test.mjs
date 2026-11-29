@@ -107,10 +107,17 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   try { r = await netFetch(`${DEFAULT_RPC}/x`, {}); await r.arrayBuffer(); } catch (x) { e = x; }
   check(`(1d) a 404 declaring ${BIG} bytes: the status, then NetError cap on reading, the body cancelled (${r?.status}, ${e?.cls}, cancelled ${cancelled})`, r?.status === 404 && e instanceof NetError && e.cls === "cap" && cancelled);
   route = (u) => (u.includes("/cairnx/resolve/") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response("{}", { status: 200 }));
-  asked.length = 0;
   const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
-  const nr = await resolveName(io, "dora");
-  check(`(1d) /resolve: a 404 declaring an oversize body is "not registered", the second host not asked (${nr.error}; ${asked.length} requests)`, /not registered/.test(nr.error ?? "") && asked.length === 1);
+  const whose = () => asked.map((u) => (u.startsWith("https://clarvis.") ? "A2" : "A1")).join(" ");
+  // /resolve asks the host list: section 1c failed the main host, whose window puts the second host first for 60 s;
+  // the second host's 404 says nothing (busy), the main host is asked at once and its 404 is the answer
+  asked.length = 0;
+  let nr = await resolveName(io, "dora");
+  check(`(1d) /resolve inside the main host's window: the second host first, then the main host, whose 404 is "not registered" (${nr.error}; ${whose()})`, /not registered/.test(nr.error ?? "") && whose() === "A2 A1");
+  skew += 120_000;   // past every window: the main host alone, as on master
+  asked.length = 0;
+  nr = await resolveName(io, "dora");
+  check(`(1d) /resolve: a 404 declaring an oversize body is "not registered", the second host not asked (${nr.error}; ${whose()})`, /not registered/.test(nr.error ?? "") && whose() === "A1");
   const TX = "0x" + "ce".repeat(32);
   route = (u) => (u.endsWith("/status") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response(JSON.stringify({ ok: true, height: 99 }), { status: 200 }));
   const st = await txInclusion(DEFAULT_RPC, TX);

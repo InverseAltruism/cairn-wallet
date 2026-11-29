@@ -9,7 +9,9 @@
 //       selectVerified) ask it first; the reconcile's reads (its tip, its
 //       status reads, a merge row's balance) ask the main host, in the default order; with it not first, every read
 //       asks the main host first.
-//   (3) with a user's server set, in either order, a send's signed transaction goes to the default hosts only.
+//   (3) with a user's server set, who is sent a signed transaction: not first, the defaults, the user's server a copy
+//       only after a default accepted and nothing when both refuse; first, every host at once.
+//   (4) invariant 25's low balance: the user's server first short, the defaults funded: the defaults' balance.
 // Mutations (each in a copy, each red): the reconcile passing the account order, for its tip or for a merge row's
 // balance (2); the balance passing "defaults" (2); first() ignoring `putFirst` (1).
 // Run: npx tsx test/hosts-account-order.test.mjs   (offline)
@@ -120,30 +122,53 @@ for (const putFirst of [true, false]) {
     check(`(2) U ${putFirst ? "first" : "not first"}: ${label} asks the main host first and never U (${log.join(", ")})`, who === "A1" && log.length >= 2 && !log.some((l) => l.startsWith("U ")));
   }
 }
+// (4) invariant 25's low balance: the user's server first reports none; the defaults report the funds within HEDGE_MS:
+// the review's balance is the defaults' (Confirm stays live), and the user's short word alone gates nothing.
+{
+  setUserHost(U, true);
+  leaveWindows(); log = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (!(String(url).startsWith(U_RPC + "/") && String(url).includes("/utxos/"))) return realFetch(url);
+    log.push("U /utxos/");
+    return json(200, { confirmed_balance: 0, utxos: [] });
+  };
+  const b = await node.balance(DEFAULT_RPC, ADDR, 5);
+  globalThis.fetch = realFetch;
+  check(`(4) U first short, the defaults funded: the balance is theirs (${b.confirmed} from ${b.host?.origin}; ${log.join(", ")})`, b.confirmed === 7 && b.host?.role === "default" && log[0]?.startsWith("U "));
+  setUserHost(null);
+}
 setUserHost(null);
 
-// (3) with a user's server set, in either order, every signed transaction goes to the defaults only: the submit list
-// is the default hosts' (hostsFor's role filter), never the user's server, however the coins were read
+// (3) with a user's server set, who is sent each signed transaction (submitEach, invariant 7): not first, the defaults
+// at once and the user's server only a copy once a default accepted it, nothing when both defaults refuse; first, every
+// host at once. A user's server is never sent a transaction ahead of the defaults' verdict in the default order.
 {
-  for (const putFirst of [true, false]) {
+  const refusal = { ok: false, err: "feerate too low (0 < MIN_FEERATE_PPM=1)" };
+  for (const [putFirst, verdict] of [[false, "accept"], [false, "refuse"], [true, "accept"]]) {
     const coin = mkCoin(5e8);
     coins = [coin];
     const w = new Wallet(memoryStore());
-    const { addr } = await w.create("account-order-pw");
+    await w.create("account-order-pw");
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (url, init) => {
       const u = String(url);
       if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [coin.coin] });
+      if (u.endsWith("/tx/submit") && verdict === "refuse" && !u.startsWith(U_RPC + "/")) { log.push(`${u.startsWith(BACKUP_RPC + "/") ? "A2" : "A1"} /tx/submit`); return json(200, refusal); }
       return realFetch(url, init);
     };
     setUserHost(U, putFirst);
     leaveWindows(); log = [];
     const r = await w.send("0x" + "11".repeat(20), 1e8, 1e6);
+    await new Promise((res) => setTimeout(res, 50));   // a copy is sent once the outcome is known
     setUserHost(null);
     globalThis.fetch = realFetch;
     coins = null;
-    const submits = log.filter((l) => l.endsWith(" /tx/submit")).map((l) => l.split(" ")[0]).sort();
-    check(`(3) U ${putFirst ? "first" : "not first"}: a send's signed transaction goes to the defaults only (${r.ok ? "sent" : r.code}; ${submits.join(" ")}; from ${addr.slice(0, 8)})`, r.ok === true && submits.join(" ") === "A1 A2");
+    const submits = log.filter((l) => l.endsWith(" /tx/submit")).map((l) => l.split(" ")[0]);
+    const label = `U ${putFirst ? "first" : "not first"}, the defaults ${verdict === "accept" ? "accepting" : "refusing"}`;
+    if (verdict === "refuse") check(`(3) ${label}: refused, and the user's server is sent nothing (${r.ok ? "sent" : r.code}; ${submits.join(" ")})`, r.ok === false && submits.length === 2 && !submits.includes("U"));
+    else if (!putFirst) check(`(3) ${label}: sent, the defaults first and the user's server a copy after them (${submits.join(" ")})`, r.ok === true && submits.slice(0, 2).sort().join(" ") === "A1 A2" && submits[2] === "U" && submits.length === 3);
+    else check(`(3) ${label}: sent to every host (${submits.slice().sort().join(" ")})`, r.ok === true && submits.slice().sort().join(" ") === "A1 A2 U");
   }
 }
 

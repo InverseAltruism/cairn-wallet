@@ -24,6 +24,9 @@
   host, and then every host the wallet reads must allow cross-origin requests. Once connect-src admits https:, neither
   the manifest nor the build's syntax check stops a request made outside the one request function; what stops it is
   that no such code exists and each change's review.
+- "Sent, not yet included" no longer turns into "still not included after 10 blocks" on reopening the wallet when the
+  one status check of that moment fails; the notice waits for a real reading. With Cairn's main server unreachable,
+  the checks of several such rows run together instead of one after another.
 - A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,
@@ -133,6 +136,23 @@
   of the new entry (test/spv-table-upgrade-chrome.test.mjs).
   A replaced-branch fact stored under an older table keeps marking the names completed above the new entry; a name
   completed at or below it, in a block the table pins, carries no mark (test/namespv-replaced-table.test.mjs).
+
+### Fixes of today's behaviour
+
+- A sent payment or a coin merge that is not settled yet is now settled only by Cairn's main server or by the
+  wallet's own check of the block. Before, the backup server could keep a payment at "sent, not yet included" after
+  the main server had reported its coins spent by another transaction, where it now says "not included: its coins
+  were spent by another transaction; check the explorer before sending again"; and it could clear "Merge of X CSD
+  still not included after 10 blocks: check the explorer." while the main server still said the merge was waiting.
+  The cost: while the main server is down, a merge that was in fact mined keeps that line until the main server
+  answers again, and with it "A previous merge (X CSD) is confirming; merging more coins now is safe." on the merge
+  sheet and "A coin merge of X is still confirming. Try again once it is." after a refusal for too little balance.
+- After a moment when Cairn's main server did not answer the history check and the backup server did, a wrong
+  block height from the backup server could stop the wallet from checking a payment with the main server again: a
+  "still not included after 10 blocks" line could stay on a payment for good, or never come. The wallet now keeps
+  only the main server's heights on a payment.
+- A name lookup no longer fails when one Cairn server sends a cut-off, broken or empty answer while the other is
+  fine; the other server is asked.
 
 ## 0.3.5
 

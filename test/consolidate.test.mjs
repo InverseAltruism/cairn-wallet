@@ -18,6 +18,8 @@ import { scriptSource } from "../scripts/popup-ids.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
+// the popup passes the host that answered its balance (popup-balance.ts): here the main host
+const MAIN_HOST = { origin: "https://cairn-substrate.com", clearsMarks: true, role: "default" };
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? pass++ : (fail++, console.error("  ✗ " + n)); if (c) console.log("  ✓ " + n); };
@@ -286,23 +288,23 @@ try {
     const r = await w.consolidate(FEE);
     check("merge recorded (setup)", r.ok === true && typeof r.txid === "string");
     // in the mempool: the merge output txid is NOT in the utxo set → pending, full amount
-    const p1 = await w.pendingMerge([{ txid: coins[0].coin.txid }]);
+    const p1 = await w.pendingMerge([{ txid: coins[0].coin.txid }], null, MAIN_HOST);
     check("output absent from utxos → pending, with the RETURNING amount (total minus fee)", p1.pending === true && p1.amount === r.total - FEE && p1.maybe === false);
     // confirmed: the txid APPEARS in the utxos → not pending, latch persisted on the entry
-    const p2 = await w.pendingMerge([{ txid: r.txid }]);
+    const p2 = await w.pendingMerge([{ txid: r.txid }], null, MAIN_HOST);
     check("output present in utxos → not pending", p2.pending === false);
     const hist = await store.get("txHistory:" + addr);
     check("confirmed latch PERSISTED on the history entry", hist.find((x) => x.txid === r.txid)?.confirmed === true);
     // confirmed-then-SPENT: the output vanishes again (the designed next step): the latch must
     // keep this from re-deriving "pending" after a popup reopen
-    const p3 = await w.pendingMerge([]);
+    const p3 = await w.pendingMerge([], null, MAIN_HOST);
     check("spent-after-confirm stays not-pending (latch survives)", p3.pending === false);
     // no clock window: an unconfirmed entry older than 60min keeps claiming until chain state settles it
     // (the chain-state cases are in test/inclusion-chain.test.mjs)
     const h2 = await store.get("txHistory:" + addr);
     const e = h2.find((x) => x.txid === r.txid); e.confirmed = false; e.ts = Date.now() - 3_700_000;
     await store.set("txHistory:" + addr, h2);
-    const p4 = await w.pendingMerge([]);
+    const p4 = await w.pendingMerge([], null, MAIN_HOST);
     check("an unconfirmed merge older than 60min still claims pending (no clock window)", p4.pending === true);
   }
 
@@ -321,7 +323,7 @@ try {
     check("gateway-5xx merge → SUBMIT_MAYBE_INFLIGHT with a local txid", r.ok === false && r.code === "SUBMIT_MAYBE_INFLIGHT" && /^0x[0-9a-f]{64}$/.test(String(r.txid)));
     const h = await w.history();
     check("ambiguous merge recorded maybe:true", h.some((x) => x.type === "consolidate" && x.maybe === true && x.txid === r.txid));
-    const p = await w.pendingMerge([]);
+    const p = await w.pendingMerge([], null, MAIN_HOST);
     check("pendingMerge reports the ambiguous merge (maybe)", p.pending === true && p.maybe === true && p.amount === r.total - FEE);
   }
 
@@ -383,7 +385,7 @@ try {
     // spend (maybe:true so the latch's flag-resolution is pinned too)
     const mergedTxid = String(coins[2].coin.txid).toLowerCase(); // 53 CSD, selected largest-first
     await store.set("txHistory:" + addr, [{ txid: mergedTxid, ts: Date.now(), type: "consolidate", merged: 400, amount: 53e8, fee: FEE, maybe: true }]);
-    const before = await w.pendingMerge([]);
+    const before = await w.pendingMerge([], null, MAIN_HOST);
     check("setup: entry derives pending before the spend", before.pending === true);
     const r = await w.send("0x" + "22".repeat(20), 50e8, FEE);
     check("send succeeded and reports its spent source txids", r.ok === true && Array.isArray(r.spentTxids) && r.spentTxids.includes(mergedTxid));
@@ -391,7 +393,7 @@ try {
     const latched = hist.find((x) => x.txid === mergedTxid);
     check("spending the merge output LATCHED the entry", latched?.confirmed === true);
     check("the spend-latch also resolved the maybe flag (no stale in-flight marker)", latched?.maybe === undefined);
-    const after = await w.pendingMerge([]);
+    const after = await w.pendingMerge([], null, MAIN_HOST);
     check("no false pending line after the spend", after.pending === false);
   }
   // ── 17. F5 (0.2.56): history files under the account that SIGNED, even when the user switches
@@ -529,10 +531,13 @@ try {
     const r0 = await w.pendingMerge();
     check("no-utxo call stays zero-extra-requests and returns quiet", r0.pending === false && fetches === 0);
     check("flag untouched without evidence", (await store.get("txHistory:" + addr))[0].maybe === true);
-    // the popup's balance refresh hands over its utxo set: the change output carries the send txid
-    const r1 = await w.pendingMerge([{ txid: sendTxid }]);
+    // the popup's balance refresh hands over its utxo set and the host that answered it (popup-balance.ts): with no
+    // host named, the default RPC's set clears nothing; the main host's clears the row
+    await w.pendingMerge([{ txid: sendTxid }], null, null);
+    check("a set that names no host clears nothing with the default RPC", (await store.get("txHistory:" + addr))[0].maybe === true);
+    const r1 = await w.pendingMerge([{ txid: sendTxid }], null, { origin: "https://cairn-substrate.com", clearsMarks: true });
     check("send-maybe reconciles against the supplied utxo set (no consolidate needed)", r1.pending === false);
-    check("maybe flag cleared once the change output proves the send landed", (await store.get("txHistory:" + addr))[0].maybe === undefined);
+    check("maybe flag cleared once the main host's change output proves the send landed", (await store.get("txHistory:" + addr))[0].maybe === undefined);
   }
   // ── 22. review-gap pins (0.2.56): a 2xx the wallet can't PARSE is ambiguous (the server DID
   //        process the request), plus source pins for the POST timeout and the token-send CSD

@@ -4,7 +4,9 @@ import { isPlainName } from "./cairnx.js";
 import { EPOCH_LEN } from "../vendor/cairnx-spv.js";
 import { verifyNameUnion, fetchNameUnion, type NameVerification, type SpvSource, type ResolverSource } from "./namespv.js";
 import { evaluateHintSetSkip, sortHintPairs, type HintSetEntry } from "./namecache.js";
-import { CLARVIS_TRADE_API } from "./sources.js";
+import { CLARVIS_TRADE_API, TRADE_PATH, first, hostList, originOf, routeOf, type Host } from "./sources.js";
+import { askBeside, askHosts, replyOfError, type HostReply } from "./hosts.js";
+import { StatusError } from "./net.js";
 import { foregroundFetch } from "./netgate.js";
 
 // What resolveName and confirmName answer: a refusal (ok false, with error), or the address to send to and how
@@ -35,6 +37,50 @@ const normName = (name: unknown): string => String(name || "").toLowerCase().rep
 // Forward resolution for "send to a .csd name". Refuses a lease the wallet proves expired; a lapse it does not settle
 // comes back as a caution (`lapseUnconfirmed`). Returns the nset addr if set, else the
 // owner (so a name works as a recipient even before its holder sets a resolver record).
+/**
+ * The served `/resolve` answer for `nm`: a 200 response, "notRegistered", or null when no host answered. With the
+ * default trade API (either default host's) the hosts of sources.ts are asked (hosts.ts): a 404 is the answer
+ * "not registered" only from the main host, and busy from any other, so no other host's word refuses a name; the
+ * wallet's own trade API is read through `tradeGet`, the others through foregroundFetch, 12 s each (above the proxy's
+ * 10 s upstream wait). With the user's server first it is asked beside the defaults (askBeside). With another trade
+ * API (a node on this computer) it is read first and clarvis on its failure; only a positive answer of clarvis counts.
+ */
+// The resolver's body for a name: the parsed JSON a host served, "notRegistered" (the main host's 404), or null.
+type Served = { [field: string]: any };
+async function servedResolve(wallet: NameIo, nm: string): Promise<Served | "notRegistered" | null> {
+  const path = `/cairnx/resolve/${encodeURIComponent(nm)}`;
+  // a caller without a trade API of its own (a test double of NameIo) keeps the old path
+  const own = typeof wallet.tradeApi === "function" ? wallet.tradeApi() : undefined;
+  // a stored trade API on a default host's origin is that host, however it is written (a trailing slash, upper case)
+  const ownOrigin = own === undefined ? "" : originOf(own);
+  if (ownOrigin && hostList().some((h) => h.role === "default" && h.origin === ownOrigin)) {
+    const read = async (h: Host): Promise<HostReply<Served | "notRegistered">> => {
+      try {
+        const base = routeOf(h, TRADE_PATH);
+        const r = base === own ? await wallet.tradeGet(path) : await foregroundFetch(base + path, { timeoutMs: 12_000 });
+        if (r.status === 404) return h.clearsMarks ? { answer: "notRegistered" } : { busy: null };
+        if (!r.ok) return replyOfError(new StatusError(path, r));
+        // The body is read inside the host's read: a 200 whose body is cut off, is not JSON or names no address (and no
+        // lapse) is that host's malformed reply, and the next host is asked.
+        const j = await r.json() as Served | null;
+        return j && (j.lapsed === true || servedAddr(j)) ? { answer: j } : { wrong: "malformed" };
+      } catch (e) { return replyOfError(e); }
+    };
+    const d = first() === "user" ? (await askBeside(read)).decided : await askHosts("unprovable", "defaults", read);
+    return "value" in d ? d.value : null;
+  }
+  let r: Response | null = null;
+  try { r = await wallet.tradeGet(path); } catch { r = null; }
+  if (r && r.status === 404) return "notRegistered";
+  if (!r || !r.ok) {
+    // Only a positive answer from the fallback counts: a 404 from a degraded or withholding second source does not
+    // say "not registered" (the retryable "name lookup failed" instead).
+    try { const c = await foregroundFetch(`${CLARVIS_TRADE_API}${path}`, {}); if (c.ok) r = c; }
+    catch { /* both sources down: the honest failure below */ }
+  }
+  return r && r.ok ? await r.json() as Served : null;
+}
+
 export async function resolveName(wallet: NameIo, name: string): Promise<NameResolution> {
   const nm = normName(name);
   // XREPO-1 hardening (audit nit D): validate the name against the convention's NAME_RE BEFORE
@@ -43,26 +89,10 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
   if (!isPlainName(nm)) return { ok: false, error: `${nm} is not a valid .csd name` };
   const noteServed = wallet.beginServed?.(nm);
   try {
-    // Base-claim fetch with clarvis FALLBACK (2026-07-09): a primary-resolver outage used to block
-    // EVERY name send with "name lookup failed" even though clarvis, the second source, could
-    // answer; and the SPV verifyName below is the trust anchor either way (the base answer is
-    // UNTRUSTED no matter which source served it, so falling back is no weaker). Only a definitive
-    // 404 from the source that answered short-circuits; network/5xx tries the second source.
-    let r: Response | null = null;
-    try { r = await wallet.tradeGet(`/cairnx/resolve/${encodeURIComponent(nm)}`); } catch { r = null; } // 12s (> the proxy's 10s upstream): recipient path fails clean
-    if (r && r.status === 404) return { ok: false, error: `${nm}.csd is not registered` };
-    if (!r || !r.ok) {
-      try {
-        // 12s like the primary: clarvis fronts the same cairn proxy shape (10s upstream wait).
-        const c = await foregroundFetch(`${CLARVIS_TRADE_API}/cairnx/resolve/${encodeURIComponent(nm)}`, {});
-        // Only accept a POSITIVE answer from the fallback; a 404 from a degraded/withholding second
-        // source is NOT trustworthy enough to definitively claim "not registered" (fail-closed to the
-        // retryable "name lookup failed" below instead; the primary being down is transient).
-        if (c.ok) r = c;
-      } catch { /* both sources down; fall through to the honest failure */ }
-    }
-    if (!r || !r.ok) return { ok: false, error: "name lookup failed" };
-    const j = await r.json();
+    const got = await servedResolve(wallet, nm);
+    if (got === "notRegistered") return { ok: false, error: `${nm}.csd is not registered` };
+    const j = got;
+    if (!j) return { ok: false, error: "name lookup failed" };
     noteServed?.({ addr: servedAddr(j), lapsed: j?.lapsed === true });
     if (j?.lapsed) {
       // A served `lapsed` flag is not a refusal by itself: the chain proves the lease current -> the proven answer;
@@ -73,8 +103,9 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
       if (lv?.lapsed === true) return { ok: false, lapsed: true, error: `${nm}.csd lease has lapsed: can't send to it` };
       return unconfirmedLapse(nm, j, lv);
     }
-    if (!j?.addr || !/^0x[0-9a-f]{40}$/.test(String(j.addr).toLowerCase())) return { ok: false, error: `${nm}.csd has no address` };
-    const base = { ok: true as const, name: nm, addr: String(j.addr).toLowerCase(), via: j.via, owner: j.owner, lapsed: false };
+    const addr = servedAddr(j);
+    if (!addr) return { ok: false, error: `${nm}.csd has no address` };
+    const base = { ok: true as const, name: nm, addr, via: j.via, owner: j.owner, lapsed: false };
     // XREPO-1 cure: independently SPV-verify the name → address against the chain. The resolver's
     // answer above is UNTRUSTED; the union serves the chain-PROVEN winner (never the served claim),
     // flagging any source disagreement on the result; an unavailable verifier returns the served
