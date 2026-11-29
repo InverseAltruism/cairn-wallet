@@ -159,15 +159,18 @@ Vendored consensus, permissions and the build:
   csd-sdk packages are dev dependencies only: all trust-sensitive shared code ships as the vendored bundle built from
   them, and nothing in `dist/` imports a package at runtime.
 - `public/manifest.json`: permissions only storage, alarms and unlimitedStorage (the SPV header store grows with the
-  chain); CSP connect-src limited to cairn-substrate.com, clarvis and loopback; web_accessible_resources only
-  inpage.js; no externally_connectable (test/pentest.ts section 10 pins the last two and the scope of
-  host_permissions).
+  chain); CSP connect-src `'self' https: http://127.0.0.1:* http://localhost:*`, so the hosts a request may reach are
+  set by `netFetch`'s origin allowlist (`src/core/sources.ts` `originAllowed`), not by the CSP, and neither the CSP nor
+  the build's syntax check stops a request made outside `netFetch` in a way the check cannot see (review does);
+  web_accessible_resources only inpage.js; no externally_connectable (test/pentest.ts section 10 pins the last two and
+  the scope of host_permissions).
 - Build tripwires are load-bearing (`build.mjs` aborts): no external message surface anywhere; adding a fetch host
-  requires manifest CSP and host_permissions or the build fails; every request goes through `src/core/net.ts`
-  `netFetch` (origin allowlist, no credentials, timeouts, 16 MiB body cap on a remote host), and a request written
-  the usual ways outside it fails the build (`scripts/check-net.mjs`; the manifest's connect-src confines the rest);
-  the `Wallet` class stays out of `popup.js` and `approve.js`, so `approve.ts` must not import `popup-bridge.ts`; the
-  vendored cairn-ui files must match their PROVENANCE.json.
+  requires connect-src to admit it and the host in host_permissions or in the CORS list (`scripts/check-hosts.mjs`; a
+  naming rule: neither list decides whether Chrome asks a host for CORS, `docs/ARCHITECTURE.md` says what does) or the
+  build fails; every request goes through `src/core/net.ts` `netFetch` (origin allowlist, no credentials, no redirect
+  followed, timeouts, 16 MiB body cap on a remote host), and a request made another way in ordinary syntax fails the
+  build (`scripts/check-net.mjs`); the `Wallet` class stays out of `popup.js` and `approve.js`, so `approve.ts` must not
+  import `popup-bridge.ts`; the vendored cairn-ui files must match their PROVENANCE.json.
 - Node RPC is the Cairn proxy or a loopback node only (`rpcAllowed`, `src/core/endpoints.ts`). Every outer timeout
   sits above its server-side worst case; do not lower one without re-deriving the inner chain.
 - Known accepted residuals: tx history and labels in chrome.storage.local are not additionally encrypted

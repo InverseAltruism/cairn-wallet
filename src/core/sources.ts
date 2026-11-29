@@ -72,8 +72,8 @@ export function isLoopbackUrl(u: string): boolean {
   return x.protocol === "https:" && x.hostname === "localhost";
 }
 
-/** Whether a request to `u` may leave the wallet: a default host's origin or a node on this computer. This is the set
- *  the manifest's connect-src allows (test/net-fetch.test.mjs walks both). */
+/** Whether a request to `u` may leave the wallet: a default host's origin or a node on this computer, a narrower set than
+ *  the manifest's connect-src admits (test/net-fetch.test.mjs walks both). */
 export function originAllowed(u: string): boolean {
   let x: URL;
   try { x = new URL(String(u)); } catch { return false; }

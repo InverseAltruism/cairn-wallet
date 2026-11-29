@@ -1,6 +1,8 @@
 // Where a request leaves the wallet. Every request goes through netFetch, which checks the origin it is given against
-// sources.ts; a redirect's hops are confined by the manifest's connect-src. The build and test/net-tripwire.test.mjs
-// fail on a request written the usual ways outside it (scripts/check-net.mjs); connect-src confines the rest.
+// sources.ts and refuses every redirect, so no request reaches an origin the check did not see
+// (test/net-redirect.test.mjs). The build and test/net-tripwire.test.mjs fail on a request written the usual ways
+// outside it (scripts/check-net.mjs); connect-src admits any https host, so what that check cannot see is kept out by
+// review alone.
 import { isLoopbackUrl, originAllowed } from "./sources.js";
 import { CsdClient } from "../vendor/cairnx-spv.js";
 
@@ -13,8 +15,9 @@ export const POST_TIMEOUT_MS = 20_000;
  *  no cap unless the caller names one: an unbounded local node's coin list can pass it (85,000 coins are 16.1 MiB). */
 export const CAP_BYTES = 16 * 1024 * 1024;
 
-/** origin: refused before it left. transport: no response. timeout: no whole response within the timeout. redirect: a
- *  redirect the request refused. cap: a body over the byte cap. */
+/** origin: refused before it left. transport: no response, a refused redirect included (the platform rejects it as it
+ *  rejects a lost connection). timeout: no whole response within the timeout. redirect: declared for the host table;
+ *  this build produces none. cap: a body over the byte cap. */
 export type NetErrorClass = "origin" | "transport" | "timeout" | "redirect" | "cap";
 export class NetError extends Error {
   readonly cls: NetErrorClass;
@@ -53,13 +56,14 @@ const NULL_BODY = new Set([204, 205, 304]);
 
 /**
  * One request, the only one in `src/`. Refuses an origin sources.ts does not allow before anything is sent; sends no
- * credentials; ends at `timeoutMs` (GET_TIMEOUT_MS, or POST_TIMEOUT_MS for a POST) or at the caller's own signal, whose
- * reason is thrown as it is; returns when the headers arrive, with the status, headers, url, type and redirected of
- * the answer and its body capped at `capBytes` (CAP_BYTES for a remote host, none for a node on this computer, unless
- * the caller names one): a body over it errors NetError "cap" when read. An opaque response and a response without a
- * body pass through untouched. A failure, before the headers or while the body is read (json(), text(), arrayBuffer()
- * or the body's reader), is a NetError carrying the platform's error (the caller's own abort: its reason as it is); a
- * body-phase TimeoutError or AbortError keeps its name.
+ * credentials and follows no redirect, whatever the caller asks; ends at `timeoutMs` (GET_TIMEOUT_MS, or
+ * POST_TIMEOUT_MS for a POST) or at the caller's own signal, whose reason is thrown as it is; returns when the headers
+ * arrive, with the status, headers, url, type and redirected of the answer and its body capped at `capBytes` (CAP_BYTES
+ * for a remote host, none for a node on this computer, unless the caller names one): a body over it errors NetError
+ * "cap" when read. An opaque response and a response without a body pass through untouched. A failure, before the
+ * headers or while the body is read (json(), text(), arrayBuffer() or the body's reader), is a NetError carrying the
+ * platform's error (the caller's own abort: its reason as it is); a body-phase TimeoutError or AbortError keeps its
+ * name.
  */
 export async function netFetch(url: string, init: NetInit): Promise<Response> {
   if (!originAllowed(url)) throw new NetError("origin", url, `${url}: not a host this wallet uses`);
@@ -78,7 +82,7 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
     throw e instanceof NetError ? e : new NetError("transport", url, said, e);
   };
   let r: Response;
-  try { r = await globalThis.fetch(url, { ...rest, credentials: "omit", signal: call.signal }); }
+  try { r = await globalThis.fetch(url, { ...rest, credentials: "omit", redirect: "error", signal: call.signal }); }
   catch (e) { return fail(e); }
   const body = r.body as ReadableStream<Uint8Array> | null | undefined;
   if (r.type === "opaque" || !body || typeof body.getReader !== "function" || NULL_BODY.has(r.status)) { call.done(); return r; }

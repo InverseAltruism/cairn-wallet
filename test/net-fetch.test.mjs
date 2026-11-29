@@ -1,6 +1,7 @@
 // netFetch (src/core/net.ts), the one place a request leaves the wallet, and the origin rule it applies (sources.ts).
-//   (1) the allowlist is the manifest's connect-src: every host and loopback form it names passes, nothing else does;
-//       a refused origin throws NetError "origin" before anything is sent.
+//   (1) the allowlist is narrower than the manifest's connect-src: the default hosts and the loopback forms pass, each
+//       admitted by connect-src, and nothing else does (connect-src's https: admits any https origin); a refused origin
+//       throws NetError "origin" before anything is sent.
 //   (2) every request carries credentials "omit" and the caller's method, headers and body; the honest answer (status,
 //       headers, JSON) arrives unchanged; StatusError's status and Retry-After seconds (a date or none is null), and
 //       node.ts get turning a 429 into one.
@@ -19,8 +20,7 @@
 //       platform reads the same bytes.
 // Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); cap loopback too (4);
 // drop credentials (2); drop the opaque guard or the null-body status guard (5).
-// The refused redirect (a 302 to a loopback node) waits for `redirect: "error"`, which the wallet sets once the server
-// contract records that no route answers 3xx.
+// The refused redirect: test/net-redirect.test.mjs.
 // Run: npx tsx test/net-fetch.test.mjs   (offline)
 // routes the second host itself
 import { readFileSync } from "node:fs";
@@ -42,11 +42,13 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
 
 // (1) the allowlist against connect-src
 {
-  const fromCsp = connectSrc.filter((t) => t !== "'self'").map((t) => t.replace(":*", ":8789"));
-  check(`(1) every connect-src origin passes (${fromCsp.join(", ")})`, fromCsp.length === 5 && fromCsp.every((o) => originAllowed(o + "/x")));
+  // connect-src admits a request when a token names its origin, its host on any port (`:*`) or its whole scheme.
+  const admits = (u) => { const x = new URL(u); return connectSrc.some((t) => t === x.protocol || t === x.origin || (t.endsWith(":*") && t.slice(0, -2) === `${x.protocol}//${x.hostname}`)); };
+  const allowed = ["https://cairn-substrate.com", "https://clarvis.cairn-substrate.com", "http://127.0.0.1:8789", "http://localhost:8789", "https://localhost:8789"];
+  check(`(1) the default hosts and a node on this computer pass, each admitted by connect-src (${connectSrc.join(" ")})`, allowed.every((o) => originAllowed(o + "/x") && admits(o + "/x")));
   const refused = ["https://evil.example", "https://cairn-substrate.com.evil.example", "http://cairn-substrate.com", "https://127.0.0.1:8789", "http://[::1]:8789",
     "https://user:pw@cairn-substrate.com", "https://wallet.cairn-pool.com", "ftp://127.0.0.1", "not a url", "chrome-extension://x/popup.html"];
-  check(`(1) nothing outside connect-src passes (${refused.length} cases)`, refused.every((u) => !originAllowed(u)));
+  check(`(1) nothing else passes, whatever connect-src admits (${refused.length} cases)`, refused.every((u) => !originAllowed(u)));
   sent.length = 0;
   let e;
   try { await netFetch("https://evil.example/api/rpc/tip", {}); } catch (x) { e = x; }
