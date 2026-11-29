@@ -9,7 +9,7 @@
 //       it, no reseed; the off host is asked after the other defaults (the tip and the pages), until the source is
 //       dropped.
 //   (3) a host with no header at that height (behind its tip, or an error) is unknown: its earlier record goes, it reads
-//       null, and nothing asks it again before the next unlock.
+//       null, and nothing asks it again before the next unlock. Its 502 (behind) or 429 is asked once, not retried.
 //   (4) once per unlock: a second call and a restarted source on the same session slot ask nothing; after a lock it
 //       compares again.
 //   (5) a node on this computer as the RPC, or a loopback API: no host is asked.
@@ -81,11 +81,12 @@ console.log("3. a host with no header at that height is unknown:");
   const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: slot }));
   await src.compareHosts(); await settled();
   const before = src.checkState(B);
-  // The next unlock: B is behind (its tip 100 below) and A2 answers its header with an error.
-  serve(B, R, SEAL_TOP - 100); serve(A2, R, SEAL_TOP, { fail: (_f, n) => n === 1 });
+  // The next unlock: B is behind (its tip 100 below, a 502 there) and A2 answers its header 429.
+  serve(B, R, SEAL_TOP - 100); serve(A2, R, SEAL_TOP, { fail: (_f, n) => n === 1, failStatus: 429 });
   await C.patchRuleH(slot, (r) => ({ ...r, unlockRan: false }));
   resetLog();
   await src.compareHosts(); await settled();
+  check(`(3) one header request each, none retried (A1 ${ones("A1")}, A2 ${ones("A2")}, B ${ones("B")})`, ones("A1") === 1 && ones("A2") === 1 && ones("B") === 1);
   check(`(3) B on before (${JSON.stringify(before)}), behind now: ${JSON.stringify(src.checkState(B))}; A2 erring: ${JSON.stringify(src.checkState(A2))}; their records gone (${Object.keys(slot.value?.hosts ?? {}).length} left); A1 ${JSON.stringify(src.checkState(A1))}`,
     before && "on" in before && src.checkState(B) === null && src.checkState(A2) === null && !slot.value?.hosts?.[B.origin] && !slot.value?.hosts?.[A2.origin] && "on" in (src.checkState(A1) ?? {}));
   resetLog();

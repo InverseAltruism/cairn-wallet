@@ -39,7 +39,8 @@ export const host = (port, zone, machine, role = "default", clearsMarks = false)
 export const A1 = host(2611, "a.test", "m1", "default", true), A2 = host(2612, "a.test", "m2"), B = host(2613, "b.test", "mb"), U = host(2614, "u.test", "mu", "user");
 
 export const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-// Each host serves `chain` to `tip` and reports `shownTip` (its tip unless set); `fail(from, n)` answers a page 404.
+// Each host serves `chain` to `tip` and reports `shownTip` (its tip unless set); `fail(from, n)` answers a page
+// `failStatus` (404 unless set).
 export const net = new Map();
 export const serve = (h, chain, tip, extra = {}) => net.set(h.origin, { chain, tip, shownTip: tip, fail: () => false, ...extra });
 export let log = [];
@@ -54,7 +55,7 @@ globalThis.fetch = async (url) => {
   const m = /\/api\/headers\/(\d+)\/(\d+)$/.exec(u.pathname);
   if (m) {
     const from = Number(m[1]), n = Number(m[2]);
-    if (s.fail(from, n)) return json({ ok: false }, 404);
+    if (s.fail(from, n)) return json({ ok: false }, s.failStatus ?? 404);
     if (from + n - 1 > s.tip) return json({ ok: false, error: "headers unavailable" }, 502);
     const rows = [];
     for (let h = from; h < from + n; h++) rows.push(s.chain.rowOn(h));
