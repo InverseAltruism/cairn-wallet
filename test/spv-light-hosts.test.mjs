@@ -17,6 +17,8 @@
 //   (6) a user's server in the list (a test host) with both defaults healthy: it is asked nothing (invariant 18; the
 //       light source keeps the default order).
 //   (7) every host failing a page with its own status: the refusal names the main host's.
+//   (8) a tip that is not a height from the main host: malformed, the second host's tip decides.
+//   (9) the run's host 429 with Retry-After 60 on the later pages: each wait is the 15 s cap, never 60 s.
 // Mutations (each red): a run's later pages down the list again (3: the main host asked a page after the second took
 // over); no busy move to the other hosts (3); the 25.2 s ladder of 6767e2c, or a first step of 2 s (3); replyOfError without the plain status (5);
 // the light source asking in the user's order (6); a failure reported in reverse host order (7).
@@ -155,6 +157,19 @@ const scenario = async (m, later) => {
 {
   const r = await scenario({}, { H1: (p) => (p.includes("/api/headers/") ? json(404, { ok: false }) : undefined), H2: (p) => (p.includes("/api/headers/") ? json(400, { ok: false }) : undefined) });
   check(`(7) the main host's 404 and the second host's 400 on every page: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}`, r.v.verified === false && /\/api\/headers 404/.test(r.v.reason ?? "") && !/400/.test(r.v.reason ?? ""));
+}
+// (8) the main host's tip not a height
+{
+  const r = await scenario({ H1: (p) => (p.endsWith("/api/rpc/tip") ? json(200, { height: "151600x" }) : undefined) });
+  const tips = r.h2.filter((l) => l.endsWith("/api/rpc/tip")).length;
+  check(`(8) the main host's tip not a height: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}, the second host's tip read ${tips}`, r.v.verified === true && tips >= 1);
+}
+// (9) a hostile Retry-After on the run's host
+{
+  const first = "/api/headers/147456/512";
+  const r = await scenario({}, { H1: (p) => (p.includes("/api/headers/") && !p.endsWith(first) ? json(429, { ok: false }, { "retry-after": "60" }) : undefined) });
+  const capped = r.waits.filter((w) => w === 15_000).length, over = r.waits.filter((w) => w === 60_000).length;
+  check(`(9) Retry-After 60 on the run's host: ${capped} waits of 15 s, ${over} of 60 s; ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}`, capped >= 6 && over === 0 && r.v.verified === true);
 }
 // (6)
 {

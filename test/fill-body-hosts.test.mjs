@@ -7,7 +7,9 @@
 //   (2) the main host strips the offer's scriptSig: the seller proven from the second host's body (red before: null).
 //   (3) both hosts strip it: null, the lane's could-not-read answer (VERIFY_UNAVAILABLE at the preflight).
 //   (4) a listed fill stripped on the first host: the second host's body counts it; on one host the lane answers null.
-// Mutations (each red): bodyAltered false for unsigned (2, 4); the fill sites ignoring an altered record (4).
+//       The same with the fill mined in the offer's own block (bound with the offer, inside the host loop).
+// Mutations (each red): bodyAltered false for unsigned (2, 4); the fill sites ignoring an altered record (4); a fill in
+// the offer's own block left out of the offer block's bind (4).
 // Run: npx tsx test/fill-body-hosts.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -74,5 +76,12 @@ globalThis.fetch = fixture;
   check(`(4) honest hosts: the same paid, the second host asked nothing (${JSON.stringify(r0?.progress)}; ${honestTwo.asked.second})`, r0?.progress?.paid === "30000000" && honestTwo.asked.second === 0);
   const r1 = await ask(source(bad.blocks, TIP));
   check(`(4) the stripped fill on one host: the lane's could-not-read answer (${JSON.stringify(r1)})`, r1 === null);
+  // The fill mined in the offer's block: the offer block's own bind carries it, so the stripped body is the first
+  // host's alone and the second host's body counts the fill.
+  const goodSame = world([{ height: h0, tx: off }, { height: h0, tx: fill }]), badSame = world([{ height: h0, tx: off }, { height: h0, tx: bare }]);
+  const askSame = (spv) => provenOfferPayto({ rpcBase: "http://x", headersBase: "http://x", spvSource: spv, offerId: oid, offerHeight: h0, fills: [{ txid: fid, height: h0 }] });
+  const twoSame = twoBodyHosts(source(badSame.blocks, TIP), source(goodSame.blocks, TIP));
+  const r3 = await askSame(twoSame);
+  check(`(4) a listed fill in the offer's own block, stripped on the first host: the second host's body counts it (${JSON.stringify(r3?.progress ?? r3)}; second host asked ${twoSame.asked.second})`, r3?.progress?.paid === "30000000" && twoSame.asked.second === 1);
 }
 done("fill-body-hosts");
