@@ -22,6 +22,7 @@
 //   (9) no write with no open rows; one per new block; reset keeps the key.
 //   (10) a dip pass gives no clock to a row first seen in it, leaves no start behind once it ends at the same tip, and
 //       keeps another default's outage clocks.
+//   (11) the limit runs from the first pass under the high: passes a quarter of it apart do not keep a wrong high alive.
 // Run: npx tsx test/history-tipdip.test.mjs   (offline)
 import { TxHistory, histKey, TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/history.ts";
 import { Wallet } from "../src/core/wallet.ts";
@@ -287,6 +288,24 @@ for (const how of ["a worker restart", "a lock"]) {
   await o.mainAt(3_000);
   for (let t = 6_009; t <= 6_014; t++) await o.pass({ main: host({ up: false }), backup: host({ tip: t }) });
   check(`(10) another default's clocks outlive a main-host dip between two outages: the outage notice at 10 blocks (${clocks(await o.row())})`, (await o.row()).stuck === true);
+}
+
+// (11) the limit runs from the first pass under the high, whatever passes come between: a forged main tip, then honest
+// dip passes a quarter of the limit apart; the first pass more than the limit after the first dip pass is not a dip
+{
+  const w = world();
+  await seedSend(w);
+  await w.mainAt(6_000);
+  await w.mainAt(HIGH);
+  const step = TIP_DIP_LIMIT_MS / 4, seen = [];
+  let t = 6_001;
+  for (let i = 0; i < 5; i++) {
+    const r = await w.mainAt(t++);
+    seen.push((r.main ?? 0) === 0 ? "dip" : "read");
+    skew += step;
+  }
+  check(`(11) dip passes spaced under the limit and spanning more than it: the pass past the limit reads again and heals (${seen.join(" ")}; high ${JSON.stringify(await w.store.get(TIP_HIGH_KEY))}; ${clocks(await w.row())})`,
+    seen.join(" ") === "dip dip dip dip read" && (await w.store.get(TIP_HIGH_KEY))?.h === 6_005 && await underHigh(w));
 }
 
 done("history-tipdip");
