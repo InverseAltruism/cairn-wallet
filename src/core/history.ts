@@ -430,7 +430,7 @@ export class TxHistory {
           if (!(Number(e.subTip) > 0) && !(Number(o.sub) > 0)) o.sub = t;
           if (st) o.chk = t;
           if (claimed) o.claim = t;
-          other[id] = o;
+          if (Object.keys(o).length) other[id] = o;
           const quietSince = Math.max(Number(e.subTip) || Number(o.sub) || 0, Number(e.claimTip) || 0, Number(o.claim) || 0);
           if (!e.stuck && st && t - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; e.stuckFrom = "default"; dirty = true; }
         }
