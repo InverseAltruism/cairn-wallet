@@ -434,8 +434,9 @@ Chrome counts its matches as host access (`chrome.permissions.getAll()` lists `h
 `host_permissions`); what limits the wallet's own requests is the manifest's content security policy, whose
 `connect-src` allows only the extension itself, cairn-substrate.com, clarvis.cairn-substrate.com and localhost or
 127.0.0.1, and every request goes through one function (`src/core/net.ts`) that refuses any other origin before it is
-sent and sends no cookies or other credentials (test/net-fetch.test.mjs). The build fails on a request written the
-usual ways outside it (fetch, XMLHttpRequest, EventSource, sendBeacon, WebSocket, a node client built without it;
+sent, sends no cookies or other credentials and follows no redirect, so a request reaches only the origin that was
+checked (test/net-fetch.test.mjs, test/net-redirect.test.mjs). The build fails on a request written the usual ways
+outside it (fetch, XMLHttpRequest, EventSource, sendBeacon, WebSocket, a node client built without it;
 test/net-tripwire.test.mjs); a spelling made to get around that scan is not caught, and `connect-src` confines it
 like any other request (WebRTC, which nothing in the wallet uses, is outside `connect-src`).
 The provider exposes a fixed set of actions: connect, getAddress, sign in, propose, attest,

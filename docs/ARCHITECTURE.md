@@ -18,8 +18,8 @@ The build, plus the tripwires that abort it:
 - the network tripwire (`scripts/check-net.mjs`, read from the TypeScript syntax tree): no request outside
   `src/core/net.ts`: `fetch` as a value elsewhere, a `CsdClient` built outside `csdClient` or without `fetch:`, a
   vendored `LightClient` built from a `baseUrl`, `XMLHttpRequest`, `EventSource`, `sendBeacon`, `WebSocket`,
-  `importScripts`, `CsdClient` named outside `net.ts`, `LightClient` named outside `spvseed.ts` and `spvpin.ts`
-  (computed spellings that work around it on purpose are not chased);
+  `importScripts`, `CsdClient` named outside `net.ts`, `LightClient` named outside `spvseed.ts` and `spvpin.ts`, a
+  request's redirect mode named or set outside `net.ts` (computed spellings that work around it on purpose are not chased);
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
   `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
   whose dev path would inline the Wallet;
@@ -130,16 +130,17 @@ test/provider-discovery.test.mjs pins the discovery part.
   routes below them, and `originAllowed`, the set a request may go to: the default hosts and a loopback node, as the
   manifest's `connect-src` admits them.
 - `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
-  `credentials: "omit"`, the timeouts (12 s for a read, 20 s for a POST, unless the caller names one; Infinity sets
-  none, as for `/api/domains`), the answer returned with its headers as `fetch` returns it, its body a stream that
-  errors `NetError` cap past 16 MiB from a remote host (a node on this computer has no cap unless the caller names
-  one) and that the timer and the caller's signal cover until it ends (a declared length over the cap returns the
-  status too, the body erroring on its first read; a failure while the body is read is a `NetError` carrying the
-  platform's error, a TimeoutError or AbortError keeping its name; the answer's own `json()`, `text()` and
-  `arrayBuffer()` read the body through its reader, because Chrome's would report any such error as "Failed to
-  fetch", and `blob()`, `formData()`, `bytes()` and `clone()` throw), `NetError`
-  with its class (origin, transport, timeout, redirect, cap); `csdClient`, the one way to build the vendored node
-  client, whose requests end at its `timeoutMs`.
+  `credentials: "omit"`, `redirect: "error"` whatever the caller asks (a refused redirect rejects as a lost connection
+  does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
+  read, 20 s for a POST, unless the caller names one; Infinity sets none, as for `/api/domains`), the answer returned
+  with its headers as `fetch` returns it, its body a stream that errors `NetError` cap past 16 MiB from a remote host (a
+  node on this computer has no cap unless the caller names one) and that the timer and the caller's signal cover until
+  it ends (a declared length over the cap returns the status too, the body erroring on its first read; a failure while
+  the body is read is a `NetError` carrying the platform's error, a TimeoutError or AbortError keeping its name; the
+  answer's own `json()`, `text()` and `arrayBuffer()` read the body through its reader, because Chrome's would report
+  any such error as "Failed to fetch", and `blob()`, `formData()`, `bytes()` and `clone()` throw), `NetError` with its
+  class (origin, transport, timeout, cap; redirect is declared and this build produces none); `csdClient`, the one way
+  to build the vendored node client, whose requests end at its `timeoutMs`.
 - `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node
   (`http://127.0.0.1:<port>`, `http://localhost:<port>`); a saved remote RPC is moved to the proxy once with a notice.
   The Cairn and CairnX API settings take what `originAllowed` admits; a remote value an older release stored stays in
@@ -416,7 +417,7 @@ entry.
 
 ## Runtime footprint
 
-- Every request: `netFetch` (`net.ts`), no credentials, a default host's body read to at most 16 MiB, to the default
+- Every request: `netFetch` (`net.ts`), no credentials, no redirect followed, a default host's body read to at most 16 MiB, to the default
   hosts or a loopback node only.
 - Node RPC: the Cairn proxy https://cairn-substrate.com/api/rpc or a loopback node only. GET 12 s, POST 20 s. Every
   outer timeout sits above its server-side worst case; do not lower one without re-deriving the inner chain. The

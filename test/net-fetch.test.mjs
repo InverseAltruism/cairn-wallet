@@ -19,8 +19,7 @@
 //       platform reads the same bytes.
 // Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); cap loopback too (4);
 // drop credentials (2); drop the opaque guard or the null-body status guard (5).
-// The refused redirect (a 302 to a loopback node) waits for `redirect: "error"`, which the wallet sets once the server
-// contract records that no route answers 3xx.
+// The refused redirect: test/net-redirect.test.mjs.
 // Run: npx tsx test/net-fetch.test.mjs   (offline)
 // routes the second host itself
 import { readFileSync } from "node:fs";

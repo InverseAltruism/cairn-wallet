@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Every request the wallet makes goes through one function, which refuses an address outside the wallet's own servers
-  and a node on this computer before anything is sent, sends no cookies, keeps today's time limits (12 s for a read,
+  and a node on this computer before anything is sent, sends no cookies, follows no redirect (a server's redirect fails
+  that request, and the next server is asked as when one is down), keeps today's time limits (12 s for a read,
   20 s for a submit) and reads at most 16 MiB of a Cairn server's answer (a node on this computer has no limit, as
   before); the build fails on a request written the usual ways outside it. The choice of which server answers a read
   is made in one place, by one table per kind of read; with Cairn's two servers the wallet sends the same requests in

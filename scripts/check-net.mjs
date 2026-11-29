@@ -11,6 +11,8 @@ export const NET_HOME = "src/core/net.ts";
 const OTHER_WAYS = new Set(["XMLHttpRequest", "EventSource", "sendBeacon", "WebSocket", "importScripts"]);
 // The vendored clients, named only where they are built or held: the node client in net.ts (csdClient); the light
 // client in the two modules that build it from stored records (fromRecords, with no client and no baseUrl).
+// The values of RequestInit.redirect.
+const MODES = new Set(["follow", "manual", "error"]);
 const CLIENT_HOMES = new Map([["CsdClient", new Set([NET_HOME])], ["LightClient", new Set(["src/core/spvseed.ts", "src/core/spvpin.ts"])]]);
 
 const calleeText = (e) => (ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? `${calleeText(e.expression)}.${e.name.text}` : "");
@@ -41,6 +43,16 @@ export function netViolationsIn(path, text) {
     if (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression)) {
       const k = n.argumentExpression.text;
       if (OTHER_WAYS.has(k) || (k === "fetch" && !home)) at(n, `[${JSON.stringify(k)}] (requests go through netFetch)`);
+    }
+    // A request's redirect mode is netFetch's alone: it refuses every redirect, so a mode named anywhere else is either
+    // dead or an attempt to follow one. A `redirect` key holding another string (hosts.ts's reply class) is no mode.
+    if (!home) {
+      const named = (x) => x && (ts.isIdentifier(x) || ts.isStringLiteralLike(x)) && x.text === "redirect";
+      const mode = (v) => { const b = bare(v); return !b || !ts.isStringLiteralLike(b) || MODES.has(b.text); };
+      if (ts.isShorthandPropertyAssignment(n) && named(n.name)) at(n, "a redirect mode outside net.ts (netFetch refuses every redirect)");
+      if (ts.isPropertyAssignment(n) && named(n.name) && ts.isObjectLiteralExpression(n.parent) && mode(n.initializer)) at(n, "a redirect mode outside net.ts (netFetch refuses every redirect)");
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && mode(n.right) && (ts.isPropertyAccessExpression(n.left) ? n.left.name.text === "redirect" : ts.isElementAccessExpression(n.left) && named(n.left.argumentExpression)))
+        at(n, "a redirect mode set outside net.ts (netFetch refuses every redirect)");
     }
     if (ts.isNewExpression(n) && calleeText(n.expression) === "CsdClient") {
       if (!home) at(n, `new CsdClient outside ${NET_HOME} (use csdClient)`);

@@ -5,7 +5,7 @@
 //       globalThis, a shorthand property, a string key), a CsdClient built outside the factory, one built without
 //       `fetch:`, a vendored LightClient built from a baseUrl, XMLHttpRequest, EventSource, sendBeacon, WebSocket,
 //       importScripts, CsdClient named outside net.ts (imported, aliased, through a namespace), LightClient named
-//       outside spvseed.ts and spvpin.ts.
+//       outside spvseed.ts and spvpin.ts, a redirect mode named or set outside net.ts.
 //   (3) what is not a request passes: `typeof fetch` in a type and in a value, `fetch:` as a key, the word in a comment
 //       or a string, net.ts's own call, a LightClient built from records in its two homes.
 // Run: npx tsx test/net-tripwire.test.mjs   (offline)
@@ -40,6 +40,11 @@ const planted = [
   ["CsdClient imported under another name", F, `import { CsdClient as Client } from "../vendor/cairnx-spv.js"; export const c = new Client({ baseUrl: "x", fetch: (u: string) => u as any });`],
   ["CsdClient through a namespace import", F, `import * as V from "../vendor/cairnx-spv.js"; export const c = new V.CsdClient({ baseUrl: "x", fetch: (u: string) => u as any });`],
   ["LightClient outside spvseed.ts and spvpin.ts", "src/core/namespv.ts", `import { LightClient } from "../vendor/cairnx-spv.js"; LightClient.fromRecords([], {}, { checkpoints: {} });`],
+  ["a redirect mode in a request's init", F, `import { netFetch } from "./net.js"; netFetch("https://cairn-substrate.com/", { redirect: "follow" });`],
+  ["a redirect mode as a string key", F, `export const init = { "redirect": "manual" };`],
+  ["a redirect mode as a shorthand property", F, `const redirect = "follow"; export const init = { redirect };`],
+  ["a redirect mode set on an init", F, `const init: RequestInit = {}; init.redirect = "follow";`],
+  ["a redirect mode set by a string key", F, `const init: any = {}; init["redirect"] = "follow";`],
 ];
 for (const [what, path, text] of planted) {
   const v = netViolationsIn(path, text);
@@ -56,6 +61,9 @@ const allowed = [
   ["a CsdClient with fetch: in net.ts", NET_HOME, `import { CsdClient } from "../vendor/cairnx-spv.js"; export const c = new CsdClient({ baseUrl: "x", fetch: (u: string) => u as any });`],
   ["a LightClient from records in spvseed.ts", "src/core/spvseed.ts", `import { LightClient } from "../vendor/cairnx-spv.js"; LightClient.fromRecords([], {}, { checkpoints: {} });`],
   ["a LightClient from records in spvpin.ts", "src/core/spvpin.ts", `import { LightClient } from "../vendor/cairnx-spv.js"; export type L = LightClient; LightClient.fromRecords([], {}, { checkpoints: {} });`],
+  ["redirect as a word, a read, a type member and in net.ts", F, `// redirect: "follow"\nexport const s = "redirect: follow"; export interface R { redirect?: string } export const was = (r: Response) => r.redirected;`],
+  ["a redirect key holding another string (a reply class)", "src/core/hosts.ts", `export const row = { transport: "next", redirect: "next" };`],
+  ["netFetch's own redirect mode", NET_HOME, `export const r = () => globalThis.fetch("https://cairn-substrate.com/", { redirect: "error" });`],
   ["the client names in a comment or string elsewhere", F, `// CsdClient LightClient WebSocket importScripts\nexport const s = "new CsdClient() new WebSocket()";`],
 ];
 for (const [what, path, text] of allowed) {
