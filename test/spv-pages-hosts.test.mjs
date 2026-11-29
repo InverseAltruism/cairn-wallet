@@ -33,6 +33,8 @@
 //        at 1.2 s, the second not; verified at 1.2 s. Both down by transport: the page fails at once, no wait.
 //   (18) the honest pair of (6): a run that ended any other way (its host's 500), or ended fine, leaves the next run's
 //        order as it was: the main host asked first.
+//   (19) both defaults answer every page 404 (a host that does not serve the range): the page fails at once, no
+//        ladder (only a 429 is waited for); paired, a 404 beside a 429 waits for the 429's host alone.
 //   (16) the user's server set first (sources.ts first() "user"): header pages keep the default order, the user's
 //        server asked for none (the opt-in covers the account reads and submits; the chain is rule H's).
 // Run: npx tsx test/spv-pages-hosts.test.mjs   (offline, virtual time)
@@ -274,5 +276,12 @@ const okSeq = (r) => r.pages.filter((x) => x.status === 200 || x.status === 500 
   const later = log.slice(mark).filter((x) => x.path.startsWith("/api/headers/"));
   check(`(18) a run that ended busy is passed over by the next run only: the check ${v1.verified ? "verified" : "not verified"}; the later sync's first page asked of ${later[0]?.who} (${later.length} pages${err2 ? `, ${err2}` : ""})`,
     v1.verified === true && later.length > 0 && later[0].who === "H1" && err2 === null);
+}
+{
+  const r = await scenario([H1, H2], () => json(404, { ok: false }));
+  check(`(19) both defaults 404 on every page: ${say(r)}`, r.v.verified === false && r.at === 0);
+  const m = await scenario([H1, H2], (w) => (w === "H1" ? json(429, {}) : json(404, {})));
+  const h2 = m.pages.filter((x) => x.who === "H2" && x.path === "/api/headers/146944/512").length;
+  check(`(19) a 429 beside a 404: ${say(m)}, the 404's host asked ${h2} times for the first page (once a run)`, m.v.verified === false && m.at === 183_000 && h2 === 3);
 }
 done("spv-pages-hosts");

@@ -934,8 +934,11 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
         const failure = inOrder(headerHosts!.map((h) => h.origin), errors) ?? new Error("/api/headers: no host answered");
         if (step >= PAGE_429_LADDER_MS.length || cancel?.aborted || !live()) throw failure;
         if ("busy" in d) {
-          await pause(Math.max(...d.busy.map((h) => waitOf(errors.get(h.origin), step))), stops); // MUTATE_LIST_LADDER
-          asking = d.busy; // MUTATE_BUSY_ONLY
+          // Only a 429 is waited for; another 4xx (a host that does not serve the range) had its answer.
+          const throttled = d.busy.filter((h) => statusOf(errors.get(h.origin)) === 429); // MUTATE_ONLY_429
+          if (!throttled.length) throw failure;
+          await pause(Math.max(...throttled.map((h) => waitOf(errors.get(h.origin), step))), stops); // MUTATE_LIST_LADDER
+          asking = throttled; // MUTATE_BUSY_ONLY
         } else {
           // No answer and no busy host: the page's short retry asks again the hosts that answered 502 or 503; a host
           // that failed by transport or timeout had its request.
