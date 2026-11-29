@@ -221,6 +221,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     // reveals nothing, and a dApp has no business driving the wallet's header sync. Fire-and-forget, self-healing.
     // It is ALSO in READ_ONLY_METHODS so merely opening the popup does not extend the idle auto-lock (WL-1/R19).
     case "prewarmSpv": { wallet.syncSpv(); return { ok: true }; }
+    case "hostsOff": return wallet.hostsOff(); // [M16] on the main screen (popup-only, READ_ONLY, memory)
     case "epoch": return wallet.epoch();
     case "tip": return wallet.tip();
     case "tipVia": return wallet.tipVia(); // the tip and the user's server's origin when it gave it, for [M12] (READ_ONLY)
@@ -443,7 +444,7 @@ const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd"
 // defeating the 15-min idle lock (WL-1/R19). Genuine user actions (unlock/send/propose/…)
 // still touch(). The DENY-list is intentionally conservative; anything NOT listed here
 // (i.e. any write/sign/settings method) keeps extending the unlock as before.
-const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "prewarmSpv", "dismissRpcNotice", "defaultsNotice"]);
+const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice"]);
 
 // dApp request → queue for approval and pop a MetaMask-style approval window.
 let approveWinId: number | null = null; // track the approval popup so we can raise it for queued requests

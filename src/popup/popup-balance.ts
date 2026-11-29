@@ -8,6 +8,7 @@ import { call } from "./popup-bridge.js";
 import { $ } from "./popup-dom.js";
 import { renderHistory } from "./popup-history.js";
 import { balanceState, knownNames, serverOrigin } from "./popup-state.js";
+import { sentenceHtml } from "./popup-outcome.js";
 import { M11_BACKUP_SERVER, NOTICE_BUTTONS, TONE_CLASS, balanceNoteKey, hostnameOf, noticeDay, sentenceOf, viaText } from "./sentences.js";
 
 // Send-success moment: the balance settles once (popup.css `.bal-hero.sent`), `delay` ms from now (once the closing sheet
@@ -181,6 +182,19 @@ function balanceFailed() {
   }
   paintUsd();
   balanceState.onChange?.();
+}
+
+// [M16] under the balance while a default host's header differs from the held chain (Wallet.hostsOff, which waits for
+// the compare the prewarm started and makes no request). An unanswered read leaves the line as it was.
+let hostsSeq = 0;
+export async function paintHostsNote() {
+  const seq = ++hostsSeq;
+  let off: boolean;
+  try { off = (await call("hostsOff")) === true; } catch (e) { console.warn("[popup] the servers' check could not be read:", e); return; }
+  if (seq !== hostsSeq) return;
+  const el = $("hosts-note") as HTMLElement;
+  el.innerHTML = off ? sentenceHtml(sentenceOf("M16")) : "";
+  el.hidden = !off;
 }
 
 export function supersedeBalance() { balSeq++; }

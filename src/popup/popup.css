@@ -487,6 +487,7 @@
   }
   /* a long server name in [M12] wraps rather than clipping to its look-alike beginning */
   .bal-note { margin-top: var(--ui-space-2); font-size: var(--ui-text-xs); color: var(--ui-muted); overflow-wrap: anywhere; }
+  .hosts-note { margin-top: var(--ui-space-2); text-align: left; }
   #csd-row-amt.stale { color: var(--ui-muted); font-weight: 400; }
   /* the full address, wrapped rather than cut (no ellipsis on an address) */
   .menu-addr {

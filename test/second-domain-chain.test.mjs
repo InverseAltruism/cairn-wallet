@@ -132,9 +132,11 @@ console.log("3. A1 and A2 down, then back and still forging");
   const pagesFrom = [...new Set(log.filter((q) => !q.down && /\/api\/headers\/\d+\/(?!1$)\d+$/.test(q.path)).map((q) => q.who))].join(",");
   check(`(3) a lookup's sync from B (pages served by ${pagesFrom}) adopts REAL by work: ${lookup}, on REAL at 147,000 (${onReal})`, lookup === 150000 && onReal && pagesFrom === "B");
   net = { A1: forged, A2: forged, B: honest };
+  const before = log.length;
   const off3 = await w.hostsOff();
+  const asked = log.length - before;
   const r = await reads();
-  check(`(3) A back and forging: ${states(s)}; [M16] stays (hostsOff ${off3})`, states(s) === "A1 off, A2 off, B on" && off3 === true);
+  check(`(3) A back and forging: ${states(s)}; [M16] stays (hostsOff ${off3}, ${asked} requests made by it)`, states(s) === "A1 off, A2 off, B on" && off3 === true && asked === 0);
   check(`(3) the tip (${r.tip}) and /resolve (${r.addr === ADDR.REAL ? "REAL's address" : r.addr}) from B (${r.tipFrom}, ${r.resolveFrom})`, r.tip === 150000 && r.tipFrom === "B" && r.addr === ADDR.REAL && r.resolveFrom === "B");
 }
 await w.lock();
