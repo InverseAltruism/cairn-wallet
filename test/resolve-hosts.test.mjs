@@ -6,6 +6,8 @@
 //       time, not 12 s; it blackholed and the main host healthy, the main host's answer by HEDGE_MS; the main host down
 //       and the second healthy, a default's answer; inside its window (opened by that wait) the main host's answer at
 //       once; its 404 leaves the read to the defaults (no refusal on its word).
+//   (1, 2) a 200 whose body is cut off, is not JSON or names no address is that host's malformed reply: the next host
+//       is asked, U's leaves the read to the defaults; a lapsed name's 200 with no address is still the answer.
 // Mutations (each in a copy, each red): a 404 as the answer from any host (1, 2); the user's server's answer waited
 // for past the defaults' (2).
 // Run: npx tsx test/resolve-hosts.test.mjs   (offline)
@@ -35,23 +37,32 @@ globalThis.fetch = (url, init) => {
   if (m === "down") return Promise.reject(new TypeError("fetch failed (host down)"));
   if (m === "404") return Promise.resolve(json(404, { ok: false }));
   if (m === "502") return Promise.resolve(json(502, {}));
+  if (m === "empty") return Promise.resolve(json(200, {}));
+  if (m === "nonjson") return Promise.resolve(new Response("<html>busy</html>", { status: 200, headers: { "content-type": "text/html" } }));
+  if (m === "badjson") return Promise.resolve(new Response('{"addr": "0x', { status: 200, headers: { "content-type": "application/json" } }));
+  if (m === "lapsed") return Promise.resolve(json(200, { lapsed: true, owner: ADDR[who] }));
+  if (m === "cut") {
+    // the headers and the start of the body, then the connection drops
+    const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"addr": "0x')); c.error(new TypeError("terminated")); } });
+    return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "application/json" } }));
+  }
   return Promise.resolve(json(200, { addr: ADDR[who], owner: ADDR[who], via: "owner" }));
 };
-function io(tradeApi = DEFAULT_TRADE_API) {
+function io(tradeApi = DEFAULT_TRADE_API, verify = { verified: false, short: true, sources: 0 }) {
   const served = [];
   return {
     served,
     tradeApi: () => tradeApi,
     tradeGet: (p) => globalThis.fetch(tradeApi + p, { signal: AbortSignal.timeout(12_000) }),
     beginServed: () => (s) => served.push(s.addr),
-    verifyName: async () => ({ verified: false, short: true, sources: 0 }),
+    verifyName: async () => verify,
     tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}),
   };
 }
-async function lookup(m, tradeApi, keepWindows = false) {
+async function lookup(m, tradeApi, keepWindows = false, verify) {
   if (!keepWindows) leaveWindows();
   mode = m; asked = [];
-  const w = io(tradeApi), t0 = realNow();
+  const w = io(tradeApi, verify), t0 = realNow();
   const r = await resolveName(w, "dora");
   const ms = realNow() - t0, log = asked.join(" ");
   // the defaults' read goes on past an answer; its hedge fires under this lookup's answers, not the next one's
@@ -69,6 +80,18 @@ async function lookup(m, tradeApi, keepWindows = false) {
   check(`(1) the main host 502, the second answers: its address (${second.served}; ${second.asked})`, second.served === ADDR.A2 && second.asked === "A1 A2");
   const healthy = await lookup({});
   check(`(1) paired: both healthy, the main host alone is asked and answers (${healthy.asked}; ${healthy.served})`, healthy.asked === "A1" && healthy.served === ADDR.A1);
+  // a 200 the wallet cannot use is that host's malformed reply: the next host is asked (the read of 498895a, 2b, 2c)
+  const cut = await lookup({ A1: "cut" });
+  check(`(1) the main host's body cut off: the second host's address (${cut.served ?? cut.r.error}; ${cut.asked})`, cut.served === ADDR.A2 && cut.asked === "A1 A2");
+  const bad = await lookup({ A1: "badjson" });
+  check(`(1) the main host's JSON broken: the second host's address (${bad.served ?? bad.r.error}; ${bad.asked})`, bad.served === ADDR.A2 && bad.asked === "A1 A2");
+  const empty = await lookup({ A1: "empty" });
+  check(`(1) the main host's 200 with no address: the second host's address (${empty.served ?? empty.r.error}; ${empty.asked})`, empty.served === ADDR.A2 && empty.asked === "A1 A2");
+  const bothBad = await lookup({ A1: "empty", A2: "nonjson" });
+  check(`(1) no host gives a usable body: name lookup failed (${bothBad.r.error})`, bothBad.r.ok === false && bothBad.r.error === "name lookup failed");
+  // paired: a lapsed name's 200 names no address and is still the answer; the chain's lapse refuses the send
+  const lapsed = await lookup({ A1: "lapsed" }, DEFAULT_TRADE_API, false, { verified: false, lapsed: true });
+  check(`(1) paired: the main host's lapsed 200 is its answer, the lapse refuses (${lapsed.r.error}; ${lapsed.asked})`, lapsed.r.lapsed === true && lapsed.asked === "A1");
   const stored = await lookup({ A2: "404", A1: "ok" }, CLARVIS_TRADE_API);
   check(`(1) a stored trade API equal to the second host's: the main host is asked too and answers (${stored.asked}; ${stored.served ?? stored.r.error})`, stored.served === ADDR.A1 && stored.asked.includes("A1"));
 }
@@ -84,6 +107,11 @@ async function lookup(m, tradeApi, keepWindows = false) {
   check(`(2) inside U's window: the main host's answer at once (${inWindow.served}, ${inWindow.ms} ms; ${inWindow.asked})`, inWindow.served === ADDR.A1 && inWindow.ms < 500);
   const mainDown = await lookup({ A1: "down", U: "hang" });
   check(`(2) U blackholed, the main host down, the second healthy: a default's answer (${mainDown.served}, ${mainDown.ms} ms)`, mainDown.served === ADDR.A2);
+  // U's 200 it cannot use leaves the read to the defaults (the read of 498895a, 1 and 2a)
+  const uEmpty = await lookup({ U: "empty" });
+  check(`(2) U's 200 with no address: the main host's address (${uEmpty.served ?? uEmpty.r.error}; ${uEmpty.asked})`, uEmpty.served === ADDR.A1 && uEmpty.r.error === undefined);
+  const uText = await lookup({ U: "nonjson" });
+  check(`(2) U's 200 that is not JSON: the main host's address (${uText.served ?? uText.r.error}; ${uText.asked})`, uText.served === ADDR.A1 && uText.r.error === undefined);
   const u404 = await lookup({ U: "404" });
   check(`(2) U's 404: the defaults decide, no refusal on U's word (${u404.served ?? u404.r.error})`, u404.served === ADDR.A1 && u404.r.error === undefined);
   const both = await lookup({});

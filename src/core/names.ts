@@ -45,18 +45,23 @@ const normName = (name: unknown): string => String(name || "").toLowerCase().rep
  * 10 s upstream wait). With the user's server first it is asked beside the defaults (askBeside). With another trade
  * API (a node on this computer) it is read first and clarvis on its failure; only a positive answer of clarvis counts.
  */
-async function servedResolve(wallet: NameIo, nm: string): Promise<Response | "notRegistered" | null> {
+// The resolver's body for a name: the parsed JSON a host served, "notRegistered" (the main host's 404), or null.
+type Served = { [field: string]: any };
+async function servedResolve(wallet: NameIo, nm: string): Promise<Served | "notRegistered" | null> {
   const path = `/cairnx/resolve/${encodeURIComponent(nm)}`;
   // a caller without a trade API of its own (a test double of NameIo) keeps the old path
   const own = typeof wallet.tradeApi === "function" ? wallet.tradeApi() : undefined;
   if (hostList().some((h) => h.role === "default" && routeOf(h, TRADE_PATH) === own)) {
-    const read = async (h: Host): Promise<HostReply<Response | "notRegistered">> => {
+    const read = async (h: Host): Promise<HostReply<Served | "notRegistered">> => {
       try {
         const base = routeOf(h, TRADE_PATH);
         const r = base === own ? await wallet.tradeGet(path) : await foregroundFetch(base + path, { timeoutMs: 12_000 });
         if (r.status === 404) return h.clearsMarks ? { answer: "notRegistered" } : { busy: null };
         if (!r.ok) return replyOfError(new StatusError(path, r));
-        return { answer: r };
+        // The body is read inside the host's read: a 200 whose body is cut off, is not JSON or names no address (and no
+        // lapse) is that host's malformed reply, and the next host is asked.
+        const j = await r.json() as Served | null;
+        return j && (j.lapsed === true || servedAddr(j)) ? { answer: j } : { wrong: "malformed" };
       } catch (e) { return replyOfError(e); }
     };
     const d = first() === "user" ? (await askBeside(read)).decided : await askHosts("unprovable", "defaults", read);
@@ -71,7 +76,7 @@ async function servedResolve(wallet: NameIo, nm: string): Promise<Response | "no
     try { const c = await foregroundFetch(`${CLARVIS_TRADE_API}${path}`, {}); if (c.ok) r = c; }
     catch { /* both sources down: the honest failure below */ }
   }
-  return r && r.ok ? r : null;
+  return r && r.ok ? await r.json() as Served : null;
 }
 
 export async function resolveName(wallet: NameIo, name: string): Promise<NameResolution> {
@@ -84,9 +89,8 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
   try {
     const got = await servedResolve(wallet, nm);
     if (got === "notRegistered") return { ok: false, error: `${nm}.csd is not registered` };
-    const r = got;
-    if (!r || !r.ok) return { ok: false, error: "name lookup failed" };
-    const j = await r.json();
+    const j = got;
+    if (!j) return { ok: false, error: "name lookup failed" };
     noteServed?.({ addr: servedAddr(j), lapsed: j?.lapsed === true });
     if (j?.lapsed) {
       // A served `lapsed` flag is not a refusal by itself: the chain proves the lease current -> the proven answer;
@@ -97,8 +101,9 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
       if (lv?.lapsed === true) return { ok: false, lapsed: true, error: `${nm}.csd lease has lapsed: can't send to it` };
       return unconfirmedLapse(nm, j, lv);
     }
-    if (!j?.addr || !/^0x[0-9a-f]{40}$/.test(String(j.addr).toLowerCase())) return { ok: false, error: `${nm}.csd has no address` };
-    const base = { ok: true as const, name: nm, addr: String(j.addr).toLowerCase(), via: j.via, owner: j.owner, lapsed: false };
+    const addr = servedAddr(j);
+    if (!addr) return { ok: false, error: `${nm}.csd has no address` };
+    const base = { ok: true as const, name: nm, addr, via: j.via, owner: j.owner, lapsed: false };
     // XREPO-1 cure: independently SPV-verify the name → address against the chain. The resolver's
     // answer above is UNTRUSTED; the union serves the chain-PROVEN winner (never the served claim),
     // flagging any source disagreement on the result; an unavailable verifier returns the served

@@ -101,13 +101,14 @@ try {
     const r2 = await (await mkWallet()).resolveName("alice");
     check("lapsed lease via the fallback with an address: the unconfirmed-lapse caution on it, not verified", r2.ok === true && r2.lapseUnconfirmed === true && r2.verified === false && r2.addr === ADDR.toLowerCase());
   }
-  // 8. a fallback answer with no usable address refuses (no silent empty-addr acceptance)
+  // 8. a fallback answer with no usable address refuses (no silent empty-addr acceptance): it is that host's malformed
+  //    reply, so with the main host down no host answered
   {
     const { fetch } = mkResolveStub({ primary: s500, clarvis: () => ({ ok: true, status: 200, json: async () => ({ owner: ADDR }) }) });
     globalThis.fetch = fetch;
     const w = await mkWallet();
     const r = await w.resolveName("alice");
-    check("fallback answer without an addr refuses", r.ok === false && /has no address/.test(String(r.error)));
+    check(`fallback answer without an addr refuses (${r.error})`, r.ok === false && r.error === "name lookup failed");
   }
 } finally {
   globalThis.fetch = origFetch;
