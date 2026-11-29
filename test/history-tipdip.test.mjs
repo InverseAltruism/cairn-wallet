@@ -575,11 +575,12 @@ for (const how of ["a worker restart", "a lock"]) {
     w.fail.set = Infinity;
     await ss.store.set(DIP_START_KEY, { origin: DEFAULT_RPC, h: HIGH, below: Date.now() - TIP_DIP_LIMIT_MS - 60_000 });
     w.kill();
-    ss.c.failNext = 1;
+    // both of the pass's reads (before the network and at the commit) fail
+    ss.c.failNext = 2;
     const seen = [];
     for (let i = 0; i < 3; i++) seen.push(((await w.mainAt(6_004 + i)).main ?? 0) === 0 ? "dip" : "read");
     w.fail.set = 0;
-    check(`(15) one failed session read of an expired dip start: the next passes read, the start not overwritten (${seen.join(" ")})`, seen.slice(1).join(" ") === "read read");
+    check(`(15) a pass whose session reads fail leaves an expired dip start as it is: the next passes read (${seen.join(" ")})`, seen.slice(1).join(" ") === "read read");
   }
   // a stored start that was in the future becomes valid later: the earlier outside start still governs (Q2.3)
   {
