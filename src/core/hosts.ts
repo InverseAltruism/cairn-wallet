@@ -7,7 +7,7 @@ import { decideSubmit, mainRefusedOr, type HostVerdict, type SubmitOutcome } fro
 
 /** A read goes to the next host when the one before has not answered this long after it was asked. */
 export const HEDGE_MS = 1_500;
-/** With the default order, the user's server is asked once no default has answered this long. */
+/** With the default order, the user's server is asked for an unprovable read or a header page once no default has answered this long. */
 export const U_WAIT_MS = 3 * HEDGE_MS;
 /** After the main host's definite refusal, the other host is waited for this long, then the result is unclear. */
 export const MAIN_REFUSED_WAIT_MS = 4_000;
@@ -32,9 +32,10 @@ export function mainBase(rpc: string, list: readonly Host[] = hostList()): strin
 }
 
 /** unprovable: decided by the first answer and checked by nothing. proven: decided by the first answer that passes its
- *  proof. names: every answer is a party. A submit goes through submitEach; a fixed-host request calls netFetch on its
- *  one base. */
-export type Kind = "unprovable" | "proven" | "names";
+ *  proof. names: every answer is a party. pages: a header page, whose host then serves the rest of its run (its proof
+ *  is the light client's, after the read). A submit goes through submitEach; a fixed-host request calls netFetch on
+ *  its one base. */
+export type Kind = "unprovable" | "proven" | "names" | "pages";
 /** The order, chosen at the call site and never read from storage here: the defaults first, or the user's server. */
 export type First = "defaults" | "user";
 export type HostReply<T> =
@@ -59,6 +60,7 @@ export const TABLE: { readonly [K in Kind]: { readonly [C in ReplyClass]: Cell }
   unprovable: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "wrong", proof: "invalid", answer: "answer" },
   proven: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "next", malformed: "next", proof: "next", answer: "answer" },
   names: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
+  pages: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "wrong", proof: "invalid", answer: "answer" },
 };
 
 export function classOf<T>(r: HostReply<T>): ReplyClass {
@@ -68,21 +70,26 @@ export function classOf<T>(r: HostReply<T>): ReplyClass {
   return r.wrong;
 }
 
-/** The reply a read that threw stands for: a NetError by its class, a status by its range, the platform's TimeoutError
- *  or AbortError a timeout, anything else a body that could not be read. */
+/** The reply a read that threw stands for: a NetError by its class, a status by its range (a StatusError, or another
+ *  error carrying a numeric HTTP error `status`, as the vendored CsdClient throws), the platform's TimeoutError or
+ *  AbortError a timeout, anything else a body that could not be read. */
 export function replyOfError(e: unknown): HostReply<never> {
   if (e instanceof NetError) {
     if (e.cls === "cap") return { wrong: "malformed" };
     return { noAnswer: e.cls === "origin" ? "transport" : e.cls };
   }
   if (e instanceof StatusError) return e.status >= 500 ? { noAnswer: "5xx" } : { busy: e.retryAfter };
+  const { status, retryAfter } = (e ?? {}) as { status?: unknown; retryAfter?: unknown };
+  if (typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599) {
+    return status >= 500 ? { noAnswer: "5xx" } : { busy: typeof retryAfter === "number" && Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter : null };
+  }
   // The vendored client's own timer (before or after the headers) raises the platform's TimeoutError or AbortError.
   const name = (e as Error)?.name;
   if (name === "TimeoutError" || name === "AbortError") return { noAnswer: "timeout" };
   return { wrong: "malformed" };
 }
 
-const HEDGED = new Set<Kind>(["unprovable", "proven"]);
+const HEDGED = new Set<Kind>(["unprovable", "proven", "pages"]);
 const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5xx"]);
 
 /**
@@ -91,17 +98,18 @@ const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5x
  * Default order: the defaults one after another, each next one HEDGE_MS after the one before or at once when that one
  * replies without an answer (with three defaults, the main host failing after the second was started leaves the third
  * to its HEDGE_MS after the second); the main host last for BACKUP_FIRST_MS after it failed or another default answered first (a proven
- * read opens that window only on its transport, timeout, redirect or 5xx). The user's server only when every default's
- * reply admits it, or for an unprovable read when no default answered within U_WAIT_MS, or within HEDGE_MS for
- * BACKUP_FIRST_MS after the user's server decided an unprovable read every default failed by transport, timeout,
+ * read or a page opens that window only on its transport, timeout, redirect or 5xx). The user's server only when every default's
+ * reply admits it, or for an unprovable read or a header page when no default answered within U_WAIT_MS, or within HEDGE_MS for
+ * BACKUP_FIRST_MS after the user's server decided an unprovable read or a header page every default failed by transport, timeout,
  * redirect or 5xx (per kind; any default answer ends it; the user's server is still asked only while every default
  * reply admits it); at once when there is no default; a proven read asks it as the
  * last host; with no host at all the request fails at once. names asks every host at once, and once every default
  * replied and one answered, waits HEDGE_MS more for the user's server.
  *
- * `first: "user"`: the user's server first for unprovable and proven reads, the defaults after HEDGE_MS without its
- * answer or at once on any other reply; names ignores it. After the user's server gave a hedged read no answer (a proven
- * read: only by transport, timeout, redirect or 5xx), or a default answered first while it was asked first, it goes
+ * `first: "user"`: the user's server first for unprovable, proven and pages reads, the defaults after HEDGE_MS without
+ * its answer or at once on any other reply; names ignores it. After the user's server gave a hedged read no answer (a
+ * proven read or a page: only by transport, timeout, redirect or 5xx), or a default answered an unprovable read first
+ * while it was asked first, it goes
  * after the defaults for BACKUP_FIRST_MS: asked HEDGE_MS after
  * the last default was asked, or once every default replied without an answer; its answer, even late, ends that window.
  *
@@ -205,7 +213,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
           if (cell === "answer") userLastUntil = 0;
           else if (kind === "unprovable" || NOT_WORKING.has(cls)) userLastUntil = Date.now() + BACKUP_FIRST_MS;
         }
-        if (kind === "unprovable" && !userOrder) checkSoon();
+        if ((kind === "unprovable" || kind === "pages") && !userOrder) checkSoon();
         if (settled) return;
         if (cell === "answer" && "answer" in reply) {
           if (kind === "names") parties.push({ value: reply.answer, host: h });
@@ -213,7 +221,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
             if (kind === "unprovable" && mainFirst && h.role === "default" && !h.clearsMarks) backupFirstUntil = Date.now() + BACKUP_FIRST_MS;
             // a default answered while the user's server, asked first, had not: it goes after the defaults
             if (kind === "unprovable" && h.role === "default" && userFirst && !cells.has(user!)) userLastUntil = Date.now() + BACKUP_FIRST_MS;
-            if (h === user && kind === "unprovable" && !userOrder) { byUser = true; checkSoon(); }
+            if (h === user && (kind === "unprovable" || kind === "pages") && !userOrder) { byUser = true; checkSoon(); }
             finish({ value: reply.answer, host: h, later: later(h) });
             return;
           }
@@ -234,7 +242,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
     } else startNextDefault();
     // When nothing was asked (no default), the user's server is asked now, or with no host at all the request fails now.
     done();
-    if (user && !userOrder && kind === "unprovable") {
+    if (user && !userOrder && (kind === "unprovable" || kind === "pages")) {
       wait = setTimeout(() => { wait = undefined; if (!settled && userAdmitted()) askUser(); }, uWaitMs);
     }
   });

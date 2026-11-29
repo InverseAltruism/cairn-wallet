@@ -64,6 +64,17 @@ export async function bindSigner(tx: Tx, src: PrevoutReader): Promise<SignerBind
   return { ok: true, signer };
 }
 
+/** A signer bind that only an altered body can give: a transaction whose first input spends a real coin (not the
+ *  coinbase outpoint) is valid on the chain only when that input is its coin owner's signature, so an unsigned or
+ *  foreign-signed one is a scriptSig the body's server changed (the merkle root does not commit it). A coinbase or an
+ *  input-less transaction stays a refused record. */
+export function bodyAltered(tx: Tx, bind: SignerBind): boolean {
+  if (bind.ok) return false;
+  if (bind.kind === "not-owner") return true;
+  const in0 = tx.inputs?.[0];
+  return bind.kind === "unsigned" && !!in0 && !isCoinbaseInput(in0); // MUTATE_ALTERED_SCOPE
+}
+
 export type ChainEvent = Omit<ProvenPropose, "depth"> | Omit<ProvenAttest, "depth">;
 
 // A resolver ChainEvent from a merkle-bound tx whose `signer` the caller has already authenticated and bound to
@@ -101,15 +112,25 @@ export class BodyMismatchError extends Error {
   }
 }
 
-/** The block read the bind needs: the PoW-verified header's merkle root for `height` and the node's `/block`
- *  response body as text (bindBlockBody parses it exactly). */
-export interface BlockReader {
-  blockAt(height: number): Promise<{ merkle: string; body: string }>;
+/** One host's answer to a block read: the PoW-verified header's merkle root for the height, the node's `/block`
+ *  response body as text (bindBlockBody parses it exactly) and, from a source with more than one host, the RPC base that
+ *  served it. */
+export type BlockRead = { merkle: string; body: string; from?: string };
+/** What a host's body gave: `pass` false is a body that host could not prove (the next host is asked). */
+export type Taken<T> = { pass: boolean; result: T };
+
+/** The block read the bind needs. `blockFromHosts`, on a source with more than one body host, runs `take` on each
+ *  host's body in the host order and returns the first result it passes; with none it returns the first host's
+ *  result `take` did not pass, in host order, or throws the first host's error when no body reached `take`. */
+export interface BlockReader extends PrevoutReader {
+  blockAt(height: number): Promise<BlockRead>;
+  blockFromHosts?<T>(height: number, take: (got: BlockRead) => Promise<Taken<T>>): Promise<T>;
   bodySource?: string;
 }
 
+/** `signers`: the signer bind of each requested record the body holds. */
 export type BlockBind =
-  | { ok: true; ids: string[]; rebuilt: Tx[] }
+  | { ok: true; ids: string[]; rebuilt: Tx[]; signers: Map<string, SignerBind> }
   | { ok: false; kind: "duplicate-txid" | "body-mismatch"; reason: string };
 
 /**
@@ -117,18 +138,39 @@ export type BlockBind =
  * required to be written as the node writes it (a `txid` field equal to the id the body hashes to, hashes, addresses
  * and scripts in `0x` lower-case hex, an app type of None, Propose or Attest; test/spv-node-form.test.mjs), a
  * repeated txid refused before the merkle compare (test/merkle-dup-txid.test.mjs), and the txids required to hash
- * to the verified root, so a lying node cannot omit, alter or add a committed body. A failed read or a body that
- * does not decode throws; a body that fails the bind is returned as a refusal.
+ * to the verified root, so a lying node cannot omit, alter or add a committed body. The signer of each of `records`
+ * the body holds is bound too, and a body that binds while one of them is `bodyAltered` is no proof either. Both run on
+ * each host's body inside the source's host loop, so a body that fails them is taken from the next host. A failed
+ * read or a body that does not decode throws; a body that fails the bind is returned as a refusal; one whose records
+ * every host altered is returned bound, with those signer binds.
  */
-export async function bindBlock(src: BlockReader, height: number): Promise<BlockBind> {
-  const { merkle, body } = await src.blockAt(height);
-  // bindBlockBody reads `height` and `header.merkle` of the verified header (csd-light bind.ts, unchanged in
-  // 0.1.27); the header store keeps no chainwork, so the other fields are placeholders.
-  const b = bindBlockBody(body, { height, hash: "", header: { merkle } as BlockHeader, chainwork: 0n });
-  if (b.ok) return { ok: true, ids: b.txs.map((t) => t.txid), rebuilt: b.txs.map((t) => t.tx) };
-  if (b.kind === "malformed") throw new Error(b.reason);
-  const reason = b.kind === "body-mismatch" ? bodyMismatchReason(height, src.bodySource) : b.reason;
-  return { ok: false, kind: b.kind, reason };
+export async function bindBlock(src: BlockReader, height: number, records: readonly string[] = []): Promise<BlockBind> {
+  // A coin's owner is the same whichever host's body asks, so one bind reads each spent coin once.
+  const owners = new Map<string, Promise<string | null>>();
+  const reader: PrevoutReader = { prevoutScriptPubkey: (t, v) => { const k = `${String(t).toLowerCase()}:${v}`; if (!owners.has(k)) owners.set(k, src.prevoutScriptPubkey(t, v)); return owners.get(k)!; } };
+  const take = async ({ merkle, body, from }: BlockRead): Promise<Taken<BlockBind>> => {
+    // bindBlockBody reads `height` and `header.merkle` of the verified header (csd-light bind.ts, unchanged in
+    // 0.1.27); the header store keeps no chainwork, so the other fields are placeholders.
+    const b = bindBlockBody(body, { height, hash: "", header: { merkle } as BlockHeader, chainwork: 0n });
+    if (!b.ok) {
+      if (b.kind === "malformed") throw new Error(b.reason);
+      return { pass: false, result: { ok: false, kind: b.kind, reason: b.kind === "body-mismatch" ? bodyMismatchReason(height, from ?? src.bodySource) : b.reason } };
+    }
+    const ids = b.txs.map((t) => t.txid), rebuilt = b.txs.map((t) => t.tx);
+    const signers = new Map<string, SignerBind>();
+    let pass = true;
+    for (const want of records) {
+      const pos = ids.findIndex((x) => x.toLowerCase() === String(want).toLowerCase());
+      const tx = rebuilt[pos];
+      if (pos < 0 || !tx || signers.has(ids[pos]!.toLowerCase())) continue;
+      const bind = await bindSigner(tx, reader);
+      signers.set(ids[pos]!.toLowerCase(), bind);
+      if (bodyAltered(tx, bind)) { pass = false; break; } // MUTATE_ALTERED_NEXT_HOST
+    }
+    return { pass, result: { ok: true, ids, rebuilt, signers } };
+  };
+  if (src.blockFromHosts) return src.blockFromHosts(height, take);
+  return (await take(await src.blockAt(height))).result;
 }
 
 /** The reads a txid proof needs: headers verified up to a height (namespv.ts SpvSource.prepare), then the bound body. */
