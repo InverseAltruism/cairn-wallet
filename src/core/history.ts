@@ -352,9 +352,9 @@ export class TxHistory {
         const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && from !== "main"));
         const claimed = claimedBySet || minedByReads;
         const settled = settledBySet(e) || (minedByReads && (mainPass || (defaultPass && plain(e)))) || reads.proven.has(id);
-        // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone; a
-        // user's server's readings are no evidence at all (only a proof of what it names settles)
-        const verdict = settled ? "included" : claimed ? "open" : from === "none" ? null : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
+        // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone (a
+        // "mined" is always a claim here, so inclusionVerdict's "included" never settles a row the rules above did not)
+        const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
         if (verdict === "included") {
           delete e.maybe; delete e.stuck; delete e.stuckFrom; delete e.gone; delete e.goneTip; delete e.claimTip;
           if (e.type === "consolidate") e.confirmed = true;
