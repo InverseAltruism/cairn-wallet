@@ -397,7 +397,7 @@ try {
   {
     nextMinute();
     const bad = { coin: { txid: "../../x", vout: 0, value: 4e8, confirmations: 9 } }, r1 = coin();
-    const bad0x = { coin: { txid: "0x/../../y", vout: 0, value: 3.5e8, confirmations: 9 } };   // a txid's prefix, not its shape
+    const bad0x = { coin: { txid: "0x/../../y", vout: 0, value: 4.5e8, confirmations: 9 } };   // a txid's prefix, not its shape; taken before the real coin
     const { a1 } = pendingA1([bad, bad0x, r1], { src: { "../../x": "horizon", "0x/../../y": "horizon", ...on(r1, "horizon") } });
     route(a1, nodeOf([r1]), nodeOf([r1]));
     setUserHost(U);
