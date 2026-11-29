@@ -8,7 +8,7 @@ import { fmtCsd, csdBase } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
-import { firstAnswer, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer } from "./hosts.js";
+import { firstAnswer, firstAnswerUnless, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
 import { first as accountOrder } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
@@ -613,10 +613,10 @@ async function signAndSubmit(rpc: string, tx: Tx, priv: string): Promise<SubmitR
   const main = hostsFor(rpc)[0]!;
   let settle: (f: LaterFact) => void = () => undefined;
   const later = new Promise<LaterFact>((res) => { settle = res; });
-  const { outcome, answers, capped } = await submitEach(rpc, (h) => submitTo(h, body), (a, afterCap) => {
+  const { outcome, answers, capped } = await submitEach(rpc, (h) => submitTo(h, body), accountOrder(), (a, afterCap, all) => {
     console.info("[node] a later submit answer", localTxid, hostLog(a));
-    if (a.host === main) settle(holds(a.verdict) ? "mainHolds" : "open");
-    else settle(afterCap && a.verdict.kind === "refused" ? "noneTook" : "open");
+    const fact = lateFact(a, afterCap, all);
+    if (fact) settle(fact);
   });
   // A server's own text goes to the worker's log only: the result's `error` is the wallet's sentence (submitResult).
   console.info("[node] submit answers", localTxid, answers.map(hostLog));
@@ -636,6 +636,14 @@ async function signAndSubmit(rpc: string, tx: Tx, priv: string): Promise<SubmitR
  *  other host refused after the cap on the main host's refusal), or nothing settled. */
 export type LaterFact = "mainHolds" | "noneTook" | "open";
 const holds = (v: HostVerdict): boolean => v.kind === "accepted" || v.kind === "duplicate";
+/** What a later answer settles, on the whole vector (invariant 6): the main host holding it; or, once every host it was
+ *  sent to answered, no host took it (after the cap on the main host's refusal, every one refused) or nothing; until
+ *  then, undefined. */
+export function lateFact(a: HostAnswer, capped: boolean, all: SubmitVector): LaterFact | undefined {
+  if (a.host === all.main && holds(a.verdict)) return "mainHolds";
+  if (all.answers.length < all.sent.length) return undefined;
+  return capped && all.answers.every((x) => x.verdict.kind === "refused") ? "noneTook" : "open";
+}
 // The later fact of a submit whose result came before the host that settles its row answered, by txid, until history
 // takes it. Bounded: an entry no flow takes is dropped with the oldest; module state dies with the worker, and the row
 // then stays maybe.

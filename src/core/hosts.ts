@@ -308,38 +308,67 @@ export async function firstAnswerUnless<T>(rpc: string, read: (host: string, sto
 }
 
 export type HostAnswer = { host: string; verdict: HostVerdict };
+/** What a late answer sees: the hosts the transaction was sent to and every answer so far, both in host order. */
+export type SubmitVector = { sent: readonly string[]; answers: readonly HostAnswer[]; main: string };
+const definite = (v: HostVerdict | undefined): boolean => !!v && v.kind !== "unclear";
 /**
- * One signed transaction sent to every host of `rpc` at once, and its outcome (submitverdict.ts decideSubmit) as soon
- * as it is decided: at the first acceptance, else once every host has answered (each POST ends at its own timeout).
- * `answers` holds the verdicts known at that moment, in host order. A host that answers later is passed to `onLate`
- * only: it never changes the outcome. A `send` that rejects counts as that host's unclear answer. Once the main host
- * has refused, the others get `capMs`: then the outcome is unclear, carrying the main host's refusal, and `capped`.
+ * One signed transaction sent to the hosts of `rpc`, and its outcome (submitverdict.ts decideSubmit) as soon as it is
+ * decided: at the first acceptance, else once every host it was sent to has answered (each POST ends at its own
+ * timeout). The default order sends it to every default at once and to the user's server only as a copy once a
+ * default accepted it, or when no default gave a definite verdict (accepted, duplicate, refused) by U_WAIT_MS or
+ * every default answered unclear; never when a default refused and none accepted. The user's order sends it to every
+ * host at once. `answers` holds the verdicts known at that moment, in host order. A host that answers later is passed
+ * to `onLate` with the whole vector so far: it never changes the outcome. A `send` that rejects counts as that host's
+ * unclear answer. Once the main host (`clearsMarks`) has refused, the others get `capMs`: then the outcome is unclear,
+ * carrying the main host's refusal, and `capped`.
  */
-export function submitEach(rpc: string, send: (host: string) => Promise<HostVerdict>, onLate?: (a: HostAnswer, capped: boolean) => void, capMs = MAIN_REFUSED_WAIT_MS): Promise<{ outcome: SubmitOutcome; answers: HostAnswer[]; capped: boolean }> {
-  const hosts = hostsFor(rpc);
-  const verdicts: (HostVerdict | undefined)[] = hosts.map(() => undefined);
+export function submitEach(rpc: string, send: (host: string) => Promise<HostVerdict>, first: First, onLate?: (a: HostAnswer, capped: boolean, all: SubmitVector) => void, capMs = MAIN_REFUSED_WAIT_MS, list: readonly Host[] = hostList()): Promise<{ outcome: SubmitOutcome; answers: HostAnswer[]; capped: boolean }> {
+  const own = rpc !== DEFAULT_RPC;
+  const defaults = own ? [] : list.filter((h) => h.role === "default");
+  const user = own ? undefined : list.find((h) => h.role === "user");
+  const bases = own ? [rpc] : [...defaults, ...(user ? [user] : [])].map((h) => routeOf(h, RPC_PATH));
+  const main = own ? rpc : routeOf(defaults.find((h) => h.clearsMarks) ?? defaults[0]!, RPC_PATH);
+  const userBase = user ? routeOf(user, RPC_PATH) : undefined;
+  const verdicts = new Map<string, HostVerdict>();
+  const sent = new Set<string>();
   return new Promise((resolve) => {
     let decided = false, capped = false;
-    let cap: ReturnType<typeof setTimeout> | undefined;
-    const answered = () => hosts.flatMap((h, k) => (verdicts[k] ? [{ host: h, verdict: verdicts[k]! }] : []));
-    hosts.forEach((host, i) => {
+    let cap: ReturnType<typeof setTimeout> | undefined, wait: ReturnType<typeof setTimeout> | undefined;
+    const inOrder = <X>(f: (b: string) => X | undefined): X[] => bases.flatMap((b) => { const x = f(b); return x === undefined ? [] : [x]; });
+    const answered = () => inOrder((b) => (verdicts.has(b) ? { host: b, verdict: verdicts.get(b)! } : undefined));
+    const vector = (): SubmitVector => ({ sent: inOrder((b) => (sent.has(b) ? b : undefined)), answers: answered(), main });
+    const defaultVerdicts = () => (own ? [] : defaults.map((h) => verdicts.get(routeOf(h, RPC_PATH))));
+    const finish = (outcome: SubmitOutcome, wasCapped: boolean) => {
+      decided = true; capped = wasCapped;
+      clearTimeout(cap); clearTimeout(wait);
+      // the copy: the user's server is sent a transaction a default accepted
+      if (outcome.kind === "sent" && userBase && !sent.has(userBase) && defaultVerdicts().some((v) => v?.kind === "accepted")) sendTo(userBase);
+      resolve({ outcome, answers: answered(), capped: wasCapped });
+    };
+    const decide = () => {
+      if (decided) return;
+      const counted = inOrder((b) => (sent.has(b) ? verdicts.get(b) ?? null : undefined)).map((v) => v ?? undefined);
+      const outcome = decideSubmit(counted, verdicts.get(main));
+      if (outcome) finish(outcome, false);
+    };
+    function sendTo(b: string): void {
+      sent.add(b);
       // a send that rejects is that host's unclear answer, so no failure can leave its slot empty and the send waiting
-      void send(host).catch((): HostVerdict => ({ kind: "unclear", text: "/tx/submit -> unreadable response" })).then((v) => {
-        if (decided) { onLate?.({ host, verdict: v }, capped); return; }
-        verdicts[i] = v;
-        const outcome = decideSubmit(verdicts);
-        if (!outcome) {
-          if (i === 0 && v.kind === "refused") cap = setTimeout(() => {
-            if (decided) return;
-            decided = capped = true;
-            resolve({ outcome: mainRefusedOr(v, { kind: "unclear", text: v.text }), answers: answered(), capped: true });
-          }, capMs);
-          return;
-        }
-        decided = true;
-        if (cap !== undefined) clearTimeout(cap);
-        resolve({ outcome, answers: answered(), capped: false });
+      void send(b).catch((): HostVerdict => ({ kind: "unclear", text: "/tx/submit -> unreadable response" })).then((v) => {
+        verdicts.set(b, v);
+        if (decided) { onLate?.({ host: b, verdict: v }, capped, vector()); return; }
+        if (b === main && v.kind === "refused") cap = setTimeout(() => {
+          if (decided) return;
+          finish(mainRefusedOr(v, { kind: "unclear", text: v.text }), true);
+        }, capMs);
+        // every default answered unclear: the user's server is sent it now, and decides with them
+        if (userBase && !sent.has(userBase) && first !== "user" && defaultVerdicts().every((x) => x?.kind === "unclear")) { sendTo(userBase); return; }
+        decide();
       });
-    });
+    }
+    for (const b of bases) if (b !== userBase || first === "user") sendTo(b);
+    if (userBase && first !== "user") wait = setTimeout(() => {
+      if (!decided && !sent.has(userBase) && !defaultVerdicts().some(definite)) sendTo(userBase);
+    }, U_WAIT_MS);
   });
 }
