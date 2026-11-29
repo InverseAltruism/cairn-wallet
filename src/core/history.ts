@@ -29,6 +29,8 @@ function foldRecord(e: any, entry: any): boolean {
 // A merge whose output is not yet seen and that is not known to be gone.
 const isMergeCandidate = (x: any): boolean => x?.type === "consolidate" && !x.confirmed && !x.gone;
 // A row pendingMerge still evaluates; `gone` stays here so a later reading can undo it.
+// Neither maybe, noticed nor gone: the row another default's word may settle.
+const isPlainRow = (x: any): boolean => !x.maybe && !x.stuck && !x.gone;
 const isOpenRow = (x: any): boolean => !!x && (x.maybe || isMergeCandidate(x) || x.gone || x.goneTip !== undefined);
 
 // The wallet state a record store reads when it acts: whether the wallet is unlocked (a write waits for an
@@ -68,6 +70,8 @@ export class TxHistory {
   // The record's one writer: each change runs in turn and is decided when it runs. A change made for a pass that began
   // before the last clear (`gen` older than otherGen), or while the wallet is locked, writes nothing.
   private otherGen = 0;
+  // The tip each open row's proof last ran at: at most one proof per row per tip.
+  private proofTip = new Map<string, number>();
   private otherChain: Promise<void> = Promise.resolve();
   private otherWrite(gen: number, change: (all: Record<string, Record<string, OtherClocks>>) => Record<string, Record<string, OtherClocks>> | null): Promise<void> {
     const run = this.otherChain.then(async () => {
@@ -346,8 +350,7 @@ export class TxHistory {
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));
     // A row that is maybe, carries the notice or is gone is settled only by the main host's set (or reading, or a proof
     // below); another default's set settles a plain row; a set that is no evidence settles nothing.
-    const plain = (x: any): boolean => !x.maybe && !x.stuck && !x.gone;
-    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || (setFrom === "default" && plain(x)));
+    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || (setFrom === "default" && isPlainRow(x)));
     const open = peek.filter((x) => isOpenRow(x) && !settledBySet(x));
     const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, from: "none" as From, proven: new Set<string>() };
     return this.inHistChain(async () => {
@@ -370,7 +373,7 @@ export class TxHistory {
         // gave no reading this pass (its tip read failed); a user's server's never does (its pass writes nothing below).
         const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && from !== "main"));
         const claimed = claimedBySet || minedByReads;
-        const settled = settledBySet(e) || (minedByReads && (mainPass || (defaultPass && plain(e)))) || reads.proven.has(id);
+        const settled = settledBySet(e) || (minedByReads && (mainPass || (defaultPass && isPlainRow(e)))) || reads.proven.has(id);
         // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone (a
         // "mined" is always a claim here, so inclusionVerdict's "included" never settles a row the rules above did not)
         const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
@@ -453,11 +456,17 @@ export class TxHistory {
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));
     due.forEach((x, i) => { const st = got[i]; if (st) states.set(String(x.txid).toLowerCase(), st); });
     // The proofs run at once (they share the light client's sync), so rows the main host cannot settle cost one wait.
+    // With no default answering, a plain merge is proven too: nothing else settles it while Cairn's servers are gone.
     if (!byMain && this.w.provenMined) {
       const provenMined = this.w.provenMined.bind(this.w);
+      const openIds = new Set(open.map((x) => String(x.txid).toLowerCase()));
+      for (const id of this.proofTip.keys()) if (!openIds.has(id)) this.proofTip.delete(id);
       await Promise.all(due.map(async (x) => {
         const id = String(x.txid).toLowerCase(), st = states.get(id);
-        if ((x.maybe || x.stuck) && st?.state === "mined" && await provenMined(id, Number(st.height))) proven.add(id);
+        const wanted = x.maybe || x.stuck || (from === "none" && x.type === "consolidate" && isPlainRow(x));
+        if (!wanted || st?.state !== "mined" || this.proofTip.get(id) === t) return;
+        this.proofTip.set(id, t);
+        if (await provenMined(id, Number(st.height))) proven.add(id);
       }));
     }
     if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, from, proven };
