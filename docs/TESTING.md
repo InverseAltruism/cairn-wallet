@@ -32,6 +32,8 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `cairnx.ts` | the record builders, byte for byte against cairnx-core |
 | `namespv.test.mjs` | SPV name verification, with PoCs: union withholding, stale-tip lapse, srs escape, v23 burn guard |
 | `spv-node-form.test.mjs` | a block body that hashes to the verified root but does not write a transaction as the node writes it, through the bind, both fill lanes and name verification, and the same blocks served honestly |
+| `spv-light-hosts.test.mjs`, `spv-body-hosts.test.mjs`, `fill-body-hosts.test.mjs` | the light source's reads down the host list over real headers and blocks on two loopback hosts: the main host down, one host per run of header pages and its 429 ladder, a body whose record's signature was stripped or swapped taken from the next host (names and the offer-id lane), a user's server asked nothing while the defaults answer |
+| `spv-pages-hosts.test.mjs` | header pages down the host list on a virtual clock with a test user's server: a 429 busy at once (the user's server kept out), the largest of the busy hosts' own waits, 502/503 as rounds over the list, one host per run (the refetch after the run's host's own wait, no mid-run move), a stopped page no reply, a page broken mid-body on every host transient (nothing reseeded), the default order when the user's server is first |
 | `ghostcoin.test.mjs` | the per-coin verify verdicts on the send path |
 | `consolidate.test.mjs` | the maybe-inflight record, clear and reconcile matrix and account-switch filing |
 | `resolve-fallback.test.mjs` | clarvis base-claim source selection |

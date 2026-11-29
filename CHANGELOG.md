@@ -34,13 +34,29 @@
 - "Sent, not yet included" no longer turns into "still not included after 10 blocks" on reopening the wallet when the
   one status check of that moment fails; the notice waits for a real reading. With Cairn's main server unreachable,
   the checks of several such rows run together instead of one after another.
+- The name checks and fill checks read the chain from Cairn's backup server too when the main server does not answer
+  (block headers, the blocks that hold a name's records and the coins they spend, the chain's tip), in the same
+  order whatever the user chooses later. Each answer is still checked as before: headers by the built-in table and
+  proof of work, a block against its verified header, a coin against the transaction that created it. With both
+  servers healthy the wallet sends the same requests as before. A header request the main server answers 429 at the start
+  of a sync goes to the other server at once; once a sync has its server, a 429 there without a retry time is retried
+  for 61 s (1.2, 2.4, 4.8, 9.6, 19.2 and 23.8 s apart), and the next sync asks the other server first, so a sync
+  throttled for a minute completes instead of failing after 25 s. A 429 on a header request no longer moves the wallet's other
+  reads to the backup server.
+- A header page whose download broke off part way on every server was read as a break in the chain, and the wallet
+  dropped its verified headers and fetched them again from the built-in table (0.3.5). It is now read as a network
+  failure: the stored headers are kept and the next check tries again.
+- A server could hide a name's record, or a record a buy checks, by serving its block with that record's signature
+  removed or replaced: the block still matched its header and the record was dropped, so an older owner could show as
+  the name's current one and a buy's check could miss a record (0.3.5). Such a block is now taken from the other
+  server; when every server serves it so, the check ends as one that could not read the chain.
 - A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,
   read against the verified block headers, holds the transaction. A send that only the backup server took no longer
   marks the coin merge whose output it spends as done. The cost: while the main server is down, a send only the backup
-  server took keeps "sent, not yet included" until the main server answers again, even once it is mined
-  (SECURITY.md, "The second Cairn server").
+  server took keeps "sent, not yet included" until the main server answers again or the wallet's own check proves it
+  in the block the backup server names (SECURITY.md, "The second Cairn server").
 - With the main server down, the backup server alone could mark an earlier buy of an offer as not included (its coins
   spent by another transaction), and the wallet then let a second buy of the same offer through beside the first
   (0.3.5). Only the main server's answers mark a buy that way now. The cost: with the main server down, a second buy
