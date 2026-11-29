@@ -87,11 +87,18 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
     throw new NetError("transport", url, `${url}: HTTP ${r.status}`);
   }
   const over = (n: number) => new NetError("cap", url, `${url}: body over ${capBytes} bytes (${n})`);
+  const wrap = (stream: ReadableStream<Uint8Array>): Response => {
+    const out = new Response(stream, { status: r.status, statusText: r.statusText, headers: r.headers });
+    Object.defineProperties(out, { url: { value: r.url }, redirected: { value: r.redirected }, type: { value: r.type } });
+    return out;
+  };
+  // A declared length over the cap: the answer still comes with its status; nothing of the body is read, and reading
+  // it errors NetError cap.
   const declared = Number(r.headers.get("content-length"));
   if (declared > capBytes) {
     call.done();
     body.cancel().catch((e: unknown) => console.warn("[net] cancelling a refused body failed:", e));
-    throw over(declared);
+    return wrap(new ReadableStream<Uint8Array>({ start(c) { c.error(over(declared)); } }));
   }
   // The answer returns with its headers, as fetch's does; its body is read on demand through the cap, and the timer
   // and the caller's signal keep covering it until it ends. A body error reaches the reader as the platform raised it.
@@ -113,9 +120,7 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
     },
     cancel(reason) { call.done(); return reader.cancel(reason); },
   });
-  const out = new Response(capped, { status: r.status, statusText: r.statusText, headers: r.headers });
-  Object.defineProperties(out, { url: { value: r.url }, redirected: { value: r.redirected }, type: { value: r.type } });
-  return out;
+  return wrap(capped);
 }
 
 type CsdClientOpts = ConstructorParameters<typeof CsdClient>[0];

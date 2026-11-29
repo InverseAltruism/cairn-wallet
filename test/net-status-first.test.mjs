@@ -5,6 +5,8 @@
 //       when the body is read.
 //   (1b) a status outside 200 to 599 (700): NetError transport, the body cancelled, the caller's signal released; 599
 //       returns as it is.
+//   (1d) a declared length over the cap: the status at once at every caller (the name gate, /resolve, the status read,
+//       a content 413, tipAt), the body erroring NetError cap with nothing read.
 //   (2) callers: /resolve's 404 with a broken body is "not registered"; a transaction status 404 with a broken body
 //       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
 //   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
@@ -63,6 +65,40 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   route = () => new Response("{\"x\":1}", { status: 599 });
   const r = await netFetch(`${DEFAULT_RPC}/tip`, {});
   check(`(1b) paired: 599 returns its status and body (${r.status} ${await r.text()})`, r.status === 599);
+}
+
+// (1d) a declared Content-Length over the cap: the status at once as for any answer; the body errors NetError cap on
+// its first read, nothing read from the network (the platform body cancelled at once)
+{
+  const { NetError } = await import("../src/core/net.ts");
+  const BIG = String(16 * 1024 * 1024 + 100);
+  let cancelled = false, pulled = 0;
+  const big = () => new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(1024)); }, cancel() { cancelled = true; } });
+  route = () => new Response(big(), { status: 404, headers: { "content-length": BIG } });
+  let r, e;
+  try { r = await netFetch(`${DEFAULT_RPC}/x`, {}); await r.arrayBuffer(); } catch (x) { e = x; }
+  check(`(1d) a 404 declaring ${BIG} bytes: the status, then NetError cap on reading, the body cancelled (${r?.status}, ${e?.cls}, cancelled ${cancelled})`, r?.status === 404 && e instanceof NetError && e.cls === "cap" && cancelled);
+  route = (u) => (u.includes("/cairnx/resolve/") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response("{}", { status: 200 }));
+  asked.length = 0;
+  const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
+  const nr = await resolveName(io, "dora");
+  check(`(1d) /resolve: a 404 declaring an oversize body is "not registered", the second host not asked (${nr.error}; ${asked.length} requests)`, /not registered/.test(nr.error ?? "") && asked.length === 1);
+  const TX = "0x" + "ce".repeat(32);
+  route = (u) => (u.endsWith("/status") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response(JSON.stringify({ ok: true, height: 99 }), { status: 200 }));
+  const st = await txInclusion(DEFAULT_RPC, TX);
+  check(`(1d) a status 404 declaring an oversize body falls to /tx/:id (${JSON.stringify(st)})`, st?.state === "mined" && st.height === 99);
+  route = () => new Response(big(), { status: 413, headers: { "content-length": BIG } });
+  const c = await registerContent("https://cairn-substrate.com", { kind: "post" }, TX);
+  check(`(1d) a content 413 declaring an oversize body keeps its status (${JSON.stringify(c)})`, c.ok === false && c.status === 413);
+  route = () => new Response(big(), { status: 500, headers: { "content-length": BIG } });
+  let te;
+  try { await tipAt(DEFAULT_RPC); } catch (x) { te = x; }
+  check(`(1d) tipAt: a 500 declaring an oversize body is "/tip -> 500" (${te?.message})`, te?.message === "/tip -> 500");
+  const { readNameRecord } = await import("../src/core/namegate.ts");
+  route = () => new Response(big(), { status: 404, headers: { "content-length": BIG } });
+  const rec = await readNameRecord((p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), "dora");
+  check(`(1d) the name gate: a 404 declaring an oversize body is no record (${JSON.stringify(rec)})`, rec && rec.record === null && !rec.failed);
+  void pulled;
 }
 
 // (2) callers

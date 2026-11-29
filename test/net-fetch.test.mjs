@@ -110,8 +110,8 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   check("(4) a body of exactly the cap is read whole", (await r.arrayBuffer()).byteLength === CAP_BYTES);
   let pulled = 0;
   answer = () => new Response(new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(10)); } }), { status: 200, headers: { "content-length": String(CAP_BYTES + 1) } });
-  try { await netFetch(`${DEFAULT_RPC}/block/0x00`, {}); e = undefined; } catch (x) { e = x; }
-  check(`(4) a declared length over the cap is NetError cap without reading on (${e?.cls}, ${pulled} pulls)`, e instanceof NetError && e.cls === "cap" && pulled <= 1);
+  e = await readErr(`${DEFAULT_RPC}/block/0x00`, {});
+  check(`(4) a declared length over the cap: reading is NetError cap, nothing read on (${e?.cls}, ${pulled} pulls)`, e instanceof NetError && e.cls === "cap" && pulled <= 1);
   answer = () => new Response(streamOf(2000, 100), { status: 200 });
   e = await readErr(`${DEFAULT_RPC}/tip`, { capBytes: 1000 });
   check("(4) a caller's own cap is applied", e instanceof NetError && e.cls === "cap");
