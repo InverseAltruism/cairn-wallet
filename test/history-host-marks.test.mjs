@@ -31,11 +31,15 @@
 // included after 10 blocks" for a mined send. With the fix it keeps "sent, not yet included". PAIRED: (4b) a send no
 // host reports included still gets the notice after ten blocks.
 //   Mutation (in a copy): raise the notice whatever another host reports and (4a) fails.
+//
+// (5a) to (5d): the host that answered travels with the balance to the popup's call; (5d) a user's server removed
+// while its read is in flight is still named, and its coin set clears nothing. (6) via "backup" comes from the host
+// that answered (a default that does not clear marks), so a third default is "backup" too; red on 1d30a34.
 // Run: node --import tsx test/history-host-marks.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC, setUserHost } from "../src/core/sources.ts";
+import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_HOSTS, setUserHost } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { opKey } from "../src/core/node.ts";
 import { nodeTx, source } from "./_spvrig.ts";
@@ -333,6 +337,26 @@ try {
     const b4 = await pending;
     await popup("pendingMerge", b4.utxos, b4.via === "backup" ? b4.via : null, b4.host ?? null);
     check(`(5d) the user's server removed mid-read: the answer names it and its coin set leaves the row maybe (host ${b4.host?.origin}, maybe ${(await rowBg())?.maybe})`, b4.host?.origin === U.origin && (await rowBg())?.maybe === true);
+  }
+  // (6) a third default that does not clear marks (a second domain): its answer is "backup" like the second host's,
+  // so the popup names the backup server; via comes from the host that answered, not from its address
+  {
+    nextMinute();
+    const t = await mkWallet();
+    const B = Object.freeze({ origin: "https://wallet.second-domain.test", zone: "second-domain.test", machine: "b", role: "default", clearsMarks: false });
+    DEFAULT_HOSTS.push(B);
+    try {
+      route(host({ up: false }), host({ up: false }));
+      const routed = globalThis.fetch;
+      globalThis.fetch = async (url) => {
+        const u = String(url);
+        if (!u.startsWith(B.origin + "/api/rpc/")) return routed(url);
+        if (u.endsWith("/tip")) return json(200, { height: H + 3 });
+        return json(200, { confirmed_balance: 7, utxos: [coinOf(TXID)] });
+      };
+      const b = await t.w.balance();
+      check(`(6) a third default that does not clear marks answers: via backup, the host named (via ${b.via}, host ${b.host?.origin})`, b.via === "backup" && b.host?.origin === B.origin);
+    } finally { DEFAULT_HOSTS.splice(DEFAULT_HOSTS.indexOf(B), 1); }
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);
