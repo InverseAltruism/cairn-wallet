@@ -383,7 +383,8 @@ export class TxHistory {
       // whether this main pass may change heights, decided against the high as it is now
       const mainTip = mainPass ? reads.tip : null;
       const allowed = mainTip != null ? await this.tipHighCommit(mainTip, reads.origin, reads.before) : null;
-      const heights = !!allowed?.heights, notices = !!allowed?.notices, settleMined = allowed ? allowed.settleMined : true;
+      // notices equals heights in every transition (test/tiphigh-table.test.mjs), so the one gate below covers both
+      const heights = !!allowed?.heights && allowed.notices, settleMined = allowed ? allowed.settleMined : true;
       const other: Record<string, OtherClocks> = defaultPass ? { ...((await this.otherAll())[addr] ?? {}) } : {};
       let dirty = false;
       for (const e of h) {
@@ -416,7 +417,7 @@ export class TxHistory {
         // `gone` is set from the main host's reads only: a row another host calls spent stays open, so it keeps counting
         // for the repeated-fill refusal (recentFillsOf). With the main host down, a fill that truly lost its coins waits
         // out OWN_FILL_INDEX_WAIT_MS instead. A default's "open" still clears `gone`, the cautious side.
-        if ((!mainPass || notices) && (verdict === "open" || (verdict === "spent" && mainPass)) && goneStep(e, verdict, t)) dirty = true;
+        if ((verdict === "open" || (verdict === "spent" && mainPass)) && goneStep(e, verdict, t)) dirty = true;
         // "still not included after 10 blocks" is raised only on a status reading at this tip, when no host has reported
         // the row included, unproven, for the whole window (`claimTip`, the tip of the last such report). The main host's
         // clocks are stored on the row; another default's only in the session record, so no height it reported is ever
@@ -431,7 +432,7 @@ export class TxHistory {
             if (t - quietSince < INCLUSION_NOTICE_BLOCKS) delete e.stuck;
             delete e.stuckFrom; dirty = true;
           }
-          if (notices && !e.stuck && st && t - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
+          if (!e.stuck && st && t - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
         } else {
           const o: OtherClocks = { ...other[id] };
           if (!(Number(e.subTip) > 0) && !(Number(o.sub) > 0)) o.sub = t;

@@ -30,7 +30,7 @@ const passes = ["read", "skipDip", "skipUnread"];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 let cases = 0;
-const bad = { i: [], ii: [], iii: [], iv: [], v: [], vii: [], keep: [] };
+const bad = { i: [], ii: [], iii: [], iv: [], v: [], vii: [], keep: [], eq: [] };
 for (const [sk, stored] of Object.entries(storedKinds)) for (const [ok, outside] of Object.entries(outsideKinds)) for (const before of passes) for (const originNow of [ORIGIN, OTHER]) {
   const x = { stored, outside, tip: T, now: N, passOrigin: ORIGIN, originNow, before };
   const tr = tipHighTransition(x);
@@ -47,6 +47,7 @@ for (const [sk, stored] of Object.entries(storedKinds)) for (const [ok, outside]
     if (tr.write && "below" in tr.write && before !== "skipDip") bad.v.push(name);
     if (originNow !== ORIGIN && (tr.write || !same(out.start, outside) || out.heights)) bad.vii.push(name);
     if (tr.write && outside && tr.ifFailed.start === null) bad.keep.push(name);
+    if (out.heights !== out.notices) bad.eq.push(name);
   }
 }
 const show = (l) => (l.length ? `; first: ${l[0]}` : "");
@@ -58,6 +59,7 @@ check(`(iv) the high falls only by an expired dip in a pass that read statuses a
 check(`(v) a dip start is written only by a pass decided as a dip before the network (${bad.v.length}${show(bad.v)})`, bad.v.length === 0);
 check(`(vii) a pass made with an origin no longer the main host's writes nothing (${bad.vii.length}${show(bad.vii)})`, bad.vii.length === 0);
 check(`the outside start is never dropped on a write that did not land (${bad.keep.length}${show(bad.keep)})`, bad.keep.length === 0);
+check(`a notice or gone step may run exactly when heights may move (history.ts gates both on one condition) (${bad.eq.length}${show(bad.eq)})`, bad.eq.length === 0);
 
 // (vi) from every readable state, with writes landing or refused for good, a main host that stays under the high: the
 // passes (a quarter of the limit apart) read statuses again within the limit plus one pass. Each pass decides before
