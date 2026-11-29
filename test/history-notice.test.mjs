@@ -115,6 +115,11 @@ const reconcile = async () => { leaveWindows(); TIP++; await hist.pendingMerge([
   tx = id(4);
   r = await one({ type: "send", txid: tx, maybe: true, inputs: [opKey(IN, 2)] }, 11, { main: { up: true }, backup: { up: true } }, [{ txid: tx, vout: 0 }], U);
   check(`(4) U's set listing a maybe send the main host reads pending: the notice comes at 10 blocks (stuck ${r.stuck}, claimTip ${r.claimTip})`, r.stuck === true && r.claimTip === undefined);
+  // the same with today's two hosts: the second default's set lists it while the main host reads "unknown, inputs spent"
+  // (the main host is not read for this row on every pass; a pass it skips is not silence)
+  tx = id(3);
+  r = await one({ type: "send", txid: tx, maybe: true, inputs: [opKey(IN, 3)] }, 15, spentNet(tx), [{ txid: tx, vout: 0 }], A2H);
+  check(`(4) the second default's set listing a maybe send the main host reads spent: gone (gone ${r.gone}, maybe ${r.maybe})`, r.gone === true && r.maybe === true);
   // the honest pair: the main host down, the second default lists it: the row stays open, no notice
   tx = id(6);
   r = await one({ type: "send", txid: tx, maybe: true, inputs: [opKey(IN, 1)] }, 15, { main: { up: false }, backup: { up: true } }, [{ txid: tx, vout: 0 }], A2H);

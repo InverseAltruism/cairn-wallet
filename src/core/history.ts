@@ -314,8 +314,8 @@ export class TxHistory {
         const st = reads.states.get(id) ?? null;
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
         // A coin set says a row is still open only when it is the main host's, or another default's while the main host
-        // gave this row no reading; a user's server's never does.
-        const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && !(reads.byMain && st)));
+        // gave no reading this pass (its tip read failed); a user's server's never does.
+        const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && !reads.byMain));
         const claimed = claimedBySet || minedByReads;
         const settled = settledBySet(e) || (minedByReads && (reads.byMain || (!e.maybe && !e.stuck))) || reads.proven.has(id);
         // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone
