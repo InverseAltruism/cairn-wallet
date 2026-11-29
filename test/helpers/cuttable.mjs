@@ -19,7 +19,6 @@ function once(src, find, replace, what) {
 }
 
 /** Imports `exports` (an ES export statement over paths from the repo root) from a bundle with the cut table. */
-export { once };
 export async function cutTableBundle(exports, { powList = false, lruSlots = null, patch = {} } = {}) {
   const anchorsSrc = readFileSync(`${root}/src/core/spvanchors.ts`, "utf8");
   const cut = anchorsSrc.replace(/export const SPV_ANCHORS: readonly string\[\] = \[[\s\S]*?\];/, (m) => {

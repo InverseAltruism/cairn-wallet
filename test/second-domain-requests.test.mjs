@@ -16,7 +16,7 @@
 // Run: npx tsx test/second-domain-requests.test.mjs   (offline)
 // routes the second host itself: every host is answered here, and nothing reaches the backup-host helper
 import { checker } from "./helpers/check.mjs";
-import { cutTableBundle, once } from "./helpers/cuttable.mjs";
+import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { hashOf, memStore, row, SEAL_TOP } from "./helpers/spvfixture.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
 
@@ -29,8 +29,11 @@ const EXPORTS = [
   'export { BACKUP_FIRST_MS } from "./src/core/hosts.ts";',
 ].join("\n");
 const HEAD = await cutTableBundle(EXPORTS);
-const BASE = await cutTableBundle(EXPORTS, { patch: { "src/core/sources.ts": (t) => once(t, "DEFAULT_HOSTS: readonly Host[] = [A1, A2, B]", "DEFAULT_HOSTS: readonly Host[] = [A1, A2]", "the default hosts") } });
+// The base: the default list as A1 and A2, whatever this build's list is.
+const baseList = (t) => { const out = t.replace(/(DEFAULT_HOSTS: readonly Host\[\] = )\[[^\]]*\]/g, "$1[A1, A2]"); if (out === t) throw new Error("the default list was not found"); return out; };
+const BASE = await cutTableBundle(EXPORTS, { patch: { "src/core/sources.ts": baseList } });
 
+const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 const realNow = Date.now.bind(Date);
 let skew = 0;
 Date.now = () => realNow() + skew;
@@ -50,11 +53,14 @@ function routeOf(method, path) {
   return `other ${path}`;
 }
 let log = [], down = new Set();
+// Every answer takes this long, so a host is never answered within the task that asked it.
+const LATENCY = 10;
 // spvfixture.mjs installs helpers/backup-host.mjs's wrapper, which answers A2 and B as unreachable; every host is this
 // file's own, so the wrapper is replaced, not wrapped.
 Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: async (url, init = {}) => {
   const u = new URL(String(url)), who = WHO[u.origin] ?? u.origin, method = init.method ?? "GET";
   log.push({ who, route: routeOf(method, u.pathname) });
+  await tick(LATENCY);
   if (down.has(who) || !WHO[u.origin]) throw new TypeError("fetch failed (host down in this test)");
   const p = u.pathname;
   const h = /^\/api\/headers\/(\d+)\/(\d+)$/.exec(p);
@@ -72,7 +78,6 @@ Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true,
   if (p.startsWith("/trade/api/cairnx/resolve/")) return json(200, { addr: RCPT, owner: RCPT, via: "owner" });
   return json(404, { ok: false });
 } });
-const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 const memSlot = () => { const s = { value: null, get: async () => (s.value ? structuredClone(s.value) : null), set: async (v) => { s.value = structuredClone(v); } }; return s; };
 const nameIo = (C) => ({
   tradeApi: () => C.DEFAULT_TRADE_API, tradeGet: (p) => globalThis.fetch(C.DEFAULT_TRADE_API + p, { signal: AbortSignal.timeout(12_000) }),
