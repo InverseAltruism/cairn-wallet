@@ -29,7 +29,8 @@
 //       an older pass committing after a newer one heals nothing; a node on this computer as the RPC has its own high
 //       and the high of another main host is no high; a user's server moves no high; the limit's boundary.
 //   (13) a dip start never stored locally is kept in the session store across worker restarts (one worker's memory
-//       without one).
+//       without one); the high failing only at the commit, or only before the network, moves no height; a dip start
+//       kept outside local storage goes when its dip ends.
 // Run: npx tsx test/history-tipdip.test.mjs   (offline)
 import { TxHistory, histKey, TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/history.ts";
 import { Wallet } from "../src/core/wallet.ts";
@@ -425,6 +426,32 @@ for (const how of ["a worker restart", "a lock"]) {
     for (let i = 0; i < 5; i++) { if (restart) w.kill(); seen.push(((await w.mainAt(3_000 + i)).main ?? 0) === 0 ? "dip" : "read"); skew += TIP_DIP_LIMIT_MS / 4; }
     w.fail.set = 0;
     check(`(13) a dip start never stored locally, ${label}: the pass after the limit reads again (${seen.join(" ")})`, seen.join(" ") === "dip dip dip dip read");
+  }
+  // the high read fine before the network and failing at the commit: no height written above the stored high
+  const c = world();
+  await seedSend(c, { subTip: 5_990, chkTip: 6_000 });
+  await c.store.set(TIP_HIGH_KEY, { h: 6_000, origin: DEFAULT_RPC });
+  c.fail.getPlan = [false, true];
+  const r = await c.mainAt(6_003);
+  check(`(13) the high readable before the network, not at the commit: no height written (${r.main ?? 0} reads; ${clocks(await c.row())}; ${JSON.stringify(await c.store.get(TIP_HIGH_KEY))})`, (await c.row()).chkTip === 6_000 && (await c.store.get(TIP_HIGH_KEY)).h === 6_000);
+  // the first read failing and the commit's finding a raise: the pass still moves no height (no status was read)
+  const f1 = world();
+  await f1.store.set(TIP_HIGH_KEY, { h: 6_003, origin: DEFAULT_RPC });
+  await seedSend(f1);
+  f1.fail.getPlan = [true, false];
+  await f1.mainAt(6_004);
+  check(`(13) the first read of the high failing, the commit's read finding a raise: no height on the row from a pass with no status read (${clocks(await f1.row())})`, (await f1.row()).subTip === undefined);
+  // a dip start kept outside local storage goes when its dip ends, so it cannot cut a later dip short
+  for (const session of [memoryStore(), null]) {
+    const e = world(memoryStore(), session);
+    await seedSend(e);
+    for (let t = 6_000; t <= 6_003; t++) await e.mainAt(t);
+    e.fail.set = 1;
+    await e.mainAt(3_000);
+    await e.mainAt(6_003);
+    skew += TIP_DIP_LIMIT_MS + 60_000;
+    const later = await e.mainAt(3_000);
+    check(`(13) ${session ? "the session-held" : "the in-memory"} dip start of a dip that ended back at the high: a dip under the same high later is young (${later.main ?? 0} reads; ${clocks(await e.row())})`, (later.main ?? 0) === 0 && (await e.row()).subTip === 6_000);
   }
 }
 
