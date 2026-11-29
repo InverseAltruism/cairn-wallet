@@ -10,13 +10,14 @@
 //   (5) healthy defaults and a recording U: U is asked only for names.
 //   (6) the order among the defaults: the second default at HEDGE_MS; after the main host failed, it is asked last
 //       until it answers again.
-//   (7) a reply of no class the table names rejects; the table's shape (three kinds); askHosts takes no submit or
+//   (7) a reply of no class the table names rejects; the table's shape (four kinds); askHosts takes no submit or
 //       fixed kind; the import closures hold no storage module.
 //   (8) names: a slower user's server gets HEDGE_MS past the last default reply, then the parties return without it.
 //   (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx.
 //   (10) the note's rule with mixed replies (A6): 900 combinations of classes for A1, A2 and U, three kinds, both orders.
 //   (11) replyOfError: each NetError class, a StatusError 5xx or 4xx with and without Retry-After, a SyntaxError, a
-//       TimeoutError or AbortError of the vendored client's own timer (no answer), a reader's TypeError (malformed).
+//       TimeoutError or AbortError of the vendored client's own timer (no answer), a reader's TypeError (malformed), and
+//       a plain error with a numeric status (the vendored client's), a non-numeric one or none.
 //   (12) nothing left to ask: no host fails at once for every kind and order; a user's server alone is asked at once.
 //   (13) the decision aborts no request (the main host's late answer still ends its window); later(): the other
 //       defaults in host order, the requests already made, nothing asked before it is called, stop() aborting one.
@@ -35,15 +36,24 @@
 //   (16) three defaults: the next at HEDGE_MS, or at once when the latest one asked fails: the main host failing
 //       before, just after and long after the second was started, the second failing as the latest asked and while
 //       the third is pending.
+//   (18) header pages: the second default at HEDGE_MS or at once on a non-answer; the main host's window opened only by
+//        its transport, timeout, redirect or 5xx (a 429 or a malformed page opens none, and moves no unprovable or
+//        proven read); every default busy is busy and the user's server is not asked; with no default answer by
+//        U_WAIT_MS the user's server is asked then; the confirm read's E6 (a late answer closes the window).
+//   (19) the pages kind in the per-kind conditions: the user's server's window in the user's order opened only by its
+//        not-working classes (not its 429, not a default answering first); the default order's preference window (the
+//        defaults' failures before or after its answer).
 // Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3, 10); a submit or fixed
 // kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
 // (9); no U_WAIT timer (3); the defaults asked with U at once for an unprovable read (4); U's busy ending the read (2,
 // 10); `first` admitted for names (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a
-// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport (11);
+// decided value (1, 3); `import "./storage.js"` in hosts.ts or net.ts (7); a 4xx read as 5xx, a cap as transport, a plain error's
+// status ignored (11);
 // no settling when nothing was asked (12); the decision aborting the other requests (13); U asked at the same moment
 // as the first default inside the preference window, or no preference window, or U admitted inside it whatever the
 // defaults' classes (14); no window for U, or a proven read opening it on any non-answer (15); the next default
 // started on any default's failure (16).
+// pages left out of the hedged kinds or of the U_WAIT timer (18).
 // Run: npx tsx test/hosts-table.test.mjs   (offline, virtual time)
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -112,6 +122,7 @@ const NOTE = {
   unprovable: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "wrong", proof: "invalid", answer: "answer" },
   proven: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "next", malformed: "next", proof: "next", answer: "answer" },
   names: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "next", proof: "invalid", answer: "answer" },
+  pages: { transport: "next", timeout: "next", redirect: "next", "5xx": "next", busy: "busy", malformed: "wrong", proof: "invalid", answer: "answer" },
 };
 check("(1) TABLE is the note's table, cell for cell", JSON.stringify(TABLE) === JSON.stringify(NOTE));
 
@@ -121,7 +132,7 @@ for (const kind of Object.keys(NOTE)) {
     const cell = NOTE[kind][cls];
     const logs = {};
     for (const first of ["defaults", "user"]) {
-      const hedgedUser = first === "user" && (kind === "unprovable" || kind === "proven");
+      const hedgedUser = first === "user" && kind !== "names";
       // with "user", a hedged read reaches the defaults' cells once U failed
       const script = { A1: { reply: replyOf(cls, "A1") }, A2: { reply: replyOf(cls, "A2") }, U: { reply: hedgedUser ? REPLY.transport : { answer: "u" } } };
       const r = await scenario(kind, first, script);
@@ -310,6 +321,15 @@ for (const first of ["defaults", "user"]) {
     ["the vendored client's own timer: a TimeoutError", new DOMException("signal timed out", "TimeoutError"), { noAnswer: "timeout" }],
     ["the vendored client's own timer: an AbortError", new DOMException("This operation was aborted", "AbortError"), { noAnswer: "timeout" }],
     ["a reader's TypeError on a wrong-shaped body", new TypeError("Cannot read properties of undefined"), { wrong: "malformed" }],
+    // The vendored CsdClient throws a plain Error carrying the response's numeric status.
+    ["Error with status 500", Object.assign(new Error("GET /tip -> HTTP 500"), { status: 500 }), { noAnswer: "5xx" }],
+    ["Error with status 503", Object.assign(new Error("GET /tip -> HTTP 503"), { status: 503 }), { noAnswer: "5xx" }],
+    ["Error with status 429", Object.assign(new Error("GET /tip -> HTTP 429"), { status: 429 }), { busy: null }],
+    ["Error with status 429, retryAfter 30", Object.assign(new Error("GET /tip -> HTTP 429"), { status: 429, retryAfter: 30 }), { busy: 30 }],
+    ["Error with status 404", Object.assign(new Error("GET /tx -> HTTP 404"), { status: 404 }), { busy: null }],
+    ["Error with status \"503\"", Object.assign(new Error("x"), { status: "503" }), { wrong: "malformed" }],
+    ["Error with status 200", Object.assign(new Error("x"), { status: 200 }), { wrong: "malformed" }],
+    ["Error without status", new Error("GET /tip -> node error"), { wrong: "malformed" }],
   ];
   for (const [name, e, want] of cases) check(`(11) replyOfError(${name}) is ${say(want)} (${say(replyOfError(e))})`, say(replyOfError(e)) === say(want));
 }
@@ -334,8 +354,8 @@ for (const first of ["defaults", "user"]) {
   const r = await scenario("unprovable", "defaults", { A1: { reply: { weird: 1 } } });
   check(`(7) a reply of no class rejects: ${show(r)}`, !!r.error);
   const CLASSES = ["transport", "timeout", "redirect", "5xx", "busy", "malformed", "proof", "answer"], CELLS = ["answer", "next", "busy", "wrong", "invalid"];
-  check("(7) TABLE: three kinds, each with exactly the eight reply classes, each cell a known action",
-    Object.keys(TABLE).sort().join() === "names,proven,unprovable" && Object.values(TABLE).every((row) => Object.keys(row).sort().join() === [...CLASSES].sort().join() && Object.values(row).every((c) => CELLS.includes(c))));
+  check("(7) TABLE: four kinds, each with exactly the eight reply classes, each cell a known action",
+    Object.keys(TABLE).sort().join() === "names,pages,proven,unprovable" && Object.values(TABLE).every((row) => Object.keys(row).sort().join() === [...CLASSES].sort().join() && Object.values(row).every((c) => CELLS.includes(c))));
   // A submit goes through submitEach and a fixed-host request through netFetch on its one base: askHosts takes neither.
   for (const kind of ["submit", "fixed"]) {
     const k = await scenario(kind, "defaults", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } }, U: { reply: { answer: "u" } } });
@@ -585,6 +605,126 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } }, [U]);
   const noDefault = await nextRead("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(17) a read with no default opens no preference window (${noDefault.asked})`, noDefault.asked.endsWith(` U@${U_WAIT_MS}`));
+}
+// (18) header pages in the default order: hedged like a proven read; the main host goes last for BACKUP_FIRST_MS only
+// after its transport, timeout, redirect or 5xx (a 429 is a working host that refused this client).
+{
+  const quiet = await scenario("pages", "defaults", { A2: { reply: { answer: "a2" } } });
+  check(`(18) pages: the main host silent, the second default at HEDGE_MS decides (${quiet.asked}; ${show(quiet)})`, quiet.asked === `A1@0 A2@${HEDGE_MS}` && val(quiet, "a2", A2));
+  const both = await scenario("pages", "defaults", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } } });
+  check(`(18) pages, both healthy: the main host alone (${both.asked}; ${show(both)})`, both.asked === "A1@0" && val(both, "a1", A1));
+  // Two pages in a row inside the window: the first fails on the main host's transport, the second asks it last.
+  now += BACKUP_FIRST_MS + 1_000;
+  const order = [];
+  const read = (script) => (h) => { order.push(`${nameOf(h)}@${now - t0}`); const s = script[nameOf(h)]; return new Promise((res) => setTimeout(() => res(s), 10)); };
+  const t0 = now;
+  let first, second;
+  askHosts("pages", "defaults", read({ A1: REPLY.transport, A2: { answer: "a2" } }), [A1, A2]).then((r) => { first = r; });
+  await runUntil(now + 100);
+  askHosts("pages", "defaults", read({ A1: { answer: "a1" }, A2: { answer: "a2" } }), [A1, A2]).then((r) => { second = r; });
+  await runUntil(now + 100);
+  check(`(18) pages: after the main host's transport failure the next page asks the second default first (${order.join(" ")})`, order.join(" ") === "A1@0 A2@10 A2@100" && first?.host === A2 && second?.host === A2);
+  now += BACKUP_FIRST_MS + 1_000;
+  order.length = 0;
+  const t1 = now;
+  const read1 = (script) => (h) => { order.push(`${nameOf(h)}@${now - t1}`); return new Promise((res) => setTimeout(() => res(script[nameOf(h)]), 10)); };
+  askHosts("pages", "defaults", read1({ A1: REPLY.busy, A2: { answer: "a2" } }), [A1, A2]).then((r) => { first = r; });
+  await runUntil(now + 100);
+  askHosts("pages", "defaults", read1({ A1: { answer: "a1" }, A2: { answer: "a2" } }), [A1, A2]).then((r) => { second = r; });
+  await runUntil(now + 100);
+  check(`(18) pages: a 429 from the main host moves on at once and opens no window: the next page asks it first again, as a proven read does (${order.join(" ")})`, order.join(" ") === "A1@0 A2@10 A1@100" && first?.host === A2 && second?.host === A1);
+  // A silent main host: the second default answers at the hedge; the main host's timeout after the decision opens the
+  // window (a reply after the decision moves the windows), so the next page asks the second default first.
+  now += BACKUP_FIRST_MS + 1_000;
+  order.length = 0;
+  const t2 = now;
+  const read2 = (script) => (h) => { order.push(`${nameOf(h)}@${now - t2}`); const s = script[nameOf(h)]; return s ? new Promise((res) => setTimeout(() => res(s), 10)) : new Promise(() => undefined); };
+  const slowA1 = (h) => (h === A1 ? (order.push(`A1@${now - t2}`), new Promise((res) => setTimeout(() => res(REPLY.timeout), 1_800))) : read2({ A2: { answer: "a2" } })(h));
+  askHosts("pages", "defaults", slowA1, [A1, A2]).then((r) => { first = r; });
+  await runUntil(now + 2_000);
+  askHosts("pages", "defaults", read2({ A1: { answer: "a1" }, A2: { answer: "a2" } }), [A1, A2]).then((r) => { second = r; });
+  await runUntil(now + 100);
+  check(`(18) pages: the main host timing out after the second default answered at the hedge; the next page asks the second default first (${order.join(" ")})`, order.join(" ") === `A1@0 A2@${HEDGE_MS} A2@2000` && first?.host === A2 && second?.host === A2);
+  // Both defaults busy: a 429 opens no window.
+  now += BACKUP_FIRST_MS + 1_000;
+  order.length = 0;
+  const t3 = now;
+  const read3 = (script) => (h) => { order.push(`${nameOf(h)}@${now - t3}`); return new Promise((res) => setTimeout(() => res(script[nameOf(h)]), 10)); };
+  askHosts("pages", "defaults", read3({ A1: REPLY.busy, A2: REPLY.busy }), [A1, A2]).then((r) => { first = r; });
+  await runUntil(now + 100);
+  askHosts("pages", "defaults", read3({ A1: { answer: "a1" }, A2: { answer: "a2" } }), [A1, A2]).then((r) => { second = r; });
+  await runUntil(now + 100);
+  check(`(18) pages: both defaults busy, the next page asks the main host first (${order.join(" ")})`, order.join(" ") === "A1@0 A2@10 A1@100" && Array.isArray(first?.busy) && second?.host === A1);
+  // A malformed page from the main host opens no window either (CF3b: a page cannot move the wallet's other reads).
+  now += BACKUP_FIRST_MS + 1_000;
+  order.length = 0;
+  const t4 = now;
+  const read4 = (script) => (h) => { order.push(`${nameOf(h)}@${now - t4}`); return new Promise((res) => setTimeout(() => res(script[nameOf(h)]), 10)); };
+  askHosts("pages", "defaults", read4({ A1: REPLY.malformed, A2: { answer: "a2" } }), [A1, A2]).then((r) => { first = r; });
+  await runUntil(now + 100);
+  askHosts("unprovable", "defaults", read4({ A1: { answer: "a1" }, A2: { answer: "a2" } }), [A1, A2]).then((r) => { second = r; });
+  await runUntil(now + 100);
+  check(`(18) pages: a malformed page from the main host, then an unprovable read (the tip) asks the main host first (${order.join(" ")})`, order.join(" ") === "A1@0 A2@10 A1@100" && second?.host === A1);
+  now += BACKUP_FIRST_MS + 1_000;
+  order.length = 0;
+  const t5 = now;
+  const read5 = (script) => (h) => { order.push(`${nameOf(h)}@${now - t5}`); return new Promise((res) => setTimeout(() => res(script[nameOf(h)]), 10)); };
+  askHosts("pages", "defaults", read5({ A1: REPLY.busy, A2: { answer: "a2" } }), [A1, A2]).then((r) => { first = r; });
+  await runUntil(now + 100);
+  askHosts("proven", "defaults", read5({ A1: { answer: "a1" }, A2: { answer: "a2" } }), [A1, A2]).then((r) => { second = r; });
+  await runUntil(now + 100);
+  check(`(18) pages: one 429 on a page, then a proven read (a block) asks the main host first (${order.join(" ")})`, order.join(" ") === "A1@0 A2@10 A1@100" && second?.host === A1);
+  // The confirm read's E6: the window open, the second default answers a page 100 ms after the main host was asked;
+  // the main host's request is not ended by the decision, its late answer closes the window, so a page 15 s later (66.6
+  // s after the window opened) asks the main host first.
+  now += BACKUP_FIRST_MS + 1_000;
+  askHosts("pages", "defaults", async (h) => (h === A1 ? REPLY.transport : { answer: "a2" }), [A1, A2]);
+  await runUntil(now + 100);
+  const tOpen = now - 100;
+  now += 50_000;
+  order.length = 0;
+  const t6 = now;
+  askHosts("pages", "defaults", (h) => { order.push(`${nameOf(h)}@${now - t6}`); return new Promise((res) => setTimeout(() => res(h === A2 ? { answer: "a2" } : { answer: "a1" }), h === A2 ? 1_600 : 5_000)); }, [A1, A2]);
+  await runUntil(now + 6_000);
+  now = tOpen + 66_600;
+  askHosts("pages", "defaults", (h) => { order.push(`${nameOf(h)}@${now - t6}`); return Promise.resolve({ answer: "x" }); }, [A1, A2]);
+  await runUntil(now + 10);
+  check(`(18) pages, the confirm's E6: the main host's late answer after the decision closes its window; the page at 66.6 s asks it first (${order.join(" ")})`, order.join(" ") === `A2@0 A1@${HEDGE_MS} A1@${tOpen + 66_600 - t6}`);
+  const busy = await scenario("pages", "defaults", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.busy }, U: { reply: { answer: "u" } } });
+  check(`(18) pages: every default busy is busy, the user's server not asked (${busy.asked}; ${show(busy)})`, busy.asked === "A1@0 A2@10" && busyOf(busy, A1, A2));
+  const dark = await scenario("pages", "defaults", { U: { reply: { answer: "u" } } });
+  check(`(18) pages: no default answered within U_WAIT_MS, the user's server is asked then (${dark.asked}; ${show(dark)})`, dark.asked === `A1@0 A2@${HEDGE_MS} U@${U_WAIT_MS}` && val(dark, "u", U));
+  const slowBusy = await scenario("pages", "defaults", { A1: { reply: REPLY.busy, after: 100 }, U: { reply: { answer: "u" } } });
+  check(`(18) pages: a default's 429 before U_WAIT_MS keeps the user's server out (${slowBusy.asked}; ${show(slowBusy)})`, !slowBusy.asked.includes("U@") && slowBusy.result === undefined);
+}
+// (19) the pages kind in askHosts's per-kind conditions, as for an unprovable read: the user's server's window in the
+// user's order (opened by its 429, and by a default answering a page first while it was asked first), and the default
+// order's preference window (the user's server decided a page every default failed by not working: the next page asks
+// it at HEDGE_MS, whether the defaults' failures came before or after its answer). Two pages in a row each.
+{
+  // Two requests `gap` ms apart, from a clean slate; `sN[name]` is { reply, after } or absent (silent).
+  const pair = async (first, s1, s2, gap = 2_000) => {
+    now += BACKUP_FIRST_MS + 1_000;
+    const t0 = now, order = [];
+    const read = (sc) => (h) => { order.push(`${nameOf(h)}@${now - t0}`); const x = sc[nameOf(h)]; return x ? new Promise((res) => setTimeout(() => res(x.reply), x.after ?? 10)) : new Promise(() => undefined); };
+    let r1, r2;
+    askHosts("pages", first, read(s1), HOSTS).then((r) => { r1 = r; });
+    await runUntil(t0 + gap);
+    askHosts("pages", first, read(s2), HOSTS).then((r) => { r2 = r; });
+    await runUntil(t0 + gap + 10_000);
+    return { order: order.join(" "), r1, r2 };
+  };
+  const ok = { reply: { answer: "a" } };
+  const u429 = await pair("user", { U: { reply: REPLY.busy }, A1: ok }, { U: ok, A1: ok });
+  check(`(19) pages, the user's order: the user's server's 429 opens no window, the next page asks it first (${u429.order})`, u429.order === "U@0 A1@10 U@2000" && u429.r2?.host === U);
+  const uDown = await pair("user", { U: { reply: REPLY.transport }, A1: ok }, { U: ok, A1: ok });
+  check(`(19) pages, the user's order: the user's server's transport failure puts it after the defaults for the next page (${uDown.order})`, uDown.order === "U@0 A1@10 A1@2000" && uDown.r2?.host === A1);
+  const beaten = await pair("user", { A1: ok }, { U: ok, A1: ok });
+  check(`(19) pages, the user's order: a default answering first while the user's server was asked first opens no window (${beaten.order})`, beaten.order === `U@0 A1@${HEDGE_MS} U@2000` && beaten.r2?.host === U);
+  const soon = await pair("defaults", { A1: { reply: REPLY.transport }, A2: { reply: REPLY.transport }, U: ok }, { U: ok });
+  check(`(19) pages, the default order: the user's server decided a page every default failed by transport; the next page asks it at HEDGE_MS (${soon.order})`, soon.order === `A1@0 A2@10 U@20 A2@2000 A1@${2000 + HEDGE_MS} U@${2000 + HEDGE_MS}` && soon.r2?.host === U);
+  const late = await pair("defaults", { A1: { reply: REPLY.transport, after: 5_000 }, A2: { reply: REPLY.transport, after: 4_000 }, U: ok }, { U: ok }, 6_000);
+  check(`(19) pages, the default order: the defaults' failures after the user's server's answer open the same window (${late.order})`, late.order === `A1@0 A2@${HEDGE_MS} U@${U_WAIT_MS} A2@6000 A1@${6000 + HEDGE_MS} U@${6000 + HEDGE_MS}` && late.r2?.host === U);
 }
 
 // (18) a request later() makes after the read was decided is no reply of the read: it moves no window, either way. The

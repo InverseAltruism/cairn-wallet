@@ -8,7 +8,7 @@
 //
 // Two halves, per the campaign's use-site rule (N24 class):
 //   (1) BEHAVIORAL units on the exported floorAdvance primitive.
-//   (2) SOURCE pins that prepare() actually uses it, after the sync, with the old raw-persist gone —
+//   (2) SOURCE pins that prepare() actually uses it, after the sync, with the old raw-persist gone:
 //       liveSpvSource builds its own vendored LightClient against real mainnet PoW (no injection seam;
 //       adding one to a fund path is forbidden over-engineering), so the wiring is pinned at the source
 //       in the repo's own idiom (cf. test/pentest.ts, test/spv-serializer.test.mjs).
@@ -41,7 +41,7 @@ ok("FLOOR_SLACK is a small positive cushion (not a disarmed clamp)", Number.isFi
 // ── (2) source pins: the primitive is APPLIED in prepare(), sync-gated, and the old line is gone ───
 const src = readFileSync(new URL("../src/core/namespv.ts", import.meta.url), "utf8");
 const pStart = src.indexOf("async prepare(maxEventHeight");
-const pEnd = src.indexOf("async blockAt(", pStart);
+const pEnd = src.indexOf("blockAt: (height", pStart);
 ok("prepare() body located", pStart > 0 && pEnd > pStart);
 const prep = src.slice(pStart, pEnd);
 
@@ -59,7 +59,7 @@ ok("the raw-tip floor assignment (the M9 defect) is gone from prepare()", !RAW_P
 // TSA-4 (Plan 75 P75-7): pin the floorAdvance ARGUMENT ORDER at the call site. floorAdvance(seenFloor, nodeTip,
 // verifiedTip) clamps the advance to verifiedTip + FLOOR_SLACK (PoW evidence). Swapping the 3rd arg to nodeTip
 // (floorAdvance(seenFloor, nodeTip, nodeTip)) re-arms the hostile-INFLATABLE floor while every behavioral unit
-// above still passes, so the call site itself must be pinned — with a NON-VACUITY control proving the regex
+// above still passes, so the call site itself must be pinned, with a NON-VACUITY control proving the regex
 // rejects the disarm shape (not merely that a floorAdvance call exists).
 const CALL = /floorAdvance\(\s*seenFloor\s*,\s*nodeTip\s*,\s*verifiedTip\s*\)/;
 ok("the floorAdvance call site passes verifiedTip (not nodeTip) as the PoW-clamp arg", CALL.test(prep));

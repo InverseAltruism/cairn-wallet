@@ -1,13 +1,14 @@
 // resolveName base-claim fallback (0.2.55 change, first pinned 0.2.56): the recipient path for
 // "send to a .csd name" fetches the UNTRUSTED base claim from the primary resolver and, on a
-// primary outage (network error / 5xx), falls back to clarvis — accepting only a POSITIVE answer
+// primary outage (network error / 5xx), falls back to clarvis, accepting only a POSITIVE answer
 // from the fallback (a 404 from a degraded second source must NOT definitively claim "not
 // registered"). The SPV verifyName step stays the trust anchor either way; here it is offline in
-// every case, so every result must carry verified:false — these tests pin the SOURCE-SELECTION
+// every case, so every result must carry verified:false; these tests pin the SOURCE-SELECTION
 // logic, not the trust. Money path: a wrong answer here routes a send.
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
+import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? pass++ : (fail++, console.error("  ✗ " + n)); if (c) console.log("  ✓ " + n); };
@@ -15,7 +16,7 @@ const check = (n, c) => { c ? pass++ : (fail++, console.error("  ✗ " + n)); if
 const ADDR = "0x" + "ab".repeat(20);
 // URL-routed stub: `primary` / `clarvis` are handlers for the respective /cairnx/resolve hits;
 // everything else (the SPV verify machinery, name-history, headers) gets a hard failure so
-// verifyName degrades to its caught "verification unavailable" path — deliberate: these tests
+// verifyName degrades to its caught "verification unavailable" path, deliberately: these tests
 // isolate base-claim source selection.
 function mkResolveStub({ primary, clarvis }) {
   const stats = { primary: 0, clarvis: 0 };
@@ -36,7 +37,13 @@ const boom = () => { throw new Error("network down"); };
 
 const origFetch = globalThis.fetch;
 try {
-  const mkWallet = async () => { const w = new Wallet(memoryStore()); await w.create("super-secret-pw"); return w; };
+  // Each case is its own scenario: the clock moves past the hosts' 60 s windows (hosts.ts keeps them for the worker), so
+  // a window a case's offline name check opened (its 500s on the light source's reads) does not order the next case's
+  // /resolve.
+  const realNow = Date.now;
+  let skew = 0;
+  Date.now = () => realNow() + skew;
+  const mkWallet = async () => { skew += BACKUP_FIRST_MS + 1_000; const w = new Wallet(memoryStore()); await w.create("super-secret-pw"); return w; };
 
   // 1. healthy primary answers; clarvis is never consulted
   {
@@ -44,10 +51,10 @@ try {
     globalThis.fetch = fetch;
     const w = await mkWallet();
     const r = await w.resolveName("alice");
-    check("healthy primary resolves (addr surfaced, verified:false — SPV offline here)", r.ok === true && r.addr === ADDR && r.verified === false);
+    check("healthy primary resolves (addr surfaced, verified:false, SPV offline here)", r.ok === true && r.addr === ADDR && r.verified === false);
     check("fallback not consulted when the primary answers", stats.clarvis === 0 && stats.primary === 1);
   }
-  // 2. a primary 404 is DEFINITIVE — no fallback shopping for a different answer
+  // 2. a primary 404 is DEFINITIVE: no fallback shopping for a different answer
   {
     const { fetch, stats } = mkResolveStub({ primary: s404, clarvis: okBody });
     globalThis.fetch = fetch;
@@ -72,7 +79,7 @@ try {
     const r = await w.resolveName("alice");
     check("primary network error falls back to clarvis", r.ok === true && r.addr === ADDR);
   }
-  // 5. clarvis 404 during a primary outage is NOT trusted as 'not registered' — retryable failure
+  // 5. clarvis 404 during a primary outage is NOT trusted as 'not registered': a retryable failure
   {
     const { fetch } = mkResolveStub({ primary: s500, clarvis: s404 });
     globalThis.fetch = fetch;

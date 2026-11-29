@@ -6,11 +6,13 @@
 // with no server's subset in its place. (3) a record above the verified tip at or below the served tip is such a read
 // too: no recovery to the lagging server's holding. (4) a server's own replay that is short inside the recovery ends
 // it unverified: a server that withholds a transfer and pads past the hint cap does not verify the seller because the
-// honest server's read failed. (5) a second server's hint naming an unsigned transaction, or (6) one whose signer
-// does not own the coin it spends, is a record the chain refutes: the recovery still proves the honest winner.
+// honest server's read failed. (5) a second server's hint naming an unsigned transaction on the coinbase outpoint is a
+// record the chain refutes: the recovery still proves the honest winner. (6) one whose first input spends a real coin
+// unsigned, or signed by a key that does not own the coin, exists on no chain, so its body was altered and no host
+// served it whole (spvbind.ts bodyAltered, test/spv-body-hosts.test.mjs): the check is short, no recovery.
 // Paired honest paths: two agreeing clean sources verify as a strong two-source result; headers covering the record
 // prove the current address. Mutations: MUTATE_SOLO_SHORT removed fails (4); MUTATE_BIND_SHORT removed fails (4)'s
-// body case; every signer-bind refusal made short fails (5) and (6).
+// body case; every signer-bind refusal made short fails (5); no altered body made short fails (6).
 // Run: npx tsx test/namespv-union-throw.test.mjs
 import assert from "node:assert/strict";
 import { verifyNameUnion } from "../src/core/namespv.ts";
@@ -115,15 +117,21 @@ await test("honest: headers covering the record prove the current address, the l
   const signed = proposeTx({ ...pick(buildNameClaim({ name: "zzother" })), priv: key, outputs: feeOut() });
   const { txid: _t, ...body } = signed;
   const unsigned = nodeTx({ ...body, inputs: [{ ...body.inputs[0], script_sig: "0x" }] });
+  const onCoinbase = nodeTx({ ...body, inputs: [{ prev_txid: "0x" + "00".repeat(32), vout: 0xffffffff, script_sig: "0x" }] });
   const notOwner = proposeTx({ ...pick(buildNameClaim({ name: "zzother2" })), priv: key, outputs: feeOut(), prevScriptPubkey: "0x" + "d1".repeat(20) });
-  const rw = world([{ height: 33700, tx: claim }, { height: 33710, tx: nset }, { height: 33720, tx: unsigned }, { height: 33730, tx: notOwner }]);
+  const rw = world([{ height: 33700, tx: claim }, { height: 33710, tx: nset }, { height: 33720, tx: unsigned }, { height: 33730, tx: notOwner }, { height: 33740, tx: onCoinbase }]);
   const good = { ...history, events: rw.hints.slice(0, 2) };
-  for (const [label, bad] of [["an unsigned transaction", rw.hints[2]], ["a transaction whose signer does not own the coin", rw.hints[3]]]) {
-    await test(`a second server's hint naming ${label}: the recovery still proves the honest winner`, async () => {
+  await test("a second server's hint naming an unsigned transaction on the coinbase outpoint: the recovery still proves the honest winner", async () => {
+    const r = await verifyNameUnion(NAME, sources, source(rw.blocks, 33800), mkFetch({ [PRIM]: good, [CLAR]: { ...good, events: [...good.events, rw.hints[4]] } }));
+    assert.equal(r.verified, true, `expected recovery, got: ${r.reason}`);
+    assert.equal(r.addr, TARGET);
+    assert.equal(r.soleSource, true);
+  });
+  for (const [label, bad, why] of [["an unsigned spend of a real coin", rw.hints[2], /couldn't be authenticated/], ["a spend signed by a key that does not own the coin", rw.hints[3], /does not own the coin/]]) {
+    await test(`a hint naming ${label}, as only an altered body shows it: short, no server's subset recovers`, async () => {
       const r = await verifyNameUnion(NAME, sources, source(rw.blocks, 33800), mkFetch({ [PRIM]: good, [CLAR]: { ...good, events: [...good.events, bad] } }));
-      assert.equal(r.verified, true, `expected recovery, got: ${r.reason}`);
-      assert.equal(r.addr, TARGET);
-      assert.equal(r.soleSource, true);
+      assert.equal(r.verified, false, `got ${r.addr} verified`);
+      assert.match(r.reason ?? "", why);
     });
   }
 }
