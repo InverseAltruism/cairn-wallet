@@ -199,8 +199,8 @@ test/provider-discovery.test.mjs pins the discovery part.
 ### Hosts (`hosts.ts`)
 
 `askHosts(kind, first, read)` asks the hosts of `sources.ts` for one read and returns what `TABLE` decides: per
-kind (unprovable, proven, names, pages; a submit goes through `submitEach`, a fixed-host request through `netFetch` on
-its one base) and reply class (transport, timeout, redirect, 5xx, busy, malformed,
+kind (unprovable, proven, names; a submit goes through `submitEach`, a fixed-host request through `netFetch` on its
+one base) and reply class (transport, timeout, redirect, 5xx, busy, malformed,
 proof, answer), an answer, the next host, busy or wrong, as the WL3 design's ordering rule sets them. `first` (the
 defaults, or the user's server) is chosen at the call site and never read from storage: the account reads in
 `node.ts` (a review's tip, proposals, the balance, a spend's coin list, the merge preview) pass `sources.ts`
@@ -212,21 +212,19 @@ reads, a merge row's balance included, keep the defaults. With three or more def
 failing after the second was started leaves the third to its `HEDGE_MS`. Three windows, each 60 s and kept in the
 worker's memory: the main host last among the defaults after it failed a hedged read or another default answered
 first; in the default order and per kind, the user's server asked at `HEDGE_MS` instead of `U_WAIT_MS` (still only
-while every default reply admits it) after it decided an unprovable read or a header page every default failed by transport,
+while every default reply admits it) after it decided an unprovable read every default failed by transport,
 timeout, redirect or 5xx, those failures coming before its answer or after it (any default answer ends it); in the user's order, the user's server after the defaults,
 asked whatever their classes, after it gave a hedged read no answer (a proven read: only transport, timeout,
-redirect or 5xx) or a default answered an unprovable read first (its answer ends it). The decision
+redirect or 5xx) or a default answered first (its answer ends it). The decision
 aborts no request, so a late answer still moves the windows; a read's signal aborts only when the caller stops that
 host (`later()`), and a stopped request is no reply: it moves no window; nor does a request `later()` makes after
 the decision, in either direction (the windows move on the replies the read weighed). `setUserHost` stores a frozen copy by the
 URL's origin and refuses a default's origin however it is spelt. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
 the last default reply once a default answered; a proven read opens the main-host-last window only on the main
-host's transport, timeout, redirect or 5xx. A header page (pages) is hedged as a proven read is, a 429 on it is busy
-and a malformed page wrong (neither admits a user's server), a user's server is asked for it once no default answered
-within `U_WAIT_MS` and none answered busy, and it opens the main-host-last window and the user's server's window only
-on not-working classes, as a proven read does: a 429 or a malformed page moves none of the wallet's other reads.
-Header pages keep the default order whatever `first()` says: the user's server first covers the account reads and
-submits, and the light client's chain is rule H's (test/spv-pages-hosts.test.mjs 16). With no default a user's server is asked at once, and with no host the
+host's transport, timeout, redirect or 5xx. `mainNotWorking()` says whether that window was opened by the main host
+not working (its transport, timeout, redirect or 5xx on a hedged read, no answer since, within `BACKUP_FIRST_MS`), not
+merely by another default answering first; the light source's header page runs read it (test/hosts-table.test.mjs
+21). With no default a user's server is asked at once, and with no host the
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
 refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5xx and a 4xx as busy with its
 Retry-After, another error carrying a numeric HTTP error `status` (the vendored `CsdClient` throws those) the same
@@ -350,24 +348,13 @@ Beside it:
     would set the verifier's height and buys no check), with the default RPC and a default API (a stored second-host
     API is the same list); a node on this computer is the one host of the tip, bodies and spent coins, a loopback API
     of the pages. The tip is an unprovable read. Header pages: one host per run of the runner (and per chunk
-    acquisition), the first host that answers one of its pages. Each page before then is asked down the list, where a
-    read never waits: a 429 is a busy reply at once (the next default is asked, the user's server is not), a 502 or 503
-    a 5xx at once. A default that answered 429 is then asked again by itself when its own wait has passed (its
-    Retry-After, capped at 15 s, or the ladder's step: 1.2, 2.4, 4.8, 9.6, 19.2 and 23.8 s), whatever the other hosts
-    are doing, so a silent host costs the page nothing (another 4xx is that host's answer for the range: with no 429
-    the page fails at once); one that answered 502 or 503 while none answered 429, by 1.2 s steps (a host down by
-    transport or timeout is not asked again); six times at most. The page is the first answer from any of them. A page
-    another host answered first is taken from the run's host's own request and its own retries, never asked of it a
-    second time while it is answering. Once the run has its host every later page goes to it alone, by its ladder (a
-    502 or 503 by 1.2 s steps); still failing, the run fails with that failure, its pages kept, and the next run asks
-    the list again, a host whose run ended busy last among the defaults for that run only
-    (test/spv-pages-hosts.test.mjs 6 and 18). No page moves to another host mid-run. A run whose host's chain the
-    reseed refuses (its pages link nowhere the wallet verified, or it holds no more work than the held chain) ended in
-    that host's fault: while another default is not so marked, the host is set aside for 60 s (no run of pages) and a
-    new run asks the next default by its own state, a lookup's or the background's alike, and the background does not
-    back off. A lookup fails only once every default has had its turn. A break alone marks nothing: an honest host's
-    chain after a reorg does not link onto the held tip either, and its reseed is adopted
-    (test/spv-hostile-hosts.test.mjs).
+    acquisition), taken from the list: the defaults, the main host last while `mainNotWorking()`, then a user's server.
+    A 429 or a 502/503 is retried on that host as with one host (Retry-After capped at 15 s, else 1.2 to 7.2 s steps,
+    six retries); the run moves to the next host, for that page and the rest of the run, only when its host is not
+    working (transport, timeout, redirect, or a 5xx after those retries), never on a 429, another 4xx, a malformed page
+    or a chain the wallet refuses, which fail the run as with one host. With the main host throttling, the second host
+    is asked no page; with it down, the second carries the run (test/spv-light-hosts.test.mjs,
+    test/spv-hostile-hosts.test.mjs).
     Block bodies and spent coins are proven reads: the bind (`spvbind.ts` `bindBlock`, with the signers of the records
     the caller needs) and the source transaction's txid recompute run inside each host's read, so a body that fails
     them is taken from the next host. A record whose first input spends a real coin while the body shows it unsigned
@@ -529,8 +516,8 @@ entry.
   read after a short gate answer) shows no pending spend of this account. Every submit goes to both at once. A
   loopback RPC has no second host. A seal's reveal reads the headers to the commit's height and one block body.
 - Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains, /api/headers at 15 s with
-  Retry-After-aware 429 (1.2 to 23.8 s steps, 61 s in all, without it) and 502/503 backoff, the second host's
-  /api/headers for a run whose first page the main host did not answer within 1.5 s, failed or answered busy, at most five header pages in flight per sync of a source (`IN_FLIGHT`,
+  Retry-After-aware 429 and 502/503 backoff, the second host's /api/headers for a run whose host stopped working (or
+  first while the main host is not working), at most five header pages in flight per sync of a source (`IN_FLIGHT`,
   adapting to the link), one background header run per 60 s (`BACKGROUND_GAP_MS`), none offline or with Save-Data,
   none for 2 to 32 minutes after a refused background reseed (`RESEED_BACKOFF_MS`, `RESEED_BACKOFF_MAX_MS`), and no
   background page while a foreground request is in flight or within 250 ms of one (`QUIET_MS`, `netgate.ts`).

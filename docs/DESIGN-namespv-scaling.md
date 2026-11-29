@@ -92,8 +92,8 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
   op, so a lookup's or a fill's reads (a chunk acquisition, a sealed read) run between pages. A page's ingest and the
   rebase's re-ingest of the held headers (once the client holds 65,536) yield to the worker's other tasks every 128
   headers (`ingestSliced`), through a MessageChannel task (a nested `setTimeout(0)` waits 4 ms in Chrome; in Node, the
-  tests' runtime, through `setImmediate`), so a balance or a send is answered between slices (netgate 1 and 2). Each request keeps its own ladder (15 s, Retry-After on 429 capped at 15 s, without it
-  1.2, 2.4, 4.8, 9.6, 19.2 and 23.8 s, the 502 and 503 retries); a page that fails fails the sync once the pages below it are ingested, and the other pages of its
+  tests' runtime, through `setImmediate`), so a balance or a send is answered between slices (netgate 1 and 2). Each request keeps its own ladder (15 s, Retry-After on 429, the 502 and
+  503 retries); a page that fails fails the sync once the pages below it are ingested, and the other pages of its
   window are cancelled. A request's signal follows the source's, its window's and its own timeout through one helper
   (`following`, netgate.ts, which node.ts's reads use too), not `AbortSignal.any`, which not every engine the manifest admits has; the listeners it adds go when
   the request settles (test/namespv-no-signal-any.test.mjs). After each window the verified tail is persisted (a detached write), so a worker stopped
@@ -177,12 +177,10 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
   verified, none recovered). A second drop during that retry leaves the address unverified with the caution, where
   0.3.5 verified it (test/name-source-dropped.test.mjs 1 to 2b, test/spv-endpoint-race.test.mjs 5 to 5c). A buy
   keeps the refusal. A restore or catch-up parked on the
-  unlock signal ends without work. The headers of one run and its reseed therefore come from one host: with a default
-  API the run's first host to answer one of its pages, each page before then asked down `hostList()` (askHosts
-  "pages", a 429 a busy reply at once), a page another host answered first asked again of the run's host, and every
-  later page from that host alone (a run that fails there leaves the next run to ask the list, the host whose run
-  ended busy last, and a host whose chain the reseed refused set aside for 60 s while another default is not); with a
-  loopback API that host. A change of the configured API or RPC builds a new source.
+  unlock signal ends without work. The headers of one run and its reseed therefore come from one host at a time: with a
+  default API the first of the defaults (the main host last while it is not working, hosts.ts `mainNotWorking`) and
+  then a user's server, the run moving to the next only when its host stops working (a 429 is waited out on it); with
+  a loopback API that host. A change of the configured API or RPC builds a new source.
 
 The width was decided on a modelled link, measured on 2026-11-23 (all hosts sharing one rate, six connections per
 origin, 40 ms each way, the wallet's own timeouts; the 2026-11-21 recording of `/api/headers`; raw data outside the

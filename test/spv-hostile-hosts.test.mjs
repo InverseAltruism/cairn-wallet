@@ -1,26 +1,17 @@
-// A lookup fails only when every default has had its turn. The main host answers 429 on header pages for the first
-// 60 s (a page in the user's browser spent the per-address budget; no Retry-After) while the second default is hostile
-// or broken; the same name lookup (home.csd) on one source and store, on a virtual clock. The base (one host for
-// header pages, 2a's master) verifies each of (a), (c) and (d) from the main host at 62.4 s.
-//   (a) the second's pages above the held tip do not link: its run ends in its own fault (the reseed refuses its
-//       chain), it is set aside for the pages window and the next run asks the main host by its own wait: verified at
-//       the base's time, the second serving one run's pages (with its one reseed) and none to the later lookups.
-//   (c) every request to the second refused: verified at the base's time.
-//   (d) the second silent: the main host is asked again by its own wait while the second's first page is pending:
-//       verified at the base's time, the silent host costing nothing.
-//   (b1) the second serves a valid lighter chain forked AT the held tip (147,000): a valid extension of the held chain
-//        is taken as from any default (the light client's trust model); the name's reads fail closed while it is held
-//        (its blocks are not on the node) and the next background run, the main host no longer busy, puts the real
-//        chain back (the main host's break is judged by its reseed, never by the break alone).
-//   (b2) the second's lighter chain forks BELOW the held tip (151,550) at 151,000, to the real tip's height or above
-//        it, the main host busy: the reseed's adoption rule (more work and a taller tip) refuses it, the held chain is
-//        kept, the second is set aside and the background does not back off; at 70 s the run reaches the real tip.
-//   (e) honest pairs: the main host down and the second honest, verified from the second at once (as 2b's head
-//       before these rules); both throttled, the page comes from the first host whose own wait has passed and that
-//       answers, never later than the larger of the two waits.
-// Mutations (each red): set-aside off in the runner (a); a refused reseed judged without its class (a: the lookup
-// fails); the set-aside host kept in the next run's list (a: its pages asked again); the main host not asked again
-// while the second's first page is pending (d); the background's refused chain backs off instead (b2).
+// The second default while the main host throttles or is down, on one source and store and the virtual clock (the
+// production liveSpvSource of the cut-table bundle, home.csd's real blocks). A run of header pages has one host; a 429
+// is waited out on it, as master waits on its one host; only a host that is not working moves the run. Master (one
+// host for header pages) verifies (a) at 62.4 s with 38 page requests to the main host.
+//   (a) the main host answers 429 on header pages for 60 s (no Retry-After) while the second default serves pages that
+//       do not link, refuses every request, never answers, or serves a valid lighter chain forked at the held tip:
+//       each check verifies at master's 62.4 s with master's 38 page requests, the second asked no page.
+//   (b) the main host down (every request refused), the second honest: verified from the second at once.
+//   (c) the main host down, the second's pages not linking: the check fails closed, as on master.
+//   (d) the accepted cost: the main host failed the tip read once (its window open) and works again, while the second
+//       answers 429 on every page: the runs wait out the second's ladder and the check fails at 75.6 s, as master does
+//       on a throttled main host, the main host asked no page meanwhile.
+// Mutations (each red): a 429 moving the run (a); the main host first whatever its window (b's later runs, d); the run
+// not moving on a host that is not working (b).
 // Run: npx tsx test/spv-hostile-hosts.test.mjs   (offline: every request is answered here, virtual time)
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -116,7 +107,7 @@ const forgedPage = (chain, page) => {
   for (let h = from; h < from + n; h++) { const r = h > chain.fork ? chain.rows.get(h) : fx.row(h); if (!r) return json(502, { ok: false }); rows.push(r); }
   return json(200, { ok: true, from, count: n, headers: rows });
 };
-async function wallet(held, a2) {
+async function wallet(held, a2, { busy = true } = {}) {
   vnow += 600_000;
   timers.clear();
   weak.clear();
@@ -131,7 +122,7 @@ async function wallet(held, a2) {
   if (err) throw err;
   log = [];
   const t0 = vnow;
-  throttleFrom = vnow;
+  if (busy) throttleFrom = vnow;
   const at = (ms) => { vnow = Math.max(vnow, t0 + ms); };
   const lookup = async () => {
     const mark = log.length, start = vnow;
@@ -145,78 +136,50 @@ async function wallet(held, a2) {
   const header = async (h) => { const x = await src.hashAt(h); return x === fx.hashOf(h) ? "real" : x ? "FORGED" : "none"; };
   return { lookup, background, header, at };
 }
-const BASE_MS = 62_400;
+const MASTER_MS = 62_400, MASTER_PAGES = 38;
 const said = (r) => `${r.verified ? "verified" : `not verified (${String(r.reason).slice(0, 90)})`} after ${r.ms} ms; pages A1 ${r.a1}, A2 ${r.a2}`;
-
+const nolink = async (path, page) => {
+  if (!page) return null;
+  const r = await (await fixtureFetch(A1 + path)).json();
+  if (Array.isArray(r.headers)) r.headers = r.headers.map((x) => (x.height > 147000 ? { ...x, header: { ...x.header, prev: "0x" + "11".repeat(32) } } : x));
+  return json(200, r);
+};
 {
-  // (a) the second's pages above the held tip do not link
-  const w = await wallet(147000, async (path, page) => {
-    if (!page) return null;
-    const r = await (await fixtureFetch(A1 + path)).json();
-    if (Array.isArray(r.headers)) r.headers = r.headers.map((x) => (x.height > 147000 ? { ...x, header: { ...x.header, prev: "0x" + "11".repeat(32) } } : x));
-    return json(200, r);
-  });
-  const l1 = await w.lookup(), l2 = await w.lookup(), l3 = await w.lookup();
-  check(`(a) the second's pages do not link: lookup 1 ${said(l1)} (base: verified after ${BASE_MS} ms, A2 0); lookups 2 and 3 ${said(l2)}; ${said(l3)}`,
-    l1.verified && l1.ms <= BASE_MS && l1.a2 > 0 && l2.verified && l3.verified && l2.a2 === 0 && l3.a2 === 0 && (await w.header(148966)) === "real");
-}
-{
-  // (c) the second refuses every request
-  const w = await wallet(147000, async () => { throw new TypeError("fetch failed (refused)"); });
-  const l1 = await w.lookup();
-  check(`(c) the second refused: lookup 1 ${said(l1)} (base: verified after ${BASE_MS} ms)`, l1.verified && l1.ms <= BASE_MS);
-}
-{
-  // (d) the second silent: its requests end only by their own timeout
-  const w = await wallet(147000, (path, page, init) => new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason), { once: true })));
-  const l1 = await w.lookup();
-  check(`(d) the second silent: lookup 1 ${said(l1)}, the first page from ${l1.first} (base: verified after ${BASE_MS} ms)`, l1.verified && l1.ms <= BASE_MS && l1.first === "A1");
-}
-{
-  // (b1) the second's valid lighter chain forked at the held tip
   const chain = await lighter(147000, 80, Infinity, Number(fx.headerOf(TIP).time) + 7000);
-  const w = await wallet(147000, async (path, page) => {
-    if (path.endsWith("/tip")) return json(200, { height: chain.tip, hash: chain.rows.get(chain.tip).hash });
-    return page ? forgedPage(chain, page) : null;
-  });
-  const l1 = await w.lookup(), held1 = await w.header(148966);
-  w.at(70_000);
-  const l4 = await w.lookup();
-  w.at(130_000);
-  await w.background();
-  const l5 = await w.lookup(), held5 = await w.header(148966);
-  check(`(b1) a lighter chain forked at the held tip (to ${chain.tip}): lookup 1 ${said(l1)}, the header at 148966 ${held1}; at 70 s ${said(l4)}; after the background run at 130 s ${said(l5)}, the header ${held5}`,
-    !l1.verified && /fail-closed/.test(String(l1.reason)) && held1 === "FORGED" && !l4.verified && l5.verified && held5 === "real");
-}
-for (const [label, ftip] of [["to the real tip's height", TIP], ["above the real tip", TIP + 50]]) {
-  // (b2) the second's lighter chain forked below the held tip, the main host busy
-  const chain = await lighter(151000, 40, ftip, Math.floor(realDateNow() / 1000) + 7000);
-  const w = await wallet(151550, async (path, page) => {
-    if (path.endsWith("/tip")) return json(200, { height: chain.tip, hash: chain.rows.get(chain.tip).hash });
-    return page ? forgedPage(chain, page) : null;
-  });
-  const a2 = await w.background(), held = await w.header(151200), top = await w.header(TIP);
-  const l1 = await w.lookup();
-  w.at(70_000);
-  const a2later = await w.background(), top2 = await w.header(TIP), held2 = await w.header(151200);
-  check(`(b2) a lighter chain forked below the held tip ${label} (to ${chain.tip}), the main host busy: the background run asked the second ${a2} pages, the header at 151200 ${held}, at ${TIP} ${top}; a lookup ${said(l1)}; the run at 70 s asked the second ${a2later}, the header at ${TIP} ${top2}, at 151200 ${held2}`,
-    chain.tip === ftip && a2 > 0 && held === "real" && top === "none" && l1.verified && a2later === 0 && top2 === "real" && held2 === "real");
+  const modes = [
+    ["pages that do not link", nolink],
+    ["every request refused", async () => { throw new TypeError("fetch failed (refused)"); }],
+    ["no answer", (path, page, init) => new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason), { once: true }))],
+    [`a lighter chain forked at the held tip (to ${chain.tip})`, async (path, page) => (path.endsWith("/tip") ? json(200, { height: chain.tip, hash: chain.rows.get(chain.tip).hash }) : page ? forgedPage(chain, page) : null)],
+  ];
+  for (const [label, a2] of modes) {
+    const w = await wallet(147000, a2);
+    const l1 = await w.lookup();
+    check(`(a) the main host throttled, the second: ${label}: ${said(l1)} (master: verified after ${MASTER_MS} ms, A1 ${MASTER_PAGES})`,
+      l1.verified && l1.ms === MASTER_MS && l1.a1 === MASTER_PAGES && l1.a2 === 0 && (await w.header(148966)) === "real");
+  }
 }
 {
-  // (e) the main host down, the second honest
-  const w = await wallet(147000, async () => null);
+  const w = await wallet(147000, async () => null, { busy: false });
   route = async (who) => (who === "A1" ? Promise.reject(new TypeError("fetch failed (the main host down)")) : null);
-  const l1 = await w.lookup();
-  check(`(e) the main host down, the second honest: lookup 1 ${said(l1)}, the first page from ${l1.first}`, l1.verified && l1.first === "A2" && l1.ms <= 3_000);
+  const l1 = await w.lookup(), l2 = await w.lookup();
+  check(`(b) the main host down, the second honest: ${said(l1)}, the first page from ${l1.first}; a second check ${said(l2)}`, l1.verified && l1.first === "A2" && l1.ms <= 3_000 && l2.verified);
 }
-for (const [label, until, retry] of [["the second for 20 s, Retry-After 5", 20_000, "5"], ["both for the whole minute, the second's Retry-After 15", 60_000, "15"]]) {
-  // (e) both hosts throttled
-  let from = 0;
-  const w = await wallet(147000, async (path, page) => (page && vnow - from < until ? json(429, { ok: false }, { "retry-after": retry }) : null));
-  from = vnow;
+{
+  const w = await wallet(147000, nolink, { busy: false });
+  route = async (who, path, page) => (who === "A1" ? Promise.reject(new TypeError("fetch failed (the main host down)")) : nolink(path, page));
   const l1 = await w.lookup();
-  check(`(e) both throttled (the main host for 60 s, ladder; ${label}): lookup 1 ${said(l1)}, the first page from ${l1.first} (base: ${BASE_MS} ms; bound: the base's time and the second's window plus its Retry-After)`,
-    l1.verified && l1.ms <= Math.min(BASE_MS, until + Number(retry) * 1000) && (until < 60_000 ? l1.first === "A2" : true));
+  check(`(c) the main host down, the second's pages not linking: ${said(l1)}`, !l1.verified && /fail-closed/.test(String(l1.reason)) && (await w.header(148966)) !== "FORGED");
+}
+{
+  let tipOnce = true;
+  const w = await wallet(147000, async (path, page) => (page ? json(429, { ok: false }) : null), { busy: false });
+  route = async (who, path, page) => {
+    if (who === "A1" && path.endsWith("/tip") && tipOnce) { tipOnce = false; throw new TypeError("fetch failed (a blip)"); }
+    return who === "A2" && page ? json(429, { ok: false }) : null;
+  };
+  const l1 = await w.lookup();
+  check(`(d) the main host's window open after a blip, the second throttled: ${said(l1)} (master on a throttled main host: fails after 75600 ms)`, !l1.verified && /429/.test(String(l1.reason)) && l1.ms === 75_600 && l1.a1 === 0);
 }
 
 done("spv-hostile-hosts");

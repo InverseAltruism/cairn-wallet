@@ -43,7 +43,7 @@ import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "
 import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
-import { askHosts, BACKUP_FIRST_MS, replyOfError, type HostReply } from "./hosts.js";
+import { askHosts, mainNotWorking, replyOfError, type HostReply } from "./hosts.js";
 import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
 
 
@@ -607,12 +607,6 @@ const REBASE_SPAN = 16 * SPV_CHUNK;
 export const IN_FLIGHT = 5;
 /** A header request's timeout, above the server's 10 s deadline. */
 const HEADERS_TIMEOUT_MS = 15_000;
-/** The waits before each retry of a page a host answered 429 without Retry-After: 1.2 s, doubling, and a last step that
- *  ends the ladder 61 s after the first 429, past the 60 s window of
- *  the front door's per-address budget; then the page is busy and its run fails. */
-export const PAGE_429_LADDER_MS: readonly number[] = [1_200, 2_400, 4_800, 9_600, 19_200, 23_800];
-/** A page's wait after a 429: the host's Retry-After (seconds, capped at 15 s) when it gave one, else the ladder's step. */
-const pageWait = (retryAfter: number, step: number): number => (retryAfter > 0 ? Math.min(retryAfter * 1000, 15_000) : PAGE_429_LADDER_MS[step] ?? PAGE_429_LADDER_MS[PAGE_429_LADDER_MS.length - 1]!);
 /** The pages in flight grow by one after a page that answered within this, and fall back to one after a timeout. */
 export const WIDEN_WITHIN_MS = HEADERS_TIMEOUT_MS / 4;
 /** The background's reseed runs from the newest seal, or from the table while the held tip is at most this far above
@@ -693,19 +687,16 @@ function verifyChunk(records: Uint8Array, spec: ChunkSpec): void {
   verifyLinkedRecords(records, { firstHeight: spec.firstHeight, firstHash: spec.firstHash, prevHash: spec.prevHash, lastHash: spec.lastHash, lastHeight: spec.lastHeight });
 }
 
-// A chain the wallet refused (its pages fail the checks, a checkpoint or the work comparison): the host that served it
-// is at fault for that run (the runner's setAside). The message is not a class: "headers" in it reads as transient.
-class ChainRefused extends Error {}
 const pinRefusal = (height: number, e: unknown) =>
-  new ChainRefused(`the wallet could not match the chain to its built-in checkpoints (height ${height}); update the wallet or try again later. ${(e as Error)?.message ?? e}`);
+  new Error(`the wallet could not match the chain to its built-in checkpoints (height ${height}); update the wallet or try again later. ${(e as Error)?.message ?? e}`);
 // The header may also be forged (the time check runs before PoW), so the copy says what was seen, not who is wrong.
 const clockRefusal = (detail: string) =>
   new Error(`a block header is dated more than 2 hours ahead of this computer's clock. If the clock is behind, set it correctly and try again (${detail})`);
 // The light client's own reason ("invalid PoW at N") is logged, not shown.
 const headersRefusal = (headersBase: string, verified: number) =>
-  new ChainRefused(`the wallet could not verify the block headers from ${headersBase} above height ${verified}: they do not pass the chain's checks. Try again later.`);
+  new Error(`the wallet could not verify the block headers from ${headersBase} above height ${verified}: they do not pass the chain's checks. Try again later.`);
 const lessWorkRefusal = (headersBase: string, anchor: number, current: number) =>
-  new ChainRefused(`the block headers from ${headersBase} above height ${anchor} carry less proof of work than the chain this wallet already verified to height ${current}; the wallet keeps its verified chain. Try again later.`);
+  new Error(`the block headers from ${headersBase} above height ${anchor} carry less proof of work than the chain this wallet already verified to height ${current}; the wallet keeps its verified chain. Try again later.`);
 const PIN_MISMATCH = /checkpoint mismatch at (\d+)/;
 
 /**
@@ -854,30 +845,29 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // The /api/headers endpoint is budget-limited (DOS-HDR-1) and deadline-bounded (it answers a clean
   // 502 at ~10s instead of grinding on a slow indexer). A legit cold sync paces itself:
   //  - 429 (budget) → sleep the server's own Retry-After hint (capped 15s; it says when the window
-  //    resets); without one (CORS hides it unless exposed), PAGE_429_LADDER_MS, which spans the 60 s budget window;
+  //    resets; the old fixed 1.2s×n ladder maxed ~25s and could NOT span a 60s budget window);
   //  - 502/503 (deadline/data-availability hiccup) → short ladder retry: our aborted request left
   //    stragglers warming the server's header cache, so the retry is cheap and usually instant.
   // Every retried header is still fully re-verified (PoW/prev-link/LWMA) downstream; retrying
   // transport carries zero trust. After bounded retries we still THROW → verify fails closed.
   // Client timeout 15s sits ABOVE the server's 10s deadline (the server answers first by design).
   // `cancel` ends the request and its retries with the window that asked for it; the source's own signal ends them all.
-  // One host's header pages (`base` its origin): the page function a run on that host uses. With `ladder` a 429 is
-  // retried on this host by its Retry-After (capped at 15 s) or PAGE_429_LADDER_MS from step `from0`, and a 502 or 503
-  // by 1.2 s steps; without it a read never waits or retries: a 429 or a 5xx is thrown at once with its status (and the
-  // Retry-After seconds), so a host loop reads it the moment the host answers.
-  const headersFrom = (base: string, ladder = true, from0 = 0) => async (from: number, count: number, cancel?: AbortSignal): Promise<{ header: BlockHeader; hash: string }[]> => {
+  // One host's header pages (`base` its origin), retried there as above; a failure keeps its status for replyOfError.
+  const headersFrom = (base: string) => async (from: number, count: number, cancel?: AbortSignal): Promise<{ header: BlockHeader; hash: string }[]> => {
     const stops = [opts.signal, cancel].filter((x): x is AbortSignal => !!x);
-    for (let attempt = from0; ; attempt++) {
+    for (let attempt = 0; ; attempt++) {
       if (!live()) throw dropped();
       if (cancel?.aborted) throw new Error("/api/headers request aborted with its window");
       const call = following(stops);
       try {
         const r = await netFetch(`${base}/api/headers/${from}/${count}`, { signal: call.signal, timeoutMs: HEADERS_TIMEOUT_MS });
-        const ra = r.status === 429 ? Number(r.headers.get("retry-after")) || 0 : 0;
-        if (r.status === 429 && ladder && attempt < 6) { await pause(pageWait(ra, attempt), stops); continue; } // MUTATE_LADDER
-        if ((r.status === 502 || r.status === 503) && ladder && attempt < 6) { await pause(1200 * (attempt + 1), stops); continue; } // MUTATE_5XX_IN_READ
-        // The text is the one a refusal shows; the status lets askHosts read the reply (hosts.ts replyOfError).
-        if (!r.ok) throw Object.assign(new Error(`/api/headers ${r.status}`), { status: r.status, ...(ra > 0 ? { retryAfter: ra } : {}) });
+        if (r.status === 429 && attempt < 6) {
+          const ra = Number(r.headers.get("retry-after")) || 0;
+          await pause(Math.min(ra > 0 ? ra * 1000 : 1200 * (attempt + 1), 15_000), stops);
+          continue;
+        }
+        if ((r.status === 502 || r.status === 503) && attempt < 6) { await pause(1200 * (attempt + 1), stops); continue; }
+        if (!r.ok) throw Object.assign(new Error(`/api/headers ${r.status}`), { status: r.status });
         const rows = (await r.json())?.headers;
         if (!Array.isArray(rows) || rows.length !== count) throw new Error("/api/headers: non-dense range");
         // Served JSON: the light client checks every header (links, PoW, LWMA) before it is used.
@@ -885,126 +875,29 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       } finally { call.done(); }
     }
   };
-  // A run of pages has one host: the first host that answers one of its pages down the list (askHosts "pages", the
-  // default order whatever the user's order says: the user's server first covers the account reads and submits; the
-  // light client's chain is rule H's). In that host loop a read never waits: a 429 is busy at once (the next default is
-  // asked, the user's server is not), a 502 or 503 a 5xx at once. A default that answered 429 is then asked again by
-  // itself when its own wait has passed (its Retry-After, capped at 15 s, else the ladder's step), whatever the other
-  // hosts are doing, up to six times; one that answered 502 or 503 while none answered 429 by 1.2 s steps; the first
-  // answer from any of them is the page's, and the run's host is the first host to answer one. A page another host
-  // answered first is taken from the run's host's own request and its own retries. Once the run has its host, every
-  // later page goes to it alone, by its own ladder; still failing, the run fails with that failure and the next run asks
-  // the list again, a host whose run ended busy last among the defaults, and a host whose run ended in its own fault
-  // (pages that did not verify) given no run while another default is not so marked (the runner, below).
-  type Rows = { header: BlockHeader; hash: string }[];
-  type HeaderPage = ((from: number, count: number, cancel?: AbortSignal) => Promise<Rows>) & { hostOf?: () => string | null };
-  // The host whose run just ended busy (a page still busy on it past its ladder): the next run asks it last among the
-  // defaults, that run only. Another page of the same window can answer first on that host, so the plain list would
-  // make it the next run's host again (the confirm read's E4). The page runs' own state: no other read moves.
-  let endedBusy: string | null = null;
-  // Hosts whose run ended in their own fault, until when (BACKUP_FIRST_MS after it): no run while another default is not
-  // marked. The page runs' own state, as endedBusy.
-  const pagesFault = new Map<string, number>();
-  const faulty = (origin: string) => (pagesFault.get(origin) ?? 0) > Date.now();
+  // A run of header pages has one host. With a default API it is taken from the host list: the defaults, the main host
+  // last while it is not working (hosts.ts mainNotWorking), then the user's server. A 429 or a 502/503 is answered on
+  // that host by its own retries (headersFrom), as with one host; the run moves to the next host, for this page and the
+  // rest of the run, only when its host is not working (transport, timeout, redirect, or a 5xx after those retries),
+  // never on a 429, another 4xx, a malformed page or a chain the wallet refuses. With a loopback API, that host alone.
+  type HeaderPage = (from: number, count: number, cancel?: AbortSignal) => Promise<{ header: BlockHeader; hash: string }[]>;
   const pageRun = (): HeaderPage => {
     if (!headerHosts) return headersFrom(headersBase);
-    const passed = endedBusy;
-    endedBusy = null;
-    const ordered = passed ? [...headerHosts.filter((h) => h.origin !== passed), ...headerHosts.filter((h) => h.origin === passed)] : headerHosts; // MUTATE_PASS_BUSY
-    const fine = ordered.filter((h) => !faulty(h.origin));
-    const hosts = fine.some((h) => h.role === "default") ? fine : ordered; // MUTATE_FAULT_SKIP
-    let host: string | null = null;
-    const statusOf = (e: unknown) => (e as { status?: unknown } | undefined)?.status;
-    const waitOf = (e: unknown, step: number) => pageWait((e as { retryAfter?: number } | undefined)?.retryAfter ?? 0, step);
-    const downList = async (from: number, count: number, cancel?: AbortSignal): Promise<Rows> => {
-      const stops = [opts.signal, cancel].filter((x): x is AbortSignal => !!x);
-      const errors = new Map<string, unknown>();
-      // Each asked host's whole attempt at this page: its reply in the host loop, then its own retries.
-      const streams = new Map<string, Promise<Rows | null>>();
-      let done = false, throttled = false, wake: () => void = () => undefined;
-      const changed = () => wake();
-      const retries = async (origin: string, first: unknown): Promise<Rows | null> => {
-        let said = first;
-        for (let step = 0; step < PAGE_429_LADDER_MS.length; step++) {
-          const st = statusOf(said);
-          // A 502 or 503 host gives way to a 429 seen on this page: the busy host's own wait decides.
-          if (st !== 429 && throttled) return null; // MUTATE_BUSY_ONLY
-          // A wait the page's window or the source ended is no attempt.
-          try { await pause(st === 429 ? waitOf(said, step) : 1200 * (step + 1), stops); } catch { return null; } // MUTATE_LIST_LADDER
-          if (done || cancel?.aborted || !live()) return null;
-          try { return await headersFrom(origin, false)(from, count, cancel); }
-          catch (e) {
-            if (cancel?.aborted || !live()) return null;
-            errors.set(origin, e);
-            said = e;
-            const again = statusOf(e);
-            if (again === 429) throttled = true;
-            if (again !== 429 && again !== 502 && again !== 503) return null;
-          }
+    const defaults = headerHosts.filter((h) => h.role === "default");
+    const order = mainNotWorking() ? [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)] : defaults; // MUTATE_MAIN_LAST
+    const hosts = [...order, ...headerHosts.filter((h) => h.role === "user")];
+    let at = 0;
+    return async (from, count, cancel) => {
+      for (;;) {
+        const mine = at, host = hosts[mine];
+        if (!host) throw new Error("/api/headers: no host");
+        try { return await headersFrom(host.origin)(from, count, cancel); }
+        catch (e) {
+          if (cancel?.aborted || !live() || mine + 1 >= hosts.length || !("noAnswer" in replyOfError(e))) throw e; // MUTATE_NEXT_ON_NOT_WORKING
+          if (at === mine) at = mine + 1;
         }
-        return null;
-      };
-      const d = askHosts<Rows>("pages", "defaults", (h, signal) => {
-        const reply = (async (): Promise<HostReply<Rows>> => {
-          const call = following(cancel ? [cancel, signal] : [signal]);
-          try { return { answer: await headersFrom(h.origin, false)(from, count, call.signal) }; }
-          catch (e) {
-            // A request the wallet stopped (its window cancelled, or the source dropped) is no reply: thrown, it
-            // moves no window in askHosts, as later()'s stop does.
-            if (cancel?.aborted || !live()) throw e; // MUTATE_STOPPED_PAGE
-            errors.set(h.origin, e);
-            if (statusOf(e) === 429) throttled = true;
-            return replyOfError(e);
-          }
-          finally { call.done(); }
-        })();
-        streams.set(h.origin, reply.then((r) => {
-          if ("answer" in r) return r.answer;
-          const st = statusOf(errors.get(h.origin));
-          // Only a 429 is waited for, and a 502 or 503 retried; another 4xx is that host's answer for the range. // MUTATE_ONLY_429
-          return h.role === "default" && (st === 429 || st === 502 || st === 503) ? retries(h.origin, errors.get(h.origin)) : null; // MUTATE_FIVES
-        }).catch(() => null).finally(changed));
-        changed();
-        return reply;
-      }, hosts);
-      let decided = false;
-      d.then(() => { decided = true; changed(); }, () => { decided = true; changed(); });
-      const settled = new Map<string, Rows | null>();
-      const watch = (o: string, p: Promise<Rows | null>) => p.then((r) => { settled.set(o, r); changed(); });
-      const watched = new Set<string>();
-      try {
-        for (;;) {
-          for (const [o, p] of streams) if (!watched.has(o)) { watched.add(o); void watch(o, p); }
-          // The run's host, once there is one, decides this page by its own attempt (askHosts ends no request).
-          if (host && settled.has(host)) {
-            const own = settled.get(host);
-            if (own) return own; // MUTATE_OWN_REPLY
-            throw errors.get(host) ?? new Error("/api/headers: the run's host gave no page");
-          }
-          if (host && !streams.has(host) && decided) return headersFrom(host)(from, count, cancel);
-          if (!host) {
-            const first = [...settled].find(([, r]) => r);
-            if (first) { host = first[0]; return first[1]!; }
-          }
-          if (decided && [...streams.keys()].every((o) => settled.has(o)) && (!host || settled.has(host) || !streams.has(host))) {
-            // The failure in the list's order: the main host's first.
-            throw inOrder(headerHosts!.map((h) => h.origin), errors) ?? new Error("/api/headers: no host answered");
-          }
-          if (cancel?.aborted || !live()) throw cancel?.reason ?? dropped();
-          await new Promise<void>((res) => { wake = res; });
-        }
-      } finally { done = true; }
-    };
-    const page = (from: number, count: number, cancel?: AbortSignal) => (host ? headersFrom(host)(from, count, cancel) : downList(from, count, cancel)); // MUTATE_ONE_HOST_PER_RUN
-    const run: HeaderPage = async (from, count, cancel) => {
-      try { return await page(from, count, cancel); }
-      catch (e) {
-        if (host && "busy" in replyOfError(e) && !cancel?.aborted && live()) endedBusy = host; // MUTATE_ENDED_BUSY
-        throw e;
       }
     };
-    run.hostOf = () => host;
-    return run;
   };
   // The runner's current run (run() starts a new one); the restore's reads before any run share the first.
   let runPages = pageRun();
@@ -1454,18 +1347,12 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // Invariant 6: with no lookup waiting, a break gets this reseed once per run and never the unbounded table reseed:
   // from the newest seal, or from the table while the held tip is at most RESEED_BOUND above it, to at most
   // BOUNDED_PAGES pages. Anything else waits for a lookup. Its failures stop the run and refuse nothing
-  // (test/namespv-reseed-bounded.test.mjs 1, 2, 4 and 6); a chain it refused sets its host aside instead, while another
-  // default is not set aside, and the next default's run follows ("next").
-  const boundedReseed = async (): Promise<"adopted" | "next" | "stop"> => {
+  // (test/namespv-reseed-bounded.test.mjs 1, 2, 4 and 6).
+  const boundedReseed = async (): Promise<boolean> => {
     const seed = (await sealSeedNow()) ?? tableSeed();
-    if (tipOf(LC) - seed.top > RESEED_BOUND) return "stop"; // MUTATE_BOUNDED_TABLE
+    if (tipOf(LC) - seed.top > RESEED_BOUND) return false; // MUTATE_BOUNDED_TABLE
     // A transient failure, a yield to a lookup and a dropped source do not back off.
-    const refused = (): "next" | "stop" => {
-      if (!live() || lookupWant()) return "stop";
-      if (setAside()) return "next"; // MUTATE_BOUNDED_ASIDE
-      backOff();
-      return "stop";
-    };
+    const refused = () => { if (live() && !lookupWant()) backOff(); };
     try {
       const fresh = await seedClient(seed);
       // It yields to a lookup that arrives meanwhile: its pages stop, those in flight or waiting are cancelled, and the
@@ -1474,11 +1361,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       const stop = arrival.signal, page = runPage(() => true);
       const yielding: Page = (f, n, c) => { if (!c) return page(f, n, stop); const both = following([c, stop]); return page(f, n, both.signal).finally(both.done); };
       await syncFresh(fresh, Math.min(target, seed.top + BOUNDED_PAGES * PAGE), yielding, () => live() && !lookupWant()); // MUTATE_BOUNDED_YIELDS
-      if (await adopt(fresh, seed)) return "adopted";
-      return refused();
+      if (await adopt(fresh, seed)) return true;
+      refused();
+      return false;
     } catch (e) {
       console.warn("[namespv] background reseed stopped; the next lookup syncs:", e);
-      return transientSync(e) ? "stop" : refused();
+      if (!transientSync(e)) refused();
+      return false;
     }
   };
 
@@ -1537,21 +1426,6 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     for (const w of waiters) { waiters.delete(w); w.fail(e); }
   };
   const lookupWant = () => Math.max(0, ...[...waiters].map((w) => w.want).filter((h) => h > tipOf(LC)));
-  // A reseed refused the run host's chain (its pages link nowhere the wallet verified, or it holds no more work): that
-  // run ended in its host's fault. While another default is not so marked, the host is set aside for the pages window
-  // (BACKUP_FIRST_MS) and a new run asks the next default by its own state, so a lookup fails only once every default
-  // has had its turn, and the background does not back off from the hosts that did not refuse. A break is judged by the
-  // reseed, never by the break alone: an honest host's chain after a reorg does not link onto the held tip either, and
-  // its reseed is adopted (test/spv-hostile-hosts.test.mjs a, b1 and b2).
-  const setAside = (): boolean => {
-    const h = runPages.hostOf?.();
-    if (!h || !live()) return false;
-    if (!headerHosts?.some((d) => d.role === "default" && d.origin !== h && !faulty(d.origin))) return false; // MUTATE_FAULT_RUN
-    console.warn(`[namespv] ${h}'s header chain was refused; the next run asks another host`);
-    pagesFault.set(h, Date.now() + BACKUP_FIRST_MS);
-    runPages = pageRun();
-    return true;
-  };
   const run = async (): Promise<void> => {
     running = true;
     runPages = pageRun();
@@ -1579,13 +1453,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
           if (reseeded) { refuse(headersRefusal(headersBase, tipOf(LC))); break; }
           reseeded = true;
           if (want) {
-            try { await lookupReseed(want); }
-            catch (r) { if (r instanceof ChainRefused && setAside()) { reseeded = false; continue; } failAbove(r); break; } // MUTATE_REFUSED_ONLY
-          } else {
-            const next = await boundedReseed();
-            if (next === "next") { reseeded = false; continue; }
-            if (next === "stop") break;
-          }
+            try { await lookupReseed(want); } catch (r) { failAbove(r); break; }
+          } else if (!(await boundedReseed())) break;
           settle();
         }
       }

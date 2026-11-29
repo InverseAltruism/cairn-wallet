@@ -11,7 +11,7 @@
 //   (2) the second names a block that does not hold the transaction: the notice stays.
 //   (3) the cost: the proof's pages and block reads per pass; the same tip again proves nothing again.
 //   (4) the second throttling header pages (429 without Retry-After): one run's ladder per tip (at most seven asks a
-//       page, 61 s), the next proof resumes from the pages taken (none asked again, no reseed).
+//       page, 25.2 s), the next proof resumes from the pages taken (none asked again, no reseed).
 // Mutations (each red): the light source's header pages from the main host only (1, 4); its node reads (tip, bodies)
 // from the main host only (1, 4). One proof per row per tip holds by the row's read clock (a row read at a tip is not
 // due again at it) as well as by history.ts proofTip, so dropping proofTip alone leaves (2) and (3) green.
@@ -139,13 +139,13 @@ async function wallet() {
   secondHeaders = null;
   net.tip = TIP;
   const asked = (p) => p.pages.map((x) => x.path.slice(13));
-  // Per pass, each page the second host was asked at most the ladder's seven times, all within 61 s of the pass's first
+  // Per pass, each page the second host was asked at most the ladder's seven times, all within 25.2 s of the pass's first
   // page; a page a pass took is never asked again (the next proof resumes).
   const perPage = (p) => Math.max(0, ...Object.values(p.pages.filter((x) => x.who === "second").reduce((m, x) => ((m[x.path] = (m[x.path] ?? 0) + 1), m), {})));
   const span = (p) => (p.pages.length ? p.pages[p.pages.length - 1].t - p.pages[0].t : 0);
   const retaken = [...asked(p2), ...asked(p3)].filter((x) => x === "146944/512").length;
   check(`(4) throttled: pass 1 ${p1.pages.length} page requests over ${span(p1)} ms (at most ${perPage(p1)} a page), pass 2 at the next tip ${p2.pages.length} over ${span(p2)} ms (at most ${perPage(p2)} a page), pass 3 unthrottled ${p3.pages.length} (${asked(p3).join(" ")}); the page pass 1 took asked again ${retaken} times; proofs ${w.proofs.length}; ${p3.row.confirmed ? "confirmed" : "not confirmed"}`,
     p1.row.stuck === true && p2.row.stuck === true && !p3.row.stuck && p3.row.confirmed === true && w.proofs.length === 3
-    && retaken === 0 && perPage(p1) <= 7 && perPage(p2) <= 7 && span(p1) <= 61_000 && span(p2) <= 61_000 && p3.pages.length <= 3);
+    && retaken === 0 && perPage(p1) <= 7 && perPage(p2) <= 7 && span(p1) <= 25_200 && span(p2) <= 25_200 && p3.pages.length <= 3);
 }
 done("history-outage-proof");

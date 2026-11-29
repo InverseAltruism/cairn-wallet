@@ -5,13 +5,12 @@
 //       host asked nothing.
 //   (2) the main host down (every request refused at once): the name check verifies from the second host, tip,
 //       pages, bodies and coins.
-//   (3) one host per run: the main host answers the run's first page, then 429 without Retry-After: the second page,
-//       which the second host answers first, is asked again of the run's host and waits 1.2, 2.4, 4.8, 9.6, 19.2 and
-//       23.8 s there; the run then fails busy, the next run asks the main host last, the second host carries it,
-//       and the check verifies. The ladder starts at 1.2 s (a single 429 costs no more than before) and ends past the front door's
-//       60 s window, at 61 s.
-//   (4) every page 429 on both hosts without Retry-After: each run fails busy after both hosts' ladders (the check is
-//       short; the union's retry of a short replay runs again).
+//   (3) one host per run: the main host answers the run's first page, then 429 without Retry-After: each page waits
+//       1.2 to 7.2 s on the main host, as with one host, the second host is asked no page, and the check fails as it
+//       does on master. Paired: the main host's 503 for good on those pages moves the run to the second host after the
+//       main host's own retries (1.2 to 7.2 s), and the check verifies.
+//   (4) every page 429 on both hosts without Retry-After: the check fails on the main host's ladder, the second host
+//       asked no page.
 //   (5) the main host's 503 on the tip through the vendored client opens its 60 s window: the next tip read asks the
 //       second host first, as a StatusError 503 from a netFetch read does.
 //   (6) a user's server in the list (a test host) with both defaults healthy: it is asked nothing (invariant 18; the
@@ -19,15 +18,16 @@
 //   (7) every host failing a page with its own status: the refusal names the main host's.
 //   (8) a tip that is not a height from the main host: malformed, the second host's tip decides.
 //   (9) the run's host 429 with Retry-After 60 on the later pages: each wait is the 15 s cap, never 60 s.
-// Mutations (each red): a run's later pages down the list again (3: the main host asked a page after the second took
-// over); no busy move to the other hosts (3); the 25.2 s ladder of 6767e2c, or a first step of 2 s (3); replyOfError without the plain status (5);
+//   (10) a user's server in the list: both defaults down, its header pages carry the check (it is the last host of a
+//        run); both defaults 429 on every page, it is asked no page (a 429 never admits it).
+// Mutations (each red): a 429 moving the run (3); a 5xx not moving it (3); replyOfError without the plain status (5);
 // the light source asking in the user's order (6); a failure reported in reverse host order (7).
 // Run: npx tsx test/spv-light-hosts.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
 import { checker } from "./helpers/check.mjs";
 import { serveFixture } from "./helpers/spvfixture.mjs";
-import { liveSpvSource, verifyNameUnion, PAGE_429_LADDER_MS } from "../src/core/namespv.ts";
+import { liveSpvSource, verifyNameUnion } from "../src/core/namespv.ts";
 import { askHosts, replyOfError, BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { StatusError } from "../src/core/net.ts";
 import { DEFAULT_API, DEFAULT_RPC } from "../src/core/sources.ts";
@@ -54,11 +54,12 @@ const H1 = { origin: "http://127.0.0.1:25", zone: "a.test", machine: "m1", role:
 const H2 = { origin: "http://127.0.0.1:26", zone: "a.test", machine: "m2", role: "default", clearsMarks: false };
 const log = [];
 let uAsked = 0;
+const uLog = [];
 let mode = {};   // per host: (path) => a Response to answer instead, or undefined
 const json = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 globalThis.fetch = async (url, init) => {
-  const u = String(url), h = u.startsWith(H2.origin) ? "H2" : "H1", path = u.replace(/^https?:\/\/[^/]+/, "");
-  if (u.startsWith("http://127.0.0.1:27")) uAsked++;
+  const u = String(url), h = u.startsWith(H2.origin) ? "H2" : u.startsWith("http://127.0.0.1:27") ? "U" : "H1", path = u.replace(/^https?:\/\/[^/]+/, "");
+  if (u.startsWith("http://127.0.0.1:27")) { uAsked++; uLog.push(u); }
   log.push(`${h} ${path}`);
   const r = mode[h]?.(path);
   if (r === "down") throw new TypeError("fetch failed (host down)");
@@ -92,29 +93,25 @@ const scenario = async (m, later) => {
   check(`(2) the main host down: home.csd ${r.v.verified ? "verified" : `not verified (${r.v.reason})`} from the second host (${kinds.map((k) => `${k}: ${r.h2.filter((l) => l.includes(k)).length}`).join(", ")})`,
     r.v.verified === true && r.v.addr === owner && kinds.every((k) => r.h2.some((l) => l.includes(k))));
 }
-// (3) the source built; then the main host answers the run's first page (147,456) and 429 without Retry-After on the
-// pages after it. The run's first window asks two pages down the list: the second (147,968) is the main host's busy
-// at once, the second host answers it, and the run's host (the main host, from the first page) is asked it again by
-// its ladder; the run fails busy, and the next run's first window (the second and third pages, 148,480 to the
-// lookup's 148,978) asks the second host first (the main host last, its run having ended busy), which carries it.
+// (3) the source built; then the main host answers the run's first page (147,456) and 429 (or 503) on the pages after it.
+const LADDER = [1_200, 2_400, 3_600, 4_800, 6_000, 7_200];
 {
-  const first = "/api/headers/147456/512", second = "/api/headers/147968/512", third = "/api/headers/148480/499";
+  const first = "/api/headers/147456/512";
   const r = await scenario({}, { H1: (p) => (p.includes("/api/headers/") && !p.endsWith(first) ? json(429, { ok: false }) : undefined) });
-  const h1Second = r.h1.filter((l) => l.endsWith(second)).length, h2Second = r.h2.filter((l) => l.endsWith(second)).length;
-  const h1Third = r.h1.filter((l) => l.endsWith(third)).length, h2Third = r.h2.filter((l) => l.endsWith(third)).length;
-  const h1Headers = r.h1.filter((l) => l.includes("/api/headers/")).length;
-  const ladder = r.waits.filter((w) => PAGE_429_LADDER_MS.includes(w));
-  const inOrder = PAGE_429_LADDER_MS.every((w, i) => ladder.indexOf(w, i === 0 ? 0 : ladder.indexOf(PAGE_429_LADDER_MS[i - 1]) + 1) >= 0);
-  const sum = PAGE_429_LADDER_MS.reduce((a, b) => a + b, 0);
-  check(`(3) the ladder: ${PAGE_429_LADDER_MS.join(", ")} ms, ${sum} ms in all`, PAGE_429_LADDER_MS[0] === 1_200 && sum > 60_000 && sum <= 61_000 && PAGE_429_LADDER_MS.every((w, i) => i === 0 || w >= PAGE_429_LADDER_MS[i - 1]));
-  check(`(3) one host per run: the main host asked the second page ${h1Second} times, the second host ${h2Second}; the third page from the second host (${h2Third}, the main host ${h1Third}) (waits ${ladder.join(", ")} ms), then the second host carried it (${h2Third}); the main host asked ${h1Headers} pages in all; ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}`,
-    r.v.verified === true && r.v.addr === owner && h1Second === PAGE_429_LADDER_MS.length + 1 && h2Second === 2 && inOrder && h2Third === 1 && h1Third === 0 && h1Headers === 1 + PAGE_429_LADDER_MS.length + 1);
+  const h2Pages = r.h2.filter((l) => l.includes("/api/headers/")).length;
+  const ladder = r.waits.filter((w) => LADDER.includes(w));
+  check(`(3) the main host's 429 on the run's later pages: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}; waits ${[...new Set(ladder)].join(", ")} ms; the second host asked ${h2Pages} pages`,
+    r.v.verified === false && /429/.test(r.v.reason ?? "") && h2Pages === 0 && LADDER.every((w) => ladder.includes(w)));
+  const f = await scenario({}, { H1: (p) => (p.includes("/api/headers/") && !p.endsWith(first) ? json(503, { ok: false }) : undefined) });
+  const fives = f.waits.filter((w) => LADDER.includes(w));
+  check(`(3) paired, the main host's 503 for good on those pages: ${f.v.verified ? "verified" : `not verified (${f.v.reason})`} after its retries (${[...new Set(fives)].join(", ")} ms), the second host asked ${f.h2.filter((l) => l.includes("/api/headers/")).length} pages`,
+    f.v.verified === true && f.v.addr === owner && LADDER.every((w) => fives.includes(w)) && f.h2.some((l) => l.includes("/api/headers/")));
 }
 // (4) the source built; then every page 429 on both hosts.
 {
   const busy = (p) => (p.includes("/api/headers/") ? json(429, { ok: false }) : undefined);
   const r = await scenario({}, { H1: busy, H2: busy });
-  check(`(4) every page 429 on both hosts: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}, after ${r.waits.filter((w) => PAGE_429_LADDER_MS.includes(w)).length} ladder waits`, r.v.verified === false && /429/.test(r.v.reason ?? "") && PAGE_429_LADDER_MS.every((w) => r.waits.filter((x) => x === w).length >= 2) && r.h2.some((l) => l.includes("/api/headers/")));
+  check(`(4) every page 429 on both hosts: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}; the second host asked ${r.h2.filter((l) => l.includes("/api/headers/")).length} pages`, r.v.verified === false && /429/.test(r.v.reason ?? "") && !r.h2.some((l) => l.includes("/api/headers/")));
 }
 // (5) a 503 on the tip through the vendored client, then a second tip read.
 {
@@ -169,7 +166,7 @@ const scenario = async (m, later) => {
   const first = "/api/headers/147456/512";
   const r = await scenario({}, { H1: (p) => (p.includes("/api/headers/") && !p.endsWith(first) ? json(429, { ok: false }, { "retry-after": "60" }) : undefined) });
   const capped = r.waits.filter((w) => w === 15_000).length, over = r.waits.filter((w) => w === 60_000).length;
-  check(`(9) Retry-After 60 on the run's host: ${capped} waits of 15 s, ${over} of 60 s; ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}`, capped >= 6 && over === 0 && r.v.verified === true);
+  check(`(9) Retry-After 60 on the run's host: ${capped} waits of 15 s, ${over} of 60 s; ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}`, capped >= 6 && over === 0 && r.v.verified === false);
 }
 // (6)
 {
@@ -179,6 +176,27 @@ const scenario = async (m, later) => {
   const src = await liveSpvSource({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, hosts: [H1, H2, U] });
   const v = await verifyNameUnion("home", SOURCES, src, served);
   check(`(6) a user's server in the list, the defaults healthy: home.csd ${v.verified ? "verified" : "not verified"}, the user's server asked ${uAsked}`, v.verified === true && uAsked === 0);
+}
+// (10)
+{
+  const U = { origin: "http://127.0.0.1:27", zone: "u.test", machine: "mu", role: "user", clearsMarks: false };
+  const withU = async (m, later) => {
+    nextScenario();
+    mode = m; log.length = 0;
+    const src = await liveSpvSource({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, hosts: [H1, H2, U] });
+    if (later) { mode = later; uLog.length = 0; }
+    const v = await verifyNameUnion("home", SOURCES, src, served);
+    return { v };
+  };
+  const pagesOfU = () => uLog.filter((l) => l.includes("/api/headers/")).length;
+  uLog.length = 0;
+  const down = await withU({ H1: () => "down", H2: () => "down" });
+  const downPages = pagesOfU();
+  uLog.length = 0;
+  const busy = (p) => (p.includes("/api/headers/") ? json(429, { ok: false }) : undefined);
+  const both = await withU({}, { H1: busy, H2: busy });
+  check(`(10) both defaults down: home.csd ${down.v.verified ? "verified" : `not verified (${down.v.reason})`}, the user's server asked ${downPages} pages; both defaults 429: ${both.v.verified ? "verified" : "not verified"}, the user's server asked ${pagesOfU()} pages`,
+    down.v.verified === true && downPages > 0 && both.v.verified === false && pagesOfU() === 0);
 }
 globalThis.fetch = fixture;
 done("spv-light-hosts");

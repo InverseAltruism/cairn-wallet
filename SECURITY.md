@@ -174,8 +174,9 @@ the main host's next status read or move the 10-block notice, and a user's serve
 The light client's reads (the chain tip, the headers, the blocks of a name's records and the coins they spend, for the
 name checks, the fill checks and the block checks of history and seals) go to the second host too, in the same order
 whatever the user chooses (`src/core/namespv.ts`): the tip 1.5 s after the main host has not answered or at once when
-it failed; a run of header pages on the first host that answers one of its pages; a block or a spent coin from the next
-host when one fails its check. What the second host serves is checked as the main host's is: headers by the built-in
+it failed; a run of header pages on the main host, or on the second while the main host is not working or once the
+main host stops working during the run (a 429 is waited out on the run's host, as with one host); a block or a spent
+coin from the next host when one fails its check. What the second host serves is checked as the main host's is: headers by the built-in
 table and proof of work, a block against its verified header, a coin against its source transaction's txid, and a
 record whose real-coin spend the block shows unsigned or signed by another key is a block that host altered, so the
 next host's block is taken and, when every host altered it, the check ends short (test/spv-body-hosts.test.mjs,
