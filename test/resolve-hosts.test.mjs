@@ -11,6 +11,9 @@
 //   (2) U's answer closes its window; the defaults' failure waits for U's reply.
 //   (3) askBeside clears its grace timer once it settled.
 //   (4) both defaults answering a lookup with a 403 or a parking page: with a user's server set, its address.
+//   (5) the main host's 404 is "not registered" only as the route's reply (a JSON object with ok false that names this
+//       name or none: today's body, 2026-06's, a name-less one); a parking page's, an empty or another name's 404 is a
+//       server not working (the second host, then the user's server, asked).
 //   (2) also: U's own 403 or 400 on a lookup opens no window.
 //   (1, 2) a 200 whose body is cut off, is not JSON or names no address is that host's malformed reply: the next host
 //       is asked, U's leaves the read to the defaults; a lapsed name's 200 with no address is still the answer.
@@ -43,6 +46,14 @@ globalThis.fetch = (url, init) => {
   if (m === "down") return Promise.reject(new TypeError("fetch failed (host down)"));
   if (m === "slow") return new Promise((res) => setTimeout(() => res(json(200, { addr: ADDR[who], owner: ADDR[who], via: "owner" })), HEDGE_MS + 500));
   if (m === "404") return Promise.resolve(json(404, { ok: false }));
+  // the resolver's own bodies: today's (csd-sdk replica readResolve) and 2026-06's (cairnx 47af3e9); a reply about
+  // another name; and 404s that are not the route's reply: a parking page's, an empty one
+  if (m === "404real") return Promise.resolve(json(404, { ok: false, error: "name not found: dora.csd is not registered", name: "dora" }));
+  if (m === "404old") return Promise.resolve(json(404, { ok: false, error: "unregistered name", name: "dora" }));
+  if (m === "404other") return Promise.resolve(json(404, { ok: false, error: "unregistered name", name: "someone" }));
+  if (m === "404html") return Promise.resolve(new Response("<html><body>This domain is parked</body></html>", { status: 404, headers: { "content-type": "text/html" } }));
+  if (m === "404empty") return Promise.resolve(new Response(null, { status: 404 }));
+  if (m === "404nook") return Promise.resolve(json(404, { error: "not found" }));
   if (m === "502") return Promise.resolve(json(502, {}));
   if (m === "403") return Promise.resolve(new Response("<html>Forbidden</html>", { status: 403, headers: { "content-type": "text/html" } }));
   if (m === "400") return Promise.resolve(json(400, { error: "bad request" }));
@@ -191,6 +202,26 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
     check(`(4) both defaults answering ${label}: the user's server's address (${r.served ?? r.r.error}; ${r.asked})`, r.served === ADDR.U && r.asked.endsWith("U"));
   }
   setUserHost(null);
+}
+
+// (5) the main host's 404 is "not registered" only as the route's reply (a JSON object with ok false, naming this
+// name if it names one); any other 404 is a server not working
+{
+  for (const m of ["404real", "404old", "404"]) {
+    const r = await lookup({ A1: m });
+    check(`(5) the main host's ${m === "404real" ? "real" : m === "404old" ? "2026-06" : "name-less"} 404 body: not registered, the main host alone asked (${r.r.error}; ${r.asked})`, /not registered/.test(r.r.error) && r.asked === "A1");
+  }
+  for (const m of ["404html", "404empty", "404other", "404nook"]) {
+    const label = m === "404html" ? "a parking page's 404" : m === "404empty" ? "an empty 404" : m === "404other" ? "a 404 about another name" : "a JSON 404 without ok false";
+    const both = await lookup({ A1: m, A2: m });
+    check(`(5) both defaults answering ${label}: not "not registered" (${both.r.error}; ${both.asked})`, both.r.ok === false && !/not registered/.test(both.r.error) && both.asked === "A1 A2");
+    const second = await lookup({ A1: m });
+    check(`(5) the main host answering ${label}, the second healthy: its address (${second.served ?? second.r.error}; ${second.asked})`, second.served === ADDR.A2 && second.asked === "A1 A2");
+    setUserHost(U, false);
+    const user = await lookup({ A1: m, A2: "down" });
+    check(`(5) with a user's server set: the main host answering ${label}, the second down: the user's server's address (${user.served ?? user.r.error}; ${user.asked})`, user.served === ADDR.U && user.asked.endsWith("U"));
+    setUserHost(null);
+  }
 }
 
 done("resolve-hosts");

@@ -7,11 +7,13 @@
 //       returns as it is.
 //   (1c) askHosts: the main host's status 700 is a host not working, as a 502, and the second host answers.
 //   (1d) a declared length over the cap: the status at once at every caller (the name gate, /resolve, the status read,
-//       a content 413, tipAt), the body erroring NetError cap with nothing read.
+//       a content 413, tipAt), the body erroring NetError cap with nothing read; /resolve's 404 so capped is no reply
+//       of the route (no "not registered"), and the next host is asked.
 //   (1e) replyOfError: a main host stalling or reset mid-body is not working (the user's server answers; a proven read
 //       opens the window); a wrong-shaped or truncated body is malformed (the user's server answers an unprovable read;
 //       a proven read opens no window).
-//   (2) callers: /resolve's 404 with a broken body is "not registered"; a transaction status 404 with a broken body
+//   (2) callers: /resolve's 404 with a broken body is no reply of the route ("name lookup failed"), its 404 with the
+//       resolver's body is "not registered" (paired); a transaction status 404 with a broken body
 //       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
 //   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
 //       the read at once; headers at 0 and a body at 300 ms leave the foreground gate quiet 250 ms after the headers.
@@ -111,14 +113,14 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
   const whose = () => asked.map((u) => (u.startsWith("https://clarvis.") ? "A2" : "A1")).join(" ");
   // /resolve asks the host list: section 1c failed the main host, whose window puts the second host first for 60 s;
-  // the second host's 404 says nothing (busy), the main host is asked at once and its 404 is the answer
+  // the second host's 404 says nothing (busy), the main host is asked at once; its capped 404 is no reply of the route
   asked.length = 0;
   let nr = await resolveName(io, "dora");
-  check(`(1d) /resolve inside the main host's window: the second host first, then the main host, whose 404 is "not registered" (${nr.error}; ${whose()})`, /not registered/.test(nr.error ?? "") && whose() === "A2 A1");
+  check(`(1d) /resolve inside the main host's window: the second host first, then the main host, whose capped 404 is no "not registered" (${nr.error}; ${whose()})`, nr.error === "name lookup failed" && whose() === "A2 A1");
   skew += 120_000;   // past every window: the main host alone, as on master
   asked.length = 0;
   nr = await resolveName(io, "dora");
-  check(`(1d) /resolve: a 404 declaring an oversize body is "not registered", the second host not asked (${nr.error}; ${whose()})`, /not registered/.test(nr.error ?? "") && whose() === "A1");
+  check(`(1d) /resolve: a 404 declaring an oversize body is no "not registered": the second host asked (${nr.error}; ${whose()})`, nr.error === "name lookup failed" && whose() === "A1 A2");
   const TX = "0x" + "ce".repeat(32);
   route = (u) => (u.endsWith("/status") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response(JSON.stringify({ ok: true, height: 99 }), { status: 200 }));
   const st = await txInclusion(DEFAULT_RPC, TX);
@@ -185,7 +187,10 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   route = (u) => (u.includes("/cairnx/resolve/") ? new Response(breaking(), { status: 404 }) : new Response("{}", { status: 200 }));
   const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
   const r = await resolveName(io, "dora");
-  check(`(2) /resolve: a 404 with a broken body is "not registered" (${r.error})`, r.ok === false && /not registered/.test(r.error));
+  check(`(2) /resolve: a 404 with a broken body is no "not registered" (${r.error})`, r.ok === false && r.error === "name lookup failed");
+  route = (u) => (u.includes("/cairnx/resolve/") ? new Response(JSON.stringify({ ok: false, error: "name not found: dora.csd is not registered", name: "dora" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } }) : new Response("{}", { status: 200 }));
+  const real = await resolveName(io, "dora");
+  check(`(2) paired: /resolve's 404 with the resolver's body, read through netFetch, is "not registered" (${real.error})`, real.ok === false && /not registered/.test(real.error));
   asked.length = 0;
   const TX = "0x" + "cd".repeat(32);
   route = (u) => (u.endsWith("/status") ? new Response(breaking(), { status: 404 }) : new Response(JSON.stringify({ ok: true, height: 77 }), { status: 200 }));

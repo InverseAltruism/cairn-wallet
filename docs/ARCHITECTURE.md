@@ -205,8 +205,10 @@ proof, answer), an answer, the next host or busy, as the WL3 design's ordering r
 server refusing this client, and keeps the user's server out of an unprovable or names read; a 4xx the route gives no
 meaning and a body that is not the route's reply (a lapsed domain's parking page, a blocking proxy's 403, a gone
 route's 404) are a server not working, like a 5xx, so the user's server is asked (test/hosts-notworking.test.mjs).
-Route meanings stay with their routes: the main host's 404 on `/resolve` is "not registered" and another default's is
-busy (`names.ts`), and a submit's answers are verdicts (`submitverdict.ts`). `first` (the
+Route meanings stay with their routes: the main host's 404 on `/resolve` is "not registered" only as the route's reply
+(a JSON object with `ok` false that names this name or none, the resolver's body since 2026-06; a parking page's or an
+empty 404 is a server not working), another default's 404 is busy (`names.ts`), and a submit's answers are verdicts
+(`submitverdict.ts`). `first` (the
 defaults, or the user's server) is chosen at the call site and never read from storage: the account reads in
 `node.ts` (a review's tip, proposals, the balance, a spend's coin list, the merge preview) pass `sources.ts`
 `first()`, and the reconcile's reads pass the defaults. `first()` is `"user"` only when a user's server is set
