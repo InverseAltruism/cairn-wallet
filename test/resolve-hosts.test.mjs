@@ -234,8 +234,9 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   // registered" (it alone asked), the second's is busy (the main host down: U not asked, name lookup failed)
   setUserHost(U, false);
   for (const m of ["404real", "404old", "404"]) {
-    const main = await lookup({ A1: m });
-    check(`(5) U set, the main host's route 404 (${m}): not registered, the main host alone asked (${main.r.error}; ${main.asked})`, /not registered/.test(main.r.error) && main.asked === "A1");
+    // the second host's route 404 too: the main host's asks it before "not registered" (names.ts secondLook), never U
+    const main = await lookup({ A1: m, A2: m });
+    check(`(5) U set, the main host's route 404 (${m}): not registered, the second host asked only by the refusal's look, U not asked (${main.r.error}; ${main.asked})`, /not registered/.test(main.r.error) && main.asked === "A1 A2");
     const second = await lookup({ A1: "down", A2: m });
     check(`(5) U set, the main host down, the second's route 404 (${m}): U not asked, name lookup failed (${second.r.error}; ${second.asked})`, second.r.error === "name lookup failed" && second.asked === "A1 A2");
   }
