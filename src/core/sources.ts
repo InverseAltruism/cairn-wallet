@@ -21,8 +21,8 @@ export const A2: Host = { origin: "https://clarvis.cairn-substrate.com", zone: "
 /** The default hosts in the default order. */
 export const DEFAULT_HOSTS: readonly Host[] = [A1, A2];
 
-// The user's server and whether the user put it first. Set from pull request 4 on, by the server field; nothing sets it
-// in this release, so the list is the defaults and the order the default order.
+// The user's server and whether the user put it first. Nothing in this build sets them, so the list is the defaults
+// and every order the default order.
 let userHost: Host | null = null, userFirst = false;
 
 /** The hosts askHosts (hosts.ts) iterates: the defaults, then the user's server when one is set. */
