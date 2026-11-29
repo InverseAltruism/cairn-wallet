@@ -31,6 +31,7 @@
 //   (18) a request later() makes after the decision moves no window, either way (the second read's two sequences); a
 //       late reply the read itself weighed still does.
 //   (19) a read that throws synchronously rejects the request at once. (11) also: Retry-After 0.
+//   (20) a request the read itself made, stopped by the wallet (the weighed gate's stop of the main host), is no reply.
 //   (16) three defaults: the next at HEDGE_MS, or at once when the latest one asked fails: the main host failing
 //       before, just after and long after the second was started, the second failing as the latest asked and while
 //       the third is pending.
@@ -637,6 +638,26 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   askHosts("unprovable", "defaults", (h) => { if (h === A2) throw thrown; return new Promise(() => undefined); }, HOSTS).then(() => undefined, (e) => { error = e; at = now - t0; });
   try { await runUntil(t0 + 30_000); } catch (e) { escaped = e; }
   check(`(19) a read that throws synchronously, asked from the hedge timer, rejects the request with its error then (${error?.message} at ${at} ms${escaped ? `; escaped: ${escaped.message}` : ""})`, error === thrown && at === HEDGE_MS && !escaped);
+}
+
+// (20) a request the read itself made and the wallet then stopped is no reply either: the main host asked first and
+// slow, the second answering at the hedge decides (and opens the main host's window, A3), the weighed gate stops the
+// main host at 3.1 s, and its reply at 3.2 s, a failure, opens nothing; so a read at 61.7 s, past the window the second
+// host's answer opened and short of one the failure would have opened, asks the main host first (the first half's
+// second read, sequence (c)).
+{
+  now += BACKUP_FIRST_MS + 1_000;
+  const t0 = now, two = [A1, A2];
+  let result;
+  askHosts("unprovable", "defaults", (h) => new Promise((res) => setTimeout(() => res(h === A1 ? REPLY["5xx"] : { answer: "a2" }), h === A1 ? 3_200 : 100)), two).then((r) => { result = r; });
+  await runUntil(t0 + 3_100);
+  const main = result && "later" in result ? result.later().find((l) => l.host === A1) : undefined;
+  main?.stop();
+  await runUntil(t0 + 61_700);
+  const asked = [];
+  askHosts("unprovable", "defaults", (h) => { asked.push(nameOf(h)); return Promise.resolve({ answer: "x" }); }, two);
+  await runUntil(now + 100);
+  check(`(20) the read's own request to the main host, stopped by the wallet, opens no window: at 61.7 s the main host is asked first (decided by ${result ? nameOf(result.host) : "?"}; stopped ${main ? "A1" : "none"}; next ${asked.join(" ")})`, result?.host === A2 && main !== undefined && asked[0] === "A1");
 }
 
 done("hosts-table");
