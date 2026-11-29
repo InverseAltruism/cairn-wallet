@@ -248,7 +248,8 @@ for (const how of ["a worker restart", "a lock"]) {
     const kept = await v.store.get(TIP_HIGH_KEY);
     check(`(8) a dip start that is not a time (${JSON.stringify(bad.below)}) is taken as now: still a dip, the limit from now (${JSON.stringify(kept)})`, kept.h === 6_003 && Number.isSafeInteger(kept.below) && kept.below <= Date.now() && Date.now() - kept.below < 600_000 && !(await v.row()).stuck);
   }
-  for (const bad of ["6003", { h: "6003" }, { h: -1 }, { h: 1.5 }, 42, { h: 0 }, { h: -6_003 }, { h: 6_003.5 }, { h: 1e300 }]) {
+  // with the right origin, so the height is what makes each one no high
+  for (const bad of ["6003", 42, ...[{ h: "6003" }, { h: -1 }, { h: 1.5 }, { h: 0 }, { h: -6_003 }, { h: 6_003.5 }, { h: 1e300 }].map((x) => ({ ...x, origin: DEFAULT_RPC }))]) {
     const v = world();
     await seedSend(v, { subTip: 6_000, chkTip: 6_003 });
     await v.store.set(TIP_HIGH_KEY, bad);
