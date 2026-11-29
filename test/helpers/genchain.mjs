@@ -11,16 +11,22 @@ const SEED = 46, HB = 84, CH = 4096;
 const sha256d = (b) => createHash("sha256").update(createHash("sha256").update(b).digest()).digest();
 const hex = (b) => "0x" + Buffer.from(b).toString("hex");
 
-/** Heights fork+1..tip; `placed` maps a height to its block's transactions (one filler otherwise). */
-export async function genChain(C, { fork, tip, placed = new Map() }) {
+/** Heights fork+1..tip; `placed` maps a height to its block's transactions (one filler otherwise); `spacing` the seconds
+ *  between blocks, or a function of the height (60, the least the time rules admit, raises the difficulty block by
+ *  block, so a long run of it overflows the 128-bit work a seal carries; above 120 a lighter chain). `parent`, a chain
+ *  this function made, is the chain below the fork in place of the real headers. */
+export async function genChain(C, { fork, tip, placed = new Map(), spacing = 119, parent = null }) {
   globalThis.__testPowOk ??= new Set();
-  const { client } = await C.LightClient.fromRecords(records(fork - SEED + 1, fork), { firstHeight: fork - SEED + 1, anchorHeight: fork }, { checkpoints: { [fork]: hashOf(fork) } });
-  const rows = new Map(), bodyByHash = new Map();
+  const below = parent ? (lo, hi) => parent.recordsTo(lo, hi) : records;
+  const belowRow = parent ? (h) => parent.rowOn(h) : (h) => (has(h) ? row(h) : null);
+  const forkHash = parent ? parent.rowOn(fork).hash : hashOf(fork);
+  const { client } = await C.LightClient.fromRecords(below(fork - SEED + 1, fork), { firstHeight: fork - SEED + 1, anchorHeight: fork }, { checkpoints: { [fork]: forkHash } });
+  const rows = new Map(), bodyByHash = new Map(parent?.bodyByHash ?? []);
   const merkleOf = (txs) => merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } }))));
   const fillerMerkle = merkleOf([FILLER]);
-  let prev = hashOf(fork), time = Number(headerOf(fork).time);
+  let prev = forkHash, time = Number(parent ? parent.rowOn(fork).header.time : headerOf(fork).time);
   for (let h = fork + 1; h <= tip; h++) {
-    time += 119;
+    time += typeof spacing === "function" ? spacing(h) : spacing;
     const txs = placed.get(h) ?? [FILLER];
     const base = { version: 1, prev, merkle: placed.has(h) ? merkleOf(txs) : fillerMerkle, time, nonce: h };
     let bits = null;
@@ -34,10 +40,10 @@ export async function genChain(C, { fork, tip, placed = new Map() }) {
     bodyByHash.set(hash, { height: h, txs });
     prev = hash;
   }
-  const rowOn = (h) => (h <= fork ? (has(h) ? row(h) : null) : rows.get(h) ?? null);
+  const rowOn = (h) => (h <= fork ? belowRow(h) : rows.get(h) ?? null);
   const recordsTo = (lo, hi) => {
     const b = new Uint8Array((hi - lo + 1) * HB);
-    for (let h = lo; h <= hi; h++) b.set(h <= fork ? records(h, h) : C.serializeHeader(rows.get(h).header), (h - lo) * HB);
+    for (let h = lo; h <= hi; h++) b.set(h <= fork ? below(h, h) : C.serializeHeader(rows.get(h).header), (h - lo) * HB);
     return b;
   };
   /** A store holding chunks 31 (the cut table's newest) to the one with `held`, and its head at `held`. */
@@ -47,5 +53,5 @@ export async function genChain(C, { fork, tip, placed = new Map() }) {
     st.head = { v: 2, tip: held, tipHash: rowOn(held).hash };
     return st;
   };
-  return { rows, bodyByHash, rowOn, storeTo };
+  return { rows, bodyByHash, rowOn, recordsTo, storeTo };
 }

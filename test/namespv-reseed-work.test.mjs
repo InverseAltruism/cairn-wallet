@@ -148,7 +148,7 @@ await test("honest path: with no extra work on the held branch the reseed adopts
 await test("use-site: the one adoption site takes a fresh client only through reseedAdopts, after it synced", async () => {
   const src = readFileSync(new URL("../src/core/namespv.ts", import.meta.url), "utf8");
   const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
-  assert.match(code, /const adopts = \(fresh: Seeded\) => tipOf\(fresh\.client\) > tipOf\(LC\) && reseedAdopts\(heldWork\(\), \{ chainwork: fresh\.client\.chainwork \+ fresh\.workBase \}\);/, "the decision is reseedAdopts on work counted from the same seed, above the held tip");
+  assert.match(code, /const adopts = \(fresh: Seeded\) => reseedAdopts\(heldWork\(\), \{ chainwork: fresh\.client\.chainwork \+ fresh\.workBase \}\);/, "the decision is reseedAdopts alone, on work counted from the same seed, with no term on the tip");
   const site = code.slice(code.indexOf("const adopt = (fresh: Seeded, seed: Seed) => serializeSync(async () => {"));
   const guard = site.indexOf("if (!live() || !adopts(fresh)) return false;"), take = site.indexOf("LC = fresh.client;");
   assert.ok(guard > 0 && take > guard, "the adoption site decides before it takes the client");

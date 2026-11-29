@@ -1,7 +1,9 @@
 // src/core/headerstore.ts, offline: the LRU, per-height chunk acquisition (lazy, single-flight, verify before use,
 // a failing stored chunk deleted and fetched once, a failing fetched chunk refused) and the no-IndexedDB path.
-// The IndexedDB behaviour itself is tested in real Chrome: test/headerstore-chrome.test.mjs.
+// The IndexedDB behaviour itself is tested in real Chrome: test/headerstore-chrome.test.mjs; the replaced fact's write
+// and deletion also run here, on a minimal in-memory IndexedDB (test/helpers/fakeidb.mjs).
 import { checker } from "./helpers/check.mjs";
+import { fakeIdbFactory, fakeKeyRange } from "./helpers/fakeidb.mjs";
 import { ChunkLru, chunkAcquirer, chunkSpec, openHeaderStore } from "../src/core/headerstore.ts";
 import { makeSerializer } from "../src/core/namespv.ts";
 import { SPV_ANCHORS } from "../src/core/spvanchors.ts";
@@ -108,6 +110,23 @@ const rejects = async (p) => { try { await p; return null; } catch (e) { return 
   t.check("chunkSpec of the newest anchored chunk links entry n-2 to entry n-1", spec?.prevHash === SPV_ANCHORS[SPV_ANCHORS.length - 2] && spec?.lastHash === SPV_ANCHORS[SPV_ANCHORS.length - 1]);
   t.check("chunkSpec is null below chunk 7 and above the table", chunkSpec(6) === null && chunkSpec(7 + SPV_ANCHORS.length) === null);
   t.check("openHeaderStore without IndexedDB returns null (no cache this session)", (await openHeaderStore(undefined)) === null);
+}
+
+{
+  // The replaced fact: a write puts it under the meta key "replaced", a write with `replaced: null` deletes that key,
+  // and a write without the field leaves it as it is.
+  globalThis.IDBKeyRange ??= fakeKeyRange;
+  const idb = fakeIdbFactory();
+  const s = await openHeaderStore(idb);
+  const fact = { v: 1, fork: 140000, heldTip: 140200, adoptedTip: 140300, until: 150380 };
+  await s.write({ put: [{ k: 34, records: new Uint8Array(84).fill(1) }], replaced: fact });
+  const written = await s.getReplaced();
+  await s.write({ put: [{ k: 34, records: new Uint8Array(84).fill(2) }] });
+  const kept = await s.getReplaced();
+  await s.write({ put: [{ k: 34, records: new Uint8Array(84).fill(3) }], replaced: null });
+  const gone = await s.getReplaced(), meta = idb.stores.get("meta");
+  t.check(`the replaced fact is written (${written?.until}), kept by a write without it (${kept?.until}), and deleted by replaced: null (${gone}, the key ${meta.has("replaced") ? "present" : "absent"})`,
+    written?.until === 150380 && kept?.until === 150380 && gone === null && !meta.has("replaced") && (await s.getChunk(34))?.[0] === 3);
 }
 
 t.done("headerstore");
