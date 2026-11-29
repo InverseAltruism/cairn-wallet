@@ -38,11 +38,13 @@
   (block headers, the blocks that hold a name's records and the coins they spend, the chain's tip), in the same
   order whatever the user chooses later. Each answer is still checked as before: headers by the built-in table and
   proof of work, a block against its verified header, a coin against the transaction that created it. With both
-  servers healthy the wallet sends the same requests as before. A header request the main server answers 429 at the start
-  of a sync goes to the other server at once; once a sync has its server, a 429 there without a retry time is retried
-  for 61 s (1.2, 2.4, 4.8, 9.6, 19.2 and 23.8 s apart), and the next sync asks the other server first, so a sync
-  throttled for a minute completes instead of failing after 25 s. A 429 on a header request no longer moves the wallet's other
-  reads to the backup server.
+  servers healthy the wallet sends the same requests as before while the main server answers the first header pages
+  of a sync within 1.5 s; a first page it has not answered by then is also asked of the backup server (one more
+  request for that page, no longer wait), and the sync still takes the main server's own answer when it is the main
+  server's sync. A header request the main server answers 429 at the start of a sync goes to the other server at
+  once; once a sync has its server, a 429 there without a retry time is retried for 61 s (1.2, 2.4, 4.8, 9.6, 19.2 and
+  23.8 s apart), and the next sync asks the other server first, so a sync throttled for a minute completes instead of
+  failing after 25 s.
 - A header page whose download broke off part way on every server was read as a break in the chain, and the wallet
   dropped its verified headers and fetched them again from the built-in table (0.3.5). It is now read as a network
   failure: the stored headers are kept and the next check tries again.
