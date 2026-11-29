@@ -6,7 +6,9 @@
 //       time, not 12 s; it blackholed and the main host healthy, the main host's answer by HEDGE_MS; the main host down
 //       and the second healthy, a default's answer; inside its window (opened by that wait) the main host's answer at
 //       once; its 404 leaves the read to the defaults (no refusal on its word) and opens no window; its 502 opens it.
-//   (1) a stored trade API on a default host's origin is that host however it is written.
+//   (1) a stored trade API on a default host's origin is that host however it is written, and is read through the
+//       wallet's tradeGet; with U set in the default order, the second host's 404 keeps U from being the sole word.
+//   (2) U's answer closes its window; the defaults' failure waits for U's reply.
 //   (3) askBeside clears its grace timer once it settled.
 //   (1, 2) a 200 whose body is cut off, is not JSON or names no address is that host's malformed reply: the next host
 //       is asked, U's leaves the read to the defaults; a lapsed name's 200 with no address is still the answer.
@@ -37,6 +39,7 @@ globalThis.fetch = (url, init) => {
   const m = mode[who] ?? "ok";
   if (m === "hang") return new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason), { once: true }));
   if (m === "down") return Promise.reject(new TypeError("fetch failed (host down)"));
+  if (m === "slow") return new Promise((res) => setTimeout(() => res(json(200, { addr: ADDR[who], owner: ADDR[who], via: "owner" })), HEDGE_MS + 500));
   if (m === "404") return Promise.resolve(json(404, { ok: false }));
   if (m === "502") return Promise.resolve(json(502, {}));
   if (m === "empty") return Promise.resolve(json(200, {}));
@@ -51,11 +54,11 @@ globalThis.fetch = (url, init) => {
   return Promise.resolve(json(200, { addr: ADDR[who], owner: ADDR[who], via: "owner" }));
 };
 function io(tradeApi = DEFAULT_TRADE_API, verify = { verified: false, short: true, sources: 0 }) {
-  const served = [];
+  const served = [], viaTradeGet = [];
   return {
-    served,
+    served, viaTradeGet,
     tradeApi: () => tradeApi,
-    tradeGet: (p) => globalThis.fetch(tradeApi + p, { signal: AbortSignal.timeout(12_000) }),
+    tradeGet: (p) => { viaTradeGet.push(p); return globalThis.fetch(tradeApi + p, { signal: AbortSignal.timeout(12_000) }); },
     beginServed: () => (s) => served.push(s.addr),
     verifyName: async () => verify,
     tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}),
@@ -69,7 +72,7 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   const ms = realNow() - t0, log = asked.join(" ");
   // the defaults' read goes on past an answer; its hedge fires under this lookup's answers, not the next one's
   await new Promise((res) => setTimeout(res, Math.max(0, HEDGE_MS + 100 - ms)));
-  return { r, ms, served: w.served[0], asked: log };
+  return { r, ms, served: w.served[0], asked: log, viaTradeGet: w.viaTradeGet.length };
 }
 
 // (1) the default order
@@ -82,6 +85,9 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   check(`(1) the main host 502, the second answers: its address (${second.served}; ${second.asked})`, second.served === ADDR.A2 && second.asked === "A1 A2");
   const healthy = await lookup({});
   check(`(1) paired: both healthy, the main host alone is asked and answers (${healthy.asked}; ${healthy.served})`, healthy.asked === "A1" && healthy.served === ADDR.A1);
+  // the wallet's own trade API is read through the wallet's own request (Wallet.tradeGet, where the stored endpoint
+  // and its timeout apply), the other host on its own base
+  check(`(1) the stored trade API's host is read through the wallet's tradeGet (${healthy.viaTradeGet} of 1)`, healthy.viaTradeGet === 1);
   // a 200 the wallet cannot use is that host's malformed reply: the next host is asked (the read of 498895a, 2b, 2c)
   const cut = await lookup({ A1: "cut" });
   check(`(1) the main host's body cut off: the second host's address (${cut.served ?? cut.r.error}; ${cut.asked})`, cut.served === ADDR.A2 && cut.asked === "A1 A2");
@@ -100,6 +106,12 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
     const odd = await lookup({ A2: "404", A1: "ok" }, written);
     check(`(1) a stored trade API written ${written.endsWith("/") ? "with a trailing slash" : "in upper case"}: the main host asked and answers (${odd.asked}; ${odd.served ?? odd.r.error})`, odd.served === ADDR.A1 && odd.asked.includes("A1"));
   }
+  // the user's server set, the default order: the second host's 404 is busy, so the user's server is not asked as the
+  // sole word on a name the main host could not be asked about
+  setUserHost(U, false);
+  const uLast = await lookup({ A1: "down", A2: "404" });
+  setUserHost(null);
+  check(`(1) U set, the default order, the main host down and the second's 404: U not asked, name lookup failed (${uLast.asked}; ${uLast.served ?? uLast.r.error})`, !uLast.asked.includes("U") && uLast.r.error === "name lookup failed");
   const stored = await lookup({ A2: "404", A1: "ok" }, CLARVIS_TRADE_API);
   check(`(1) a stored trade API equal to the second host's: the main host is asked too and answers (${stored.asked}; ${stored.served ?? stored.r.error})`, stored.served === ADDR.A1 && stored.asked.includes("A1"));
 }
@@ -118,6 +130,13 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   await lookup({ U: "502" });
   const after502 = await firstAsked();
   check(`(2) paired: U's 502 opens its window: the next account read does not ask U first (${after502})`, after502 !== U.origin + RPC_PATH);
+  // U's answer, even inside its window and after the defaults decided, closes it
+  await lookup({}, DEFAULT_TRADE_API, true);
+  const afterAnswer = await firstAsked();
+  check(`(2) U's answer inside its window closes it: the next account read asks U first (${afterAnswer})`, afterAnswer === U.origin + RPC_PATH);
+  // the defaults failing do not decide while U has not replied: U's answer after the grace is the answer
+  const uSlow = await lookup({ A1: "down", A2: "down", U: "slow" });
+  check(`(2) the defaults down, U answering after the grace: U's answer, not a failure (${uSlow.served ?? uSlow.r.error}, ${uSlow.ms} ms)`, uSlow.served === ADDR.U && uSlow.ms >= HEDGE_MS);
   const uDown = await lookup({ U: "hang" });
   check(`(2) U blackholed, the main host healthy: the main host's answer by HEDGE_MS (${uDown.served}, ${uDown.ms} ms; ${uDown.asked})`, uDown.served === ADDR.A1 && uDown.ms >= HEDGE_MS - 50 && uDown.ms < HEDGE_MS + 1_000);
   const inWindow = await lookup({ U: "hang" }, DEFAULT_TRADE_API, true);   // inside U's window, which that one opened

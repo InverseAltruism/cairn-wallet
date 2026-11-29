@@ -88,6 +88,10 @@ check("(6) the merge line hides once nothing is open", byId("merge-pending").hid
   h.balance = () => ({ confirmed: 100e8, utxos: UTXOS, via: "backup", host: SECOND });
   await refresh();
   check(`(5b) a balance the second host answered: pendingMerge gets its utxos, "backup" and the host (${JSON.stringify(mergeArgs.at(-1)?.slice(1))})`, mergeArgs.at(-1)?.length === 3 && mergeArgs.at(-1)[1] === "backup" && mergeArgs.at(-1)[2] === SECOND && mergeArgs.at(-1)[0] === UTXOS);
+  const MAIN = { origin: "https://cairn-substrate.com", clearsMarks: true, role: "default" };
+  h.balance = () => ({ confirmed: 100e8, utxos: UTXOS, host: MAIN });
+  await refresh();
+  check(`(5b) paired: a balance the main host answered: the utxos, no via, the main host (${JSON.stringify(mergeArgs.at(-1)?.slice(1))})`, mergeArgs.at(-1)?.length === 3 && mergeArgs.at(-1)[0] === UTXOS && mergeArgs.at(-1)[1] === null && mergeArgs.at(-1)[2] === MAIN);
   h.balance = plain;
   await refresh();
   check(`(5b) paired: a balance without a host (a node on this computer): the utxos, no via, no host (${JSON.stringify(mergeArgs.at(-1)?.slice(1))})`, mergeArgs.at(-1)?.length === 3 && mergeArgs.at(-1)[1] === null && mergeArgs.at(-1)[2] === null);

@@ -10,7 +10,8 @@
 //   (2) timing: no default verdict by U_WAIT_MS sends U then; a default's refusal before it keeps U out; the cap after
 //       the main host's refusal; with U first, U's refusal is never the main host's.
 //   (3) lateFact: the main host holding it settles at once; otherwise only once every host it was sent to answered;
-//       "none took it" only after the cap and when every host sent it refused, a host never sent it not waited for.
+//       "none took it" only after the cap and when every host sent it refused, a host never sent it not waited for
+//       (the cap rows driven through submitEach, its onLate and its vector).
 // Mutations (each in a copy, each red): send U at once in the default order (1); send U on a default's refusal (1, 2);
 // count the copy's verdict (1); the main host's refusal from slot 0 (2); lateFact on the first late answer (3);
 // lateFact counting hosts never sent it (3).
@@ -54,15 +55,15 @@ const KINDS = Object.keys(VERDICT);
 // One submit; `script[name]` is a verdict kind and its delay ({ kind, after }), or absent for a host that never answers.
 async function submit(list, first, script, horizon = 30_000) {
   now += 100_000;
-  const t0 = now, sentLog = [], late = [];
+  const t0 = now, sentLog = [], late = [], facts = [];
   let result;
   submitEach(DEFAULT_RPC, (b) => {
     sentLog.push(`${nameOf(b)}@${now - t0}`);
     const s = script[nameOf(b)];
     return s ? new Promise((res) => setTimeout(() => res(VERDICT[s.kind]), s.after ?? 10)) : new Promise(() => undefined);
-  }, first, (a) => late.push(nameOf(a.host)), MAIN_REFUSED_WAIT_MS, list).then((r) => { result = { ...r, at: now - t0 }; });
+  }, first, (a, capped, all) => { late.push(nameOf(a.host)); facts.push(lateFact(a, capped, all)); }, MAIN_REFUSED_WAIT_MS, list).then((r) => { result = { ...r, at: now - t0 }; });
   await runUntil(t0 + horizon);
-  return { sent: sentLog.join(" "), result, late };
+  return { sent: sentLog.join(" "), result, late, facts };
 }
 
 // The oracle, from the rule.
@@ -137,8 +138,13 @@ for (const [label, list] of LISTS) {
   check("(3) the main host holding it settles at once", lateFact(ans(M, "accepted"), false, vec([M, S, UU], [ans(S, "accepted"), ans(M, "accepted")])) === "mainHolds");
   check("(3) the main host refusing late with U still out: nothing yet", lateFact(ans(M, "refused"), false, vec([M, S, UU], [ans(S, "accepted"), ans(M, "refused")])) === undefined);
   check("(3) every host sent it answered, none the main host holding: open", lateFact(ans(UU, "accepted"), false, vec([M, S, UU], [ans(S, "accepted"), ans(M, "refused"), ans(UU, "accepted")])) === "open");
-  check("(3) two hosts, the cap, the second refusing late: none took it (as before)", lateFact(ans(S, "refused"), true, vec([M, S], [ans(M, "refused"), ans(S, "refused")])) === "noneTook");
-  check("(3) three hosts, the cap, the second refusing late, U never sent: none took it, U not waited for", lateFact(ans(S, "refused"), true, vec([M, S], [ans(M, "refused"), ans(S, "refused")])) === "noneTook");
+  check("(3) every host refused, the result not after the cap: open, never \"none took it\"", lateFact(ans(S, "refused"), false, vec([M, S], [ans(M, "refused"), ans(S, "refused")])) === "open");
+  // through submitEach: the main host refuses, the second refuses after the cap; its late answer is the fact
+  const lateRefusal = { A1: { kind: "refused" }, A2: { kind: "refused", after: MAIN_REFUSED_WAIT_MS + 1_000 } };
+  const two = await submit([A1, A2], "defaults", lateRefusal);
+  check(`(3) two hosts, the cap, the second refusing late: none took it (as before) (${two.late}: ${two.facts}; capped ${two.result?.capped})`, two.result?.capped === true && two.late.join() === "A2" && two.facts.join() === "noneTook");
+  const three = await submit([A1, A2, U], "defaults", { ...lateRefusal, U: { kind: "accepted" } });
+  check(`(3) three hosts, the cap, the second refusing late, U never sent: none took it, U not waited for (${three.sent}; ${three.late}: ${three.facts})`, !three.sent.includes("U") && three.late.join() === "A2" && three.facts.join() === "noneTook");
   check("(3) the user's order, the cap, the second refusing late, U still out: nothing yet", lateFact(ans(S, "refused"), true, vec([M, S, UU], [ans(M, "refused"), ans(S, "refused")])) === undefined);
   check("(3) then U accepting late: open, the row stays", lateFact(ans(UU, "accepted"), true, vec([M, S, UU], [ans(M, "refused"), ans(S, "refused"), ans(UU, "accepted")])) === "open");
 }

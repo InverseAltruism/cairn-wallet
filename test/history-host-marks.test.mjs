@@ -33,7 +33,8 @@
 //   Mutation (in a copy): raise the notice whatever another host reports and (4a) fails.
 //
 // (5a) to (5d): the host that answered travels with the balance to the popup's call; (5d) a user's server removed
-// while its read is in flight is still named, and its coin set clears nothing. (6) via "backup" comes from the host
+// while its read is in flight is still named, and its coin set clears nothing. (5e) the reconcile's own balance read
+// keeps the host that answered it; (5f) only a strict clearsMarks: true is the main host. (6) via "backup" comes from the host
 // that answered (a default that does not clear marks), so a third default is "backup" too; red on 1d30a34.
 // (7) the main host is the default that clears marks wherever it is listed: with the list reversed the second host's
 // "mined", its acceptance and its short balance are still another host's.
@@ -339,6 +340,33 @@ try {
     const b4 = await pending;
     await popup("pendingMerge", b4.utxos, b4.via === "backup" ? b4.via : null, b4.host ?? null);
     check(`(5d) the user's server removed mid-read: the answer names it and its coin set leaves the row maybe (host ${b4.host?.origin}, maybe ${(await rowBg())?.maybe})`, b4.host?.origin === U.origin && (await rowBg())?.maybe === true);
+  }
+  // (5e) the reconcile's own balance read (no set handed over, as the background's pass): the main host's set clears
+  // the row, the second host's leaves it maybe; (5f) a host handed over without a strict clearsMarks: true is not the
+  // main host
+  {
+    // a merge row makes the reconcile read the balance itself
+    const merge = { type: "consolidate", amount: 5e8, fee: 1e6 };
+    nextMinute();
+    const t = await mkWallet();
+    await t.seed(merge);
+    route(host({ utxos: [coinOf(TXID)] }), host());
+    await t.w.pendingMerge();
+    check(`(5e) its own balance read, the main host lists the merge: the row clears (maybe ${(await t.row())?.maybe}, confirmed ${(await t.row())?.confirmed})`, (await t.row())?.maybe === undefined && (await t.row())?.confirmed === true);
+    nextMinute();
+    await t.seed(merge);
+    route(host({ up: false }), host({ utxos: [coinOf(TXID)] }));
+    await t.w.pendingMerge();
+    check(`(5e) paired: its own balance read, the main host down, the second lists it: the row stays maybe (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === true);
+    nextMinute();
+    await t.seed();
+    route(host({ utxos: [coinOf(TXID)] }), host());
+    await t.w.pendingMerge([coinOf(TXID)], null, { origin: "https://cairn-substrate.com", role: "default" });
+    check(`(5f) a host handed over with no clearsMarks field clears nothing (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === true);
+    await t.w.pendingMerge([coinOf(TXID)], null, { origin: "https://cairn-substrate.com", role: "default", clearsMarks: "true" });
+    check(`(5f) a clearsMarks that is not the value true clears nothing (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === true);
+    await t.w.pendingMerge([coinOf(TXID)], null, { origin: "https://cairn-substrate.com", role: "default", clearsMarks: true });
+    check(`(5f) paired: the main host as the balance names it clears the row (maybe ${(await t.row())?.maybe})`, (await t.row())?.maybe === undefined);
   }
   // (6) a third default that does not clear marks (a second domain): its answer is "backup" like the second host's,
   // so the popup names the backup server; via comes from the host that answered, not from its address
