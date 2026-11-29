@@ -6,14 +6,16 @@
 //       time, not 12 s; it blackholed and the main host healthy, the main host's answer by HEDGE_MS; the main host down
 //       and the second healthy, a default's answer; inside its window (opened by that wait) the main host's answer at
 //       once; its 404 leaves the read to the defaults (no refusal on its word) and opens no window; its 502 opens it.
+//   (1) a stored trade API on a default host's origin is that host however it is written.
+//   (3) askBeside clears its grace timer once it settled.
 //   (1, 2) a 200 whose body is cut off, is not JSON or names no address is that host's malformed reply: the next host
 //       is asked, U's leaves the read to the defaults; a lapsed name's 200 with no address is still the answer.
 // Mutations (each in a copy, each red): a 404 as the answer from any host (1, 2); the user's server's answer waited
 // for past the defaults' (2).
 // Run: npx tsx test/resolve-hosts.test.mjs   (offline)
 import { resolveName } from "../src/core/names.ts";
-import { setUserHost, DEFAULT_TRADE_API, CLARVIS_TRADE_API, DEFAULT_RPC, RPC_PATH } from "../src/core/sources.ts";
-import { BACKUP_FIRST_MS, HEDGE_MS, firstAnswer } from "../src/core/hosts.ts";
+import { setUserHost, DEFAULT_TRADE_API, CLARVIS_TRADE_API, DEFAULT_RPC, RPC_PATH, DEFAULT_HOSTS } from "../src/core/sources.ts";
+import { BACKUP_FIRST_MS, HEDGE_MS, firstAnswer, askBeside } from "../src/core/hosts.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== /resolve on the host list ===");
@@ -92,6 +94,12 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   // paired: a lapsed name's 200 names no address and is still the answer; the chain's lapse refuses the send
   const lapsed = await lookup({ A1: "lapsed" }, DEFAULT_TRADE_API, false, { verified: false, lapsed: true });
   check(`(1) paired: the main host's lapsed 200 is its answer, the lapse refuses (${lapsed.r.error}; ${lapsed.asked})`, lapsed.r.lapsed === true && lapsed.asked === "A1");
+  // the stored trade API is matched to a host by origin: written with a trailing slash or upper case it is the second
+  // host still, so the main host is asked and the second's 404 refuses nothing (the read of 498895a, 4)
+  for (const written of [CLARVIS_TRADE_API + "/", CLARVIS_TRADE_API.replace("clarvis", "CLARVIS")]) {
+    const odd = await lookup({ A2: "404", A1: "ok" }, written);
+    check(`(1) a stored trade API written ${written.endsWith("/") ? "with a trailing slash" : "in upper case"}: the main host asked and answers (${odd.asked}; ${odd.served ?? odd.r.error})`, odd.served === ADDR.A1 && odd.asked.includes("A1"));
+  }
   const stored = await lookup({ A2: "404", A1: "ok" }, CLARVIS_TRADE_API);
   check(`(1) a stored trade API equal to the second host's: the main host is asked too and answers (${stored.asked}; ${stored.served ?? stored.r.error})`, stored.served === ADDR.A1 && stored.asked.includes("A1"));
 }
@@ -126,6 +134,21 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   const both = await lookup({});
   check(`(2) all healthy: U and the defaults asked at once, U's answer (${both.asked}; ${both.served})`, both.served === ADDR.U && both.asked.includes("U") && both.asked.includes("A1"));
   setUserHost(null);
+}
+
+// (3) askBeside leaves no timer behind once it settled: the user's server's 404 and the defaults' answers come at once,
+// before its grace for the user's server ends
+{
+  leaveWindows();
+  const live = new Map(), realSet = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, ms, ...a) => { const id = realSet(() => { live.delete(id); fn(...a); }, ms); live.set(id, ms); return id; };
+  globalThis.clearTimeout = (id) => { live.delete(id); realClear(id); };
+  try {
+    const { decided } = await askBeside(async (h) => h === U ? { busy: null } : { answer: h.origin }, [...DEFAULT_HOSTS, U]);
+    await new Promise((r) => realSet(r, 20));
+    const left = [...live.values()];
+    check(`(3) askBeside settled by the defaults before its grace: no timer left (${"value" in decided ? decided.value : "no value"}; ${left.length} left: ${left.join(", ")})`, "value" in decided && left.length === 0);
+  } finally { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; }
 }
 
 done("resolve-hosts");

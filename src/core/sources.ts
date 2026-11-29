@@ -36,8 +36,7 @@ export function first(): "defaults" | "user" { return userHost && userFirst ? "u
  *  user's server that clears no mark, frozen. */
 export function setUserHost(host: Host | null, putFirst = false): void {
   if (!host) { userHost = null; userFirst = false; return; }
-  let origin: string;
-  try { origin = new URL(String(host.origin)).origin; } catch { origin = ""; }
+  const origin = originOf(host.origin);
   const named = (x: unknown) => typeof x === "string" && x.length > 0;
   if (!origin || origin === "null" || !originAllowed(origin) || DEFAULT_HOSTS.some((h) => h.origin === origin) || !named(host.zone) || !named(host.machine))
     throw new Error(`setUserHost: not a user's server: ${String(host.origin)}`);
@@ -61,6 +60,11 @@ export const BACKUP_RPC = A2.origin + RPC_PATH;
 
 /** The route base of `path` on `host`. */
 export const routeOf = (host: Host, path: string): string => host.origin + path;
+
+/** The URL's origin as the platform writes it (lower-case host, default port dropped); "" when it does not parse. */
+export function originOf(u: string): string {
+  try { return new URL(String(u)).origin; } catch { return ""; }
+}
 
 /** A node on this computer, as the manifest's connect-src admits it: http on 127.0.0.1 or localhost, https on localhost,
  *  any port, no credentials. */

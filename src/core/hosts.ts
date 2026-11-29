@@ -260,7 +260,7 @@ export function askBeside<T>(read: (host: Host, signal: AbortSignal) => Promise<
   const graceMs = Date.now() < userLastUntil ? 0 : HEDGE_MS;
   return new Promise((resolve, reject) => {
     let settled = false, userDone = false, graceOver = graceMs === 0, fromDefaults: Decided<T> | undefined;
-    const finish = (decided: Decided<T>) => { if (!settled) { settled = true; resolve({ decided, defaults }); } };
+    const finish = (decided: Decided<T>) => { if (!settled) { settled = true; clearTimeout(timer); resolve({ decided, defaults }); } };
     const byDefaults = () => {
       if (settled || fromDefaults === undefined) return;
       // a default's answer waits out the grace for the user's server; a default's failure waits for its reply

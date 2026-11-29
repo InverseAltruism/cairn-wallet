@@ -4,7 +4,7 @@ import { isPlainName } from "./cairnx.js";
 import { EPOCH_LEN } from "../vendor/cairnx-spv.js";
 import { verifyNameUnion, fetchNameUnion, type NameVerification, type SpvSource, type ResolverSource } from "./namespv.js";
 import { evaluateHintSetSkip, sortHintPairs, type HintSetEntry } from "./namecache.js";
-import { CLARVIS_TRADE_API, TRADE_PATH, first, hostList, routeOf, type Host } from "./sources.js";
+import { CLARVIS_TRADE_API, TRADE_PATH, first, hostList, originOf, routeOf, type Host } from "./sources.js";
 import { askBeside, askHosts, replyOfError, type HostReply } from "./hosts.js";
 import { StatusError } from "./net.js";
 import { foregroundFetch } from "./netgate.js";
@@ -51,7 +51,9 @@ async function servedResolve(wallet: NameIo, nm: string): Promise<Served | "notR
   const path = `/cairnx/resolve/${encodeURIComponent(nm)}`;
   // a caller without a trade API of its own (a test double of NameIo) keeps the old path
   const own = typeof wallet.tradeApi === "function" ? wallet.tradeApi() : undefined;
-  if (hostList().some((h) => h.role === "default" && routeOf(h, TRADE_PATH) === own)) {
+  // a stored trade API on a default host's origin is that host, however it is written (a trailing slash, upper case)
+  const ownOrigin = own === undefined ? "" : originOf(own);
+  if (ownOrigin && hostList().some((h) => h.role === "default" && h.origin === ownOrigin)) {
     const read = async (h: Host): Promise<HostReply<Served | "notRegistered">> => {
       try {
         const base = routeOf(h, TRADE_PATH);
