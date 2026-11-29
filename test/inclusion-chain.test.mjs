@@ -13,7 +13,7 @@
 //   not look clear gone and (6i) fails; read a cut (`truncated`) mined list as complete and (6t) fails.
 //   PAIRED HONEST PATH: (5) a mined txid clears the row; (6e) an input spent by a different mined tx,
 //   with our txid unknown at two tips, shows gone. Calls use the popup's shape: pendingMerge(<the utxos the
-//   balance fetch got>).
+//   balance fetch got>, via, <the host that answered it>), the main host here.
 // Run: node --import tsx test/inclusion-chain.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.ts";
@@ -86,7 +86,8 @@ async function mkWallet(chain, rpc) {
   const rows = async () => (await store.get("txHistory:" + addr)) || [];
   const row = async (txid) => (await rows()).find((x) => x.txid === txid);
   const setRow = async (txid, patch) => { const h = await rows(); Object.assign(h.find((x) => x.txid === txid), patch); await store.set("txHistory:" + addr, h); };
-  const refresh = () => w.pendingMerge(chain.available());   // the popup: pendingMerge(b.utxos)
+  // the popup: pendingMerge(b.utxos, via, b.host), the balance here the main host's
+  const refresh = () => w.pendingMerge(chain.available(), null, { origin: "https://cairn-substrate.com", clearsMarks: true, role: "default" });
   const seed = (h) => store.set("txHistory:" + addr, h);
   return { w, row, setRow, refresh, seed };
 }

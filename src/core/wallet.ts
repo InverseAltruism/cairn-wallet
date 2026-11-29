@@ -811,9 +811,11 @@ export class Wallet {
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee)); }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
-  // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host.
+  // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host,
+  // and only role "default" another default.
   pendingMerge(utxos?: { txid: string; vout?: number }[], via?: unknown, host?: unknown): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
-    const named = host && typeof host === "object" ? { clearsMarks: (host as { clearsMarks?: unknown }).clearsMarks === true } : undefined;
+    const h = host && typeof host === "object" ? (host as { clearsMarks?: unknown; role?: unknown }) : undefined;
+    const named = h ? { clearsMarks: h.clearsMarks === true, role: h.role === "default" ? "default" : "user" } : undefined;
     return this.hist.pendingMerge(utxos, via === "backup" ? "backup" : undefined, named);
   }
   // The light client's proof that `txid` is in the verified block at `height` (spvbind.ts txidInBlock); a source that

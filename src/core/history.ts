@@ -279,7 +279,7 @@ export class TxHistory {
   // row open (SECURITY.md, "The second Cairn server"). `via`: the balance answer that carried `utxos` came from the
   // second host (node.ts balance). `host`: the host that answered it; when present its `clearsMarks` decides, and `via`
   // counts only without one (a node on this computer), so no other host's coin set can clear a maybe row.
-  async pendingMerge(utxos?: { txid: string; vout?: number }[], via?: "backup", host?: { readonly clearsMarks: boolean }): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
+  async pendingMerge(utxos?: { txid: string; vout?: number }[], via?: "backup", host?: { readonly clearsMarks: boolean; readonly role?: string }): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
     const quiet = { pending: false, amount: 0, maybe: false, stuck: false };
     const addr = this.w.addr(), k = histKey(addr); // captured once (F5): history, latch and balance stay on ONE account
     // pre-read ONLY for the early return, the fetch decision and the read list; the chained work RE-READS fresh.
@@ -287,15 +287,17 @@ export class TxHistory {
     const hasCandidates = peek.some(isMergeCandidate);
     // Nothing to derive AND nothing reconcilable against a caller-supplied utxo set: no network at all.
     if (!hasCandidates && !(utxos && peek.some(isOpenRow))) return quiet;
-    // Without a host only a node on this computer as the RPC is the main host's word; with the default RPC an answer
-    // that names no host clears nothing.
-    const mainByDefault = (v?: "backup") => this.w.rpc() !== DEFAULT_RPC && v !== "backup";
-    let set = utxos, setByMain = host ? host.clearsMarks : mainByDefault(via);
-    if (!set) { try { const b = await node.balance(this.w.rpc(), addr, undefined, "defaults"); set = b.utxos; setByMain = b.host ? b.host.clearsMarks : mainByDefault(b.via); } catch { return quiet; } }
+    // Whose coin set it is: the main host's, another default's, or no evidence (a user's server's, or none named with
+    // the default RPC). Without a host only a node on this computer as the RPC is the main host's word.
+    const whose = (h: { readonly clearsMarks: boolean; readonly role?: string } | undefined, v?: "backup"): "main" | "default" | "none" =>
+      h ? (h.clearsMarks ? "main" : h.role === "default" ? "default" : "none")
+        : this.w.rpc() !== DEFAULT_RPC ? (v === "backup" ? "default" : "main") : v === "backup" ? "default" : "none";
+    let set = utxos, setFrom = whose(host, via);
+    if (!set) { try { const b = await node.balance(this.w.rpc(), addr, undefined, "defaults"); set = b.utxos; setFrom = whose(b.host, b.via); } catch { return quiet; } }
     // filter hostile/degenerate elements (0.2.57, reviewer nit): a null utxo entry from a hostile RPC
     // used to throw here and land in the caller's ambiguous catch; a misleading "pending unknown".
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));
-    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setByMain || !x.maybe);
+    const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || !x.maybe);
     const open = peek.filter((x) => isOpenRow(x) && !settledBySet(x));
     const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, byMain: false, proven: new Set<string>() };
     return this.inHistChain(async () => {
@@ -309,7 +311,10 @@ export class TxHistory {
         const id = String(e.txid).toLowerCase();
         const st = reads.states.get(id) ?? null;
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
-        const claimed = present.has(id) || minedByReads;
+        // A coin set says a row is still open only when it is the main host's, or another default's while the main host
+        // gave this row no reading; a user's server's never does.
+        const claimedBySet = present.has(id) && (setFrom === "main" || (setFrom === "default" && !(reads.byMain && st)));
+        const claimed = claimedBySet || minedByReads;
         const settled = settledBySet(e) || (minedByReads && (reads.byMain || !e.maybe)) || reads.proven.has(id);
         // an inclusion another host claims without proof leaves a maybe row open, and is no reading that it is gone
         const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);

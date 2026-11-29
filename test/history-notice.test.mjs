@@ -5,6 +5,9 @@
 //       notice); the main host's "mined" settles the row and clears it.
 //   (3) the main host down, the second host reporting three maybe rows mined: their proofs run at once, not one after
 //       another; with the main host up no proof runs.
+//   (4) whose coin set it is (the read of the second half, MUST 1 and 3): a user's server's set holds back neither the
+//       notice nor gone and clears no stuck merge; the second default's unproven "mined" clears no stuck merge; the
+//       main host's reading or a proof clears it; the main host down, the second default's set keeps a row open.
 // Mutations (each in a copy, each red): raise the notice without a reading (1); proofs one after another (3).
 // Run: npx tsx test/history-notice.test.mjs   (offline)
 import { TxHistory, histKey } from "../src/core/history.ts";
@@ -37,11 +40,12 @@ globalThis.fetch = async (url) => {
 };
 
 const proofLog = [];
+let provenOk = false;
 let proofMs = 0;
 const store = memoryStore();
 const hist = new TxHistory(store, {
   unlocked: () => true, wiped: () => false, addr: () => ADDR, rpc: () => DEFAULT_RPC,
-  provenMined: async (txid) => { const p = { txid, t0: realNow() }; proofLog.push(p); await new Promise((r) => setTimeout(r, proofMs)); p.t1 = realNow(); return false; },
+  provenMined: async (txid) => { const p = { txid, t0: realNow() }; proofLog.push(p); await new Promise((r) => setTimeout(r, proofMs)); p.t1 = realNow(); return provenOk; },
 });
 const rows = async () => (await store.get(histKey(ADDR))) || [];
 const seed = (list) => store.set(histKey(ADDR), list.map((txid) => ({ type: "send", txid, ts: Date.now(), maybe: true, subTip: TIP - 9, inputs: [] })));
@@ -84,6 +88,37 @@ const reconcile = async () => { leaveWindows(); TIP++; await hist.pendingMerge([
   await seed(ids);
   await reconcile();
   check(`(3) paired: the main host up, no proof runs (${proofLog.length})`, proofLog.length === 0);
+}
+
+// (4) whose coin set it is: a user's server's set is no evidence, another default's only while the main host gave the
+// row no reading, and a maybe or noticed row is settled only by the main host or a proof
+{
+  const { opKey } = await import("../src/core/node.ts");
+  const U = { origin: "http://127.0.0.1:21", clearsMarks: false, role: "user" };
+  const A2H = { origin: "https://clarvis.cairn-substrate.com", clearsMarks: false, role: "default" };
+  const IN = "0x" + "e0".repeat(32);
+  const one = async (row, passes, net0, utxos, host, proof = false) => {
+    proofMs = 0; proofLog.length = 0;
+    await store.set(histKey(ADDR), [{ ts: Date.now(), subTip: TIP, ...row }]);
+    net = net0;
+    const saved = provenOk; provenOk = proof;
+    for (let i = 0; i < passes; i++) { leaveWindows(); TIP++; await hist.pendingMerge(utxos, null, host); }
+    provenOk = saved;
+    return (await rows())[0];
+  };
+  const spentNet = (tx) => ({ main: { up: true, status: { [tx]: { state: "unknown", definite: true } } }, backup: { up: true } });
+  // the read's F and 1b: U lists an unmined maybe send while the main host reads "unknown, inputs spent"
+  let tx = id(5);
+  let r = await one({ type: "send", txid: tx, maybe: true, inputs: [opKey(IN, 0)] }, 15, spentNet(tx), [{ txid: tx, vout: 0 }], U);
+  // gone, and no claim of U's moved the notice's clock (claimTip), which kept "still not included" away on 498895a
+  check(`(4) U's set listing a maybe send holds back neither gone nor the notice's clock (gone ${r.gone}, claimTip ${r.claimTip}, maybe ${r.maybe})`, r.gone === true && r.claimTip === undefined && r.maybe === true);
+  tx = id(4);
+  r = await one({ type: "send", txid: tx, maybe: true, inputs: [opKey(IN, 2)] }, 11, { main: { up: true }, backup: { up: true } }, [{ txid: tx, vout: 0 }], U);
+  check(`(4) U's set listing a maybe send the main host reads pending: the notice comes at 10 blocks (stuck ${r.stuck}, claimTip ${r.claimTip})`, r.stuck === true && r.claimTip === undefined);
+  // the honest pair: the main host down, the second default lists it: the row stays open, no notice
+  tx = id(6);
+  r = await one({ type: "send", txid: tx, maybe: true, inputs: [opKey(IN, 1)] }, 15, { main: { up: false }, backup: { up: true } }, [{ txid: tx, vout: 0 }], A2H);
+  check(`(4) paired: the main host down, the second default's set lists it: open, no notice, not gone (stuck ${r.stuck}, gone ${r.gone}, maybe ${r.maybe})`, !r.stuck && !r.gone && r.maybe === true);
 }
 
 done("history-notice");
