@@ -19,7 +19,7 @@
 // gated on othersMayServe (4); a known reply handed by its class (4t); no failed set (T2); unrepresentable stepped
 // (5u); tamper or notfound stepped (7, 11); no recompute (8, 12c, 12d); 404 as notfound (9); U first (12a, 12b); a
 // proven coin cached as a horizon (13a); proven values not kept (20); each class flipped (c*); no txid check (r4);
-// gated on hostAt instead of the default RPC (r6).
+// not gated on the default RPC (r6).
 // Run: node --import tsx test/hosts-spend-source.test.mjs   (offline; real time for most rows, the T rows on a virtual clock)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
