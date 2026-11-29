@@ -164,6 +164,21 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
   return wrap(capped);
 }
 
+/** A host answered with a status outside 2xx; the message is `<path> -> <status>`, the form a refusal's text shows. */
+export class StatusError extends Error {
+  readonly status: number;
+  readonly retryAfter: number | null;
+  constructor(path: string, r: Response) {
+    super(`${path} -> ${r.status}`);
+    this.name = "StatusError";
+    this.status = r.status;
+    // Retry-After in seconds; its date form, or none, is null.
+    const h = r.headers?.get?.("retry-after")?.trim();
+    const ra = h ? Number(h) : NaN;
+    this.retryAfter = Number.isFinite(ra) && ra >= 0 ? ra : null;
+  }
+}
+
 type CsdClientOpts = ConstructorParameters<typeof CsdClient>[0];
 /** The one way to build the vendored node client: its requests go through `via` (netFetch, or a counted wrapper of it),
  *  never through the client's own default, the global fetch, and end at the client's `timeoutMs`. */

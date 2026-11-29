@@ -2,7 +2,8 @@
 //   (1) the allowlist is the manifest's connect-src: every host and loopback form it names passes, nothing else does;
 //       a refused origin throws NetError "origin" before anything is sent.
 //   (2) every request carries credentials "omit" and the caller's method, headers and body; the honest answer (status,
-//       headers, JSON) arrives unchanged.
+//       headers, JSON) arrives unchanged; StatusError's status and Retry-After seconds (a date or none is null), and
+//       node.ts get turning a 429 into one.
 //   (3) timeouts: 12 s for a read and 20 s for a POST unless the caller names its own; a timeout is NetError "timeout"
 //       named TimeoutError; the caller's own abort is thrown with its own reason; no response is NetError "transport"
 //       with the platform's message.
@@ -24,9 +25,9 @@
 // routes the second host itself
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { netFetch, csdClient, NetError, CAP_BYTES, GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "../src/core/net.ts";
+import { netFetch, csdClient, NetError, StatusError, CAP_BYTES, GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "../src/core/net.ts";
 import { originAllowed, DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
-import { balance } from "../src/core/node.ts";
+import { balance, tipAt } from "../src/core/node.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== netFetch: one way out ===");
@@ -60,9 +61,20 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   const i = sent[0]?.init;
   check("(2) a POST carries credentials omit, its method, headers and body", i?.credentials === "omit" && i.method === "POST" && i.headers["content-type"] === "application/json" && i.body === "{\"tx\":1}");
   check("(2) the answer arrives with its status, headers and body", r.status === 429 && r.ok === false && r.headers.get("retry-after") === "12" && (await r.json()).height === 7);
+  const se = new StatusError("/tip", r);
+  check(`(2) StatusError keeps the read's message and the Retry-After seconds (${se.message}, ${se.retryAfter})`, se.message === "/tip -> 429" && se.status === 429 && se.retryAfter === 12);
+  for (const [status, ra, want] of [[503, "30", 30], [503, null, null], [404, null, null], [429, "Wed, 21 Oct 2026 07:28:00 GMT", null], [429, "0", 0]]) {
+    const e = new StatusError("/x", new Response(null, { status, headers: ra === null ? {} : { "retry-after": ra } }));
+    check(`(2) StatusError ${status}, Retry-After ${ra}: status ${e.status}, retryAfter ${e.retryAfter}`, e.status === status && e.retryAfter === want && e.name === "StatusError");
+  }
   answer = () => new Response("{}", { status: 200 });
   for (const u of [`${BACKUP_RPC}/tip`, `${DEFAULT_TRADE_API}/cairnx/resolve/x`, "http://127.0.0.1:8789/tip", "http://localhost:1/x", "https://localhost:2/x"]) await netFetch(u, {});
   check(`(2) every request carries credentials omit (${sent.length} requests)`, sent.length === 6 && sent.every((s) => s.init.credentials === "omit"));
+  // node.ts reads through get(): a 429 from the node is a StatusError carrying its Retry-After.
+  answer = () => new Response("{}", { status: 429, headers: { "retry-after": "12" } });
+  let ne;
+  try { await tipAt("http://127.0.0.1:8789"); } catch (x) { ne = x; }
+  check(`(2) node.ts get: a 429 is a StatusError with its Retry-After (${ne?.name} ${ne?.status} ${ne?.retryAfter})`, ne instanceof StatusError && ne.status === 429 && ne.retryAfter === 12 && ne.message === "/tip -> 429");
 }
 
 // (3) timeouts and failures
