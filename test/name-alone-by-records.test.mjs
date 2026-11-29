@@ -82,6 +82,11 @@ try {
     check(`(5a) no default claims the proven address and the user's server decided /resolve with another: the defaults' records decide, a disagreement and no mark (${tag(r)}, ${r.disagree})`, r.ok === true && r.verified === true && tag(r) === "none" && r.disagree === true);
     const h = await run({ "U resolve": { addr: OTHER, owner: OTHER }, "U history": 500, "A1 history": hist({ addr: A, owner: A }), "A2 history": hist({ addr: A, owner: A }), "A1 resolve": 500, "A2 resolve": 500 });
     check(`(5b) honest: a default claims the proven address: no mark (${tag(h)})`, h.ok === true && h.verified === true && tag(h) === "none");
+    // the user's server's /resolve is no claim while the defaults' records proved the name: its other address or its
+    // "lapsed" reads as an agreeing answer would (the design note's SC2), and the address is the proven one
+    check(`(5b) ...and its /resolve naming another address is no disagreement (disagree ${h.disagree}, ${h.addr === A})`, h.disagree === false && h.addr === A);
+    const gone = await run({ "U resolve": { lapsed: true }, "U history": 500, "A1 history": hist({ addr: A, owner: A }), "A2 history": hist({ addr: A, owner: A }), "A1 resolve": 500, "A2 resolve": 500 });
+    check(`(5b) ...nor its /resolve saying the name lapsed (disagree ${gone.disagree}, ${gone.addr === A}, ${gone.verified})`, gone.ok === true && gone.verified === true && gone.disagree === false && gone.addr === A);
     const all = await run({ "U resolve": { addr: A, owner: A }, "U history": hist({ addr: A, owner: A }), "A1 history": hist({ addr: A, owner: A }), "A2 history": hist({ addr: A, owner: A }), "A1 resolve": { addr: A, owner: A } });
     check(`(5c) honest: the defaults serve the records and the claim: no mark, the user's server is not asked for the records (${tag(all)}, ${toU()})`, all.ok === true && all.verified === true && tag(all) === "none" && !toU());
   }

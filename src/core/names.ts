@@ -145,7 +145,8 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
       j = got;
     }
     noteServed?.({ addr: servedAddr(j), lapsed: j?.lapsed === true });
-    claim(j);
+    // the user's server's /resolve is no party's claim: it is a name party only as the fallback, by its records
+    if (served?.host?.role !== "user") claim(j); // MUTATE_USER_CLAIM
     if (j?.lapsed) {
       // A served `lapsed` flag is not a refusal by itself: the chain proves the lease current -> the proven answer;
       // the lapse holds at a verified height -> refuse; anything else -> the unconfirmed-lapse caution.
