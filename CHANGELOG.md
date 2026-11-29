@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The SPV anchor table gains the entry at 151,551 (`0x000000000000191f...62eecb94`) from csd-anchors 0.1.2, so a fresh
+  install and a name check after a browser start begin 4,096 blocks closer to the tip.
 - A name lookup with a server of your own saved now asks that server when both Cairn servers answer with a 404 that
   is not the name service's reply (a parked domain's page, an empty page); it ended "name lookup failed" before. The
   name service's own "not registered" is unchanged: from Cairn's main server it refuses the name, from the second it
