@@ -2,12 +2,11 @@
 // chain; a host that differs reads off (and is asked after the other defaults), one with no header there reads as
 // unknown; nothing starts a sync. The rig (hosts A1, A2 one zone, B a second zone, U a user's server; chains R and F)
 // is test/helpers/rulehrig.mjs.
-//   (1) an unlock's requests: the background run's, plus one header per host at the held tip minus 6 and no tip read
-//       of its own, warm and cold, with today's two defaults and with three; the user's server one header more; a name
+//   (1) an unlock's requests: the background run's, plus one header per default host at the held tip minus 6 and no
+//       tip read of its own, warm and cold, with today's two defaults and with three; none to the user's server; a name
 //       lookup and a fill check after it make only their tip read, as before.
 //   (2) the honest pair: a host serving another chain differs there and reads off, the others on; no page is asked of
-//       it, no reseed; the off host is asked after the other defaults (the tip and the pages), until the source is
-//       dropped.
+//       it, no reseed; the light source's tip and pages keep the host order, and the off mark goes with the source.
 //   (3) a host with no header at that height (behind its tip, or an error) is unknown: its earlier record goes, it reads
 //       null, and nothing asks it again before the next unlock. Its 502 (behind) or 429 is asked once, not retried. A
 //       header whose served hash is not its own reads unknown, not on.
@@ -17,9 +16,12 @@
 //   (6) the session record: a lock that lands while a source write is in flight keeps `unlockRan` false; the Wallet's
 //       slot is chrome.storage.session `spvRuleH`, nothing new in the local area, reset deletes it.
 //   (7) checkHosts on demand: a host not on at the height asked is read there; one on at or above it is not.
+//   (8) a forging second default: the held chain is the second default's forged one (the main host was down), the main
+//       host comes back with the heavier real chain and the compare marks it off; the next run still reads the tip and
+//       pages from the main host and adopts the real chain.
 // Run: npx tsx test/namespv-ruleh.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
-import { C, F, R, A1, A2, B, U, serve, net, log, resetLog, of, memSlot, stopAll, opts, settled, heldTo, memStore, tick, until, hashOf, row, SEAL_TOP } from "./helpers/rulehrig.mjs";
+import { C, F, R, A1, A2, B, U, serve, net, log, resetLog, of, memSlot, stopAll, opts, settled, heldTo, memStore, tick, until, hashOf, advance, genChain, row, FORK, SEAL_TOP } from "./helpers/rulehrig.mjs";
 import { forge } from "./helpers/spvfixture.mjs";
 
 const { check, done } = checker("rule H: compare and caution");
@@ -52,7 +54,7 @@ for (const hosts of [[A1, A2], [A1, A2, B]]) {
   const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot(), hosts: [A1, A2, U] }));
   resetLog();
   await unlock(src);
-  check(`(1) with the user's server: one header more (${log.filter((q) => q.who === "U").map((q) => q.path).join(",")}), no tip of it`, ones("U") === 1 && tips("U") === 0 && log.length === 1 + 3);
+  check(`(1) with the user's server: nothing asked of it (${log.filter((q) => q.who === "U").map((q) => q.path).join(",") || "none"}); ${log.length} requests`, of("U", /./) === 0 && log.length === 1 + 2);
   await stopAll();
 }
 
@@ -69,8 +71,8 @@ console.log("2. the honest pair: a host that differs reads off, nothing syncs fr
   src.background(); await settled();
   const first = log.find((q) => /\/api\/headers\/\d+\/(?!1$)\d+$/.test(q.path));
   const tipFrom = log.find((q) => /tip$/.test(q.path));
-  check(`  A1 is asked after the other defaults: the tip from ${tipFrom?.who}, the run's first page from ${first?.who}; held ${(await src.prepare(0)).verifiedTip}`,
-    tipFrom?.who === "A2" && first?.who === "A2" && (await src.prepare(0)).verifiedTip === SEAL_TOP);
+  check(`  the light source keeps the host order: the tip from ${tipFrom?.who}, the run's first page from ${first?.who}; A1's lighter chain refused, held ${(await src.prepare(0)).verifiedTip} real (${(await src.hashAt(146000)) === hashOf(146000)})`,
+    tipFrom?.who === "A1" && first?.who === "A1" && (await src.prepare(0)).verifiedTip === 146000 && (await src.hashAt(146000)) === hashOf(146000));
   const offBefore = C.isOffHost(A1);
   await stopAll();
   check(`  the source dropped, its off mark goes with it (A1 off before ${offBefore}, after ${C.isOffHost(A1)})`, offBefore && !C.isOffHost(A1));
@@ -96,7 +98,6 @@ console.log("3. a host with no header at that height is unknown:");
   check(`  nothing asks them again before the next unlock (${log.length} requests)`, log.length === 0);
   await stopAll();
 }
-
 {
   // B serves the real hash at the compared height with another header (its merkle root changed).
   const at = SEAL_TOP - 6;
@@ -182,6 +183,33 @@ console.log("7. checkHosts on demand:");
   await src.checkHosts([B], SEAL_TOP);
   check(`(7) all on at ${SEAL_TOP - 6}: a check at ${SEAL_TOP - 10} asks nothing (${below}); B at the held tip is asked once (${ones("B")} at ${log.find((q) => q.who === "B")?.path}), on there (${JSON.stringify(src.checkState(B))})`,
     below === 0 && ones("B") === 1 && src.checkState(B)?.on === SEAL_TOP);
+  await stopAll();
+}
+
+console.log("8. a forging second default, the honest main host back and marked off:");
+{
+  // The real chain here: forks R where F does, heavier than F (200 fast blocks, then 120 s), to 150,000.
+  const real = await genChain(C, { fork: FORK, tip: 150000, spacing: (h) => (h <= FORK + 200 ? 60 : 120) });
+  serve(A2, F, 147010);
+  net.delete(A1.origin);
+  const src = await C.liveSpvSource(opts(memStore(), { hosts: [A1, A2], ruleH: memSlot() }));
+  src.background(); await settled();
+  const forged = (await src.prepare(0)).verifiedTip === 147010 && (await src.hashAt(147010)) === F.rowOn(147010).hash;
+  serve(A1, real, 150000);
+  await src.compareHosts(); await settled();
+  const marked = "off" in (src.checkState(A1) ?? {}) && "on" in (src.checkState(A2) ?? {});
+  advance(61_000);
+  resetLog();
+  // The background run's pages from A1 break at the forged chain's seal; the lookup's reseed from the table then
+  // adopts by work.
+  src.background(); await settled();
+  advance(61_000);
+  const lookup = await Promise.race([src.prepare(150000).then((p) => p.verifiedTip, (e) => String(e?.message ?? e).slice(0, 120)), tick(60_000).then(() => "timed out")]);
+  const tipFrom = [...new Set(log.filter((q) => /tip$/.test(q.path)).map((q) => q.who))].join(",");
+  const pagesFrom = [...new Set(log.filter((q) => /\/api\/headers\/\d+\/(?!1$)\d+$/.test(q.path)).map((q) => q.who))].join(",");
+  const onReal = (await src.hashAt(147010)) === real.rowOn(147010).hash;
+  check(`(8) held on A2's forged chain (${forged}), A1 marked off (${marked}); the tips from ${tipFrom}, the pages from ${pagesFrom}; a lookup at 150,000: ${lookup}; real at 147,010 (${onReal})`,
+    forged && marked && tipFrom === "A1" && pagesFrom === "A1" && lookup === 150000 && onReal);
   await stopAll();
 }
 

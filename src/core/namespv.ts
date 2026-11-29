@@ -43,7 +43,7 @@ import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "
 import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
-import { askHosts, mainNotWorking, offLast, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
+import { askHosts, mainNotWorking, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
 import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
 import type { HostChecks } from "./hostcheck.js";
 import { patchRuleH, type HostCheckState, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
@@ -845,11 +845,12 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const listed = opts.hosts ?? hostList();
   const nodeHosts = rpcBase === DEFAULT_RPC ? listed : null;
   const headerHosts = isLoopbackUrl(headersBase) ? null : listed;
-  // One read down `hosts` (askHosts `kind`, the default order), or at the one base. The value comes with the base that
-  // gave it, and down the list with askHosts' deciding host and `later`.
+  // One read down `hosts` (askHosts `kind`, the default order, with no host moved for rule H: proof of work and the
+  // proofs decide these reads), or at the one base. The value comes with the base that gave it, and down the list
+  // with askHosts' deciding host and `later`.
   const down = async <T>(kind: "unprovable" | "proven", hosts: readonly Host[] | null, one: string, path: string, read: (base: string, signal?: AbortSignal) => Promise<HostReply<T>>): Promise<{ value: T; base: string; by?: Host; later?: () => Later<T>[] } | null> => {
     if (!hosts) { const r = await read(one); return "answer" in r ? { value: r.answer, base: one } : null; }
-    const d = await askHosts(kind, "defaults", (h, signal) => read(routeOf(h, path), signal), hosts);
+    const d = await askHosts(kind, "defaults", (h, signal) => read(routeOf(h, path), signal), hosts, false); // MUTATE_TIP_OFF_ORDER
     return "value" in d ? { value: d.value, base: routeOf(d.host, path), by: d.host, later: d.later } : null;
   };
   // A read of the tip, a block or a spent coin down the list that no host answered reports the failure of the first
@@ -913,8 +914,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     }
   };
   // A run of header pages has one host. With a default API it is taken from the host list: the defaults, the main host
-  // last while it is not working (hosts.ts mainNotWorking) and a default off the held chain after the others (rule H,
-  // offLast, as askHosts orders them), then the user's server. A 429 or a 502/503 is answered on
+  // last while it is not working (hosts.ts mainNotWorking), then the user's server. A 429 or a 502/503 is answered on
   // that host by its own retries (headersFrom), as with one host; the run moves to the next host, for this page and the
   // rest of the run, only when its host is not working (transport, timeout, redirect, a 5xx after those retries, or a
   // 4xx other than 429), never on a 429, a malformed page or a chain the wallet refuses. With a loopback API, that host
@@ -923,7 +923,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const pageRun = (): HeaderPage => {
     if (!headerHosts) return headersFrom(headersBase);
     const defaults = headerHosts.filter((h) => h.role === "default");
-    const order = offLast(mainNotWorking() ? [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)] : defaults, isOff); // MUTATE_MAIN_LAST MUTATE_PAGES_OFF_LAST
+    const order = mainNotWorking() ? [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)] : defaults; // MUTATE_MAIN_LAST
     const hosts = [...order, ...headerHosts.filter((h) => h.role === "user")];
     let at = 0;
     return async (from, count, cancel) => {
@@ -1686,8 +1686,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     return mine === c.hash ? { on: c.height } : { off: Math.max(newest, markingFact()?.fork ?? 0) }; // MUTATE_OFF_BOUND
   }
   if (live()) clearOff = setOffCheck(isOff);
-  // Rule H compares only where the hosts serve the pages: not with a node on this computer as the RPC or a loopback API.
-  const ruleHosts = nodeHosts && headerHosts ? listed : null;
+  // Rule H compares the default hosts only, and only where they serve the pages: not with a node on this computer as
+  // the RPC or a loopback API. The user's server is no party to headers while a default answers.
+  const ruleHosts = nodeHosts && headerHosts ? listed.filter((h) => h.role === "default") : null; // MUTATE_RULEH_DEFAULTS
   // A host's header at `height` as served, its hash checked against the header itself, or null when it did not answer.
   const servedHash = async (h: Host, height: number): Promise<string | null> => {
     try {

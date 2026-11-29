@@ -281,9 +281,10 @@ anything. Rule H compares each host's header with the held chain and says so whe
 host's chain of its own (test/namespv-ruleh.test.mjs).
 
 - When: once per unlock (`compareHosts`, which `Wallet.syncSpv` starts after the prewarm's background run and nothing
-  awaits; `spvRuleH.unlockRan`, cleared by `Wallet.lock`), after that run settles: each host's header at the held tip
-  minus 6, one request per host, no tip read. `checkHosts` is the name verdicts' call: a host not already `on` at or
-  above the height asked is read at min(that height, the held tip). Name lookups, fill checks and proofs read nothing.
+  awaits; `spvRuleH.unlockRan`, cleared by `Wallet.lock`), after that run settles: each default host's header at the
+  held tip minus 6, one request each, no tip read; the user's server is not asked. `checkHosts` is the name verdicts'
+  call: a host not already `on` at or above the height asked is read at min(that height, the held tip). Name lookups,
+  fill checks and proofs read nothing.
 - What a check is: the hash the host served at the height, checked against its own header (`verifyLinkedRecords`),
   kept per `Host.origin` in `chrome.storage.session` `spvRuleH` (`hostcheck.ts`). `checkState` (memory only) reads it
   against the held chain now: `on` when the hashes match (the headers link, so the host agrees at and below), `off`
@@ -291,10 +292,12 @@ host's chain of its own (test/namespv-ruleh.test.mjs).
   there is no check or the held chain does not hold that height (after an adoption below it, until the next unlock).
 - A host with no header at that height (behind the held tip, or an error) is unknown: its record goes, it neither
   lifts a name nor reads off, and nothing asks it again before the next unlock.
-- A default host that reads `off` is asked after the other defaults for every hedged read (`hosts.ts` `offLast` in
-  `askHosts`), the light source's tip included, and a run of header pages takes it after the other defaults too
-  (`pageRun` applies `offLast` to its order). With a node on this computer as the RPC, or a loopback API, rule H asks
-  nothing.
+- A default host that reads `off` is asked after the other defaults for an unprovable read (`hosts.ts` `offLast` in
+  `askHosts`: the balance, the history, a name's records). The light source's tip read and header pages and every
+  proven read keep the host order: the adoption by work, the merkle bind or the txid decides those, so the order
+  protects nothing there, and moving a host marked off would keep the wallet on a forging default's chain while the
+  main host it marked serves the heavier one (namespv-ruleh (8)). With a node on this computer as the RPC, or a
+  loopback API, rule H asks nothing.
 - What it does not do: under a forged chain from one default host the wallet says the hosts disagree until that host
   serves the real chain again; then its pages stop linking, the ordinary reseed runs and the adoption by work brings
   the real chain back. A rule H reseed of a differing host's chain was built and not shipped: it runs only under such

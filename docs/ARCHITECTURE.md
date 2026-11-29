@@ -422,10 +422,11 @@ Beside it:
     again); a page's ingest and the rebase's re-ingest yield every 128 headers (`ingestSliced`). After a refused
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
   - Rule H (`restoreSpvSource`, `hostcheck.ts`): once per unlock (`compareHosts`, started by `syncSpv` after the
-    prewarm's background run, never awaited) each host's header at the held tip minus 6, one request per host;
+    prewarm's background run, never awaited) each default host's header at the held tip minus 6, one request each;
     `checkHosts` is the name verdicts' call. Each check is kept per `Host.origin` in `chrome.storage.session`
     `spvRuleH` and read `on`, `off` or unknown against the held chain (`checkState`, memory only); a default host
-    `off` is asked after the other defaults (`hosts.ts` `offLast`, in `askHosts` and `pageRun`). It starts no sync.
+    `off` is asked after the other defaults for an unprovable read (`hosts.ts` `offLast`, in `askHosts`); the light
+    source's tip read and header pages and every proven read keep the host order. It starts no sync.
     With a node on this computer as the RPC or a loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
   - Store, sync, migration and the union's lapse and badge rules: `docs/DESIGN-namespv-scaling.md`.
 - `spvnewest.ts`: the anchor table's newest height alone, rendered with `spvanchors.ts` from csd-anchors.

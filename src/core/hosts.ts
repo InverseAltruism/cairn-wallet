@@ -24,9 +24,12 @@ const userSoonUntil: Partial<Record<Kind, number>> = {};
 let userLastUntil = 0;
 
 // Off last (rule H): a default host whose header the light source found off its held chain is asked after the other
-// defaults for the reads that have an order. The predicate is the live light source's (namespv.ts), registered when it
-// is built and cleared when it is dropped; like the windows it dies with the worker, and the next source registers it
-// again from its restored records. Without one, or with no host off, the order is unchanged.
+// defaults for an unprovable read. A proven read, and the light source's own reads (its tip and header pages, which
+// the adoption by work decides), keep the host order: there the order protects nothing, and it would keep the wallet
+// on a forging default while the main host it marked off serves the heavier chain. The predicate is the live light
+// source's (namespv.ts), registered when it is built and cleared when it is dropped; like the windows it dies with the
+// worker, and the next source registers it again from its restored records. Without one, or with no host off, the
+// order is unchanged.
 let offCheck: ((h: Host) => boolean) | null = null;
 /** Registers the predicate that names a host off the held chain; null clears it. Returns a clear that removes only this
  *  one, so a dropped source cannot clear a newer source's. */
@@ -147,12 +150,15 @@ const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5x
  * after the defaults for BACKUP_FIRST_MS: asked HEDGE_MS after
  * the last default was asked, or once every default replied without an answer; its answer, even late, ends that window.
  *
+ * `offOrder`: an unprovable read asks a default the light source found off its held chain after the other defaults
+ * (offLast); the light source's tip read passes false.
+ *
  * A slow host is not cut short: the decision aborts no request, so a late answer still moves the windows. `signal`
  * aborts a host's request only when the caller stops it (`later()`'s `stop`). `later()` of a value: the other defaults
  * in host order, each with its reply, the request already made or one made at that call. `hosts` is sources.ts
  * hostList(); tests pass their own.
  */
-export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal: AbortSignal) => Promise<HostReply<T>>, hosts: readonly Host[] = hostList()): Promise<Decided<T>> {
+export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal: AbortSignal) => Promise<HostReply<T>>, hosts: readonly Host[] = hostList(), offOrder = true): Promise<Decided<T>> {
   const row = TABLE[kind];
   if (!row) return Promise.reject(new Error(`askHosts: no request kind ${String(kind)}`));
   const hedged = HEDGED.has(kind);
@@ -160,7 +166,7 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
   const inHostOrder = hosts.filter((h) => h.role === "default");
   let defaults = inHostOrder;
   if (hedged && now < backupFirstUntil) defaults = [...defaults.filter((h) => !h.clearsMarks), ...defaults.filter((h) => h.clearsMarks)];
-  if (hedged) defaults = offLast(defaults); // MUTATE_OFF_ORDER
+  if (offOrder && kind === "unprovable") defaults = offLast(defaults); // MUTATE_OFF_ORDER MUTATE_OFF_UNPROVABLE
   const user = hosts.find((h) => h.role === "user");
   const userOrder = first === "user" && user !== undefined && kind !== "names";
   const userLast = userOrder && hedged && now < userLastUntil;

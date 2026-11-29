@@ -8,9 +8,10 @@
   does not, and your server is not asked on it.
 
 - Once per unlock the wallet compares each Cairn server's block header near its tip with the chain it holds, one
-  request per server after the unlock's sync, which nothing waits on. A server whose header differs is asked last for
-  the balance, the tip and the other reads that go to one server first. Name checks, fill checks and proofs make the
-  requests they made before.
+  request per Cairn server after the unlock's sync, which nothing waits on; your own server is not asked. A server
+  whose header differs is asked last for the balance, the history and the other reads that nothing proves. The block
+  headers, the blocks and the coins a send spends are asked in the order they were before, since proof of work and
+  the transaction ids decide those. Name checks, fill checks and proofs make the requests they made before.
 - When the wallet re-syncs its block headers and meets a chain with more proof of work than the one it holds, it now
   takes that chain even when it is shorter; before, a shorter chain was refused whatever its work. After such a
   change the wallet's lowest trusted chain height follows the new chain down when the new chain replaced the block it

@@ -726,13 +726,14 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
 }
 
 // (22) rule H's order (hosts.ts offLast, the light source's predicate): with no predicate registered, or one that names
-// no host, every kind asks in today's order; with A1 named off, the hedged kinds ask A2 first and A1 after it, names
-// asks every host at once as before, and the user's server keeps its place; clearing the predicate restores the order.
+// no host, every kind asks in today's order; with A1 named off, an unprovable read asks A2 first and A1 after it, the
+// user's server in its place; a proven read and names keep today's order, and so does an unprovable read that passes
+// `offOrder` false (the light source's tip); clearing the predicate restores the order.
 {
-  const order = async (kind) => {
+  const order = async (kind, offOrder) => {
     now += BACKUP_FIRST_MS + 1_000;
     const t0 = now, asked = [];
-    askHosts(kind, "defaults", (h) => { asked.push(`${nameOf(h)}@${now - t0}`); return new Promise((res) => setTimeout(() => res(kind === "names" ? { answer: "a" } : REPLY.transport), 10)); }, HOSTS);
+    askHosts(kind, "defaults", (h) => { asked.push(`${nameOf(h)}@${now - t0}`); return new Promise((res) => setTimeout(() => res(kind === "names" ? { answer: "a" } : REPLY.transport), 10)); }, HOSTS, offOrder);
     await runUntil(t0 + 10_000);
     return asked.join(" ");
   };
@@ -746,17 +747,19 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
   const clearA1 = setOffCheck((h) => h === A1);
   const off = {};
   for (const k of kinds) off[k] = await order(k);
+  const tipRead = await order("unprovable", false);
   clearA1();
   const after = {};
   for (const k of kinds) after[k] = await order(k);
   check(`(22) no host off: every kind's order is today's (${kinds.map((k) => `${k}: ${today[k]}`).join("; ")})`, kinds.every((k) => none[k] === today[k] && after[k] === today[k]));
-  check(`(22) A1 off: the hedged kinds ask A2 first (${["unprovable", "proven"].map((k) => `${k}: ${off[k]}`).join("; ")}); names unchanged (${off.names})`,
-    ["unprovable", "proven"].every((k) => off[k].startsWith("A2@0 A1@") && off[k].includes("U@")) && off.names === today.names);
+  check(`(22) A1 off: an unprovable read asks A2 first (${off.unprovable})`, off.unprovable.startsWith("A2@0 A1@") && off.unprovable.includes("U@"));
+  check(`(22) A1 off: a proven read (${off.proven}), names (${off.names}) and the light source's tip read (${tipRead}) keep today's order`,
+    off.proven === today.proven && off.names === today.names && tipRead === today.unprovable);
   // A dropped source's clear removes only its own predicate: a newer source's stays.
   const clearOld = setOffCheck((h) => h === A2);
   const clearNew = setOffCheck((h) => h === A1);
   clearOld();
-  const kept = await order("proven");
+  const kept = await order("unprovable");
   clearNew();
   check(`(22) a dropped source's clear leaves the newer source's predicate (A1 off: ${kept})`, kept.startsWith("A2@0 A1@"));
   check("(22) offLast: the defaults with an off host last, the user's server in its place, the same list when none is off",
