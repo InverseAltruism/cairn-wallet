@@ -157,7 +157,12 @@ coins is refused `FILL_ALREADY_SENT` until 30 minutes after that fill's last sen
 same rule covers a coin merge that already shows "still not included after 10 blocks": only the main host's coin
 list or reading, or the light client's proof, clears that line, so during a main-host outage a merge that was mined
 keeps it until the main host answers again; it is a caution to check the explorer, not a refusal
-(test/history-notice.test.mjs section 4, H4).
+(test/history-notice.test.mjs section 4, H4). The same holds for the two other lines a pending merge shows: "A
+previous merge (X CSD) is confirming; merging more coins now is safe." on the merge sheet, and "A coin merge of X is
+still confirming. Try again once it is." after a refusal for too little balance or too many coins. A tip another host
+reports is never stored on a history row: a host that answers the history check while the main host blips cannot stop
+the main host's next status read or move the 10-block notice, and a user's server's answers change no row at all
+(test/history-clocks.test.mjs).
 
 The name check of a send to a name does not use the second host for its node and header reads in this release: the
 chain tip, the headers and the name's blocks come from the main host only (`src/core/namespv.ts`), as in 0.3.4. With

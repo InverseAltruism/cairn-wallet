@@ -145,7 +145,12 @@
   were spent by another transaction; check the explorer before sending again"; and it could clear "Merge of X CSD
   still not included after 10 blocks: check the explorer." while the main server still said the merge was waiting.
   The cost: while the main server is down, a merge that was in fact mined keeps that line until the main server
-  answers again.
+  answers again, and with it "A previous merge (X CSD) is confirming; merging more coins now is safe." on the merge
+  sheet and "A coin merge of X is still confirming. Try again once it is." after a refusal for too little balance.
+- After a moment when Cairn's main server did not answer the history check and the backup server did, a wrong
+  block height from the backup server could stop the wallet from checking a payment with the main server again: a
+  "still not included after 10 blocks" line could stay on a payment for good, or never come. The wallet now keeps
+  only the main server's heights on a payment.
 - A name lookup no longer fails when one Cairn server sends a cut-off, broken or empty answer while the other is
   fine; the other server is asked.
 

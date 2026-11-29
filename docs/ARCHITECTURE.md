@@ -247,7 +247,14 @@ and the reconcile reads its `clearsMarks` and `role`: a row that is maybe or car
 main host's coin set or reading, or by a proof; another default's set settles only a plain row and holds a row open
 only on a pass the main host did not answer; a user's server's set, or one that names no host with the default RPC,
 is no evidence either way. The main host is the default that clears marks wherever it is listed (`hosts.ts`
-`mainBase`); `via: "backup"` is any default that does not. `submitEach(rpc, send, first)` resolves with the outcome as soon as
+`mainBase`); `via: "backup"` is any default that does not. The reconcile's pass knows who answered its tip from the
+host the answer names (main, another default, or a user's server, which is no evidence: only a proof of what it names
+settles a row, and it writes nothing). Only the main host's clocks (`subTip`, `chkTip`, `claimTip`) are stored on a
+row, and a stored one above the main host's tip counts as unset; another default's clocks during an outage go to a
+session record (`OTHER_CLOCKS_KEY`, chrome.storage.session: it survives a worker kill, never reaches local storage, is
+dropped at lock and reset, and the main host's first reading replaces it), so the outage notice still comes after 10
+blocks; a notice raised on another default's clock (`stuckFrom`) stands only while the main host's clock bears it out
+(test/history-clocks.test.mjs). `submitEach(rpc, send, first)` resolves with the outcome as soon as
 `decideSubmit` decides it, over the hosts it sent the transaction to. The default order sends it to every default at
 once and to a user's server only as a copy once a default accepted it, or when no default gave a definite verdict
 (accepted, duplicate, refused) by `U_WAIT_MS` or every default answered unclear, never when a default refused and none
