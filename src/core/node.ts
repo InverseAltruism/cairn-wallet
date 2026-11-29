@@ -8,8 +8,8 @@ import { fmtCsd, csdBase } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
-import { firstAnswer, firstAnswerUnless, mainBase, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
-import { first as accountOrder, type Host } from "./sources.js";
+import { askHosts, firstAnswer, firstAnswerUnless, mainBase, replyOfError, submitEach, HEDGE_MS, type HostAnswer, type HostReply, type SubmitVector } from "./hosts.js";
+import { first as accountOrder, routeOf, DEFAULT_RPC, RPC_PATH, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
@@ -209,6 +209,8 @@ function nodeTxToTx(j: any): Tx {
 //                re-select around it. The coin itself is NEVER spent.
 //   "transient"  network error / non-2xx-non-404 / unparseable body → the node is unhealthy, refuse
 //                retryably and exclude NOTHING (a blip must not change which coins get spent).
+//                Like "horizon", it is asked of the other hosts before the spend is refused
+//                (lastResort); the class is the verdict when none of them serves a body that passes.
 //   "tamper"     a body was served but fails decode / txid recompute / output sanity → possible
 //                hostile RPC; the whole spend is refused with no retry, exactly as before.
 // Caveat: a node answering 2xx {ok:false,err:"db busy"} with no tx body is indistinguishable from a
@@ -263,6 +265,81 @@ type VerifyResult =
 // The outpoint key: csd-tx selectInputs' dedupe rule (lower case, `0x` stripped), written in the `0x` form the node
 // serves so keys already stored on history rows still match.
 export const opKey = (txid: unknown, vout: unknown) => `0x${strip0x(String(txid).toLowerCase())}:${Number(vout)}`;
+// One source read of coin `i` at `base`: `verdict` as the spend's host's (the classes above), `reply` as another host's
+// for askHosts' proven row, where only a body that passes the same checks answers. A horizon is busy there; a transient
+// keeps the class of what failed (`noAnswer`: the host is not working).
+type SourceRead = { verdict: InputVerdict; reply: HostReply<number> };
+async function readSource(base: string, i: { txid: string; vout: number }): Promise<SourceRead> {
+  const miss = (verdict: InputVerdict, reply: HostReply<number> = { busy: null }): SourceRead => ({ verdict, reply });
+  const proof = (verdict: InputVerdict): SourceRead => miss(verdict, { wrong: "proof" });
+  let body: any;
+  try {
+    const r = await foregroundFetch(`${base}/tx/${i.txid}`, {});
+    if (r.status === 404) return miss("notfound");
+    // BN0w (W9): ONLY the exact 503 + body code SCAN_HORIZON pair classifies "horizon" (the node
+    // v0.1.6 scan-outcome wire contract, normative in the compute-substrate README: 503 +
+    // Retry-After + {ok:false, code:"SCAN_HORIZON"}). A plain 503, an unreadable body, or any
+    // OTHER code (SCAN_INCOMPLETE / SCAN_DECODE mean the walk broke, not that it ran long) stays
+    // "transient": refuse the whole spend retryably, the fielded fail-closed behavior.
+    if (r.status === 503) {
+      try { const j: any = await r.json(); if (j?.code === "SCAN_HORIZON") return miss("horizon"); } catch { /* unreadable body: transient below */ }
+      return miss("transient", { noAnswer: "5xx" });
+    }
+    if (!r.ok) return miss("transient", r.status >= 500 ? { noAnswer: "5xx" } : { busy: null });
+    let j: any; try { j = await r.json(); } catch (e) { return miss("transient", replyOfError(e)); }
+    body = j?.tx;
+  } catch (e) { return miss("transient", replyOfError(e)); }
+  if (!body) return miss("notfound"); // the node's canonical 2xx miss: {ok:false,err:"not found"}, no tx
+  // W6 (ND-1): classify BEFORE nodeTxToTx/codecTxid. After JSON.parse the precision loss is invisible,
+  // so the recomputed txid would differ and the coin would read "tamper" (decisive for the whole spend).
+  if (!bodyNumbersRepresentable(body)) return proof("unrepresentable");
+  let tx: Tx, recomputed: string;
+  // robustness nit (audit D): codecTxid itself can throw on a malformed body, so decode AND
+  // recompute inside one try; any failure is a fail-closed reject, never an uncaught throw.
+  try { tx = nodeTxToTx(body); recomputed = codecTxid(tx); } catch { return proof("tamper"); }
+  if (recomputed.toLowerCase() !== String(i.txid).toLowerCase()) return proof("tamper"); // forged source body
+  const out = tx.outputs[i.vout];
+  if (!out) return proof("tamper");
+  const v = Number(out.value);
+  if (!Number.isFinite(v) || v <= 0 || !Number.isSafeInteger(v)) return proof("tamper");
+  return { verdict: v, reply: { answer: v } };
+}
+// The second step of one spend, the default RPC's only (a node on this computer has no other host). `own`: every source
+// read's verdict and reply in this spend by skipKey, kept for the whole spend; `failed`: the hosts that failed a source
+// read by not working, asked for no further source in this spend; `on`: set by lastResort, only once the base's own
+// selection and retry refused.
+type SourceStep = { own: Map<string, SourceRead>; failed: Set<string>; on: boolean };
+const sourceStep = (rpc: string): SourceStep | undefined => (rpc === DEFAULT_RPC ? { own: new Map(), failed: new Set(), on: false } : undefined);
+const NOT_ASKED: HostReply<number> = { busy: null };
+// A coin's source from the other hosts in the account order (askHosts, proven); the spend's host and a failed host are
+// handed back as busy with no request, so the step moves no window the base did not move. A request it does make is an
+// ordinary read.
+async function fromOthers(host: string, i: { txid: string; vout: number }, step: SourceStep): Promise<number | undefined> {
+  const d = await askHosts<number>("proven", accountOrder(), async (h) => {
+    const base = routeOf(h, RPC_PATH);
+    if (base === host || step.failed.has(base)) return NOT_ASKED;
+    const { reply } = await readSource(base, i);
+    if ("noAnswer" in reply) step.failed.add(base);
+    return reply;
+  });
+  return "value" in d ? d.value : undefined;
+}
+// Whether `host`'s refusal rests on a source it answered with a horizon or a transient in this spend, or, for
+// VERIFY_HORIZON, on a coin of its list `utxos` the session holds as its horizon. If so the second step is on and those
+// coins leave the skip caches, so the caller's selection on `host` again can reach them. A coin `host` answered in any
+// other way keeps that verdict.
+function lastResort(step: SourceStep | undefined, host: string, refusal: { error: string; code: string }, utxos: readonly any[]): step is SourceStep {
+  if (!step || (refusal.code !== "VERIFY_HORIZON" && refusal.code !== "VERIFY_UNAVAILABLE")) return false;
+  if (refusal.code === "VERIFY_HORIZON") for (const u of utxos) {
+    const sk = skipKey(host, opKey(u?.txid, u?.vout));
+    if (horizonSeen.has(sk) && !step.own.has(sk)) step.own.set(sk, { verdict: "horizon", reply: NOT_ASKED });
+  }
+  const pre = skipKey(host, "");
+  const mine = [...step.own].filter(([k, r]) => k.startsWith(pre) && (r.verdict === "horizon" || r.verdict === "transient")).map(([k]) => k);
+  for (const k of mine) for (const m of [ghostSeen, horizonSeen, unrepSeen]) m.delete(k);
+  step.on = mine.length > 0;
+  return step.on;
+}
 async function verifyInputValues(
   host: string,
   inputs: { txid: string; vout: number }[],
@@ -270,6 +347,7 @@ async function verifyInputValues(
   // Deliberately not cross-call (a txid does commit to its outputs immutably, but re-verifying every
   // spend keeps the "always verify before signing" property trivially auditable).
   verified: Map<string, number> = new Map(),
+  step?: SourceStep,
 ): Promise<VerifyResult> {
   // Each input is verified INDEPENDENTLY, so the per-input `/tx` fetches overlap; an N-input send
   // is a few round-trips' latency, not N sequential ones. Concurrency is EXPLICITLY bounded by the
@@ -277,40 +355,21 @@ async function verifyInputValues(
   // connection cap, which fetch() queueing makes unreliable as a limiter and which hammers the shared
   // /api/rpc proxy with a 100+-request burst on a large send. 8 workers keeps a 512-input verify at
   // ~64 short rounds (~10s) without storming the proxy. The input set is capped at MAX_TX_INPUTS.
+  // With the step on, a verdict the spend's host gave earlier in this spend is reused, and only a horizon or a transient,
+  // or a coin it was not asked for because it had failed by not working, is asked of the other hosts.
   const verifyOne = async (i: { txid: string; vout: number }): Promise<InputVerdict> => {
-    const hit = verified.get(opKey(i.txid, i.vout));
+    const k = opKey(i.txid, i.vout), hit = verified.get(k);
     if (hit !== undefined) return hit;
-    let body: any;
-    try {
-      const r = await foregroundFetch(`${host}/tx/${i.txid}`, {});
-      if (r.status === 404) return "notfound";
-      // BN0w (W9): ONLY the exact 503 + body code SCAN_HORIZON pair classifies "horizon" (the node
-      // v0.1.6 scan-outcome wire contract, normative in the compute-substrate README: 503 +
-      // Retry-After + {ok:false, code:"SCAN_HORIZON"}). A plain 503, an unreadable body, or any
-      // OTHER code (SCAN_INCOMPLETE / SCAN_DECODE mean the walk broke, not that it ran long) stays
-      // "transient": refuse the whole spend retryably, the fielded fail-closed behavior.
-      if (r.status === 503) {
-        try { const j: any = await r.json(); if (j?.code === "SCAN_HORIZON") return "horizon"; } catch { /* unreadable body: transient below */ }
-        return "transient";
-      }
-      if (!r.ok) return "transient";
-      let j: any; try { j = await r.json(); } catch { return "transient"; }
-      body = j?.tx;
-    } catch { return "transient"; }
-    if (!body) return "notfound"; // the node's canonical 2xx miss: {ok:false,err:"not found"}, no tx
-    // W6 (ND-1): classify BEFORE nodeTxToTx/codecTxid. After JSON.parse the precision loss is invisible,
-    // so the recomputed txid would differ and the coin would read "tamper" (decisive for the whole spend).
-    if (!bodyNumbersRepresentable(body)) return "unrepresentable";
-    let tx: Tx, recomputed: string;
-    // robustness nit (audit D): codecTxid itself can throw on a malformed body, so decode AND
-    // recompute inside one try; any failure is a fail-closed reject, never an uncaught throw.
-    try { tx = nodeTxToTx(body); recomputed = codecTxid(tx); } catch { return "tamper"; }
-    if (recomputed.toLowerCase() !== String(i.txid).toLowerCase()) return "tamper"; // forged source body
-    const out = tx.outputs[i.vout];
-    if (!out) return "tamper";
-    const v = Number(out.value);
-    if (!Number.isFinite(v) || v <= 0 || !Number.isSafeInteger(v)) return "tamper";
-    verified.set(opKey(i.txid, i.vout), v);
+    const sk = skipKey(host, k);
+    let own = step?.on ? step.own.get(sk) : undefined;
+    if (!own) {
+      own = step?.on && step.failed.has(host) ? { verdict: "transient", reply: NOT_ASKED } : await readSource(host, i);
+      if (step) step.own.set(sk, own);
+      if (step && "noAnswer" in own.reply) step.failed.add(host);
+    }
+    let v = own.verdict;
+    if (step?.on && (v === "horizon" || v === "transient") && TXID_RE.test(i.txid)) v = (await fromOthers(host, i, step)) ?? v;
+    if (typeof v === "number") verified.set(k, v);
     return v;
   };
   // Short-circuit on the two DECISIVE refusal verdicts: tamper and transient both refuse the whole
@@ -402,12 +461,13 @@ type NeedOf = (utxos: any[], exclude: ReadonlySet<string>, truncated: boolean, h
 // `host`: the host whose selection this is (none when no coin list was read), so a caller that keeps per-host state
 // in `needOf` reads the one of the answer returned.
 type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string }) & { host?: string };
-// One host per spend: the host that answered the coin list is asked for every coin's source transaction, so the
-// verdicts of one selection are that host's, as with one host (a host a block behind could otherwise answer "not
-// found"). A selection one host refuses (a forged or unreadable source, a short list, coins it cannot prove) is made
-// again whole from the other host before the spend is refused, so one host's coin answer does not refuse a spend the
-// other would serve; every coin spent is still verified against its txid by the host that listed it. Every host
-// refusing returns the first host's refusal. A spend the first host serves makes firstAnswer's requests exactly.
+// One coin list per spend: the host that answered it is asked for every coin's source transaction, so the verdicts of
+// one selection are that host's, as with one host (a host a block behind could otherwise answer "not found"). A
+// selection one host refuses (a forged or unreadable source, a short list, coins it cannot prove) is made again whole
+// from the other host before the spend is refused, so one host's coin answer does not refuse a spend the other would
+// serve; every coin spent is one the selection's host listed, its value verified against its txid. Then the last
+// resort (lastResort); every host still refusing returns the first host's refusal. A spend the first host serves
+// makes firstAnswer's requests exactly.
 async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf, verified: Map<string, number> = new Map()): Promise<Selected> {
   // The utxo read itself can fail (node down / timeout). Catch it HERE so the failure surfaces as
   // the retryable structured VERIFY_UNAVAILABLE every caller already handles, instead of throwing
@@ -416,17 +476,23 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
   let first: Awaited<ReturnType<typeof firstAnswer<Balance>>>;
   try { first = await firstAnswer(rpc, (h) => balanceAt(h, addr), accountOrder()); }
   catch { return { error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" }; }
-  const refused: Selected = { ...(await selectOnHost(first.host, first.value, needOf, verified)), host: first.host };
-  if (!("error" in refused) || !first.more || !(await othersMayServe(rpc, addr, first))) return refused;
-  for (const { host, answer } of first.later()) {
+  const step = sourceStep(rpc);
+  const refused = await selectOnHost(first.host, first.value, needOf, verified, step);
+  if (!("error" in refused)) return { ...refused, host: first.host };
+  if (first.more && await othersMayServe(rpc, addr, first)) for (const { host, answer } of first.later()) {
     let list: Balance;
     try { list = await answer; } catch { continue; }
-    const again = await selectOnHost(host, list, needOf, verified);
+    const again = await selectOnHost(host, list, needOf, verified, step);
     if (!("error" in again)) return { ...again, host };
   }
-  return refused;
+  // The last resort, where the base refuses: the first host's selection again with the second step on.
+  if (lastResort(step, first.host, refused, first.value.utxos)) {
+    const done = await selectOnHost(first.host, first.value, needOf, verified, step);
+    if (!("error" in done)) return { ...done, host: first.host };
+  }
+  return { ...refused, host: first.host };
 }
-async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>): Promise<Selected> {
+async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>, step?: SourceStep): Promise<Selected> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
   const reportedVal = new Map<string, number>(utxos.map((u: any) => [opKey(u.txid, u.vout), Number(u.value) || 0]));
@@ -448,7 +514,7 @@ async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balan
     if (typeof needOf === "function") need = needOf(utxos, exclude, truncated, host);
     const sel = selectInputs(utxos, need, exclude);
     if (!sel) { selExhausted = true; break; } // remaining verifiable coins can't cover `need`, or can't within the input cap (diagnosed below)
-    const ver = await verifyInputValues(host, sel.inputs, verified);
+    const ver = await verifyInputValues(host, sel.inputs, verified, step);
     if (ver.ok) {
       if (ver.total < need || !Number.isSafeInteger(ver.total) || !Number.isSafeInteger(ver.total - need)) return { error: "insufficient confirmed balance", code: "INSUFFICIENT" };
       return { inputs: sel.inputs, total: ver.total };
@@ -917,16 +983,21 @@ export async function consolidate(rpc: string, p: { fee: number }, priv: string)
   catch { return { ok: false, error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", sighashMatch: false, code: "VERIFY_UNAVAILABLE" }; }
   // The selection is made again whole from the other host before a refusal, as selectVerified does; the merge is
   // signed once, from the host whose selection passed.
-  const verified = new Map<string, number>();
-  const picked = await mergeOnHost(first.host, first.value.utxos, fee, verified);
+  const verified = new Map<string, number>(), step = sourceStep(rpc);
+  const picked = await mergeOnHost(first.host, first.value.utxos, fee, verified, step);
   let chosen = picked, truncated = first.value.truncated;
   if (!("pool" in picked) && first.more && await othersMayServe(rpc, addr, first)) {
     for (const { host, answer } of first.later()) {
       let list: Balance;
       try { list = await answer; } catch { continue; }
-      const again = await mergeOnHost(host, list.utxos, fee, verified);
+      const again = await mergeOnHost(host, list.utxos, fee, verified, step);
       if ("pool" in again) { chosen = again; truncated = list.truncated; break; }
     }
+  }
+  // The last resort, as selectVerified's.
+  if (!("pool" in chosen) && !("pool" in picked) && lastResort(step, first.host, picked, first.value.utxos)) {
+    const done = await mergeOnHost(first.host, first.value.utxos, fee, verified, step);
+    if ("pool" in done) chosen = done;
   }
   if (!("pool" in chosen)) return { ok: false, error: chosen.error, sighashMatch: false, code: chosen.code };
   const { pool, total, remaining } = chosen;
@@ -945,13 +1016,13 @@ export async function consolidate(rpc: string, p: { fee: number }, priv: string)
 // that host. Same ghost handling as selectVerified: known-unprovable outpoints are pre-excluded, fresh
 // ghosts exclude-and-retry within the same bounded round budget, and no coin is EVER spent
 // unverified. tamper/transient verdicts refuse exactly as a send would.
-async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Map<string, number>): Promise<{ pool: SelectedInput[]; total: number; remaining: number } | { error: string; code: string }> {
+async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Map<string, number>, step?: SourceStep): Promise<{ pool: SelectedInput[]; total: number; remaining: number } | { error: string; code: string }> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
   for (let round = 0; round < MAX_SELECT_ROUNDS; round++) {
     const pool = spendableCoins(utxos, exclude).sort((a, b) => a.value - b.value).slice(0, MAX_TX_INPUTS);
     if (pool.length < 2) return { error: "nothing to consolidate: fewer than two spendable coins", code: "NOTHING_TO_CONSOLIDATE" };
-    const ver = await verifyInputValues(host, pool, verified);
+    const ver = await verifyInputValues(host, pool, verified, step);
     if (!ver.ok) {
       if (ver.kind === "tamper") return { error: "could not verify selected coins against the chain (refusing to risk a burned fee)", code: "VERIFY_TAMPER" };
       if (ver.kind === "transient") return { error: "couldn't fetch source transactions to verify coin values (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" };
