@@ -13,8 +13,11 @@
 //   (4) every host strips it: not verified, and the check is short: a second name source serving the claim alone does
 //       not win (rig, one host; red before: the stale source's earlier holding verified, sole source).
 //   (5) a second name source hinting a coinbase in a held block: still a refuted hint, the name verifies.
+//   (6) the main host serves every spent coin with its first output paid elsewhere (its txid no longer recomputes):
+//       home verifies from the second host's coins; the forged coin never names the signer.
 // Mutations (each red): bodyAltered false for not-owner or unsigned (2, 3, 4); bodyAltered true for a coinbase (5); the
-// bind loop passing an altered body (2, 3); replayName not short on an altered body (4).
+// bind loop passing an altered body (2, 3); replayName not short on an altered body (4); the spent coin's txid
+// recompute removed (6).
 // Run: npx tsx test/spv-body-hosts.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -41,10 +44,12 @@ const H2 = { origin: "http://127.0.0.1:22", zone: "a.test", machine: "m2", role:
 const who = (u) => (u.startsWith(H2.origin) || u.startsWith("https://clarvis.cairn-substrate.com") ? "H2" : "H1");
 const asked = { H1: [], H2: [] };
 const alter = { H1: null, H2: null };   // (height, text) => text for a host's /block answers
+const alterTx = { H1: null, H2: null }; // (text) => text for a host's /tx answers
 globalThis.fetch = async (url, init) => {
   const u = String(url), h = who(u);
   asked[h].push(u.replace(/^https?:\/\/[^/]+/, ""));
   const r = await fixture(url, init);
+  if (alterTx[h] && /\/tx\/0x[0-9a-f]{64}$/.test(u)) return new Response(alterTx[h](await r.text()), { status: r.status, headers: { "content-type": "application/json" } });
   const m = /\/block\/(0x[0-9a-f]{64})$/.exec(u);
   const height = m ? heightOfHash(m[1]) : undefined;
   if (height === undefined || !alter[h] || !net.rawBlocks.has(height)) return r;
@@ -92,6 +97,14 @@ const swapped = await look("home", swap);
 check(`(3) the main host swaps in a foreign signature: ${say(swapped)}`, swapped.v.verified === true && swapped.v.addr === owner && swapped.h2.length === 1);
 const both = await look("home", "both");
 check(`(4) every host strips it: ${say(both)}`, both.v.verified === false && /couldn't be authenticated/.test(both.v.reason ?? ""));
+{
+  // The source transaction's first output paid to another address, by string so no u64 in the text is rounded.
+  alterTx.H1 = (text) => text.replace(/("script_pubkey":"0x)[0-9a-f]{40}/, "$1" + "d1".repeat(20));
+  const forged = await look("home", null);
+  alterTx.H1 = null;
+  const coins = forged.h2.filter((p) => /\/tx\/0x/.test(p)).length;
+  check(`(6) the main host forges every spent coin: ${say(forged)} (${coins} coin reads)`, forged.v.verified === true && forged.v.addr === owner && coins > 0);
+}
 globalThis.fetch = fixture;
 
 // (4) and (5) on one host: the rig's synthetic source over real signed records (no network).
