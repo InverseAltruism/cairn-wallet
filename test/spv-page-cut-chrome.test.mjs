@@ -87,15 +87,14 @@ try {
           if (w.seals) st.seals = structuredClone(w.seals);
           if (w.replaced) st.replaced = structuredClone(w.replaced);
         },
-        close() {},
+        close() { return undefined; },
         image() { return JSON.stringify({ head: st.head, chunks: [...chunks].sort((a, b) => a[0] - b[0]).map(([k, v]) => [k, v.length, v.reduce((x, y) => (x * 31 + y) >>> 0, 0)]) }); },
       };
       return st;
     };
-    const kv = new Map();
-    const legacy = { get: async () => null, del: async () => {}, bytes: async () => null, attempts: { get: async () => 0, set: async () => {} } };
-    const opts = (store) => ({ rpcBase: `${base}/api/rpc`, headersBase: base, anchors, store: async () => store, legacy, floor: { get: async () => null, set: async () => {} } });
-    globalThis.T = { memStore, opts, kv };
+    const legacy = { get: async () => null, del: async () => undefined, bytes: async () => null, attempts: { get: async () => 0, set: async () => undefined } };
+    const opts = (store) => ({ rpcBase: `${base}/api/rpc`, headersBase: base, anchors, store: async () => store, legacy, floor: { get: async () => null, set: async () => undefined } });
+    globalThis.T = { memStore, opts };
     await fetch(`${base}/mode?tip=${T1}&cut=0`);
     const b = memStore();
     await (await S.liveSpvSource(opts(b))).prepare(T1);

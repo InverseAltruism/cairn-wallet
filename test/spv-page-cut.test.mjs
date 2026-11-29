@@ -15,7 +15,7 @@ import { checker } from "./helpers/check.mjs";
 const { check, done } = checker("=== a header page cut half way ===");
 const opts = (store) => ({
   rpcBase: "http://127.0.0.1:2/api/rpc", headersBase: "http://127.0.0.1:2", anchors: FIX_ANCHORS,
-  store: async () => store, legacy: legacyOf(new Map()), floor: { get: async () => null, set: async () => {} },
+  store: async () => store, legacy: legacyOf(new Map()), floor: { get: async () => null, set: async () => undefined },
 });
 const T1 = 114687;
 const base = memStore();
