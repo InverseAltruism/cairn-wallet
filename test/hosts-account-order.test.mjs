@@ -9,6 +9,7 @@
 //       selectVerified) ask it first; the reconcile's reads (its tip, its
 //       status reads, a merge row's balance) ask the main host, in the default order; with it not first, every read
 //       asks the main host first.
+//   (3) with a user's server set, in either order, a send's signed transaction goes to the default hosts only.
 // Mutations (each in a copy, each red): the reconcile passing the account order, for its tip or for a merge row's
 // balance (2); the balance passing "defaults" (2); first() ignoring `putFirst` (1).
 // Run: npx tsx test/hosts-account-order.test.mjs   (offline)
@@ -20,6 +21,8 @@ import { TxHistory, histKey } from "../src/core/history.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { checker } from "./helpers/check.mjs";
+import { Wallet } from "../src/core/wallet.ts";
+import { mkCoin, txReply } from "./_coin.ts";
 
 const { check, done } = checker("=== the account order and the user's server ===");
 const realNow = Date.now.bind(Date);
@@ -66,7 +69,8 @@ const U_RPC = U.origin + "/api/rpc";
 const ADDR = "0x" + "ab".repeat(20);
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 let log = [];
-// routes the second host itself: every host gets the same answers, and nothing here submits
+// routes the second host itself: every host gets the same answers; section 3's sends submit to whichever hosts the
+// wallet sends to, each answering "accepted"
 globalThis.fetch = async (url) => {
   const u = String(url);
   const who = u.startsWith(U_RPC + "/") ? "U" : u.startsWith(BACKUP_RPC + "/") ? "A2" : u.startsWith(DEFAULT_RPC + "/") ? "A1" : "other";
@@ -75,8 +79,14 @@ globalThis.fetch = async (url) => {
   if (u.includes("/utxos/")) return json(200, { confirmed_balance: 7, utxos: [{ txid: "0x" + "e0".repeat(32), vout: 0, value: 7 }] });
   if (u.includes("/proposal/")) return json(200, { ok: true, proposal: { payload_hash: "0x" + "11".repeat(32) } });
   if (/\/tx\/0x[0-9a-f]{64}\/status$/.test(u)) return json(200, { ok: true, state: "pending" });
+  if (coins) {
+    if (u.endsWith("/tx/submit")) return json(200, { ok: true });
+    const t = txReply(u, coins);
+    if (t) return t;
+  }
   return json(404, {});
 };
+let coins = null;
 const firstAsked = async (f) => { leaveWindows(); log = []; await f(); return log[0]?.split(" ")[0]; };
 const reads = {
   "the send review's tip": () => node.tip(DEFAULT_RPC),
@@ -111,5 +121,30 @@ for (const putFirst of [true, false]) {
   }
 }
 setUserHost(null);
+
+// (3) with a user's server set, in either order, every signed transaction goes to the defaults only: the submit list
+// is the default hosts' (hostsFor's role filter), never the user's server, however the coins were read
+{
+  for (const putFirst of [true, false]) {
+    const coin = mkCoin(5e8);
+    coins = [coin];
+    const w = new Wallet(memoryStore());
+    const { addr } = await w.create("account-order-pw");
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [coin.coin] });
+      return realFetch(url, init);
+    };
+    setUserHost(U, putFirst);
+    leaveWindows(); log = [];
+    const r = await w.send("0x" + "11".repeat(20), 1e8, 1e6);
+    setUserHost(null);
+    globalThis.fetch = realFetch;
+    coins = null;
+    const submits = log.filter((l) => l.endsWith(" /tx/submit")).map((l) => l.split(" ")[0]).sort();
+    check(`(3) U ${putFirst ? "first" : "not first"}: a send's signed transaction goes to the defaults only (${r.ok ? "sent" : r.code}; ${submits.join(" ")}; from ${addr.slice(0, 8)})`, r.ok === true && submits.join(" ") === "A1 A2");
+  }
+}
 
 done("hosts-account-order");
