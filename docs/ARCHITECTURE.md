@@ -250,7 +250,13 @@ is no evidence either way. The main host is the default that clears marks wherev
 `mainBase`); `via: "backup"` is any default that does not. The reconcile's pass knows who answered its tip from the
 host the answer names (main, another default, or a user's server, which is no evidence: only a proof of what it names
 settles a row, and it writes nothing). Only the main host's clocks (`subTip`, `chkTip`, `claimTip`) are stored on a
-row, and a stored one above the main host's tip counts as unset; another default's clocks during an outage go to a
+row, and a stored one above anything the main host has reported counts as unset. The wallet keeps the highest tip
+the main host has reported (`TIP_HIGH_KEY`, local storage, kept at lock and reset; every clock the main host writes is
+at most it). A main pass under that high is a dip (a node replaying after a restart, a lagging node, a short reorg):
+it reads no status, writes and heals no clock, raises and clears no notice and moves no gone mark, while the main
+host's own coin list still settles; after TIP_DIP_LIMIT_MS (24 h) under the high its present tip becomes the high, so a
+wrong high holds the rows for a day at most, showing "sent, not yet included" (test/history-tipdip.test.mjs). With
+no high (a new profile, cleared storage) the first pass heals a clock above its tip. Another default's clocks during an outage go to a
 session record (`OTHER_CLOCKS_KEY`, chrome.storage.session: it survives a worker kill, never reaches local storage, is
 dropped at lock and reset, and the main host's first reading replaces it), so the outage notice still comes after 10
 blocks. One serialized path writes the record, and a pass that began before a lock or reset writes nothing; it holds
