@@ -119,7 +119,9 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
   install hook, `prewarmSpv` builds the source and syncs nothing). So no header request goes before the balance
   request at unlock. No run starts within 60 s of the previous one (`BACKGROUND_GAP_MS`), with `navigator.onLine`
   false or with Save-Data on; a lookup then syncs on demand.
-- A transient failure (a timeout, a 429 or 50x after the ladder, a non-dense page) persists the verified tail,
+- A transient failure (a timeout, a 429 or 50x after the ladder, a non-dense page, a page whose body broke half way:
+  `transientSync`, a NetError of class transport or timeout by its class, anything else by its message, in Chrome's
+  words and Node's; test/spv-page-cut.test.mjs and its in-Chrome twin) persists the verified tail,
   refuses the lookups that were waiting above the reached tip when it was caught, with today's error, and stops the
   run; a lookup that arrives while the tail is persisted waits for a run of its own (test/name-source-dropped.test.mjs
   4, test/fill-dropped-source.test.mjs 5), and the next lookup or background run resumes from the tip. A clock fault

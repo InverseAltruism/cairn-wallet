@@ -4,8 +4,9 @@
 //   For json() and text(): a body reset half way is NetError transport; a body stalled past the timer is NetError
 //   timeout, named TimeoutError or AbortError; a body over the cap the caller named is NetError cap (streamed and
 //   declared); the caller's abort after the headers is the caller's reason as it is; a complete body that is not JSON
-//   is a SyntaxError from json() and its text from text(). Paired: a whole JSON body reads, bodyUsed turns true and a
-//   second read is a TypeError.
+//   is a SyntaxError from json() and its text from text(). Paired: a whole JSON body reads; a healthy body of several
+//   chunks with characters split across them reads through json(), text() and arrayBuffer() as the platform's fetch
+//   reads it; bodyUsed turns true and a second read is a TypeError.
 // The server is this file's, on 127.0.0.1 at a port the OS picks; the page is served from it (same origin).
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM, or playwright's own); without them SKIP.
 import http from "node:http";
@@ -26,6 +27,10 @@ const bundle = (await build({
 })).outputFiles[0].text;
 
 const BIG = JSON.stringify({ pad: "x".repeat(200) });
+// A healthy body sent in pieces with a pause between, so it arrives as several chunks; the cuts split the e-acute and
+// the snowman between pieces.
+const DOC = Buffer.from(JSON.stringify({ name: "caf\u00e9 \u2603 \u{1F600}", pad: "x".repeat(700), n: 12345678901 }));
+const CUTS = [0, 7, DOC.indexOf(0xc3) + 1, DOC.indexOf(0xe2) + 1, DOC.indexOf(0xe2) + 2, 100, 400, DOC.length].sort((x, y) => x - y);
 const server = http.createServer((q, s) => {
   const p = new URL(q.url, "http://127.0.0.1").pathname;
   const json = { "content-type": "application/json" };
@@ -36,6 +41,13 @@ const server = http.createServer((q, s) => {
   if (p === "/reset") { s.writeHead(200, { ...json, "content-length": "100" }); s.write('{"hei'); setTimeout(() => s.destroy(), 200); return; }
   if (p === "/stall") { s.writeHead(200, json); s.write('{"hei'); return; }   // never ends; the client's end closes it
   if (p === "/big-streamed") { s.writeHead(200, json); s.write(BIG.slice(0, 40)); setTimeout(() => s.end(BIG.slice(40)), 50); return; }
+  if (p === "/chunks") {
+    s.writeHead(200, { "content-type": "application/json" });
+    let i = 1;
+    const next = () => { if (i < CUTS.length) { s.write(DOC.subarray(CUTS[i - 1], CUTS[i])); i++; setTimeout(next, 20); } else s.end(); };
+    next();
+    return;
+  }
   if (p === "/big-declared") { s.writeHead(200, { ...json, "content-length": String(BIG.length) }); s.end(BIG); return; }
   s.writeHead(404); s.end();
 });
@@ -74,6 +86,15 @@ try {
       out[`${how} notjson`] = await one("/notjson", how);
       out[`${how} ok`] = await one("/ok", how);
     }
+    out.chunks = {};
+    for (const how of ["json", "text", "arrayBuffer"]) {
+      try {
+        const mine = await (await N.netFetch(base + "/chunks", { timeoutMs: 12_000 }))[how]();
+        const theirs = await (await fetch(base + "/chunks"))[how]();
+        const flat = (v) => (v instanceof ArrayBuffer ? Array.from(new Uint8Array(v)).join(",") : JSON.stringify(v));
+        out.chunks[how] = { same: flat(mine) === flat(theirs), size: how === "arrayBuffer" ? mine.byteLength : flat(mine).length, name: how === "json" ? mine.name : undefined };
+      } catch (e) { out.chunks[how] = { error: `${e?.name}: ${String(e?.message).slice(0, 60)}` }; }
+    }
     const r = await N.netFetch(base + "/ok", { timeoutMs: 12_000 });
     const before = r.bodyUsed, v = await r.json(), after = r.bodyUsed;
     let again;
@@ -93,6 +114,10 @@ try {
   t.check(`json(): a complete body that is not JSON is a SyntaxError (${JSON.stringify(row("json notjson"))})`, row("json notjson").name === "SyntaxError" && row("json notjson").net === false);
   t.check(`text(): the same body is its text (${JSON.stringify(row("text notjson"))})`, row("text notjson").value === "<html>busy</html>");
   t.check(`paired: a whole JSON body reads through json() and text() (${JSON.stringify(row("json ok"))}, ${JSON.stringify(row("text ok"))})`, row("json ok").value?.height === 7 && row("text ok").value === '{"height":7}');
+  for (const how of ["json", "text", "arrayBuffer"]) {
+    const c = rows.chunks?.[how] ?? {};
+    t.check(`paired: a healthy body of ${CUTS.length - 1} chunks, characters split, through ${how}() as the platform reads it (${JSON.stringify(c)})`, c.same === true && (how !== "arrayBuffer" || c.size === DOC.length) && (how !== "json" || c.name === "caf\u00e9 \u2603 \u{1F600}"));
+  }
   t.check(`paired: bodyUsed turns true and a second read is a TypeError (${JSON.stringify(rows.reuse)})`, rows.reuse?.before === false && rows.reuse.after === true && rows.reuse.height === 7 && rows.reuse.again === "TypeError");
 } finally {
   await browser?.close();

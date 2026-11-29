@@ -66,7 +66,7 @@ that one PID mid-write and relaunch on the same profile.
 
 A rule about what an error is when a caller gets it (its class, its name) is pinned in Chrome as well as in Node: Chrome
 rewraps errors that Node passes through (`net-body-chrome` for netFetch's body, `hosts-body-chrome` for what askHosts
-makes of a body that fails).
+makes of a body that fails, `spv-page-cut-chrome` for a header page cut half way).
 
 Not part of `npm test`:
 

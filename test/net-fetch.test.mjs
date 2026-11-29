@@ -15,6 +15,8 @@
 //       reached and its origin is checked; the client's timeoutMs is netFetch's.
 //   (7) the call released at the body's end, on a body error, on the cap and on cancel; cancel reaching the platform
 //       body; url, redirected and type kept.
+//   (8) a healthy body of many chunks, a UTF-8 character split across two: json(), text() and arrayBuffer() as the
+//       platform reads the same bytes.
 // Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); cap loopback too (4);
 // drop credentials (2); drop the opaque guard or the null-body status guard (5).
 // The refused redirect (a 302 to a loopback node) waits for `redirect: "error"`, which the wallet sets once the server
@@ -232,6 +234,30 @@ clearInterval(alive);
   answer = () => platform;
   const rr = await netFetch(`${DEFAULT_RPC}/tip`, {});
   check(`(7) the answer's url, redirected and type are the platform's (${rr.url}, ${rr.redirected}, ${rr.type})`, rr.url === `${DEFAULT_RPC}/moved` && rr.redirected === true && rr.type === "cors");
+}
+
+// (8) a healthy body of many chunks, a UTF-8 character split across two of them: json(), text() and arrayBuffer() give
+// the platform's read of the same bytes, byte for byte
+{
+  const doc = JSON.stringify({ name: "caf\u00e9 \u2603 \u{1F600}", pad: "x".repeat(700), n: 12345678901 });
+  const bytes = new TextEncoder().encode(doc);
+  // split inside the two-byte e-acute (after 0xc3) and inside the three-byte snowman (after 0xe2 and again after its
+  // second byte), then plain cuts
+  const e = bytes.indexOf(0xc3), snow = bytes.indexOf(0xe2);
+  const cuts = [0, 7, e + 1, snow + 1, snow + 2, 100, 400, bytes.length].sort((x, y) => x - y);
+  const chunked = () => new ReadableStream({ start(c) { for (let i = 1; i < cuts.length; i++) c.enqueue(bytes.slice(cuts[i - 1], cuts[i])); c.close(); } });
+  const platform = (how) => new Response(chunked(), { status: 200 })[how]();
+  const ours = async (how) => {
+    answer = () => new Response(chunked(), { status: 200, headers: { "content-type": "application/json" } });
+    try { return await (await netFetch(`${DEFAULT_RPC}/tip`, {}))[how](); } catch (x) { return { failed: `${x?.name}: ${x?.message}` }; }
+  };
+  const [pj, oj] = [await platform("json"), await ours("json")];
+  const [pt, ot] = [await platform("text"), await ours("text")];
+  const ob0 = await ours("arrayBuffer");
+  const [pb, ob] = [new Uint8Array(await platform("arrayBuffer")), ob0 instanceof ArrayBuffer ? new Uint8Array(ob0) : new Uint8Array(0)];
+  check(`(8) ${cuts.length - 1} chunks, a character split: json() as the platform's (${JSON.stringify(oj).slice(0, 60)})`, JSON.stringify(oj) === JSON.stringify(pj) && oj?.name === "caf\u00e9 \u2603 \u{1F600}");
+  check(`(8) text() as the platform's (${String(ot?.length ?? JSON.stringify(ot))} of ${pt.length} characters)`, ot === pt && ot === doc);
+  check(`(8) arrayBuffer() as the platform's, byte for byte (${ob.length} of ${pb.length} bytes)`, ob.length === pb.length && ob.every((x, i) => x === pb[i]) && ob.length === bytes.length);
 }
 
 done("net-fetch");
