@@ -201,11 +201,12 @@ failing after the second was started leaves the third to its `HEDGE_MS`. Three w
 worker's memory: the main host last among the defaults after it failed a hedged read or another default answered
 first; in the default order and per kind, the user's server asked at `HEDGE_MS` instead of `U_WAIT_MS` (still only
 while every default reply admits it) after it decided an unprovable read every default failed by transport,
-timeout, redirect or 5xx (any default answer ends it); in the user's order, the user's server after the defaults,
+timeout, redirect or 5xx, those failures coming before its answer or after it (any default answer ends it); in the user's order, the user's server after the defaults,
 asked whatever their classes, after it gave a hedged read no answer (a proven read: only transport, timeout,
 redirect or 5xx) or a default answered first (its answer ends it). The decision
 aborts no request, so a late answer still moves the windows; a read's signal aborts only when the caller stops that
-host (`later()`), and a stopped request is no reply: it moves no window. `setUserHost` stores a frozen copy by the
+host (`later()`), and a stopped request is no reply: it moves no window; nor does a request `later()` makes after
+the decision, in either direction (the windows move on the replies the read weighed). `setUserHost` stores a frozen copy by the
 URL's origin and refuses a default's origin however it is spelt. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
 the last default reply once a default answered; a proven read opens the main-host-last window only on the main
 host's transport, timeout, redirect or 5xx. With no default a user's server is asked at once, and with no host the
