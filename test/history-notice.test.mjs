@@ -1,0 +1,89 @@
+// The "still not included after 10 blocks" notice and the proofs of open rows (src/core/history.ts pendingMerge).
+//   (1) a row 10 blocks old when the wallet reopens, its one status read failing: no notice; the next reading that
+//       says it is not included raises it.
+//   (2) once raised, another host's unproven "included" does not clear it (the row stays maybe and keeps the
+//       notice); the main host's "mined" settles the row and clears it.
+//   (3) the main host down, the second host reporting three maybe rows mined: their proofs run at once, not one after
+//       another; with the main host up no proof runs.
+// Mutations (each in a copy, each red): raise the notice without a reading (1); proofs one after another (3).
+// Run: npx tsx test/history-notice.test.mjs   (offline)
+import { TxHistory, histKey } from "../src/core/history.ts";
+import { memoryStore } from "../src/core/storage.ts";
+import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
+import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
+import { checker } from "./helpers/check.mjs";
+
+const { check, done } = checker("=== history: the not-included notice and the proofs ===");
+const realNow = Date.now.bind(Date);
+let skew = 0;
+Date.now = () => realNow() + skew;
+const leaveWindows = () => { skew += BACKUP_FIRST_MS + 1_000; };
+
+let TIP = 5_000;
+const ADDR = "0x" + "ab".repeat(20);
+const id = (n) => "0x" + String(n).repeat(64).slice(0, 64);
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+let net = {};
+// routes the second host itself: each host has its own script, and nothing here submits
+globalThis.fetch = async (url) => {
+  const u = String(url);
+  const h = u.startsWith(BACKUP_RPC + "/") ? net.backup : u.startsWith(DEFAULT_RPC + "/") ? net.main : null;
+  if (!h || !h.up) throw new TypeError("fetch failed (host down)");
+  if (u.endsWith("/tip")) return json(200, { height: TIP });
+  const st = /\/tx\/(0x[0-9a-f]{64})\/status$/.exec(u);
+  if (st) return h.statusDown ? json(503, {}) : json(200, { ok: true, ...(h.status?.[st[1]] ?? { state: "pending" }) });
+  if (u.includes("/utxos-all/")) return json(200, { utxos: [] });
+  return json(404, {});
+};
+
+const proofLog = [];
+let proofMs = 0;
+const store = memoryStore();
+const hist = new TxHistory(store, {
+  unlocked: () => true, wiped: () => false, addr: () => ADDR, rpc: () => DEFAULT_RPC,
+  provenMined: async (txid) => { const p = { txid, t0: realNow() }; proofLog.push(p); await new Promise((r) => setTimeout(r, proofMs)); p.t1 = realNow(); return false; },
+});
+const rows = async () => (await store.get(histKey(ADDR))) || [];
+const seed = (list) => store.set(histKey(ADDR), list.map((txid) => ({ type: "send", txid, ts: Date.now(), maybe: true, subTip: TIP - 9, inputs: [] })));
+// each reconcile one block later, so every open row is read again
+const reconcile = async () => { leaveWindows(); TIP++; await hist.pendingMerge([]); return rows(); };
+
+// (1) the notice is raised only on a reading
+{
+  await seed([id(1)]);
+  net = { main: { up: true, statusDown: true }, backup: { up: true, statusDown: true } };
+  const r1 = await reconcile();
+  check(`(1) reopened 10 blocks later, the status read failing: no notice (stuck ${r1[0].stuck})`, !r1[0].stuck && r1[0].maybe === true);
+  net = { main: { up: true }, backup: { up: true } };
+  const r2 = await reconcile();
+  check(`(1) the next reading says not included: the notice (stuck ${r2[0].stuck})`, r2[0].stuck === true);
+}
+
+// (2) cleared only by the main host or a proof
+{
+  net = { main: { up: false }, backup: { up: true, status: { [id(1)]: { state: "mined", height: TIP - 2 } } } };
+  const r3 = await reconcile();
+  check(`(2) the second host's unproven "included": the notice stays, the row stays maybe (stuck ${r3[0].stuck}, maybe ${r3[0].maybe})`, r3[0].stuck === true && r3[0].maybe === true);
+  net = { main: { up: true, status: { [id(1)]: { state: "mined", height: TIP - 2 } } }, backup: { up: true } };
+  const r4 = await reconcile();
+  check(`(2) the main host's "mined": settled, the notice gone (stuck ${r4[0].stuck}, maybe ${r4[0].maybe})`, !r4[0].stuck && r4[0].maybe === undefined);
+}
+
+// (3) the proofs run at once
+{
+  const ids = [id(2), id(3), id(4)];
+  await seed(ids);
+  proofMs = 200; proofLog.length = 0;
+  net = { main: { up: false }, backup: { up: true, status: Object.fromEntries(ids.map((x) => [x, { state: "mined", height: TIP - 2 }])) } };
+  const t0 = realNow();
+  await reconcile();
+  const took = realNow() - t0, overlap = proofLog.length === 3 && Math.max(...proofLog.map((p) => p.t0)) < Math.min(...proofLog.map((p) => p.t1));
+  check(`(3) the main host down: three proofs, run at once (${proofLog.length} proofs, overlapping ${overlap}, ${took} ms)`, overlap && took < 2 * proofMs + 400);
+  proofLog.length = 0;
+  net = { main: { up: true }, backup: { up: true } };
+  await seed(ids);
+  await reconcile();
+  check(`(3) paired: the main host up, no proof runs (${proofLog.length})`, proofLog.length === 0);
+}
+
+done("history-notice");

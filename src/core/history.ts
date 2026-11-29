@@ -328,8 +328,10 @@ export class TxHistory {
         // host down (the light client reads from it) a mined send keeps "sent, not yet included" instead of a notice
         // that would be false for it.
         if (claimed && e.claimTip !== reads.tip) { e.claimTip = reads.tip; dirty = true; }
+        // Raised only on a status reading at this tip: a read that failed (the wallet reopened after ten blocks, one
+        // status read down) says nothing about the row. Cleared only by its settling (the main host or a proof).
         const quietSince = Math.max(Number(e.subTip) || 0, Number(e.claimTip) || 0);
-        if (!e.stuck && reads.tip - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
+        if (!e.stuck && st && reads.tip - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; dirty = true; }
       }
       let amount = 0, maybe = false, pending = false, stuck = false;
       for (const e of h) {
@@ -359,11 +361,13 @@ export class TxHistory {
     const due = open.filter((x) => !(Number(x.chkTip) >= t) && !(x.gone && t - Number(x.chkTip) < INCLUSION_GONE_READ_INTERVAL)).slice(0, INCLUSION_READS_MAX);
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));
     due.forEach((x, i) => { const st = got[i]; if (st) states.set(String(x.txid).toLowerCase(), st); });
+    // The proofs run at once (they share the light client's sync), so rows the main host cannot settle cost one wait.
     if (!byMain && this.w.provenMined) {
-      for (const x of due) {
+      const provenMined = this.w.provenMined.bind(this.w);
+      await Promise.all(due.map(async (x) => {
         const id = String(x.txid).toLowerCase(), st = states.get(id);
-        if (x.maybe && st?.state === "mined" && await this.w.provenMined(id, Number(st.height))) proven.add(id);
-      }
+        if (x.maybe && st?.state === "mined" && await provenMined(id, Number(st.height))) proven.add(id);
+      }));
     }
     if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, byMain, proven };
     const list = await node.confirmedUtxos(host, addr);
