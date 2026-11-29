@@ -6,7 +6,8 @@
 //       tip read of its own, warm and cold, with today's two defaults and with three; none to the user's server; a name
 //       lookup and a fill check after it make only their tip read, as before.
 //   (2) the honest pair: a host serving another chain differs there and reads off, the others on; no page is asked of
-//       it, no reseed; the light source's tip and pages keep the host order, and the off mark goes with the source.
+//       it, no reseed; the light source's tip and pages keep the host order, and the off mark goes with the source. The
+//       name verdict reads that mark: a name completed above the off height is a disagreement.
 //   (3) a host with no header at that height (behind its tip, or an error) is unknown: its earlier record goes, it reads
 //       null, and nothing asks it again before the next unlock. Its 502 (behind) or 429 is asked once, not retried. A
 //       header whose served hash is not its own reads unknown, not on.
@@ -74,6 +75,14 @@ console.log("2. the honest pair: a host that differs reads off, nothing syncs fr
   const tipFrom = log.find((q) => /tip$/.test(q.path));
   check(`  the light source keeps the host order: the tip from ${tipFrom?.who}, the run's first page from ${first?.who}; A1's lighter chain refused, held ${(await src.prepare(0)).verifiedTip} real (${(await src.hashAt(146000)) === hashOf(146000)})`,
     tipFrom?.who === "A1" && first?.who === "A1" && (await src.prepare(0)).verifiedTip === 146000 && (await src.hashAt(146000)) === hashOf(146000));
+  // the name verdict reads the live record (nameverdict.ts answersOf): a name A1 vouches for, completed above A1's off
+  // height, is a disagreement ([A12]); completed at it, A1 agrees as before
+  const { answersOf, verdictOf } = await import("../src/core/nameverdict.ts");
+  const X = "0x" + "ab".repeat(20);
+  const said = (h) => ({ label: h.origin, host: h, machine: h.machine, ok: true, hints: [], claim: { addr: X } });
+  const verdictAt = (at) => verdictOf({ answers: answersOf([said(A1), said(A2)], () => new Set(["0x01"]), src), conflict: false, existenceDisagree: false, belowFloor: false }, X, at, src);
+  const above = verdictAt(a1.off + 1), at = verdictAt(a1.off);
+  check(`  a name completed above A1's off height is a disagreement (offAbove ${above.causes.offAbove}, disagree ${above.disagree}); at it, none (${at.causes.offAbove}, ${at.disagree})`, above.causes.offAbove === true && above.disagree === true && at.causes.offAbove === false && at.disagree === false);
   const offBefore = C.isOffHost(A1);
   await stopAll();
   check(`  the source dropped, its off mark goes with it (A1 off before ${offBefore}, after ${C.isOffHost(A1)})`, offBefore && !C.isOffHost(A1));

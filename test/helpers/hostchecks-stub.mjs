@@ -1,5 +1,5 @@
 // The per-host check record of rule H (src/core/hostcheck.ts) on a synthetic SpvSource, for the name verdicts' tests
-// until the live source answers it. `checkState` answers `states[origin] ?? null`; `checkHosts` records each call and,
+// (the live source's record and the verdict together: test/namespv-ruleh.test.mjs (2)). `checkState` answers `states[origin] ?? null`; `checkHosts` records each call and,
 // after `delayMs`, sets each asked host to `{ on: height }`, or to `scripted[origin]` when given (an `{ off }`).
 export function withHostChecks(src, states = {}, { delayMs = 0, scripted = {} } = {}) {
   const now = { ...states };
