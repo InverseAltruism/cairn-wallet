@@ -88,7 +88,9 @@ const HIGH = 999_999_999;
   const w2 = world();
   await seedSend(w2, { subTip: 6_000 });
   await w2.pass({ main: host({ up: false }), backup: host({ tip: HIGH, status: { [TX]: { state: "mined", height: HIGH - 1 } } }) });
-  for (let t = 6_001; t <= 6_011; t++) await w2.pass({ main: host({ tip: t }), backup: host({ tip: HIGH }) });
+  const firstBack = await w2.pass({ main: host({ tip: 6_001 }), backup: host({ tip: HIGH }) });
+  check(`(1) after a forged high tip and "mined" (no notice raised), the main host back reads the row at once (${firstBack.main ?? 0})`, (firstBack.main ?? 0) === 1);
+  for (let t = 6_002; t <= 6_011; t++) await w2.pass({ main: host({ tip: t }), backup: host({ tip: HIGH }) });
   const r3 = await w2.row();
   check(`(1) a forged high tip and "mined" from the second default suppress no notice: the main host raises it at 10 of its blocks (${clocks(r3)})`, r3.stuck === true && r3.claimTip === undefined);
   // the forged low tip: no early notice on the main host's clock
