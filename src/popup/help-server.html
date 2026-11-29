@@ -13,18 +13,18 @@
 <body class="page-help">
   <main>
     <h1>What is a server?</h1>
-    <p>The wallet asks a server for your balance and for names, and to send your payments. It uses Cairn's servers unless you add your own.</p>
-    <p>If Cairn's servers stop answering, the wallet can't show your balance or send. With a server added, it keeps working.</p>
+    <p>The wallet asks a server for your balance and for names, and to send your payments. It uses Cairn's servers, and a server of your own if you add one.</p>
+    <p>If Cairn's servers stop answering, the wallet can't show your balance or send. With a server added, it can still show your balance and send.</p>
     <h2>How to add one</h2>
     <ol>
       <li>Open the wallet and choose Settings.</li>
       <li>Under Custom server, enter the server's address. It starts with https://.</li>
-      <li>Choose Save. The wallet checks the server and asks you before it uses it.</li>
+      <li>Choose Save. The wallet checks that it can read the server and asks you to confirm. From then on it uses the server whenever Cairn's servers can't be reached or don't answer in time.</li>
     </ol>
     <p>The wallet still asks Cairn's servers first, unless you choose "Use this server first". To stop using it, choose Remove.</p>
     <h2>What an added server sees and can do</h2>
     <ul>
-      <li>It can see your address, your balance, the payments you send, the names you look up and when you use the wallet.</li>
+      <li>It gets a copy of each payment you send. When the wallet asks it, it sees your address, your balance and the names you look up.</li>
       <li>It can't spend your coins. Your keys stay in the wallet.</li>
       <li>It could show a wrong balance or a wrong address for a name, or hold back a payment only it was sent.</li>
     </ul>
