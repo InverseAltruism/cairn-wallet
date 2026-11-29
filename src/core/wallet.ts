@@ -557,7 +557,7 @@ export class Wallet {
     // P75-6: ride the chains so a parked write for this account cannot land AFTER these writes
     // and resurrect a removed account's history; purge its parked retries too.
     const hk2 = histKey(gone);
-    await this.hist.inHistChain(async () => { this.hist.pendingHist = this.hist.pendingHist.filter((p) => p.k !== hk2); await this.store.del(hk2); });
+    await this.hist.inHistChain(async () => { this.hist.pendingHist = this.hist.pendingHist.filter((p) => p.k !== hk2); await this.store.del(hk2); await this.hist.dropOtherClocksOf(gone); });
     await this.persistVault();
   }
 

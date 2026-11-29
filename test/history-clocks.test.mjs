@@ -20,8 +20,8 @@
 //   (7) lock or reset during a pass leaves no record; a wallet created after a reset finds none.
 //   (8) no default answering and a user's server naming the block: a proof settles a plain merge too, once per tip; a
 //       block without it settles nothing; with a default answering no proof starts for a plain row.
-//   (9) the record holds only rows open now: it goes when the last rows settle by the main host's list, and drops a row
-//       that left the history during the outage.
+//   (9) the record holds only rows open now, of accounts that exist: it goes when the last rows settle by the main
+//       host's list, drops a row that left the history during the outage, and an account's entry at its removal.
 //   (10) a notice on another default's clock is taken back at the main host's next reading even at the same tip; an
 //       honest one it bears out stays; goneTip is healed like the others; no empty record; no tip drops nothing.
 // Run: npx tsx test/history-clocks.test.mjs   (offline)
@@ -305,6 +305,7 @@ const HIGH = 999_999_999;
 
 // (9) the record holds entries only for rows open now, of accounts that exist now
 {
+  const MERGE9 = "0x" + "9a".repeat(32);
   const w = world();
   const T2 = "0x" + "71".repeat(32), T3 = "0x" + "72".repeat(32);
   await w.store.set(histKey(ADDR), [TX, T2, T3].map((txid) => ({ type: "send", txid, ts: Date.now(), maybe: true, inputs: [] })));
@@ -324,6 +325,29 @@ const HIGH = 999_999_999;
   await w2.pass({ main: host({ up: false }), backup: host({ tip: 6_001 }) });
   const keys = Object.keys((await w2.record()) ?? {});
   check(`(9) during an outage the record keeps only the rows open now (${keys.map((k) => k.slice(2, 4)).join(" ")})`, keys.length === 1 && keys[0] === TX);
+  // the bound, over a long outage: after every pass the record holds no more entries than open rows (one row leaves
+  // the history each block, a merge settles by the second default's "mined" on the way)
+  const w3 = world();
+  const ids = Array.from({ length: 6 }, (_, i) => "0x" + String(i + 1).repeat(64));
+  await w3.store.set(histKey(ADDR), [...ids.map((txid) => ({ type: "send", txid, ts: Date.now(), maybe: true, inputs: [] })), { type: "consolidate", txid: MERGE9, ts: Date.now(), amount: 10, fee: 1, inputs: [], subTip: 5_999 }]);
+  const sizes = [];
+  for (let t = 6_000; t <= 6_007; t++) {
+    await w3.pass({ main: host({ up: false }), backup: host({ tip: t, status: { [MERGE9]: { state: "mined", height: 6_000 } } }) });
+    const openNow = ((await w3.store.get(histKey(ADDR))) || []).filter((e) => e.maybe || (e.type === "consolidate" && !e.confirmed)).length;
+    sizes.push(`${Object.keys((await w3.record()) ?? {}).length}/${openNow}`);
+    const rest = ((await w3.store.get(histKey(ADDR))) || []).slice(1);
+    await w3.store.set(histKey(ADDR), rest);
+  }
+  check(`(9) over a long outage the record never holds more entries than open rows (entries/open per block: ${sizes.join(" ")})`, sizes.every((x) => { const [n, o] = x.split("/").map(Number); return n <= o; }) && sizes[0] === "6/6");
+  // an account removed: its entry goes; the other account's stays
+  const session = memoryStore();
+  const wl = new Wallet(memoryStore(), session);
+  const { addr: a0 } = await wl.create("history-clocks-pw9");
+  const { addr: a1 } = await wl.addAccount("second");
+  await session.set(OTHER_CLOCKS_KEY, { [a0]: { [TX]: { sub: 6_000 } }, [a1]: { [TX]: { sub: 6_000 } } });
+  await wl.removeAccount(a1);
+  const left = (await session.get(OTHER_CLOCKS_KEY)) ?? {};
+  check(`(9) a removed account's entry goes with it, the other stays (${Object.keys(left).map((k) => k.slice(2, 6)).join(" ")})`, left[a1] === undefined && left[a0]?.[TX]?.sub === 6_000);
 }
 
 // (10) a notice raised on another default's clock during a blip is taken back when the main host answers again at the

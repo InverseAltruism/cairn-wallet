@@ -65,6 +65,7 @@ export class TxHistory {
   private async otherSave(all: Record<string, Record<string, OtherClocks>>): Promise<void> {
     const s = this.w.session?.() ?? null;
     if (!s) { this.otherMem = all; return; }
+    if (!Object.keys(all).length) { await s.del(OTHER_CLOCKS_KEY).catch((e: unknown) => console.warn("[history] another host's clocks not cleared:", e)); return; }
     await s.set(OTHER_CLOCKS_KEY, all).catch((e: unknown) => console.warn("[history] another host's clocks not kept for the session:", e));
   }
   // The record's one writer: each change runs in turn and is decided when it runs. A change made for a pass that began
@@ -81,6 +82,23 @@ export class TxHistory {
     });
     this.otherChain = run.then(() => undefined, () => undefined);
     return run;
+  }
+  /** Sets one account's entry to `entry` (or keeps its current one), less the rows of `rows` that are not open now;
+   *  an empty entry goes, and nothing is written when nothing changes. */
+  private otherKeepOnly(gen: number, addr: string, rows: any[], entry?: Record<string, OtherClocks>): Promise<void> {
+    const openIds = new Set(rows.filter(isOpenRow).map((e) => String(e.txid).toLowerCase()));
+    return this.otherWrite(gen, (all) => {
+      const cur = all[addr] ?? {};
+      const next = Object.fromEntries(Object.entries(entry ?? cur).filter(([id]) => openIds.has(id)));
+      if (JSON.stringify(next) === JSON.stringify(cur)) return null;
+      const out = { ...all };
+      if (Object.keys(next).length) out[addr] = next; else delete out[addr];
+      return out;
+    });
+  }
+  /** Drops one account's entry from the record (at the account's removal, on the history chain after its rows go). */
+  dropOtherClocksOf(addr: string): Promise<void> {
+    return this.otherWrite(this.otherGen, (all) => { if (!all[addr]) return null; const out = { ...all }; delete out[addr]; return out; });
   }
   /** Drops the session record of another default's clocks (at lock, and so at reset); no earlier pass writes it back. */
   clearOtherClocks(): Promise<void> {
@@ -336,8 +354,9 @@ export class TxHistory {
     // pre-read ONLY for the early return, the fetch decision and the read list; the chained work RE-READS fresh.
     const peek: any[] = (await this.store.get(k)) || [];
     const hasCandidates = peek.some(isMergeCandidate);
-    // Nothing to derive AND nothing reconcilable against a caller-supplied utxo set: no network at all.
-    if (!hasCandidates && !(utxos && peek.some(isOpenRow))) return quiet;
+    // Nothing to derive AND nothing reconcilable against a caller-supplied utxo set: no network at all (the record
+    // still sheds the rows no longer open).
+    if (!hasCandidates && !(utxos && peek.some(isOpenRow))) { await this.otherKeepOnly(gen, addr, peek); return quiet; }
     // Whose coin set it is: the main host's, another default's, or no evidence (a user's server's, or none named with
     // the default RPC). Without a host only a node on this computer as the RPC is the main host's word.
     const whose = (h: { readonly clearsMarks: boolean; readonly role?: string } | undefined, v?: "backup"): "main" | "default" | "none" =>
@@ -415,9 +434,9 @@ export class TxHistory {
           if (!e.stuck && st && t - quietSince >= INCLUSION_NOTICE_BLOCKS) { e.stuck = true; e.stuckFrom = "default"; dirty = true; }
         }
       }
-      // The main host's reading replaces the record; another default's pass keeps its clocks there.
-      if (mainPass) await this.otherWrite(gen, (all) => { if (!all[addr]) return null; const rest = { ...all }; delete rest[addr]; return rest; });
-      if (defaultPass) await this.otherWrite(gen, (all) => ({ ...all, [addr]: other }));
+      // The record keeps entries only for rows open now: the main host's reading (a tip) drops the account's whole
+      // entry, another default's pass keeps its clocks, and any pass drops the rows that settled or left the history.
+      await this.otherKeepOnly(gen, addr, h, mainPass && reads.tip != null ? {} : defaultPass ? other : undefined);
       let amount = 0, maybe = false, pending = false, stuck = false;
       for (const e of h) {
         if (!isMergeCandidate(e)) continue;
