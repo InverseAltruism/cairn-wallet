@@ -231,7 +231,14 @@ with its host's RPC base, `more` (another default host is there to ask) and `lat
 answers on demand, reusing a read askHosts started;
 a loopback RPC is read alone. The reads in `node.ts` take the wallet's RPC and go through
 it; a step that must stay on one host passes the host it got: a spend's source reads (`selectVerified`, `consolidate`) and a reconcile pass
-(`history.ts` `inclusionReads`). `balance()` adds `via: "backup"` when the second host answered. With `later()` a
+(`history.ts` `inclusionReads`). The last resort (`lastResort`, after the retry in
+`selectVerified` and `consolidate`): where the first host's selection would be refused VERIFY_HORIZON or
+VERIFY_UNAVAILABLE on sources it answered with a horizon or a transient in that spend (or, for VERIFY_HORIZON, on
+coins of its list the session holds as its horizon), it is made again with those coins, and the coins it was not asked
+for after it failed, asked of the other hosts; every other verdict it gave in the spend stands (`askHosts`, proven, the account order; that host's known replies handed over as busy with no request, so
+no window moves), and only a body that recomputes to the coin's txid answers. One step state per spend: a host that
+fails a source read by transport, timeout or 5xx is asked for no further source in it; a txid without a txid's shape
+is asked of no other host; a loopback RPC has no step (test/hosts-spend-source.test.mjs). `balance()` adds `via: "backup"` when the second host answered. With `later()` a
 refused spend selection is made again whole from another default host (`selectVerified`, `consolidate`).
 `firstAnswerUnless(rpc, read, enough, waitMs, first)` returns the first answer when `enough` takes it and otherwise weighs the other hosts' answers within `waitMs`
 of it: a review gate's balance (`balance(rpc, addr, need)`, HEDGE_MS) and the merge sheet's preview
