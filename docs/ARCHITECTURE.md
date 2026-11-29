@@ -411,12 +411,22 @@ Beside it:
     ingests by height, one page per serialized op, persisting the tail after each window. A structural break gets one
     reseed per run: with a lookup waiting from the newest seal, then the table; with none, the bounded reseed (the
     newest seal, or the table within 8,191 of the held tip, 17 pages at most), which yields to a lookup that arrives.
-    One adoption site: a chain verified above the held tip with more work. A source the wallet drops (endpoint, vault,
+    One adoption site: a chain with more work counted from the same seed, whatever its tip; an adoption below the
+    held tip drops the lapse floor to that tip plus 12 when the replaced chain held the block the floor rests on, writes the empty
+    seal list when nothing is sealable, and keeps an existing replaced fact only while it still marks (one it drops
+    is deleted, the deletion riding later writes until a write that stored it lands); a stored floor that could not be
+    read is read again before it is written, never written over unread. A source the wallet drops (endpoint, vault,
     reset) requests and writes nothing more and refuses its waits above its tip; a name lookup on it asks the current
     source once more (`names.ts`). Background pages give way to the foreground (`netgate.ts`: none starts while a
     request a user waits on is in flight or ended less than 250 ms before, and one in flight is cancelled and asked
     again); a page's ingest and the rebase's re-ingest yield every 128 headers (`ingestSliced`). After a refused
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
+  - Rule H (`restoreSpvSource`, `hostcheck.ts`): once per unlock (`compareHosts`, started by `syncSpv` after the
+    prewarm's background run, never awaited) each host's header at the held tip minus 6, one request per host;
+    `checkHosts` is the name verdicts' call. Each check is kept per `Host.origin` in `chrome.storage.session`
+    `spvRuleH` and read `on`, `off` or unknown against the held chain (`checkState`, memory only); a default host
+    `off` is asked after the other defaults (`hosts.ts` `offLast`, in `askHosts` and `pageRun`). It starts no sync.
+    With a node on this computer as the RPC or a loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
   - Store, sync, migration and the union's lapse and badge rules: `docs/DESIGN-namespv-scaling.md`.
 - `spvnewest.ts`: the anchor table's newest height alone, rendered with `spvanchors.ts` from csd-anchors.
   `chainbound.ts`: `heightOf` (a served tip or stored floor counts only as a positive safe integer) and
@@ -559,8 +569,9 @@ entry.
   `blockAt`): the front door marks a finalized one immutable for the edge and charges it no per-height budget, while
   `/block/height/<h>` is never cached. The merkle bind checks the body either way (test/block-by-hash.test.mjs).
 - Storage: `unlimitedStorage` because the namespv header store (IndexedDB, 84 bytes per header, about 60 KB per
-  chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites
-  and the 500 origins the user approved a request from last (`approvedOrigins`).
+  chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
+  the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`) and
+  the block it rests on (`spvNodeTipFloorRest`, one height and one hash).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.

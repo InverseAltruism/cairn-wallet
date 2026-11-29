@@ -7,6 +7,19 @@
   name service's own "not registered" is unchanged: from Cairn's main server it refuses the name, from the second it
   does not, and your server is not asked on it.
 
+- Once per unlock the wallet compares each Cairn server's block header near its tip with the chain it holds, one
+  request per server after the unlock's sync, which nothing waits on. A server whose header differs is asked last for
+  the balance, the tip and the other reads that go to one server first. Name checks, fill checks and proofs make the
+  requests they made before.
+- When the wallet re-syncs its block headers and meets a chain with more proof of work than the one it holds, it now
+  takes that chain even when it is shorter; before, a shorter chain was refused whatever its work. After such a
+  change the wallet's lowest trusted chain height follows the new chain down when the new chain replaced the block it
+  was set on (the wallet now stores that block beside the height; a height saved by an older version is not lowered,
+  as before), the "record changed recently" caution
+  that had already expired does not come back, and the sealed record of verified headers is rewritten for the new
+  chain. While a name check waits on such a re-sync, its progress shows the re-sync's. A lowest trusted height that
+  could not be read when the wallet started is read again before it is saved, so a passing storage error no longer
+  replaces it with a lower one.
 - A send was refused when the Cairn server that listed its coins could not show the transaction a coin came from (its
   scan could not reach it, a 5xx or a timeout) and the other server could not take the send over, for example while
   the first held a payment of yours not yet mined (0.3.5). Before such a refusal, that coin's transaction is now read
