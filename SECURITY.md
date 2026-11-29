@@ -193,7 +193,9 @@ one the check uses, and a record above it (a name server's record the second hos
 the wallet could not make: no server's older records prove a holder over it, and the check ends unverified with the
 served address, as with the main host alone (test/spv-lagging-tip.test.mjs; main tip refused, 429, 403 or 503: at
 once; silent: 12 s, its timeout). Where no record lies above the second host's tip, its proof decides. (Measured on
-the virtual clock.)
+the virtual clock.) The main host's own tip is not checked this way: when it answers a tip below a name's newest
+record (its node behind, or a tip served too low), the records below that tip decide and the check verifies the
+holder they prove, with the one-source caution, as with the main host alone.
 
 The second host is therefore asked while the main one works in three cases:
 a main host slower than 1.5 s on a block read (its coin reads run inside that read: with every request answered in
