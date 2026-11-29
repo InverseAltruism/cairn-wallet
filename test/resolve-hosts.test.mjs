@@ -213,8 +213,9 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
 // name if it names one); any other 404 is a server not working
 {
   for (const m of ["404real", "404old", "404"]) {
-    const r = await lookup({ A1: m });
-    check(`(5) the main host's ${m === "404real" ? "real" : m === "404old" ? "2026-06" : "name-less"} 404 body: not registered, the main host alone asked (${r.r.error}; ${r.asked})`, /not registered/.test(r.r.error) && r.asked === "A1");
+    // the second host's 404 too: the main host's 404 asks it before "not registered" (names.ts secondLook)
+    const r = await lookup({ A1: m, A2: m });
+    check(`(5) the main host's ${m === "404real" ? "real" : m === "404old" ? "2026-06" : "name-less"} 404 body: not registered, the second host asked only by the refusal's look (${r.r.error}; ${r.asked})`, /not registered/.test(r.r.error) && r.asked === "A1 A2");
   }
   for (const m of ["404html", "404empty", "404other", "404nook"]) {
     const label = m === "404html" ? "a parking page's 404" : m === "404empty" ? "an empty 404" : m === "404other" ? "a 404 about another name" : "a JSON 404 without ok false";
