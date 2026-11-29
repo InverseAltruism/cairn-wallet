@@ -8,6 +8,7 @@
 //       fails its proof of work (a header changed and rehashed) is a structural break: it reseeds (the page is asked
 //       again from the reseeded chain) and, failing there too, ends in the checkpoint refusal.
 // Run: npx tsx test/spv-page-cut.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { liveSpvSource, flushSpvStoreWrites } from "../src/core/namespv.ts";
 import { serveFixture, memStore, legacyOf, forge, rehash, FIX_TOP, FIX_ANCHORS } from "./helpers/spvfixture.mjs";
 import { checker } from "./helpers/check.mjs";
