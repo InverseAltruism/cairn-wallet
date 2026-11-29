@@ -8,6 +8,8 @@
 //   (1c) askHosts: the main host's status 700 is a host not working, as a 502, and the second host answers.
 //   (1d) a declared length over the cap: the status at once at every caller (the name gate, /resolve, the status read,
 //       a content 413, tipAt), the body erroring NetError cap with nothing read.
+//   (1e) replyOfError: a main host stalling or reset mid-body is not working (the user's server answers; a proven read
+//       opens the window); a wrong-shaped or truncated body stays malformed.
 //   (2) callers: /resolve's 404 with a broken body is "not registered"; a transaction status 404 with a broken body
 //       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
 //   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
@@ -120,6 +122,43 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   const rec = await readNameRecord((p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), "dora");
   check(`(1d) the name gate: a 404 declaring an oversize body is no record (${JSON.stringify(rec)})`, rec && rec.record === null && !rec.failed);
   void pulled;
+}
+
+// (1e) replyOfError on a body-phase failure: a main host stalling or reset mid-body is not working, so with the second
+// down the user's server answers, and a proven read opens the main host's window; a body of the wrong shape (a reader
+// TypeError) and a truncated body (SyntaxError) stay malformed, so the user's server is not asked
+{
+  const { askHosts, replyOfError } = await import("../src/core/hosts.ts");
+  const { routeOf, A1, A2 } = await import("../src/core/sources.ts");
+  const U = { origin: "http://127.0.0.1:21", zone: "u", machine: "u", role: "user", clearsMarks: false };
+  const HOSTS = [A1, A2, U];
+  const read = async (h) => {
+    try { const r = await netFetch(`${routeOf(h, "/api/rpc")}/tip`, { timeoutMs: 100 }); const j = await r.json(); return { answer: j.height.toFixed(0) }; }
+    catch (e) { return replyOfError(e); }
+  };
+  const who = (u) => (u.startsWith(U.origin) ? "U" : u.startsWith(BACKUP_RPC) ? "A2" : "A1");
+  const mainBody = { stall: (init) => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true }); } }), { status: 200 }),
+    reset: () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("{")); setTimeout(() => c.error(new TypeError("terminated")), 5); } }), { status: 200 }),
+    shape: () => new Response("{}", { status: 200 }), truncated: () => new Response("{\"height\":", { status: 200 }) };
+  const run = async (kind, main) => {
+    skew += 120_000; asked.length = 0;
+    route = (u, init) => (who(u) === "A1" ? mainBody[main](init) : who(u) === "A2" ? Promise.reject(new TypeError("fetch failed")) : new Response(JSON.stringify({ height: 7 }), { status: 200 }));
+    const d = await askHosts(kind, "defaults", read, HOSTS);
+    return { d, log: asked.map(who).join(" ") };
+  };
+  for (const main of ["stall", "reset"]) {
+    const { d, log } = await run("unprovable", main);
+    check(`(1e) the main host ${main === "stall" ? "stalling" : "reset"} mid-body, the second down: the user's server answers (${log}; ${d.value ?? JSON.stringify(d)})`, d.value === "7" && d.host === U && log.endsWith("U"));
+  }
+  await run("proven", "stall");
+  asked.length = 0;
+  route = (u) => new Response(JSON.stringify({ height: who(u) === "A1" ? 1 : 2 }), { status: 200 });
+  await askHosts("unprovable", "defaults", read, [A1, A2]);
+  check(`(1e) a proven read whose main host stalls mid-body opens its window: the next read asks the second first (${asked.map(who).join(" ")})`, who(asked[0] ?? "") === "A2");
+  for (const main of ["shape", "truncated"]) {
+    const { d, log } = await run("unprovable", main);
+    check(`(1e) paired: a ${main === "shape" ? "wrong-shaped" : "truncated"} body from the main host stays malformed, the user's server not asked (${log}; ${JSON.stringify(d)})`, d.failed === true && !log.includes("U"));
+  }
 }
 
 // (2) callers

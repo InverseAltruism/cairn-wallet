@@ -59,14 +59,17 @@ export function classOf<T>(r: HostReply<T>): ReplyClass {
   return r.wrong;
 }
 
-/** The reply a read that threw stands for: a NetError by its class, a status by its range, anything else a body that
- *  could not be read. */
+/** The reply a read that threw stands for: a NetError by its class, a status by its range, the platform's TimeoutError
+ *  or AbortError a timeout, anything else a body that could not be read. */
 export function replyOfError(e: unknown): HostReply<never> {
   if (e instanceof NetError) {
     if (e.cls === "cap") return { wrong: "malformed" };
     return { noAnswer: e.cls === "origin" ? "transport" : e.cls };
   }
   if (e instanceof StatusError) return e.status >= 500 ? { noAnswer: "5xx" } : { busy: e.retryAfter };
+  // The vendored client's own timer (before or after the headers) raises the platform's TimeoutError or AbortError.
+  const name = (e as Error)?.name;
+  if (name === "TimeoutError" || name === "AbortError") return { noAnswer: "timeout" };
   return { wrong: "malformed" };
 }
 

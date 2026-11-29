@@ -15,7 +15,8 @@
 //   (8) names: a slower user's server gets HEDGE_MS past the last default reply, then the parties return without it.
 //   (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx.
 //   (10) the note's rule with mixed replies (A6): 900 combinations of classes for A1, A2 and U, three kinds, both orders.
-//   (11) replyOfError: each NetError class, a StatusError 5xx or 4xx with and without Retry-After, a SyntaxError.
+//   (11) replyOfError: each NetError class, a StatusError 5xx or 4xx with and without Retry-After, a SyntaxError, a
+//       TimeoutError or AbortError of the vendored client's own timer (no answer), a reader's TypeError (malformed).
 //   (12) nothing left to ask: no host fails at once for every kind and order; a user's server alone is asked at once.
 // Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3, 10); a submit or fixed
 // kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
@@ -283,6 +284,9 @@ for (const first of ["defaults", "user"]) {
     ["StatusError 429, Retry-After 30", new StatusError("/x", res(429, "30")), { busy: 30 }],
     ["StatusError 404, no Retry-After", new StatusError("/x", res(404, null)), { busy: null }],
     ["SyntaxError", new SyntaxError("Unexpected token"), { wrong: "malformed" }],
+    ["the vendored client's own timer: a TimeoutError", new DOMException("signal timed out", "TimeoutError"), { noAnswer: "timeout" }],
+    ["the vendored client's own timer: an AbortError", new DOMException("This operation was aborted", "AbortError"), { noAnswer: "timeout" }],
+    ["a reader's TypeError on a wrong-shaped body", new TypeError("Cannot read properties of undefined"), { wrong: "malformed" }],
   ];
   for (const [name, e, want] of cases) check(`(11) replyOfError(${name}) is ${say(want)} (${say(replyOfError(e))})`, say(replyOfError(e)) === say(want));
 }
