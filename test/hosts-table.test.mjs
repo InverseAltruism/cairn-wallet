@@ -35,7 +35,8 @@
 //   (16) three defaults: the next at HEDGE_MS, or at once when the latest one asked fails: the main host failing
 //       before, just after and long after the second was started, the second failing as the latest asked and while
 //       the third is pending.
-// Mutations (each in a copy, each red): TABLE.unprovable.busy or .malformed as "next" (1, 3, 10); a submit or fixed
+// Mutations (each in a copy, each red): TABLE.unprovable.busy as "next" (1, 3, 10); TABLE.unprovable.malformed or
+// .4xx as "busy" (1, 3, 10); a submit or fixed
 // kind admitted again (7); names waiting on every pending host (8); a proven read opening the window on any non-answer
 // (9); no U_WAIT timer (3); the defaults asked with U at once for an unprovable read (4); U's busy ending the read (2,
 // 10); `first` admitted for names (1); U asked in the hedge chain for an unprovable read (5); the host dropped from a
@@ -298,8 +299,8 @@ for (const first of ["defaults", "user"]) {
   check(`(10) ${walked} combinations, ${differ.length} differ from the note's rule${differ.length ? ": " + differ.slice(0, 3).join("; ") : ""}`, walked === 900 && differ.length === 0);
 }
 
-// (11) replyOfError: what an error a read throws is to the table. A cap is a malformed answer, so it ends an unprovable
-// read rather than admitting the user's server; an origin refusal is no answer; a 4xx is busy, a 5xx no answer.
+// (11) replyOfError: what an error a read throws is to the table. A cap is a malformed answer (a server not working); an
+// origin refusal is no answer; a 429 is busy, any other 4xx is 4xx (not working), a 5xx no answer.
 {
   const say = (r) => JSON.stringify(r);
   const res = (status, ra) => new Response(null, { status, headers: ra === null ? {} : { "retry-after": ra } });
@@ -344,7 +345,7 @@ for (const first of ["defaults", "user"]) {
   const r = await scenario("unprovable", "defaults", { A1: { reply: { weird: 1 } } });
   check(`(7) a reply of no class rejects: ${show(r)}`, !!r.error);
   const CLASSES = ["transport", "timeout", "redirect", "5xx", "4xx", "busy", "malformed", "proof", "answer"], CELLS = ["answer", "next", "busy", "invalid"];
-  check("(7) TABLE: three kinds, each with exactly the eight reply classes, each cell a known action",
+  check("(7) TABLE: three kinds, each with exactly the nine reply classes, each cell a known action",
     Object.keys(TABLE).sort().join() === "names,proven,unprovable" && Object.values(TABLE).every((row) => Object.keys(row).sort().join() === [...CLASSES].sort().join() && Object.values(row).every((c) => CELLS.includes(c))));
   // A submit goes through submitEach and a fixed-host request through netFetch on its one base: askHosts takes neither.
   for (const kind of ["submit", "fixed"]) {

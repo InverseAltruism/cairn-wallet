@@ -96,8 +96,9 @@ const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5x
  * to its HEDGE_MS after the second); the main host last for BACKUP_FIRST_MS after it failed or another default answered first (a proven
  * read opens that window only on its transport, timeout, redirect or 5xx). The user's server only when every default's
  * reply admits it, or for an unprovable read when no default answered within U_WAIT_MS, or within HEDGE_MS for
- * BACKUP_FIRST_MS after the user's server decided an unprovable read every default failed by transport, timeout,
- * redirect or 5xx (per kind; any default answer ends it; the user's server is still asked only while every default
+ * BACKUP_FIRST_MS after the user's server decided an unprovable read every default failed by not working (every
+ * default's reply the next host's: a transport failure, a timeout, a redirect, a 5xx, a 4xx other than 429 or a
+ * malformed body; per kind; any default answer ends it; the user's server is still asked only while every default
  * reply admits it); at once when there is no default; a proven read asks it as the
  * last host; with no host at all the request fails at once. names asks every host at once, and once every default
  * replied and one answered, waits HEDGE_MS more for the user's server.
@@ -174,7 +175,6 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
       if (!userAsked && user && !userFirst && (userLast || userAdmitted()) && allDefaultsReplied()) { askUser(); return; }
       // names: a busy default keeps the user's server from being the sole party.
       if (parties.length && (kind !== "names" || parties.some((p) => p.host.role === "default") || !defaultReplies().includes("busy"))) { finish({ parties }); return; }
-      const all = [...cells.values()];
       const busy = [...cells].filter(([, c]) => c === "busy").map(([h]) => h);
       finish(busy.length ? { busy } : { failed: true });
     };
