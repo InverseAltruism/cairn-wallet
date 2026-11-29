@@ -20,14 +20,15 @@ export type TipHigh = { h: number; origin: string; below?: unknown };
 export type DipStart = { origin: string; h: number; below: number };
 /** The stored high as read at the commit: its raw value, or that it could not be read (unknown, never absent). */
 export type StoredHigh = { ok: true; value: unknown } | { ok: false };
-/** What the pass did before the network: read statuses, or skipped them for a dip or for a high it could not read. */
-export type Before = "read" | "skipDip" | "skipUnread";
+/** What the pass did before the network: read statuses, or skipped them for a dip (under the high `h`) or for a high it
+ *  could not read. */
+export type Before = { kind: "read" } | { kind: "skipDip"; h: number } | { kind: "skipUnread" };
 
 /** The high of `origin` in a stored value, or none (absent, malformed, another origin). */
 export function tipHighOf(v: unknown, origin: string): TipHigh | null {
   const o = v && typeof v === "object" ? (v as { h?: unknown; origin?: unknown; below?: unknown }) : null;
   if (!o || !(Number.isSafeInteger(o.h) && (o.h as number) > 0) || o.origin !== origin) return null;
-  return "below" in o ? { h: o.h as number, origin, below: o.below } : { h: o.h as number, origin };
+  return o.below !== undefined ? { h: o.h as number, origin, below: o.below } : { h: o.h as number, origin };
 }
 export function dipStartOf(v: unknown): DipStart | null {
   const o = v && typeof v === "object" ? (v as { origin?: unknown; h?: unknown; below?: unknown }) : null;
@@ -51,14 +52,16 @@ export function tipHighClass(stored: StoredHigh, outside: DipStart | null, t: nu
   if (t > cur.h) return { cls: "raise", cur };
   if (t === cur.h) return { cls: "at", cur };
   const kept = outside && outside.origin === origin && outside.h === cur.h && isStart(outside.below, now) ? outside.below : undefined;
-  const start = isStart(cur.below, now) ? cur.below : kept;
+  const own = isStart(cur.below, now) ? cur.below : undefined;
+  // both valid: the earlier one began the dip (a stored start that was in the future becomes valid later)
+  const start = own !== undefined && kept !== undefined ? Math.min(own, kept) : own ?? kept;
   if (start === undefined) return { cls: "dip", cur };
   if (now - start > TIP_DIP_LIMIT_MS) return { cls: "expired", cur, start };
   return { cls: "dip", cur, start, from: start === cur.below ? "stored" : "outside" };
 }
 /** What a pass decides before the network from the same class: skip the status reads on a dip or an unreadable high. */
 export function beforeOf(c: TipClass): Before {
-  return c.cls === "unread" ? "skipUnread" : c.cls === "dip" ? "skipDip" : "read";
+  return c.cls === "unread" ? { kind: "skipUnread" } : c.cls === "dip" ? { kind: "skipDip", h: c.cur.h } : { kind: "read" };
 }
 
 /** What the pass may do: move row heights (clocks, the heal), run a notice or a gone step, settle on a "mined" the main
@@ -76,11 +79,12 @@ export type TransitionIn = { stored: StoredHigh; outside: DipStart | null; tip: 
 export function tipHighTransition(x: TransitionIn): Transition {
   const keep: Allowed = { heights: false, notices: false, settleMined: false, start: x.outside };
   const inert: Transition = { write: null, ifLanded: keep, ifFailed: keep };
-  if (x.passOrigin !== x.originNow || x.before === "skipUnread") return inert;
+  if (x.passOrigin !== x.originNow || x.before.kind === "skipUnread") return inert;
   const c = tipHighClass(x.stored, x.outside, x.tip, x.now, x.passOrigin);
-  if (x.before === "skipDip") {
-    // only the dip's start: planted when there is none, moved into local storage when only the outside one holds it
-    if (c.cls !== "dip" || c.from === "stored") return inert;
+  if (x.before.kind === "skipDip") {
+    // only the dip's start, and only under the high the pass skipped under: planted when there is none, moved into
+    // local storage when only the outside one holds it
+    if (c.cls !== "dip" || c.cur.h !== x.before.h || c.from === "stored") return inert;
     const below = c.start ?? x.now;
     return { write: { h: c.cur.h, origin: x.passOrigin, below }, ifLanded: { ...keep, start: null }, ifFailed: { ...keep, start: { origin: x.passOrigin, h: c.cur.h, below } } };
   }

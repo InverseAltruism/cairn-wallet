@@ -267,7 +267,8 @@ pass did before the network (read statuses, or skipped them for a dip or an unre
 first and obeys the result (test/tiphigh-table.test.mjs checks its rules over every combination of the inputs). The
 transition allows a pass that read no statuses nothing but the dip's start (history.ts still settles rows on the main
 host's coin list, which the transition does not decide), and only a pass decided as a dip before the network plants
-one. A main pass under the high, including an older pass committing after a newer one, is a dip (a node replaying after
+one, under the high it skipped under; when a stored and an outside start are both valid, the earlier is the dip's
+start. A main pass under the high, including an older pass committing after a newer one, is a dip (a node replaying after
 a restart, a lagging node, a short reorg): it writes and heals no clock, raises and clears no notice, moves no gone
 mark and settles only on the main host's coin list. The high rises only by a write that lands before any row height,
 so every clock the main host writes is at most it, and falls only when a dip has lasted TIP_DIP_LIMIT_MS (2 h), in a

@@ -34,9 +34,12 @@
 //   (14) the third reader's orders: the expiry's write failing for good or once; a high unreadable only before the
 //       network; an overtaken pass planting a start or settling on its stale "mined"; a pass committing after an RPC
 //       switch.
+//   (15) a stale dip start read by a pass that stopped does not come back; one failed session read overwrites nothing;
+//       the earlier of a stored and an outside start governs; a dip pass under an older high plants nothing on a new
+//       one; the session start goes once the local one lands; honest passes write nothing to the session store.
 // Run: npx tsx test/history-tipdip.test.mjs   (offline)
 import { TxHistory, histKey } from "../src/core/history.ts";
-import { TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/tiphigh.ts";
+import { TIP_HIGH_KEY, TIP_DIP_LIMIT_MS, DIP_START_KEY } from "../src/core/tiphigh.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { DEFAULT_RPC, BACKUP_RPC, setUserHost } from "../src/core/sources.ts";
@@ -86,7 +89,7 @@ function world(inner = memoryStore(), session = memoryStore()) {
   };
   let rpc = DEFAULT_RPC;
   const mk = () => new TxHistory(store, { unlocked: () => unlocked, wiped: () => false, addr: () => ADDR, rpc: () => rpc, provenMined: async () => false, session: () => session });
-  const w = { store, session, hist: mk(), fail: f, setRpc: (r) => { rpc = r; } };
+  const w = { store, session, hist: mk(), fail: f, setRpc: (r) => { rpc = r; }, setUnlocked: (v) => { unlocked = v; } };
   w.kill = () => { w.hist = mk(); };
   w.lock = async () => { unlocked = false; await w.hist.clearOtherClocks(); unlocked = true; };
   w.row = async () => ((await store.get(histKey(ADDR))) || [])[0];
@@ -532,6 +535,107 @@ for (const how of ["a worker restart", "a lock"]) {
   await f5.pass({ main: host({ tip: 6_003 }), backup: host(), local: host({ tip: 6_003 }) });
   rel(); await older;
   check(`(14) F5 a pass made for Cairn's main host committing after the switch to this computer's node writes nothing to the high (${JSON.stringify(await f5.store.get(TIP_HIGH_KEY))})`, (await f5.store.get(TIP_HIGH_KEY)).origin === LOCAL);
+}
+
+// (15) the dip start's load, the earlier start, a pass delayed behind a raise, and the session store's writes
+{
+  // a session store whose reads of the dip start can be held or failed, and whose writes of it are counted
+  const sessionOf = () => {
+    const inner = memoryStore(), c = { holdNext: null, failNext: 0, writes: 0 };
+    return { c, store: {
+      // a held read takes its value first and answers late, as a slow store does
+      async get(k) { if (k === DIP_START_KEY) { if (c.failNext > 0) { c.failNext--; throw new Error("session read failed"); } if (c.holdNext) { const h = c.holdNext; c.holdNext = null; const v = await inner.get(k); await h; return v; } } return inner.get(k); },
+      async set(k, v) { if (k === DIP_START_KEY) c.writes++; return inner.set(k, v); },
+      async del(k) { if (k === DIP_START_KEY) c.writes++; return inner.del(k); },
+    } };
+  };
+  // a stale start read by a pass that then stops (the wallet locked) does not come back after another pass cleared it
+  {
+    const ss = sessionOf(), w = world(memoryStore(), ss.store);
+    await seedSend(w);
+    await w.store.set(TIP_HIGH_KEY, { h: 6_003, origin: DEFAULT_RPC });
+    await ss.store.set(DIP_START_KEY, { origin: DEFAULT_RPC, h: 6_003, below: Date.now() - 1_000 });
+    w.kill();
+    let rel; ss.c.holdNext = new Promise((r) => { rel = r; });
+    nextMinute(); hosts = { main: host({ tip: 6_003 }), backup: host() }; reads = {};
+    const older = w.hist.pendingMerge([], null, null);
+    await new Promise((r) => setTimeout(r, 30));
+    await w.mainAt(6_003);
+    w.setUnlocked(false); rel(); await older; w.setUnlocked(true);
+    skew += TIP_DIP_LIMIT_MS + 60_000;
+    const later = await w.mainAt(3_000);
+    check(`(15) a stale dip start read by a pass that stopped does not come back after it was cleared: a dip two hours later is young (${later.main ?? 0} reads; ${clocks(await w.row())})`, (later.main ?? 0) === 0 && (await w.row()).subTip !== 3_000);
+  }
+  // one failed read of the session store is unknown, not "no start": it overwrites nothing, the next pass reads again
+  {
+    const ss = sessionOf(), w = world(memoryStore(), ss.store);
+    await seedSend(w);
+    for (let t = 6_000; t <= 6_003; t++) await w.mainAt(t);
+    await w.store.set(TIP_HIGH_KEY, { h: HIGH, origin: DEFAULT_RPC });
+    w.fail.set = Infinity;
+    await ss.store.set(DIP_START_KEY, { origin: DEFAULT_RPC, h: HIGH, below: Date.now() - TIP_DIP_LIMIT_MS - 60_000 });
+    w.kill();
+    ss.c.failNext = 1;
+    const seen = [];
+    for (let i = 0; i < 3; i++) seen.push(((await w.mainAt(6_004 + i)).main ?? 0) === 0 ? "dip" : "read");
+    w.fail.set = 0;
+    check(`(15) one failed session read of an expired dip start: the next passes read, the start not overwritten (${seen.join(" ")})`, seen.slice(1).join(" ") === "read read");
+  }
+  // a stored start that was in the future becomes valid later: the earlier outside start still governs (Q2.3)
+  {
+    const w = world();
+    await seedSend(w);
+    for (let t = 6_000; t <= 6_003; t++) await w.mainAt(t);
+    await w.store.set(TIP_HIGH_KEY, { h: 6_003, origin: DEFAULT_RPC, below: Date.now() + TIP_DIP_LIMIT_MS - 1_000 });
+    w.fail.set = Infinity;
+    const seen = [];
+    for (let i = 0; i < 6; i++) { seen.push(((await w.mainAt(3_000 + i)).main ?? 0) === 0 ? "dip" : "read"); skew += TIP_DIP_LIMIT_MS / 4; }
+    w.fail.set = 0;
+    check(`(15) a stored start from the future becoming valid does not override an earlier outside start (${seen.join(" ")})`, seen.join(" ") === "dip dip dip dip read read");
+  }
+  // an expired outside start and a stored start in the future: reads every pass, no relapse once storage is back (Q2.3b)
+  {
+    const ss = sessionOf(), w = world(memoryStore(), ss.store);
+    await seedSend(w);
+    for (let t = 6_000; t <= 6_003; t++) await w.mainAt(t);
+    await w.store.set(TIP_HIGH_KEY, { h: 6_003, origin: DEFAULT_RPC, below: Date.now() + 1_000 });
+    await ss.store.set(DIP_START_KEY, { origin: DEFAULT_RPC, h: 6_003, below: Date.now() - TIP_DIP_LIMIT_MS - 60_000 });
+    w.kill();
+    w.fail.set = 1;
+    const seen = [];
+    for (let i = 0; i < 5; i++) { seen.push(((await w.mainAt(3_000 + i)).main ?? 0) === 0 ? "dip" : "read"); skew += TIP_DIP_LIMIT_MS / 4; }
+    check(`(15) an expired outside start beside a stored start from the future: every pass reads (${seen.join(" ")})`, seen.join(" ") === "read read read read read");
+  }
+  // a pass that skipped statuses for a dip under 6003, committing after a pass that raised the high to 6004: inert
+  {
+    const w = world();
+    await seedSend(w);
+    for (let t = 6_000; t <= 6_003; t++) await w.mainAt(t);
+    let rel; const gate = new Promise((r) => { rel = r; });
+    const holder = w.hist.inHistChain(() => gate);
+    nextMinute(); hosts = { main: host({ tip: 6_004 }), backup: host() }; reads = {};
+    const raise = w.hist.pendingMerge([], null, null);
+    await new Promise((r) => setTimeout(r, 50));
+    nextMinute(); hosts = { main: host({ tip: 3_000 }), backup: host() }; reads = {};
+    const dip = w.hist.pendingMerge([], null, null);
+    await new Promise((r) => setTimeout(r, 50));
+    rel(); await holder; await raise; await dip;
+    check(`(15) a dip pass under 6003 committing after the raise to 6004 plants nothing on 6004 (${JSON.stringify(await w.store.get(TIP_HIGH_KEY))})`, JSON.stringify(await w.store.get(TIP_HIGH_KEY)) === JSON.stringify({ h: 6_004, origin: DEFAULT_RPC }));
+  }
+  // the session's dip start is deleted once the local start lands; an honest pass writes nothing to the session store
+  {
+    const ss = sessionOf(), w = world(memoryStore(), ss.store);
+    await seedSend(w);
+    for (let t = 6_000; t <= 6_003; t++) await w.mainAt(t);
+    const honestWrites = ss.c.writes;
+    w.fail.set = 1;
+    await w.mainAt(3_000);
+    const kept = await ss.store.get(DIP_START_KEY);
+    await w.mainAt(3_001);
+    const moved = await w.store.get(TIP_HIGH_KEY);
+    check(`(15) honest passes write nothing to the session store (${honestWrites} writes over four passes)`, honestWrites === 0);
+    check(`(15) a dip start the local store refused is deleted from the session once it lands locally (${JSON.stringify(kept)} -> session ${JSON.stringify(await ss.store.get(DIP_START_KEY))}; local ${JSON.stringify(moved)})`, kept !== null && (await ss.store.get(DIP_START_KEY)) === null && moved.below === kept.below);
+  }
 }
 
 done("history-tipdip");
