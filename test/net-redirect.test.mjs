@@ -38,8 +38,13 @@ for (const [what, url, init] of [
   ["a content POST", `${A1.origin}/api/content`, { method: "POST", body: "{}" }],
   ["a read of the second host", `${BACKUP_RPC}/tip`, {}],
   ["a name read of the second host", `${A2.origin}/trade/api/cairnx/name-history/cairn`, {}],
+  ["a header page", `${A1.origin}/api/headers/147456/512`, {}],
+  ["the USD rate", `${A1.origin}/api/market/csd`, {}],
+  ["the domain list", `${A1.origin}/api/domains`, {}],
+  ["a sign-in POST", `${A1.origin}/auth/nonce`, { method: "POST", body: "{}" }],
+  ["a node on this computer", "http://localhost:8789/tip", {}],
 ]) {
-  for (const asked of [undefined, "follow"]) {
+  for (const asked of [undefined, "follow", "manual"]) {
     sent.length = 0;
     await netFetch(url, asked === undefined ? init : { ...init, redirect: asked });
     check(`(1) ${what} with redirect ${asked ?? "unset"} reaches fetch with redirect "error" (${sent[0]?.init?.redirect})`, sent.length === 1 && sent[0].init.redirect === "error");
