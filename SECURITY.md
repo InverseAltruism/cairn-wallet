@@ -177,7 +177,9 @@ whatever the user chooses (`src/core/namespv.ts`): the tip, and a block with the
 second host 1.5 s after the main host has not answered, or at once when it failed or answered the tip 429 (then, for
 the main host's 60 s window, the check's blocks and coins too), or when a block or coin failed its check there; a run
 of header pages on the main host, or on the second while the main host is not working or once the main host stops
-working during the run (a 429 is waited out on the run's host, as with one host). What the second host serves is checked as the main host's is: headers by the built-in
+working during the run (a 429 is waited out on the run's host, as with one host; a page that is not the route's reply,
+such as a parked domain's HTML, is a host not working: test/spv-hostile-hosts.test.mjs (f), test/fill-body-hosts.test.mjs
+(5)). What the second host serves is checked as the main host's is: headers by the built-in
 table and proof of work, a block against its verified header, a coin against its source transaction's txid, and a
 record whose real-coin spend the block shows unsigned or signed by another key is a block that host altered, so the
 next host's block is taken and, when every host altered it, the check ends short (test/spv-body-hosts.test.mjs,
@@ -185,10 +187,13 @@ test/fill-body-hosts.test.mjs, test/spv-light-hosts.test.mjs). The tip is the se
 first, except where it would decide against a record: when a name's newest record (or a fill's sync to the tip) lies
 above it, the check takes the main host's reply to the same request, which is already running, so nothing is asked
 again (test/spv-lagging-tip.test.mjs). With the main host's tip answering in 3 s and the second host's node one block
-behind a name's newest record, the check verifies at 3.0 s, as with one host. While the main host is not working (a
-refusal, a timeout, a redirect or a 5xx in the last 60 s) the second host's tip decides: a low one then stops a name
-check below a recent transfer and the second host's own records decide, flagged as one source alone (main tip
-refused: at once; main tip silent: 12 s, its timeout). (Measured on the virtual clock.)
+behind a name's newest record, the check verifies at 3.0 s, as with one host. When the main host's tip fails (a
+refusal, a 429, a 4xx, a page that is not the route's reply, a 5xx, or no answer in 12 s) the second host's tip is the
+one the check uses, and a record above it (a name server's record the second host's node has not reached) is a read
+the wallet could not make: no server's older records prove a holder over it, and the check ends unverified with the
+served address, as with the main host alone (test/spv-lagging-tip.test.mjs; main tip refused, 429, 403 or 503: at
+once; silent: 12 s, its timeout). Where no record lies above the second host's tip, its proof decides. (Measured on
+the virtual clock.)
 
 The second host is therefore asked while the main one works in three cases:
 a main host slower than 1.5 s on a block read (its coin reads run inside that read: with every request answered in
