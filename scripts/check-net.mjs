@@ -1,7 +1,9 @@
 // The network tripwire: every request the wallet makes leaves through src/core/net.ts (netFetch, csdClient). build.mjs
 // aborts on a violation and test/net-tripwire.test.mjs runs it on the tree and on a planted case of each kind. It reads
-// the TypeScript syntax tree, so comments and strings never trip it. It is a regression tripwire, not a fence: computed
-// spellings (`globalThis["fe" + "tch"]`, `Reflect.get`) that work around it on purpose are not chased.
+// the TypeScript syntax tree, so comments and strings never trip it. It is a regression tripwire against an ordinary
+// slip, not a fence: what it cannot see is not chased (a spelling computed at run time, `globalThis["fe" + "tch"]`,
+// `Reflect.get`, a redirect key built at run time or parsed from text). A caller's redirect mode is harmless however it
+// is written, because netFetch sets its own after the caller's options (test/net-redirect.test.mjs (1)).
 import ts from "typescript";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -47,7 +49,8 @@ export function netViolationsIn(path, text) {
     // A request's redirect mode is netFetch's alone: it refuses every redirect, so a mode named anywhere else is either
     // dead or an attempt to follow one. A `redirect` key holding another string (hosts.ts's reply class) is no mode.
     if (!home) {
-      const named = (x) => x && (ts.isIdentifier(x) || ts.isStringLiteralLike(x)) && x.text === "redirect";
+      // a key written as a name, a string, or a constant computed key (`['redirect']`)
+      const named = (x) => { const k = x && ts.isComputedPropertyName(x) ? bare(x.expression) : x; return !!k && (ts.isIdentifier(k) || ts.isStringLiteralLike(k)) && k.text === "redirect"; };
       const mode = (v) => { const b = bare(v); return !b || !ts.isStringLiteralLike(b) || MODES.has(b.text); };
       if (ts.isShorthandPropertyAssignment(n) && named(n.name)) at(n, "a redirect mode outside net.ts (netFetch refuses every redirect)");
       if (ts.isPropertyAssignment(n) && named(n.name) && ts.isObjectLiteralExpression(n.parent) && mode(n.initializer)) at(n, "a redirect mode outside net.ts (netFetch refuses every redirect)");
