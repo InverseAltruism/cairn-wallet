@@ -44,7 +44,10 @@
   server's sync. A header request the main server answers 429 at the start of a sync goes to the other server at
   once; once a sync has its server, a 429 there without a retry time is retried for 61 s (1.2, 2.4, 4.8, 9.6, 19.2 and
   23.8 s apart), and the next sync asks the other server first, so a sync throttled for a minute completes instead of
-  failing after 25 s.
+  failing after 25 s. A server throttling the first page is asked again when its own wait has passed even while the
+  other has not answered, so a backup server that never answers costs nothing. A server whose headers the wallet
+  refuses (they do not link or carry less proof of work) is left out of header syncs for a minute and the other server
+  carries the sync; a check fails only when each server has had its turn.
 - A header page whose download broke off part way on every server was read as a break in the chain, and the wallet
   dropped its verified headers and fetched them again from the built-in table (0.3.5). It is now read as a network
   failure: the stored headers are kept and the next check tries again.

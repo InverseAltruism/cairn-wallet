@@ -20,7 +20,7 @@
 // 4); no refetch from the run's host (5); busy hosts asked again after a switch (6); pages.malformed "next" (7); a
 // stopped page read as a reply (8).
 //   (9) both defaults 429, the main host without Retry-After and the second with Retry-After 1: the main host is asked
-//       at the ladder's times, not every second (the largest of the hosts' own waits).
+//       at the ladder's times, not every second (each host asked again by its own wait).
 //   (10) the main host 429 for 1.2 s and the second default 503: verified at 1.2 s (no 503 retry inside the host loop).
 //   (11) the run's host 429 with Retry-After 10 on a page the second default answered: asked again after 10 s, not at once.
 //   (12) three defaults, the main host 429 on the second window, the second 500 on its last page: each run's pages from

@@ -181,7 +181,8 @@ the node tip. A run that stops short leaves no target behind: the next run's tar
   API the run's first host to answer one of its pages, each page before then asked down `hostList()` (askHosts
   "pages", a 429 a busy reply at once), a page another host answered first asked again of the run's host, and every
   later page from that host alone (a run that fails there leaves the next run to ask the list, the host whose run
-  ended busy last); with a loopback API that host. A change of the configured API or RPC builds a new source.
+  ended busy last, and a host whose chain the reseed refused set aside for 60 s while another default is not); with a
+  loopback API that host. A change of the configured API or RPC builds a new source.
 
 The width was decided on a modelled link, measured on 2026-11-23 (all hosts sharing one rate, six connections per
 origin, 40 ms each way, the wallet's own timeouts; the 2026-11-21 recording of `/api/headers`; raw data outside the

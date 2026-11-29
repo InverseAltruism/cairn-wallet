@@ -352,15 +352,22 @@ Beside it:
     of the pages. The tip is an unprovable read. Header pages: one host per run of the runner (and per chunk
     acquisition), the first host that answers one of its pages. Each page before then is asked down the list, where a
     read never waits: a 429 is a busy reply at once (the next default is asked, the user's server is not), a 502 or 503
-    a 5xx at once. When no host answered and some answered 429 the page waits the largest of their own waits (each
-    host's Retry-After, capped at 15 s, or the ladder's step: 1.2, 2.4, 4.8, 9.6, 19.2 and 23.8 s) and asks those
-    again (another 4xx is that host's answer for the range: with no 429 the page fails at once); when
-    no host answered and some answered 502 or 503, 1.2 s steps over those (a host down by transport or timeout is not
-    asked again); six rounds at most. A page another host answered first is asked
-    again of the run's host, after what that host said for it. Once the run has its host every later page goes to it
-    alone, by its ladder (a 502 or 503 by 1.2 s steps); still failing, the run fails with that failure, its pages kept,
-    and the next run asks the list again, a host whose run ended busy last among the defaults for that run only
-    (test/spv-pages-hosts.test.mjs 6 and 18). No page moves to another host mid-run.
+    a 5xx at once. A default that answered 429 is then asked again by itself when its own wait has passed (its
+    Retry-After, capped at 15 s, or the ladder's step: 1.2, 2.4, 4.8, 9.6, 19.2 and 23.8 s), whatever the other hosts
+    are doing, so a silent host costs the page nothing (another 4xx is that host's answer for the range: with no 429
+    the page fails at once); one that answered 502 or 503 while none answered 429, by 1.2 s steps (a host down by
+    transport or timeout is not asked again); six times at most. The page is the first answer from any of them. A page
+    another host answered first is taken from the run's host's own request and its own retries, never asked of it a
+    second time while it is answering. Once the run has its host every later page goes to it alone, by its ladder (a
+    502 or 503 by 1.2 s steps); still failing, the run fails with that failure, its pages kept, and the next run asks
+    the list again, a host whose run ended busy last among the defaults for that run only
+    (test/spv-pages-hosts.test.mjs 6 and 18). No page moves to another host mid-run. A run whose host's chain the
+    reseed refuses (its pages link nowhere the wallet verified, or it holds no more work than the held chain) ended in
+    that host's fault: while another default is not so marked, the host is set aside for 60 s (no run of pages) and a
+    new run asks the next default by its own state, a lookup's or the background's alike, and the background does not
+    back off. A lookup fails only once every default has had its turn. A break alone marks nothing: an honest host's
+    chain after a reorg does not link onto the held tip either, and its reseed is adopted
+    (test/spv-hostile-hosts.test.mjs).
     Block bodies and spent coins are proven reads: the bind (`spvbind.ts` `bindBlock`, with the signers of the records
     the caller needs) and the source transaction's txid recompute run inside each host's read, so a body that fails
     them is taken from the next host. A record whose first input spends a real coin while the body shows it unsigned
