@@ -160,6 +160,8 @@ for (const kind of ["unprovable", "proven"]) {
 {
   const r = await scenario("unprovable", "defaults", { U: { reply: { answer: "u" } } });
   check(`(3) unprovable, every default blackholed: U asked at U_WAIT_MS (${U_WAIT_MS}) and decides: ${r.asked}; ${show(r)}`, r.asked === `A1@0 A2@${HEDGE_MS} U@${U_WAIT_MS}` && val(r, "u", U));
+  // invariant 19's number, written out: the rows above take their times from the constant
+  check(`(3) U_WAIT_MS is 4.5 s (${U_WAIT_MS} ms) and U is asked at 4,500 ms (${r.asked})`, U_WAIT_MS === 4_500 && r.asked.endsWith(" U@4500"));
   const late = await scenario("unprovable", "defaults", { A1: { reply: REPLY.busy, after: 100 }, U: { reply: { answer: "u" } } });
   check(`(3) unprovable, the main host busy and the second blackholed: U is not asked at U_WAIT_MS: ${late.asked}`, late.asked === "A1@0 A2@100");
   for (const kind of ["unprovable", "names"]) {
