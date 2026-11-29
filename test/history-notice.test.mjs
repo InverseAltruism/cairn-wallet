@@ -8,6 +8,8 @@
 //   (4) whose coin set it is (the read of the second half, MUST 1 and 3): a user's server's set holds back neither the
 //       notice nor gone and clears no stuck merge; the second default's unproven "mined" clears no stuck merge; the
 //       main host's reading or a proof clears it; the main host down, the second default's set keeps a row open.
+//       H1 to H4, two honest hosts: in step, nothing changes from master (H1, H2); during a main-host outage a mined
+//       stuck merge keeps its notice until the main host answers (H4, the stated cost of the rule).
 // Mutations (each in a copy, each red): raise the notice without a reading (1); proofs one after another (3).
 // Run: npx tsx test/history-notice.test.mjs   (offline)
 import { TxHistory, histKey } from "../src/core/history.ts";
@@ -139,6 +141,25 @@ const reconcile = async () => { leaveWindows(); TIP++; await hist.pendingMerge([
   tx = id(1).replace(/1/g, "a");
   r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: false }, backup: { up: true, status: { [tx]: { state: "mined", height: TIP - 1 } } } }, [], A2H, true);
   check(`(4) paired: a proof clears a stuck merge with the main host down (stuck ${r.stuck}, confirmed ${r.confirmed})`, !r.stuck && r.confirmed === true);
+  // H1 to H4: the two hosts honest. A host's coin set lists only mined outputs (the node's /utxos?available=true is the
+  // UTXO set less what its mempool spends), so with both in step a listed output is one both read "mined", and the main
+  // host's reading settles the row in the same pass (H1, H2). H3 is not a state honest hosts in step produce. H4 is the
+  // cost of the rule during a main-host outage: the merge's notice stays until the main host answers or a proof runs.
+  const mined = (tx) => ({ state: "mined", height: TIP - 1 });
+  tx = "0x" + "b1".repeat(32);
+  r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: true, status: { [tx]: mined(tx) } }, backup: { up: true, status: { [tx]: mined(tx) } } }, [{ txid: tx, vout: 0 }], A2H);
+  check(`(4) H1 honest, in step: a stuck merge both read mined, the second's set listing it, is confirmed (stuck ${r.stuck}, confirmed ${r.confirmed})`, !r.stuck && r.confirmed === true);
+  tx = "0x" + "b2".repeat(32);
+  r = await one({ type: "send", txid: tx, maybe: true, inputs: [opKey(IN, 4)] }, 1, { main: { up: true, status: { [tx]: mined(tx) } }, backup: { up: true, status: { [tx]: mined(tx) } } }, [{ txid: tx, vout: 0 }], A2H);
+  check(`(4) H2 honest, in step: a maybe send both read mined, the second's set listing it, settles (maybe ${r.maybe}, stuck ${r.stuck})`, !r.maybe && !r.stuck);
+  tx = "0x" + "b3".repeat(32);
+  r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: true }, backup: { up: true } }, [{ txid: tx, vout: 0 }], A2H);
+  check(`(4) H3 the second's set lists a stuck merge both read pending (no honest state): it stays noticed (stuck ${r.stuck}, confirmed ${r.confirmed})`, r.stuck === true && !r.confirmed);
+  tx = "0x" + "b4".repeat(32);
+  r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: false }, backup: { up: true, status: { [tx]: mined(tx) } } }, [{ txid: tx, vout: 0 }], A2H);
+  check(`(4) H4 honest, the main host down: a mined stuck merge the second lists and calls mined stays noticed until the main host answers (stuck ${r.stuck}, confirmed ${r.confirmed})`, r.stuck === true && !r.confirmed);
+  r = await one({ type: "consolidate", txid: tx, stuck: true, amount: 10, fee: 1, inputs: [] }, 1, { main: { up: true, status: { [tx]: mined(tx) } }, backup: { up: true, status: { [tx]: mined(tx) } } }, [], A2H);
+  check(`(4) H4 paired: the same row with the main host answering and reading it mined is confirmed (stuck ${r.stuck}, confirmed ${r.confirmed})`, !r.stuck && r.confirmed === true);
 }
 
 done("history-notice");
