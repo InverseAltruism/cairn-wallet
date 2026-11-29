@@ -371,8 +371,8 @@ Beside it:
     consensus check, or, after a worker restart in a session that already verified it, by a hash walk to the session
     pin (`src/core/spvpin.ts`, test/namespv-session-pin.test.mjs).
   - Then: full-block merkle bind, signer auth and prevout-ownership bind, and the union over the name parties
-    (`verifyNameUnion`: every host of `hostList()` with the default trade API, asked at once through `askHosts`
-    "names"; the trade API on this computer and clarvis otherwise). A disagreeing source is a warning, not a refusal
+    (`verifyNameUnion`: with the default trade API the hosts of `hostList()` through `askHosts` "names", every default
+    at once and the user's server only when no default answered; the trade API on this computer and clarvis otherwise). A disagreeing source is a warning, not a refusal
     (the warn-over-block rule; `SECURITY.md` states it). Every count of agreeing servers counts distinct machines;
     `[A18]` lifts only on two agreeing parties in different zones and on different machines, each checked on the held
     chain at or above the completing height (`liftOf`, the per-host record of `hostcheck.ts`); a party off the held

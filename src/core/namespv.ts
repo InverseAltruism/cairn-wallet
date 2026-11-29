@@ -44,7 +44,7 @@ import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type 
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
 import { askHosts, mainNotWorking, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
-import { DEFAULT_RPC, RPC_PATH, first, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
+import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
 import type { HostChecks } from "./hostcheck.js";
 import { patchRuleH, type HostCheckState, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
 import { answersOf, askLift, groupOf, machinesOf, marksOf, routeKey, usedBy, verdictOf, type Answers, type LiftOutcome, type NameParty, type Served, type UserAlone } from "./nameverdict.js";
@@ -144,10 +144,10 @@ export interface NameUnionFetch {
 export async function fetchNameUnion(name: string, sources: ResolverSource[], fetchImpl: NetFetch = foregroundFetch): Promise<NameUnionFetch> {
   const seen = new Set<string>();
   const uniq = sources.filter((s) => s.base && !seen.has(routeKey(s.base)) && seen.add(routeKey(s.base)));
-  // Every default is asked at once, the user's server only when none answered (askHosts "names", in the order the
-  // other kinds take); a source outside the host list is asked as a default of its own.
+  // Every default is asked at once, the user's server only when none answered (askHosts "names"); a source outside the
+  // host list is asked as a default of its own.
   const asked = uniq.map((s): Host => s.host ?? { origin: s.base, zone: s.base, machine: s.base, role: "default", clearsMarks: false });
-  const d = await askHosts<SourceResult>("names", first(), (h) => fetchNameHistory(uniq[asked.indexOf(h)]!, name, fetchImpl), asked);
+  const d = await askHosts<SourceResult>("names", "defaults", (h) => fetchNameHistory(uniq[asked.indexOf(h)]!, name, fetchImpl), asked);
   // in source order, as the union and the recovery read them
   const fetched = "parties" in d ? [...d.parties].sort((a, b) => asked.indexOf(a.host) - asked.indexOf(b.host)).map((p) => p.value) : [];
   // No header below the names floor is stored or fetched, so such a hint cannot be proven. It is dropped rather

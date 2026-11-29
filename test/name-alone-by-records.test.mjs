@@ -6,7 +6,7 @@
 //   RED-FIRST: on 6946b58 (1a), (1b), (2a), (2b) and (4a) fail (the server's own claim took its mark off). (5a): what
 //   /resolve served adds nothing to a verified verdict (fix round 2, finding 1; test/name-verdict-derive.test.mjs NEW-1a).
 //   Fix round 5: on 90634e5 (the user's server a party beside the defaults) (1b), (1c), (2b), (2c), (3b) and (6) fail
-//   (it was sent the name and marked the verdict [A21]).
+//   (it was sent the name and marked the verdict).
 // Run: node --import tsx test/name-alone-by-records.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.ts";

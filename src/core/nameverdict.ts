@@ -119,8 +119,7 @@ function aloneOf(answers: readonly Answer[]): UserAlone | undefined {
 }
 
 /** The verdict on `addr`, proven over `d` and completed at `at`. Only a party whose records were part of the proof counts
- *  as a machine, lifts [A18] or keeps the user's server from standing alone; a source that answered without records
- *  disagrees only by naming another address. */
+ *  as a machine or lifts [A18]; a source that answered without records disagrees only by naming another address. */
 export function verdictOf(d: Answers, addr: string, at: number, src: Pick<SpvSource, "recentlyReplaced">): NameVerdict {
   const { answers } = d;
   const proof = answers.filter((a) => a.used.size > 0); // MUTATE_PROOF_PARTIES
