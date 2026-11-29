@@ -910,25 +910,37 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       let asking: readonly Host[] = hosts;
       for (let step = 0; ; step++) {
         const errors = new Map<string, unknown>();
-        const d = await askHosts<Rows>("pages", "defaults", async (h, signal) => {
-          const call = following(cancel ? [cancel, signal] : [signal]);
-          try { return { answer: await headersFrom(h.origin, false)(from, count, call.signal) }; }
-          catch (e) {
-            // A request the wallet stopped (its window cancelled, or the source dropped) is no reply: thrown, it moves
-            // no window in askHosts, as later()'s stop does.
-            if (cancel?.aborted || !live()) throw e; // MUTATE_STOPPED_PAGE
-            errors.set(h.origin, e);
-            return replyOfError(e);
-          }
-          finally { call.done(); }
+        const replies = new Map<string, Promise<HostReply<Rows>>>();
+        const d = await askHosts<Rows>("pages", "defaults", (h, signal) => {
+          const reply = (async (): Promise<HostReply<Rows>> => {
+            const call = following(cancel ? [cancel, signal] : [signal]);
+            try { return { answer: await headersFrom(h.origin, false)(from, count, call.signal) }; }
+            catch (e) {
+              // A request the wallet stopped (its window cancelled, or the source dropped) is no reply: thrown, it
+              // moves no window in askHosts, as later()'s stop does.
+              if (cancel?.aborted || !live()) throw e; // MUTATE_STOPPED_PAGE
+              errors.set(h.origin, e);
+              return replyOfError(e);
+            }
+            finally { call.done(); }
+          })();
+          replies.set(h.origin, reply);
+          return reply;
         }, asking);
         if ("value" in d) {
           host ??= d.host.origin;
           if (d.host.origin === host) return d.value;
-          // Another host answered first: the run's host is asked again, after what it said for this page.
-          const said = errors.get(host);
-          if (said !== undefined && statusOf(said) === 429) await pause(waitOf(said, step), stops); // MUTATE_REFETCH_WAIT
-          return headersFrom(host, true, said !== undefined && statusOf(said) === 429 ? step + 1 : 0)(from, count, cancel); // MUTATE_ONE_HOST_REFETCH
+          // Another host answered first. The run's host's own reply to this page is taken when it was asked in this
+          // round (askHosts ends no request); it is asked again only after a 429 (its ladder, from the next step) or a
+          // 502 or 503 (the short retry), as one host's page read does; any other failure ends the page.
+          const mine = replies.get(host);
+          if (!mine) return headersFrom(host)(from, count, cancel);
+          const own = await mine; // MUTATE_OWN_REPLY
+          if ("answer" in own) return own.answer;
+          const said = errors.get(host), st = statusOf(said);
+          if (st === 429) { await pause(waitOf(said, step), stops); return headersFrom(host, true, step + 1)(from, count, cancel); } // MUTATE_REFETCH_WAIT
+          if (st === 502 || st === 503) { await pause(1200 * (step + 1), stops); return headersFrom(host, true, step + 1)(from, count, cancel); }
+          throw said ?? new Error("/api/headers: the run's host gave no page");
         }
         // The failure in the list's order: the main host's first.
         const failure = inOrder(headerHosts!.map((h) => h.origin), errors) ?? new Error("/api/headers: no host answered");

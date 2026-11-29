@@ -9,7 +9,7 @@
 //       default 503: U is asked for no page.
 //   (4) one default and U, the default 429 after the run's first window: U is asked for no page.
 //   (5) a run's pages come from one host: a page the second default answers first, while the run's host is slow, is
-//       asked again of the run's host, and no later page goes to the second default.
+//       taken from the run's host's own request (not asked again), and no later page goes to the second default.
 //   (6) one host per run (R3): the run's host 429 on a later page forever (and answering the others): the page waits
 //       the ladder on that host alone (1.2 to 23.8 s, 61 s), the run fails busy, and the next run asks that host last
 //       among the defaults: the second default carries it, verified at 61 s (the confirm read's E4).
@@ -35,6 +35,9 @@
 //        order as it was: the main host asked first.
 //   (19) both defaults answer every page 404 (a host that does not serve the range): the page fails at once, no
 //        ladder (only a 429 is waited for); paired, a 404 beside a 429 waits for the 429's host alone.
+//   (20) both hosts healthy, one or both slower than the hedge (the second independent read's d2-latency family): each
+//        verifies at the base's time (the main host alone, cabcb23) with at most the base's requests to the main host;
+//        the second host is asked only for a first page the main host had not answered within 1.5 s.
 //   (16) the user's server set first (sources.ts first() "user"): header pages keep the default order, the user's
 //        server asked for none (the opt-in covers the account reads and submits; the chain is rule H's).
 // Run: npx tsx test/spv-pages-hosts.test.mjs   (offline, virtual time)
@@ -56,6 +59,9 @@ Date.now = () => vnow;
 performance.now = () => vnow;
 globalThis.setTimeout = (fn, ms = 0, ...args) => { const id = nextId++; timers.set(id, { id, at: vnow + Math.max(0, Number(ms) || 0), fn: () => fn(...args) }); return id; };
 globalThis.clearTimeout = (id) => { timers.delete(id); };
+// netFetch's timer (AbortSignal.timeout) on the same clock, for the one scenario that waits on it ((5), a silent page).
+const realAbortTimeout = AbortSignal.timeout;
+const virtualAbortTimeout = (ms) => { const c = new AbortController(); globalThis.setTimeout(() => c.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")), ms); return c.signal; };
 const drain = async (fin) => { for (let i = 0; i < 400 && !fin(); i++) { await new Promise((r) => setImmediate(r)); if (timers.size > 0 && i >= 10) break; } };
 async function driveUntil(fin, maxMs = 900_000) {
   const end = vnow + maxMs;
@@ -141,16 +147,26 @@ const isDefault = (who) => who === "H1" || who === "H2";
   const r = await scenario([H1, U], (who, _p, n) => (who === "H1" && n > 2 ? json(429, { ok: false }) : null));
   check(`(4) one default and U, the default 429 after the run's first window: ${say(r)}`, r.byU.length === 0);
 }
+// A delay made at request time, ended by the request's signal as fetch's would be.
+const after = (ms, init) => new Promise((res, rej) => { setTimeout(res, ms); init?.signal?.addEventListener("abort", () => rej(init.signal.reason ?? new DOMException("aborted", "AbortError")), { once: true }); });
 {
   // The main host answers its first page at once and its second after 2 s (past the hedge), so the second default
-  // answers that page first.
-  const slow = new Promise((res) => setTimeout(res, 2_000));
-  const r = await scenario([H1, H2], async (who, p, n) => { if (who === "H1" && n === 2) { await slow; } return null; });
+  // answers that page first; the main host's own answer at 2 s is the one taken.
+  const r = await scenario([H1, H2], async (who, p, n, init) => { if (who === "H1" && n === 2) await after(2_000, init); return null; });
   const second = r.pages.filter((x) => x.who === "H1")[1]?.path;
   const h1Second = r.pages.filter((x) => x.who === "H1" && x.path === second).length;
   const h2After = r.pages.filter((x) => x.who === "H2").map((x) => x.path);
-  check(`(5) one host per run: the page the second default answered first (${second}) asked again of the main host (${h1Second} asks), the second default asked only it (${h2After.join(" ")}); ${r.v.verified ? "verified" : "not verified"}`,
-    r.v.verified === true && h1Second === 2 && h2After.length === 1 && h2After[0] === second);
+  check(`(5) one host per run: the page the second default answered first (${second}) taken from the main host's own request (${h1Second} ask), the second default asked only it (${h2After.join(" ")}); ${say(r)}`,
+    r.v.verified === true && h1Second === 1 && h2After.length === 1 && h2After[0] === second && r.at === 2_000);
+  // The run's host silent on that page: its own request ends at its timer and the page with it (no second ask, no
+  // second timer); the next run asks the list again.
+  AbortSignal.timeout = virtualAbortTimeout;
+  const q = await scenario([H1, H2], async (who, p, n, init) => { if (who === "H1" && n === 2) await new Promise((res, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason ?? new DOMException("aborted", "AbortError")), { once: true })); return null; });
+  AbortSignal.timeout = realAbortTimeout;
+  const p2 = q.pages.filter((x) => x.who === "H1")[1]?.path;
+  const h1p2 = q.pages.filter((x) => x.who === "H1" && x.path === p2).length;
+  // One 15 s timer (the page's own request), then the next run; a second ask would add a second timer (30 s).
+  check(`(5) the run's host silent on that page: asked it ${h1p2} time; ${say(q)}`, q.v.verified === true && h1p2 === 1 && q.at > 15_000 && q.at < 30_000);
 }
 {
   // The main host answers the first window, then 429 forever on the third page; the second default is healthy.
@@ -212,9 +228,10 @@ const okSeq = (r) => r.pages.filter((x) => x.status === 200 || x.status === 500 
   const r = await scenario([H1, H2, H3], (w, p) => (w === "H1" && (p === "/api/headers/147968/512" || p === "/api/headers/148480/499") ? json(429, {}) : w === "H2" && p === "/api/headers/148480/499" ? json(500, {}) : null), 146943);
   const got = okSeq(r);
   // Run 1 on the main host (the first window; the second window's pages 429 past the ladder); run 2 on the second
-  // default (its last page 500 there, asked again of it, the run fails); run 3 on the third. Each 200 page is the run's.
+  // default (its own 500 for its last page ends the page: a 500 is not asked again; the run fails); run 3 on the third.
+  // Each 200 page is the run's.
   check(`(12) three defaults: ${got}; ${say(r)}`, r.v.verified === true
-    && got === "H1:146944=200@0 H1:147456=200@0 H2:147968=200@61000 H2:148480=500@61000 H3:148480=200@61000 H2:148480=500@61000 H2:148480=500@61000 H3:148480=200@61000");
+    && got === "H1:146944=200@0 H1:147456=200@0 H2:147968=200@61000 H2:148480=500@61000 H3:148480=200@61000 H2:148480=500@61000 H3:148480=200@61000");
 }
 {
   let a = 0;
@@ -283,5 +300,23 @@ const okSeq = (r) => r.pages.filter((x) => x.status === 200 || x.status === 500 
   const m = await scenario([H1, H2], (w) => (w === "H1" ? json(429, {}) : json(404, {})));
   const h2 = m.pages.filter((x) => x.who === "H2" && x.path === "/api/headers/146944/512").length;
   check(`(19) a 429 beside a 404: ${say(m)}, the 404's host asked ${h2} times for the first page (once a run)`, m.v.verified === false && m.at === 183_000 && h2 === 3);
+}
+{
+  // [case, the main host's delay by its n-th header request, the second host's, the base's verified time]
+  const family = [
+    ["fast", () => 300, () => 300, 600],
+    ["slow", () => 1_800, () => 1_800, 3_600],
+    ["mixed", (n) => (n === 1 ? 1_000 : 1_800), () => 200, 3_600],
+    ["a1slow", () => 1_600, () => 200, 3_200],
+    ["first", (n) => (n === 1 ? 1_800 : 300), () => 300, 2_100],
+    ["later", (n) => (n === 3 ? 1_800 : 300), () => 300, 2_100],
+    ["every", () => 1_800, () => 300, 3_600],
+    ["a2slow", () => 300, () => 1_800, 600],
+  ];
+  for (const [name, a1, a2, base] of family) {
+    const r = await scenario([H1, H2], async (who, p, n, init) => { await after(who === "H1" ? a1(n) : a2(n), init); return null; });
+    const h1 = r.pages.filter((x) => x.who === "H1").length, h2 = r.pages.filter((x) => x.who === "H2").length;
+    check(`(20) ${name}: ${say(r)} (the base ${base} ms); header requests: the main host ${h1} (the base 4), the second ${h2}`, r.v.verified === true && r.at <= base && h1 <= 4);
+  }
 }
 done("spv-pages-hosts");
