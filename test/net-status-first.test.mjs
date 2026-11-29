@@ -86,6 +86,8 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   route = () => ({ type: "basic", status: 700, ok: false, statusText: "", headers: new Headers(), body: new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); } }), url: "", redirected: false });
   try { await netFetch(`${DEFAULT_RPC}/tip`, {}); } catch (x) { e = x; }
   check(`(1c) the main host's status 700 is a host not working (${JSON.stringify(replyOfError(e))}), the second answers at once, the order a 502's (${seven.log} vs ${five.log}, ${seven.ms} ms)`, "noAnswer" in replyOfError(e) && seven.host === BACKUP_RPC && seven.log === five.log && seven.log === "A1 A2" && seven.ms < 200);
+}
+
 // (1d) a declared Content-Length over the cap: the status at once as for any answer; the body errors NetError cap on
 // its first read, nothing read from the network (the platform body cancelled at once)
 {
