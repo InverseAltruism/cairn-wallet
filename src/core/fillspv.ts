@@ -68,8 +68,8 @@ function giveBacking(offerRec: OfferRecord | null, seller: string, verifiedTip: 
 
 // The fill boundary's bind contract: a body that fails the shared bind throws, so every read here fails closed;
 // a body mismatch (a merkle mismatch, or a body not written as the node writes it) throws BodyMismatchError, which
-// the reservation lane answers RPC_BLOCK_MISMATCH naming the RPC that served that body and the header source; the offer-id lanes' proof
-// read (provenOfferPayto) answers null for it, as for any failure, and refuses VERIFY_UNAVAILABLE.
+// the reservation lane answers RPC_BLOCK_MISMATCH naming the RPC that served that body and the header source; the
+// offer-id lanes' proof read (provenOfferPayto) answers null for it, as for any failure, and refuses VERIFY_UNAVAILABLE.
 // `records` are the txids whose signers the caller binds: a body that hides one behind an altered scriptSig
 // (spvbind.ts bodyAltered) is taken from the next host, and when every host altered it the block is one the wallet
 // could not read, which throws like any failed read (test/fill-body-hosts.test.mjs).
