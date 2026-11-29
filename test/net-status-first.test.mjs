@@ -1,0 +1,95 @@
+// netFetch returns when the headers arrive, as fetch does (src/core/net.ts): the status is known while the body is
+// still coming, and a body that fails later does not hide it. The second read of pull request 1 (F1 to F5) found each
+// case below changed when netFetch read the whole body first.
+//   (1) a 404, 429, 502, 503 or 413 whose body then breaks: the status and Retry-After at once; the body's error only
+//       when the body is read.
+//   (2) callers: /resolve's 404 with a broken body is "not registered"; a transaction status 404 with a broken body
+//       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
+//   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
+//       the read at once; headers at 0 and a body at 300 ms leave the foreground gate quiet 250 ms after the headers.
+//   (4) /api/domains has no timer, as before: an answer after 12 s is still read.
+// Run: npx tsx test/net-status-first.test.mjs   (offline)
+import { netFetch } from "../src/core/net.ts";
+import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
+import { txInclusion, tipAt, registerContent } from "../src/core/node.ts";
+import { firstAnswer } from "../src/core/hosts.ts";
+import { foregroundQuiet } from "../src/core/netgate.ts";
+import { resolveName } from "../src/core/names.ts";
+import { checker } from "./helpers/check.mjs";
+
+const { check, done } = checker("=== netFetch: the status before the body ===");
+const realNow = Date.now.bind(Date);
+let skew = 0;
+Date.now = () => realNow() + skew;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// a body that sends a byte and then breaks (after `ms`), or that ends with `text` after `ms`
+const breaking = (ms = 1) => new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); setTimeout(() => c.error(new TypeError("terminated")), ms); } });
+const late = (text, ms) => new ReadableStream({ start(c) { setTimeout(() => { c.enqueue(new TextEncoder().encode(text)); c.close(); }, ms); } });
+let route = () => new Response("{}", { status: 200 });
+const asked = [];
+// routes the second host itself: each request is answered by `route`, and nothing here submits a transaction
+globalThis.fetch = async (url, init) => { asked.push(String(url)); return route(String(url), init); };
+
+// (1) the status at once, the body's error only when read
+for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502, { "retry-after": "5" }], [503, { "retry-after": "7" }], [413, {}]]) {
+  route = () => new Response(breaking(), { status, headers });
+  let r, e;
+  try { r = await netFetch(`${DEFAULT_RPC}/x`, {}); } catch (x) { e = x; }
+  let bodyErr;
+  try { await r?.json(); } catch (x) { bodyErr = x; }
+  check(`(1) ${status} with a breaking body: the status ${r?.status}${headers["retry-after"] ? `, Retry-After ${r?.headers.get("retry-after")}` : ""}, the body's error on reading (${e?.message ?? bodyErr?.message})`, !e && r.status === status && r.headers.get("retry-after") === (headers["retry-after"] ?? null) && bodyErr?.message === "terminated");
+}
+{
+  route = () => new Response("{\"ok\":true}", { status: 200, headers: { "x-k": "v" } });
+  const r = await netFetch(`${DEFAULT_RPC}/x`, {});
+  check(`(1) paired: an honest answer reads as before (${r.status} ${r.ok} ${r.headers.get("x-k")} ${JSON.stringify(await r.json())})`, r.status === 200 && r.ok && r.headers.get("x-k") === "v");
+}
+
+// (2) callers
+{
+  route = (u) => (u.includes("/cairnx/resolve/") ? new Response(breaking(), { status: 404 }) : new Response("{}", { status: 200 }));
+  const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
+  const r = await resolveName(io, "dora");
+  check(`(2) /resolve: a 404 with a broken body is "not registered" (${r.error})`, r.ok === false && /not registered/.test(r.error));
+  asked.length = 0;
+  const TX = "0x" + "cd".repeat(32);
+  route = (u) => (u.endsWith("/status") ? new Response(breaking(), { status: 404 }) : new Response(JSON.stringify({ ok: true, height: 77 }), { status: 200 }));
+  const st = await txInclusion(DEFAULT_RPC, TX);
+  check(`(2) a status 404 with a broken body still asks /tx/:id (${JSON.stringify(st)}; ${asked.length} requests)`, st?.state === "mined" && st.height === 77 && asked.some((u) => u.endsWith(`/tx/${TX}`)));
+  route = () => new Response(breaking(), { status: 413 });
+  const c = await registerContent("https://cairn-substrate.com", { kind: "post" }, TX);
+  check(`(2) a content post's 413 with a broken body keeps its status (${JSON.stringify(c)})`, c.ok === false && c.status === 413);
+}
+
+// (3) timing
+{
+  skew += 120_000;
+  route = (u) => (u.startsWith(BACKUP_RPC) ? new Response(JSON.stringify({ height: 2 }), { status: 200 }) : new Response(late("{}", 300), { status: 500 }));
+  const t0 = realNow();
+  const got = await firstAnswer(DEFAULT_RPC, tipAt, "defaults");
+  const ms = realNow() - t0;
+  check(`(3) a 500 whose body comes later is the main host's failure at once: the second answers at once (${got.value} from ${got.host === BACKUP_RPC ? "A2" : "A1"}, ${ms} ms)`, got.host === BACKUP_RPC && got.value === 2 && ms < 200);
+  await sleep(400);
+  route = () => new Response(late("{\"height\":1}", 300), { status: 200 });
+  const t1 = realNow();
+  const { foregroundFetch } = await import("../src/core/netgate.ts");
+  const r = await foregroundFetch(`${DEFAULT_RPC}/tip`, {});
+  await foregroundQuiet();
+  const quiet = realNow() - t1;
+  await r.text();
+  check(`(3) headers at once, body at 300 ms: the foreground is quiet 250 ms after the headers (${quiet} ms)`, quiet >= 240 && quiet < 300 + 150);
+}
+
+// (4) /api/domains: no timer
+{
+  const { netFetch: nf } = await import("../src/core/net.ts");
+  let timers = 0;
+  const realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => { timers++; return realTimeout.call(AbortSignal, ms); };
+  route = () => new Response("{}", { status: 200 });
+  await (await nf("https://cairn-substrate.com/api/domains", { timeoutMs: Number.POSITIVE_INFINITY })).json();
+  AbortSignal.timeout = realTimeout;
+  check(`(4) an unbounded call sets no timer (${timers})`, timers === 0);
+}
+
+done("net-status-first");

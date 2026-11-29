@@ -54,7 +54,7 @@ export function onForeground(f: () => void): () => void {
   return () => { starts.delete(f); };
 }
 
-/** netFetch, counted as foreground until its response is read or the request fails. */
+/** netFetch, counted as foreground until the response's headers arrive or the request fails. */
 export const foregroundFetch: NetFetch = (u, i) => foreground(() => netFetch(u, i));
 
 /** True while a foreground request is in flight or ended less than QUIET_MS ago. */

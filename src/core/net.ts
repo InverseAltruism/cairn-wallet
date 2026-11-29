@@ -53,56 +53,63 @@ const NULL_BODY = new Set([204, 205, 304]);
 /**
  * One request, the only one in `src/`. Refuses an origin sources.ts does not allow before anything is sent; sends no
  * credentials; ends at `timeoutMs` (GET_TIMEOUT_MS, or POST_TIMEOUT_MS for a POST) or at the caller's own signal, whose
- * reason is thrown as it is; reads the body to at most `capBytes` (CAP_BYTES for a remote host, none for a node on this
- * computer, unless the caller names one) and returns a Response built from those bytes. An opaque response and a
- * response without a body pass through untouched. Every other failure is a NetError.
+ * reason is thrown as it is; returns when the headers arrive, with the status, headers, url, type and redirected of
+ * the answer and its body capped at `capBytes` (CAP_BYTES for a remote host, none for a node on this computer, unless
+ * the caller names one): a body over it errors NetError "cap" when read. An opaque response and a response without a
+ * body pass through untouched. A failure before the headers is a NetError (the caller's abort: its reason); one while
+ * the body is read is the platform's own error, as with fetch.
  */
 export async function netFetch(url: string, init: NetInit): Promise<Response> {
   if (!originAllowed(url)) throw new NetError("origin", url, `${url}: not a host this wallet uses`);
   const { timeoutMs, capBytes: asked, signal: own, ...rest } = init;
   const capBytes = asked ?? (isLoopbackUrl(url) ? Number.POSITIVE_INFINITY : CAP_BYTES);
   const ms = timeoutMs ?? (String(rest.method ?? "GET").toUpperCase() === "POST" ? POST_TIMEOUT_MS : GET_TIMEOUT_MS);
-  const timer = AbortSignal.timeout(ms);
-  const call = following(own ? [own, timer] : [timer]);
+  // An unbounded call (timeoutMs Infinity) has no timer, as the call sites that had none.
+  const timer = Number.isFinite(ms) ? AbortSignal.timeout(ms) : undefined;
+  const call = following([own, timer].filter((s): s is AbortSignal => s !== undefined));
   const fail = (e: unknown): never => {
+    call.done();
     if (own?.aborted) throw own.reason ?? e;
     // The platform's message is kept: a refusal's text shows it as before.
     const said = (e as Error)?.message || String(e);
-    if (timer.aborted || (e as Error)?.name === "TimeoutError") throw new NetError("timeout", url, said, e);
+    if (timer?.aborted || (e as Error)?.name === "TimeoutError") throw new NetError("timeout", url, said, e);
     throw e instanceof NetError ? e : new NetError("transport", url, said, e);
   };
-  try {
-    let r: Response;
-    try { r = await globalThis.fetch(url, { ...rest, credentials: "omit", signal: call.signal }); }
-    catch (e) { return fail(e); }
-    const body = r.body as ReadableStream<Uint8Array> | null | undefined;
-    if (r.type === "opaque" || !body || typeof body.getReader !== "function" || NULL_BODY.has(r.status)) return r;
-    const declared = Number(r.headers.get("content-length"));
-    const over = (n: number) => new NetError("cap", url, `${url}: body over ${capBytes} bytes (${n})`);
-    if (declared > capBytes) {
-      body.cancel().catch((e: unknown) => console.warn("[net] cancelling a refused body failed:", e));
-      throw over(declared);
-    }
-    const reader = body.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        total += value.byteLength;
-        if (total > capBytes) {
-          reader.cancel().catch((e: unknown) => console.warn("[net] cancelling a capped body failed:", e));
-          throw over(total);
-        }
-        chunks.push(value);
+  let r: Response;
+  try { r = await globalThis.fetch(url, { ...rest, credentials: "omit", signal: call.signal }); }
+  catch (e) { return fail(e); }
+  const body = r.body as ReadableStream<Uint8Array> | null | undefined;
+  if (r.type === "opaque" || !body || typeof body.getReader !== "function" || NULL_BODY.has(r.status)) { call.done(); return r; }
+  const over = (n: number) => new NetError("cap", url, `${url}: body over ${capBytes} bytes (${n})`);
+  const declared = Number(r.headers.get("content-length"));
+  if (declared > capBytes) {
+    call.done();
+    body.cancel().catch((e: unknown) => console.warn("[net] cancelling a refused body failed:", e));
+    throw over(declared);
+  }
+  // The answer returns with its headers, as fetch's does; its body is read on demand through the cap, and the timer
+  // and the caller's signal keep covering it until it ends. A body error reaches the reader as the platform raised it.
+  const reader = body.getReader();
+  let total = 0;
+  const capped = new ReadableStream<Uint8Array>({
+    async pull(c) {
+      let x: ReadableStreamReadResult<Uint8Array>;
+      try { x = await reader.read(); } catch (e) { call.done(); c.error(e); return; }
+      if (x.done) { call.done(); c.close(); return; }
+      total += x.value.byteLength;
+      if (total > capBytes) {
+        call.done();
+        reader.cancel().catch((e: unknown) => console.warn("[net] cancelling a capped body failed:", e));
+        c.error(over(total));
+        return;
       }
-    } catch (e) { return fail(e); }
-    const bytes = new Uint8Array(total);
-    let at = 0;
-    for (const c of chunks) { bytes.set(c, at); at += c.byteLength; }
-    return new Response(bytes, { status: r.status, statusText: r.statusText, headers: r.headers });
-  } finally { call.done(); }
+      c.enqueue(x.value);
+    },
+    cancel(reason) { call.done(); return reader.cancel(reason); },
+  });
+  const out = new Response(capped, { status: r.status, statusText: r.statusText, headers: r.headers });
+  Object.defineProperties(out, { url: { value: r.url }, redirected: { value: r.redirected }, type: { value: r.type } });
+  return out;
 }
 
 type CsdClientOpts = ConstructorParameters<typeof CsdClient>[0];

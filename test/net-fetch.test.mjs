@@ -87,10 +87,12 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   answer = () => { throw new TypeError("Failed to fetch"); };
   try { await netFetch(`${DEFAULT_RPC}/tip`, {}); e = undefined; } catch (x) { e = x; }
   check(`(3) no response is NetError transport with the platform's message (${e?.message})`, e instanceof NetError && e.cls === "transport" && e.message === "Failed to fetch");
-  // a body that stalls past the timeout is a timeout too: the whole response is read under it
+  // a body that stalls past the timeout: the answer came with its headers; reading the body ends at the timer with
+  // the platform's TimeoutError, as fetch under AbortSignal.timeout does
   answer = (_u, init) => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true }); } }), { status: 200 });
-  try { await netFetch(`${DEFAULT_RPC}/tip`, { timeoutMs: 30 }); e = undefined; } catch (x) { e = x; }
-  check(`(3) a body that stalls past the timeout is NetError timeout (${e?.cls})`, e instanceof NetError && e.cls === "timeout");
+  const r = await netFetch(`${DEFAULT_RPC}/tip`, { timeoutMs: 30 });
+  try { await r.text(); e = undefined; } catch (x) { e = x; }
+  check(`(3) a body that stalls past the timeout: the status at once, the body read ends with TimeoutError (${r.status}, ${e?.name})`, r.status === 200 && e?.name === "TimeoutError");
 }
 
 // (4) the cap
@@ -99,8 +101,9 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
     pull(c) { if (n <= 0) { c.close(); return; } const k = Math.min(chunk, n); n -= k; c.enqueue(new Uint8Array(k).fill(32)); },
   });
   let e, r;
+  const readErr = async (u, init) => { try { await (await netFetch(u, init)).arrayBuffer(); return undefined; } catch (x) { return x; } };
   answer = () => new Response(streamOf(CAP_BYTES + 1), { status: 200 });
-  try { await netFetch(`${DEFAULT_RPC}/block/0x00`, {}); e = undefined; } catch (x) { e = x; }
+  e = await readErr(`${DEFAULT_RPC}/block/0x00`, {});
   check(`(4) a streamed body over ${CAP_BYTES} bytes is NetError cap (${e?.cls})`, CAP_BYTES === 16 * 1024 * 1024 && e instanceof NetError && e.cls === "cap");
   answer = () => new Response(streamOf(CAP_BYTES), { status: 200 });
   r = await netFetch(`${DEFAULT_RPC}/block/0x00`, {});
@@ -110,7 +113,7 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   try { await netFetch(`${DEFAULT_RPC}/block/0x00`, {}); e = undefined; } catch (x) { e = x; }
   check(`(4) a declared length over the cap is NetError cap without reading on (${e?.cls}, ${pulled} pulls)`, e instanceof NetError && e.cls === "cap" && pulled <= 1);
   answer = () => new Response(streamOf(2000, 100), { status: 200 });
-  try { await netFetch(`${DEFAULT_RPC}/tip`, { capBytes: 1000 }); e = undefined; } catch (x) { e = x; }
+  e = await readErr(`${DEFAULT_RPC}/tip`, { capBytes: 1000 });
   check("(4) a caller's own cap is applied", e instanceof NetError && e.cls === "cap");
   // A node on this computer has no cap unless the caller names one: an unbounded local node's coin list passes 16 MiB.
   answer = () => new Response(streamOf(CAP_BYTES + 1), { status: 200 });
@@ -118,7 +121,7 @@ globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init });
   try { whole = (await (await netFetch("http://127.0.0.1:8789/utxos/x", {})).arrayBuffer()).byteLength; } catch (x) { whole = x?.message; }
   check(`(4) a loopback body over the cap is read whole (${whole})`, whole === CAP_BYTES + 1);
   answer = () => new Response(streamOf(2000, 100), { status: 200 });
-  try { await netFetch("http://localhost:8789/tip", { capBytes: 1000 }); e = undefined; } catch (x) { e = x; }
+  e = await readErr("http://localhost:8789/tip", { capBytes: 1000 });
   check("(4) a caller's own cap is applied on loopback too", e instanceof NetError && e.cls === "cap");
   // The read's sequence: a local node serving 85,000 coins (16.1 MiB), the balance as master reads it.
   const ME = "0x" + "ab".repeat(20), coin = { txid: "0x" + "1a".repeat(32), vout: 0, value: 5_000_000_000, height: 140_000, coinbase: true, script_pubkey: ME };
