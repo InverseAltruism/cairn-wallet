@@ -166,7 +166,8 @@ Vendored consensus, permissions and the build:
   requires manifest CSP and host_permissions or the build fails; every request goes through `src/core/net.ts`
   `netFetch` (origin allowlist, no credentials, timeouts, 16 MiB body cap on a remote host), and a request written
   the usual ways outside it fails the build (`scripts/check-net.mjs`; the manifest's connect-src confines the rest);
-  the `Wallet` class stays out of `popup.js` and `approve.js`, so `approve.ts` must not import `popup-bridge.ts`; the vendored cairn-ui files must match their PROVENANCE.json.
+  the `Wallet` class stays out of `popup.js` and `approve.js`, so `approve.ts` must not import `popup-bridge.ts`; the
+  vendored cairn-ui files must match their PROVENANCE.json.
 - Node RPC is the Cairn proxy or a loopback node only (`rpcAllowed`, `src/core/endpoints.ts`). Every outer timeout
   sits above its server-side worst case; do not lower one without re-deriving the inner chain.
 - Known accepted residuals: tx history and labels in chrome.storage.local are not additionally encrypted
