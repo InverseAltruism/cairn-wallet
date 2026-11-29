@@ -174,7 +174,10 @@
 - After a moment when Cairn's main server did not answer the history check and the backup server did, a wrong
   block height from the backup server could stop the wallet from checking a payment with the main server again: a
   "still not included after 10 blocks" line could stay on a payment for good, or never come. The wallet now keeps
-  only the main server's heights on a payment.
+  only the main server's heights on a payment, and a short drop in the main server's own block height (its node
+  restarting) changes nothing on a payment until the height comes back. The cost: if the main server once reports a
+  block height that is too high, the wallet stops checking payments for up to two hours, and a payment mined in that
+  time keeps "sent, not yet included" unless its change shows in the balance.
 - A name lookup no longer fails when one Cairn server sends a cut-off, broken or empty answer while the other is
   fine; the other server is asked.
 

@@ -224,7 +224,7 @@ the last default reply once a default answered; a proven read opens the main-hos
 host's transport, timeout, redirect or 5xx. `mainNotWorking()` says whether that window was opened by the main host
 not working (its transport, timeout, redirect or 5xx on a hedged read, no answer since, within `BACKUP_FIRST_MS`), not
 merely by another default answering first; the light source's header page runs read it (test/hosts-table.test.mjs
-21). With no default a user's server is asked at once, and with no host the
+21). Its one timestamp (`mainDownUntil`) is the least state that tells the two apart. With no default a user's server is asked at once, and with no host the
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
 refusal as transport, the other classes as themselves, a `StatusError` 5xx as 5xx and a 4xx as busy with its
 Retry-After, another error carrying a numeric HTTP error `status` (the vendored `CsdClient` throws those) the same
@@ -261,7 +261,27 @@ is no evidence either way. The main host is the default that clears marks wherev
 `mainBase`); `via: "backup"` is any default that does not. The reconcile's pass knows who answered its tip from the
 host the answer names (main, another default, or a user's server, which is no evidence: only a proof of what it names
 settles a row, and it writes nothing). Only the main host's clocks (`subTip`, `chkTip`, `claimTip`) are stored on a
-row, and a stored one above the main host's tip counts as unset; another default's clocks during an outage go to a
+row, and a stored one above anything the main host has reported counts as unset. The wallet keeps the highest tip
+the main host has reported, with that host's origin (`TIP_HIGH_KEY`, local storage, kept at lock and reset; a high of
+another origin, such as a node on this computer set as the RPC, is no high). What a main-host pass may do is one pure
+function, `src/core/tiphigh.ts` `tipHighTransition`, of the high as read at the commit (or unreadable), the dip start
+kept outside local storage, the pass's tip, the time, the pass's origin and the main host's origin now, and what the
+pass did before the network (read statuses, or skipped them for a dip or an unreadable high, `tipHighClass` and
+`beforeOf`); history.ts gathers those inputs, calls it once inside the history chain before the rows, stores the high
+first and obeys the result (test/tiphigh-table.test.mjs checks its rules over every combination of the inputs). The
+transition allows a pass that read no statuses nothing but the dip's start (history.ts still settles rows on the main
+host's coin list, which the transition does not decide), and only a pass decided as a dip before the network plants
+one, under the high it skipped under; when a stored and an outside start are both valid, the earlier is the dip's
+start. A main pass under the high, including an older pass committing after a newer one, is a dip (a node replaying after
+a restart, a lagging node, a short reorg): it writes and heals no clock, raises and clears no notice, moves no gone
+mark and settles only on the main host's coin list. The high rises only by a write that lands before any row height,
+so every clock the main host writes is at most it, and falls only when a dip has lasted TIP_DIP_LIMIT_MS (2 h), in a
+pass that read statuses and heals in it; a wrong high holds the rows for two hours at most, showing "sent, not yet
+included". A pass made for a main host that is no longer the main host writes nothing. A dip start local storage
+refuses is kept in chrome.storage.session (`DIP_START_KEY`, gone at browser restart; in memory without a session store)
+and dropped only after the write that makes it unnecessary has landed, so the limit runs across worker restarts and
+with local writes refused for good (test/history-tipdip.test.mjs). With
+no high (a new profile, cleared storage) the first pass heals a clock above its tip. Another default's clocks during an outage go to a
 session record (`OTHER_CLOCKS_KEY`, chrome.storage.session: it survives a worker kill, never reaches local storage, is
 dropped at lock and reset, and the main host's first reading replaces it), so the outage notice still comes after 10
 blocks. One serialized path writes the record, and a pass that began before a lock or reset writes nothing; it holds
