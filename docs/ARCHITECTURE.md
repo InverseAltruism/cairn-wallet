@@ -227,8 +227,8 @@ redirect or 5xx) or a default answered first (its answer ends it). The decision
 aborts no request, so a late answer still moves the windows; a read's signal aborts only when the caller stops that
 host (`later()`), and a stopped request is no reply: it moves no window; nor does a request `later()` makes after
 the decision, in either direction (the windows move on the replies the read weighed). `setUserHost` stores a frozen copy by the
-URL's origin and refuses a default's origin however it is spelt. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
-the last default reply once a default answered; a proven read opens the main-host-last window only on the main
+URL's origin and refuses a default's origin however it is spelt. The deciding host travels with the value. A names read asks the user's server only once every
+default replied without an answer and none busy; a proven read opens the main-host-last window only on the main
 host's transport, timeout, redirect or 5xx. `mainNotWorking()` says whether that window was opened by the main host
 not working (its transport, timeout, redirect or 5xx on a hedged read, or its 4xx other than 429 or malformed body on
 an unprovable read, no answer since, within `BACKUP_FIRST_MS`), not
@@ -361,7 +361,7 @@ Beside it:
 - `VERIFY_UNAVAILABLE` also covers a `/utxos` body without a `utxos` array and a selection that used its three rounds
   on coins the node could not prove yet (both refuse before signing).
 
-### SPV (`namespv.ts`, `headerstore.ts`, `spvanchors.ts`, `spvnewest.ts`, `chainbound.ts`, `spvpin.ts`, `spvbind.ts`, `fillspv.ts`)
+### SPV (`namespv.ts`, `nameverdict.ts`, `headerstore.ts`, `spvanchors.ts`, `spvnewest.ts`, `chainbound.ts`, `spvpin.ts`, `spvbind.ts`, `fillspv.ts`)
 
 - `namespv.ts`: SPV name verification over the header store (`headerstore.ts`: IndexedDB, 84-byte records in
   4,096-height chunks) anchored by the release table `spvanchors.ts` (one block hash per chunk from the names floor
@@ -370,9 +370,17 @@ Beside it:
     the same session; above it, from the PoW light client seeded from the anchor chunk and synced forward with every
     consensus check, or, after a worker restart in a session that already verified it, by a hash walk to the session
     pin (`src/core/spvpin.ts`, test/namespv-session-pin.test.mjs).
-  - Then: full-block merkle bind, signer auth and prevout-ownership bind, and the two-source union (`verifyNameUnion`:
-    primary and clarvis). A disagreeing source is a warning, not a refusal (the warn-over-block rule; `SECURITY.md`
-    states it).
+  - Then: full-block merkle bind, signer auth and prevout-ownership bind, and the union over the name parties
+    (`verifyNameUnion`: every host of `hostList()` with the default trade API, asked at once through `askHosts`
+    "names"; the trade API on this computer and clarvis otherwise). A disagreeing source is a warning, not a refusal
+    (the warn-over-block rule; `SECURITY.md` states it). Every count of agreeing servers counts distinct machines;
+    `[A18]` lifts only on two agreeing parties in different zones and on different machines, each checked on the held
+    chain at or above the completing height (`liftOf`, the per-host record of `hostcheck.ts`); a party off the held
+    chain below the holding is a disagreement; a verdict the user's server alone stands behind carries `userAlone`
+    (`[A20]`; `DESIGN-namespv-scaling.md`, "Name verification on top of the store"). These attributes of a
+    proven verdict are derived in one function, `nameverdict.ts` `verdictOf`, from one description of who answered
+    what (each source's answer, the records of its list the proof used, its host's check); the union, the per-server
+    recovery and the confirm-time skip all call it.
   - The source's reads go down `hostList()` in the default order whatever the user chooses (a user's server first
     would set the verifier's height and buys no check), with the default RPC and a default API (a stored second-host
     API is the same list); a node on this computer is the one host of the tip, bodies and spent coins, a loopback API
