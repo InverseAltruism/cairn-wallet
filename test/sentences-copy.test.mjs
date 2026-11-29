@@ -14,15 +14,23 @@ const sentences = (t) => t.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean).lengt
 // A host over 59 characters takes [A20] past 160; how a long name is shown is the server field's to decide. The example
 // host is not the sheet's node.example.org, whose "node" is a word the rule keeps out of the wallet's own text.
 const EXAMPLES = [{ amount: "12.5 CSD", cap: "1 CSD", name: "alice.csd", pct: "", blocks: "240", host: "my-server.example.org" }, { amount: "92,233,720,368.54775807 CSD", cap: "100 CSD", name: "a".repeat(32) + ".csd", pct: " 100%", blocks: "11,233", host: "a-long-server-name.example-hosting-provider.org" }];
+// The owner's decided words, held to the rule except where named: [X19], the question on every save, decided
+// 2026-11-28 (design note section 9, item 2), and [X20], the question before the user's server goes first (the
+// lead's draft, which the owner let go ahead on 2026-11-29), have three sentences each, and the host is shown in full
+// whatever its length (the user must see which server); their length is checked with the sheet's example host.
+const DECIDED = new Map([["X19", { sentences: 3, host: "server.example.org" }], ["X20", { sentences: 3, host: "server.example.org" }]]);
 const shown = (k) => [...new Set(EXAMPLES.map((v) => sentenceOf(k, undefined, v).text))];
 const entries = [...Object.keys(SENTENCES).flatMap((k) => shown(k).map((text) => [k, { ...SENTENCES[k], text }])), ["M11", { text: M11_BACKUP_SERVER, tone: "grey", details: "x" }]];
 for (const [k, s] of entries) {
   const bad = [];
-  if (s.text.length > 160) bad.push(`${s.text.length} characters`);
-  if (sentences(s.text) > 2) bad.push(`${sentences(s.text)} sentences`);
+  const decided = DECIDED.get(k);
+  const asSheet = decided ? sentenceOf(k, undefined, { host: decided.host }).text : s.text;
+  if (asSheet.length > 160) bad.push(`${asSheet.length} characters`);
+  if (sentences(s.text) > (decided?.sentences ?? 2)) bad.push(`${sentences(s.text)} sentences`);
   if (FORBIDDEN.test(s.text)) bad.push(`word "${s.text.match(FORBIDDEN)[0]}"`);
   if (/\u2014/.test(s.text + s.details)) bad.push("em dash");
-  if (/[{}?]/.test(s.text.replace(/\?$/, ""))) bad.push("an unfilled part");
+  // a question mark ends a line or the question of a decided line; any other is an unfilled part
+  if (/[{}?]/.test(s.text.replace(/\?$/, "").replace(/^(Use [^ ]+|Put [^ ]+ first)\? /, decided ? "" : "$&"))) bad.push("an unfilled part");
   if (!["grey", "amber", "red"].includes(s.tone)) bad.push(`tone ${s.tone}`);
   if (!s.details) bad.push("no Details");
   if (/\bfail(ed)?\b/i.test(s.text) && !/^R1$/.test(k)) bad.push("says failed");

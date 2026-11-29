@@ -1,9 +1,8 @@
 // The order of the account reads (sources.ts first(), invariant 24's requests) and the user's server's setter.
-//   (1) setUserHost takes only a user's server netFetch allows (a node on this computer in this release) and no
-//       default's origin however spelt, with a zone and a machine; it stores the origin, a user's server that clears no
-//       mark, frozen; hostList is
-//       the defaults then it; first() is "user" only when it is set and put first; nothing under src/ calls the setter
-//       (the server field becomes its caller later; this pin goes with it).
+//   (1) setUserHost takes only a user's server on https or on this computer, without credentials, and no default's
+//       origin however spelt, with a zone and a machine; it stores the origin, a user's server that clears no mark,
+//       frozen; hostList is the defaults then it; first() is "user" only when it is set and put first; the one caller
+//       under src/ is wallet.ts (the saved server).
 //   (2) with the user's server first and every host healthy: the send review's tip, the balance, a spend's coin list,
 //       the merge preview, Settings' coin count, a proposal and a spend's coin list (a merge, and Max through
 //       selectVerified) ask it first; the reconcile's reads (its tip, its
@@ -38,7 +37,7 @@ const U_RPC = U.origin + "/api/rpc";
 // (1) the setter
 {
   const refused = (h) => { try { setUserHost(h, true); return false; } catch { return true; } };
-  check("(1) an origin netFetch does not allow is refused", refused({ ...U, origin: "https://node.example.org" }));
+  check("(1) http off this computer and an address with credentials are refused", refused({ ...U, origin: "http://node.example.org" }) && refused({ ...U, origin: "https://user:pw@node.example.org" }));
   check("(1) a default's origin is refused", refused({ ...U, origin: DEFAULT_HOSTS[1].origin }));
   for (const spelling of ["https://cairn-substrate.com/", "HTTPS://CAIRN-SUBSTRATE.COM", "https://cairn-substrate.com:443", "https://clarvis.cairn-substrate.com/api"])
     check(`(1) a default's origin spelt ${spelling} is refused`, refused({ ...U, origin: spelling }));
@@ -64,7 +63,7 @@ const U_RPC = U.origin + "/api/rpc";
   const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else if (/\.ts$/.test(n)) files.push(p); } };
   walk(src);
   const callers = files.filter((f) => !f.endsWith(join("core", "sources.ts")) && /\bsetUserHost\b/.test(readFileSync(f, "utf8")));
-  check(`(1) nothing under src/ calls setUserHost (${files.length} files; ${callers.join(", ") || "none"})`, files.length > 50 && callers.length === 0);
+  check(`(1) the one caller of setUserHost under src/ is wallet.ts (${files.length} files; ${callers.join(", ") || "none"})`, files.length > 50 && callers.length === 1 && callers[0].endsWith(join("core", "wallet.ts")));
 }
 
 // (2) who is asked first, per read

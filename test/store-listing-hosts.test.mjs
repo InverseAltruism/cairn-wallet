@@ -30,6 +30,12 @@ for (const tok of connect) check(`the content-script note says what connect-src'
 const sendsTo = /the wallet sends a request only to (.*?), refuses any other address/.exec(listing)?.[1] ?? "";
 for (const h of DEFAULT_HOSTS.map((x) => new URL(x.origin).hostname)) check(`the content-script note's request list names ${h} (${sendsTo})`, sendsTo.includes(h));
 check("the note says what the one request function refuses", /sends no cookies and follows no redirect/.test(listing));
+// A server the user saves is reached too (sources.ts originAllowed), so the request list, the data-usage line and the
+// policy name it; and clarvis, which takes every signed transaction, is not called read-only.
+check(`the request list names a server the user saves (${sendsTo})`, sendsTo.includes("a server the user saves in Settings"));
+check("the data-usage line names a server the user adds", /only to the hosts listed above and to a server the user adds in Settings/.test(listing));
+check("neither the listing nor the policy calls the second server read-only", !/read-only lookups/.test(listing) && !/read-only lookups/.test(read("store/PRIVACY-POLICY.md")));
+check("the policy says what a server the user adds sees and that it gets no key", /To a server you add in Settings/.test(read("store/PRIVACY-POLICY.md")) && /never receives your key/.test(read("store/PRIVACY-POLICY.md")));
 check("the note no longer says host access is not broadened", !/NETWORK access is NOT broadened/.test(listing) && /lists https:\/\/\*\/\*/.test(listing));
 check("the listing no longer says the only outbound traffic is a transaction or a signature", !/only outbound traffic is a/.test(listing) && /off-chain content of posts/.test(listing));
 const policy = read("store/PRIVACY-POLICY.md");

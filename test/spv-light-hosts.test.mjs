@@ -25,9 +25,11 @@
 //        tip, it is not asked the tip (an unprovable read).
 //   (11) every default's pages not working (the main host's 503 for good, the second host's 500): the check fails with
 //        the last host's own error, not "no host".
+//   (12) a user's server that serves no header routes (a bare node) is asked no header page, every default down.
 // Mutations (each red): a 429 moving the run (3); a 5xx not moving it (3); replyOfError without the plain status (5);
 // the light source asking in the user's order (6); a 404 not moving the run, or a failure reported in reverse host
-// order (7); the tip read as a proven read (10); a run past its last host (11).
+// order (7); the tip read as a proven read (10); a run past its last host (11); the header hosts not
+// filtered by family (12).
 // Run: npx tsx test/spv-light-hosts.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readFileSync } from "node:fs";
@@ -185,7 +187,7 @@ const LADDER = [1_200, 2_400, 3_600, 4_800, 6_000, 7_200];
 // (6)
 {
   nextScenario();
-  const U = { origin: "http://127.0.0.1:27", zone: "u.test", machine: "mu", role: "user", clearsMarks: false };
+  const U = { origin: "http://127.0.0.1:27", zone: "u.test", machine: "mu", role: "user", clearsMarks: false, layout: "cairn", provides: ["rpc", "headers", "names"] };
   mode = {}; log.length = 0;
   const src = await liveSpvSource({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, hosts: [H1, H2, U] });
   const v = await verifyNameUnion("home", SOURCES, src, served);
@@ -193,7 +195,7 @@ const LADDER = [1_200, 2_400, 3_600, 4_800, 6_000, 7_200];
 }
 // (10)
 {
-  const U = { origin: "http://127.0.0.1:27", zone: "u.test", machine: "mu", role: "user", clearsMarks: false };
+  const U = { origin: "http://127.0.0.1:27", zone: "u.test", machine: "mu", role: "user", clearsMarks: false, layout: "cairn", provides: ["rpc", "headers", "names"] };
   const withU = async (m, later) => {
     nextScenario();
     mode = m; log.length = 0;
@@ -223,6 +225,16 @@ const LADDER = [1_200, 2_400, 3_600, 4_800, 6_000, 7_200];
   const h2Pages = r.h2.filter((l) => l.includes("/api/headers/")).length;
   check(`(11) every default's pages not working: ${r.v.verified ? "verified" : `not verified (${r.v.reason})`}; the second host asked ${h2Pages} pages`,
     r.v.verified === false && /\/api\/headers 500/.test(r.v.reason ?? "") && !/no host/.test(r.v.reason ?? "") && h2Pages > 0);
+}
+// (12) A user's server without header routes (a bare node) is asked no header page, every default down.
+{
+  nextScenario();
+  const U = { origin: "http://127.0.0.1:27", zone: "u.test", machine: "mu", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] };
+  mode = { H1: () => "down", H2: () => "down" }; log.length = 0;
+  // The build's own restore reads pages too, so it can fail here; either way the bare node was asked none.
+  const v = await liveSpvSource({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, hosts: [H1, H2, U] }).then((src) => verifyNameUnion("home", SOURCES, src, served), (e) => ({ verified: false, reason: e.message }));
+  const pages = of("U").filter((l) => l.includes("/api/headers/"));
+  check(`(12) a bare node in the list, every default down: ${v.verified ? "verified" : "not verified"}, header pages asked of it ${pages.length}`, v.verified === false && pages.length === 0);
 }
 globalThis.fetch = fixture;
 done("spv-light-hosts");
