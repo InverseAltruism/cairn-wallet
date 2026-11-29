@@ -28,6 +28,8 @@ export function hostsFor(rpc: string): readonly string[] {
   return rpc === DEFAULT_RPC ? hostList().filter((h) => h.role === "default").map((h) => routeOf(h, RPC_PATH)) : [rpc];
 }
 export const isBackup = (host: string): boolean => host === BACKUP_RPC;
+/** The host whose RPC base `base` is; none for a node on this computer. */
+export const hostAt = (base: string): Host | undefined => hostList().find((h) => routeOf(h, RPC_PATH) === base);
 
 /** unprovable: decided by the first answer and checked by nothing. proven: decided by the first answer that passes its
  *  proof. names: every answer is a party. A submit goes through submitEach; a fixed-host request calls netFetch on its

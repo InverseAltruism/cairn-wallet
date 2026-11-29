@@ -35,7 +35,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
+import { DEFAULT_RPC, BACKUP_RPC, setUserHost } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { opKey } from "../src/core/node.ts";
 import { nodeTx, source } from "./_spvrig.ts";
@@ -61,11 +61,12 @@ const json = (status, body) => ({ ok: status >= 200 && status < 300, status, jso
 // `mined` its /utxos-all list.
 const host = (o = {}) => ({ up: true, tip: H + 3, utxos: [], status: { state: "pending" }, mined: [], ...o });
 let hosts, log;
-function route(main, backup) {
-  hosts = { main, backup }; log = [];
+const U = { origin: "http://127.0.0.1:21", zone: "u", machine: "u", role: "user", clearsMarks: false };
+function route(main, backup, user) {
+  hosts = { main, backup, user }; log = [];
   globalThis.fetch = async (url) => {
     const u = String(url);
-    const which = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+    const which = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : u.startsWith(U.origin + "/api/rpc/") ? "user" : "other";
     log.push({ which, u });
     const h = hosts[which];
     if (!h) return json(404, {});
@@ -93,8 +94,8 @@ async function mkWallet({ proof = true } = {}) {
   const rows = async () => (await store.get("txHistory:" + addr)) || [];
   const row = async () => (await rows()).find((x) => x.txid === TXID);
   const seed = (patch = {}) => store.set("txHistory:" + addr, [{ type: "send", txid: TXID, ts: Date.now(), maybe: true, inputs: [opKey("0x" + "e0".repeat(32), 0)], ...patch }]);
-  // the popup's chain: call("balance"), then call("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : []))
-  const refresh = async () => { const b = await w.balance(); return w.pendingMerge(b.utxos, ...(b.via === "backup" ? [b.via] : [])); };
+  // the popup's chain: call("balance"), then call("pendingMerge", b.utxos, b.via === "backup" ? b.via : null, b.host ?? null)
+  const refresh = async () => { const b = await w.balance(); return w.pendingMerge(b.utxos, b.via === "backup" ? b.via : null, b.host ?? null); };
   return { w, addr, row, seed, refresh, proofs };
 }
 const asked = (which) => log.filter((e) => e.which === which).length;
@@ -301,8 +302,8 @@ try {
     const bg = globalThis.__cairnBgWallet;
     const seedBg = () => bg.hist.store.set("txHistory:" + me, [{ type: "send", txid: TXID, ts: Date.now(), maybe: true, inputs: [opKey("0x" + "e0".repeat(32), 0)] }]);
     const rowBg = async () => ((await bg.hist.store.get("txHistory:" + me)) || [])[0];
-    // as popup-balance.ts calls them: call("balance"), then call("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : []))
-    const refreshBg = async () => { const b = await popup("balance"); await popup("pendingMerge", b.utxos, ...(b.via === "backup" ? [b.via] : [])); return b; };
+    // as popup-balance.ts calls them: call("balance"), then call("pendingMerge", b.utxos, b.via === "backup" ? b.via : null, b.host ?? null)
+    const refreshBg = async () => { const b = await popup("balance"); await popup("pendingMerge", b.utxos, b.via === "backup" ? b.via : null, b.host ?? null); return b; };
     await seedBg();
     route(host({ up: false }), host({ utxos: [coinOf(TXID)] }));
     const b1 = await refreshBg();
@@ -311,6 +312,14 @@ try {
     route(host({ utxos: [coinOf(TXID)] }), host());
     const b2 = await refreshBg();
     check(`(5b) paired, through the worker: the main host's coin set clears it (via ${b2.via ?? "main"})`, b2.via === undefined && (await rowBg())?.maybe === undefined);
+    // (5c) the user's server first answers the balance listing the send: its coin set leaves the row maybe
+    await seedBg();
+    nextMinute();
+    setUserHost(U, true);
+    route(host(), host(), host({ utxos: [coinOf(TXID)] }));
+    const b3 = await refreshBg();
+    setUserHost(null);
+    check(`(5c) through the worker: a user's server's coin set leaves the row maybe (host ${b3.host?.origin}, via ${b3.via}, maybe ${(await rowBg())?.maybe})`, b3.host?.origin === U.origin && b3.via === undefined && (await rowBg())?.maybe === true);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

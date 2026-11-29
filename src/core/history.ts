@@ -276,8 +276,9 @@ export class TxHistory {
   // A maybe row is settled included only by the main host's word (its coin set or its "mined") or by the light
   // client's proof of the txid in the block another host names; another host's coin set or "mined" alone leaves the
   // row open (SECURITY.md, "The second Cairn server"). `via`: the balance answer that carried `utxos` came from the
-  // second host (node.ts balance).
-  async pendingMerge(utxos?: { txid: string; vout?: number }[], via?: "backup"): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
+  // second host (node.ts balance). `host`: the host that answered it; when present its `clearsMarks` decides, and `via`
+  // counts only without one (a node on this computer), so no other host's coin set can clear a maybe row.
+  async pendingMerge(utxos?: { txid: string; vout?: number }[], via?: "backup", host?: { readonly clearsMarks: boolean }): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
     const quiet = { pending: false, amount: 0, maybe: false, stuck: false };
     const addr = this.w.addr(), k = histKey(addr); // captured once (F5): history, latch and balance stay on ONE account
     // pre-read ONLY for the early return, the fetch decision and the read list; the chained work RE-READS fresh.
@@ -285,8 +286,8 @@ export class TxHistory {
     const hasCandidates = peek.some(isMergeCandidate);
     // Nothing to derive AND nothing reconcilable against a caller-supplied utxo set: no network at all.
     if (!hasCandidates && !(utxos && peek.some(isOpenRow))) return quiet;
-    let set = utxos, setByMain = via !== "backup";
-    if (!set) { try { const b = await node.balance(this.w.rpc(), addr, undefined, "defaults"); set = b.utxos; setByMain = b.via !== "backup"; } catch { return quiet; } }
+    let set = utxos, setByMain = host ? host.clearsMarks : via !== "backup";
+    if (!set) { try { const b = await node.balance(this.w.rpc(), addr, undefined, "defaults"); set = b.utxos; setByMain = b.host ? b.host.clearsMarks : b.via !== "backup"; } catch { return quiet; } }
     // filter hostile/degenerate elements (0.2.57, reviewer nit): a null utxo entry from a hostile RPC
     // used to throw here and land in the caller's ambiguous catch; a misleading "pending unknown".
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));
