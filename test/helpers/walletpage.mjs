@@ -41,7 +41,7 @@ async function bundle(entry) {
 
 const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml", woff2: "font/woff2", txt: "text/plain", jpg: "image/jpeg" };
 function file(path) {
-  if (path === "/popup.css" || path === "/icons.svg" || path === "/popup.html" || path === "/approve.html") return readFileSync(join(ROOT, "src", "popup", path.slice(1)));
+  if (path === "/popup.css" || path === "/icons.svg" || path === "/popup.html" || path === "/approve.html" || path === "/help-server.html") return readFileSync(join(ROOT, "src", "popup", path.slice(1)));
   const ui = path.startsWith("/ui/") ? path.slice(4) : null;
   if (ui && UI_SHIP.includes(ui)) return readFileSync(join(UI_VENDOR_DIR, ui));
   return null;
@@ -63,9 +63,9 @@ function installRuntime(answers) {
 
 /** Opens `page` ("popup" or "approve") in a fresh context; returns { page, ctx, errors }. `init` runs in the page before
  *  any of its scripts, after the scripted runtime, with `initArg`. */
-export async function openWalletPage(browser, which, answers, { viewport, colorScheme = "light", deviceScaleFactor = 1, reducedMotion, init, initArg } = {}) {
+export async function openWalletPage(browser, which, answers, { viewport, colorScheme = "light", deviceScaleFactor = 1, reducedMotion, init, initArg, locale, timezoneId } = {}) {
   const js = await bundle(which);
-  const ctx = await browser.newContext({ viewport, colorScheme, deviceScaleFactor, ...(reducedMotion ? { reducedMotion } : {}) });
+  const ctx = await browser.newContext({ viewport, colorScheme, deviceScaleFactor, locale, timezoneId, ...(reducedMotion ? { reducedMotion } : {}) });
   await ctx.route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== ORIGIN) return route.abort();
