@@ -9,7 +9,8 @@
 //
 // Run: npx tsx test/namespv-reseed-recover.test.mjs   (offline)
 import { readFileSync } from "node:fs";
-import { isTransientSyncError } from "../src/core/namespv.ts";
+import { isTransientSyncError, transientSync } from "../src/core/namespv.ts";
+import { NetError } from "../src/core/net.ts";
 import { checker } from "./helpers/check.mjs";
 
 const t = checker();
@@ -32,11 +33,12 @@ check("the runner wraps the shared client's page sync in a try/catch (M8 self-he
 
 // (3) The verified progress is persisted first; a clock fault and a TRANSIENT failure stop the run with their own error
 // (the store is kept, DOS-HDR-3); only a STRUCTURAL break reseeds. The classifier is the ONE exported
-// isTransientSyncError (imported above), called at the throw site.
+// transientSync (a NetError of class transport or timeout, else isTransientSyncError on the message), called at the
+// throw site.
 const catchIdx = run.indexOf("} catch (e) {");
 const persistIdx = run.indexOf("await serializeSync(persist);", catchIdx);
 const clockIdx = run.indexOf("if (CLOCK_FAULT.test(msg)) { refuse(clockRefusal(msg)); break; }", catchIdx);
-const transientIdx = run.indexOf("if (isTransientSyncError(msg)) { refuse(e); break; }", catchIdx);
+const transientIdx = run.indexOf("if (transientSync(e)) { refuse(e); break; }", catchIdx);
 const reseedIdx = Math.min(...["await lookupReseed(want)", "await boundedReseed()"].map((x) => run.indexOf(x, catchIdx)));
 check("the verified progress is persisted before the failure is classified", persistIdx > catchIdx && persistIdx < clockIdx);
 check("a transient class stops the run with its own error (KEEP the store, DOS-HDR-3)", transientIdx > catchIdx);
@@ -80,6 +82,14 @@ check("classifier: 'Unexpected token < in JSON' is TRANSIENT", isTransientSyncEr
 check("classifier: a prev-link break is STRUCTURAL (reseed)", !isTransientSyncError("header 40123 prev-link mismatch (reorg)"));
 check("classifier: 'invalid prev hash' is STRUCTURAL", !isTransientSyncError("invalid prev hash at 51000"));
 check("classifier: 'bad bits at' is STRUCTURAL", !isTransientSyncError("bad bits at 51000"));
+// A body that broke after its status: transient by its NetError class whatever its text, and by its text in either
+// runtime's words when it is not a NetError; another NetError class, or a chain fault's text, is not.
+check("classifier: a NetError transport is TRANSIENT whatever its text", transientSync(new NetError("transport", "u", "a text no pattern names")));
+check("classifier: a NetError timeout is TRANSIENT whatever its text", transientSync(new NetError("timeout", "u", "a text no pattern names")));
+check("classifier: a NetError cap is not transient by its class", !transientSync(new NetError("cap", "u", "a text no pattern names")));
+check("classifier: Chrome's 'network error' is TRANSIENT", isTransientSyncError("network error"));
+check("classifier: Node's 'terminated' is TRANSIENT", isTransientSyncError("terminated"));
+check("classifier: a prev-link break thrown as an Error is STRUCTURAL", !transientSync(new Error("header 40123 prev-link mismatch (reorg)")));
 
 // M12 source-shape pin (behavioral coverage is name2-union-poc [B]/[B2]).
 console.log("M12 (B5e) - union per-source recovery:");

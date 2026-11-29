@@ -42,7 +42,7 @@ import { checkSeals, sealRecord, type SealedChunk, type SealKey, type SealTable 
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
 import { bindBlock, bindSigner, toChainEvent, type ChainEvent } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
-import { csdClient, following, netFetch, type NetFetch } from "./net.js";
+import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
 
 
 export interface NameVerification {
@@ -578,8 +578,14 @@ export function floorAdvance(seenFloor: number, nodeTip: number, verifiedTip: nu
 // and the test cannot drift. Transient (rate limit / gateway / timeout / non-dense range / a 200 with a
 // non-JSON body) KEEPS the cache and rethrows fail-closed; a STRUCTURAL break (prev-link / PoW / bits / hash)
 // reseeds. See prepare()'s catch for why the JSON-parse markers are transport, not chain, faults.
+/** A sync failure that is the network's, not the chain's: a NetError of class transport or timeout by its class (a body
+ *  that broke after its status says "terminated" or "network error"), anything else by its message. */
+export function transientSync(e: unknown): boolean {
+  return (e instanceof NetError && (e.cls === "transport" || e.cls === "timeout")) || isTransientSyncError(messageOf(e)); // MUTATE_TRANSIENT_CLASS
+}
+// "network error" is Chrome's text for a body that broke after its status, "terminated" Node's for the same event.
 export function isTransientSyncError(msg: string): boolean {
-  return /\b(429|50[0-9]|timeout|timed out|abort|aborted|headers|non-dense|failed to fetch|fetch failed|networkerror|load failed)\b/i.test(msg)
+  return /\b(429|50[0-9]|timeout|timed out|abort|aborted|headers|non-dense|failed to fetch|fetch failed|networkerror|network error|terminated|load failed)\b/i.test(msg)
     || /unexpected (token|end)|json/i.test(msg);
 }
 
@@ -1217,7 +1223,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const freshFailure = (e: unknown, fresh: Seeded, seedTop: number): unknown => {
     const m = messageOf(e);
     if (CLOCK_FAULT.test(m)) return clockRefusal(m);
-    if (isTransientSyncError(m)) return e;
+    if (transientSync(e)) return e;
     if (tipOf(fresh.client) === seedTop && seedTop === newest) return pinRefusal(newest, e);
     const pinned = PIN_MISMATCH.exec(m);
     if (pinned) return pinRefusal(Number(pinned[1]), e);
@@ -1236,7 +1242,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
         catch (e) {
           const m = messageOf(e);
           if (CLOCK_FAULT.test(m)) throw clockRefusal(m);
-          if (isTransientSyncError(m)) throw e;
+          if (transientSync(e)) throw e;
           console.warn(`[namespv] served headers do not link above seal ${chunkOf(sealed.top)}; reseeding from the table:`, m);
         }
       }
@@ -1279,7 +1285,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       return false;
     } catch (e) {
       console.warn("[namespv] background reseed stopped; the next lookup syncs:", e);
-      if (!isTransientSyncError(messageOf(e))) refused();
+      if (!transientSync(e)) refused();
       return false;
     }
   };
@@ -1359,7 +1365,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
           await serializeSync(persist);
           const msg = messageOf(e);
           if (CLOCK_FAULT.test(msg)) { refuse(clockRefusal(msg)); break; }
-          if (isTransientSyncError(msg)) { refuse(e); break; }
+          if (transientSync(e)) { refuse(e); break; }
           // A structural break (a reorg orphaned the held tip): one reseed per run.
           const want = lookupWant();
           if (reseeded) { refuse(headersRefusal(headersBase, tipOf(LC))); break; }

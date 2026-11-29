@@ -65,7 +65,8 @@ playwright-core's) on a temporary persistent profile, with the DevTools port the
 that one PID mid-write and relaunch on the same profile.
 
 A rule about what an error is when a caller gets it (its class, its name) is pinned in Chrome as well as in Node: Chrome
-rewraps errors that Node passes through (`net-body-chrome` for netFetch's body).
+rewraps errors that Node passes through (`net-body-chrome` for netFetch's body, `spv-page-cut-chrome` for a header
+page cut half way).
 
 Not part of `npm test`:
 
