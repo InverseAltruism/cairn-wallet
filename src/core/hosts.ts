@@ -240,6 +240,41 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
   });
 }
 
+/**
+ * An unprovable read with the user's server first where it is asked beside the defaults (`/resolve`): the user's
+ * server and the defaults (askHosts, the default order) are asked at once. The user's server's answer decides when it
+ * comes; a default's answer decides once the user's server has not answered within HEDGE_MS of the start (at once
+ * while its window is open, A3), and then opens that window; its answer, even late, ends it. A reply of the user's
+ * server other than an answer leaves the read to the defaults. `defaults` is the defaults' own decision, handed along
+ * for the call site's comparison. Without a user's server it is askHosts.
+ */
+export function askBeside<T>(read: (host: Host, signal: AbortSignal) => Promise<HostReply<T>>, hosts: readonly Host[] = hostList()): Promise<{ decided: Decided<T>; defaults: Promise<Decided<T>> }> {
+  const user = hosts.find((h) => h.role === "user");
+  const defaults = askHosts<T>("unprovable", "defaults", read, hosts.filter((h) => h.role === "default"));
+  if (!user) return defaults.then((decided) => ({ decided, defaults }));
+  const graceMs = Date.now() < userLastUntil ? 0 : HEDGE_MS;
+  return new Promise((resolve, reject) => {
+    let settled = false, userDone = false, graceOver = graceMs === 0, fromDefaults: Decided<T> | undefined;
+    const finish = (decided: Decided<T>) => { if (!settled) { settled = true; resolve({ decided, defaults }); } };
+    const byDefaults = () => {
+      if (settled || fromDefaults === undefined) return;
+      // a default's answer waits out the grace for the user's server; a default's failure waits for its reply
+      if ("value" in fromDefaults ? graceOver || userDone : userDone) {
+        if (!userDone) userLastUntil = Date.now() + BACKUP_FIRST_MS;
+        finish(fromDefaults);
+      }
+    };
+    const timer = setTimeout(() => { graceOver = true; byDefaults(); }, graceMs);
+    read(user, new AbortController().signal).then((reply) => {
+      userDone = true;
+      if ("answer" in reply) { userLastUntil = 0; clearTimeout(timer); finish({ value: reply.answer, host: user, later: () => [] }); return; }
+      userLastUntil = Date.now() + BACKUP_FIRST_MS;
+      byDefaults();
+    }, (e: unknown) => { console.warn("[hosts] the user's server's read threw:", e); userDone = true; userLastUntil = Date.now() + BACKUP_FIRST_MS; byDefaults(); });
+    defaults.then((d) => { fromDefaults = d; byDefaults(); }, (e: unknown) => { clearTimeout(timer); if (!settled) { settled = true; reject(e); } });
+  });
+}
+
 /** What `read` of firstAnswer gave each host: its value, or what it threw. */
 type HostRead<T> = { host: string; answer: Promise<T>; stop: () => void };
 
