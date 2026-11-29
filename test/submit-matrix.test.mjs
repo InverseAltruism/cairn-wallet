@@ -128,6 +128,10 @@ for (const [label, list] of LISTS) {
   check(`(2) U first accepts alone: sent (U's acceptance alone; the row stays maybe, only A1 clears it) (${got(uFirstAccepts)}; ${uFirstAccepts.sent})`, got(uFirstAccepts) === "sent" && uFirstAccepts.sent === "A1@0 A2@0 U@0");
   const uFirstRefusesDefaultsAccept = await submit([A1, A2, U], "user", { U: { kind: "refused", after: 5 }, A1: { kind: "accepted", after: 20 }, A2: { kind: "unclear" } });
   check(`(2) U first's clean refusal does not end the send the defaults accept (${got(uFirstRefusesDefaultsAccept)})`, got(uFirstRefusesDefaultsAccept) === "sent");
+  // the cap starts on the main host's refusal wherever it is listed, not on the first slot's (the user's order, U silent)
+  const mainSecond = await submit([A2, A1, U], "user", { A2: { kind: "refused", after: 5 }, A1: { kind: "refused", after: 1_000 } });
+  check(`(2) the user's order, the main host listed second: the cap runs from its refusal at 1 s, not the first slot's at 5 ms (capped ${mainSecond.result?.capped} at ${mainSecond.result?.at})`,
+    mainSecond.result?.capped === true && mainSecond.result.at === 1_000 + MAIN_REFUSED_WAIT_MS);
 }
 
 // (3) lateFact on the whole vector
