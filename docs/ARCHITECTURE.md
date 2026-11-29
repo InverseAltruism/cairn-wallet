@@ -259,15 +259,22 @@ host the answer names (main, another default, or a user's server, which is no ev
 settles a row, and it writes nothing). Only the main host's clocks (`subTip`, `chkTip`, `claimTip`) are stored on a
 row, and a stored one above anything the main host has reported counts as unset. The wallet keeps the highest tip
 the main host has reported, with that host's origin (`TIP_HIGH_KEY`, local storage, kept at lock and reset; a high of
-another origin, such as a node on this computer set as the RPC, is no high). It is read, decided and stored inside the
-history chain before the rows, and a raise is stored before any row height, so every clock the main host writes is at
-most it; a high that cannot be read, or a raise that cannot be stored, moves no height that pass. A main pass under
-that high, including an older pass committing after a newer one, is a dip (a node replaying after a restart, a lagging node, a short reorg):
-it reads no status, writes and heals no clock, raises and clears no notice and moves no gone mark, while the main
-host's own coin list still settles; after TIP_DIP_LIMIT_MS (2 h) under the high its present tip becomes the high, so a
-wrong high holds the rows for two hours at most, showing "sent, not yet included"; a dip start local storage refuses
-is kept in chrome.storage.session (`DIP_START_KEY`, gone at browser restart; in memory without a session store), so the
-limit still runs across worker restarts, and it goes when its dip ends (test/history-tipdip.test.mjs). With
+another origin, such as a node on this computer set as the RPC, is no high). What a main-host pass may do is one pure
+function, `src/core/tiphigh.ts` `tipHighTransition`, of the high as read at the commit (or unreadable), the dip start
+kept outside local storage, the pass's tip, the time, the pass's origin and the main host's origin now, and what the
+pass did before the network (read statuses, or skipped them for a dip or an unreadable high, `tipHighClass` and
+`beforeOf`); history.ts gathers those inputs, calls it once inside the history chain before the rows, stores the high
+first and obeys the result (test/tiphigh-table.test.mjs checks its rules over every combination of the inputs). A pass
+that read no statuses changes nothing but the dip's start, and only a pass decided as a dip before the network plants
+one. A main pass under the high, including an older pass committing after a newer one, is a dip (a node replaying after
+a restart, a lagging node, a short reorg): it writes and heals no clock, raises and clears no notice, moves no gone
+mark and settles only on the main host's coin list. The high rises only by a write that lands before any row height,
+so every clock the main host writes is at most it, and falls only when a dip has lasted TIP_DIP_LIMIT_MS (2 h), in a
+pass that read statuses and heals in it; a wrong high holds the rows for two hours at most, showing "sent, not yet
+included". A pass made for a main host that is no longer the main host writes nothing. A dip start local storage
+refuses is kept in chrome.storage.session (`DIP_START_KEY`, gone at browser restart; in memory without a session store)
+and dropped only after the write that makes it unnecessary has landed, so the limit runs across worker restarts and
+with local writes refused for good (test/history-tipdip.test.mjs). With
 no high (a new profile, cleared storage) the first pass heals a clock above its tip. Another default's clocks during an outage go to a
 session record (`OTHER_CLOCKS_KEY`, chrome.storage.session: it survives a worker kill, never reaches local storage, is
 dropped at lock and reset, and the main host's first reading replaces it), so the outage notice still comes after 10

@@ -32,7 +32,8 @@
 //       without one); the high failing only at the commit, or only before the network, moves no height; a dip start
 //       kept outside local storage goes when its dip ends.
 // Run: npx tsx test/history-tipdip.test.mjs   (offline)
-import { TxHistory, histKey, TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/history.ts";
+import { TxHistory, histKey } from "../src/core/history.ts";
+import { TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/tiphigh.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { DEFAULT_RPC, BACKUP_RPC, setUserHost } from "../src/core/sources.ts";
@@ -58,9 +59,10 @@ let hold = null;
 // routes the second host itself: each host has its own script, and nothing here submits
 globalThis.fetch = async (url) => {
   const u = String(url);
-  if (hold && /\/status$/.test(u)) { const h = hold; hold = null; await h.p; }
   const who = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : u.startsWith(LOCAL + "/") ? "local" : u.startsWith(U.origin + "/") ? "user" : "other";
+  // the host's script as it was when the request was made, so a held read answers with its own pass's script
   const h = hosts[who];
+  if (hold && /\/status$/.test(u)) { const w = hold; hold = null; await w.p; }
   if (!h || !h.up) throw new TypeError("fetch failed (host down)");
   if (u.endsWith("/tip")) return json(200, { height: h.tip });
   const st = /\/tx\/(0x[0-9a-f]{64})\/status$/.exec(u);
