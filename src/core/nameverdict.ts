@@ -20,8 +20,9 @@ export interface Answer { result: SourceResult; used: ReadonlySet<string>; check
 /** Who answered what for one proven address. The flags are fetchNameUnion's: one txid at two heights (`conflict`), a 404
  *  beside a record list (`existenceDisagree`), a hint below the names floor (`belowFloor`). `recovered`: a per-server
  *  recovery, `unproven` when a usable source's own records did not prove the winner. `hinted`: the highest unioned
- *  record's height when the proof read fewer (a recovery), for [A13]. `served`: the /resolve answers read while the name
- *  was looked up, each a party's claim like a name history's (one rule for both routes): one naming another address is
+ *  record's height when the proof read fewer (a recovery), for [A13]. `served`: the default hosts' /resolve answers read
+ *  while the name was looked up (names.ts passes no answer of the user's server), each a party's claim like a name
+ *  history's (one rule for both routes): one naming another address is
  *  the `claim` cause, one saying the name lapsed or is not registered (`gone`) the `existence` cause, and a served answer
  *  is nothing else (it never decides whose records the verdict rests on). */
 export type Served = { addr?: string; gone?: true };

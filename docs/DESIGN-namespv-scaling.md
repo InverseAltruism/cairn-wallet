@@ -708,7 +708,9 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   the proven one is a party claiming another address (the `claim` cause, as a name history naming another address is;
   compared after one normalisation inside the derivation), and one that says the name lapsed or is not registered
   while the proof shows it live is the `existence` cause, on `/resolve` as on name-history, and it never marks the
-  verdict the user's server's alone, never hides a disagreement and never changes the machines. A source that answered
+  verdict the user's server's alone, never hides a disagreement and never changes the machines. The user's server's
+  `/resolve` answer is no claim (it is a name party only as the fallback, by its records; names.ts resolveName,
+  test/name-alone-by-records.test.mjs (5b), test/name-verdict-derive.test.mjs (D19b)). A source that answered
   without records and without a claim said nothing about the name: no cause. One function derives these attributes,
   the disagreement with each of its causes, the machines and the `[A13]` mark (`src/core/nameverdict.ts` `verdictOf`)
   from one description of who answered what: each source's answer, the records of its list the proof used (the records
