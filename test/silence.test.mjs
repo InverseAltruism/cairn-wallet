@@ -4,7 +4,7 @@
 // Mutations (each in a copy, red): drop silence.ts's `!online()` check (13 offline); a malformed reply "answered" in
 // hosts.ts FOR_NOTICE (13 parking); a busy reply "failed" (13 429); note the user's server's replies too (13 user);
 // NOTICE_AFTER_MS of 6 days (13 day 6); drop `lastFailed &&` (13 latest); drop `if (next === since) return;` (14); a
-// second key written beside the time (15).
+// second key written beside the time (15); `"4xx": "neither"` (13 403, 404).
 // Run: npx tsx test/silence.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
@@ -97,6 +97,11 @@ online = true; await read();
 check("(13) online and failing again: the notice", (await rec.notice()) === since);
 route(down, healthy); await read();
 check("(13) the second default answers: the time is cleared, no notice", (await stored()) === null && (await rec.notice()) === null);
+for (const status of [403, 404]) {
+  route(async () => json(status, {})); await read();
+  check(`(13) a ${status} the balance route gives no meaning, from every default: the time is set`, typeof (await stored()) === "number");
+  route(healthy); await read();
+}
 
 // (15) one key; a time left from before a rollback is cleared by the first answer
 check(`(15) the recorder wrote one key only (${[...new Set(store.writes)].join(", ")})`, [...new Set(store.writes)].join() === DEFAULTS_FAILING_KEY);
