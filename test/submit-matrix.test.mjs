@@ -14,7 +14,7 @@
 //       (the cap rows driven through submitEach, its onLate and its vector).
 // Mutations (each in a copy, each red): send U at once in the default order (1); send U on a default's refusal (1, 2);
 // count the copy's verdict (1); the main host's refusal from slot 0 (2); lateFact on the first late answer (3);
-// lateFact counting hosts never sent it (3).
+// lateFact on the last late answer alone (3); lateFact counting hosts never sent it (3).
 // Run: npx tsx test/submit-matrix.test.mjs   (offline, virtual time)
 import { checker } from "./helpers/check.mjs";
 
@@ -145,6 +145,14 @@ for (const [label, list] of LISTS) {
   check(`(3) two hosts, the cap, the second refusing late: none took it (as before) (${two.late}: ${two.facts}; capped ${two.result?.capped})`, two.result?.capped === true && two.late.join() === "A2" && two.facts.join() === "noneTook");
   const three = await submit([A1, A2, U], "defaults", { ...lateRefusal, U: { kind: "accepted" } });
   check(`(3) three hosts, the cap, the second refusing late, U never sent: none took it, U not waited for (${three.sent}; ${three.late}: ${three.facts})`, !three.sent.includes("U") && three.late.join() === "A2" && three.facts.join() === "noneTook");
+  // "none took it" needs every host sent it to have refused, not the last one: U is sent it at U_WAIT_MS, the main host
+  // refuses at 5 s, the cap at 9 s, U accepts at 9.5 s, the second default refuses at 20 s, the last answer
+  const lateAccept = await submit([A1, A2, U], "defaults", { A1: { kind: "refused", after: 5_000 }, A2: { kind: "refused", after: 20_000 }, U: { kind: "accepted", after: 5_000 } });
+  check(`(3) three hosts sent it, the cap, U accepting late before the last late refusal: the row stays (${lateAccept.sent}; ${lateAccept.late}: ${lateAccept.facts}; capped ${lateAccept.result?.capped})`,
+    lateAccept.result?.capped === true && lateAccept.late.join() === "U,A2" && lateAccept.facts.join() === ",open");
+  const lateAllRefuse = await submit([A1, A2, U], "defaults", { A1: { kind: "refused", after: 5_000 }, A2: { kind: "refused", after: 20_000 }, U: { kind: "refused", after: 5_000 } });
+  check(`(3) paired, every one refusing: none took it (${lateAllRefuse.late}: ${lateAllRefuse.facts})`,
+    lateAllRefuse.result?.capped === true && lateAllRefuse.late.join() === "U,A2" && lateAllRefuse.facts.join() === ",noneTook");
   check("(3) the user's order, the cap, the second refusing late, U still out: nothing yet", lateFact(ans(S, "refused"), true, vec([M, S, UU], [ans(M, "refused"), ans(S, "refused")])) === undefined);
   check("(3) then U accepting late: open, the row stays", lateFact(ans(UU, "accepted"), true, vec([M, S, UU], [ans(M, "refused"), ans(S, "refused"), ans(UU, "accepted")])) === "open");
 }
