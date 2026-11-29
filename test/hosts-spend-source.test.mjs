@@ -52,6 +52,8 @@ const SRC = {
   badjson: () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected token"); } }),
   bodytimeout: () => ({ ok: true, status: 200, json: async () => { throw new NetError("timeout", "x", "body timed out"); } }),
   transport: () => { throw new TypeError("fetch failed"); },
+  // a 302: the platform rejects it as a lost connection when the request refuses redirects, as netFetch's do
+  redirect: (init) => { if (init?.redirect === "error") throw new TypeError("fetch failed (redirect)"); return json(302, {}); },
 };
 
 // A node listing `coins` (its mined set `mined`) and serving the sources of `all`; `src[txid]` answers one source read:
@@ -60,7 +62,7 @@ const SRC = {
 function nodeOf(coins, { mined = coins, all = coins, src = {}, listMs = 0, txMs = 0 } = {}) {
   const list = (cs) => json(200, { confirmed_balance: sum(cs), utxos: cs.map((c) => c.coin) });
   const seen = new Map();
-  return async (u) => {
+  return async (u, init) => {
     if (u.includes("/utxos-all/")) return list(mined);
     if (u.includes("/utxos/")) { if (listMs) await sleep(listMs); return list(coins); }
     if (u.endsWith("/tip")) return json(200, { height: 1000 });
@@ -72,7 +74,7 @@ function nodeOf(coins, { mined = coins, all = coins, src = {}, listMs = 0, txMs 
     const how = typeof src[tx] === "function" ? src[tx](seen.get(tx)) : src[tx], c = all.find((x) => id(x) === tx);
     if (how === "forge") return json(200, { ok: true, tx: { ...c.body, outputs: c.body.outputs.map((o) => ({ ...o, value: o.value + 1 })) } });
     if (how === "unrep") return json(200, { ok: true, tx: { ...c.body, version: 2 ** 53 + 2 } });
-    if (how) return SRC[how]();
+    if (how) return SRC[how](init);
     return txReply(u, all) ?? json(404, {});
   };
 }
@@ -245,6 +247,46 @@ try {
     const r = await w.send(RCPT, 2e8, 1e6);
     check(`(n08) A1's refusal rests on ghosts only and A2's retry on its own horizon: no last resort on A1 (${said(r)}, A1 reads of the coin it never reached ${txReads("A1", c)}, A2 reads ${txReads("A2")})`,
       r.code === "VERIFY_UNAVAILABLE" && txReads("A1", c) === 0 && txReads("A2") === 1 && submits().length === 0);
+  }
+  // A redirect on a source read is a transient (a host not working), never a ghost.
+  {
+    nextMinute();
+    const b = coin(), { p, a1 } = pendingA1([b], { src: on(b, "redirect") });
+    route(a1, nodeOf([p, b]));
+    const r = await w.send(RCPT, 1e8, 1e6);
+    check(`(rd) A1 answers a source read with a redirect while it holds a pending spend: a transient for the step, ${said(r)} on that coin from A2 (${txReads("A2", b)})`,
+      r.ok === true && spentIds().join() === id(b) && txReads("A2", b) === 1);
+    nextMinute();
+    const h = coin();
+    route(nodeOf([h], { src: on(h, "horizon") }), nodeOf([h], { src: { [id(h)]: (n) => (n === 1 ? "redirect" : undefined) } }));
+    const r2 = await w.send(RCPT, 1e8, 1e6);
+    check(`(rd2) A2's redirect on the retry's source read: A2 not working, asked for no further source (${txReads("A2", h)}), ${said(r2)}`,
+      r2.code === "VERIFY_HORIZON" && txReads("A2", h) === 1 && submits().length === 0);
+  }
+  // A coin the session holds as A1's horizon joins only a horizon refusal; one it holds as unrepresentable never does.
+  {
+    nextMinute();
+    const c = coin(), b = coin();
+    route(nodeOf([b, c], { src: on(b, "horizon") }), nodeOf([b, c]));
+    const r1 = await w.send(RCPT, 1e8, 1e6);
+    skew += 5_000;
+    const d = mkCoin(1.47e8);   // smaller than the session-held horizon coin
+    route(nodeOf([b, d], { mined: [b, c, d], all: [b, c, d], src: on(d, 502) }), nodeOf([b, c, d]));
+    const r2 = await w.send(RCPT, 1e8, 1e6);
+    check(`(f03) a session-held horizon coin stays out of a VERIFY_UNAVAILABLE last resort: first ${said(r1)}, then ${said(r2)} on the 502 coin, A2 reads of the held coin ${txReads("A2", b)}`,
+      r1.ok === true && r2.ok === true && spentIds().join() === id(d) && txReads("A2", b) === 0);
+  }
+  {
+    nextMinute();
+    const c = coin(), u = coin();
+    route(nodeOf([u, c], { src: on(u, "unrep") }), nodeOf([u, c]));
+    const r1 = await w.send(RCPT, 1e8, 1e6);
+    skew += 5_000;
+    const h = mkCoin(1.57e8);   // smaller than the session-held unrepresentable coin
+    route(nodeOf([u, h], { mined: [u, h, c], all: [u, h, c], src: on(h, "horizon") }), nodeOf([u, h, c]));
+    const r2 = await w.send(RCPT, 1e8, 1e6);
+    check(`(f05) a coin the session holds as unrepresentable never joins the last resort: first ${said(r1)}, then ${said(r2)} on the horizon coin, A2 reads of it ${txReads("A2", u)}`,
+      r1.ok === true && r2.ok === true && spentIds().join() === id(h) && txReads("A2", u) === 0);
   }
   // The merge's last resort.
   for (const hostile of [false, true]) {
