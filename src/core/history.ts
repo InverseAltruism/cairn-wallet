@@ -72,8 +72,8 @@ export class TxHistory {
   // The record's one writer: each change runs in turn and is decided when it runs. A change made for a pass that began
   // before the last clear (`gen` older than otherGen: every lock and reset clears) writes nothing.
   private otherGen = 0;
-  // The tip each open row's proof last ran at: at most one proof per row per tip.
-  private proofTip = new Map<string, number>();
+  // Per account, the tip each open row's proof last ran at: at most one proof per row per tip; cleared with the record.
+  private proofTip = new Map<string, Map<string, number>>();
   private otherChain: Promise<void> = Promise.resolve();
   private otherWrite(gen: number, change: (all: Record<string, Record<string, OtherClocks>>) => Record<string, Record<string, OtherClocks>> | null): Promise<void> {
     const run = this.otherChain.then(async () => {
@@ -104,6 +104,7 @@ export class TxHistory {
   /** Drops the session record of another default's clocks (at lock, and so at reset); no earlier pass writes it back. */
   clearOtherClocks(): Promise<void> {
     this.otherGen++;
+    this.proofTip.clear();
     const run = this.otherChain.then(async () => {
       this.otherMem = {};
       await this.w.session?.()?.del(OTHER_CLOCKS_KEY).catch((e: unknown) => console.warn("[history] another host's clocks not cleared:", e));
@@ -481,12 +482,14 @@ export class TxHistory {
     if (!byMain && this.w.provenMined) {
       const provenMined = this.w.provenMined.bind(this.w);
       const openIds = new Set(open.map((x) => String(x.txid).toLowerCase()));
-      for (const id of this.proofTip.keys()) if (!openIds.has(id)) this.proofTip.delete(id);
+      const tried = this.proofTip.get(addr) ?? new Map<string, number>();
+      this.proofTip.set(addr, tried);
+      for (const id of tried.keys()) if (!openIds.has(id)) tried.delete(id);
       await Promise.all(due.map(async (x) => {
         const id = String(x.txid).toLowerCase(), st = states.get(id);
         const wanted = x.maybe || x.stuck || (from === "none" && x.type === "consolidate" && isPlainRow(x));
-        if (!wanted || st?.state !== "mined" || this.proofTip.get(id) === t) return;
-        this.proofTip.set(id, t);
+        if (!wanted || st?.state !== "mined" || tried.get(id) === t) return;
+        tried.set(id, t);
         if (await provenMined(id, Number(st.height))) proven.add(id);
       }));
     }
