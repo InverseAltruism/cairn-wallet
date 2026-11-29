@@ -242,8 +242,18 @@ gate past it (test/hosts-weigh-abort.test.mjs). `proposalReads` (and
 proposals. After a short or refused answer from the main host, `node.ts`
 `othersMayServe` reads the main host's mined set (aborted at HEDGE_MS; for a gate beside the other host's read): a coin
 its pending pool holds, or a set it cannot read, keeps the main host's answer. Only the main host's readings clear a history row's maybe mark or set
-`gone` (`history.ts`). `submitEach(rpc, send)` sends to every host at once and resolves with the outcome as soon as
-`decideSubmit` decides it.
+`gone` (`history.ts`); `balance()` names the answering host (`host`), and the reconcile reads its `clearsMarks`, so
+no other host's coin set clears a mark. `submitEach(rpc, send, first)` resolves with the outcome as soon as
+`decideSubmit` decides it, over the hosts it sent the transaction to. The default order sends it to every default at
+once and to a user's server only as a copy once a default accepted it, or when no default gave a definite verdict
+(accepted, duplicate, refused) by `U_WAIT_MS` or every default answered unclear, never when a default refused and none
+accepted; the user's order sends it to every host at once (test/submit-matrix.test.mjs walks both orders for two,
+three and four hosts). The main host's refusal (the 4 s cap, the unclear text) is the `clearsMarks` host's. A later
+answer settles the history row on the whole vector (`node.ts` `lateFact`): the main host holding it at once, else
+only once every host sent it answered. `/resolve` (`names.ts`) asks the hosts through `askHosts`, hedged, with a 404
+the answer only from the main host; with the user's server first it is asked beside the defaults (`askBeside`); a
+loopback trade API keeps its own path. The "still not included" notice is raised only on a status reading at the
+tip and cleared only by the row settling; the proofs of open rows the main host cannot settle run at once.
 
 ### The send engine (`node.ts`)
 

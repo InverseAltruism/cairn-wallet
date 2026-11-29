@@ -24,6 +24,9 @@
   host, and then every host the wallet reads must allow cross-origin requests. Once connect-src admits https:, neither
   the manifest nor the build's syntax check stops a request made outside the one request function; what stops it is
   that no such code exists and each change's review.
+- "Sent, not yet included" no longer turns into "still not included after 10 blocks" on reopening the wallet when the
+  one status check of that moment fails; the notice waits for a real reading. With Cairn's main server unreachable,
+  the checks of several such rows run together instead of one after another.
 - A "sent, not yet included" row of a send the main server had not taken was cleared when the backup server answered
   the balance or the history check and listed the send's coins or called it mined (0.3.5). Only the main server's
   answer clears it now, or the wallet's own check: the backup server's "mined" clears it when the block it names,
