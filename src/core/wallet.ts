@@ -26,7 +26,7 @@ import { readNameRecord, nameActSignVerdict, CONFIRM_OTHER_OWNER, NAME_READ_TIME
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
-import { DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, hostList, originAllowed } from "./sources.js";
+import { DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, originAllowed } from "./sources.js";
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
@@ -811,10 +811,9 @@ export class Wallet {
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee)); }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
-  // `host`: the host that answered it, read by its origin against the host list; a named host not in it clears nothing.
+  // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host.
   pendingMerge(utxos?: { txid: string; vout?: number }[], via?: unknown, host?: unknown): Promise<{ pending: boolean; amount: number; maybe: boolean; stuck: boolean }> {
-    const origin = host && typeof host === "object" ? (host as { origin?: unknown }).origin : undefined;
-    const named = origin === undefined ? undefined : (hostList().find((h) => h.origin === origin) ?? { clearsMarks: false });
+    const named = host && typeof host === "object" ? { clearsMarks: (host as { clearsMarks?: unknown }).clearsMarks === true } : undefined;
     return this.hist.pendingMerge(utxos, via === "backup" ? "backup" : undefined, named);
   }
   // The light client's proof that `txid` is in the verified block at `height` (spvbind.ts txidInBlock); a source that
