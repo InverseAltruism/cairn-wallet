@@ -53,13 +53,29 @@
   the same order as before. The Cairn API and CairnX API
   settings take Cairn's server or a node on this computer; an address elsewhere saved by an older version, which the
   wallet could not reach, is kept in storage and not used.
+- A saved server can be put first: "Use this server first" in Settings asks "Put node.example.org first? The wallet
+  will believe it first on balances, names and payments, and ask Cairn if it can't be reached. It can't spend your
+  coins." before it is set, and turning it off asks nothing. With it first the wallet asks it first for balances, a
+  spend's coins and the tip, sends each payment to it and to Cairn's servers at once, and asks it for a name's address
+  beside Cairn's servers; the light source and the settling of sent payments keep Cairn's order, and name histories
+  still come from Cairn's servers only.
+- Settings has a field for a server of your own (one; an https address). Saving it checks the server first, and only a server
+  the check recognised is saved: one on another network, one that does not answer and one still catching up are not,
+  and the screen says which. A node that is still syncing can be saved once it has synced. The wallet
+  asks before it uses one ("Use node.example.org? It sees your payments. ..."). The wallet asks it when Cairn's
+  servers cannot be reached or have not answered within 4.5 seconds, and sends it a copy of each payment a Cairn server
+  accepted; a server without name routes
+  is not asked for names. Saving asks for no permission, and no page can set, change, read or remove it. The Cairn
+  API and CairnX API fields are gone; one on this computer saved by an earlier version still works and shows with a
+  button back to Cairn's server.
+- The store listing and the privacy policy no longer call Cairn's second server read-only (it takes each signed
+  transaction), and name the server a user adds.
 - The text of some network failures changes: the `error` a page gets after a transport failure now begins
   "NetError:" where it began "TypeError:". Error codes are unchanged.
 - The manifest's content security policy lets the wallet's pages connect to any https host (connect-src
-  `'self' https: http://127.0.0.1:* http://localhost:*`); permissions and host permissions are unchanged. This widens
-  the connect rule before any feature uses it: until the server field lands, the origin allowlist in the one request
-  function still admits only Cairn's two servers and a node on this computer, so no request to another host can be
-  made through the wallet's code, and no request changes. The build's host check takes the wider policy: a host the
+  `'self' https: http://127.0.0.1:* http://localhost:*`); permissions and host permissions are unchanged. The origin
+  allowlist in the one request function admits Cairn's two servers, a node on this computer and the server saved in
+  Settings (above), so no request to another host can be made through the wallet's code. The build's host check takes the wider policy: a host the
   wallet's source writes as a literal must be in the host permissions or in a reviewed list of other fetched hosts
   (empty). Neither list decides whether Chrome asks a host for CORS: with the default site access the content script's
   https matches give the wallet host access everywhere; a user who restricts the wallet's site access withholds every

@@ -175,6 +175,13 @@ Vendored consensus, permissions and the build:
   import `popup-bridge.ts`; the vendored cairn-ui files must match their PROVENANCE.json.
 - Node RPC is the Cairn proxy or a loopback node only (`rpcAllowed`, `src/core/endpoints.ts`). Every outer timeout
   sits above its server-side worst case; do not lower one without re-deriving the inner chain.
+- A server the user saves in Settings (`src/core/userserver.ts`, key `userServer`) is a third host after Cairn's two,
+  never first unless the user chooses ("Use this server first", which asks [X20] before it is set), saved with no
+  permission request (the content script's https matches already give the wallet host access; with the site access
+  restricted it must answer CORS); checking, saving, ordering and removing it are popup-only
+  (test/server-boundary.test.mjs), no request issued after a removal reaches it
+  (test/user-server.test.mjs), and a removed or replaced server stays gone after a worker restart
+  (test/user-server-writes.test.mjs).
 - Known accepted residuals: tx history and labels in chrome.storage.local are not additionally encrypted
   (sealed-claim preimages are vault-key-encrypted at rest, pinned by test/seal-encrypt.test.mjs; an OS-level
   compromise of the browser profile can read the remaining history, local-disk privacy only, never key material);
