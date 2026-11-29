@@ -10,6 +10,7 @@
 //       status reads, a merge row's balance) ask the main host, in the default order; with it not first, every read
 //       asks the main host first.
 //   (3) with a user's server set, in either order, a send's signed transaction goes to the default hosts only.
+//   (4) invariant 25's low balance: the user's server first short, the defaults funded: the defaults' balance.
 // Mutations (each in a copy, each red): the reconcile passing the account order, for its tip or for a merge row's
 // balance (2); the balance passing "defaults" (2); first() ignoring `putFirst` (1).
 // Run: npx tsx test/hosts-account-order.test.mjs   (offline)
@@ -119,6 +120,22 @@ for (const putFirst of [true, false]) {
     const who = await firstAsked(f);
     check(`(2) U ${putFirst ? "first" : "not first"}: ${label} asks the main host first and never U (${log.join(", ")})`, who === "A1" && log.length >= 2 && !log.some((l) => l.startsWith("U ")));
   }
+}
+// (4) invariant 25's low balance: the user's server first reports none; the defaults report the funds within HEDGE_MS:
+// the review's balance is the defaults' (Confirm stays live), and the user's short word alone gates nothing.
+{
+  setUserHost(U, true);
+  leaveWindows(); log = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (!(String(url).startsWith(U_RPC + "/") && String(url).includes("/utxos/"))) return realFetch(url);
+    log.push("U /utxos/");
+    return json(200, { confirmed_balance: 0, utxos: [] });
+  };
+  const b = await node.balance(DEFAULT_RPC, ADDR, 5);
+  globalThis.fetch = realFetch;
+  check(`(4) U first short, the defaults funded: the balance is theirs (${b.confirmed} from ${b.host?.origin}; ${log.join(", ")})`, b.confirmed === 7 && b.host?.role === "default" && log[0]?.startsWith("U "));
+  setUserHost(null);
 }
 setUserHost(null);
 
