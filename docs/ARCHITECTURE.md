@@ -205,7 +205,8 @@ timeout, redirect or 5xx (any default answer ends it); in the user's order, the 
 asked whatever their classes, after it gave a hedged read no answer (a proven read: only transport, timeout,
 redirect or 5xx) or a default answered first (its answer ends it). The decision
 aborts no request, so a late answer still moves the windows; a read's signal aborts only when the caller stops that
-host (`later()`). The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
+host (`later()`), and a stopped request is no reply: it moves no window. `setUserHost` stores a frozen copy by the
+URL's origin and refuses a default's origin however it is spelt. The deciding host travels with the value. A names read waits for a user's server at most `HEDGE_MS` past
 the last default reply once a default answered; a proven read opens the main-host-last window only on the main
 host's transport, timeout, redirect or 5xx. With no default a user's server is asked at once, and with no host the
 read fails at once. `replyOfError` reads an error a read throws as a reply: a `NetError` cap as malformed, an origin
