@@ -128,10 +128,10 @@ export interface BlockReader extends PrevoutReader {
   bodySource?: string;
 }
 
-/** `signers`: the signer bind of each requested record the body holds. */
+/** `signers`: the signer bind of each requested record the body holds. `from`: the RPC base whose body was refused. */
 export type BlockBind =
   | { ok: true; ids: string[]; rebuilt: Tx[]; signers: Map<string, SignerBind> }
-  | { ok: false; kind: "duplicate-txid" | "body-mismatch"; reason: string };
+  | { ok: false; kind: "duplicate-txid" | "body-mismatch"; reason: string; from?: string };
 
 /**
  * Fetch a block and bind it with csd-light `bindBlockBody`: every tx rebuilt from the exactly parsed body and
@@ -154,7 +154,7 @@ export async function bindBlock(src: BlockReader, height: number, records: reado
     const b = bindBlockBody(body, { height, hash: "", header: { merkle } as BlockHeader, chainwork: 0n });
     if (!b.ok) {
       if (b.kind === "malformed") throw new Error(b.reason);
-      return { pass: false, result: { ok: false, kind: b.kind, reason: b.kind === "body-mismatch" ? bodyMismatchReason(height, from ?? src.bodySource) : b.reason } };
+      return { pass: false, result: { ok: false, kind: b.kind, reason: b.kind === "body-mismatch" ? bodyMismatchReason(height, from ?? src.bodySource) : b.reason, from: from ?? src.bodySource } };
     }
     const ids = b.txs.map((t) => t.txid), rebuilt = b.txs.map((t) => t.tx);
     const signers = new Map<string, SignerBind>();

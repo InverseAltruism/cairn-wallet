@@ -68,7 +68,7 @@ function giveBacking(offerRec: OfferRecord | null, seller: string, verifiedTip: 
 
 // The fill boundary's bind contract: a body that fails the shared bind throws, so every read here fails closed;
 // a body mismatch (a merkle mismatch, or a body not written as the node writes it) throws BodyMismatchError, which
-// the reservation lane answers RPC_BLOCK_MISMATCH naming the RPC and the header source; the offer-id lanes' proof
+// the reservation lane answers RPC_BLOCK_MISMATCH naming the RPC that served that body and the header source; the offer-id lanes' proof
 // read (provenOfferPayto) answers null for it, as for any failure, and refuses VERIFY_UNAVAILABLE.
 // `records` are the txids whose signers the caller binds: a body that hides one behind an altered scriptSig
 // (spvbind.ts bodyAltered) is taken from the next host, and when every host altered it the block is one the wallet
@@ -76,7 +76,7 @@ function giveBacking(offerRec: OfferRecord | null, seller: string, verifiedTip: 
 type Bound = { ids: string[]; rebuilt: Tx[]; signers: Map<string, SignerBind> };
 async function bindBlockOrThrow(spv: SpvSource, height: number, records: readonly string[] = []): Promise<Bound> {
   const b = await bindBlock(spv, height, records);
-  if (!b.ok) throw b.kind === "body-mismatch" ? new BodyMismatchError(height, spv.bodySource, spv.headerSource) : new Error(b.reason);
+  if (!b.ok) throw b.kind === "body-mismatch" ? new BodyMismatchError(height, b.from, spv.headerSource) : new Error(b.reason); // MUTATE_MISMATCH_FROM
   for (const k of records) {
     const at = b.ids.findIndex((x) => x.toLowerCase() === String(k).toLowerCase());
     const tx = b.rebuilt[at], bind = b.signers.get(String(k).toLowerCase());

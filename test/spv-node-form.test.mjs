@@ -4,7 +4,9 @@
 // bytes, so such a body matches the verified merkle root. The block bind refuses it as body-mismatch, and the wallet
 // refuses on each path that reads block bodies:
 //   - the shared bind (`spvbind.ts` bindBlock): a body-mismatch refusal, never a bound block;
-//   - the fill preflight's fclaim lane (Wallet.fillOffer on a reservation): RPC_BLOCK_MISMATCH, nothing submitted;
+//   - the fill preflight's fclaim lane (Wallet.fillOffer on a reservation): RPC_BLOCK_MISMATCH, nothing submitted,
+//     naming the host whose body was refused (the second host's on a two-host source; red when the refusal names the
+//     configured RPC, MUTATE_MISMATCH_FROM);
 //   - the fill preflight's offer-id lane (Wallet.fillOffer on a taker-bound offer): VERIFY_UNAVAILABLE, nothing
 //     submitted (SECURITY.md: "an offer-id fill refuses as VERIFY_UNAVAILABLE");
 //   - name verification (Wallet.verifyName, Wallet.resolveName): not chain-verified, with the bind's reason.
@@ -146,6 +148,17 @@ for (const [label, target, mutate] of MUTATIONS) {
   check(`honest path, fclaim lane: the fill signs and submits one transaction (${f.r?.ok ? "ok" : `${f.r?.code}: ${f.r?.error}`})`, f.r?.ok === true && f.submits.length === 1);
   const o = await walletFill(mkSource(fillBlocks, TIP), "offer-id");
   check(`honest path, offer-id lane: the fill signs and submits one transaction (${o.r?.ok ? "ok" : `${o.r?.code}: ${o.r?.error}`})`, o.r?.ok === true && o.submits.length === 1);
+}
+{
+  // A source with two body hosts whose main host's read failed, so the only body the bind saw is the second host's
+  // (namespv.ts blockFromHosts gives the refusal with its `from`): the refusal names that host, not the configured RPC.
+  const SECOND = "https://clarvis.cairn-substrate.test/api/rpc";
+  const [label, , mutate] = MUTATIONS[0];
+  const one = mkSource(fillBlocks, TIP, mutated(H_OFF, OPEN, TAKER, mutate));
+  const viaSecond = { ...one, async blockFromHosts(h, take) { return (await take({ ...(await one.blockAt(h)), from: SECOND })).result; } };
+  const { r, submits } = await walletFill(viaSecond, "fclaim");
+  check(`fclaim lane, ${label} from the second host: refused RPC_BLOCK_MISMATCH naming that host (${r?.ok ? "signed" : String(r?.error).slice(0, 90)})`,
+    r?.ok === false && r.code === "RPC_BLOCK_MISMATCH" && String(r.error).startsWith(`refusing to sign: block ${H_OFF} from ${SECOND} does not match`) && submits.length === 0);
 }
 
 // ── the name world: A registers "dana" and points it at TARGET; a stranger's attest shares the claim's block ──
