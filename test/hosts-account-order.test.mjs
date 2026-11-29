@@ -1,9 +1,12 @@
 // The order of the account reads (sources.ts first(), invariant 24's requests) and the user's server's setter.
-//   (1) setUserHost takes only a user's server netFetch allows (a node on this computer in this release); hostList is
+//   (1) setUserHost takes only a user's server netFetch allows (a node on this computer in this release) and no
+//       default's origin however spelt, with a zone and a machine; it stores the origin, a user's server that clears no
+//       mark, frozen; hostList is
 //       the defaults then it; first() is "user" only when it is set and put first; nothing under src/ calls the setter
 //       (the server field becomes its caller later; this pin goes with it).
 //   (2) with the user's server first and every host healthy: the send review's tip, the balance, a spend's coin list,
-//       the merge preview, a proposal and a spend's coin list ask it first; the reconcile's reads (its tip, its
+//       the merge preview, Settings' coin count, a proposal and a spend's coin list (a merge, and Max through
+//       selectVerified) ask it first; the reconcile's reads (its tip, its
 //       status reads, a merge row's balance) ask the main host, in the default order; with it not first, every read
 //       asks the main host first.
 // Mutations (each in a copy, each red): the reconcile passing the account order, for its tip or for a merge row's
@@ -30,13 +33,23 @@ const U_RPC = U.origin + "/api/rpc";
 // (1) the setter
 {
   const refused = (h) => { try { setUserHost(h, true); return false; } catch { return true; } };
-  check("(1) a default's role is refused", refused({ ...U, role: "default" }));
-  check("(1) a user's server that clears marks is refused", refused({ ...U, clearsMarks: true }));
   check("(1) an origin netFetch does not allow is refused", refused({ ...U, origin: "https://node.example.org" }));
   check("(1) a default's origin is refused", refused({ ...U, origin: DEFAULT_HOSTS[1].origin }));
+  for (const spelling of ["https://cairn-substrate.com/", "HTTPS://CAIRN-SUBSTRATE.COM", "https://cairn-substrate.com:443", "https://clarvis.cairn-substrate.com/api"])
+    check(`(1) a default's origin spelt ${spelling} is refused`, refused({ ...U, origin: spelling }));
+  check("(1) a user's server without a zone is refused", refused({ ...U, zone: "" }));
+  check("(1) a user's server without a machine is refused", refused({ ...U, machine: undefined }));
+  setUserHost({ ...U, origin: "http://127.0.0.1:21/foo?bar=1", role: "default", clearsMarks: true });
+  const kept = hostList()[2];
+  check(`(1) stored as its origin, a user's server that clears no mark, frozen (${JSON.stringify(kept)})`, kept.origin === U.origin && kept.role === "user" && kept.clearsMarks === false && Object.isFrozen(kept));
+  const caller = { ...U };
+  setUserHost(caller);
+  caller.clearsMarks = true;
+  check("(1) the caller's object changed later changes nothing stored", hostList()[2].clearsMarks === false && hostList()[2] !== caller);
+  setUserHost(null);
   check("(1) with none set: the defaults, the default order", hostList() === DEFAULT_HOSTS && first() === "defaults");
   setUserHost(U);
-  check(`(1) set, not first: the defaults then it, the default order (${first()})`, hostList().length === 3 && hostList()[2] === U && first() === "defaults");
+  check(`(1) set, not first: the defaults then it, the default order (${first()})`, hostList().length === 3 && hostList()[2].origin === U.origin && first() === "defaults");
   setUserHost(U, true);
   check("(1) set and first: the user's order", first() === "user");
   setUserHost(null, true);
@@ -72,6 +85,8 @@ const reads = {
   "the merge preview": () => node.consolidatePreview(DEFAULT_RPC, ADDR, 1, true),
   "a proposal": () => node.getProposal(DEFAULT_RPC, "0x" + "22".repeat(32)),
   "a spend's coin list (a merge; its one coin's source is not found, so nothing is signed)": () => node.consolidate(DEFAULT_RPC, { fee: 1 }, "0x" + "44".repeat(32)),
+  "a spend's coin list through selectVerified (Max on the send sheet; nothing is signed)": () => node.maxSendable(DEFAULT_RPC, ADDR, 1),
+  "Settings' coin count (the preview not for a merge)": () => node.consolidatePreview(DEFAULT_RPC, ADDR, 1, false),
 };
 const store = memoryStore();
 const hist = new TxHistory(store, { unlocked: () => true, wiped: () => false, addr: () => ADDR, rpc: () => DEFAULT_RPC });

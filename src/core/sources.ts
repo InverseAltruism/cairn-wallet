@@ -31,13 +31,18 @@ export function hostList(): readonly Host[] { return userHost ? [...DEFAULT_HOST
 /** The order of the account reads and submits: "user" only when a user's server is set and the user put it first. */
 export function first(): "defaults" | "user" { return userHost && userFirst ? "user" : "defaults"; }
 
-/** Sets the user's server, or none. Its origin must be one netFetch allows: a node on this computer until the server
- *  field widens the allowlist. */
+/** Sets the user's server, or none. Its origin must be one netFetch allows (a node on this computer until the server
+ *  field widens the allowlist) and no default's; it is stored as the URL's origin, with its zone and machine, as a
+ *  user's server that clears no mark, frozen. */
 export function setUserHost(host: Host | null, putFirst = false): void {
-  if (host && (host.role !== "user" || host.clearsMarks || !originAllowed(host.origin) || DEFAULT_HOSTS.some((h) => h.origin === host.origin)))
-    throw new Error(`setUserHost: not a user's server: ${host.origin}`);
-  userHost = host;
-  userFirst = !!host && putFirst;
+  if (!host) { userHost = null; userFirst = false; return; }
+  let origin: string;
+  try { origin = new URL(String(host.origin)).origin; } catch { origin = ""; }
+  const named = (x: unknown) => typeof x === "string" && x.length > 0;
+  if (!origin || origin === "null" || !originAllowed(origin) || DEFAULT_HOSTS.some((h) => h.origin === origin) || !named(host.zone) || !named(host.machine))
+    throw new Error(`setUserHost: not a user's server: ${String(host.origin)}`);
+  userHost = Object.freeze({ origin, zone: host.zone, machine: host.machine, role: "user", clearsMarks: false });
+  userFirst = putFirst;
 }
 
 export const RPC_PATH = "/api/rpc";
