@@ -3,6 +3,8 @@
 // case below changed when netFetch read the whole body first.
 //   (1) a 404, 429, 502, 503 or 413 whose body then breaks: the status and Retry-After at once; the body's error only
 //       when the body is read.
+//   (1b) a status outside 200 to 599 (700): NetError transport, the body cancelled, the caller's signal released; 599
+//       returns as it is.
 //   (2) callers: /resolve's 404 with a broken body is "not registered"; a transaction status 404 with a broken body
 //       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
 //   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
@@ -43,6 +45,24 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   route = () => new Response("{\"ok\":true}", { status: 200, headers: { "x-k": "v" } });
   const r = await netFetch(`${DEFAULT_RPC}/x`, {});
   check(`(1) paired: an honest answer reads as before (${r.status} ${r.ok} ${r.headers.get("x-k")} ${JSON.stringify(await r.json())})`, r.status === 200 && r.ok && r.headers.get("x-k") === "v");
+}
+
+// (1b) a status the platform's Response cannot carry (below 200, above 599) is a host not working: NetError transport
+// naming it, the body cancelled, nothing held on the caller's signal; 599 still returns its status and body
+{
+  const { getEventListeners } = await import("node:events");
+  let cancelled = false;
+  const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); }, cancel() { cancelled = true; } });
+  route = () => ({ type: "basic", status: 700, ok: false, statusText: "", headers: new Headers(), body, url: "", redirected: false });
+  const own = new AbortController();
+  let e;
+  try { await netFetch(`${DEFAULT_RPC}/tip`, { signal: own.signal }); } catch (x) { e = x; }
+  await sleep(5);
+  const held = getEventListeners(own.signal, "abort").length;
+  check(`(1b) status 700: NetError transport naming it, the body cancelled, no listener left (${e?.name} ${e?.cls} "${e?.message}", cancelled ${cancelled}, ${held} listeners)`, e?.name === "NetError" && e.cls === "transport" && /HTTP 700/.test(e.message) && cancelled && held === 0);
+  route = () => new Response("{\"x\":1}", { status: 599 });
+  const r = await netFetch(`${DEFAULT_RPC}/tip`, {});
+  check(`(1b) paired: 599 returns its status and body (${r.status} ${await r.text()})`, r.status === 599);
 }
 
 // (2) callers

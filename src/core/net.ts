@@ -80,6 +80,12 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
   catch (e) { return fail(e); }
   const body = r.body as ReadableStream<Uint8Array> | null | undefined;
   if (r.type === "opaque" || !body || typeof body.getReader !== "function" || NULL_BODY.has(r.status)) { call.done(); return r; }
+  // A status a Response cannot carry (below 200, above 599) is a host that is not working.
+  if (r.status < 200 || r.status > 599) {
+    call.done();
+    body.cancel().catch((e: unknown) => console.warn("[net] cancelling a body failed:", e));
+    throw new NetError("transport", url, `${url}: HTTP ${r.status}`);
+  }
   const over = (n: number) => new NetError("cap", url, `${url}: body over ${capBytes} bytes (${n})`);
   const declared = Number(r.headers.get("content-length"));
   if (declared > capBytes) {
