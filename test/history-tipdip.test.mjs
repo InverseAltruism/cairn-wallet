@@ -185,6 +185,7 @@ for (const how of ["a worker restart", "a lock"]) {
 
 // (7) a wrong high cannot lock the rows for good: one main pass with a forged tip, then honest tips
 {
+  check(`(7) the limit is two hours (${TIP_DIP_LIMIT_MS} ms)`, TIP_DIP_LIMIT_MS === 2 * 60 * 60 * 1000);
   const w = world();
   await seedSend(w);
   await w.mainAt(6_000);

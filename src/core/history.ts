@@ -52,9 +52,11 @@ export const OTHER_CLOCKS_KEY = "inclusionOther";
  *  main host was first seen under `h`. Every clock the main host writes is at most `h` (the pass raises `h` first), so a
  *  stored clock above max(h, tip) is not the main host's. Chain data: kept at lock and reset. */
 export const TIP_HIGH_KEY = "inclusionTipHigh";
-/** How long the main host may stay under its own high before its present tip replaces it: longer than a node's replay
- *  after a restart, short enough that a wrong high (one forged or mistaken tip) costs a day, not for ever. */
-export const TIP_DIP_LIMIT_MS = 24 * 60 * 60 * 1000;
+/** How long the main host may stay under its own high before its present tip replaces it. An honest dip is a block or
+ *  two for a minute or two (a restarting node binds its RPC only after its rebuild, and the site moves to the fresher
+ *  node within a 30 s probe), so two hours covers it many times over while a wrong high costs two hours of no reads;
+ *  a main host stale for longer falls back to the heal, whose worst case is the caution on a payment two hours old. */
+export const TIP_DIP_LIMIT_MS = 2 * 60 * 60 * 1000;
 type TipHigh = { h: number; below?: unknown };
 const tipHighOf = (v: unknown): TipHigh | null => {
   const o = v && typeof v === "object" ? (v as { h?: unknown; below?: unknown }) : null;
