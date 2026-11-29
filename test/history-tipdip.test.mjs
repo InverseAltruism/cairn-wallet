@@ -31,6 +31,9 @@
 //   (13) a dip start never stored locally is kept in the session store across worker restarts (one worker's memory
 //       without one); the high failing only at the commit, or only before the network, moves no height; a dip start
 //       kept outside local storage goes when its dip ends.
+//   (14) the third reader's orders: the expiry's write failing for good or once; a high unreadable only before the
+//       network; an overtaken pass planting a start or settling on its stale "mined"; a pass committing after an RPC
+//       switch.
 // Run: npx tsx test/history-tipdip.test.mjs   (offline)
 import { TxHistory, histKey } from "../src/core/history.ts";
 import { TIP_HIGH_KEY, TIP_DIP_LIMIT_MS } from "../src/core/tiphigh.ts";
@@ -455,6 +458,80 @@ for (const how of ["a worker restart", "a lock"]) {
     const later = await e.mainAt(3_000);
     check(`(13) ${session ? "the session-held" : "the in-memory"} dip start of a dip that ended back at the high: a dip under the same high later is young (${later.main ?? 0} reads; ${clocks(await e.row())})`, (later.main ?? 0) === 0 && (await e.row()).subTip === 6_000);
   }
+}
+
+// (14) the third reader's orders of the same facts
+{
+  const held = () => { let rel; hold = { p: new Promise((res) => { rel = res; }) }; return () => rel(); };
+  const waitHeld = async () => { for (let i = 0; i < 200 && hold; i++) await new Promise((res) => setTimeout(res, 5)); };
+  // F1: the expiry's write failing for good: every pass after the limit reads, not one in every two hours
+  const f1 = world();
+  await seedSend(f1);
+  await f1.store.set(TIP_HIGH_KEY, { h: HIGH, origin: DEFAULT_RPC });
+  f1.fail.set = Infinity;
+  const s1 = [];
+  for (let i = 0; i < 10; i++) { s1.push(((await f1.mainAt(6_000 + i)).main ?? 0) === 0 ? "dip" : "read"); skew += TIP_DIP_LIMIT_MS / 4; }
+  f1.fail.set = 0;
+  check(`(14) F1 the high's writes failing for good: dip until the limit, then every pass reads (${s1.join(" ")})`, s1.join(" ") === "dip dip dip dip read read read read read read");
+  // F1: one failed expiry write, then storage back: the next pass reads and lowers the high, no new dip
+  const f1b = world();
+  await seedSend(f1b);
+  await f1b.store.set(TIP_HIGH_KEY, { h: HIGH, origin: DEFAULT_RPC });
+  f1b.fail.set = Infinity;
+  const s2 = [];
+  for (let i = 0; i < 5; i++) { s2.push(((await f1b.mainAt(6_000 + i)).main ?? 0) === 0 ? "dip" : "read"); skew += TIP_DIP_LIMIT_MS / 4; }
+  f1b.fail.set = 0;
+  for (let i = 5; i < 8; i++) s2.push(((await f1b.mainAt(6_000 + i)).main ?? 0) === 0 ? "dip" : "read");
+  check(`(14) F1 a failed expiry write, then storage back: no new dip, the high lowered (${s2.join(" ")}; ${JSON.stringify(await f1b.store.get(TIP_HIGH_KEY))})`, s2.join(" ") === "dip dip dip dip read read read read" && (await f1b.store.get(TIP_HIGH_KEY)).h === 6_007);
+  // F2: a high unreadable before the network, readable at the commit: the pass writes nothing to it
+  for (const [label, stored, tip] of [["a dip", { h: 6_003, origin: DEFAULT_RPC }, 3_000], ["a raise", { h: 6_003, origin: DEFAULT_RPC }, 6_004], ["the high reached", { h: 6_003, origin: DEFAULT_RPC, below: Date.now() - 1_000 }, 6_003]]) {
+    const w = world();
+    await seedSend(w);
+    await w.store.set(TIP_HIGH_KEY, stored);
+    w.fail.getPlan = [true, false];
+    const r = await w.mainAt(tip);
+    check(`(14) F2 ${label} with the high unreadable before the network: no status read, the high untouched (${r.main ?? 0}; ${JSON.stringify(await w.store.get(TIP_HIGH_KEY))})`, (r.main ?? 0) === 0 && JSON.stringify(await w.store.get(TIP_HIGH_KEY)) === JSON.stringify(stored));
+  }
+  // F3: an older pass overtaken by a newer one plants no dip start; a real dip two hours later is young
+  const f3 = world();
+  await seedSend(f3);
+  await f3.mainAt(5_999);
+  let rel = held();
+  nextMinute(); hosts = { main: host({ tip: 6_000 }), backup: host() }; reads = {};
+  let older = f3.hist.pendingMerge([], null, null);
+  await waitHeld();
+  await f3.mainAt(6_003);
+  rel(); await older;
+  const planted = await f3.store.get(TIP_HIGH_KEY);
+  skew += TIP_DIP_LIMIT_MS + 60_000;
+  const replay = { status: { [TX]: { state: "unknown", definite: true } }, utxosAll: [] };
+  const d1 = await f3.mainAt(3_000, replay);
+  await f3.mainAt(3_001, replay);
+  const r3 = await f3.row();
+  check(`(14) F3 an overtaken pass plants no dip start, so a dip two hours later is young: no read, no notice, not gone (${JSON.stringify(planted)}; ${d1.main ?? 0}; ${clocks(r3)})`, !("below" in planted) && (d1.main ?? 0) === 0 && !r3.stuck && !r3.gone && r3.subTip === 5_999);
+  // F4: an overtaken pass does not settle on its own stale "mined"
+  const f4 = world();
+  await seedSend(f4, { subTip: 5_990, stuck: true });
+  await f4.store.set(TIP_HIGH_KEY, { h: 5_999, origin: DEFAULT_RPC });
+  rel = held();
+  nextMinute(); hosts = { main: host({ tip: 6_000, status: { [TX]: { state: "mined", height: 5_998 } } }), backup: host() }; reads = {};
+  older = f4.hist.pendingMerge([], null, null);
+  await waitHeld();
+  await f4.mainAt(6_003);
+  rel(); await older;
+  check(`(14) F4 an overtaken pass's stale "mined" settles nothing (${clocks(await f4.row())}; maybe ${(await f4.row()).maybe})`, (await f4.row()).maybe === true && (await f4.row()).stuck === true);
+  // F5: a pass for Cairn's main host committing after the switch to a node on this computer writes nothing to the high
+  const f5 = world();
+  await seedSend(f5);
+  await f5.mainAt(6_000);
+  rel = held();
+  nextMinute(); hosts = { main: host({ tip: 6_003 }), backup: host(), local: host({ tip: 6_003 }) }; reads = {};
+  older = f5.hist.pendingMerge([], null, null);
+  await waitHeld();
+  f5.setRpc(LOCAL);
+  await f5.pass({ main: host({ tip: 6_003 }), backup: host(), local: host({ tip: 6_003 }) });
+  rel(); await older;
+  check(`(14) F5 a pass made for Cairn's main host committing after the switch to this computer's node writes nothing to the high (${JSON.stringify(await f5.store.get(TIP_HIGH_KEY))})`, (await f5.store.get(TIP_HIGH_KEY)).origin === LOCAL);
 }
 
 done("history-tipdip");
