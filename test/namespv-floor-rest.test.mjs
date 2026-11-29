@@ -117,21 +117,25 @@ for (const restart of [false, true]) {
 }
 {
   // (H6) E2 forks at 136,000, heavier than A to 147,600; the floor rests on A's block at 137,000, below the light
-  // client's base (A sealed at chunk 33, base 139,264). With one cache slot, reading 133,000 (chunk 32) evicts it.
+  // client's base (A sealed at chunk 33, base 139,264). With one cache slot, reading 133,000 (chunk 32) evicts it. Two
+  // floors: 137,012 as an advance leaves it, and 150,000, a floor a lagging store left far above its block, which an
+  // unread block counted as held would lower to 147,612.
   const C1 = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts";', { powList: true, lruSlots: 1 });
   const E2 = await genChain(C, { fork: 136000, tip: 147600, spacing: heavy(136000) });
-  const st = copyOfSealed();
-  const fl = floorSlot(137_012, [], { rest: restOn(137_000) });
-  serve(A, SEAL_TOP);
-  const src = await C1.liveSpvSource(opts(st, { floor: fl }));
-  await src.hashAt(133_000);
-  serve(E2, 147600);
-  src.background();
-  await tick(300);
-  const r = await Promise.race([src.prepare(147600 - 12).then((p) => p, (e) => String(e?.message ?? e).slice(0, 120)), tick(25_000).then(() => "timed out")]);
-  await tick(50);
-  check(`(H6) one cache slot, the resting block in no cached chunk: the lookup ends (${r?.verifiedTip ?? r}) on E2 (${(await src.hashAt(140000)) === E2.rowOn(140000).hash}); the floor is not lowered (floorTip ${r?.floorTip}, writes ${JSON.stringify(fl.sets)}: the lookup's advance only)`,
-    r?.verifiedTip === 147600 && (await src.hashAt(140000)) === E2.rowOn(140000).hash && r.floorTip === 137_012 && fl.sets.length === 1 && fl.sets[0] === 147600);
+  for (const floor of [137_012, 150_000]) {
+    const st = copyOfSealed();
+    const fl = floorSlot(floor, [], { rest: restOn(137_000) });
+    serve(A, SEAL_TOP);
+    const src = await C1.liveSpvSource(opts(st, { floor: fl }));
+    await src.hashAt(133_000);
+    serve(E2, 147600);
+    src.background();
+    await tick(300);
+    const r = await Promise.race([src.prepare(147600 - 12).then((p) => p, (e) => String(e?.message ?? e).slice(0, 120)), tick(25_000).then(() => "timed out")]);
+    await tick(50);
+    check(`(H6) floor ${floor}, one cache slot, the resting block in no cached chunk: the lookup ends (${r?.verifiedTip ?? r}) on E2 (${(await src.hashAt(140000)) === E2.rowOn(140000).hash}); the floor is not lowered (floorTip ${r?.floorTip}, writes ${JSON.stringify(fl.sets)})`,
+      r?.verifiedTip === 147600 && (await src.hashAt(140000)) === E2.rowOn(140000).hash && r.floorTip === floor && fl.sets.every((v) => v === 147600 || v >= floor));
+  }
 }
 {
   // (H7) the lookup raises the floor to 146,829; the block's write fails once.

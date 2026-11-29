@@ -14,7 +14,8 @@
 //       compares again.
 //   (5) a node on this computer as the RPC, or a loopback API: no host is asked.
 //   (6) the session record: a lock that lands while a source write is in flight keeps `unlockRan` false; the Wallet's
-//       slot is chrome.storage.session `spvRuleH`, nothing new in the local area, reset deletes it.
+//       slot is chrome.storage.session `spvRuleH`, nothing new in the local area, reset deletes it. Wallet.syncSpv
+//       starts the source's compare once when unlocked, and none while locked (the build only).
 //   (7) checkHosts on demand: a host not on at the height asked is read there; one on at or above it is not.
 //   (8) a forging second default: the held chain is the second default's forged one (the main host was down), the main
 //       host comes back with the heavier real chain and the compare marks it off; the next run still reads the tip and
@@ -170,6 +171,18 @@ console.log("6. the session record:");
   const afterReset = await session.get("spvRuleH");
   check(`  the Wallet's slot is chrome.storage.session spvRuleH (${!!inSession}); a lock clears unlockRan (${afterLock?.unlockRan}); reset deletes it (${afterReset}); IndexedDB stays version ${C.DB_VERSION}`,
     inSession?.v === 2 && !localKeys.includes("spvRuleH") && (await local.get("spvRuleH")) == null && afterLock?.unlockRan === false && afterReset == null && C.DB_VERSION === 1);
+}
+
+{
+  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const calls = { background: 0, compare: 0 };
+  w.spvBuildForTest = async () => ({ prepare: async () => ({}), background: () => { calls.background++; }, compareHosts: async () => { calls.compare++; } });
+  w.syncSpv(); await tick(20);
+  const locked = { ...calls };
+  await w.importKey("11".repeat(32), "pw-rule-h-sync-1");
+  w.syncSpv(); await tick(20);
+  check(`  Wallet.syncSpv: locked, no run and no compare (${JSON.stringify(locked)}); unlocked, the background run and one compare (${JSON.stringify(calls)})`,
+    locked.background === 0 && locked.compare === 0 && calls.background === 1 && calls.compare === 1);
 }
 
 console.log("7. checkHosts on demand:");
