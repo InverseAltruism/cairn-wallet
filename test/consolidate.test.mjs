@@ -529,10 +529,13 @@ try {
     const r0 = await w.pendingMerge();
     check("no-utxo call stays zero-extra-requests and returns quiet", r0.pending === false && fetches === 0);
     check("flag untouched without evidence", (await store.get("txHistory:" + addr))[0].maybe === true);
-    // the popup's balance refresh hands over its utxo set: the change output carries the send txid
-    const r1 = await w.pendingMerge([{ txid: sendTxid }]);
+    // the popup's balance refresh hands over its utxo set and the host that answered it (popup-balance.ts): with no
+    // host named, the default RPC's set clears nothing; the main host's clears the row
+    await w.pendingMerge([{ txid: sendTxid }], null, null);
+    check("a set that names no host clears nothing with the default RPC", (await store.get("txHistory:" + addr))[0].maybe === true);
+    const r1 = await w.pendingMerge([{ txid: sendTxid }], null, { origin: "https://cairn-substrate.com", clearsMarks: true });
     check("send-maybe reconciles against the supplied utxo set (no consolidate needed)", r1.pending === false);
-    check("maybe flag cleared once the change output proves the send landed", (await store.get("txHistory:" + addr))[0].maybe === undefined);
+    check("maybe flag cleared once the main host's change output proves the send landed", (await store.get("txHistory:" + addr))[0].maybe === undefined);
   }
   // ── 22. review-gap pins (0.2.56): a 2xx the wallet can't PARSE is ambiguous (the server DID
   //        process the request), plus source pins for the POST timeout and the token-send CSD

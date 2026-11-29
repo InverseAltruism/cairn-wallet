@@ -3,6 +3,7 @@
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { firstAnswer, hostsFor } from "./hosts.js";
+import { DEFAULT_RPC } from "./sources.js";
 import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, type TxInclusion } from "./inclusion.js";
 
 // Per-account storage namespaces; keep each account's activity + secrets separate.
@@ -286,8 +287,11 @@ export class TxHistory {
     const hasCandidates = peek.some(isMergeCandidate);
     // Nothing to derive AND nothing reconcilable against a caller-supplied utxo set: no network at all.
     if (!hasCandidates && !(utxos && peek.some(isOpenRow))) return quiet;
-    let set = utxos, setByMain = host ? host.clearsMarks : via !== "backup";
-    if (!set) { try { const b = await node.balance(this.w.rpc(), addr, undefined, "defaults"); set = b.utxos; setByMain = b.host ? b.host.clearsMarks : b.via !== "backup"; } catch { return quiet; } }
+    // Without a host only a node on this computer as the RPC is the main host's word; with the default RPC an answer
+    // that names no host clears nothing.
+    const mainByDefault = (v?: "backup") => this.w.rpc() !== DEFAULT_RPC && v !== "backup";
+    let set = utxos, setByMain = host ? host.clearsMarks : mainByDefault(via);
+    if (!set) { try { const b = await node.balance(this.w.rpc(), addr, undefined, "defaults"); set = b.utxos; setByMain = b.host ? b.host.clearsMarks : mainByDefault(b.via); } catch { return quiet; } }
     // filter hostile/degenerate elements (0.2.57, reviewer nit): a null utxo entry from a hostile RPC
     // used to throw here and land in the caller's ambiguous catch; a misleading "pending unknown".
     const present = new Set((set || []).filter((u) => u && u.txid != null).map((u) => String(u.txid).toLowerCase()));

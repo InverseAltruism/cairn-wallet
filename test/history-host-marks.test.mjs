@@ -71,6 +71,7 @@ function route(main, backup, user) {
     const h = hosts[which];
     if (!h) return json(404, {});
     if (!h.up) throw new TypeError("fetch failed (host down)");
+    if (h.delay) await new Promise((r) => setTimeout(r, h.delay));
     if (u.endsWith("/tip")) return json(200, { height: h.tip });
     if (u.includes("/utxos-all/")) return json(200, { utxos: h.mined });
     if (u.includes("/utxos/")) { const list = h.coins ? h.coins.map((c) => c.coin) : h.utxos; return json(200, { confirmed_balance: list.reduce((s, x) => s + x.value, 0), utxos: list }); }
@@ -320,6 +321,18 @@ try {
     const b3 = await refreshBg();
     setUserHost(null);
     check(`(5c) through the worker: a user's server's coin set leaves the row maybe (host ${b3.host?.origin}, via ${b3.via}, maybe ${(await rowBg())?.maybe})`, b3.host?.origin === U.origin && b3.via === undefined && (await rowBg())?.maybe === true);
+    // (5d) the user's server removed while its balance read is in flight: the answer still names it, and its coin set
+    // clears nothing (the host is carried with the value, never looked up again in the changed list)
+    await seedBg();
+    nextMinute();
+    setUserHost(U, true);
+    route(host(), host(), host({ utxos: [coinOf(TXID)], delay: 150 }));
+    const pending = popup("balance");
+    await new Promise((r) => setTimeout(r, 30));
+    setUserHost(null);
+    const b4 = await pending;
+    await popup("pendingMerge", b4.utxos, b4.via === "backup" ? b4.via : null, b4.host ?? null);
+    check(`(5d) the user's server removed mid-read: the answer names it and its coin set leaves the row maybe (host ${b4.host?.origin}, maybe ${(await rowBg())?.maybe})`, b4.host?.origin === U.origin && (await rowBg())?.maybe === true);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

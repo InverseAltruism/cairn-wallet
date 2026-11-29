@@ -1,7 +1,7 @@
 // Which host answers a request and whose reply counts. askHosts asks the hosts of sources.ts in the order the request's
 // kind and the call site's `first` give, and TABLE decides, per kind and reply class, what a reply means; nothing else
 // picks a host. A node on this computer set as the RPC is the only host of the wallet's node reads and submits.
-import { A1, BACKUP_RPC, DEFAULT_RPC, RPC_PATH, hostList, routeOf, type Host } from "./sources.js";
+import { A1, DEFAULT_RPC, RPC_PATH, hostList, routeOf, type Host } from "./sources.js";
 import { NetError, StatusError } from "./net.js";
 import { decideSubmit, mainRefusedOr, type HostVerdict, type SubmitOutcome } from "./submitverdict.js";
 
@@ -27,9 +27,6 @@ let userLastUntil = 0;
 export function hostsFor(rpc: string): readonly string[] {
   return rpc === DEFAULT_RPC ? hostList().filter((h) => h.role === "default").map((h) => routeOf(h, RPC_PATH)) : [rpc];
 }
-export const isBackup = (host: string): boolean => host === BACKUP_RPC;
-/** The host whose RPC base `base` is; none for a node on this computer. */
-export const hostAt = (base: string): Host | undefined => hostList().find((h) => routeOf(h, RPC_PATH) === base);
 
 /** unprovable: decided by the first answer and checked by nothing. proven: decided by the first answer that passes its
  *  proof. names: every answer is a party. A submit goes through submitEach; a fixed-host request calls netFetch on its
@@ -276,7 +273,7 @@ export function askBeside<T>(read: (host: Host, signal: AbortSignal) => Promise<
 }
 
 /** What `read` of firstAnswer gave each host: its value, or what it threw. */
-type HostRead<T> = { host: string; answer: Promise<T>; stop: () => void };
+type HostRead<T> = { host: string; by: Host; answer: Promise<T>; stop: () => void };
 
 /**
  * The first answer of `read` from the hosts of `rpc` in the order `first` (askHosts, the unprovable row), the host's RPC
@@ -285,7 +282,7 @@ type HostRead<T> = { host: string; answer: Promise<T>; stop: () => void };
  * was given. Nothing more is asked of any host until `later()` is called. A read fails when it throws; when no host
  * answered, this throws the main host's error. With one host (a node on this computer) it is `read(rpc)`.
  */
-export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, first: First): Promise<{ value: T; host: string; more: boolean; later: () => HostRead<T>[] }> {
+export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, first: First): Promise<{ value: T; host: string; by?: Host; more: boolean; later: () => HostRead<T>[] }> {
   if (rpc !== DEFAULT_RPC) { const ctl = new AbortController(); return read(rpc, ctl.signal).then((value) => ({ value, host: rpc, more: false, later: () => [] })); }
   const errors = new Map<Host, unknown>();
   const answerOf = (h: Host, reply: Promise<HostReply<T>>): Promise<T> => reply.then((r) => ("answer" in r ? r.answer : Promise.reject(errors.get(h))));
@@ -296,12 +293,12 @@ export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSign
     if (!("value" in d)) throw errors.has(A1) ? errors.get(A1) : errors.values().next().value;
     const later = d.later;
     return {
-      value: d.value, host: routeOf(d.host, RPC_PATH),
+      value: d.value, host: routeOf(d.host, RPC_PATH), by: d.host,
       more: hostList().some((h) => h.role === "default" && h !== d.host),
       later: () => later().map(({ host, reply, stop }) => {
         const answer = answerOf(host, reply);
         answer.catch(() => undefined);   // each caller awaits the answers it uses; one it never reaches is not a rejection
-        return { host: routeOf(host, RPC_PATH), answer, stop };
+        return { host: routeOf(host, RPC_PATH), by: host, answer, stop };
       }),
     };
   });
@@ -318,17 +315,17 @@ export function firstAnswer<T>(rpc: string, read: (host: string, stop: AbortSign
  * is not waited for), and the reads still running then (the other hosts', `mayWeigh`'s through its signal) are
  * aborted, so none holds the foreground gate (netgate.ts) past the answer.
  */
-export async function firstAnswerUnless<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, enough: (v: T) => boolean, waitMs: number, first: First, mayWeigh?: (first: { value: T; host: string }, stop: AbortSignal) => Promise<boolean>): Promise<{ value: T; host: string }> {
+export async function firstAnswerUnless<T>(rpc: string, read: (host: string, stop: AbortSignal) => Promise<T>, enough: (v: T) => boolean, waitMs: number, first: First, mayWeigh?: (first: { value: T; host: string }, stop: AbortSignal) => Promise<boolean>): Promise<{ value: T; host: string; by?: Host }> {
   const got = await firstAnswer(rpc, read, first);
-  const fallback = { value: got.value, host: got.host };
+  const fallback = { value: got.value, host: got.host, by: got.by };
   if (enough(got.value)) return fallback;
   const others = got.later();
   if (!others.length) return fallback;
   const weighing = new AbortController();
   return new Promise((resolve) => {
     let left = others.length, done = false, allowed: boolean | undefined = mayWeigh ? undefined : true;
-    let found: { value: T; host: string } | undefined;
-    const finish = (a: { value: T; host: string }) => {
+    let found: { value: T; host: string; by?: Host } | undefined;
+    const finish = (a: { value: T; host: string; by?: Host }) => {
       if (done) return;
       done = true; clearTimeout(timer); weighing.abort();
       for (const o of others) o.stop();
@@ -340,7 +337,7 @@ export async function firstAnswerUnless<T>(rpc: string, read: (host: string, sto
       else if (allowed === true && found) finish(found);
     };
     if (mayWeigh) mayWeigh(fallback, weighing.signal).then((ok) => { allowed = ok; settle(); }, () => { allowed = false; settle(); });
-    for (const { host, answer } of others) answer.then((value) => { if (enough(value) && !found) found = { value, host }; left--; settle(); }, () => { left--; settle(); });
+    for (const { host, by, answer } of others) answer.then((value) => { if (enough(value) && !found) found = { value, host, by }; left--; settle(); }, () => { left--; settle(); });
   });
 }
 

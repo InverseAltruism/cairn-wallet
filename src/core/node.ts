@@ -8,7 +8,7 @@ import { fmtCsd, csdBase } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
-import { firstAnswer, firstAnswerUnless, hostAt, hostsFor, isBackup, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
+import { firstAnswer, firstAnswerUnless, hostsFor, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
 import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
@@ -104,9 +104,9 @@ async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promis
 // main host (the popup's M11 line).
 export async function balance(rpc: string, addr: string, need?: number, order: "defaults" | "user" = accountOrder()): Promise<Balance & { via?: "backup"; host?: Host }> {
   const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
-  const { value, host } = need === undefined ? await firstAnswer(rpc, read, order) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, order, (f, stop) => othersMayServe(rpc, addr, f, stop));
-  const by = hostAt(host);
-  return { ...value, ...(by ? { host: by } : {}), ...(isBackup(host) ? { via: "backup" as const } : {}) };
+  const { value, by } = need === undefined ? await firstAnswer(rpc, read, order) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, order, (f, stop) => othersMayServe(rpc, addr, f, stop));
+  // the deciding host as it was asked, never looked up again: the list may change while the read is in flight
+  return { ...value, ...(by ? { host: by } : {}), ...(by?.role === "default" && !by.clearsMarks ? { via: "backup" as const } : {}) };
 }
 // Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
 // Yes when the first came from another host than the main host. When it came from the main host, only if that host
