@@ -7,8 +7,9 @@
 // this computer, so (2) runs there.
 //   RED-FIRST: on 6946b58 (1a), (1b), (2a) fail (refused on the main server's word). Mutations, each in a copy: refuse on
 //   the main host's 404 alone (MUTATE_404_ALONE) fails (1a), (1b); refuse an address-less answer alone
-//   (MUTATE_NOADDR_ALONE) fails (2a). (5) the lapsed branch (the 2a reader's sequence): on c92e83a (no recheck
-//   there) (5a) fails ("has no address"); refusing it alone again (MUTATE_LAPSED_ALONE) fails (5a).
+//   (MUTATE_NOADDR_ALONE) fails (2a); dropping the 404's claim that the name is not registered fails (1d). (5) the
+//   lapsed branch (the 2a reader's sequence): on c92e83a (no recheck there) (5a) fails ("has no address"); refusing it
+//   alone again (MUTATE_LAPSED_ALONE) fails (5a).
 // Run: node --import tsx test/name-refusals-recheck.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.ts";
@@ -68,6 +69,11 @@ try {
     check(`(1b) the second host knows the name, no records proved: its address, unverified (${b.r.ok}, ${b.r.verified}, ${b.r.addr === A})`, b.r.ok === true && b.r.verified === false && b.r.addr === A);
     const c = await lookup({ "A1 resolve": 404, "A2 resolve": 404, "A1 history": 404, "A2 history": 404 });
     check(`(1c) honest, unregistered: today's text after the extra reads (${c.r.error}; ${c.ms} ms; ${c.asked})`, c.r.ok === false && c.r.error === "nova.csd is not registered" && c.asked === "A1 history, A1 resolve, A2 history, A2 resolve");
+    // the main host's 404 is its claim that the name is not registered: beside both histories proving the name, the
+    // disagreement line, not "2 name servers agree" (names.ts, the 404's `gone` claim)
+    const d = await lookup({ "A1 resolve": 404, "A2 resolve": 404, "A1 history": history, "A2 history": history });
+    const dKey = d.r.ok ? nameRecipient("nova", d.r).key : "";
+    check(`(1d) both /resolve 404, both histories prove the name: verified, the disagreement line (${d.r.ok}, ${d.r.verified}, disagree ${d.r.disagree}, ${dKey})`, d.r.ok === true && d.r.verified === true && d.r.addr === A && d.r.disagree === true && dKey === "A12");
   }
   console.log("2. an answer without an address (a trade API on this computer)");
   {
