@@ -188,7 +188,7 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
   const r = await resolveName(io, "dora");
   check(`(2) /resolve: a 404 with a broken body is no "not registered" (${r.error})`, r.ok === false && r.error === "name lookup failed");
-  route = (u) => (u.includes("/cairnx/resolve/") ? new Response(JSON.stringify({ ok: false, error: "name not found: dora.csd is not registered", name: "dora" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } }) : new Response("{}", { status: 200 }));
+  route = (u) => (u.includes("/cairnx/resolve/") ? new Response(JSON.stringify({ ok: false, error: "unregistered name", name: "dora" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8" } }) : new Response("{}", { status: 200 }));
   const real = await resolveName(io, "dora");
   check(`(2) paired: /resolve's 404 with the resolver's body, read through netFetch, is "not registered" (${real.error})`, real.ok === false && /not registered/.test(real.error));
   asked.length = 0;

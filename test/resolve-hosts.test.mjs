@@ -13,12 +13,14 @@
 //   (4) both defaults answering a lookup with a 403 or a parking page: with a user's server set, its address.
 //   (5) the main host's 404 is "not registered" only as the route's reply (a JSON object with ok false that names this
 //       name or none: today's body, 2026-06's, a name-less one); a parking page's, an empty or another name's 404 is a
-//       server not working (the second host, then the user's server, asked).
+//       server not working (the second host, then the user's server, asked); the second host's too: with a user's
+//       server set and both defaults answering such a 404, the user's server's address. Paired: with it set, the
+//       main host's route 404 is still "not registered", the second's still busy (U not asked).
 //   (2) also: U's own 403 or 400 on a lookup opens no window.
 //   (1, 2) a 200 whose body is cut off, is not JSON or names no address is that host's malformed reply: the next host
 //       is asked, U's leaves the read to the defaults; a lapsed name's 200 with no address is still the answer.
 // Mutations (each in a copy, each red): a 404 as the answer from any host (1, 2); the user's server's answer waited
-// for past the defaults' (2).
+// for past the defaults' (2); the role check removed, or the body not read for the second host (5).
 // Run: npx tsx test/resolve-hosts.test.mjs   (offline)
 import { resolveName } from "../src/core/names.ts";
 import { setUserHost, DEFAULT_TRADE_API, CLARVIS_TRADE_API, DEFAULT_RPC, RPC_PATH, DEFAULT_HOSTS } from "../src/core/sources.ts";
@@ -46,9 +48,9 @@ globalThis.fetch = (url, init) => {
   if (m === "down") return Promise.reject(new TypeError("fetch failed (host down)"));
   if (m === "slow") return new Promise((res) => setTimeout(() => res(json(200, { addr: ADDR[who], owner: ADDR[who], via: "owner" })), HEDGE_MS + 500));
   if (m === "404") return Promise.resolve(json(404, { ok: false }));
-  // the resolver's own bodies: today's (csd-sdk replica readResolve) and 2026-06's (cairnx 47af3e9); a reply about
+  // the resolver's own bodies: today's (csd-sdk replica readResolve) and 2026-06's (cairnx 47af3e9), the same body; a reply about
   // another name; and 404s that are not the route's reply: a parking page's, an empty one
-  if (m === "404real") return Promise.resolve(json(404, { ok: false, error: "name not found: dora.csd is not registered", name: "dora" }));
+  if (m === "404real") return Promise.resolve(json(404, { ok: false, error: "unregistered name", name: "dora" }));
   if (m === "404old") return Promise.resolve(json(404, { ok: false, error: "unregistered name", name: "dora" }));
   if (m === "404other") return Promise.resolve(json(404, { ok: false, error: "unregistered name", name: "someone" }));
   if (m === "404html") return Promise.resolve(new Response("<html><body>This domain is parked</body></html>", { status: 404, headers: { "content-type": "text/html" } }));
@@ -220,8 +222,20 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
     setUserHost(U, false);
     const user = await lookup({ A1: m, A2: "down" });
     check(`(5) with a user's server set: the main host answering ${label}, the second down: the user's server's address (${user.served ?? user.r.error}; ${user.asked})`, user.served === ADDR.U && user.asked.endsWith("U"));
+    const bothU = await lookup({ A1: m, A2: m });
+    check(`(5) with a user's server set: both defaults answering ${label}: the user's server's address (${bothU.served ?? bothU.r.error}; ${bothU.asked})`, bothU.served === ADDR.U && bothU.asked === "A1 A2 U");
     setUserHost(null);
   }
+  // paired: with a user's server set, the route's own 404 keeps its role's meaning: the main host's is "not
+  // registered" (it alone asked), the second's is busy (the main host down: U not asked, name lookup failed)
+  setUserHost(U, false);
+  for (const m of ["404real", "404old", "404"]) {
+    const main = await lookup({ A1: m });
+    check(`(5) U set, the main host's route 404 (${m}): not registered, the main host alone asked (${main.r.error}; ${main.asked})`, /not registered/.test(main.r.error) && main.asked === "A1");
+    const second = await lookup({ A1: "down", A2: m });
+    check(`(5) U set, the main host down, the second's route 404 (${m}): U not asked, name lookup failed (${second.r.error}; ${second.asked})`, second.r.error === "name lookup failed" && second.asked === "A1 A2");
+  }
+  setUserHost(null);
 }
 
 done("resolve-hosts");
