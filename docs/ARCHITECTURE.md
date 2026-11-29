@@ -377,8 +377,9 @@ Beside it:
     would set the verifier's height and buys no check), with the default RPC and a default API (a stored second-host
     API is the same list); a node on this computer is the one host of the tip, bodies and spent coins, a loopback API
     of the pages. The tip is an unprovable read; when another host's tip decided and the height `prepare` asks lies
-    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`
-    (test/spv-lagging-tip.test.mjs). Header pages: one host per run of the runner (and per chunk
+    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`; when
+    the tip it reports is still another host's (`tipHost` not the main host), replayName reads a record above it as
+    short (test/spv-lagging-tip.test.mjs). Header pages: one host per run of the runner (and per chunk
     acquisition), taken from the list: the defaults, the main host last while `mainNotWorking()`, then a user's server.
     A 429 or a 502/503 is retried on that host as with one host (Retry-After capped at 15 s, else 1.2 to 7.2 s steps,
     six retries); the run moves to the next host, for that page and the rest of the run, only when its host is not
