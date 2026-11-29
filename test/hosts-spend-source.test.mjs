@@ -10,11 +10,13 @@
 //   while it holds a pending spend; (12a, 12c, 12d, 12f) the user's server's place; (13a) a proven coin is not cached;
 //   (20) a proven value is reused in the same spend; (c-429, c-404, c-badjson, c-horizon) a host that is working is
 //   asked again; (9) A2's 404 asked and no answer; (r4) a path as a txid reaches no other host, the real coin is
-//   served; (T1) pending, every A1 source read times out, 512 inputs: one timeout.
+//   served; (T1) pending, every A1 source read times out, 512 inputs: one timeout; (s1-ttl, s1-cap) A1's 404 for a
+//   coin wins over A2's proof of it in the same spend, after the ghost cache's 120 s or its cap.
 //   GUARDS (pass on 178b87fd too): (1, 2, 3, T0) the base's own retry serves the spend: its requests exactly;
 //   (6) healthy; (7) A1's forged body; (8) A2's body that does not recompute; (11, 11b) A1's 404 a ghost; (12b) U
 //   unasked; (5u) unrepresentable gets no second step; (13b) caches; (c-503, c-transport, c-bodytimeout) a host not
-//   working is not asked again; (r6) a node on this computer; (T2, T3) the timing bounds when the step finds nothing.
+//   working is not asked again; (r6) a node on this computer; (T2, T3) the timing bounds when the step finds nothing;
+//   (x1) a failed host's unasked coins are not remembered as its horizons; (r4) a path with a 0x prefix is no txid.
 // Mutations (each in a copy, each red): the step before the base's retry (1, 2, 3, T0); no step (4, 4t, 10, 12, T1);
 // gated on othersMayServe (4); a known reply handed by its class (4t); no failed set (T2); unrepresentable stepped
 // (5u); tamper or notfound stepped (7, 11); no recompute (8, 12c, 12d); 404 as notfound (9); U first (12a, 12b); a
@@ -69,7 +71,8 @@ function nodeOf(coins, { mined = coins, all = coins, src = {}, listMs = 0, txMs 
     if (u.endsWith("/tx/submit")) return json(200, { ok: true });
     const tx = u.match(/\/tx\/(.+)$/)?.[1]?.toLowerCase();
     if (!tx) return json(404, {});
-    if (txMs) await sleep(txMs);
+    const ms = typeof txMs === "function" ? txMs(tx) : txMs;
+    if (ms) await sleep(ms);
     seen.set(tx, (seen.get(tx) ?? 0) + 1);
     const how = typeof src[tx] === "function" ? src[tx](seen.get(tx)) : src[tx], c = all.find((x) => id(x) === tx);
     if (how === "forge") return json(200, { ok: true, tx: { ...c.body, outputs: c.body.outputs.map((o) => ({ ...o, value: o.value + 1 })) } });
@@ -288,6 +291,34 @@ try {
     check(`(f05) a coin the session holds as unrepresentable never joins the last resort: first ${said(r1)}, then ${said(r2)} on the horizon coin, A2 reads of it ${txReads("A2", u)}`,
       r1.ok === true && r2.ok === true && spentIds().join() === id(h) && txReads("A2", u) === 0);
   }
+  // A coin the spend's host was not asked for (it had failed) and that no host proved is not remembered as that host's
+  // horizon: the next spend reads it there.
+  {
+    nextMinute();
+    const cs = Array.from({ length: 10 }, (_, k) => mkCoin(3.11e8 + 1e6 * k)), first = cs[cs.length - 1];
+    const { a1 } = pendingA1(cs, { src: on(first, 502), txMs: (t) => (t === id(first) ? 0 : 50) });
+    route(a1, nodeOf(cs, { src: Object.assign({}, ...cs.slice(0, 2).map((c) => on(c, 404))) }));
+    const r1 = await w.send(RCPT, sum(cs) - 2e7, 1e6);
+    const unasked = cs.slice(0, 2).filter((c) => txReads("A1", c) === 0).length;
+    route(nodeOf(cs), down);
+    const r2 = await w.send(RCPT, sum(cs) - 2e7, 1e6);
+    check(`(x1) A1 failed, two coins it was never asked for and A2 could not prove (${unasked} unasked): ${said(r1)}; the next spend reads them at A1 (${txReads("A1", cs[0])}, ${txReads("A1", cs[1])}) and is ${said(r2)}`,
+      r1.code === "VERIFY_UNAVAILABLE" && unasked === 2 && r2.ok === true && txReads("A1", cs[0]) === 1 && txReads("A1", cs[1]) === 1);
+  }
+  // Within a spend a definite verdict of the spend's host (not found, numbers it cannot keep exact) wins over a value
+  // another host proved for that coin, whatever the caches have forgotten since: here the ghost cache's cap.
+  {
+    nextMinute();
+    const many = Array.from({ length: 1600 }, (_, k) => mkCoin(1e6 + 10 * k));
+    route(nodeOf(many, { src: Object.assign({}, ...many.map((c) => on(c, 404))) }), down);
+    const r0 = await w.send(RCPT, 511.5e6 - 1e6, 1e6);
+    // A2's three rounds each take g and about 500 dust coins, so their ghosts pass the cap (2,048) after the first spend's
+    const g = mkCoin(5.03e8), h = mkCoin(6.03e8), dust = Array.from({ length: 1600 }, (_, k) => mkCoin(1e6 + 10 * k + 5));
+    route(nodeOf([g, h], { src: { ...on(g, 404), ...on(h, "horizon") } }), nodeOf([g, ...dust], { all: [g, h, ...dust], src: Object.assign({}, ...dust.map((c) => on(c, 404))) }));
+    const r = await w.send(RCPT, 10.1e8, 1e6);
+    check(`(s1-cap) A1's 404 for g, A2 proved g in its retry and its ghosts overflowed the cache: ${said(r)} (the first spend ${said(r0)}), g ${spentIds().includes(id(g)) ? "SPENT" : "not spent"}, ${submits().length} submits`,
+      r0.code === "VERIFY_UNAVAILABLE" && r.code === "VERIFY_HORIZON" && !spentIds().includes(id(g)) && submits().length === 0);
+  }
   // The merge's last resort.
   for (const hostile of [false, true]) {
     nextMinute();
@@ -366,7 +397,8 @@ try {
   {
     nextMinute();
     const bad = { coin: { txid: "../../x", vout: 0, value: 4e8, confirmations: 9 } }, r1 = coin();
-    const { a1 } = pendingA1([bad, r1], { src: { "../../x": "horizon", ...on(r1, "horizon") } });
+    const bad0x = { coin: { txid: "0x/../../y", vout: 0, value: 3.5e8, confirmations: 9 } };   // a txid's prefix, not its shape
+    const { a1 } = pendingA1([bad, bad0x, r1], { src: { "../../x": "horizon", "0x/../../y": "horizon", ...on(r1, "horizon") } });
     route(a1, nodeOf([r1]), nodeOf([r1]));
     setUserHost(U);
     const r = await w.send(RCPT, 5e7, 1e6);
@@ -478,6 +510,15 @@ try {
       const { out, ms } = await run(hang(nodeOf(many), tx), hang(nodeOf(many), tx), sum(many) - 1e6 - 5e6);
       check(`(T3) both hosts silent on sources: ${said(out)}; source reads A1 ${txReads("A1")}, A2 ${txReads("A2")}; ${ms} ms (no timeout added)`,
         out.code === "VERIFY_UNAVAILABLE" && txReads("A1") === 8 && txReads("A2") === 8 && ms <= 2 * 12_000 + HEDGE_MS);
+    }
+    {
+      // A1's 404 for g, its horizon for h; A2's retry proves g at once and stretches past g's 120 s ghost entry with slow
+      // 404s for its dust; the last resort must still keep A1's 404 for g.
+      const g = mkCoin(5.07e8), h = mkCoin(4.07e8), dust = Array.from({ length: 300 }, (_, k) => mkCoin(1e6 + 100 * k + 7)), slow = new Set(dust.map(id));
+      const { out, ms } = await run(nodeOf([g, h], { src: { ...on(g, 404), ...on(h, "horizon") } }),
+        nodeOf([g, ...dust], { all: [g, h, ...dust], src: Object.assign({}, ...dust.map((c) => on(c, 404))), txMs: (t) => (slow.has(t) ? 11_000 : 0) }), 6e8);
+      check(`(s1-ttl) A1's 404 for g, A2 proved g in a retry that outlived g's cache entry: ${said(out)} after ${ms} ms, g ${spentIds().includes(id(g)) ? "SPENT" : "not spent"}, ${submits().length} submits`,
+        out.code === "VERIFY_HORIZON" && ms > 120_000 && !spentIds().includes(id(g)) && submits().length === 0);
     }
   }
 } catch (e) {
