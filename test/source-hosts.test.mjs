@@ -29,6 +29,9 @@ const miss = hostCoverage(manifest, hosts);
 check(`(1) the tree passes with the shipped manifest${miss.length ? ": " + miss.join("; ") : ""}`, miss.length === 0);
 check(`(1) the hosts it checks are the default hosts (${fetched.join(", ")})`, fetched.join() === "cairn-substrate.com,clarvis.cairn-substrate.com");
 check(`(1) the CORS list is empty (${CORS_HOSTS.length})`, CORS_HOSTS.length === 0);
+// connect-src is a reviewed decision: what it admits is what a request made outside netFetch could reach.
+const shippedConnect = manifest.content_security_policy.extension_pages.match(/connect-src([^;]*)/)[1].trim();
+check(`(1) connect-src is the reviewed one (${shippedConnect})`, shippedConnect === "'self' https: http://127.0.0.1:* http://localhost:*");
 
 // (2)
 const WIDE = "'self' https: http://127.0.0.1:* http://localhost:*";
@@ -38,6 +41,7 @@ check(`(2) under https: a host outside host_permissions and the CORS list fails 
 check("(2) the CORS list covers it", hostCoverage(withCsp(WIDE), new Set([B, "cairn-substrate.com"]), [B]).length === 0);
 check("(2) under https: a host in host_permissions passes", hostCoverage(withCsp(WIDE), new Set(["clarvis.cairn-substrate.com"])).length === 0);
 check("(2) with host_permissions emptied the default hosts fail", hostCoverage(withCsp(WIDE, []), new Set(["cairn-substrate.com"])).length === 1);
+check("(2) an http host permission does not cover the https host", hostCoverage(withCsp(WIDE, ["http://unlisted.example/*"]), new Set(["unlisted.example"])).length === 1);
 
 // (3)
 const NAMED = "'self' https://cairn-substrate.com http://127.0.0.1:*";
@@ -51,6 +55,7 @@ check("(4) a host only opened in a tab passes", hostCoverage(withCsp(NAMED), new
 // (5) Literals only. A host in a static template is found; one assembled at run time is not discovered, by design, and
 // netFetch refuses it before any request.
 check("(5) a host in a static template is found", hostsIn("const u = `https://unlisted.example/x`;").has("unlisted.example"));
+check("(5) a host written with a trailing dot is found as the host", [...hostsIn('fetch("https://unlisted.example./x")')].join() === "unlisted.example");
 const assembled = ["const u = `https://${host}/x`;", 'const u = "https:" + "//unlisted.example/x";', 'const u = await store.get("api");'];
 check(`(5) ${assembled.length} hosts assembled at run time are not discovered (by design)`, assembled.every((t) => hostsIn(t).size === 0));
 globalThis.fetch = async () => { throw new Error("a request left"); };

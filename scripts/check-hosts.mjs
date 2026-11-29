@@ -1,18 +1,19 @@
 // The source-host tripwire: every https host written as a literal in the wallet's own source (the vendored bundle left
-// out, it takes its base URL as a parameter) is one the packaged extension can reach. It finds literals only: a host
-// assembled at run time (a template with a variable, a concatenation) or read from storage is not discovered, by
-// design; such a host is refused at run time by netFetch's origin allowlist before any request (sources.ts
-// originAllowed; test/source-hosts.test.mjs (5)). connect-src must admit it (a host token, a
-// `*.` pattern or the whole https: scheme), and it is either in host_permissions, where the browser asks no CORS, or in
-// CORS_HOSTS, a host the wallet reaches without host permission that must answer CORS on every route it calls (cairn's
-// WS1 contract checks those answers). A host missing from both fails silently in the packaged worker, as clarvis once
-// did. build.mjs aborts on a miss; test/source-hosts.test.mjs runs it on the tree and on planted cases.
+// out, it takes its base URL as a parameter) is admitted by the manifest's connect-src (a host token, a `*.` pattern or
+// the whole https: scheme) and is named in host_permissions or in CORS_HOSTS, so a new host the wallet fetches is a
+// reviewed decision. Neither list decides whether Chrome asks the host for CORS: with the wallet's default site access
+// Chrome counts the content script's https matches as host access and asks no host for CORS; a user who restricts the
+// wallet's site access withholds every host, host_permissions included, and then every host the wallet reads must
+// allow cross-origin requests (cairn's WS1 contract records cairn's). It finds literals only: a host assembled at run
+// time (a template with a variable, a concatenation) or read from storage is not discovered, by design; netFetch's
+// origin allowlist refuses such a host before any request (sources.ts originAllowed; test/source-hosts.test.mjs (5)).
+// build.mjs aborts on a miss (test/build-host-tripwire.test.mjs); test/source-hosts.test.mjs runs the rule.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /** Hosts named in source that the wallet opens in a tab and never fetches. */
 export const NEVER_FETCHED = new Set(["explorer.computesubstrate.org"]);
-/** Hosts fetched under CORS, without host permission. */
+/** Hosts the wallet fetches that are not in host_permissions (named here so adding one is a reviewed decision). */
 export const CORS_HOSTS = Object.freeze([]);
 
 /** The https host literals in one file's text, lower case, without a trailing dot. */
@@ -47,7 +48,8 @@ export function hostCoverage(manifest, hosts, corsHosts = CORS_HOSTS, neverFetch
     if (pat.startsWith("*.")) return host.endsWith(pat.slice(1)) && host !== pat.slice(2); // *.x.com covers a.x.com, not x.com
     return false;
   });
-  const permCovers = (host) => hostPerms.some((p) => { try { return new URL(p.replace(/\*$/, "")).host === host; } catch { return false; } });
+  // an https host is covered by an https host permission only: `http://host/*` grants nothing on `https://host`
+  const permCovers = (host) => hostPerms.some((p) => { try { const u = new URL(p.replace(/\*$/, "")); return u.protocol === "https:" && u.host === host; } catch { return false; } });
   const missing = [];
   for (const host of hosts) {
     if (neverFetched.has(host)) continue;
