@@ -2,8 +2,9 @@
 // of the tree with one planted host, it exits 1 with its message before anything is bundled; the same copy with the
 // host covered (in host_permissions) passes that check.
 // Mutations (each in a copy, red): build.mjs not calling hostCoverage; build.mjs not exiting on a missing host.
-// Run: node test/build-host-tripwire.test.mjs   (offline; copies src/, public/ and scripts/ to a temporary folder)
-import { cpSync, existsSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+// Run: node test/build-host-tripwire.test.mjs   (offline; copies src/, public/ and scripts/ to two temporary folders,
+// removed at the end)
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,8 +12,20 @@ import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== build.mjs aborts on an uncovered host ===");
 const ROOT = join(import.meta.dirname, "..");
+// The copies this file made, removed at the end and on exit: the node_modules link first, so the removal of a copy
+// never reaches the real folder.
+const made = [];
+const removeCopies = () => {
+  for (const dir of made) {
+    if (!existsSync(dir)) continue;
+    unlinkSync(join(dir, "node_modules"));
+    rmSync(dir, { recursive: true });
+  }
+};
+process.on("exit", removeCopies);
 function copy(extraPermission) {
   const dir = mkdtempSync(join(tmpdir(), "build-host-"));
+  made.push(dir);
   for (const f of ["src", "public", "scripts"]) cpSync(join(ROOT, f), join(dir, f), { recursive: true });
   for (const f of ["build.mjs", "package.json"]) cpSync(join(ROOT, f), join(dir, f));
   symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "dir");
@@ -34,4 +47,6 @@ check("nothing is bundled", !existsSync(join(planted, "dist", "background.js")))
 const covered = copy("https://unlisted.example/*");
 const ok = run(covered);
 check(`the same host in host_permissions passes the check (${(ok.stdout.match(/✓ source-host coverage[^\n]*/) ?? ["no line"])[0]})`, /✓ source-host coverage: .*unlisted\.example/.test(ok.stdout));
+removeCopies();
+check(`both copies are removed, the real node_modules stays (${made.filter((d) => existsSync(d)).length} left)`, made.length === 2 && made.every((d) => !existsSync(d)) && existsSync(join(ROOT, "node_modules", "typescript")));
 done("build-host-tripwire");
