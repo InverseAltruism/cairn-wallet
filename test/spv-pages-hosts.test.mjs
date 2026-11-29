@@ -167,6 +167,12 @@ const after = (ms, init) => new Promise((res, rej) => { setTimeout(res, ms); ini
   const h1p2 = q.pages.filter((x) => x.who === "H1" && x.path === p2).length;
   // One 15 s timer (the page's own request), then the next run; a second ask would add a second timer (30 s).
   check(`(5) the run's host silent on that page: asked it ${h1p2} time; ${say(q)}`, q.v.verified === true && h1p2 === 1 && q.at > 15_000 && q.at < 30_000);
+  // The run's host 502 on that page (the second default answering it): asked again after the short retry's 1.2 s,
+  // and its answer taken.
+  const f = await scenario([H1, H2], async (who, p, n) => (who === "H1" && n === 2 ? json(502, {}) : null));
+  const p2f = f.pages.filter((x) => x.who === "H1")[1]?.path;
+  const h1f = f.pages.filter((x) => x.who === "H1" && x.path === p2f).length;
+  check(`(5) the run's host 502 on that page: asked it ${h1f} times; ${say(f)}`, f.v.verified === true && h1f === 2 && f.at === 1_200);
 }
 {
   // The main host answers the first window, then 429 forever on the third page; the second default is healthy.
