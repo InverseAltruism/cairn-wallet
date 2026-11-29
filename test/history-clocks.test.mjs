@@ -429,6 +429,29 @@ const HIGH = 999_999_999;
   globalThis.fetch = realFetch;
   check(`(11) without a session store, a pass from before a lock leaves the new record alone (${JSON.stringify(after[ADDR]?.[TX])}; reads at 6001: ${at6001})`, after[ADDR]?.[TX]?.chk === 6_000 && at6001 === 1);
 
+  // two writers in turn: account A's pass held at its write, account B's pass (nothing open, the early return) sheds
+  // B's entry meanwhile; A's write must not put B's entry back
+  {
+    const inner = memoryStore();
+    let rel2, held2 = new Promise((r) => { rel2 = r; }), sets = 0;
+    const gs = { get: (k) => inner.get(k), del: (k) => inner.del(k), async set(k, v) { if (k === OTHER_CLOCKS_KEY && ++sets === 1) await held2; return inner.set(k, v); } };
+    const B2 = "0x" + "ce".repeat(20), T9 = "0x" + "79".repeat(32);
+    const st = memoryStore();
+    let who2 = ADDR;
+    const h2 = new TxHistory(st, { unlocked: () => true, wiped: () => false, addr: () => who2, rpc: () => DEFAULT_RPC, provenMined: async () => false, session: () => gs });
+    await inner.set(OTHER_CLOCKS_KEY, { [ADDR]: { [TX]: { sub: 5_990 } }, [B2]: { [T9]: { sub: 5_990 } } });
+    await st.set(histKey(ADDR), [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: [] }]);
+    nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: 6_000 }) }; reads = {};
+    const pa = h2.pendingMerge([], null, null);
+    for (let i = 0; i < 200 && sets < 1; i++) await new Promise((r) => setTimeout(r, 5));
+    who2 = B2;
+    const pb = h2.pendingMerge([], null, null);
+    await new Promise((r) => setTimeout(r, 20));
+    rel2(); await pa; await pb;
+    const rec = (await inner.get(OTHER_CLOCKS_KEY)) ?? {};
+    check(`(11) the record's writes run in turn: another account's shed entry stays shed (${Object.keys(rec).map((k) => k.slice(2, 4)).join(" ")}; A ${JSON.stringify(rec[ADDR]?.[TX])})`, rec[B2] === undefined && rec[ADDR]?.[TX]?.chk === 6_000);
+  }
+
   // an open row with nothing to remember this pass adds no entry, and nothing is written
   const w = world();
   await seedSend(w, { subTip: 6_000, chkTip: 6_000 });

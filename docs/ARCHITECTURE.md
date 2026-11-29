@@ -257,7 +257,8 @@ blocks. One serialized path writes the record, and a pass that began before a lo
 entries only for rows open now, of accounts that exist (an account's entry goes at its removal). A notice raised on
 another default's clock (`stuckFrom`) is read again at the main host's next reading and stands only while the main
 host's clock bears it out. With no default answering, the light client's proof of the block a user's server names
-settles a plain merge too, at most once per row per tip (test/history-clocks.test.mjs). `submitEach(rpc, send, first)` resolves with the outcome as soon as
+settles a plain merge too (never a gone one), at most once per row per tip; that memory is per account and is cleared
+with the record (test/history-clocks.test.mjs). `submitEach(rpc, send, first)` resolves with the outcome as soon as
 `decideSubmit` decides it, over the hosts it sent the transaction to. The default order sends it to every default at
 once and to a user's server only as a copy once a default accepted it, or when no default gave a definite verdict
 (accepted, duplicate, refused) by `U_WAIT_MS` or every default answered unclear, never when a default refused and none
