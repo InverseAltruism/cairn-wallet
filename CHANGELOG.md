@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A name lookup with a server of your own saved now asks that server when both Cairn servers answer with a 404 that
+  is not the name service's reply (a parked domain's page, an empty page); it ended "name lookup failed" before. The
+  name service's own "not registered" is unchanged: from Cairn's main server it refuses the name, from the second it
+  does not, and your server is not asked on it.
+
 - A send was refused when the Cairn server that listed its coins could not show the transaction a coin came from (its
   scan could not reach it, a 5xx or a timeout) and the other server could not take the send over, for example while
   the first held a payment of yours not yet mined (0.3.5). Before such a refusal, that coin's transaction is now read

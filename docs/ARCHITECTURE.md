@@ -207,7 +207,8 @@ meaning and a body that is not the route's reply (a lapsed domain's parking page
 route's 404) are a server not working, like a 5xx, so the user's server is asked (test/hosts-notworking.test.mjs).
 Route meanings stay with their routes: the main host's 404 on `/resolve` is "not registered" only as the route's reply
 (a JSON object with `ok` false that names this name or none, the resolver's body since 2026-06; a parking page's or an
-empty 404 is a server not working), another default's 404 is busy (`names.ts`), and a submit's answers are verdicts
+empty 404 is a server not working), another default's 404 is busy as the route's reply and a server not working
+otherwise (`names.ts`), and a submit's answers are verdicts
 (`submitverdict.ts`). `first` (the
 defaults, or the user's server) is chosen at the call site and never read from storage: the account reads in
 `node.ts` (a review's tip, proposals, the balance, a spend's coin list, the merge preview) pass `sources.ts`
