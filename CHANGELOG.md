@@ -13,7 +13,9 @@
 - A third Cairn server, `wallet.cairn-pool.com`, under a domain of its own (another registrar and another DNS
   operator than `cairn-substrate.com`) and run on the same machine as `clarvis.cairn-substrate.com`. It gets every
   signed transaction, as the other two do, and one block header per unlock for the comparison below; it is asked
-  for a read only after both other servers failed or had not answered within 1.5 s each. It needs no new permission.
+  for a read when both other servers failed or had not answered within 1.5 s each, and beside the second server
+  where the main server's answer is checked with another (a balance short of a payment, a refused coin selection, a
+  post or seal not yet mined). It needs no new permission.
 - While a Cairn server's block header differs from the chain the wallet holds, the main screen says under the balance
   "Cairn's servers disagree right now. Wait before a large payment.", with what was compared under Details.
 - A name lookup with a server of your own saved now asks that server when both Cairn servers answer with a 404 that

@@ -342,8 +342,9 @@ on the second host's machine); a read when the main host and the second host bot
 1.5 s each (`askHosts`); and, beside the second host, the reads above where one host's answer must not decide alone
 (a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"). With both
 healthy B gets nothing else (test/second-domain-requests.test.mjs). The fill's second source stays the second host,
-and no fixed-host request (content, sign-in, market price, domains) goes to B. B is not in `host_permissions`, so the update asks for no new permission;
-under restricted site access its requests are cross-origin, and B answers CORS on every route the wallet calls.
+and no fixed-host request (content, sign-in, market price, domains) goes to B. B is not in `host_permissions`, so the
+update asks for no new permission; under restricted site access its requests are cross-origin, and B answers CORS on
+every route the wallet calls.
 
 The zone and machine tags that count B are facts about the operator's hosting, and every installed release carries
 them for years. The operator's standing promise: `cairn-substrate.com` and `wallet.cairn-pool.com` are never served by
