@@ -39,6 +39,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "tip": return w.tip();
     case "tipVia": return w.tipVia();
     case "tipFloor": return w.tipFloor();
+    case "defaultsNotice": return null;
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
     case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);

@@ -7,8 +7,8 @@ import { flashChange, tokenEase, tokenMs } from "./motion.js";
 import { call } from "./popup-bridge.js";
 import { $ } from "./popup-dom.js";
 import { renderHistory } from "./popup-history.js";
-import { balanceState, knownNames } from "./popup-state.js";
-import { M11_BACKUP_SERVER, balanceNoteKey, viaText } from "./sentences.js";
+import { balanceState, knownNames, serverOrigin } from "./popup-state.js";
+import { M11_BACKUP_SERVER, NOTICE_BUTTONS, TONE_CLASS, balanceNoteKey, hostnameOf, noticeDay, sentenceOf, viaText } from "./sentences.js";
 
 // Send-success moment: the balance settles once (popup.css `.bal-hero.sent`), `delay` ms from now (once the closing sheet
 // has cleared the hero); display only, reduced-motion aware.
@@ -112,6 +112,7 @@ export async function refreshBalance(settleIn = 0) {
     const noteKey = balanceNoteKey(b);
     note.textContent = noteKey === "M12" ? viaText(String(b.host.origin)) : noteKey === "M11" ? M11_BACKUP_SERVER : "";
     note.hidden = noteKey === null;
+    void paintNotice(noteKey === "M12");
     const next = Number(b.confirmed);
     const from = balanceState.last;
     balanceState.last = next; balanceState.stale = false;
@@ -135,7 +136,28 @@ export async function refreshBalance(settleIn = 0) {
       requestAnimationFrame(step);
     }
   }
-  catch { if (seq === balSeq) balanceFailed(); }
+  catch { if (seq === balSeq) { balanceFailed(); void paintNotice(false); } }
+}
+// [M13], [M13_DOWN] or [M14] once Cairn's servers have failed every read for 7 days (core/silence.ts), asked after each
+// balance read, the latest read the notice weighs; `answered`: the saved server answered it ([M12]). Memory and storage
+// only: no request.
+$("silence-add").textContent = NOTICE_BUTTONS.add;
+$("silence-help").textContent = NOTICE_BUTTONS.help;
+$("silence-add").addEventListener("click", () => { $("btn-settings").click(); ($("server-url") as HTMLInputElement | null)?.focus(); });
+let noticeSeq = 0;
+async function paintNotice(answered: boolean) {
+  const seq = ++noticeSeq;
+  const since: number | null = await call("defaultsNotice").catch((e: unknown) => { console.warn("[popup] the notice was not read:", e); return null; });
+  if (seq !== noticeSeq) return;
+  const box = $("silence") as HTMLElement;
+  box.hidden = typeof since !== "number";
+  if (typeof since !== "number") return;
+  const key = !serverOrigin ? "M14" : answered ? "M13" : "M13_DOWN";
+  const s = sentenceOf(key, undefined, { host: serverOrigin ? hostnameOf(serverOrigin) : "", day: noticeDay(since) });
+  box.className = TONE_CLASS[s.tone];
+  box.dataset.line = key;
+  $("silence-text").textContent = s.text;
+  ($("silence-actions") as HTMLElement).hidden = key !== "M14";
 }
 // A failed read: the last balance this popup read for the account, dimmed, with a caption that says so; with none, the
 // caption alone in the amount's place. The refresh button beside it is the retry.

@@ -5,6 +5,7 @@ import type { NameCheck } from "./popup-namecheck.js";
 export let currentRpc = "";
 export let currentExplorer = "cairn"; // selected block explorer (preset id or custom base) for activity/address links
 export let siteApi = "";   // the Cairn site base (for the /trade deep-link in the names list)
+export let serverOrigin: string | null = null;   // the user's saved server, or none
 // ── frozen review snapshots (WYSIWYS) ──────────────────────────────────────────────────────────
 // ONE owner for every primed value-moving review: `reviewed` (token send; set when the confirm panel
 // opens, signed verbatim on Confirm; `name` is the .csd name typed, re-resolved at confirm so it can't
@@ -40,6 +41,7 @@ export function setEndpoints(st: any) {
   currentRpc = st.rpc || "";
   currentExplorer = st.explorer || "cairn";
   siteApi = st.api || "";
+  serverOrigin = typeof st.server?.origin === "string" ? st.server.origin : null;
 }
 export function setCurAddr(addr: string) { curAddr = addr; }
 export function nextAccountGen() { acctGen++; listGen++; }

@@ -10,6 +10,8 @@ import { fillTargetOf } from "./core/fillpreflight.js";
 import { prequeueRefusal } from "./core/prequeue.js";
 import { sendFields, revealFields } from "./core/signfields.js";
 import { opaqueOrigin } from "./core/origin.js";
+import { setDefaultsRecorder } from "./core/hosts.js";
+import { silenceRecorder } from "./core/silence.js";
 
 const chrome: any = (globalThis as any).chrome;
 // session store (chrome.storage.session, in-RAM) lets an unlocked wallet survive MV3 SW idle-kills.
@@ -24,6 +26,9 @@ const wallet = new Wallet(chromeStore(), chromeSessionStore());
 // production (build.mjs defines no such flag and the service-worker global is clean).
 if ((globalThis as { __CAIRN_TEST__?: unknown }).__CAIRN_TEST__) (globalThis as { __cairnBgWallet?: unknown }).__cairnBgWallet = wallet;
 const ready = wallet.init();
+// How each read ends for Cairn's servers, kept for the main screen's notice (core/silence.ts).
+const silence = silenceRecorder(chromeStore());
+setDefaultsRecorder(silence.note);
 
 // pending dApp approvals: id -> {origin, method, params, resolve}
 type Pending = { origin: string; method: string; params: any; resolve: (v: any) => void; first: boolean };
@@ -219,6 +224,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "epoch": return wallet.epoch();
     case "tip": return wallet.tip();
     case "tipVia": return wallet.tipVia(); // the tip and the user's server's origin when it gave it, for [M12] (READ_ONLY)
+    case "defaultsNotice": return silence.notice(); // [M13], [M14]: memory and storage only (popup-only, READ_ONLY)
     case "tipFloor": return wallet.tipFloor(); // M11/B5b: PoW-backed floor for review-side fee clamping (popup-only; READ_ONLY so it never extends the idle lock)
     case "send": return wallet.send(args[0], args[1], args[2], args[3], args[4]); // args[3] = expectSigner (A1 popup snapshot), args[4] = the name
     // popup-only coin maintenance (deliberately NOT in DAPP_METHODS; a dApp must not restructure the user's coins)
@@ -437,7 +443,7 @@ const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd"
 // defeating the 15-min idle lock (WL-1/R19). Genuine user actions (unlock/send/propose/…)
 // still touch(). The DENY-list is intentionally conservative; anything NOT listed here
 // (i.e. any write/sign/settings method) keeps extending the unlock as before.
-const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "prewarmSpv", "dismissRpcNotice"]);
+const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "prewarmSpv", "dismissRpcNotice", "defaultsNotice"]);
 
 // dApp request → queue for approval and pop a MetaMask-style approval window.
 let approveWinId: number | null = null; // track the approval popup so we can raise it for queued requests

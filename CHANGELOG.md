@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- When every read of Cairn's servers has failed for 7 days of use, the last one included, the main screen says "Cairn's
+  servers are unreachable since 12 March 2027. Add a server to keep using the wallet." with "Add a server" and "What
+  is this?" (a page in the wallet on what a server is, how to add one and what it sees), or "Cairn's servers are
+  unreachable. Using node.example.org." when a saved server answered the balance ("Cairn's servers and
+  node.example.org are unreachable." when it did not). A read made offline or answered with a 429 moves nothing, a
+  parked domain's page counts as a failure, an answer from Cairn's servers ends the count, and 3 days with no failed
+  read start it again, so a wallet left unused for a week shows nothing on its first failed read. One stored key holds
+  the count's first and latest failed read.
 - The SPV anchor table gains the entry at 151,551 (`0x000000000000191f...62eecb94`) from csd-anchors 0.1.2, so a fresh
   install and a name check after a browser start begin 4,096 blocks closer to the tip.
 - A name lookup with a server of your own saved now asks that server when both Cairn servers answer with a 404 that
