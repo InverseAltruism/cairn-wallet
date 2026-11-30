@@ -71,7 +71,7 @@ let fetchDelayMs = 0;
 globalThis.fetch = async (url) => {
   if (!/\/cairnx\/name\//.test(String(url))) throw new Error("unexpected fetch: " + url);
   if (fetchDelayMs) await sleep(fetchDelayMs);
-  return nameRecord == null ? { status: 404, ok: false, json: async () => null } : { status: 200, ok: true, json: async () => nameRecord };
+  return nameRecord == null ? { status: 404, ok: false, json: async () => ({ ok: false, error: "unregistered name" }) } : { status: 200, ok: true, json: async () => nameRecord };
 };
 
 const approveBtn = () => registry.get("btn-approve");

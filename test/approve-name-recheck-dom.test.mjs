@@ -27,7 +27,7 @@ globalThis.fetch = async (url) => {
   const u = String(url);
   asked.push(u.startsWith(CLARVIS_TRADE_API) ? "A2" : u.startsWith(DEFAULT_TRADE_API) ? "A1" : u);
   const rec = u.startsWith(CLARVIS_TRADE_API) ? other : main;
-  return rec == null ? { status: 404, ok: false, json: async () => null } : { status: 200, ok: true, json: async () => rec };
+  return rec == null ? { status: 404, ok: false, json: async () => ({ ok: false, error: "unregistered name" }) } : { status: 200, ok: true, json: async () => rec };
 };
 const RENEW = buildNameRenew({ name: "satoshi" });
 const req = (id) => ({ id, method: "propose", origin: "https://cairn-substrate.com", params: { domain: CAIRNX_DOMAIN, uri: RENEW.uri, payloadHash: RENEW.payloadHash, fee: 1_000_000, outputs: [{ to: TREASURY_ADDR, value: 100_000_000 }] } });

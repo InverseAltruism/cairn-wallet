@@ -92,7 +92,7 @@ globalThis.fetch = async (url) => {
   if (!/\/cairnx\/name\//.test(String(url))) throw new Error("unexpected fetch: " + url);
   if (fetchDelayMs) await new Promise((r) => setTimeout(r, fetchDelayMs));
   return nameRecord == null
-    ? { status: 404, ok: false, json: async () => null }
+    ? { status: 404, ok: false, json: async () => ({ ok: false, error: "unregistered name" }) }
     : { status: 200, ok: true, json: async () => nameRecord };
 };
 
