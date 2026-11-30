@@ -5,7 +5,8 @@
 //       when a new lookup of the name starts; a served lapse carries its flag;
 //   (3) nameCheck sends nothing (no fetch);
 //   (4) only the latest lookup of a name notes its answer (a late answer of an earlier one is dropped), and the answers
-//       are cleared when the name service or an endpoint changes, on lock and on reset.
+//       are cleared when the name service or an endpoint changes, on lock and on reset;
+//   (5) the check toward [A18]'s lift is cleared with them (RED-FIRST: on 631d846 setTradeApi and lock keep it).
 // RED-FIRST: on the commit before this one, the source has no syncProgress and the wallet no nameCheck: all fail.
 // Run: node --import tsx test/name-check-progress.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -114,5 +115,13 @@ console.log("4. lookups in order, and the answers cleared");
   queue.push(NEW);
   void w.resolveName("alice"); await tick(); held.at(-1)(); await tick();
   check("(4e) honest: a lookup after the clear notes its answer as before", w.nameCheck("alice").served?.addr === NEW);
+  // (5) the check toward [A18]'s lift goes with the served answer: every clear above drops it too.
+  for (const [label, act] of [...clears, ["reset", () => w.reset()]]) {
+    const watch = w.nameIo.liftWatch("alice");
+    watch.landed = "lifted";
+    const before = w.nameCheck("alice").lift;
+    await act(3);
+    check(`(5) ${label}: the lift's check is cleared with the answer (${before} -> ${w.nameCheck("alice").lift})`, before === "lifted" && w.nameCheck("alice").lift === null);
+  }
 }
 done("name-check-progress");

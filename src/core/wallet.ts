@@ -213,7 +213,8 @@ export class Wallet {
   async setTradeApi(u: string) {
     if (u && !fixedHostAllowed(u)) throw new Error("trade API " + API_LOCAL_ERR);
     const next = u || DEFAULT_TRADE_API;
-    if (next !== this.tradeApi) this.servedNames.clear();   // a served answer belongs to the name service that gave it
+    // a served answer and its lift check belong to the name service that gave it
+    if (next !== this.tradeApi) { this.servedNames.clear(); this.liftWatches.clear(); }
     this.tradeApi = next; await this.store.set("tradeApi", this.tradeApi);
   }
   // The user's server (userserver.ts), saved only after a check recognised it; its host joins sources.ts's list.
@@ -510,7 +511,7 @@ export class Wallet {
 
   async lock(): Promise<void> {
     this.accts = null; this.vaultKey = null; this.salt = ""; this.iter = 0; this.mnemonic = null; this.nextIndex = 0;
-    this.servedNames.clear();
+    this.servedNames.clear(); this.liftWatches.clear();
     // W4 (AW-SEAL-LOCK-1): lock() no longer wipes the parked arrays. `pendingSeals` holds a PAID commit's
     // reveal nonce (already vault ciphertext at the park site) and `pendingHist` holds the parked history
     // rows behind the double-pay backstop; both are the only copy after a failed storage write, so an idle
@@ -963,7 +964,8 @@ export class Wallet {
   };
   // The latest verification's check toward the [A18] lift, per name; cleared with the served answers.
   private liftWatches = new Map<string, LiftWatch>();
-  // The served answer per name, from the latest resolve of it only (`seq`); cleared on an endpoint change and on lock.
+  // The served answer per name, from the latest resolve of it only (`seq`); cleared on an endpoint or name-service
+  // change and on lock.
   private servedNames = new Map<string, { seq: number; served: ServedName | null }>();
   private servedSeq = 0;
   // What the send review shows while resolveName runs (popup-only, READ_ONLY_METHODS): the served answer once it
