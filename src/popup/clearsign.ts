@@ -8,6 +8,7 @@ import type { NameFetchResult } from "../core/namegate.js";
 import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFields, sealFields, sendFields } from "../core/signfields.js";
 import { siwcFieldsFor, ANY_ACCOUNT } from "../core/siwcparams.js";
 import { opaqueOrigin } from "../core/origin.js";
+import { nameKeyOf } from "./sentences.js";
 // the v2.5 registration-window constants are vendored but not re-exported by core/cairnx.ts; take
 // them straight from the bundle (same reviewed bytes the resolver replays; typed in cairnx-spv.d.ts)
 
@@ -933,40 +934,32 @@ export function warningCandidates(recipients: Recipient[]): Check[][] {
 // the original strong caution. Either way the resolved FULL address stays the unmissable thing the user
 // confirms. (The name is regex-constrained at resolution, but escape it anyway; defense in depth.)
 type NameInfo = { sources?: number; disagree?: boolean; soleSource?: boolean; viaFill?: boolean };
-type NameBranch = "viaFill" | "soleSource" | "disagree" | "agree" | "oneSource" | "unverified";
-// Which caution a name resolution gets. viaFill is checked before (and independent of) `verified`, so a name bought
-// through a fill never reads as verified; soleSource before disagree and agree, so a lone source never reads as
-// servers agreeing.
-function nameBranch(verified: boolean | undefined, info?: NameInfo): NameBranch {
-  if (info?.viaFill) return "viaFill";
-  if (!verified) return "unverified";
-  if (info?.soleSource) return "soleSource";
-  if (info?.disagree) return "disagree";
-  return (info?.sources ?? 1) >= 2 ? "agree" : "oneSource";
-}
+// Which caution a name resolution gets is the name line's key (sentences.ts nameKeyOf): a name bought through a fill
+// never reads as verified, and a lone source never reads as servers agreeing.
 export function nameCautionHtml(name: string, verified?: boolean, info?: NameInfo): string {
   const n = escapeHtml(String(name));
-  switch (nameBranch(verified, info)) {
+  switch (nameKeyOf({ verified, ...info })) {
     // NSPV-CLAIMCAP-1 (H1): the records are chain-backed, but ownership was set by an on-chain offer fill whose
     // validity depends on state outside this name's history (a global open-lane claim cap, or a name-for-token
     // buyer's global balance), which a name-scoped proof cannot reconstruct.
-    case "viaFill":
+    case "A10":
       return `<b><code>${n}.csd</code> was acquired by an on-chain purchase (offer fill).</b> The wallet SPV-verified the records, but ownership set by a fill can hinge on chain state <b>outside</b> this name's own history, which a name-scoped proof cannot verify, so the address is <b>not</b> shown as chain-verified. Confirm the <b>To</b> address out-of-band before sending.`;
     // NS-1: one source alone recovered the winner (the union failed). The address shown is still the chain-proven
     // winner; this only stops the badge from asserting multi-source verification.
-    case "soleSource":
+    case "A11_SOLE":
       return `<b><code>${n}.csd</code>: only one name source could prove this address.</b> The wallet SPV-verified the records, but a single source (which could be hostile or stale) alone decided the address and it is <b>not</b> independently corroborated. Confirm the <b>To</b> address out-of-band before sending.`;
     // A source's claim disagreed with the SPV-proven union winner, or reported the name unregistered (a lagging
     // second resolver, typically).
-    case "disagree":
+    case "A12":
       return `<b><code>${n}.csd</code>: sources disagree.</b> The wallet SPV-verified the records, but one name source's answer did <b>not</b> match what the chain proves across the others (or reported the name unregistered). A source may be hostile, stale, or still indexing. The <b>To</b> address shown is the chain-proven winner, but <b>double-check it out-of-band</b> before any sizable send.`;
     // Two or more sources agreed. They share one operator (cairn-substrate.com and clarvis), so against record
     // withholding the residual is the single-source one: never claim independence here.
-    case "agree":
+    // (A13, A18, A20 and A4 are lines shown in place of this paragraph: their keys never come from `info` alone)
+    case "A8": case "A13_LOW": case "A13": case "A18": case "A20":
       return `<b><code>${n}.csd</code>: chain-backed, ${info!.sources} name servers agree.</b> The wallet SPV-verified that this address is backed by signed, mined records. Those name servers currently share one operator, so they do not yet rule out that operator hiding a later transfer or competing claim. For any sizable send, confirm the full <b>To</b> address out-of-band.`;
-    case "oneSource":
+    case "A11":
       return `<b><code>${n}.csd</code>: chain-backed (1 source).</b> The wallet SPV-verified that this address is backed by signed, mined records, but only one name source answered, and a single source could still <b>hide</b> a later transfer or a competing claim. For any sizable send, confirm the full <b>To</b> address out-of-band.`;
-    case "unverified":
+    case "A9": case "A4":
       return `<b>Sending to <code>${n}.csd</code>: verify the full address below.</b> The address was supplied by the name service and could <b>not</b> be verified on-chain right now; a malicious or intercepted server could substitute it. Confirm the <b>To</b> address is the correct owner of <code>${n}.csd</code> before sending.`;
   }
 }
@@ -981,7 +974,7 @@ export function nameCheck(rr: NameInfo & { name?: string | null; badge?: string;
   if (rr.linesHtml?.length) return rr.linesHtml.map((html) => ({ tier: "caution" as const, html }));
   const above = (rr.aboveHtml ?? []).map((html) => ({ tier: "caution" as const, html }));
   const info = { sources: rr.sources, disagree: rr.disagree, soleSource: rr.soleSource, viaFill: rr.viaFill };
-  const ok = nameBranch(rr.verified, info) === "agree" && !rr.lowDepth && !rr.partly;   // [A18] is amber
+  const ok = nameKeyOf({ verified: rr.verified, ...info, lowDepth: rr.lowDepth, partly: rr.partly }) === "A8";   // [A18] is amber
   const badge = rr.badge ? `<span class="check-line">${escapeHtml(rr.badge)}</span>` : "";
   return [...above, { tier: ok && !above.length ? "ok" : "caution", html: nameCautionHtml(rr.name, rr.verified, info) + badge }];
 }

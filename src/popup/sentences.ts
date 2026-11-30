@@ -6,8 +6,8 @@
 export type Tone = "grey" | "amber" | "red";
 export type Sentence = { text: string; tone: Tone; details: string };
 /** The variable parts a line or its Details names, already formatted by the caller: `{amount}` and `{cap}` are
- *  "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240". */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string };
+ *  "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{host}` a server's hostname. */
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
@@ -51,6 +51,11 @@ export const SENTENCES = {
   A17: { text: "This name could not be checked. Make sure the address is right.", tone: "amber", details: "The SPV check had not finished when the user chose to go on." },
   A18: { text: "New name, only partly verified. Check the address before a large payment.", tone: "amber", details: "Registered after this release's newest table entry; Cairn's 2 servers agree and the wallet has no older record to check them against." },
   A19: { text: "{name} points to a different address than when you last paid it. Continue only if you expected this.", tone: "amber", details: "The address differs from the one in this wallet's last send to the name." },
+  // [A20]: the user's server is asked for a name only when no Cairn server answered; [M12] names the deciding host until
+  // the server field names the saved one.
+  // Proposed 2026-11-29 for the owner's signature.
+  A20: { text: "Only {host} confirmed this; Cairn's servers are silent. Be careful if someone asked you to add this server.", tone: "amber", details: "The server you added is the only one behind this address; no Cairn server answered for this name." },
+  M12: { text: "via {host}", tone: "grey", details: "The balance was read from the server you added." },
   Q3: { text: "Could not publish the reveal. Try again later.", tone: "grey", details: "The core's code, or the content API's HTTP status." },
   Q4: { text: "This account has no matching sealed claim. Check you are on the account that sealed it.", tone: "red", details: "SEAL_UNKNOWN: no local seal with that txid in this account." },
   Q5: { text: "Could not check that this seal has landed. If it has not, revealing now makes your text public before it is sealed.", tone: "amber", details: "SEAL_UNPROVEN: a server says the commit is mined, but its txid was not found in the verified block at any height a server named (no height, a block without it, or headers or a block that could not be read). Nothing was revealed; Reveal anyway reveals it." },
@@ -107,8 +112,39 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
  *  machine code's shape, never a server's text. */
 export function sentenceOf(key: SentenceKey, code?: unknown, vars: Vars = {}): Sentence {
   const s: Sentence = SENTENCES[key];
-  const fill = (t: string) => t.replace(/\{(amount|cap|name|pct|blocks)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
+  const fill = (t: string) => t.replace(/\{(amount|cap|name|pct|blocks|host)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
   const details = fill(s.details);
   return { ...s, text: fill(s.text), details: typeof code === "string" && CODE_SHAPE.test(code) ? `${details} (${code})` : details };
 }
 const CODE_SHAPE = /^[A-Z][A-Z0-9_]{0,47}$/;
+
+/** A send review's name line, by the copy sheet's tags. A11_SOLE (one server's own records alone proved the address) and
+ *  A13_LOW (fewer than NAME_SAFE_DEPTH confirmations) keep their own texts of today until the sheet's words are signed. */
+export type NameKey = "A9" | "A10" | "A4" | "A20" | "A11_SOLE" | "A12" | "A13" | "A18" | "A13_LOW" | "A11" | "A8";
+/** What the name line is chosen from: a resolution as the popup holds it (`partly`: completed above the newest table entry
+ *  with no lift; `replaced`: [A13] from an adopted branch; `lowDepth`: below NAME_SAFE_DEPTH). */
+export type NameState = { verified?: boolean; viaFill?: boolean; lapseUnconfirmed?: boolean; addrProven?: boolean; userAlone?: { origin: string } | null; soleSource?: boolean; disagree?: boolean; sources?: number; partly?: boolean; replaced?: boolean; lowDepth?: boolean };
+/** The name line's key, one choice in this order: [A9], [A10], [A4], then [A20], A11_SOLE, [A12], [A13] or
+ *  [A18], [A11], A13_LOW, [A8]. A11_SOLE sits before [A12] as today's sole-source text does (a recovery always flags a
+ *  disagreement), and A13_LOW after [A11] as today's two-server low-depth text does. */
+export function nameKeyOf(r: NameState): NameKey {
+  const lapse = r.lapseUnconfirmed === true;
+  // an unconfirmed lapse on the address the name's own records gave stands alone ([A4]); on a served one [A9] or [A10] leads
+  if (!(lapse && r.addrProven === true)) {
+    if (r.viaFill) return "A10";
+    if (!r.verified) return "A9";
+  }
+  if (lapse) return "A4";
+  if (r.userAlone) return "A20"; // MUTATE_KEY_ALONE
+  if (r.soleSource) return "A11_SOLE";
+  if (r.disagree) return "A12";
+  if (r.partly) return r.replaced ? "A13" : "A18";
+  if ((r.sources ?? 1) < 2) return "A11";
+  return r.lowDepth ? "A13_LOW" : "A8";
+}
+/** The note beside a balance: [M12] when the user's server answered it, [M11] when Cairn's second server did. */
+export function balanceNoteKey(b: { via?: unknown; host?: { role?: unknown } | null } | null | undefined): "M12" | "M11" | null {
+  return b?.host?.role === "user" ? "M12" : b?.via === "backup" ? "M11" : null;
+}
+/** A server's hostname for {host}, from its origin. */
+export const hostnameOf = (origin: string): string => { try { return new URL(origin).hostname; } catch { return String(origin); } };

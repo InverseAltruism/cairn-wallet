@@ -75,6 +75,10 @@ let submitting = false;
 // ([A4]): their next Confirm signs the reviewed address without a second look-up. A new review is a new snapshot, so it
 // is checked again.
 const recheckWaived = new WeakSet<object>();
+// Reviews whose Confirm was pressed: their warning rows are the re-check's from then on, and nothing paints them again.
+const confirmPressed = new WeakSet<object>();
+/** Whether `snap` is still the review's first state: shown, and its Confirm not pressed. */
+export const reviewUntouched = (snap: object): boolean => !confirmPressed.has(snap); // MUTATE_REPAINT_AFTER_CONFIRM
 // `check`: the review was armed by "Send without check" on the name service's answer, while this check ran.
 // `lapseShown`: the Review showed [A4].
 type Snapshot = { to: string; name?: string | null; verified?: boolean; lapseShown?: boolean; check?: NameCheck | null };
@@ -83,6 +87,7 @@ export async function runConfirm<S extends Snapshot>(f: SendFlow, review: { read
   const btn = $(f.ids.button) as HTMLButtonElement;
   if (!snap || btn.disabled) return;
   btn.disabled = true;
+  confirmPressed.add(snap);
   const gen = ++confirmGen;
   const writes = statusWrites();
   // a name recipient is re-resolved at sign-time (XREPO-1): another address refuses ([A14]), a proven lapse refuses

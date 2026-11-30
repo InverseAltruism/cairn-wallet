@@ -1,7 +1,8 @@
 // 0.2.70 hint-set confirm (advisor 2.4): skip merkle/prevout only on a clean cached union
 // when sorted (txid,height) pairs match, no source served lapsed:true, header hashes are
-// unchanged, and the short TTL / tip-epoch bound still holds. Recompute disagree/sources
-// from the fresh claims. Never cache/skip M12 recovered / soleSource (pinned at the write site).
+// unchanged, and the short TTL / tip-epoch bound still holds. The skip's disagree and sources are the verdict derived
+// again over the fresh answers (nameverdict.ts), checked through confirmName below. Never cache/skip M12 recovered /
+// soleSource (pinned at the write site).
 import "./helpers/backup-host.mjs";
 import { evaluateHintSetSkip, hintPairsEqual, sortHintPairs, HINTSET_TTL_MS } from "../src/core/namecache.ts";
 import { Wallet } from "../src/core/wallet.ts";
@@ -18,6 +19,7 @@ const HASHES = { 33700: "0xhash33700", 33712: "0xhash33712" };
 const cache = {
   name: "alice", pairs: PAIRS, hashes: HASHES, addr: "0x" + "ab".repeat(20),
   owner: "0x" + "ab".repeat(20), via: "nset", depth: 8, ts: 1_000_000, epoch: 100,
+  used: PAIRS.map((p) => p.txid), kept: { disagree: false, sources: 2 },
 };
 const claims = [{ addr: cache.addr }, { addr: cache.addr }];
 const hashAt = async (h) => HASHES[h] ?? null;
@@ -26,16 +28,16 @@ console.log("evaluateHintSetSkip (advisor 2.4):");
 
 await okA("clean set + hashes + epoch + TTL → skip", async () => {
   const v = await evaluateHintSetSkip({ cache, pairs: PAIRS, claims, conflict: false, existenceDisagree: false, belowFloor: false, now: cache.ts + 1_000, epoch: 100, hashAt });
-  return v.skip === true && v.sources === 2 && v.disagree === false;
+  return v.skip === true;
 });
 
-await okA("recomputes disagree from a fresh claim mismatch even on skip", async () => {
+await okA("a fresh claim mismatch does not refuse the skip (the derived verdict flags it)", async () => {
   const v = await evaluateHintSetSkip({
     cache, pairs: PAIRS,
     claims: [{ addr: cache.addr }, { addr: "0x" + "ee".repeat(20) }],
     conflict: false, existenceDisagree: false, belowFloor: false, now: cache.ts + 1_000, epoch: 100, hashAt,
   });
-  return v.skip === true && v.disagree === true && v.sources === 2;
+  return v.skip === true;
 });
 
 await okA("sorted (txid,height) compare is order-insensitive", async () => {
@@ -113,13 +115,17 @@ console.log("Wallet.confirmName skip (no merkle on the cheap path):");
     prevoutScriptPubkey: async () => { merkleHits.n++; throw new Error("prevout must not run on skip"); },
     hashAt: async (h) => HASHES[h] ?? null,
   };
+  let claimOf = () => TARGET;
+  const histories = [];
   globalThis.fetch = async (url) => {
     const u = String(url);
     if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 33800 }) };
     if (u.includes("/cairnx/name-history/")) {
+      histories.push(u);
+      const addr = claimOf(u);
       return {
         ok: true, status: 200,
-        json: async () => ({ ok: true, events: PAIRS, resolve: { addr: TARGET, owner: TARGET, via: "nset" } }),
+        json: async () => ({ ok: true, events: PAIRS, resolve: { addr, owner: addr, via: "nset" } }),
       };
     }
     return { ok: false, status: 500, json: async () => ({}) };
@@ -129,6 +135,13 @@ console.log("Wallet.confirmName skip (no merkle on the cheap path):");
     ok("confirmName skip returns the cached proven addr (verified)", r.ok === true && r.addr === TARGET && r.verified === true);
     ok("confirmName skip did not touch merkle/prevout", merkleHits.n === 0);
     ok("confirmName skip recomputes sources from the fresh histories", r.sources === 2);
+    ok("confirmName skip: the fresh claims agree, no disagreement", r.disagree === false);
+    // one source now claims another address: the skip still reads no block and flags the disagreement
+    const second = histories.at(-1);
+    claimOf = (u) => (u === second ? "0x" + "ee".repeat(20) : TARGET);
+    w.nameHintCacheForTest().set("alice", { ...cache, addr: TARGET, ts: Date.now(), epoch: Math.floor(33800 / 30) });
+    const m = await w.confirmName("alice");
+    ok(`confirmName skip recomputes disagree from a fresh claim mismatch (disagree ${m.disagree}, sources ${m.sources}, ${merkleHits.n} merkle reads)`, m.ok === true && m.verified === true && m.disagree === true && m.sources === 2 && merkleHits.n === 0);
   } finally { globalThis.fetch = origFetch; }
 }
 

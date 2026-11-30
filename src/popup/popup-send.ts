@@ -5,8 +5,8 @@ import { call } from "./popup-bridge.js";
 import { $, msg, val } from "./popup-dom.js";
 import { balanceState, beginReview, curAddr, reviewCurrent, reviewState } from "./popup-state.js";
 import { openPanel } from "./popup-panels.js";
-import { resolveRecipient, setNameRow, recipientChecks } from "./popup-recipient.js";
-import { CSD_FLOW, teardownReview, armReview, reviewButtons, composeSendWarning, setWarn, runConfirm, watchUncheckedReview } from "./popup-sendflow.js";
+import { resolveRecipient, setNameRow, recipientChecks, repaintOnLift, type Recipient } from "./popup-recipient.js";
+import { CSD_FLOW, teardownReview, armReview, reviewButtons, composeSendWarning, setWarn, runConfirm, watchUncheckedReview, reviewUntouched } from "./popup-sendflow.js";
 import { CSD_CHECK_UI, type NameCheck } from "./popup-namecheck.js";
 
 $("btn-send-t").addEventListener("click", () => { openPanel("send-form"); resetMax(); updateSendEstimate(); });
@@ -102,14 +102,18 @@ async function reviewSend(check: NameCheck | null) {
   // Same rule as the approval window: a negative balance-after keeps Confirm down (the engine's
   // INSUFFICIENT refusal stays the backstop). An unreadable balance does not block.
   const short = !!b && Number(b.confirmed) - amt - SEND_FEE < 0;
-  const warn = composeSendWarning(lookalike, firstTime, nameCheck(rr), CSD_FLOW.noun, redirectName);
-  setWarn($("c-warn") as HTMLElement, short ? [{ tier: "danger", html: escapeHtml(balanceShortNote("Go back")) }, ...warn] : warn);
+  const paintWarn = (r: Recipient) => {
+    const warn = composeSendWarning(lookalike, firstTime, nameCheck(r), CSD_FLOW.noun, redirectName);
+    setWarn($("c-warn") as HTMLElement, short ? [{ tier: "danger", html: escapeHtml(balanceShortNote("Go back")) }, ...warn] : warn);
+  };
+  paintWarn(rr);
   // freeze the reviewed values; confirm signs THIS, not the live (still-visible) inputs
   // signer snapshot (A1/POPUP-SEND-RACE-2): see the token-review note; same race, same backstop.
   const snap = { to, amt, name: rr.name ?? null, verified: rr.verified, lapseShown: rr.lapseUnconfirmed === true, signer: curAddr, check: rr.unchecked ?? null }; // verified for the L7 confirm-time regression check
   reviewState.reviewedSend = snap;
   armReview(CSD_FLOW, short, reviewButtons(!!redirectName, rr.lapseUnconfirmed, !!rr.unchecked));
   if (snap.check) watchUncheckedReview(CSD_FLOW, () => reviewState.reviewedSend, snap);
+  repaintOnLift(rr, () => reviewState.reviewedSend === snap && reviewUntouched(snap), paintWarn);
 }
 // Back: keep the draft, refresh nothing (only success clears/refreshes). On a review armed by "Send without check" it
 // reads "Wait" and goes back to the same check.

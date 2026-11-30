@@ -3,6 +3,8 @@
 // (approve.ts); the wallet re-derives it before it signs its own renew and set primary (wallet.ts), so a review primed
 // earlier cannot pay a fee the resolver would ignore.
 
+import { TRADE_PATH, hostList, routeOf } from "./sources.js";
+
 /** The name service's answer: a record, a clean 404 (`record: null`), or no usable answer (`failed`). */
 export type NameFetchResult =
   | { failed: true }
@@ -20,6 +22,35 @@ export async function readNameRecord(get: (path: string) => Promise<Response>, n
     if (res.ok) { const j = await res.json().catch(() => null); if (j && typeof j === "object") return { record: j }; }
   } catch { /* unreachable or timed out: not definitive, so the caller fails open */ }
   return { failed: true };
+}
+
+/** The other default host's trade route beside `tradeApi`, when that is a default host's; else null. */
+export function otherDefaultTrade(tradeApi: string): string | null {
+  const routes = hostList().filter((h) => h.role === "default").map((h) => routeOf(h, TRADE_PATH));
+  const own = String(tradeApi || "").replace(/\/$/, "");
+  return routes.includes(own) ? routes.find((r) => r !== own) ?? null : null;
+}
+
+/** The record for a name action, checked before a clean 404 stands: the other default host's record (`other`, never the
+ *  user's server), then the name's own verified records (`records`, the background's name verification). Both share one
+ *  NAME_READ_TIMEOUT_MS past the first read's 404; a 404 stands only when neither host knows the name and the records
+ *  prove none by then. Verified records give the record their owner. A failed first read is as before. */
+export async function readNameRecordChecked(get: (path: string) => Promise<Response>, other: ((path: string) => Promise<Response>) | null, records: () => Promise<{ ok?: boolean; verified?: boolean; owner?: unknown } | null>, name: string): Promise<NameFetchResult> {
+  const first = await readNameRecord(get, name);
+  if (first.failed || first.record !== null) return first;
+  const until = Date.now() + NAME_READ_TIMEOUT_MS; // MUTATE_ONE_DEADLINE
+  const second = other ? await by(until, readNameRecord(other, name)) : null;
+  if (second && !second.failed && second.record !== null) return second;
+  const v = Date.now() < until ? await by(until, records()) : null;
+  return v?.ok === true && v.verified === true && typeof v.owner === "string" ? { record: { owner: v.owner } } : { record: null }; // MUTATE_GATE_404
+}
+
+/** `p`'s value, or null once `until` passed first or when it rejects. */
+function by<T>(until: number, p: Promise<T>): Promise<T | null> {
+  return new Promise((res) => {
+    const t = setTimeout(() => res(null), Math.max(0, until - Date.now()));
+    p.then((x) => { clearTimeout(t); res(x); }, () => { clearTimeout(t); res(null); });
+  });
 }
 
 // Both records ride a fee (nrenew the treasury renewal fee, nset the 0.25 CSD anchor) that is spent when the resolver

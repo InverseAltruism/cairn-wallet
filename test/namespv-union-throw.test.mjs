@@ -47,7 +47,8 @@ await test("a source whose hint the chain refutes does not abort the union: solo
   assert.equal(r.recovered, true);
   assert.equal(r.soleSource, true);
   assert.equal(r.disagree, true);
-  assert.equal(r.sources, 2);
+  // one source's own records proved it: one machine (the poisoner's records were no part of the proof)
+  assert.equal(r.sources, 1);
 });
 
 await test("a block read that keeps failing is fail-closed, with no server's subset in its place", async () => {

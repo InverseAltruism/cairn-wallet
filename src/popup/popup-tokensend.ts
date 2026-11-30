@@ -5,8 +5,8 @@ import { call } from "./popup-bridge.js";
 import { $, msg, val } from "./popup-dom.js";
 import { beginReview, curAddr, reviewCurrent, reviewState, type ViewBind, bindView, viewCurrent } from "./popup-state.js";
 import { dropStaleView, openPanel } from "./popup-panels.js";
-import { resolveRecipient, setNameRow, recipientChecks } from "./popup-recipient.js";
-import { TOKEN_FLOW, teardownReview, armReview, reviewButtons, composeSendWarning, setWarn, runConfirm, watchUncheckedReview } from "./popup-sendflow.js";
+import { resolveRecipient, setNameRow, recipientChecks, repaintOnLift, type Recipient } from "./popup-recipient.js";
+import { TOKEN_FLOW, teardownReview, armReview, reviewButtons, composeSendWarning, setWarn, runConfirm, watchUncheckedReview, reviewUntouched } from "./popup-sendflow.js";
 import { TOKEN_CHECK_UI, type NameCheck } from "./popup-namecheck.js";
 
 // ── send a CairnX token: recipient + amount → review (ticker/amount/to/fee) → sign ──
@@ -72,7 +72,8 @@ async function reviewTokenSend(check: NameCheck | null) {
   $("tc-amt").textContent = tokenAmountBothScales(base, sheet.decimals, sheet.ticker);
   $("tc-fee").textContent = fmtCsd(CAIRNX_FEE);
   // A .csd token send ALWAYS carries the name-service-trust caution (XREPO-1), same as a CSD send.
-  setWarn($("tc-warn") as HTMLElement, composeSendWarning(lookalike, firstTime, nameCheck(rr), TOKEN_FLOW.noun, redirectName));
+  const paintWarn = (r: Recipient) => setWarn($("tc-warn") as HTMLElement, composeSendWarning(lookalike, firstTime, nameCheck(r), TOKEN_FLOW.noun, redirectName));
+  paintWarn(rr);
   // SNAPSHOT what was reviewed; the confirm step signs EXACTLY this, never the live inputs
   // signer snapshot (A1/POPUP-SEND-RACE-2): the confirm's nameStillPointsTo await can park across an
   // account switch; expectSigner makes the background refuse at the sign tick instead of signing from
@@ -82,6 +83,7 @@ async function reviewTokenSend(check: NameCheck | null) {
   reviewState.reviewed = snap;
   armReview(TOKEN_FLOW, false, reviewButtons(!!redirectName, rr.lapseUnconfirmed, !!rr.unchecked));
   if (snap.check) watchUncheckedReview(TOKEN_FLOW, () => reviewState.reviewed, snap);
+  repaintOnLift(rr, () => reviewState.reviewed === snap && reviewUntouched(snap), paintWarn);
 }
 // Back: keep the draft, refresh nothing (only success clears/refreshes). On a review armed by "Send without check" it
 // reads "Wait" and goes back to the same check.

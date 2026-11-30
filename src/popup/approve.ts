@@ -2,7 +2,7 @@
 // window.cairn.*. Unlock if needed, review the request, approve/reject. Closes
 // itself when the queue is empty. The pure "what am I signing?" formatters live in ./clearsign (unit-tested).
 import { describe, debitOf, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE } from "./clearsign.js";
-import { nameActApproveGate, nameRecordCaution, readNameRecord, NAME_READ_TIMEOUT_MS, type NameFetchResult } from "../core/namegate.js";
+import { nameActApproveGate, nameRecordCaution, otherDefaultTrade, readNameRecord, readNameRecordChecked, NAME_READ_TIMEOUT_MS, type NameFetchResult } from "../core/namegate.js";
 import { decodeCairnxRecord, CAIRNX_DOMAIN, SCORE_CANCEL } from "../core/cairnx.js";
 import { heightOf, lowestChainHeight } from "../core/chainbound.js";
 import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFields } from "../core/signfields.js";
@@ -11,7 +11,7 @@ import { chooseDensity, reservesFor } from "./approve-density.js";
 import { tokenMs } from "./motion.js";
 import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceOutcome, thrownCopy } from "./popup-outcome.js";
 import { APPROVE_REARM } from "../approve-window.js";
-import { sentenceOf, REVEAL_ANYWAY } from "./sentences.js";
+import { balanceNoteKey, hostnameOf, sentenceOf, REVEAL_ANYWAY } from "./sentences.js";
 import { netFetch } from "../core/net.js";
 const chrome: any = (globalThis as any).chrome;
 const $ = (id: string) => document.getElementById(id)!;
@@ -299,10 +299,16 @@ function fetchNameRecord(name: string, tradeApi: string): Promise<NameFetchResul
   return readNameRecord((path) => netFetch(base + path, { timeoutMs: NAME_READ_TIMEOUT_MS }), name);
 }
 // One read of the name record per request for renew, set-address, transfer and profile write: the name check, its
-// recompute for another signer and #profile-drop share it.
+// recompute for another signer and #profile-drop share it. For a renewal or a set-address, whose clean 404 blocks
+// Approve, the 404 is checked against the other default host's record and the name's own records (the background's
+// resolveName) before it counts (core/namegate.ts); a transfer's or a profile write's 404 is a caution, read as before.
 let nameRead: { id: string; read: Promise<NameFetchResult> } | null = null;
-function nameReadFor(id: string, name: string, tradeApi: string): Promise<NameFetchResult> {
-  if (nameRead?.id !== id) nameRead = { id, read: fetchNameRecord(name, tradeApi) };
+function nameReadFor(id: string, name: string, tradeApi: string, checked = false): Promise<NameFetchResult> {
+  if (nameRead?.id !== id) {
+    const other = checked ? otherDefaultTrade(tradeApi) : null;
+    const at = (base: string) => (path: string) => netFetch(base + path, { timeoutMs: NAME_READ_TIMEOUT_MS });
+    nameRead = { id, read: checked ? readNameRecordChecked(at(String(tradeApi || "").replace(/\/$/, "")), other ? at(other) : null, () => call("resolveName", name), name) : fetchNameRecord(name, tradeApi) };
+  }
   return nameRead.read;
 }
 async function readTip(): Promise<number | null> {
@@ -435,7 +441,7 @@ function armNfinalizeGate(r: any, st: any) {
     }
   } else {
     const kind = rec.t;
-    nfinGate = nameReadFor(r.id, rec.name, tradeApi).then((f) => nameActApproveGate(kind, f, me));
+    nfinGate = nameReadFor(r.id, rec.name, tradeApi, true).then((f) => nameActApproveGate(kind, f, me));
   }
   nfinGate.then((g) => applyNfin(r.id, g));
 }
@@ -521,7 +527,9 @@ async function fillBalance(r: any) {
     const b = await call("balance", debitOf(r));
     if (gen !== paintGen || renderedId !== r.id) return;
     const el = document.getElementById("bal-after");
-    if (el) { el.textContent = `${fmtBalance(b.confirmed)} → ~${fmtBalance(b.confirmed - debitOf(r))} CSD`; el.className = ""; }
+    // [M12] beside it when the user's server answered the balance; the approval window shows no [M11]
+    const via = balanceNoteKey(b) === "M12" ? ` · ${sentenceOf("M12", undefined, { host: hostnameOf(String(b.host.origin)) }).text}` : "";
+    if (el) { el.textContent = `${fmtBalance(b.confirmed)} → ~${fmtBalance(b.confirmed - debitOf(r))} CSD${via}`; el.className = ""; }
     // The engine spends only the coins this balance counts, so a negative balance-after can only end in an
     // INSUFFICIENT refusal: keep Approve down and say why. Reject stays available.
     rs(r.id).balShort = Number(b.confirmed) - debitOf(r) < 0;

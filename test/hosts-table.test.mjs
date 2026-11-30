@@ -7,12 +7,13 @@
 //   (3) every default blackholed: U is asked at U_WAIT_MS and decides; every default busy: U is asked for no
 //       unprovable read and is no sole party for names.
 //   (4) `first: "user"` with U blackholed: the main host at HEDGE_MS, U never asked again.
-//   (5) healthy defaults and a recording U: U is asked only for names.
+//   (5) healthy defaults and a recording U: U is asked nothing, names included.
 //   (6) the order among the defaults: the second default at HEDGE_MS; after the main host failed, it is asked last
 //       until it answers again.
 //   (7) a reply of no class the table names rejects; the table's shape (three kinds); askHosts takes no submit or
 //       fixed kind; the import closures hold no storage module.
-//   (8) names: a slower user's server gets HEDGE_MS past the last default reply, then the parties return without it.
+//   (8) names: the user's server is asked only once every default replied without an answer; while one answers, even
+//       slowly, the user's server is no party and is sent nothing (fix round 5 of PR 3b: the fallback only).
 //   (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx.
 //   (10) the note's rule with mixed replies (A6): 900 combinations of classes for A1, A2 and U, three kinds, both orders.
 //   (11) replyOfError: each NetError class, a StatusError 5xx or 4xx with and without Retry-After, a SyntaxError, a
@@ -139,7 +140,9 @@ for (const kind of Object.keys(NOTE)) {
       let ok;
       if (cell === "invalid") ok = !!r.error;
       else if (kind === "names") {
-        ok = r.asked === "A1@0 A2@0 U@0" && (cell === "answer" ? partiesOf(r, A1, A2, U) : cell === "next" ? partiesOf(r, U) : busyOf(r, A1, A2) && !r.result.parties);
+        ok = cell === "answer" ? r.asked === "A1@0 A2@0" && partiesOf(r, A1, A2)
+          : cell === "next" ? r.asked === "A1@0 A2@0 U@10" && partiesOf(r, U)
+          : r.asked === "A1@0 A2@0" && busyOf(r, A1, A2) && !r.result.parties;
       } else if (first === "defaults") {
         ok = cell === "answer" ? r.asked === "A1@0" && val(r, "a1", A1)
           : cell === "next" ? r.asked === "A1@0 A2@10 U@20" && val(r, "u", U)
@@ -177,7 +180,7 @@ for (const kind of ["unprovable", "proven"]) {
   check(`(3) unprovable, the main host busy and the second blackholed: U is not asked at U_WAIT_MS: ${late.asked}`, late.asked === "A1@0 A2@100");
   for (const kind of ["unprovable", "names"]) {
     const b = await scenario(kind, "defaults", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.busy }, U: { reply: { answer: "u" } } });
-    check(`(3) ${kind}, every default busy: U decides nothing: asked ${b.asked}; ${show(b)}`, busyOf(b, A1, A2) && !b.result.value && !b.result.parties && (kind === "names" || !b.asked.includes("U")));
+    check(`(3) ${kind}, every default busy: U decides nothing: asked ${b.asked}; ${show(b)}`, busyOf(b, A1, A2) && !b.result.value && !b.result.parties && !b.asked.includes("U"));
   }
   // a body that is not the route's reply, or a status the route gives no meaning, is a server not working: U decides
   for (const [label, reply] of [["malformed", REPLY.malformed], ["a 4xx", REPLY["4xx"]]]) {
@@ -185,7 +188,7 @@ for (const kind of ["unprovable", "proven"]) {
     check(`(3) unprovable, every default ${label}: U is asked once both replied, and decides: ${bad.asked}; ${show(bad)}`, val(bad, "u", U) && bad.asked === "A1@0 A2@10 U@20");
   }
   const mixed = await scenario("names", "defaults", { A1: { reply: REPLY.busy }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" } } });
-  check(`(3) names, one default busy and one down: U is no sole party: ${show(mixed)}`, busyOf(mixed, A1) && !mixed.result.parties);
+  check(`(3) names, one default busy and one down: U is not asked: ${mixed.asked}; ${show(mixed)}`, busyOf(mixed, A1) && !mixed.result.parties && !mixed.asked.includes("U"));
 }
 
 // (4) first "user", U blackholed
@@ -199,7 +202,7 @@ for (const kind of ["unprovable", "proven"]) {
 // (5) healthy defaults and a recording U
 for (const kind of Object.keys(TABLE)) {
   const r = await scenario(kind, "defaults", { A1: { reply: { answer: "a1" }, after: 50 }, A2: { reply: { answer: "a2" }, after: 50 }, U: { reply: { answer: "u" } } });
-  check(`(5) ${kind}, healthy defaults: U ${kind === "names" ? "is a party" : "is asked nothing"}: ${r.asked}`, kind === "names" ? r.asked.includes("U@0") : !r.asked.includes("U"));
+  check(`(5) ${kind}, healthy defaults: U is asked nothing: ${r.asked}`, !r.asked.includes("U"));
 }
 
 // (6) the order among the defaults
@@ -224,16 +227,16 @@ for (const kind of Object.keys(TABLE)) {
   check(`(6) the main host's late answer ends the window: ${i.asked} / ${j.asked}`, i.asked.join() === "A2,A1" && j.asked.join() === "A1");
 }
 
-// (8) names: once every default replied and one answered, a slower user's server gets HEDGE_MS more, then the parties
-// return without it; with no default answer the request waits for it. Both orders.
+// (8) names: the user's server only once every default replied without an answer. One default answering, the other
+// down or slow: U is sent nothing. Both down: U is asked when the last of them replied and the request waits for it.
+// Both orders.
 for (const first of ["defaults", "user"]) {
-  const both = { A1: { reply: { answer: "a1" }, after: 10 }, A2: { reply: { answer: "a2" }, after: 40 } };
-  const slow = await scenario("names", first, { ...both, U: { reply: { answer: "u" }, after: 6_000 } });
-  check(`(8) names first=${first}, U answering at 6,000 ms: the parties return at ${slow.at} ms (40 + HEDGE_MS) without U: ${show(slow)}`, slow.at === 40 + HEDGE_MS && partiesOf(slow, A1, A2));
-  const inTime = await scenario("names", first, { ...both, U: { reply: { answer: "u" }, after: 1_000 } });
-  check(`(8) names first=${first}, U answering at 1,000 ms: a party, the parties at ${inTime.at} ms: ${show(inTime)}`, inTime.at === 1_000 && partiesOf(inTime, A1, A2, U));
-  const alone = await scenario("names", first, { A1: { reply: REPLY.transport }, A2: { reply: REPLY.transport }, U: { reply: { answer: "u" }, after: 6_000 } });
-  check(`(8) names first=${first}, no default answer: the request waits for U (${alone.at} ms): ${show(alone)}`, alone.at === 6_000 && partiesOf(alone, U));
+  const one = await scenario("names", first, { A1: { reply: { answer: "a1" }, after: 10 }, A2: { reply: REPLY.transport, after: 40 }, U: { reply: { answer: "u" } } });
+  check(`(8) names first=${first}, the main host answers and the second is down: U is not asked (${one.asked}; ${show(one)})`, one.asked === "A1@0 A2@0" && partiesOf(one, A1));
+  const slow = await scenario("names", first, { A1: { reply: REPLY.transport, after: 10 }, A2: { reply: { answer: "a2" }, after: 6_000 }, U: { reply: { answer: "u" } } });
+  check(`(8) names first=${first}, the main host down and the second answering at 6,000 ms: U is not asked (${slow.asked}; ${show(slow)} at ${slow.at})`, slow.asked === "A1@0 A2@0" && slow.at === 6_000 && partiesOf(slow, A2));
+  const alone = await scenario("names", first, { A1: { reply: REPLY.transport, after: 10 }, A2: { reply: REPLY.transport, after: 40 }, U: { reply: { answer: "u" }, after: 6_000 } });
+  check(`(8) names first=${first}, no default answer: U asked at 40 ms, the request waits for it (${alone.asked}; ${alone.at} ms): ${show(alone)}`, alone.asked === "A1@0 A2@0 U@40" && alone.at === 6_040 && partiesOf(alone, U));
 }
 
 // (9) a proven read opens the main-host-last window only on the main host's transport, timeout, redirect or 5xx: a
@@ -272,7 +275,7 @@ for (const first of ["defaults", "user"]) {
     a1 = nw(a1); a2 = nw(a2); u = u && nw(u);
     const d = [["A1", a1], ["A2", a2]], all = u ? [...d, ["U", u]] : d;
     const firstAns = (rs) => rs.find(([, c]) => c === "ans")?.[0];
-    const asked = kind === "names" ? all
+    const asked = kind === "names" ? (d.every(([, c]) => c === "N" || c === "W") && u ? all : d)
       : first === "user" && u ? (u === "ans" ? [["U", u]] : [["U", u], ...(a1 === "ans" ? [d[0]] : d)])
       : a1 === "ans" ? [d[0]] : d.every(([, c]) => c === "N") && u ? all : d;
     if (kind !== "proven" && asked.some(([, c]) => c === "P")) return "rejected";
@@ -283,10 +286,12 @@ for (const first of ["defaults", "user"]) {
     }
     if (kind === "unprovable") { if (u === "ans") return "value:U"; const fa = firstAns(d); return fa ? `value:${fa}` : agg(all); }
     if (kind === "proven") { const fa = firstAns(first === "user" && u ? [["U", u], ...d] : all); return fa ? `value:${fa}` : "failed"; }
+    // names: the defaults' answers are the parties; the user's server, asked only when every default's reply admits it
+    // (no answer and no busy: a malformed reply admits it for names), is then the sole party
     const pd = d.filter(([, c]) => c === "ans").map(([h]) => h);
-    if (pd.length) return `parties:${[...pd, ...(u === "ans" ? ["U"] : [])].join(",")}`;
-    if (u === "ans") { const b = d.filter(([, c]) => c === "Bz").map(([h]) => h).sort(); return b.length ? `busy:${b.join(",")}` : "parties:U"; }
-    const b = all.filter(([, c]) => c === "Bz").map(([h]) => h).sort(); return b.length ? `busy:${b.join(",")}` : "failed";
+    if (pd.length) return `parties:${pd.join(",")}`;
+    if (asked.length === 3 && u === "ans") return "parties:U";
+    const b = asked.filter(([, c]) => c === "Bz").map(([h]) => h).sort(); return b.length ? `busy:${b.join(",")}` : "failed";
   }
   const shown = (r) => (r.error ? "rejected" : !r.result ? "pending" : "value" in r.result ? `value:${nameOf(r.result.host)}`
     : r.result.parties ? `parties:${r.result.parties.map((p) => nameOf(p.host)).join(",")}` : r.result.busy ? `busy:${r.result.busy.map(nameOf).sort().join(",")}` : "failed");
@@ -506,7 +511,7 @@ async function nextRead(kind, first, script, hosts = HOSTS) {
     check(`(15) a proven read U answers ${cls}: ${opens ? "its window opens" : "no window"} (${n.asked})`, opens ? n.asked === "A1@0" : n.asked === "U@0");
   }
   const names = await nextRead("names", "user", { A1: { reply: { answer: "a1" } }, A2: { reply: { answer: "a2" } }, U: { reply: { answer: "u" } } });
-  check(`(15) names unchanged by it, U's window open (${names.asked})`, names.asked === "A1@0 A2@0 U@0");
+  check(`(15) names unchanged by it, U's window open (${names.asked})`, names.asked === "A1@0 A2@0");
   // Blackholed U, defaults healthy, one read every 5 s for 3 minutes: the reads that wait HEDGE_MS.
   now += BACKUP_FIRST_MS + 1_000;
   let waited = 0;

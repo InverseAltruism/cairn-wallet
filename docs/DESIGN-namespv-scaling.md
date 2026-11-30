@@ -686,6 +686,56 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   other reason, so when the honest source's records cannot be replayed a lone source still decides, with `soleSource` and
   `disagree` set (the residual in `docs/DESIGN-viafill.md`). The confirm-time skip also refuses on a fresh
   `scopedReplaySufficient: false` (case 5).
+- The parties are hosts with a zone and a machine (`sources.ts`). With the default trade API every default host is
+  asked for the name's history at once, and the user's server only once every default replied and every reply admits
+  it (`askHosts` "names": a 404 is the answer "not registered", a 429 or another 4xx is busy and no party, so every
+  default busy ends as "name service unavailable" and the user's server is not asked): while a Cairn server answers,
+  the user's server is no party to a name and is not sent it; a trade API on this computer keeps today's two sources,
+  each a party of its own machine. The verdict lists its parties and whether each claimed the proven address;
+  `sources`, `[A11]`'s trigger, the shown "N name servers agree" and lapse corroboration count distinct machines (A1
+  and A2 are two, as before; A2 and a host on clarvis's machine would be one), on a verified verdict only those of
+  parties whose records were part of the proof: a server that answered without records is no second machine and lifts
+  nothing (naming the same address it is nothing, naming another a disagreement). `[A18]` lifts (`lifted`) only on two
+  agreeing parties whose records were part of the proof and that differ in zone and in machine, each `on` at or above
+  the completing height by rule H's record (`checkState`); when such a pair exists and a member's check lies below
+  that height, `checkHosts` runs beside the lookup, unawaited (`liftPending`), and the send review re-reads
+  `nameCheck` from memory and repaints once if it lifts the line, until `HEDGE_MS` past the verdict. A1 with A2 never
+  pair (one zone), so with no server added nothing is asked and no name lifts. `[A13]` is never lifted: it moves above
+  the paragraph. A party whose host is `off` the held chain below the completing height makes the verdict a
+  disagreement (`[A12]`). A verdict the user's server answered carries `userAlone` (`[A20]`): it answered only because
+  no default did, and an unconfirmed lapse whose last address its records gave keeps that mark after `[A4]`
+  (test/name-verdict-derive.test.mjs (L4)); a served address only adds caution: one that names another address than
+  the proven one is a party claiming another address (the `claim` cause, as a name history naming another address is;
+  compared after one normalisation inside the derivation), and one that says the name lapsed or is not registered
+  while the proof shows it live is the `existence` cause, on `/resolve` as on name-history, and it never marks the
+  verdict the user's server's alone, never hides a disagreement and never changes the machines. The user's server's
+  `/resolve` answer is no claim (it is a name party only as the fallback, by its records; names.ts resolveName,
+  test/name-alone-by-records.test.mjs (5b), test/name-verdict-derive.test.mjs (D19b)). A source that answered
+  without records and without a claim said nothing about the name: no cause. One function derives these attributes,
+  the disagreement with each of its causes, the machines and the `[A13]` mark (`src/core/nameverdict.ts` `verdictOf`)
+  from one description of who answered what: each source's answer, the records of its list the proof used (the records
+  the name's resolution rests on, as the replay read them: its `name`, `nfinalize`, `nxfer`, `nset` and `nrenew`
+  records, and the earliest `ncommit` matching one of its salted records (the replay keeps the earliest commit per
+  hash, so a later copy of it changes nothing); no attest, since the replay reads attests for offers, fclaims and bids
+  only; a token record, an offer, bid or cancel, an fclaim, another name's record and the name's own `nprofile` count
+  for nothing, `namespv.ts` `usedOf`), and its host's check. The union, the per-server recovery (its proof: each
+  recovered source's own records; a usable source whose own records did not prove the winner is a cause) and the
+  confirm-time skip all call it. The review's hint-set entry keeps the reviewed verdict's attributes and the txids its
+  proof used; the skip derives the verdict again over its fresh answers, each source's records judged by the reviewed
+  proof's, and shows the more cautious of the two, attribute by attribute (`cautious`, in the selector's order and
+  never plainer than the full check's line or the reviewed line except by a landed lift, checked over every pair: a
+  disagreement in either, the user's server alone in either, the larger `[A13]` mark, the lift only from the fresh
+  checks and only where neither forbids it, the fewer machines except above the newest table entry without a lift,
+  where two machines keep `[A18]`) (test/name-verdict-derive.test.mjs, test/name-verdict-groups.test.mjs,
+  test/name-groups-wallet.test.mjs, test/name-line-groups-dom.test.mjs).
+- Refusals the main host alone could cause. `resolveName`'s "not registered" and "has no address" (on an answer
+  without an address, a served lapse among them) first ask the other default hosts' `/resolve` and the name's own
+  records; a served lapse with no address and no proven last holding takes the other default's address under the
+  unconfirmed lapse ([A9], [A4]); the refusal stands only when no host knows the name and its records prove no
+  address. The renewal and set-address gate (`namegate.ts` `readNameRecordChecked`, the approval window and the
+  wallet's own actions) reads the other default host's record after the main host's clean 404, never the user's
+  server, then the name's records through `resolveName`, waited for at most `NAME_READ_TIMEOUT_MS`
+  (test/name-refusals-recheck.test.mjs, test/name-gate-recheck.test.mjs, test/approve-name-recheck-dom.test.mjs).
 - `MAX_HINTS` (256) bounds one replay: a union over it is refused before any block read, but the per-source recovery
   then replays each source's own list, each within the cap, so one verification can prove up to the cap per source
   besides the union replay.

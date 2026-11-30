@@ -2,7 +2,7 @@
 // REAL popup.ts against a fake DOM and a scripted background bridge.
 // RED-FIRST: 0.3.4 hides the balance note on every successful read, so (1) fails there.
 // PAIRED UNTOUCHED CASE: (2) a balance the main server answered shows no line, as before; (3) a failed read keeps its
-// own caption.
+// own caption. (4) A balance the user's server answered shows [M12] with its hostname (red on 642d00d: no line).
 // Run: node --import tsx test/popup-backup-note-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -35,4 +35,11 @@ check("(2) the next read from the main server hides the line", note().hidden ===
 fail = true;
 await byId("btn-refresh").click(); await flush();
 check("(3) a failed read shows its own caption, not the backup line", note().hidden === false && note().textContent === "Last balance read; the refresh failed.");
+fail = false;
+bal = { confirmed: 100e8, utxos: [], host: { origin: "http://127.0.0.1:9", zone: "u.example", machine: "u", role: "user", clearsMarks: false } };
+await byId("btn-refresh").click(); await flush();
+check(`(4) a balance the user's server answered shows [M12] "${note().textContent}"`, note().hidden === false && note().textContent === "via 127.0.0.1");
+bal = { confirmed: 100e8, utxos: [], via: "backup", host: { origin: "https://clarvis.cairn-substrate.com", role: "default" } };
+await byId("btn-refresh").click(); await flush();
+check("(4) honest: the second server's answer with its host keeps [M11]", note().hidden === false && note().textContent === M11_BACKUP_SERVER);
 done("popup-backup-note-dom");

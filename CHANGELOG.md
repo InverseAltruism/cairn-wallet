@@ -30,6 +30,22 @@
   first server's. A send the wallet already made goes as before, with the same requests. A server's "no such
   transaction" for a coin it listed still keeps the coin unspent, a transaction that does not check still refuses that
   server's coins, and a server that times out or fails on such a read is not asked again during that send.
+- A name check counts servers by the machine behind them: two of Cairn's addresses on one machine count as one server
+  agreeing, and a lease that has ended counts as confirmed only when two machines report it. With Cairn's two servers
+  (two machines) and the default settings every screen and every request is as before, except the lines under "Fixes
+  of today's behaviour" below. A name registered after this wallet version was made ("New name, only partly verified")
+  is shown as plainly verified only when two agreeing servers in different domains and on different machines were each
+  checked against the wallet's own block headers at that height; Cairn's two servers share a domain, so this does not
+  happen yet. A server the user added is asked about a name only when no Cairn server answers; a name it then answers,
+  and a balance it answered, will say so ("Only node.example.org confirmed this ..."; "via node.example.org"); no
+  release sets such a server yet.
+- "Not registered" and "has no address" on a name (also when the answer says the name may have expired and gives no
+  address), and the refusal to renew or set a name the name service does not know, now first ask Cairn's other server
+  and check the name's own records: a name either knows is no longer refused because the main server missed it. A
+  name nobody knows is refused with the same words as before, after that extra check. It costs nothing while the other
+  server answers at once. With the other server silent, "not registered" comes after 12 s (at once before) and "has no
+  address" on an answer that says the name may have expired after 20 s (8 s before); the refusal to renew or set a
+  name comes after at most 6 s in all (at once before).
 - Every request the wallet makes goes through one function, which refuses an address outside the wallet's own servers
   and a node on this computer before anything is sent, sends no cookies, follows no redirect (a server's redirect fails
   that request, and the next server is asked as when one is down), keeps today's time limits (12 s for a read,
@@ -209,6 +225,25 @@
   time keeps "sent, not yet included" unless its change shows in the balance.
 - A name lookup no longer fails when one Cairn server sends a cut-off, broken or empty answer while the other is
   fine; the other server is asked.
+- A name server that answered, named another address and sent no records was shown as unreachable ("Chain-backed, but
+  only 1 source answered: the second server is unreachable, a weaker guarantee"). It is shown as a disagreement now
+  ("Chain-backed, but a name source disagreed (or hasn't indexed it yet): verify the address"), the line it is.
+- A name server that sent only records that decide no owner, address or lease of the name (records of other names, the
+  name's own profile, attests on its records or a later copy of its commit, which anyone can mine) counted as a second
+  server agreeing ("Chain-backed, 2 name servers agree"). Only a server whose records of the name were part of the
+  proof counts now; the line is the one-server line, as for a server that sent no records.
+- A name server whose address for the name ("resolve") named another address than the name's own records prove, while
+  its records agreed, was shown as agreeing ("Chain-backed, 2 name servers agree"). It is a disagreement now
+  ("Chain-backed, but a name source disagreed (or hasn't indexed it yet): verify the address"); the address shown is
+  still the one the records prove.
+- A name server that said the name had lapsed while the name's own records show its lease current was shown as
+  agreeing ("Chain-backed, 2 name servers agree"). It is a disagreement now, the same line as above; the address is the
+  one the records prove, and nothing is refused.
+- With the CairnX API setting pointed at Cairn's second server (clarvis), a name was checked with that server alone and
+  shown as "Chain-backed, but only 1 source answered: the second server is unreachable, a weaker guarantee". Such a
+  setting is now one of Cairn's two servers, as the default is: the check asks both (one more request, to the main
+  server) and shows "Chain-backed, 2 name servers agree (same operator)", which is true. This changes a setting a user
+  chose, not the default state.
 
 ## 0.3.5
 

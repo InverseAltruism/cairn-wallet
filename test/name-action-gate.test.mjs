@@ -3,7 +3,9 @@
 // lapsed, unregistered or someone else's. Drives the real popup.ts (fake DOM) through a bridge that dispatches the
 // name methods to a real Wallet exactly as background.ts runPopupMethod does; fetch answers the node and the trade API.
 // The name service flips between Review and Confirm, which is the window the popup review leaves open.
-// RED-FIRST: drop the two `if (refusal) throw` lines in wallet.ts and the refusal cases sign (submits grow).
+// RED-FIRST: drop the two `if (refusal) throw` lines in wallet.ts and the refusal cases sign (submits grow). Dropping
+// readNameForAct's other server or its records fails the renewal on the other server's record or the set primary on
+// the records.
 // HONEST PATH: an owned live name renews and sets primary, an own name in grace renews; a name service that does not
 // answer still signs. Renew of a live lease another address holds warns as the approval window does (right after an
 // honest purchase the service may still name the seller): the first Confirm signs nothing and shows the warning with
@@ -41,7 +43,7 @@ globalThis.fetch = async (url, init) => {
       // the service's record of an own name in its grace period: paid through an epoch before the tip's, not expired
       grace: { name: NAME, owner: ME, paidThroughEpoch: 2_000, lease: { leased: true, inGrace: true, lapsed: false } }, minePending: { name: NAME, owner: ME, pending: true },
       otherGrace: { name: NAME, owner: OTHER, paidThroughEpoch: 2_000, lease: { leased: true, inGrace: true, lapsed: false } },
-    }[nameState];
+    }[nameState] ?? (nameState === "otherKnows" && u.startsWith("https://clarvis.") ? { name: NAME, owner: ME } : undefined);
     if (nameState === "throw") throw new TypeError("Failed to fetch");
     if (nameState === "down") return { ok: false, status: 503, json: async () => ({}) };
     if (!rec) return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
@@ -149,6 +151,12 @@ console.log("renew");
   t.check(`honest: an own name in its grace period still renews (${status()})`, n === 1 && /^Renewed/.test(status()));
 }
 
+{
+  // the main host's 404 is checked before it refuses (wallet.ts readNameForAct): Cairn's other server knows the name
+  const n = await act(RENEW, "owned", "otherKnows");
+  t.check(`the main host's 404, the other server's record: the renewal is signed (${status()})`, n === 1 && /^Renewed: alice\.csd/.test(status()));
+}
+
 console.log("the approval window's verdict on a website's renewal (nameActApproveGate)");
 {
   const g = (record) => nameActApproveGate("nrenew", { record }, ME);
@@ -176,6 +184,13 @@ console.log("set primary");
 {
   const n = await act(PRIMARY, "owned", "missing");
   t.check(`a name the service no longer knows is not set as primary (${status()})`, n === 0 && /not registered/.test(status()) && /may still be catching up/.test(status()));
+}
+{
+  // both servers 404 and the name's own verified records name the owner (readNameForAct's records, the wallet's lookup)
+  w.resolveName = async () => ({ ok: true, name: NAME, addr: ME, owner: ME, verified: true });
+  const n = await act(PRIMARY, "owned", "missing");
+  delete w.resolveName;
+  t.check(`both servers' 404, the records prove the name the user's: set as primary (${status()})`, n === 1 && /^Set primary: alice\.csd/.test(status()));
 }
 {
   const n = await act(PRIMARY, "owned", "minePending");

@@ -141,8 +141,9 @@ const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5x
  * default's reply the next host's: a transport failure, a timeout, a redirect, a 5xx, a 4xx other than 429 or a
  * malformed body; per kind; any default answer ends it; the user's server is still asked only while every default
  * reply admits it); at once when there is no default; a proven read asks it as the
- * last host; with no host at all the request fails at once. names asks every host at once, and once every default
- * replied and one answered, waits HEDGE_MS more for the user's server.
+ * last host; with no host at all the request fails at once. names asks every default at once, and the user's server
+ * only once every default replied and every reply admits it: while a default answers, the user's server is no party to
+ * a name and is not sent it.
  *
  * `first: "user"`: the user's server first for unprovable and proven reads, the defaults after HEDGE_MS without its
  * answer or at once on any other reply; names ignores it. After the user's server gave a hedged read no answer (a proven
@@ -209,17 +210,10 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
     };
     const done = () => {
       if (settled) return;
-      // names: once every default replied and one answered, a user's server still pending gets HEDGE_MS, then the
-      // parties return without it.
-      if (kind === "names" && user && userAsked && !cells.has(user) && allDefaultsReplied() && parties.some((p) => p.host.role === "default")) {
-        if (wait === undefined) wait = setTimeout(() => { wait = undefined; finish({ parties: [...parties] }); }, HEDGE_MS);
-        return;
-      }
       if (pending > 0) return;
       if (nextDefault < defaults.length) return;
       if (!userAsked && user && !userFirst && (userLast || userAdmitted()) && allDefaultsReplied()) { askUser(); return; }
-      // names: a busy default keeps the user's server from being the sole party.
-      if (parties.length && (kind !== "names" || parties.some((p) => p.host.role === "default") || !defaultReplies().includes("busy"))) { finish({ parties }); return; }
+      if (parties.length) { finish({ parties }); return; }
       const busy = [...cells].filter(([, c]) => c === "busy").map(([h]) => h);
       finish(busy.length ? { busy } : { failed: true });
     };
@@ -274,10 +268,8 @@ export function askHosts<T>(kind: Kind, first: First, read: (host: Host, signal:
         done();
       }, (e: unknown) => { pending--; if (!ctl.signal.aborted) fail(e); });
     }
-    if (kind === "names") {
-      for (const h of defaults) { nextDefault++; ask(h); }
-      askUser();
-    } else if (userFirst) {
+    if (kind === "names") for (const h of defaults) { nextDefault++; ask(h); } // MUTATE_NAMES_FALLBACK
+    else if (userFirst) {
       askUser();
       hedge = setTimeout(startNextDefault, HEDGE_MS);
     } else startNextDefault();

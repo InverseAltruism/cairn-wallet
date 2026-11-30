@@ -1,6 +1,7 @@
 // `/resolve` on the host list (src/core/names.ts servedResolve over hosts.ts askHosts and askBeside), real time.
-//   (1) the default order: the main host's 404 is "not registered"; the second host's 404 is no such word (the main
-//       host down: "name lookup failed", as on master); the main host down and the second answering: its address; a
+//   (1) the default order: the main host's 404 is "not registered" only when the second host does not know the name
+//       either; the second host's 404 is no such word (the main host down: "name lookup failed", as on master); the
+//       main host down and the second answering: its address; a
 //       stored trade API equal to the second host's asks the main host too, so the second's 404 alone refuses nothing.
 //   (2) the user's server first, asked beside the defaults: our hosts blackholed and it healthy, the answer in its
 //       time, not 12 s; it blackholed and the main host healthy, the main host's answer by HEDGE_MS; the main host down
@@ -94,8 +95,10 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
 
 // (1) the default order
 {
-  const notReg = await lookup({ A1: "404" });
-  check(`(1) the main host's 404: not registered (${notReg.r.error})`, notReg.r.ok === false && /not registered/.test(notReg.r.error));
+  const notReg = await lookup({ A1: "404", A2: "404" });
+  check(`(1) the main host's 404 and the second's: not registered (${notReg.r.error})`, notReg.r.ok === false && /not registered/.test(notReg.r.error));
+  const known = await lookup({ A1: "404" });
+  check(`(1) the main host's 404, the second knows the name: its address, unverified (${known.r.addr}; ${known.asked})`, known.r.ok === true && known.r.addr === ADDR.A2 && known.r.verified === false);
   const second404 = await lookup({ A1: "down", A2: "404" });
   check(`(1) the main host down, the second's 404: name lookup failed, not "not registered" (${second404.r.error}; ${second404.asked})`, second404.r.ok === false && second404.r.error === "name lookup failed");
   const second = await lookup({ A1: "502" });
@@ -149,7 +152,7 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   // which host the next account read with U first asks first: U's 404 opens no window (the read of 498895a, 3). Asked
   // before any lookup that hangs U: that request's timeout, 12 s on, is a late reply and opens U's window.
   const firstAsked = async () => { let h0; await firstAnswer(DEFAULT_RPC, async (h) => { h0 ??= h; return 1; }, "user"); return h0; };
-  const unknown404 = await lookup({ U: "404", A1: "404" });
+  const unknown404 = await lookup({ U: "404", A1: "404", A2: "404" });
   const after404 = await firstAsked();
   check(`(2) U's 404 for a name nobody holds opens no window: the next account read asks U first (${unknown404.r.error}; ${after404})`, /not registered/.test(unknown404.r.error) && after404 === U.origin + RPC_PATH);
   await lookup({ U: "502" });
@@ -210,8 +213,9 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
 // name if it names one); any other 404 is a server not working
 {
   for (const m of ["404real", "404old", "404"]) {
-    const r = await lookup({ A1: m });
-    check(`(5) the main host's ${m === "404real" ? "real" : m === "404old" ? "2026-06" : "name-less"} 404 body: not registered, the main host alone asked (${r.r.error}; ${r.asked})`, /not registered/.test(r.r.error) && r.asked === "A1");
+    // the second host's 404 too: the main host's 404 asks it before "not registered" (names.ts secondLook)
+    const r = await lookup({ A1: m, A2: m });
+    check(`(5) the main host's ${m === "404real" ? "real" : m === "404old" ? "2026-06" : "name-less"} 404 body: not registered, the second host asked only by the refusal's look (${r.r.error}; ${r.asked})`, /not registered/.test(r.r.error) && r.asked === "A1 A2");
   }
   for (const m of ["404html", "404empty", "404other", "404nook"]) {
     const label = m === "404html" ? "a parking page's 404" : m === "404empty" ? "an empty 404" : m === "404other" ? "a 404 about another name" : "a JSON 404 without ok false";
@@ -230,8 +234,9 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   // registered" (it alone asked), the second's is busy (the main host down: U not asked, name lookup failed)
   setUserHost(U, false);
   for (const m of ["404real", "404old", "404"]) {
-    const main = await lookup({ A1: m });
-    check(`(5) U set, the main host's route 404 (${m}): not registered, the main host alone asked (${main.r.error}; ${main.asked})`, /not registered/.test(main.r.error) && main.asked === "A1");
+    // the second host's route 404 too: the main host's asks it before "not registered" (names.ts secondLook), never U
+    const main = await lookup({ A1: m, A2: m });
+    check(`(5) U set, the main host's route 404 (${m}): not registered, the second host asked only by the refusal's look, U not asked (${main.r.error}; ${main.asked})`, /not registered/.test(main.r.error) && main.asked === "A1 A2");
     const second = await lookup({ A1: "down", A2: m });
     check(`(5) U set, the main host down, the second's route 404 (${m}): U not asked, name lookup failed (${second.r.error}; ${second.asked})`, second.r.error === "name lookup failed" && second.asked === "A1 A2");
   }

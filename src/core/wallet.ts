@@ -15,6 +15,7 @@ import { buildTransfer, buildNameRenew, buildNameSet, nameRegFee, buildFeeHeight
 import { EPOCH_LEN } from "../vendor/cairnx-spv.js";
 import { heightOf, lowestChainHeight } from "./chainbound.js";
 import { liveSpvSource, type LiveSpvOpts, type NameVerification, type SpvSource } from "./namespv.js";
+import type { Served } from "./nameverdict.js";
 import type { SpvPin } from "./spvpin.js";
 import { patchRuleH, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
 import { sealKeyGetter } from "./spvseal.js";
@@ -23,7 +24,7 @@ import { liveFillSpvSource, provenOfferPayto } from "./fillspv.js";
 import { txidInBlock } from "./spvbind.js";
 import { refuse } from "./refuse.js";
 import { attestFields, fillFields, proposeFields, sealFields } from "./signfields.js";
-import { readNameRecord, nameActSignVerdict, CONFIRM_OTHER_OWNER, NAME_READ_TIMEOUT_MS } from "./namegate.js";
+import { readNameRecordChecked, otherDefaultTrade, nameActSignVerdict, CONFIRM_OTHER_OWNER, NAME_READ_TIMEOUT_MS } from "./namegate.js";
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
@@ -31,7 +32,7 @@ import { DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, originAllowed } from "./so
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
-import { resolveName, verifyName, confirmName, type NameIo, type NameResolution, type ServedName } from "./names.js";
+import { resolveName, verifyName, confirmName, type LiftWatch, type NameIo, type NameResolution, type ServedName } from "./names.js";
 import { cairnxAssets, cairnxTokens, tokenFillQuote, fillOfferView, tokenDisplayMeta, attestTargetView, type CairnxViewIo } from "./cairnxview.js";
 import { csdMarket } from "./market.js";
 import { opaqueOrigin } from "./origin.js";
@@ -200,7 +201,7 @@ export class Wallet {
   async setRpc(u: string) { if (!rpcAllowed(u)) throw new Error(RPC_LOCAL_ERR); if (u !== this.rpc) this.endpointChanged(); this.rpc = u; await this.store.set("rpc", u); }
   async setApi(u: string) { if (!originAllowed(u)) throw new Error("API " + API_LOCAL_ERR); if (u !== this.api) this.endpointChanged(); this.api = u; await this.store.set("api", u); }
   // The dropped source is stopped: it requests and writes nothing more (namespv LiveSpvOpts.signal).
-  private endpointChanged(): void { this.spvStop?.abort(); this.spvStop = null; this._spvSrc = null; this._spvLive = null; this.spvGen++; this.nameHints.clear(); this.servedNames.clear(); }
+  private endpointChanged(): void { this.spvStop?.abort(); this.spvStop = null; this._spvSrc = null; this._spvLive = null; this.spvGen++; this.nameHints.clear(); this.servedNames.clear(); this.liftWatches.clear(); }
   async setTradeApi(u: string) {
     if (u && !originAllowed(u)) throw new Error("trade API " + API_LOCAL_ERR);
     const next = u || DEFAULT_TRADE_API;
@@ -882,7 +883,7 @@ export class Wallet {
     tradeGet: (path) => this.tradeGet(path),
     tip: () => this.tip(),
     spvSource: () => this.spvSource(),
-    verifyName: (name) => this.verifyName(name),
+    verifyName: (name, served) => this.verifyName(name, served),
     tradeApi: () => this.tradeApi,
     spvGen: () => this.spvGen,
     nameHints: () => this.nameHints,
@@ -893,18 +894,31 @@ export class Wallet {
       while (this.servedNames.size > 8) this.servedNames.delete(this.servedNames.keys().next().value!);
       return (served) => { const cur = this.servedNames.get(name); if (cur?.seq === seq) cur.served = served; };
     },
+    liftWatch: (name) => {
+      const w: LiftWatch = {};
+      this.liftWatches.delete(name);
+      this.liftWatches.set(name, w);
+      while (this.liftWatches.size > 8) this.liftWatches.delete(this.liftWatches.keys().next().value!);
+      return w;
+    },
   };
+  // The latest verification's check toward the [A18] lift, per name; cleared with the served answers.
+  private liftWatches = new Map<string, LiftWatch>();
   // The served answer per name, from the latest resolve of it only (`seq`); cleared on an endpoint change and on lock.
   private servedNames = new Map<string, { seq: number; served: ServedName | null }>();
   private servedSeq = 0;
   // What the send review shows while resolveName runs (popup-only, READ_ONLY_METHODS): the served answer once it
-  // arrived and the header sync's progress. Memory only: no request.
-  nameCheck(name: unknown): { served: ServedName | null; progress: { done: number; total: number } | null } {
+  // arrived and the header sync's progress; after it, `lift`: "pending" while a check toward the [A18] lift runs and the
+  // review may still wait for it, then "lifted" or "disagree" (a party found off the held chain below the holding) once
+  // it landed so. Memory only: no request.
+  nameCheck(name: unknown): { served: ServedName | null; progress: { done: number; total: number } | null; lift: "pending" | "lifted" | "disagree" | null } {
     const nm = String(name ?? "").toLowerCase().replace(/\.csd$/, "");
-    return { served: this.servedNames.get(nm)?.served ?? null, progress: (this.nameSpvForTest ?? this._spvLive)?.syncProgress?.() ?? null };
+    const w = this.liftWatches.get(nm);
+    const lift = w?.landed === "lifted" || w?.landed === "disagree" ? w.landed : w !== undefined && w.landed === undefined && w.until !== undefined && Date.now() < w.until ? "pending" : null;
+    return { served: this.servedNames.get(nm)?.served ?? null, progress: (this.nameSpvForTest ?? this._spvLive)?.syncProgress?.() ?? null, lift };
   }
   resolveName(name: string): Promise<NameResolution> { return resolveName(this.nameIo, name); }
-  verifyName(name: string): Promise<NameVerification & { name: string }> { return verifyName(this.nameIo, name); }
+  verifyName(name: string, served?: () => readonly Served[]): Promise<NameVerification & { name: string }> { return verifyName(this.nameIo, name, served); }
   confirmName(name: string): Promise<NameResolution> { return confirmName(this.nameIo, name); }
 
   tokenFillQuote(proposalId: string) { return tokenFillQuote(this.viewIo, proposalId); }
@@ -989,7 +1003,11 @@ export class Wallet {
   }
   // The name's state at the sign, read the way the approval window reads it (namegate.ts), so a renew or set primary
   // reviewed before the name turned pending, lapsed or changed owner is refused instead of paying a fee for a no-op.
-  private readNameForAct(name: string) { return readNameRecord((path) => this.tradeGet(path, NAME_READ_TIMEOUT_MS), name); }
+  // A clean 404 is checked against the other default host's record and the name's own records before it refuses.
+  private readNameForAct(name: string) {
+    const other = otherDefaultTrade(this.tradeApi);
+    return readNameRecordChecked((path) => this.tradeGet(path, NAME_READ_TIMEOUT_MS), other ? (path) => foregroundFetch(other + path, { timeoutMs: NAME_READ_TIMEOUT_MS }) : null, () => this.resolveName(name), name);
+  }
   // Renew a .csd lease (+1 year); built on-device, pays the registration fee to the treasury. `ackOtherOwner` is the
   // popup's acknowledgement of the warning that another address holds the live lease (thrown as CONFIRM_OTHER_OWNER).
   async cairnxNameRenew(name: string, reviewedFee?: number, expectSigner?: string, ackOtherOwner?: boolean) {

@@ -55,14 +55,18 @@ try {
     check("healthy primary resolves (addr surfaced, verified:false, SPV offline here)", r.ok === true && r.addr === ADDR && r.verified === false);
     check("fallback not consulted when the primary answers", stats.clarvis === 0 && stats.primary === 1);
   }
-  // 2. a primary 404 is DEFINITIVE: no fallback shopping for a different answer
+  // 2. a primary 404 refuses only when clarvis does not know the name either (the owner's decision of 2026-11-28, the
+  // WL3 design note's section 9 item 5): clarvis answering gives its address, unverified (SPV offline here)
   {
-    const { fetch, stats } = mkResolveStub({ primary: s404, clarvis: okBody });
+    const { fetch, stats } = mkResolveStub({ primary: s404, clarvis: s404 });
     globalThis.fetch = fetch;
     const w = await mkWallet();
     const r = await w.resolveName("alice");
-    check("primary 404 is definitive 'not registered'", r.ok === false && /not registered/.test(String(r.error)));
-    check("no second-source shopping after a definitive 404", stats.clarvis === 0);
+    check("primary 404 and clarvis 404: 'not registered'", r.ok === false && /not registered/.test(String(r.error)) && stats.clarvis === 1);
+    const two = mkResolveStub({ primary: s404, clarvis: okBody });
+    globalThis.fetch = two.fetch;
+    const r2 = await (await mkWallet()).resolveName("alice");
+    check("primary 404, clarvis knows the name: its address, unverified, not a refusal", r2.ok === true && r2.addr === ADDR && r2.verified === false && two.stats.clarvis === 1);
   }
   // 3. primary 5xx → clarvis positive answer accepted (outage no longer blocks every name send)
   {
