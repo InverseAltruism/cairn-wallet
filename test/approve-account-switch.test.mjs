@@ -1,29 +1,38 @@
 // An account switch while the approval's Approve is being resolved (src/background.ts resolvePending): the window
 // sends the account it showed (displayedSigner); resolvePending reads wallet.status() and refuses ACCOUNT_CHANGED when
 // the active account differs. propose, a plain attest, sealClaim and signInWithCsd read the active key when called,
-// so status()'s address must be the active one when it returns: a switch that lands inside status()'s storage reads
-// is caught there. Drives the real background with a mock chrome (the harness of test/extension-boundary.ts); the
-// next chrome.storage.local.get("vault") is parked and the toolbar popup switches to account B meanwhile.
-//   (1) race, a dApp propose with a 1 CSD payout reviewed as A: ACCOUNT_CHANGED, nothing submitted.
-//   (2) race, signInWithCsd reviewed as A: ACCOUNT_CHANGED, no signature for B.
-//   (3) honest: the same propose with no switch is signed by A.
-//   RED-FIRST: with status() computing the address before its last two reads (06f5f41), (1) is signed by B and
-//   (2) signs as B.
+// before their first await, so status()'s address must be the active one when it returns. Drives the real background
+// with a mock chrome (the harness of test/extension-boundary.ts); the n-th chrome.storage.local.get after Approve is
+// parked and the toolbar popup switches to account B meanwhile.
+//   (1) a switch inside each of status()'s reads (wallets, vault, rpcMovedFrom), a dApp propose with a 1 CSD payout
+//       reviewed as A: ACCOUNT_CHANGED, nothing submitted.
+//   (2) a switch inside status()'s last read, signInWithCsd reviewed as A: ACCOUNT_CHANGED, no signature.
+//   (3) a switch at the first storage read after status() (after the compare), for propose, a plain attest, sealClaim
+//       and signInWithCsd: each signs as A, the account the window showed (each method reads its key before it awaits).
+//   (4) honest: the propose with no switch is signed by A.
+//   RED-FIRST: with status() computing the address before its last two reads (06f5f41), (1) and (2) sign as B; with the
+//   address computed before only the last read, (1)'s rpcMovedFrom row signs as B; with a storage read awaited before
+//   the key read in propose or signInWithCsd, that method's (3) row signs as B (each in a git archive copy).
 // Run: node --import tsx test/approve-account-switch.test.mjs   (offline)
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
 
-const { check, done } = checker("=== an account switch inside the approval's status read refuses ===");
+const { check, done } = checker("=== an account switch during an approval: refused inside status(), the shown account after it ===");
 const mem = new Map();
 let listener = () => undefined;
-let park = null; // when set, the next storage.local.get("vault") waits on it
+// `parkAt`: the n-th storage read since Approve (1-based) waits on `park`; `seen` lists the keys read since Approve.
+let park = null, parkAt = 0, counted = 0, counting = false;
+const seen = [];
 globalThis.chrome = {
   runtime: { id: "cairnwallettestid", lastError: undefined, getURL: (p) => "chrome-extension://x/" + p,
     onMessage: { addListener: (fn) => { listener = fn; } }, onConnect: { addListener: () => undefined } },
   storage: {
     local: {
-      get: async (k) => { if (k === "vault" && park) { const p = park; park = null; await p.wait; } return { [k]: mem.get(k) }; },
+      get: async (k) => {
+        if (counting) { counted++; seen.push(k); if (counted === parkAt && park) { const p = park; park = null; p.key = k; await p.wait; } }
+        return { [k]: mem.get(k) };
+      },
       set: async (o) => { for (const k of Object.keys(o)) mem.set(k, o[k]); },
       remove: async (k) => { mem.delete(k); },
     },
@@ -59,38 +68,55 @@ const pubHex = (priv) => Buffer.from(secp256k1.getPublicKey(String(priv).replace
 const who = { [pubHex(privA)]: "A", [pubHex(privB)]: "B" };
 const signerOf = (sub) => { const ss = sub ? Buffer.from(sub.tx.inputs[0].script_sig).toString("hex") : null; return ss ? who[ss.slice(2 + 128 + 2)] ?? "unknown" : null; };
 
-// One dApp request reviewed as A; with `race` the toolbar popup switches to B inside status()'s parked vault read.
-async function approveAsA(method, params, race) {
+// One dApp request reviewed as A; with `at` (a storage read's place since Approve) the toolbar popup switches to B while
+// that read is parked. `parkedAt` is the key of the read it parked on, null when no read came at that place.
+async function approveAsA(method, params, at = 0) {
   await popup("switchAccount", 0);
   const before = submits.length;
   const req = dapp(method, params);
   await tick(); await tick();
   const pend = (await popup("pending")).result;
   const id = pend[pend.length - 1].id;
-  let release;
-  if (race) park = { wait: new Promise((r) => { release = r; }) };
+  let release = () => undefined;
+  const slot = at ? { wait: new Promise((r) => { release = r; }) } : null;
+  seen.length = 0; counted = 0; park = slot; parkAt = at; counting = true;
   const resolving = popup("resolve", id, true, A);
-  await tick();
-  const parked = race ? park === null : true;
-  if (race) { await popup("switchAccount", 1); release(); }
+  for (let i = 0; i < 50 && slot && park; i++) await tick();
+  const parkedAt = slot && !park ? slot.key : null;
+  if (parkedAt) await popup("switchAccount", 1);
+  park = null; release();
   const out = (await resolving).result;
   for (let i = 0; i < 20 && !req.done; i++) await tick();
-  return { out, page: req.r, parked, subs: submits.slice(before) };
+  parkAt = 0; counting = false;
+  return { out, page: req.r, parkedAt, reads: [...seen], subs: submits.slice(before) };
 }
+const by = (r) => r.subs.map(signerOf).join(", ") || "none";
 
 const PROPOSE = { domain: "csd:test", payloadHash: "0x" + "11".repeat(32), uri: "cairn:v1:x", expiresEpoch: 99999, fee: 25_000_000, outputs: [{ to: "0x" + "77".repeat(20), value: 100_000_000 }] };
-{
-  const r = await approveAsA("propose", PROPOSE, true);
-  check(`(1) propose, switched to B inside status(): ACCOUNT_CHANGED, nothing submitted (${r.out?.code}; ${r.subs.length} submits${r.subs.length ? `, signed by ${signerOf(r.subs[0])}` : ""}; parked ${r.parked})`, r.parked && r.out?.code === "ACCOUNT_CHANGED" && r.page?.code === "ACCOUNT_CHANGED" && r.subs.length === 0);
+const SIGNIN = { nonce: "abc123def456", statement: "Sign in.", expirationSecs: 600 };
+const honest = await approveAsA("propose", PROPOSE);
+// status()'s own reads come first after Approve: the unlocked wallet reads wallets, vault, rpcMovedFrom
+const STATUS_READS = ["wallets", "vault", "rpcMovedFrom"];
+check(`(0) status() reads ${honest.reads.slice(0, 3).join(", ")} first after Approve`, STATUS_READS.every((k, n) => honest.reads[n] === k));
+for (const [n, key] of STATUS_READS.entries()) {
+  const r = await approveAsA("propose", PROPOSE, n + 1);
+  check(`(1) propose, switched to B inside status()'s ${key} read: ACCOUNT_CHANGED, nothing submitted (${r.out?.code}; parked on ${r.parkedAt}; ${r.subs.length} submits, signed by ${by(r)})`, r.parkedAt === key && r.out?.code === "ACCOUNT_CHANGED" && r.page?.code === "ACCOUNT_CHANGED" && r.subs.length === 0);
 }
 {
-  const r = await approveAsA("signinWithCsd", { nonce: "abc123def456", statement: "Sign in.", expirationSecs: 600 }, true);
+  const r = await approveAsA("signinWithCsd", SIGNIN, STATUS_READS.length);
   const account = r.page?.result?.account;
-  check(`(2) signInWithCsd, switched to B inside status(): ACCOUNT_CHANGED, no signature (${r.out?.code}; account ${account === B ? "B" : account === A ? "A" : account})`, r.parked && r.out?.code === "ACCOUNT_CHANGED" && account === undefined);
+  check(`(2) signInWithCsd, switched to B inside status()'s last read: ACCOUNT_CHANGED, no signature (${r.out?.code}; parked on ${r.parkedAt}; account ${account === B ? "B" : account === A ? "A" : account})`, r.parkedAt === "rpcMovedFrom" && r.out?.code === "ACCOUNT_CHANGED" && account === undefined);
 }
-{
-  const r = await approveAsA("propose", PROPOSE, false);
-  // the one transaction goes to each default host (submitEach), so every submit is the same one
-  check(`(3) honest: the propose reviewed as A is signed by A (${r.out?.ok}; ${r.subs.length} submits, signed by ${r.subs.map(signerOf).join(", ")})`, r.out?.ok === true && r.subs.length > 0 && r.subs.every((s) => signerOf(s) === "A"));
+// (3) the first storage read after the compare: the method has read its key by then, so the account shown signs
+for (const [label, method, params] of [
+  ["propose", "propose", PROPOSE],
+  ["a plain attest (board support)", "attest", { proposalId: "0x" + "ab".repeat(32), score: 5, confidence: 70 }],
+  ["sealClaim", "sealClaim", { claim: "the quick brown fox", domain: "csd:test" }],
+  ["signInWithCsd", "signinWithCsd", SIGNIN],
+]) {
+  const r = await approveAsA(method, params, STATUS_READS.length + 1);
+  const signed = method === "signinWithCsd" ? (r.page?.result?.account === A ? "A" : r.page?.result?.account === B ? "B" : "none") : by(r);
+  check(`(3) ${label}, switched to B at the first read after status() (${r.parkedAt}): signed as A (${signed})`, r.parkedAt !== null && signed.split(", ").every((x) => x === "A"));
 }
+check(`(4) honest: the propose reviewed as A is signed by A (${honest.out?.ok}; ${honest.subs.length} submits, signed by ${by(honest)})`, honest.out?.ok === true && honest.subs.length > 0 && honest.subs.every((x) => signerOf(x) === "A"));
 done("approve-account-switch");
