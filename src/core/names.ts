@@ -7,7 +7,7 @@ import { answersOf, cautious, marksOf, usedBy, verdictOf, type LiftOutcome, type
 import { evaluateHintSetSkip, sortHintPairs, type HintSetEntry } from "./namecache.js";
 import type { KeptVerdict } from "./nameverdict.js";
 import { CLARVIS_TRADE_API, TRADE_PATH, first, hostList, originOf, routeOf, serving, type Host } from "./sources.js";
-import { HEDGE_MS, askBeside, askHosts, replyOfError, type HostReply } from "./hosts.js";
+import { HEDGE_MS, askBeside, askHosts, nameRouteNotFound, replyOfError, type HostReply } from "./hosts.js";
 import { StatusError } from "./net.js";
 import { foregroundFetch } from "./netgate.js";
 
@@ -69,13 +69,10 @@ async function servedResolve(wallet: NameIo, nm: string): Promise<{ got: ServedB
         const base = routeOf(h, TRADE_PATH);
         const r = base === own ? await wallet.tradeGet(path) : await foregroundFetch(base + path, { timeoutMs: 12_000 });
         if (r.status === 404) {
-          // The route's reply is a JSON object with ok false that names this name or none (the resolver's body since
-          // 2026-06): "not registered" from the main host, busy from another default. Any other 404 (a parking page, an
-          // empty body) is a server not working from every host, so the next host is asked.
-          let j: unknown = null;
-          try { j = await r.json(); } catch (e) { if (!(e instanceof SyntaxError)) return replyOfError(e); }
-          const o = j !== null && typeof j === "object" && !Array.isArray(j) ? (j as { ok?: unknown; name?: unknown }) : null;
-          if (!(o && o.ok === false && (!("name" in o) || o.name === nm))) return replyOfError(new StatusError(path, r));
+          // The route's 404 (hosts.ts nameRouteNotFound): "not registered" from the main host, busy from another default.
+          // Any other 404 is a server not working from every host, so the next host is asked.
+          const nf = await nameRouteNotFound(r, path, nm);
+          if (nf !== true) return nf;
           return h.clearsMarks ? { answer: "notRegistered" } : { busy: null };
         }
         if (!r.ok) return replyOfError(new StatusError(path, r));
