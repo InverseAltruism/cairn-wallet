@@ -65,8 +65,8 @@ export const SENTENCES = {
   S11: { text: "Some coins can't be used right now and the rest don't cover this. Nothing was sent; Max shows what you can send.", tone: "red", details: "VERIFY_HORIZON, VERIFY_UNREPRESENTABLE or GHOST_INPUTS_SKIPPED: some coins could not be checked and the rest are too few." },
   MR_FEE: { text: "Cairn's server refused this payment: the fee is too low. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused (fee) and the backup server had not answered in 4 s." },
   MR_BUSY: { text: "Cairn's server refused this payment: the network is busy. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused (busy) and the backup server had not answered in 4 s." },
-  // The user's server in Settings (sheet section 9). [X19] is the owner's decided question of 2026-11-28 and [X20] the
-  // lead's draft the owner let go ahead on 2026-11-29 (three sentences each, test/sentences-copy.test.mjs names the
+  // The user's server in Settings (sheet section 9). [X19] is the owner's decided question of 2026-11-28 and [X20] a
+  // draft for the owner that says what "first" does (three sentences each, test/sentences-copy.test.mjs names the
   // exemption); SERVER_SAVED, SERVER_CHECKING, SERVER_NOT_SAVED, API_LOCAL, X2_LOCAL, X2_FORM, X2_CAIRN and X15_BEHIND are drafted for the owner; [X15]'s words are the lead's draft of
   // 2026-11-29.
   X2: { text: "This address can't be used. Enter a full https:// address.", tone: "red", details: "Not an https address." },
@@ -78,7 +78,7 @@ export const SENTENCES = {
   X16: { text: "This server is on a different network and can't be used.", tone: "red", details: "Its block at this release's newest checkpoint height is not the checkpoint." },
   X18: { text: "This server offers balances and sending, not names.", tone: "grey", details: "It has no name routes: names are checked with Cairn's servers only." },
   X19: { text: "Use {host}? It sees your payments. If Cairn can't be reached, it could show a wrong balance or name address, but can't spend your coins.", tone: "amber", details: "The server gets no key. It can withhold or misreport what it serves." },
-  X20: { text: "Put {host} first? The wallet will believe it first on balances, names and payments, and ask Cairn if it can't be reached. It can't spend your coins.", tone: "amber", details: "With it first, balances, a spend's coins, the tip and name addresses are asked of it before Cairn's servers, and each payment goes to it and to them at once. The server gets no key." },
+  X20: { text: "Put {host} first? Balances and name addresses will come from it first, then Cairn if it can't be reached. It can't spend your coins.", tone: "amber", details: "With it first, balances, a spend's coins, the tip and name addresses are asked of it before Cairn's servers, and each payment goes to it and to them at once. A name's address is still checked against the chain with Cairn's records, and when Cairn's servers name another address a proven name's line says the servers disagree. The server gets no key." },
   SERVER_SAVED: { text: "Your server: {host}", tone: "grey", details: "Asked for balances, the tip and names only when Cairn's servers aren't working or haven't answered in 4.5 seconds, or always with \"Use this server first\" on. It is sent a copy of each payment." },
   SERVER_CHECKING: { text: "Checking {host}...", tone: "grey", details: "Up to three reads, each with a 12-second limit: the tip, one block, the name routes." },
   SERVER_NOT_SAVED: { text: "Couldn't save this change, so it may not last.", tone: "amber", details: "Your browser didn't store it, so the wallet may go back to the earlier setting. Try again." },

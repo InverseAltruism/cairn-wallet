@@ -15,8 +15,8 @@ const sentences = (t) => t.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean).lengt
 // host is not the sheet's node.example.org, whose "node" is a word the rule keeps out of the wallet's own text.
 const EXAMPLES = [{ amount: "12.5 CSD", cap: "1 CSD", name: "alice.csd", pct: "", blocks: "240", host: "my-server.example.org" }, { amount: "92,233,720,368.54775807 CSD", cap: "100 CSD", name: "a".repeat(32) + ".csd", pct: " 100%", blocks: "11,233", host: "a-long-server-name.example-hosting-provider.org" }];
 // The owner's decided words, held to the rule except where named: [X19], the question on every save, decided
-// 2026-11-28 (design note section 9, item 2), and [X20], the question before the user's server goes first (the
-// lead's draft, which the owner let go ahead on 2026-11-29), have three sentences each, and the host is shown in full
+// 2026-11-28 (design note section 9, item 2), and [X20], the question before the user's server goes first (a
+// draft for the owner, as the question it replaces was), have three sentences each, and the host is shown in full
 // whatever its length (the user must see which server); their length is checked with the sheet's example host.
 const DECIDED = new Map([["X19", { sentences: 3, host: "server.example.org" }], ["X20", { sentences: 3, host: "server.example.org" }]]);
 const shown = (k) => [...new Set(EXAMPLES.map((v) => sentenceOf(k, undefined, v).text))];

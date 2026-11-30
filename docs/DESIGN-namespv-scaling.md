@@ -710,7 +710,10 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   while the proof shows it live is the `existence` cause, on `/resolve` as on name-history, and it never marks the
   verdict the user's server's alone, never hides a disagreement and never changes the machines. The user's server's
   `/resolve` answer is no claim (it is a name party only as the fallback, by its records; names.ts resolveName,
-  test/name-alone-by-records.test.mjs (5b), test/name-verdict-derive.test.mjs (D19b)). A source that answered
+  test/name-alone-by-records.test.mjs (5b), test/name-verdict-derive.test.mjs (D19b)), except beside a default's
+  own `/resolve` answer that differs: with the user's server first and deciding `/resolve`, the defaults' answer to
+  the same request is a default's claim, and the user's server's becomes one when the two differ, so a proven name
+  shows the disagreement (test/name-alone-by-records.test.mjs (8)). A source that answered
   without records and without a claim said nothing about the name: no cause. One function derives these attributes,
   the disagreement with each of its causes, the machines and the `[A13]` mark (`src/core/nameverdict.ts` `verdictOf`)
   from one description of who answered what: each source's answer, the records of its list the proof used (the records

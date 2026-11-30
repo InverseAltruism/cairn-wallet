@@ -322,7 +322,8 @@ answer settles the history row on the whole vector (`node.ts` `lateFact`): the m
 only once every host sent it answered. `/resolve` (`names.ts`) asks the hosts through `askHosts`, hedged, with a 404
 the answer only from the main host; each host's read parses the body, and a 200 that is cut off, is not JSON or names
 no address and no lapse is that host's malformed reply. With the user's server first it is asked beside the defaults
-(`askBeside`), and its 4xx opens no window. A stored trade API is matched to a host by origin; a loopback trade API
+(`askBeside`), and its 4xx opens no window; when it decided, the defaults' own answer (askBeside's `defaults`) is a
+claim in the name's verdict, and its own answer one beside a differing default's (names.ts resolveName). A stored trade API is matched to a host by origin; a loopback trade API
 keeps its own path. The "still not included" notice is raised only on a status reading at the
 tip and cleared only by the row settling; the proofs of open rows the main host cannot settle run at once.
 

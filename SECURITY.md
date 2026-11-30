@@ -288,8 +288,12 @@ first? ..."; turning it off asks nothing; a new save or another origin is not fi
 a balance, a spend's coin list, a proposal's status, the merge preview) ask it first and Cairn's servers 1.5 seconds
 later without its answer, or at once on any other reply (for a minute after it failed such a read, after them); each
 payment goes to it and to Cairn's servers at once; a name's address (`/resolve`) is asked of it and of Cairn's servers
-at once, its answer deciding when it comes within 1.5 seconds. The light source's tip, header pages and blocks and the
-reconcile of sent payments keep the default order, and the name history is read from Cairn's servers only. Its word still clears no "may be in flight"
+at once, its answer deciding when it comes within 1.5 seconds. That address is still checked against the chain with
+Cairn's records, and when Cairn's servers' own `/resolve` names another address (or says the name lapsed) both count as
+claims, so a proven name shows the servers' disagreement (test/name-alone-by-records.test.mjs (8)). Screens built from
+a tip it gave (the renew fee, a proposal's expiry, an offer's expiry) and a balance it gave say "via node.example.org"
+(test/tip-via-lines.test.mjs, test/approve-bound-dom.test.mjs). The light source's tip, header pages and blocks and the
+reconcile of sent payments keep the default order, and the name history is read from Cairn's servers while one answers. Its word still clears no "may be in flight"
 mark and marks no payment gone, and its refusal of a payment does not end the send while a Cairn server's verdict is
 unclear (test/hosts-account-order.test.mjs, test/user-server.test.mjs).
 

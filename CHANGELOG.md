@@ -53,12 +53,14 @@
   the same order as before. The Cairn API and CairnX API
   settings take Cairn's server or a node on this computer; an address elsewhere saved by an older version, which the
   wallet could not reach, is kept in storage and not used.
-- A saved server can be put first: "Use this server first" in Settings asks "Put node.example.org first? The wallet
-  will believe it first on balances, names and payments, and ask Cairn if it can't be reached. It can't spend your
-  coins." before it is set, and turning it off asks nothing. With it first the wallet asks it first for balances, a
-  spend's coins and the tip, sends each payment to it and to Cairn's servers at once, and asks it for a name's address
-  beside Cairn's servers; the light source and the settling of sent payments keep Cairn's order, and name histories
-  still come from Cairn's servers only.
+- A saved server can be put first: "Use this server first" in Settings asks "Put node.example.org first? Balances and
+  name addresses will come from it first, then Cairn if it can't be reached. It can't spend your coins." before it is
+  set, and turning it off asks nothing. With it first the wallet asks it first for balances, a spend's coins and the
+  tip, sends each payment to it and to Cairn's servers at once, and asks it for a name's address beside Cairn's
+  servers; that address is still checked against the chain with Cairn's records, and when Cairn's servers name
+  another one the name's line says the servers disagree. The renew fee, a proposal's expiry and an offer's expiry
+  counted from a tip it gave say "via node.example.org", as a balance it gave does. The light source and the settling
+  of sent payments keep Cairn's order, and name histories come from Cairn's servers while they answer.
 - Settings has a field for a server of your own (one; an https address). Saving it checks the server first, and only a server
   the check recognised is saved: one on another network, one that does not answer and one still catching up are not,
   and the screen says which. A node that is still syncing can be saved once it has synced. The wallet
