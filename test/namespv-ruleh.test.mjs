@@ -8,9 +8,10 @@
 //   (2) the honest pair: a host serving another chain differs there and reads off, the others on; no page is asked of
 //       it, no reseed; the light source's tip and pages keep the host order, and the off mark goes with the source. The
 //       name verdict reads that mark: a name completed above the off height is a disagreement.
-//   (3) a host with no header at that height (behind its tip, or an error) is unknown: its earlier record goes, it reads
-//       null, and nothing asks it again before the next unlock. Its 502 (behind) or 429 is asked once, not retried. A
-//       header whose served hash is not its own reads unknown, not on.
+//   (3) a host with no header at that height has its tip read once: behind the held tip, it is compared at its tip
+//       minus 6 (on); with a tip at or above the held tip (an error there, a 429) it is unknown: its earlier record
+//       goes, it reads null. Nothing asks either again before the next unlock; its 502 (behind) or 429 is asked once,
+//       not retried. A header whose served hash is not its own reads unknown, not on.
 //   (4) once per unlock: a second call and a restarted source on the same session slot ask nothing; after a lock it
 //       compares again.
 //   (5) a node on this computer as the RPC, or a loopback API: no host is asked.
@@ -100,9 +101,10 @@ console.log("3. a host with no header at that height is unknown:");
   await C.patchRuleH(slot, (r) => ({ ...r, unlockRan: false }));
   resetLog();
   await src.compareHosts(); await settled();
-  check(`(3) one header request each, none retried (A1 ${ones("A1")}, A2 ${ones("A2")}, B ${ones("B")})`, ones("A1") === 1 && ones("A2") === 1 && ones("B") === 1);
-  check(`(3) B on before (${JSON.stringify(before)}), behind now: ${JSON.stringify(src.checkState(B))}; A2 erring: ${JSON.stringify(src.checkState(A2))}; their records gone (${Object.keys(slot.value?.hosts ?? {}).length} left); A1 ${JSON.stringify(src.checkState(A1))}`,
-    before && "on" in before && src.checkState(B) === null && src.checkState(A2) === null && !slot.value?.hosts?.[B.origin] && !slot.value?.hosts?.[A2.origin] && "on" in (src.checkState(A1) ?? {}));
+  check(`(3) the held tip minus 6 asked once each, none retried; B behind, asked again at its tip minus 6 (A1 ${ones("A1")}, A2 ${ones("A2")}, B ${ones("B")}; tips A1 ${tips("A1")}, A2 ${tips("A2")}, B ${tips("B")})`,
+    ones("A1") === 1 && ones("A2") === 1 && ones("B") === 2 && tips("A1") === 0 && tips("A2") === 1 && tips("B") === 1);
+  check(`(3) B on before (${JSON.stringify(before)}), behind now: ${JSON.stringify(src.checkState(B))} (its tip minus 6); A2 erring: ${JSON.stringify(src.checkState(A2))}, its record gone (${!slot.value?.hosts?.[A2.origin]}); A1 ${JSON.stringify(src.checkState(A1))}`,
+    before && "on" in before && src.checkState(B)?.on === SEAL_TOP - 106 && src.checkState(A2) === null && !slot.value?.hosts?.[A2.origin] && "on" in (src.checkState(A1) ?? {}));
   resetLog();
   await src.compareHosts(); await tick(100);
   check(`  nothing asks them again before the next unlock (${log.length} requests)`, log.length === 0);
