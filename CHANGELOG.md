@@ -238,6 +238,11 @@
 
 ### Fixes of today's behaviour
 
+- An account switch made in the toolbar while a site's request was being approved could, in a window of a few
+  milliseconds, let the other account sign a record, a support attest, a sealed claim or a sign-in the user had
+  reviewed under the first account. Such a switch now refuses the request with "the active account changed since you
+  reviewed this request: reopen it and review again before approving" (ACCOUNT_CHANGED), as it already did for
+  payments and fills.
 - A sent payment or a coin merge that is not settled yet is now settled only by Cairn's main server or by the
   wallet's own check of the block. Before, the backup server could keep a payment at "sent, not yet included" after
   the main server had reported its coins spent by another transaction, where it now says "not included: its coins
