@@ -6,10 +6,10 @@
 //       the name gates' second read of /cairnx/name/ (namegate.ts otherDefaultTrade) is never B's.
 //   (2) every default healthy: per flow (an unlock's header source on a new install: its restore, background run and
 //       rule H's compare; the balance; the send review's tip; a send; /resolve), this build's requests to A1 and A2
-//       equal the base's, and B gets one header at the held tip minus 6 per unlock and each submit, nothing else; the
+//       equal the base's, and B gets one header at the held tip minus 6 per unlock and no submit, nothing else; the
 //       two reads that ask for a second opinion after the main host's answer (a review gate's balance that falls
 //       short, a proposal the main host does not know) ask B beside A2, one request each.
-//   (3) the main host down: the same, B asked for nothing A2 answers.
+//   (3) the main host down: the same, B asked for nothing A2 answers, a send included.
 //   (4) the main host and A2 down: what B serves in their place (the counts are B's load while Cairn's first domain is
 //       down; the base fails each read, and a proposal no host knows stays none).
 //   (5) a saved server and a proven read while Cairn's servers are slow and working: with three defaults it is asked
@@ -157,7 +157,8 @@ for (const [label, downs] of [["2. every default healthy", []], ["3. the main ho
     const same = JSON.stringify(offB(head.reqs)) === JSON.stringify(base.reqs);
     const unlockB = `B headers(1 at ${SEAL_TOP - 6})`;
     // The second opinions (a short gate, a missing proposal) ask every other default at once, B beside A2.
-    const wantB = { unlock: [unlockB], send: ["B rpc-submit"], "short gate": ["B rpc-utxos"], "unmined proposal": ["B rpc-proposal"] }[flow] ?? [];
+    // A send reaches B only when the main domain gave no answer (4), so a healthy or a half-down main domain sends B none.
+    const wantB = { unlock: [unlockB], "short gate": ["B rpc-utxos"], "unmined proposal": ["B rpc-proposal"] }[flow] ?? [];
     check(`(${n}) ${flow}: the base's result (${head.result}) and its requests to A1 and A2 (${same ? "equal" : `${count(offB(head.reqs))} against ${count(base.reqs)}`}); B ${ofB(head.reqs)}`,
       JSON.stringify(head.result) === JSON.stringify(base.result) && same && JSON.stringify(onB(head.reqs)) === JSON.stringify(wantB));
   }

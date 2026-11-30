@@ -30,6 +30,8 @@
 //      after the retry; so does a retry whose history write failed (its parked row is read folded into the stored one)
 //      and a re-send of an accepted fill answered SUBMIT_DUPLICATE; a fill with no retry counts from its ts; the
 //      history row keeps its ts and place.
+//   7. The main domain (the main host and the second host) refuses a fill's fee while B is down: a refusal, no row, and
+//      the same buy asked again signs.
 //   RED-FIRST: on d562218 the second fill signs in 1 and 2 (two submits each, two distinct transactions in 2), and 4
 //   reads ok with a second txid. Make repeatedFillRefusal answer null and 1, 2 and 4 fail; keep the history check for
 //   partial offers only (the old rule) and 1 fails; drop the fclaim lane's call and 2 and 4 fail; treat every recent
@@ -79,6 +81,7 @@ function chainStub(coins, routes, opts = {}) {
       if (st.ingested.includes(digest(tx))) return { ok: false, status: 400, json: async () => ({ ok: false, err: "already present or mempool conflict" }) };
       const mode = opts.mode?.(st.submits.length) ?? "ok";
       if (mode === "lost") return { ok: false, status: 502, json: async () => ({ error: "node unreachable" }) };
+      if (mode === "fee") return { ok: true, status: 200, json: async () => ({ ok: false, err: "feerate too low (0 < MIN_FEERATE_PPM=1)" }) };
       for (const i of tx?.inputs ?? []) spent.add(opOf(i));
       st.ingested.push(digest(tx));
       if (mode === "ingested502") return { ok: false, status: 502, json: async () => ({ error: "node unreachable" }) };
@@ -591,4 +594,21 @@ for (const [base, label, opts, retryCode] of [
   const recent = await h.recentFillsOf(ADDR, OFFER, t0 + 28 * MIN);
   check(`6. history: both count inside the window from the duplicate answer (${recent.length} rows)`, recent.length === 2);
 }
+// ── 7. Cairn's main domain refuses a fill, its second domain down ─────────────────────────────────────────────────
+// The main host and the second host (helpers/backup-host.mjs replays the main host's answer) refuse the fee and B is
+// down: B is not sent it (hosts.ts submitEach), so the result is a refusal with no history row, and the same buy asked
+// again signs. RED with B sent at once: B's no-answer makes it SUBMIT_MAYBE_INFLIGHT with a row, and the retry is
+// refused FILL_ALREADY_SENT for 30 minutes.
+{
+  const X = await offerIdWorld("refill-offerid-pw-7", { mode: (n) => (n === 1 ? "fee" : "ok") });
+  const whole = X.newOffer({ give: { ticker: "NEWF", amount: "1" }, want: { value: W.toString() } });
+  X.serve(X.stateOf(whole));
+  const outs = X.outsOf(X.stateOf(whole), W);
+  const r1 = await X.w.fillOffer({ proposalId: whole.id, outputs: outs });
+  const rows = (await X.w.history()).filter((e) => e.type === "fillOffer");
+  const r2 = await X.w.fillOffer({ proposalId: whole.id, outputs: outs });
+  check(`7. the main domain refuses the fee, B down: ${r1?.code}, ${rows.length} history rows; the buy asked again signs (${r2?.ok ? "sent" : r2?.code})`,
+    r1?.ok === false && r1?.code === "SUBMIT_REJECTED" && rows.length === 0 && r2?.ok === true);
+}
+
 done("fill-refill-after-send");
