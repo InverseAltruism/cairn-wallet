@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.6
 
 - When every read of Cairn's servers has failed for 7 days of use, the last one included, the main screen says "Cairn's
   servers are unreachable since 12 March 2027. Add a server to keep using the wallet." with "Add a server" and "What
