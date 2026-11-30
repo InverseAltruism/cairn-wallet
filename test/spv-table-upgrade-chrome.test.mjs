@@ -1,4 +1,4 @@
-// A wallet updated in place to a release whose anchor table has one more entry (147,455): the header store a build
+// A wallet updated in place to a release whose anchor table has two more entries (147,455 and 151,551): the header store a build
 // with the previous table (newest entry 143,359, as 0.3.5 shipped) wrote and sealed in Chrome's IndexedDB opens under
 // the new table, keeps its headers and its seal record, asks the header source for nothing the previous table's build
 // would not ask, and verifies a name registered below the new entry and one registered above it. Real headers to
@@ -22,7 +22,7 @@ if (!chromium) {
 const t = checker("anchor table update in place: the stored headers in Chrome (real IndexedDB)");
 const NAMES = JSON.parse(readFileSync(new URL("./fixtures/names-147455.json", import.meta.url), "utf8")).names;
 const PREV = 28;   // the previous release's table: the first 28 entries, newest 143,359
-const TIP = 151600, NEW_NEWEST = 147455, PREV_NEWEST = 143359;
+const TIP = 151600, MID = 147455, NEW_NEWEST = 151551, PREV_NEWEST = 143359;
 const bundle = (await build({
   stdin: {
     contents: 'export { liveSpvSource, flushSpvStoreWrites, verifyNameUnion } from "./src/core/namespv.ts"; export { openHeaderStore } from "./src/core/headerstore.ts"; export { checkSeals, sealKeyGetter } from "./src/core/spvseal.ts"; export { importKeyRaw } from "./src/core/keystore.ts";',
@@ -101,7 +101,7 @@ try {
   await page.goto(`${ORIGIN}/`);
 
   // The store as the previous release leaves it: synced to 151,600 under its table (chunks 34 to 37), chunk 35 sealed.
-  t.check(`the release table's entry 28 is 147,455 and the previous table its first 28 entries (${SPV_ANCHORS.length} entries)`, SPV_ANCHORS.length === PREV + 1 && SPV_ANCHORS[PREV] === hashOf(NEW_NEWEST) && SPV_ANCHORS[PREV - 1] === hashOf(PREV_NEWEST));
+  t.check(`the release table's entries 28 and 29 are 147,455 and 151,551 and the previous table its first 28 entries (${SPV_ANCHORS.length} entries)`, SPV_ANCHORS.length === PREV + 2 && SPV_ANCHORS[PREV] === hashOf(MID) && SPV_ANCHORS[PREV + 1] === hashOf(NEW_NEWEST) && SPV_ANCHORS[PREV - 1] === hashOf(PREV_NEWEST));
   const before = await run({ anchors: SPV_ANCHORS.slice(0, PREV), tables, names: {}, tip: TIP });
   t.check(`previous table: verified tip ${before.tip}, chunks ${before.keys}, chunk 35 sealed under that table (${before.proven.previous})`, before.tip === TIP && before.keys.join() === "34,35,36,37" && before.proven.previous.join() === "35");
 
@@ -122,7 +122,7 @@ try {
   t.check(`release table on that store: verified tip ${after.tip}, and the header source is asked what a second build on the previous table asks (${afterReqs.join(" ") || "nothing"} against ${sameReqs.join(" ") || "nothing"})`, after.tip === TIP && afterReqs.join() === sameReqs.join() && afterReqs.length <= 1);
   t.check(`  the stored chunks keep their bytes (${after.keys})`, after.keys.join() === prevAgain.keys.join() && after.keys.every((k) => after.chunks[k] === prevAgain.chunks[k]));
   t.check("  the stored seal record is kept as written; under the release table it proves nothing, chunk 35 being the table's own chunk", after.sealsJson === prevAgain.sealsJson && after.proven.release.length === 0 && after.proven.previous.join() === "35");
-  for (const [name, label] of [["home", "registered at 147,202, below the new entry"], ["interval", "registered at 147,512, above the new entry"]]) {
+  for (const [name, label] of [["home", "registered at 147,202, below the entry at 147,455"], ["interval", "registered at 147,512, above the entry at 147,455"]]) {
     const v = after.verdicts[name];
     t.check(`${name}.csd (${label}) verifies on the release table: ${v.verified ? "verified" : `not verified (${v.reason})`}, owner ${v.owner}`, v.verified === true && v.owner === owner(name) && v.addr === NAMES[name].history.resolve.addr && v.disagree === false);
   }

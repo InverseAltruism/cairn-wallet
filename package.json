@@ -23,7 +23,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "@inversealtruism/cairnx-core": "0.2.11",
-    "@inversealtruism/csd-anchors": "0.1.1",
+    "@inversealtruism/csd-anchors": "0.1.2",
     "@inversealtruism/csd-client": "0.1.21",
     "@inversealtruism/csd-codec": "0.1.19",
     "@inversealtruism/csd-crypto": "0.1.22",
