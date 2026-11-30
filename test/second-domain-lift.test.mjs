@@ -8,6 +8,7 @@
 //       answering and checked: lifted, three parties, two machines counted.
 //   (4) B checked below the completing height: not lifted yet, one check of B alone at that height beside the lookup.
 //   (5) the requests per lookup: one name-history read to each default host, B's included.
+//   [A18]'s Details name no count of servers: (2) is the case where "2 servers" would be one machine.
 // Mutation (in a copy, red): count zones without the machine (MUTATE_LIFT_PAIR without its machine test) and (2) fails.
 // Run: npx tsx test/second-domain-lift.test.mjs   (offline)
 // routes the second host itself: every host is answered here, and no request but name-history is made
@@ -18,6 +19,7 @@ import { buildNameClaim, addrFromPriv, proposeTx, world, source, feeOut, pick } 
 import { nameCommit, nameCommitRecord, nameFinalize } from "../src/vendor/cairnx-spv.js";
 import { withHostChecks } from "./helpers/hostchecks-stub.mjs";
 import { checker } from "./helpers/check.mjs";
+import { SENTENCES } from "../src/popup/sentences.ts";
 
 const { check, done } = checker("=== [A18]'s lift with the real B ===");
 const keyA = "0x" + "11".repeat(32);
@@ -59,6 +61,8 @@ console.log("2. one machine");
   const { r, src } = await lookup([A2, B], { [A2.origin]: on(F), [B.origin]: on(F) });
   check(`(2) A1 down, A2 and B (machine ${B.machine}, A2's ${A2.machine}) agree and are checked: not lifted (${r.lifted}), one server counted (${r.sources}), nothing asked (${src.calls.length})`,
     r.verified === true && r.lifted === undefined && r.sources === 1 && src.calls.length === 0);
+  // [A18] shows here with two hosts agreeing on one machine, so its Details name no count of servers.
+  check(`(2) [A18]'s Details count no servers ("${SENTENCES.A18.details}")`, !/\d/.test(SENTENCES.A18.details.replace(/table entry/, "")) && /Cairn's servers agree/.test(SENTENCES.A18.details));
 }
 console.log("3. two zones, two machines");
 {

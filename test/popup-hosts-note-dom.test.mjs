@@ -35,6 +35,7 @@ await flush();
 const note = () => byId("hosts-note");
 const M16 = SENTENCES.M16;
 const html = readFileSync(new URL("../src/popup/popup.html", import.meta.url), "utf8");
+check(`(1) [M16]'s words: "${M16.text}"`, M16.text === "Cairn's servers disagree. Wait before a large payment.");
 check(`(1) a server off: "${M16.text}" with its Details ("${M16.details}"), in the amber callout under the balance`,
   note().hidden === false && note().innerHTML === sentenceHtml(sentenceOf("M16")) && M16.tone === "amber" && /<div id="hosts-note" class="callout caution[^"]*"[^>]* hidden><\/div>/.test(html));
 check(`(1) read after the prewarm, the prewarm after the balance (${calls.join(", ")})`, calls.indexOf("balance") < calls.indexOf("prewarmSpv") && calls.indexOf("prewarmSpv") < calls.indexOf("hostsOff"));

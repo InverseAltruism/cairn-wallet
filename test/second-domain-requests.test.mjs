@@ -11,6 +11,9 @@
 //   (3) the main host down: the same, B asked for nothing A2 answers.
 //   (4) the main host and A2 down: what B serves in their place (the counts are B's load while Cairn's first domain is
 //       down; the base fails each read, and a proposal no host knows stays none).
+//   (5) a saved server and a proven read while Cairn's servers are slow and working: with three defaults it is asked
+//       3 x HEDGE_MS (4.5 s) after the read began, against 2 x HEDGE_MS (3.0 s) on the base; with every Cairn request
+//       answered in 4.3 s it is not asked (SERVER_SAVED's Details, the privacy policy, SECURITY.md, CHANGELOG.md).
 // The name verdict's name-history parties are the two hosts of names.ts nameSources on this base, so a lookup adds no
 // request to B here.
 // Mutations (each in a copy, red): B in A2's place in DEFAULT_HOSTS (3); every default of an unprovable read asked at
@@ -21,6 +24,8 @@ import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { hashOf, memStore, row, SEAL_TOP } from "./helpers/spvfixture.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
+import { readFileSync } from "node:fs";
+import { SENTENCES } from "../src/popup/sentences.ts";
 
 const { check, done } = checker("the second domain's requests:");
 const EXPORTS = [
@@ -28,7 +33,7 @@ const EXPORTS = [
   'export { tip, balance, send, getProposal } from "./src/core/node.ts";',
   'export { resolveName } from "./src/core/names.ts";',
   'export { A1, A2, B, DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, originAllowed } from "./src/core/sources.ts";',
-  'export { BACKUP_FIRST_MS } from "./src/core/hosts.ts";',
+  'export { BACKUP_FIRST_MS, HEDGE_MS, askHosts } from "./src/core/hosts.ts";',
 ].join("\n");
 const HEAD = await cutTableBundle(EXPORTS);
 // The base: the default list as A1 and A2, whatever this build's list is.
@@ -150,4 +155,32 @@ for (const [label, downs] of [["2. every default healthy", []], ["3. the main ho
   }
 }
 console.log("B's requests per flow:\n  " + loads.join("\n  "));
+
+console.log("5. a saved server and a proven read");
+{
+  const user = { origin: "http://127.0.0.1:9", zone: "u.test", machine: "u", role: "user", clearsMarks: false, layout: "cairn", provides: ["rpc", "headers", "names"] };
+  const when = async (C, cairnMs) => {
+    skew += C.BACKUP_FIRST_MS + 1_000;
+    const t0 = performance.now();
+    let at = null;
+    await C.askHosts("proven", "defaults", (h) => new Promise((res) => {
+      if (h.role === "user") at = performance.now() - t0;
+      setTimeout(() => res({ answer: 1 }), h.role === "user" ? 10 : cairnMs);
+    }), [...C.DEFAULT_HOSTS, user]);
+    await tick(cairnMs + 50);
+    return at === null ? null : Math.round(at / 100) / 10;
+  };
+  const head = await when(HEAD, 5_000), base = await when(BASE, 5_000), fast = await when(HEAD, 4_300);
+  check(`(5) Cairn's servers each answering in 5 s: the saved server asked at ${head} s with three defaults (${HEAD.HEDGE_MS * 3 / 1000} s), at ${base} s on the base; in 4.3 s: ${fast === null ? "not asked" : `asked at ${fast} s`}`,
+    head === 4.5 && base === 3 && fast === null);
+  // The four texts that state the wait say the measured 4.5 s.
+  const flat = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8").replace(/\s+/g, " ");
+  const said = {
+    "SERVER_SAVED's Details": SENTENCES.SERVER_SAVED.details.includes(`When they are slow (${head} seconds)`),
+    "store/PRIVACY-POLICY.md": flat("store/PRIVACY-POLICY.md").includes(`(no answer within ${head} seconds)`),
+    "SECURITY.md": flat("SECURITY.md").includes(`1.5 seconds after the third when no Cairn server has finished that read by then (${head} seconds after it began)`),
+    "CHANGELOG.md": flat("CHANGELOG.md").includes(`servers have not finished that read within ${head} seconds`),
+  };
+  check(`(5) each text states ${head} s: ${Object.entries(said).map(([k, v]) => `${k} ${v}`).join(", ")}`, Object.values(said).every(Boolean));
+}
 done("second-domain-requests");

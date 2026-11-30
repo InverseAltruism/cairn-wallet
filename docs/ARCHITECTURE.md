@@ -458,14 +458,15 @@ Beside it:
     again); a page's ingest and the rebase's re-ingest yield every 128 headers (`ingestSliced`). After a refused
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
   - Rule H (`restoreSpvSource`, `hostcheck.ts`): once per unlock (`compareHosts`, started by `syncSpv` after the
-    prewarm's background run, never awaited) each default host's header at the held tip minus 6, one request each;
+    prewarm's background run, never awaited) each default host's header at the held tip minus 6, one request each,
+    and for a host with no header there one tip read and its header at min(held tip, its tip) minus 6 (`compareAt`);
     `checkHosts` is the name verdicts' call. Each check is kept per `Host.origin` in `chrome.storage.session`
     `spvRuleH` and read `on`, `off` or unknown against the held chain (`checkState`, memory only); a default host
     `off` is asked after the other defaults for an unprovable read (`hosts.ts` `offLast`, in `askHosts`); the light
     source's tip read and header pages and every proven read keep the host order. It starts no sync. While a default
     host reads `off`, the main screen shows [M16] under the balance (`Wallet.hostsOff`, which waits for the compare
-    `syncSpv` started and makes no request; `popup-balance.ts` `paintHostsNote`). A host with no header at the
-    compared height (behind it) is unknown, so a forged branch taller than a default's honest chain marks nobody.
+    `syncSpv` started and makes no request; `popup-balance.ts` `paintHostsNote`). A host that gives no tip then, or no
+    header at that height, is unknown (test/second-domain-chain.test.mjs (4), (5)).
     With a node on this computer as the RPC or a loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
   - Store, sync, migration and the union's lapse and badge rules: `docs/DESIGN-namespv-scaling.md`.
 - `spvnewest.ts`: the anchor table's newest height alone, rendered with `spvanchors.ts` from csd-anchors.

@@ -282,7 +282,9 @@ host's chain of its own (test/namespv-ruleh.test.mjs).
 
 - When: once per unlock (`compareHosts`, which `Wallet.syncSpv` starts after the prewarm's background run and nothing
   awaits; `spvRuleH.unlockRan`, cleared by `Wallet.lock`), after that run settles: each default host's header at the
-  held tip minus 6, one request each, no tip read; the user's server is not asked. `checkHosts` is the name verdicts'
+  held tip minus 6, one request each, and only for a host with no header there one tip read and its header at
+  min(held tip, its tip) minus 6 (so a held chain taller than that host's still meets its header); the user's server is
+  not asked. `checkHosts` is the name verdicts'
   call: a host not already `on` at or above the height asked is read at min(that height, the held tip). Name lookups,
   fill checks and proofs read nothing.
 - What a check is: the hash the host served at the height, checked against its own header (`verifyLinkedRecords`),

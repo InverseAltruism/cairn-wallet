@@ -1,6 +1,6 @@
 # Cairn Wallet: Privacy Policy
 
-_Last updated: 2026-11-18_
+_Last updated: 2026-11-30_
 
 Cairn Wallet ("the extension") is a non-custodial browser wallet for the Compute Substrate (CSD) network. The
 short version: **the extension does not collect, transmit, sell, or share your personal data, and your keys never
@@ -46,7 +46,7 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   when the other two servers do not answer or when the main server's answer is checked with another.
 - To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
-  you choose to use it first, and sends it a copy of each payment. When Cairn's servers are slow (no answer within 3
+  you choose to use it first, and sends it a copy of each payment. When Cairn's servers are slow (no answer within 4.5
   seconds) it may also be asked for a block or transaction the wallet is checking; the wallet checks that answer, so the
   server learns which one was read but cannot change it. It sees the address of your connection, when the wallet is
   open, and the accounts and payments it is asked about; it never receives your key, and it could hold a payment that
