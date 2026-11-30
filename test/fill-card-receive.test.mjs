@@ -53,7 +53,7 @@ const state = { pending: [{ id: "f1", method: "fillOffer", origin: "https://dapp
 const { registry } = mountApproveWindow({
   status: () => ({ unlocked: true, accounts: [{ label: "Main", addr: ME }], active: 0, addr: ME }),
   pending: () => state.pending, balance: () => ({ confirmed: 5_000_00000000 }), history: () => [],
-  fillOfferView: () => partial, tokenFillQuote: () => null, tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 118_010, epoch: () => 3_933, tipFloor: () => 0,
+  fillOfferView: () => partial, tokenFillQuote: () => null, tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 118_010, tipVia: () => ({ tip: 118_010, via: null }), epoch: () => 3_933, tipFloor: () => 0,
   resolve: () => ({ done: true, ok: true }), unlock: () => true,
 });
 await loadApprove();

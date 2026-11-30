@@ -177,7 +177,9 @@ whatever the user chooses (`src/core/namespv.ts`): the tip, and a block with the
 second host 1.5 s after the main host has not answered, or at once when it failed or answered the tip 429 (then, for
 the main host's 60 s window, the check's blocks and coins too), or when a block or coin failed its check there; a run
 of header pages on the main host, or on the second while the main host is not working or once the main host stops
-working during the run (a 429 is waited out on the run's host, as with one host). What the second host serves is checked as the main host's is: headers by the built-in
+working during the run (a 429 is waited out on the run's host, as with one host; a page that is not the route's reply,
+such as a parked domain's HTML, is a host not working: test/spv-hostile-hosts.test.mjs (f), test/fill-body-hosts.test.mjs
+(5)). What the second host serves is checked as the main host's is: headers by the built-in
 table and proof of work, a block against its verified header, a coin against its source transaction's txid, and a
 record whose real-coin spend the block shows unsigned or signed by another key is a block that host altered, so the
 next host's block is taken and, when every host altered it, the check ends short (test/spv-body-hosts.test.mjs,
@@ -185,10 +187,15 @@ test/fill-body-hosts.test.mjs, test/spv-light-hosts.test.mjs). The tip is the se
 first, except where it would decide against a record: when a name's newest record (or a fill's sync to the tip) lies
 above it, the check takes the main host's reply to the same request, which is already running, so nothing is asked
 again (test/spv-lagging-tip.test.mjs). With the main host's tip answering in 3 s and the second host's node one block
-behind a name's newest record, the check verifies at 3.0 s, as with one host. While the main host is not working (a
-refusal, a timeout, a redirect or a 5xx in the last 60 s) the second host's tip decides: a low one then stops a name
-check below a recent transfer and the second host's own records decide, flagged as one source alone (main tip
-refused: at once; main tip silent: 12 s, its timeout). (Measured on the virtual clock.)
+behind a name's newest record, the check verifies at 3.0 s, as with one host. When the main host's tip fails (a
+refusal, a 429, a 4xx, a page that is not the route's reply, a 5xx, or no answer in 12 s) the second host's tip is the
+one the check uses, and a record above it (a name server's record the second host's node has not reached) is a read
+the wallet could not make: no server's older records prove a holder over it, and the check ends unverified with the
+served address, as with the main host alone (test/spv-lagging-tip.test.mjs; main tip refused, 429, 403 or 503: at
+once; silent: 12 s, its timeout). Where no record lies above the second host's tip, its proof decides. (Measured on
+the virtual clock.) The main host's own tip is not checked this way: when it answers a tip below a name's newest
+record (its node behind, or a tip served too low), the records below that tip decide and the check verifies the
+holder they prove, with the one-source caution, as with the main host alone.
 
 The second host is therefore asked while the main one works in three cases:
 a main host slower than 1.5 s on a block read (its coin reads run inside that read: with every request answered in
@@ -278,7 +285,13 @@ route's reply), or when none has answered within 4.5 seconds (1.5 seconds for a 
 Cairn server failed), and takes its answer. A 429 from Cairn's servers does not hand it an unprovable read (the
 balance, the tip, `/resolve`; test/spv-light-hosts.test.mjs (10), test/hosts-notworking.test.mjs); a proven read such
 as `/tx/<id>` goes to it as the last host then too, and its answer is checked as any host's (the transaction must
-recompute to its id). It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
+recompute to its id). A proven read (a block or a transaction the wallet reads to check a name, an offer or a spend)
+goes to Cairn's two servers 1.5 seconds apart and to it 1.5 seconds after the second when no Cairn server has
+finished that read by then, so it is also asked while Cairn's servers are slow and working: with each Cairn request
+taking 1.7 seconds it was asked each block of a looked-up name's records 3.0 seconds after that block's read began,
+at 4.0 seconds the transactions too, at 1.3 seconds nothing (hosts.ts askHosts; measured on the wallet with the
+repository's header and name fixture). Its answer is checked like any server's, so it cannot change what the wallet
+uses; it learns which block or transaction was read. It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
 no Cairn server gave a definite verdict within 4.5 seconds or every one answered unclear. A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
 without the header route. With a node on this computer set as the RPC that node stays the only host of node reads and
 submits.
@@ -301,8 +314,9 @@ What it sees: the requests it is asked, so the address of your connection, the a
 serves, and each payment it is sent. What it cannot do: it receives no key, password or phrase, and builds nothing
 the wallet signs; each coin's value is checked against its source transaction, each block against its verified
 header, each name record against the chain, as for Cairn's servers. What it can do when Cairn's servers cannot be
-reached or are slow: show a wrong balance or a wrong name address, or hold a payment it alone was given. This release's
-screens do not mark a value it decided: a balance it gave looks like one from Cairn's servers.
+reached or are slow, and with "first" on at any time: show a wrong balance, or for a name the wallet cannot prove, its
+own address under the ordinary "Not verified" line ([A9]) even where Cairn's own `/resolve` named another; or hold a
+payment it alone was given.
 
 Saving it asks no permission. With the wallet's default site access the wallet reaches the server whether or not it
 sends CORS headers: Chrome counts the content script's https matches as host access, as it shows at install. A user

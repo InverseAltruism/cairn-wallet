@@ -42,7 +42,9 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   so one server being down does not stop a payment.
 - To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
-  you choose to use it first, and sends it a copy of each payment. It sees the address of your connection, when the wallet is
+  you choose to use it first, and sends it a copy of each payment. When Cairn's servers are slow (no answer within 3
+  seconds) it may also be asked for a block or transaction the wallet is checking; the wallet checks that answer, so the
+  server learns which one was read but cannot change it. It sees the address of your connection, when the wallet is
   open, and the accounts and payments it is asked about; it never receives your key, and it could hold a payment that
   only it was given. If you choose to use it first, it is asked first for balances, names and payments, and Cairn's
   servers still see every name you look up, the block header reads and a copy of each payment.

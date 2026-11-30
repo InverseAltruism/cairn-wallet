@@ -31,7 +31,7 @@ const handlers = {
   pending: () => state.pending,
   balance: () => ({ confirmed: 5_000_00000000 }),
   history: () => [],
-  tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 116_520, epoch: () => 3_884, tipFloor: () => 0,
+  tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 116_520, tipVia: () => ({ tip: 116_520, via: null }), epoch: () => 3_884, tipFloor: () => 0,
   resolve: () => answer(),
   tokenFillQuote: () => ({ ok: true, ticker: "PAY", amount: "10", fee: "1", total: "11", giveTicker: "AAA", giveAmount: "10" }),
   unlock: () => true,

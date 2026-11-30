@@ -7,7 +7,9 @@
 //   3. A fill card counts its blocks left only from a served tip at or above the release anchor. With the tip lower or
 //      missing it shows the expiry block alone, and still names the refusal of an offer that expired below the anchor.
 //   4. With the tip from the user's server (tipVia's via) the card's count and a proposal's Expires row carry [M12]
-//      (RED-FIRST: drop the via from cardTip or from the Expires row and 4 fails).
+//      (RED-FIRST: drop the via from cardTip or from the Expires row and 4 fails). The Expires row counts from tipVia's
+//      tip, and the token-priced card carries the via (RED-FIRST: tipVia's object taken as the tip, or the token card
+//      not handed the via, and 4 fails).
 // The window combines the reads that answered with chainbound.ts lowestChainHeight; no read of its own carries the
 // bound. RED-FIRST: drop the bound from describe()'s fee or V28 line, or from cardTip, and the matching cases fail.
 //
@@ -45,6 +47,7 @@ const h = {
   tipVia: (...a) => { state.calls.push("tip"); const v = read(39_000)(...a); return v instanceof Promise ? v : { tip: v, via: state.via }; },
   tipFloor: (...a) => { state.calls.push("tipFloor"); return read(0)(...a); },
   fillOfferView: () => ({ ok: true, offerId: LIST, giveTicker: "CAIRN", giveAmount: "100000000", giveDecimals: 8, expiresAt: state.expiresAt }),
+  tokenFillQuote: () => ({ ok: true, total: "5", amount: "4", fee: "1", ticker: "CAIRN", wantDecimals: 0, expiresAt: state.expiresAt }),
   resolve: () => ({ ok: true, txid: "0x" + "ee".repeat(32) }),
 };
 installBridge(h);
@@ -108,5 +111,18 @@ const viaRenew = (await paint(renew(right), "ok")).html;
 state.via = null;
 check("4. the user's server gave the tip: the card's count and the proposal's Expires row name it ([M12])", viaU.includes("in 30 blocks (~1 h). <span class=\"dim\">· via node.example.org</span>") && /Expires.*· via node\.example\.org/s.test(viaRenew));
 check("4. honest: with Cairn's tip neither names a server", !counted.includes("via ") && !(await paint(renew(right), "ok")).html.includes("· via "));
+// A proposal expiring in this epoch counts its blocks from the tip tipVia gave (39,000: 29 blocks to the epoch's end).
+const ending = { ...renew(right), params: { ...renew(right).params, expiresEpoch: Math.floor(39_001 / 30) } };
+const endHtml = (await paint(ending, "ok")).html;
+check("4. the Expires row counts from tipVia's tip (in about 29 blocks)", endHtml.includes("expires at the end of this epoch, in about 29 blocks"));
+// The token-priced card (#token-sim) is handed the via too.
+const tokenFill = { method: "attest", origin: "https://cairn-substrate.com", params: { proposalId: LIST, score: 100, confidence: 1_000_000, fee: 5_000_000 } };
+state.expiresAt = SPV_NEWEST_HEIGHT + 1_030; state.via = "https://node.example.org";
+await paint(tokenFill, "high");
+const sim = String(byId("token-sim")?.innerHTML ?? "");
+state.via = null;
+await paint(tokenFill, "high");
+const simPlain = String(byId("token-sim")?.innerHTML ?? "");
+check(`4. the token-priced card names the user's server that gave the tip; with Cairn's tip it does not`, sim.includes("in 30 blocks (~1 h). <span class=\"dim\">· via node.example.org</span>") && simPlain.includes("in 30 blocks (~1 h).") && !simPlain.includes("via "));
 
 done("approve-bound-dom");

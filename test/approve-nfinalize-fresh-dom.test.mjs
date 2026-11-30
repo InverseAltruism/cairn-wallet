@@ -56,6 +56,7 @@ const handlers = {
   tokenFillQuote: () => null,
   tokenDisplayMeta: () => ({}),
   tip: () => { tipCalls++; if (tipRefuse) throw new Error("rpc down"); if (tipDefer) return new Promise((res) => tipDefer.push(res)); return tipHang ? new Promise(() => {}) : tipNow; },
+  tipVia: () => ({ tip: tipNow, via: null }),   // the window's paint reads the tip with its host
   epoch: () => Math.floor(tipNow / 30),
   tipFloor: () => 0,
   resolve: (...a) => { resolves.push(a); state.pending = state.pending.filter((r) => r.id !== a[0]); return { done: true, ok: true, txid: "0x" + "ee".repeat(32) }; },

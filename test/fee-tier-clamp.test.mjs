@@ -39,7 +39,7 @@ check("a served tip below the anchor with floor 0 prices at the anchor", feePric
 check("a served tip above the anchor is kept", feePricingTip(SPV_NEWEST + 10, 0, lowestChainHeight(0)) === SPV_NEWEST + 10);
 check("no usable tip and no floor stays null whatever the lowest height", feePricingTip(null, 0, lowestChainHeight(0)) === null && feePricingTip(65100.5, 0, lowestChainHeight(0)) === null);
 
-// ── build side: cairnxNameRenewFee prices from the clamped tip ─────────────────────────────────────
+// ── build side: cairnxNameRenewQuote prices from the clamped tip ─────────────────────────────────────
 // V24 (46,400) is the length-graded fee gate. A deflated tip (40,000) prices the obsolete pre-V24
 // tier; with the PoW floor at 47,000 the wallet must price the V24 tier instead. Both expectations
 // derive through the VENDORED functions.
@@ -60,14 +60,14 @@ function tipStub(height) {
   const st = memoryStore(); const w = new Wallet(st); await w.create("pw-clamp-12345");
   await st.set("spvNodeTipFloor", 47_000);
   tipStub(40_000);
-  const got = await w.cairnxNameRenewFee(NAME);
+  const got = (await w.cairnxNameRenewQuote(NAME)).fee;
   check(`deflated RPC tip + floor 47,000 prices the V24 tier (got ${got}, want ${feeAtFloor})`, got === feeAtFloor);
   check("...and NOT the obsolete pre-V24 tier (the burn the clamp closes)", got !== feeDeflated);
 }
 {
   const st = memoryStore(); const w = new Wallet(st); await w.create("pw-fresh-12345");
   tipStub(40_000); // fresh install: no floor; the release anchor still raises the served tip
-  const got = await w.cairnxNameRenewFee(NAME);
+  const got = (await w.cairnxNameRenewQuote(NAME)).fee;
   const atAnchor = Number(nameRegFee(NAME, buildFeeHeight(SPV_NEWEST)));
   check(`fresh install (floor 0) at a served tip of 40,000 prices at the release anchor (got ${got}, want ${atAnchor})`, got === atAnchor);
 }
@@ -76,7 +76,7 @@ function tipStub(height) {
 {
   const st = memoryStore(); const w = new Wallet(st); await w.create("pw-abc-12345");
   tipStub(39_000);
-  const got = await w.cairnxNameRenewFee("abc");
+  const got = (await w.cairnxNameRenewQuote("abc")).fee;
   check(`"abc" at a served tip of 39,000, floor 0, is priced 1,500,000,000 base units (got ${got})`, got === 1_500_000_000 && got === Number(nameRegFee("abc", buildFeeHeight(SPV_NEWEST))));
 }
 
@@ -147,8 +147,8 @@ check("a negative tip is not a height -> null", feePricingTip(-1, 0) === null);
     return { ok: false, status: 404, json: async () => ({}) };
   };
   let threwFee = false;
-  try { await w.cairnxNameRenewFee(NAME); } catch { threwFee = true; }
-  check("build: cairnxNameRenewFee REFUSES to quote a fee with no usable tip (pre-fix it quoted the cheapest tier)", threwFee);
+  try { await w.cairnxNameRenewQuote(NAME); } catch { threwFee = true; }
+  check("build: cairnxNameRenewQuote REFUSES to quote a fee with no usable tip (pre-fix it quoted the cheapest tier)", threwFee);
   let threwRenew = false;
   try { await w.cairnxNameRenew(NAME); } catch { threwRenew = true; }
   check("build: cairnxNameRenew REFUSES to sign with no usable tip (pre-fix it BUILT an underpaid record)", threwRenew);
@@ -177,7 +177,7 @@ console.log(`\nPAIRED HAPPY-PATH (W5): fresh install, live tip ${LIVE_TIP}, floo
     if (t) return t;
     return { ok: false, status: 404, json: async () => ({}) };
   };
-  const quoted = await w.cairnxNameRenewFee(NAME);
+  const quoted = (await w.cairnxNameRenewQuote(NAME)).fee;
   check(`the Renew button prices the real tier, unchanged (got ${quoted}, want ${expectFee})`, quoted === expectFee);
   const r = await w.cairnxNameRenew(NAME);
   check(`...and signs it (${r?.error ?? "ok"})`, r?.ok === true && submits.length === 1);

@@ -220,7 +220,7 @@ check(`4. all ${GOLDEN.length} golden calls pass the checks (${goldenRefused.map
     status: () => ({ unlocked: true, hasVault: true, accounts: [{ label: "Main", addr: ME }], active: 0, addr: ME, tradeApi: "http://127.0.0.1:18/trade/api" }),
     pending: () => state.pending,
     balance: () => ({ confirmed: 5_000_00000000 }), history: () => [], tokenDisplayMeta: () => ({}), sealedClaims: () => [],
-    tip: () => 140_000, epoch: () => 4_666, tipFloor: () => 0, fillOfferView: () => null, attestTarget: () => null, tokenFillQuote: () => null,
+    tip: () => 140_000, tipVia: () => ({ tip: 140_000, via: null }), epoch: () => 4_666, tipFloor: () => 0, fillOfferView: () => null, attestTarget: () => null, tokenFillQuote: () => null,
     resolve: () => ({ done: true, ok: false, code: "USER_REJECTED" }),
   });
   let unhandled = 0;

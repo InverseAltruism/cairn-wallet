@@ -12,8 +12,10 @@
 //       on a throttled main host, the main host asked no page meanwhile.
 //   (e) a background run whose pages give way to a foreground read (the main host healthy, its pages 2 s each): the
 //       pages it stopped are asked again of the main host, the second asked no page, and the run reaches the tip.
+//   (f) a parked main host (200 with an HTML page on every route) on a fresh worker, cold and warm start: a page that is
+//       not the route's reply moves the run, and the check verifies from the second.
 // Mutations (each red): a stopped page read as a host not working (e); a 429 moving the run (a); the main host first whatever its window (b's later runs, d); the run
-// not moving on a host that is not working (b).
+// not moving on a host that is not working (b); a malformed page not moving the run (f).
 // Run: npx tsx test/spv-hostile-hosts.test.mjs   (offline: every request is answered here, virtual time)
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -206,6 +208,29 @@ const nolink = async (path, page) => {
   const tip = await w.header(TIP);
   check(`(e) a background run giving way to a foreground read: ${inFlight} pages in flight at the read; the main host asked ${pages.filter((x) => x.w === "A1").length} pages, the second ${pages.filter((x) => x.w === "A2").length}; the header at ${TIP} ${tip}`,
     inFlight > 0 && pages.every((x) => x.w === "A1") && tip === "real");
+}
+
+{
+  // (f) a parked main host: 200 with an HTML page on every route, on a fresh worker (no window open), cold and warm
+  const parked = () => new Response("<html><body>This domain is parked</body></html>", { status: 200, headers: { "content-type": "text/html" } });
+  for (const held of [0, 147000]) {
+    vnow += 600_000; timers.clear(); weak.clear();
+    route = async (w) => (w === "A1" ? parked() : null);
+    const st = fx.memStore();
+    if (held) {
+      for (let k = Math.floor(131072 / CH); k <= Math.floor(held / CH); k++) st.chunks.set(k, fx.records(k * CH, Math.min(k * CH + CH - 1, held)));
+      st.head = { v: 2, tip: held, tipHash: fx.hashOf(held) };
+    }
+    log = [];
+    let v, fin = false;
+    C.liveSpvSource({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, store: async () => st })
+      .then((src) => C.verifyNameUnion("home", SOURCES, src, served))
+      .then((x) => { v = x; fin = true; }, (e) => { v = { verified: false, reason: String(e?.message ?? e) }; fin = true; });
+    await driveUntil(() => fin);
+    const pages = log.filter((x) => x.page);
+    check(`(f) a parked main host, ${held ? "warm" : "cold"} start: ${v.verified ? "verified" : `not verified (${String(v.reason).slice(0, 80)})`}; pages A1 ${pages.filter((x) => x.w === "A1").length}, A2 ${pages.filter((x) => x.w === "A2").length}`,
+      v.verified === true && pages.some((x) => x.w === "A2"));
+  }
 }
 
 done("spv-hostile-hosts");

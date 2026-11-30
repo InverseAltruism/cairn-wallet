@@ -22,7 +22,7 @@ const handlers = {
   balance: () => ({ confirmed: 5_000_00000000 }),
   history: () => [],
   fillOfferView: () => ({ ok: true, offerId: "0x" + "0f".repeat(32), giveTicker: "TOKA", giveAmount: "1000", giveDecimals: 0 }),
-  tokenFillQuote: () => null, tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 116_520, epoch: () => 3_884, tipFloor: () => 0,
+  tokenFillQuote: () => null, tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 116_520, tipVia: () => ({ tip: 116_520, via: null }), epoch: () => 3_884, tipFloor: () => 0,
   resolve: (...args) => { calls.push(args); return answer(args); },
   unlock: () => true,
 };

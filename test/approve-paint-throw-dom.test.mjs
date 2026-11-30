@@ -25,7 +25,7 @@ const handlers = {
   pending: () => state.pending,
   balance: () => ({ confirmed: 5_000_00000000 }),
   history: () => [],
-  tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 140_000, epoch: () => 4_666, tipFloor: () => 0,
+  tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 140_000, tipVia: () => ({ tip: 140_000, via: null }), epoch: () => 4_666, tipFloor: () => 0,
   resolve: (id, approve) => { resolved.push([id, approve]); state.pending = state.pending.filter((r) => r.id !== id); return { done: true, ok: approve, code: approve ? undefined : "USER_REJECTED" }; },
 };
 const { registry, deliver } = mountApproveWindow(handlers);

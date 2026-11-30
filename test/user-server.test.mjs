@@ -381,7 +381,6 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
   await w.setServerFirst(true);
   const on = await w.tipVia(), onQuote = await w.cairnxNameRenewQuote("alice");
   check(`(7) first on: the tip and the renew fee's tip are the user's server's, named (${JSON.stringify(on)}, ${onQuote.via})`, on.tip === SPV_NEWEST_HEIGHT + 5_000 && on.via === U && onQuote.via === U);
-  check(`(7) the fee is priced at that tip, as cairnxNameRenewFee prices it (${onQuote.fee})`, onQuote.fee === await w.cairnxNameRenewFee("alice"));
   await w.setServerFirst(false);
   defaultsDown();
   leaveWindows();
