@@ -67,7 +67,10 @@
   asks before it uses one ("Use node.example.org? It sees your payments. ..."). The wallet asks it for the balance, the
   tip, the coin list and the names you look up only when Cairn's servers are not working or have not answered within
   4.5 seconds, or always with "Use this server first" on, and sends it a copy of each payment a Cairn server
-  accepted; a server without name routes
+  accepted. A block or transaction the wallet reads to check a name, an offer or a spend goes to it too when Cairn's
+  servers have not finished that read within 3 seconds (Cairn answering each request in 1.7 seconds: each block of a
+  looked-up name's records, 3.0 seconds after its read began; in 1.3 seconds: nothing); its answer is checked, so it
+  cannot change what the wallet uses, only learn which one was read. A server without name routes
   is not asked for names. Saving asks for no permission, and no page can set, change, read or remove it. The Cairn
   API and CairnX API fields are gone; one on this computer saved by an earlier version still works and shows with a
   button back to Cairn's server.

@@ -278,7 +278,13 @@ route's reply), or when none has answered within 4.5 seconds (1.5 seconds for a 
 Cairn server failed), and takes its answer. A 429 from Cairn's servers does not hand it an unprovable read (the
 balance, the tip, `/resolve`; test/spv-light-hosts.test.mjs (10), test/hosts-notworking.test.mjs); a proven read such
 as `/tx/<id>` goes to it as the last host then too, and its answer is checked as any host's (the transaction must
-recompute to its id). It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
+recompute to its id). A proven read (a block or a transaction the wallet reads to check a name, an offer or a spend)
+goes to Cairn's two servers 1.5 seconds apart and to it 1.5 seconds after the second when no Cairn server has
+finished that read by then, so it is also asked while Cairn's servers are slow and working: with each Cairn request
+taking 1.7 seconds it was asked each block of a looked-up name's records 3.0 seconds after that block's read began,
+at 4.0 seconds the transactions too, at 1.3 seconds nothing (hosts.ts askHosts; measured on the wallet with the
+repository's header and name fixture). Its answer is checked like any server's, so it cannot change what the wallet
+uses; it learns which block or transaction was read. It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
 no Cairn server gave a definite verdict within 4.5 seconds or every one answered unclear. A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
 without the header route. With a node on this computer set as the RPC that node stays the only host of node reads and
 submits.
@@ -301,8 +307,9 @@ What it sees: the requests it is asked, so the address of your connection, the a
 serves, and each payment it is sent. What it cannot do: it receives no key, password or phrase, and builds nothing
 the wallet signs; each coin's value is checked against its source transaction, each block against its verified
 header, each name record against the chain, as for Cairn's servers. What it can do when Cairn's servers cannot be
-reached or are slow: show a wrong balance or a wrong name address, or hold a payment it alone was given. This release's
-screens do not mark a value it decided: a balance it gave looks like one from Cairn's servers.
+reached or are slow, and with "first" on at any time: show a wrong balance, or for a name the wallet cannot prove, its
+own address under the ordinary "Not verified" line ([A9]) even where Cairn's own `/resolve` named another; or hold a
+payment it alone was given.
 
 Saving it asks no permission. With the wallet's default site access the wallet reaches the server whether or not it
 sends CORS headers: Chrome counts the content script's https matches as host access, as it shows at install. A user
