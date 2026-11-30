@@ -2,7 +2,8 @@
 // to the request log (the WL3 design note, invariant 14's clause for this pull request). Each flow runs twice on the
 // production code of the cut-table bundle: this build, and the same code with the defaults A1 and A2 (the base). The
 // three hosts are stubbed at their real origins and serve one honest chain, coin and name.
-//   (1) the constant: B's zone is its own, its machine A2's; the defaults in the order A1, A2, B; netFetch admits it.
+//   (1) the constant: B's zone is its own, its machine A2's; the defaults in the order A1, A2, B; netFetch admits it;
+//       the name gates' second read of /cairnx/name/ (namegate.ts otherDefaultTrade) is never B's.
 //   (2) every default healthy: per flow (an unlock's header source on a new install: its restore, background run and
 //       rule H's compare; the balance; the send review's tip; a send; /resolve), this build's requests to A1 and A2
 //       equal the base's, and B gets one header at the held tip minus 6 per unlock and each submit, nothing else; the
@@ -32,6 +33,8 @@ const EXPORTS = [
   'export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts";',
   'export { tip, balance, send, getProposal } from "./src/core/node.ts";',
   'export { resolveName } from "./src/core/names.ts";',
+  'export { otherDefaultTrade } from "./src/core/namegate.ts";',
+  'export { TRADE_PATH, routeOf as hostRoute } from "./src/core/sources.ts";',
   'export { A1, A2, B, DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, originAllowed } from "./src/core/sources.ts";',
   'export { BACKUP_FIRST_MS, HEDGE_MS, askHosts } from "./src/core/hosts.ts";',
 ].join("\n");
@@ -133,6 +136,11 @@ console.log("1. the constant");
   check(`(1) its zone differs from A's (${A1.zone}), its machine is A2's (${A2.machine}), not A1's (${A1.machine})`, B.zone !== A1.zone && B.zone !== A2.zone && B.machine === A2.machine && B.machine !== A1.machine);
   check(`(1) the defaults in the order A1, A2, B (${DEFAULT_HOSTS.map((h) => WHO[h.origin]).join(", ")}); netFetch admits B (${originAllowed(B.origin + "/api/rpc/tip")})`, DEFAULT_HOSTS.length === 3 && DEFAULT_HOSTS[0] === A1 && DEFAULT_HOSTS[1] === A2 && DEFAULT_HOSTS[2] === B && originAllowed(B.origin + "/api/rpc/tip"));
   check(`(1) the base bundle has the two defaults (${BASE.DEFAULT_HOSTS.length})`, BASE.DEFAULT_HOSTS.length === 2);
+  // B's relay does not serve /cairnx/name/:name (the WS1 fixture's trade-name is the main host's route): the renew and
+  // set-primary gates read it from the trade API and from otherDefaultTrade, which is A2's beside A1 and A1's beside A2.
+  const tr = (h) => HEAD.hostRoute(h, HEAD.TRADE_PATH);
+  const others = [A1, A2].map((h) => HEAD.otherDefaultTrade(tr(h)));
+  check(`(1) the name gates' other host is never B (beside A1: ${others[0]}; beside A2: ${others[1]})`, others[0] === tr(A2) && others[1] === tr(A1));
 }
 
 const loads = [];
