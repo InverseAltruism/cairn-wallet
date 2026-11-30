@@ -331,8 +331,8 @@ can show it; the notice refuses nothing, and a server is still saved only after 
 With the default RPC the wallet has a third default host, `wallet.cairn-pool.com` (B, `src/core/sources.ts`), a
 constant of the release like the second host. It is under another registrable domain, `cairn-pool.com`, held at
 another registrar with another DNS operator than `cairn-substrate.com`, so a lapse, a suspension or a DNS fault of the
-main domain does not take B's name with it. It is not another party: it has the same operator, and it is served by the second
-host's machine (clarvis), so B with the second host is one machine and B with the main host is two. TLS for B ends on
+main domain does not take B's name with it. It is not another party: it has the same operator, and it is served by
+the second host's machine (clarvis), so B with the second host is one machine and B with the main host is two. TLS for B ends on
 another host of the same operator, which relays every request to that machine over a private network; that relay is
 in B's path and can read and change what B serves, as the second host's own front can for it.
 
@@ -341,7 +341,10 @@ for the comparison below; each name lookup's name-history read, as the other two
 on the second host's machine); a read when the main host and the second host both failed or had not answered within
 1.5 s each (`askHosts`); and, beside the second host, the reads above where one host's answer must not decide alone
 (a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"). With both
-healthy B gets nothing else (test/second-domain-requests.test.mjs). The fill's second source stays the second host,
+healthy B gets nothing else (test/second-domain-requests.test.mjs, test/second-domain-lift.test.mjs (5)). For a name
+completed above the release's newest table entry, the main host and B agreeing, each checked on the held chain at or
+above the completing height, lift the "only partly verified" line; the second host and B do not, being one machine
+(test/second-domain-lift.test.mjs). The fill's second source stays the second host,
 and no fixed-host request (content, sign-in, market price, domains) goes to B. B is not in `host_permissions`, so the
 update asks for no new permission; under restricted site access its requests are cross-origin, and B answers CORS on
 every route the wallet calls.
