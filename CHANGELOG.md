@@ -43,7 +43,7 @@
 - A name check counts servers by the machine behind them: two of Cairn's addresses on one machine count as one server
   agreeing, and a lease that has ended counts as confirmed only when two machines report it. With Cairn's two servers
   (two machines) and the default settings every screen and every request is as before, except the lines under "Fixes
-  of today's behaviour" below. A name registered after this wallet version was made ("New name, only partly verified")
+  of today's behaviour" below. A name registered after this wallet version was made ("Only partly verified")
   is shown as plainly verified only when two agreeing servers in different domains and on different machines were each
   checked against the wallet's own block headers at that height; Cairn's two servers share a domain, so this does not
   happen yet. A server the user added is asked about a name only when no Cairn server answers; a name it then answers,
@@ -158,7 +158,7 @@
   WALLET-ERROR-CODES.md `SEAL_UNPROVEN`).
 - When the wallet adopts a chain that replaced more than 100 blocks it held, a name whose current holding was
   completed above the point where the two chains part shows "The record for this name changed recently. Check the
-  address before you send." in the send review, in place of "New name, only partly verified" or above the name's
+  address before you send." in the send review, in place of "Only partly verified" or above the name's
   paragraph, until the verified chain is 10,080 blocks past the adoption; its Details say up to how many blocks were
   replaced. Nothing is refused and the buttons are the usual ones. The wallet finds the point from the headers it
   holds in memory (where it does not hold them, it counts from the start of that 4,096-header chunk, which marks more
@@ -240,6 +240,9 @@
 
 ### Fixes of today's behaviour
 
+- A name registered after the wallet's newest header table entry showed "New name, only partly verified. Check the
+  address before a large payment."; a wallet runs for years on one table, so the name was often not new. The line
+  reads "Only partly verified. Check the address before a large payment." now; its Details are unchanged.
 - With Cairn's main server down and the second one answering, a name's line said "Chain-backed, but only 1 source
   answered: the second server is unreachable, a weaker guarantee" although the second server was the one that
   answered. The line now reads "Chain-backed, but only 1 name server confirmed it, a weaker guarantee", and the

@@ -183,7 +183,7 @@ async function confirmOnce() {
   return sends.slice(s0);
 }
 const A13 = "The record for this name changed recently. Check the address before you send.";
-const A18 = "New name, only partly verified.";
+const A18 = "Only partly verified. Check the address";
 // The page escapes the apostrophe of "name's".
 const PROVEN = "record is newer than that change.", HINTED = "A record for this name may be newer than that change.";
 // Which of [A13]'s two Details the Review shows: "proven", "hinted", both or none.
