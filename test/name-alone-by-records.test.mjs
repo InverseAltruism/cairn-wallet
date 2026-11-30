@@ -7,6 +7,9 @@
 //   /resolve served adds nothing to a verified verdict (fix round 2, finding 1; test/name-verdict-derive.test.mjs NEW-1a).
 //   Fix round 5: on 90634e5 (the user's server a party beside the defaults) (1b), (1c), (2b), (2c), (3b) and (6) fail
 //   (it was sent the name and marked the verdict).
+//   (7): a saved server without name routes is asked no records. (8): with the user's server first, its /resolve naming
+//   another address than Cairn's flags the proven verdict; agreeing, or with Cairn's /resolve silent, nothing changes
+//   (RED-FIRST: without the comparison in names.ts resolveName, (8a) and (8b) fail).
 // Run: node --import tsx test/name-alone-by-records.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.ts";
@@ -109,6 +112,19 @@ try {
     setUserHost(U);
     const r = await run(by);
     check(`(7) Cairn's records failing: a bare node is asked no records (${bare}); a server with name routes is, and its records mark the name (${toU()}, ${tag(r)})`, !bare && toU() && tag(r) === "A20");
+  }
+  console.log("8. with the user's server first, its /resolve against Cairn's");
+  {
+    setUserHost(U, true);
+    const proved = { "A1 history": hist({ addr: A, owner: A }), "A2 history": hist({ addr: A, owner: A }) };
+    const split = await run({ ...proved, "U resolve": { addr: OTHER, owner: OTHER }, "A1 resolve": { addr: A, owner: A } });
+    check(`(8a) it names another address than Cairn's /resolve: the proven address, flagged as servers disagreeing [A12] (${split.addr === A}, disagree ${split.disagree}, ${tag(split)})`, split.ok === true && split.verified === true && split.addr === A && split.disagree === true && tag(split) === "none");
+    const gone = await run({ ...proved, "U resolve": { addr: A, owner: A }, "A1 resolve": { lapsed: true } });
+    check(`(8b) Cairn's /resolve says the name lapsed while it names the proven address: flagged too (disagree ${gone.disagree})`, gone.ok === true && gone.verified === true && gone.disagree === true);
+    const same = await run({ ...proved, "U resolve": { addr: A, owner: A }, "A1 resolve": { addr: A, owner: A } });
+    check(`(8c) honest: both name the proven address: no flag (disagree ${same.disagree}, ${tag(same)})`, same.ok === true && same.verified === true && same.disagree === false && tag(same) === "none");
+    const silent = await run({ ...proved, "U resolve": { addr: OTHER, owner: OTHER }, "A1 resolve": 500, "A2 resolve": 500 });
+    check(`(8d) honest: Cairn's /resolve silent: its other address stays no claim, as in (5b) (disagree ${silent.disagree}, ${silent.addr === A})`, silent.ok === true && silent.disagree === false && silent.addr === A);
   }
 } finally { globalThis.fetch = origFetch; setUserHost(null); }
 done("name-alone-by-records");
