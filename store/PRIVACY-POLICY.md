@@ -42,8 +42,9 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   so one server being down does not stop a payment.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
   the same operator under another domain: every signed transaction you approve and the names you look up, as the
-  other two servers get them, one block-header request each time you unlock, and the same public chain-data requests
-  when the other two servers do not answer or when the main server's answer is checked with another.
+  other two servers get them; each time you unlock, one block-header request (and, when its chain is shorter than the
+  wallet's, one tip request and one more header); and the same public chain-data requests when the other two servers
+  do not answer or when the main server's answer is checked with another.
 - To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
   you choose to use it first, and sends it a copy of each payment. When Cairn's servers are slow (no answer within 4.5
