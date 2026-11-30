@@ -291,11 +291,11 @@ export async function confirmName(wallet: NameIo, name: string): Promise<NameRes
   return resolveName(wallet, nm);
 }
 
-// The name parties: every host of sources.ts when the trade API is a default host's (a stored clarvis API is the A2 host,
-// one party), else the trade API on this computer and clarvis.
+// The name parties: every host of sources.ts that serves name routes when the trade API is a default host's (a stored
+// clarvis API is the A2 host, one party), else the trade API on this computer and clarvis.
 function nameSources(wallet: NameIo): ResolverSource[] {
   const own = wallet.tradeApi();
-  if (ownIsDefault(own)) return hostList().map((h) => ({ label: h.origin, base: routeOf(h, TRADE_PATH), host: h }));
+  if (ownIsDefault(own)) return serving("names").map((h) => ({ label: h.origin, base: routeOf(h, TRADE_PATH), host: h }));
   return [{ label: "primary", base: own }, { label: "clarvis", base: CLARVIS_TRADE_API }];
 }
 

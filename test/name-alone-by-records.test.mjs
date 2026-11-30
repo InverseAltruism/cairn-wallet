@@ -98,5 +98,17 @@ try {
       check(`(6) with ${label}: the user's server is not asked for the name's records and marks nothing (${toU()}, ${tag(r)})`, !toU() && tag(r) === "none");
     }
   }
+  console.log("7. a saved server without name routes is no name party");
+  {
+    // Cairn's servers answer /resolve and fail the name's records: the records are asked of the saved server only when
+    // it serves name routes (sources.ts serving("names")); a bare node is not sent the name.
+    const by = { "A1 resolve": { addr: A, owner: A }, "A1 history": 500, "A2 history": 500, "U history": hist(undefined) };
+    setUserHost({ ...U, layout: "node", provides: ["rpc"] });
+    await run(by);
+    const bare = toU();
+    setUserHost(U);
+    const r = await run(by);
+    check(`(7) Cairn's records failing: a bare node is asked no records (${bare}); a server with name routes is, and its records mark the name (${toU()}, ${tag(r)})`, !bare && toU() && tag(r) === "A20");
+  }
 } finally { globalThis.fetch = origFetch; setUserHost(null); }
 done("name-alone-by-records");
