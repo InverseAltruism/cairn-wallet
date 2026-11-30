@@ -56,7 +56,7 @@ export const SENTENCES = {
   // the server field names the saved one.
   // Proposed 2026-11-29 for the owner's signature.
   A20: { text: "Only {host} confirmed this; Cairn's servers are silent. Be careful if someone asked you to add this server.", tone: "amber", details: "The server you added is the only one behind this address; no Cairn server answered for this name." },
-  M12: { text: "via {host}", tone: "grey", details: "The balance was read from the server you added." },
+  M12: { text: "via {host}", tone: "grey", details: "The value beside it was read from the server you added." },
   Q3: { text: "Could not publish the reveal. Try again later.", tone: "grey", details: "The core's code, or the content API's HTTP status." },
   Q4: { text: "This account has no matching sealed claim. Check you are on the account that sealed it.", tone: "red", details: "SEAL_UNKNOWN: no local seal with that txid in this account." },
   Q5: { text: "Could not check that this seal has landed. If it has not, revealing now makes your text public before it is sealed.", tone: "amber", details: "SEAL_UNPROVEN: a server says the commit is mined, but its txid was not found in the verified block at any height a server named (no height, a block without it, or headers or a block that could not be read). Nothing was revealed; Reveal anyway reveals it." },
@@ -173,3 +173,5 @@ export function balanceNoteKey(b: { via?: unknown; host?: { role?: unknown } | n
 }
 /** A server's hostname for {host}, from its origin. */
 export const hostnameOf = (origin: string): string => { try { return new URL(origin).hostname; } catch { return String(origin); } };
+/** [M12]'s text for the user's server at `origin` ("via node.example.org"), beside a value it gave. */
+export const viaText = (origin: string): string => sentenceOf("M12", undefined, { host: hostnameOf(origin) }).text;

@@ -37,6 +37,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "prewarmSpv": { w.syncSpv(); return { ok: true }; }
     case "epoch": return w.epoch();
     case "tip": return w.tip();
+    case "tipVia": return w.tipVia();
     case "tipFloor": return w.tipFloor();
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
@@ -55,7 +56,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "fillOfferView": return w.fillOfferView(args[0]);
     case "attestTarget": return w.attestTarget(args[0]);
     case "cairnxNameRenew": return w.cairnxNameRenew(args[0], args[1], args[2], args[3] === true);
-    case "cairnxNameRenewFee": return w.cairnxNameRenewFee(args[0]);
+    case "cairnxNameRenewQuote": return w.cairnxNameRenewQuote(args[0]);
     case "cairnxSetPrimary": return w.cairnxSetPrimary(args[0], args[1]);
     case "setTradeApi": return w.setTradeApi(args[0]);
     case "export": return w.exportKey(args[0]);

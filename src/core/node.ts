@@ -47,7 +47,12 @@ async function post(base: string, path: string, body: unknown): Promise<any> {
 // documented as reading one host reads exactly the host it is given, for a step that must stay on one host.
 export async function tipAt(host: string): Promise<number> { return Number((await get(host, "/tip")).height ?? 0); }
 // The account reads (this tip, proposals, the balance, a spend's coin list) ask in the account order (sources.ts first()).
-export async function tip(rpc: string): Promise<number> { return (await firstAnswer(rpc, tipAt, accountOrder())).value; }
+// tipRead's `by` is the host that gave the height (none for a node on this computer).
+export async function tipRead(rpc: string): Promise<{ height: number; by?: Host }> {
+  const a = await firstAnswer(rpc, tipAt, accountOrder());
+  return { height: a.value, ...(a.by ? { by: a.by } : {}) };
+}
+export async function tip(rpc: string): Promise<number> { return (await tipRead(rpc)).height; }
 // Display only; reads one host. The Cairn proxy answers /tx/:id/status (mined, pending or unknown across both backends); a
 // loopback node has no such route (404), so its /tx/:id says mined, or not mined (`definite` when its scan was
 // complete; it has no mempool view). null: nothing knowable this time.

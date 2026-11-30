@@ -692,7 +692,13 @@ export class Wallet {
   async epoch(): Promise<number | null> { try { return Math.floor((await node.tip(this.rpc)) / EPOCH_LEN); } catch { return null; } }
   // CLEARSIGN-FEE-1: exact tip for the clear-sign fee-sufficiency check on a dApp-built name registration/
   // renewal (epoch*30 is too coarse near a fee-gate boundary). Best-effort; null when offline.
-  async tip(): Promise<number | null> { try { return await node.tip(this.rpc); } catch { return null; } }
+  async tip(): Promise<number | null> { return (await this.tipVia()).tip; }
+  /** The tip and, when the user's server gave it, that server's origin (`via`), for a screen built from the tip to name
+   *  it ([M12]); popup and approval window only. */
+  async tipVia(): Promise<{ tip: number | null; via: string | null }> {
+    try { const t = await node.tipRead(this.rpc); return { tip: t.height, via: t.by?.role === "user" ? t.by.origin : null }; }
+    catch { return { tip: null, via: null }; }
+  }
   // The persisted tip floor, advanced only by namespv floorAdvance after a successful sync. Guards clamp the
   // served tip up with it so a deflating RPC cannot roll the wallet's view of the chain back below a height
   // it synced. A fresh install reads 0, so the floor raises nothing until the first sync; the offer-id fill
@@ -701,10 +707,12 @@ export class Wallet {
   async tipFloor(): Promise<number> { try { return heightOf(Number(await this.store.get("spvNodeTipFloor"))); } catch { return 0; } }
   // The name-fee pricing tip at both build sites: cairnx.ts feePricingTip over the served tip, the stored floor and the
   // lowest chain height; null when neither the served tip nor the floor is usable (the sites refuse then).
-  private async pricingTip(): Promise<number | null> {
-    const raw = await node.tip(this.rpc);
+  private async pricingTip(): Promise<number | null> { return (await this.pricingTipVia()).tip; }
+  // pricingTip with the served tip's `via` (tipVia): the renew review names the user's server when it gave the tip.
+  private async pricingTipVia(): Promise<{ tip: number | null; via: string | null }> {
+    const raw = await node.tipRead(this.rpc);
     const floor = await this.tipFloor();
-    return feePricingTip(raw, floor, lowestChainHeight(floor));
+    return { tip: feePricingTip(raw.height, floor, lowestChainHeight(floor)), via: raw.by?.role === "user" ? raw.by.origin : null };
   }
   async propose(p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee?: number; outputs?: { to: string; value: number }[] }) {
     // B9: an omitted fee signs defaultFeeFor("propose"); the node-enforced MIN_FEE_PROPOSE floor the
@@ -1044,13 +1052,15 @@ export class Wallet {
   }
   // v1.8: the height-gated renewal fee priced at the CURRENT tip; for the popup's pre-spend estimate, so
   // the displayed cost matches what cairnxNameRenew will actually sign (WL-V18-1). Returns base units.
-  async cairnxNameRenewFee(name: string): Promise<number> {
+  async cairnxNameRenewFee(name: string): Promise<number> { return (await this.cairnxNameRenewQuote(name)).fee; }
+  /** cairnxNameRenewFee with `via`: the user's server's origin when it gave the tip the fee was priced at. */
+  async cairnxNameRenewQuote(name: string): Promise<{ fee: number; via: string | null }> {
     // Priced at pricingTip (feePricingTip), as the sign site below and the review warning are. With no usable tip it
     // refuses: a height of 0 prices the cheapest tier, and the resolver rejects an underpaid record after the fee left.
-    const tip = await this.pricingTip();
+    const { tip, via } = await this.pricingTipVia();
     if (tip == null) throw new RangeError("cannot price this renewal: no usable chain tip (the node returned no valid height). Nothing was signed.");
     const fee = nameRegFee(name, buildFeeHeight(tip));
-    return fee > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(fee);
+    return { fee: fee > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(fee), via };
   }
   // The name's state at the sign, read the way the approval window reads it (namegate.ts), so a renew or set primary
   // reviewed before the name turned pending, lapsed or changed owner is refused instead of paying a fee for a no-op.

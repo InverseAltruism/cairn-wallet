@@ -8,7 +8,7 @@ import type { NameFetchResult } from "../core/namegate.js";
 import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFields, sealFields, sendFields } from "../core/signfields.js";
 import { siwcFieldsFor, ANY_ACCOUNT } from "../core/siwcparams.js";
 import { opaqueOrigin } from "../core/origin.js";
-import { nameKeyOf } from "./sentences.js";
+import { nameKeyOf, viaText } from "./sentences.js";
 // the v2.5 registration-window constants are vendored but not re-exported by core/cairnx.ts; take
 // them straight from the bundle (same reviewed bytes the resolver replays; typed in cairnx-spv.d.ts)
 
@@ -121,7 +121,7 @@ export function tokenAmountBothScales(base: unknown, decimals: unknown, ticker: 
 // ATTRIBUTE the number to the offer service, never assert it as a first-person debit ("You will pay").
 // Re-framing only, by decision: a second price source for a display string was DECLINED as
 // disproportionate (Plan 71 section 8, decline 6); the real number is bound at the fund boundary.
-export function tokenQuoteHtml(q: any, tip?: unknown, bound?: unknown): string {
+export function tokenQuoteHtml(q: any, tip?: unknown, bound?: unknown, via?: unknown): string {
   if (!(q && q.ok)) return danger(`Could not compute the token debit (${escapeHtml(String(q?.error || "offer unavailable"))}). The wallet will not sign this fill until the amount can be shown; try again in a moment or reject.`);
   const amt = (base: unknown, served: unknown, tk: unknown, deployId: unknown) => {
     const b = String(base ?? "");
@@ -135,7 +135,7 @@ export function tokenQuoteHtml(q: any, tip?: unknown, bound?: unknown): string {
     ? ` You receive ${q.giveName ? `<b>${escapeHtml(String(q.giveName))}.csd</b>` : amt(q.giveAmount, q.giveDecimals, q.giveTicker, q.giveDeployId)}.`
     : "";
   const warn = [tickerWarning(q.ticker, q.wantDeployId), q.giveTicker ? tickerWarning(q.giveTicker, q.giveDeployId) : ""].filter(Boolean).join(" ");
-  const exp = offerExpiryLine(q.expiresAt, tip, bound);
+  const exp = offerExpiryLine(q.expiresAt, tip, bound, via);
   return `Filling this debits ${amt(q.total, q.wantDecimals, q.ticker, q.wantDeployId)} <span class="dim">(${escapeHtml(String(q.amount))} ask + ${escapeHtml(String(q.fee))} fee${q.estimated ? ", estimated" : ""})</span>.${giveBit} Quoted by the offer service; the wallet refuses to sign if the offer's on-chain record differs from what is shown here.${exp ? `<br>${exp}` : ""}${warn ? danger(warn) : ""}`;
 }
 
@@ -493,7 +493,7 @@ export function describe(r: any): string {
     const xfer = outs.length ? caution(`This proposal also transfers funds out of your wallet: <b>${fmtCsd(total)}</b> in total.`) : "";
     const outRows = rows(outputRows(outs));
     // The dApp-supplied expiry is part of the signed bytes: shown humanized in both branches.
-    const exp: Row[] = q.expiresEpoch !== undefined ? [["Expires", expiryValue(q.expiresEpoch, r.currentEpoch, r.currentTip)]] : [];
+    const exp: Row[] = q.expiresEpoch !== undefined ? [["Expires", expiryValue(q.expiresEpoch, r.currentEpoch, r.currentTip) + viaNote(r.tipVia)]] : [];
     if (String(q.domain) === CAIRNX_DOMAIN) {
       const cx = cairnxParts(q.uri, q.payloadHash, r.tokenMeta);
       if (cx) {
@@ -642,7 +642,15 @@ export function describe(r: any): string {
 // (test/approve-layout-chrome.test.mjs), so the distance reads "in N blocks".
 // Served by the offer service, so display only; the preflight decides on the proven record with the same
 // offerFillTooLate at a height never below the bound, so every refusal the card names, the wallet makes.
-export function offerExpiryLine(expiresAt: unknown, tip?: unknown, bound?: unknown): string {
+export function offerExpiryLine(expiresAt: unknown, tip?: unknown, bound?: unknown, via?: unknown): string {
+  const line = offerExpiryText(expiresAt, tip, bound);
+  const at = heightOf(Number(tip));
+  // only a line counted from the tip names where the tip came from
+  return line && at > 0 && at >= heightOf(Number(bound)) ? line + viaNote(via) : line;
+}
+/** " · via node.example.org" ([M12]) when `via` is the user's server's origin that gave the tip a line counts from. */
+const viaNote = (via: unknown): string => (typeof via === "string" && via ? ` <span class="dim">· ${escapeHtml(viaText(via))}</span>` : "");
+function offerExpiryText(expiresAt: unknown, tip?: unknown, bound?: unknown): string {
   const h = Number(expiresAt);
   if (!Number.isSafeInteger(h) || h < 1) return "";
   const at = heightOf(Number(tip)), lo = heightOf(Number(bound));
@@ -694,14 +702,14 @@ function noPartialEstimate(view: FillView): string {
   return danger(`Could not calculate what this payment receives from the offer service's listing, so it is not shown here. Check the listing on the site before approving.`) + whole;
 }
 
-export function fillViewHtml(view: FillView | null | undefined, proposalId: string, tip?: unknown, outputs?: unknown, bound?: unknown): string {
+export function fillViewHtml(view: FillView | null | undefined, proposalId: string, tip?: unknown, outputs?: unknown, bound?: unknown, via?: unknown): string {
   if (!view || !view.ok) return danger(`Could not load this listing from the offer service, so what you receive is not shown here. Check the listing on the site before approving.`);
   const reserved = !!view.offerId && view.offerId.toLowerCase() !== String(proposalId).toLowerCase();
   const gets = view.giveName !== undefined ? `<b>${escapeHtml(view.giveName)}.csd</b>`
     : view.giveTicker !== undefined && view.giveAmount !== undefined
       ? `<b>${giveFigure(view, view.giveAmount)}</b>${giveMark(view)}`
       : "";
-  const exp = offerExpiryLine(view.expiresAt, tip, bound);
+  const exp = offerExpiryLine(view.expiresAt, tip, bound, via);
   const partial = partialReceive(view, outputs);
   const tickerWarn = view.giveTicker !== undefined ? tickerWarning(view.giveTicker, view.giveDeployId) : "";
   return (partial ?? (gets ? rows([["You receive", `${gets} <span class="dim">(as listed by the offer service)</span>`]]) : danger(`The offer service did not say what this listing gives. Check the listing on the site before approving.`)))

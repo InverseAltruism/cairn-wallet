@@ -11,7 +11,9 @@ import { chooseDensity, reservesFor } from "./approve-density.js";
 import { tokenMs } from "./motion.js";
 import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceOutcome, thrownCopy } from "./popup-outcome.js";
 import { APPROVE_REARM } from "../approve-window.js";
-import { balanceNoteKey, hostnameOf, sentenceOf, REVEAL_ANYWAY } from "./sentences.js";
+import { balanceNoteKey, sentenceOf, viaText, REVEAL_ANYWAY } from "./sentences.js";
+/** The background's tipVia (wallet.ts). */
+type TipVia = { tip: number | null; via: string | null };
 import { netFetch } from "../core/net.js";
 const chrome: any = (globalThis as any).chrome;
 const $ = (id: string) => document.getElementById(id)!;
@@ -150,9 +152,11 @@ async function render() {
       // These and the token display read above are the only network awaits before the request paints. Bound (module-level `bounded`) and
       // run in PARALLEL: healthy RPC ≈ one round-trip before paint (was two, unbounded). A miss shows the raw signed
       // epoch, and the fee-sufficiency hint prices at the release bound (clearsign.ts).
-      const [e, t, f] = await Promise.all([bounded(call("epoch")), bounded(call("tip")), bounded(call("tipFloor"))]);
+      const [e, t, f] = await Promise.all([bounded(call("epoch")), bounded(call("tipVia")), bounded(call("tipFloor"))]) as [unknown, TipVia | null, unknown];
       if (e != null) current.currentEpoch = e;
-      if (t != null) current.currentTip = t;
+      if (t?.tip != null) current.currentTip = t.tip;
+      // the expiry row names the user's server when it gave the tip ([M12])
+      if (t?.via) current.tipVia = t.via;
       // The stored floor; describe() raises it to the release's newest anchor itself (chainbound.ts), so a missed read
       // still prices the fee warning at that height.
       if (f != null) current.tipFloor = f;
@@ -485,7 +489,7 @@ async function fillTokenSim(r: any) {
     rs(r.id).tokenPreview = shown ? "ready" : "error";
     const at = await tipRead;
     if (!live()) return;
-    show(tokenQuoteHtml(q, at.tip, at.bound));
+    show(tokenQuoteHtml(q, at.tip, at.bound, at.via));
   } catch {
     rs(r.id).tokenPreview = "error";
     show(tokenQuoteHtml(null)); // bridge threw → same loud "could not compute" caution
@@ -528,7 +532,7 @@ async function fillBalance(r: any) {
     if (gen !== paintGen || renderedId !== r.id) return;
     const el = document.getElementById("bal-after");
     // [M12] beside it when the user's server answered the balance; the approval window shows no [M11]
-    const via = balanceNoteKey(b) === "M12" ? ` · ${sentenceOf("M12", undefined, { host: hostnameOf(String(b.host.origin)) }).text}` : "";
+    const via = balanceNoteKey(b) === "M12" ? ` · ${viaText(String(b.host.origin))}` : "";
     if (el) { el.textContent = `${fmtBalance(b.confirmed)} → ~${fmtBalance(b.confirmed - debitOf(r))} CSD${via}`; el.className = ""; }
     // The engine spends only the coins this balance counts, so a negative balance-after can only end in an
     // INSUFFICIENT refusal: keep Approve down and say why. Reject stays available.
@@ -550,9 +554,10 @@ async function fillBalance(r: any) {
 // What a fill card measures the offer's expiry against: the served tip (null when the read gave no height) and
 // chainbound.ts lowestChainHeight of the stored floor, the height the preflight never goes below. clearsign.ts
 // offerExpiryLine counts from the tip only when it is at or above the bound.
-async function cardTip(): Promise<{ tip: number | null; bound: number }> {
-  const [t, f] = await Promise.all([bounded(call("tip")), bounded(call("tipFloor"))]);
-  return { tip: heightOf(Number(t)) || null, bound: lowestChainHeight(Number(f) || 0) };
+// `via`: the user's server's origin when it gave the tip, which the card's expiry line names ([M12]).
+async function cardTip(): Promise<{ tip: number | null; bound: number; via: string | null }> {
+  const [t, f] = await Promise.all([bounded(call("tipVia")), bounded(call("tipFloor"))]) as [TipVia | null, unknown];
+  return { tip: heightOf(Number(t?.tip)) || null, bound: lowestChainHeight(Number(f) || 0), via: t?.via ?? null };
 }
 let fillViewForId: string | null = null;
 async function fillFillView(r: any) {
@@ -563,7 +568,7 @@ async function fillFillView(r: any) {
   const id = String(f.proposalId || "");
   const [view, at] = await Promise.all([bounded(call("fillOfferView", id)), cardTip()]);
   if (renderedId !== r.id) return;
-  el.innerHTML = fillViewHtml(view as any, id, at.tip, f.outputs, at.bound);
+  el.innerHTML = fillViewHtml(view as any, id, at.tip, f.outputs, at.bound, at.via);
   (el as HTMLElement).hidden = false;
 }
 // An nprofile replaces the name's whole profile: #profile-drop lists the current keys it removes, from the configured

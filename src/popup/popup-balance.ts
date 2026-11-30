@@ -8,7 +8,7 @@ import { call } from "./popup-bridge.js";
 import { $ } from "./popup-dom.js";
 import { renderHistory } from "./popup-history.js";
 import { balanceState, knownNames } from "./popup-state.js";
-import { M11_BACKUP_SERVER, balanceNoteKey, hostnameOf, sentenceOf } from "./sentences.js";
+import { M11_BACKUP_SERVER, balanceNoteKey, viaText } from "./sentences.js";
 
 // Send-success moment: the balance settles once (popup.css `.bal-hero.sent`), `delay` ms from now (once the closing sheet
 // has cleared the hero); display only, reduced-motion aware.
@@ -110,7 +110,7 @@ export async function refreshBalance(settleIn = 0) {
     el.classList.remove("loading", "stale", "failed");
     const note = $("bal-note") as HTMLElement;
     const noteKey = balanceNoteKey(b);
-    note.textContent = noteKey === "M12" ? sentenceOf("M12", undefined, { host: hostnameOf(String(b.host.origin)) }).text : noteKey === "M11" ? M11_BACKUP_SERVER : "";
+    note.textContent = noteKey === "M12" ? viaText(String(b.host.origin)) : noteKey === "M11" ? M11_BACKUP_SERVER : "";
     note.hidden = noteKey === null;
     const next = Number(b.confirmed);
     const from = balanceState.last;

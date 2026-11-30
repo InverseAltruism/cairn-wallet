@@ -8,6 +8,7 @@ import { refreshBalance } from "./popup-balance.js";
 import { nameDetails, renderAssets } from "./popup-assets.js";
 import { CAIRNX_FEE } from "./popup-tokensend.js";
 import { CONFIRM_OTHER_OWNER } from "../core/namegate.js";
+import { viaText } from "./sentences.js";
 
 // One click opens a review panel (parity with the send-confirm flow); signing happens only on Confirm.
 // A name renew / set-primary spends real CSD, so it must be reviewable and declinable like every other
@@ -28,10 +29,12 @@ export async function confirmNameAction(kind: "renew" | "primary", name: string)
   // priced at the CURRENT tip; the same one cairnxNameRenew signs (WL-V18-1: never show a stale fee curve).
   let renewFee = 0;
   if (kind === "renew") {
-    renewFee = await call("cairnxNameRenewFee", name).then((v) => Number(v) || 0).catch(() => 0);
+    const quote = await call("cairnxNameRenewQuote", name).catch(() => null);
+    renewFee = Number(quote?.fee) || 0;
     if (seq !== nameActSeq || !viewCurrent(bound)) return;   // superseded, or the account changed meanwhile
     ($("nc-fee-row") as HTMLElement).hidden = false;
-    $("nc-fee").textContent = renewFee ? fmtCsd(renewFee) : "Priced at confirm";
+    // [M12] beside the fee when the user's server gave the tip it was priced at
+    $("nc-fee").textContent = renewFee ? fmtCsd(renewFee) + (typeof quote?.via === "string" && quote.via ? ` · ${viaText(quote.via)}` : "") : "Priced at confirm";
   } else {
     ($("nc-fee-row") as HTMLElement).hidden = true;
   }
