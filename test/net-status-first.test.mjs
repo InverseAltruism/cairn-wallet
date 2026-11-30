@@ -8,7 +8,8 @@
 //   (1c) askHosts: the main host's status 700 is a host not working, as a 502, and the second host answers.
 //   (1d) a declared length over the cap: the status at once at every caller (the name gate, /resolve, the status read,
 //       a content 413, tipAt), the body erroring NetError cap with nothing read; /resolve's 404 so capped is no reply
-//       of the route (no "not registered"), and the next host is asked.
+//       of the route (no "not registered"), and the next host is asked; the name gate's so capped, or parked, is `failed`,
+//       its own route 404 a clean one (RED-FIRST: on a844806 the capped and parked rows read "not registered").
 //   (1e) replyOfError: a main host stalling or reset mid-body is not working (the user's server answers; a proven read
 //       opens the window); a wrong-shaped or truncated body is malformed (the user's server answers an unprovable read;
 //       a proven read opens no window).
@@ -135,7 +136,14 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   const { readNameRecord } = await import("../src/core/namegate.ts");
   route = () => new Response(big(), { status: 404, headers: { "content-length": BIG } });
   const rec = await readNameRecord((p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), "dora");
-  check(`(1d) the name gate: a 404 declaring an oversize body is no record (${JSON.stringify(rec)})`, rec && rec.record === null && !rec.failed);
+  check(`(1d) the name gate: a 404 declaring an oversize body is no reply of the route, so not "not registered" (${JSON.stringify(rec)})`, rec?.failed === true);
+  // the name gate's /cairnx/name/ 404 as /resolve's and name-history's (hosts.ts nameRouteNotFound): a parked page is no
+  // record, the route's own JSON 404 is
+  route = () => new Response("<html>parked</html>", { status: 404, headers: { "content-type": "text/html" } });
+  const parked = await readNameRecord((p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), "dora");
+  route = () => new Response(JSON.stringify({ ok: false, error: "unregistered name" }), { status: 404, headers: { "content-type": "application/json" } });
+  const routed = await readNameRecord((p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), "dora");
+  check(`(1d) the name gate: a parked 404 is not "not registered" (${JSON.stringify(parked)}); the route's own 404 is (${JSON.stringify(routed)})`, parked?.failed === true && routed?.record === null && !routed.failed);
   void pulled;
 }
 
