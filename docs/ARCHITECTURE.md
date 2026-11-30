@@ -157,7 +157,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   true extends the span, or starts it when there is none or its last failed read is `SPAN_GAP_MS` (3 days) old; a
   default's answer clears it; a 429, a failed proof, an offline read and the user's server move nothing. The gap: with
   no popup open the wallet reads Cairn's servers only for a queued post (at most an hour apart, for up to 7 days), so
-  the count is of time the wallet watched. The background installs the recorder at start (no request waits for its
+  the count is of time the wallet watched. The cost: a wallet opened every 3 days or less often never shows the notice,
+  however long Cairn's servers stay down. The background installs the recorder at start (no request waits for its
   write) and serves `defaultsNotice` (READ_ONLY): the span's start once 7 days have passed and the latest read failed.
   `popup-balance.ts` asks it after each balance read and shows [M13] (a saved server answered the balance),
   [M13_DOWN] (it did not) or [M14] with "Add a server" and "What is this?" (`help-server.html`, a static page).

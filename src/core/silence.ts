@@ -10,7 +10,8 @@ import type { DefaultsRead } from "./hosts.js";
 export const DEFAULTS_FAILING_KEY = "defaultsFailingSince";
 export const NOTICE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 /** A failed read this long after the span's last one starts a new span. With no popup open the wallet reads Cairn's
- *  servers only for a queued post, at most an hour apart; three days lets a wallet opened every two days count. */
+ *  servers only for a queued post, at most an hour apart; three days lets a wallet opened every two days count. The
+ *  cost: a wallet opened every 3 days or less often never shows the notice, however long the outage lasts. */
 export const SPAN_GAP_MS = 3 * 24 * 60 * 60 * 1000;
 export type Span = { start: number; last: number };
 
