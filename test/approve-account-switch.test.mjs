@@ -14,6 +14,7 @@
 //   address computed before only the last read, (1)'s rpcMovedFrom row signs as B; with a storage read awaited before
 //   the key read in propose or signInWithCsd, that method's (3) row signs as B (each in a git archive copy).
 // Run: node --import tsx test/approve-account-switch.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
