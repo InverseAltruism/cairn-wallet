@@ -9,7 +9,10 @@
 //   (it was sent the name and marked the verdict).
 //   (7): a saved server without name routes is asked no records. (8): with the user's server first, its /resolve naming
 //   another address than Cairn's flags the proven verdict; agreeing, or with Cairn's /resolve silent, nothing changes
-//   (RED-FIRST: without the comparison in names.ts resolveName, (8a) and (8b) fail).
+//   (RED-FIRST: without the comparison in names.ts resolveName, (8a) and (8b) fail; without Cairn's "not registered"
+//   kept as a claim, (8e)). (9): a name-history 403 or parked
+//   404 is a server not working, so a saved server is asked ([A20]) and with none the other source stands alone
+//   ([A11]); a 429 stays busy and the route's 404 a disagreement ([A12]) (RED-FIRST: on 631d846, (9a) and (9c) fail).
 // Run: node --import tsx test/name-alone-by-records.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.ts";
@@ -18,6 +21,7 @@ import { A1, A2, setUserHost } from "../src/core/sources.ts";
 import { buildNameClaim, addrFromPriv, proposeTx, world, source, feeOut, pick } from "./_spvrig.ts";
 import { nameCommit, nameCommitRecord, nameFinalize } from "../src/vendor/cairnx-spv.js";
 import { checker } from "./helpers/check.mjs";
+import { nameKeyOf } from "../src/popup/sentences.ts";
 
 const { check, done } = checker("=== the user's server's mark follows its records, not its claim ===");
 const keyA = "0x" + "11".repeat(32);
@@ -40,6 +44,7 @@ const stub = (by) => async (url) => {
   sent.push(who(u));
   const spec = by[who(u)];
   if (spec === undefined) throw new TypeError("fetch failed (unreachable in this test)");
+  if (spec === "parked") return { ok: false, status: 404, headers: new Headers({ "content-type": "text/html" }), json: async () => { throw new SyntaxError("Unexpected token '<'"); } };
   return typeof spec === "number" ? json({ ok: false }, spec) : json(spec);
 };
 let blockReads = 0;
@@ -121,10 +126,31 @@ try {
     check(`(8a) it names another address than Cairn's /resolve: the proven address, flagged as servers disagreeing [A12] (${split.addr === A}, disagree ${split.disagree}, ${tag(split)})`, split.ok === true && split.verified === true && split.addr === A && split.disagree === true && tag(split) === "none");
     const gone = await run({ ...proved, "U resolve": { addr: A, owner: A }, "A1 resolve": { lapsed: true } });
     check(`(8b) Cairn's /resolve says the name lapsed while it names the proven address: flagged too (disagree ${gone.disagree})`, gone.ok === true && gone.verified === true && gone.disagree === true);
+    const unreg = await run({ ...proved, "U resolve": { addr: A, owner: A }, "A1 resolve": 404 });
+    check(`(8e) Cairn's /resolve says "not registered" while it names the proven address: flagged (disagree ${unreg.disagree})`, unreg.ok === true && unreg.verified === true && unreg.addr === A && unreg.disagree === true);
     const same = await run({ ...proved, "U resolve": { addr: A, owner: A }, "A1 resolve": { addr: A, owner: A } });
     check(`(8c) honest: both name the proven address: no flag (disagree ${same.disagree}, ${tag(same)})`, same.ok === true && same.verified === true && same.disagree === false && tag(same) === "none");
     const silent = await run({ ...proved, "U resolve": { addr: OTHER, owner: OTHER }, "A1 resolve": 500, "A2 resolve": 500 });
     check(`(8d) honest: Cairn's /resolve silent: its other address stays no claim, as in (5b) (disagree ${silent.disagree}, ${silent.addr === A})`, silent.ok === true && silent.disagree === false && silent.addr === A);
+  }
+  console.log("9. a name-history reply that is not the route's");
+  {
+    // Only a 429 is busy; a 404 says "unregistered" only with the resolver's JSON body; any other 4xx or a parked page
+    // is a server not working (hosts.ts), so a saved server is asked.
+    setUserHost(U);
+    const served = { "A1 resolve": { addr: A, owner: A }, "U history": hist(undefined) };
+    for (const [label, spec] of [["403", 403], ["a parked 404", "parked"]]) {
+      const r = await run({ ...served, "A1 history": spec, "A2 history": spec });
+      check(`(9a) both Cairn histories ${label}, a server saved: it is asked and its records prove the name, [A20] (${toU()}, ${nameKeyOf(r)}, ${r.addr === A})`, toU() && r.verified === true && r.addr === A && nameKeyOf(r) === "A20");
+    }
+    const busy = await run({ ...served, "A1 history": 429, "A2 history": 429 });
+    check(`(9b) honest: both Cairn histories 429: the saved server is not asked (${toU()}, ${nameKeyOf(busy)})`, !toU() && nameKeyOf(busy) !== "A20");
+    setUserHost(null);
+    const proven = { "A1 resolve": { addr: A, owner: A }, "A2 history": hist({ addr: A, owner: A }) };
+    const parked = await run({ ...proven, "A1 history": "parked" });
+    check(`(9c) no server saved, one Cairn history a parked 404: the other's records alone, [A11] (${nameKeyOf(parked)})`, parked.verified === true && nameKeyOf(parked) === "A11");
+    const route = await run({ ...proven, "A1 history": 404 });
+    check(`(9d) honest: the route's own 404 beside records that prove the name is a disagreement, [A12] (${nameKeyOf(route)})`, route.verified === true && nameKeyOf(route) === "A12");
   }
 } finally { globalThis.fetch = origFetch; setUserHost(null); }
 done("name-alone-by-records");

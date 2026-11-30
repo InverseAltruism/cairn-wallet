@@ -213,7 +213,8 @@ export class Wallet {
   async setTradeApi(u: string) {
     if (u && !fixedHostAllowed(u)) throw new Error("trade API " + API_LOCAL_ERR);
     const next = u || DEFAULT_TRADE_API;
-    if (next !== this.tradeApi) this.servedNames.clear();   // a served answer belongs to the name service that gave it
+    // a served answer and its lift check belong to the name service that gave it
+    if (next !== this.tradeApi) { this.servedNames.clear(); this.liftWatches.clear(); }
     this.tradeApi = next; await this.store.set("tradeApi", this.tradeApi);
   }
   // The user's server (userserver.ts), saved only after a check recognised it; its host joins sources.ts's list.
@@ -510,7 +511,7 @@ export class Wallet {
 
   async lock(): Promise<void> {
     this.accts = null; this.vaultKey = null; this.salt = ""; this.iter = 0; this.mnemonic = null; this.nextIndex = 0;
-    this.servedNames.clear();
+    this.servedNames.clear(); this.liftWatches.clear();
     // W4 (AW-SEAL-LOCK-1): lock() no longer wipes the parked arrays. `pendingSeals` holds a PAID commit's
     // reveal nonce (already vault ciphertext at the park site) and `pendingHist` holds the parked history
     // rows behind the double-pay backstop; both are the only copy after a failed storage write, so an idle
@@ -963,7 +964,8 @@ export class Wallet {
   };
   // The latest verification's check toward the [A18] lift, per name; cleared with the served answers.
   private liftWatches = new Map<string, LiftWatch>();
-  // The served answer per name, from the latest resolve of it only (`seq`); cleared on an endpoint change and on lock.
+  // The served answer per name, from the latest resolve of it only (`seq`); cleared on an endpoint or name-service
+  // change and on lock.
   private servedNames = new Map<string, { seq: number; served: ServedName | null }>();
   private servedSeq = 0;
   // What the send review shows while resolveName runs (popup-only, READ_ONLY_METHODS): the served answer once it
@@ -1061,8 +1063,7 @@ export class Wallet {
   }
   // v1.8: the height-gated renewal fee priced at the CURRENT tip; for the popup's pre-spend estimate, so
   // the displayed cost matches what cairnxNameRenew will actually sign (WL-V18-1). Returns base units.
-  async cairnxNameRenewFee(name: string): Promise<number> { return (await this.cairnxNameRenewQuote(name)).fee; }
-  /** cairnxNameRenewFee with `via`: the user's server's origin when it gave the tip the fee was priced at. */
+  /** The renewal fee the review shows, and `via`: the user's server's origin when it gave the tip it was priced at. */
   async cairnxNameRenewQuote(name: string): Promise<{ fee: number; via: string | null }> {
     // Priced at pricingTip (feePricingTip), as the sign site below and the review warning are. With no usable tip it
     // refuses: a height of 0 prices the cheapest tier, and the resolver rejects an underpaid record after the fee left.
@@ -1088,11 +1089,11 @@ export class Wallet {
     const me = this.addr();
     const nameRead = this.readNameForAct(name);   // in flight beside the tip read below
     const built = buildNameRenew({ name });
-    // The same pricing as cairnxNameRenewFee.
+    // The same pricing as cairnxNameRenewQuote.
     const tip = await this.pricingTip();
     // W5 (Q-02): the null refusal at the BUILD site is the one that matters. Without it a degenerate tip
     // read prices the cheapest tier and this method signs a treasury output the resolver rejects: the fee
-    // burns. See cairnxNameRenewFee above and the helper's own comment for why 0 is not an option.
+    // burns. See cairnxNameRenewQuote above and the helper's own comment for why 0 is not an option.
     if (tip == null) throw new RangeError("cannot price this renewal: no usable chain tip (the node returned no valid height). Nothing was signed.");
     const liveFee = nameRegFee(name, buildFeeHeight(tip));  // v1.8: height-gated; V18-1 boundary-safe build pricing
     if (liveFee > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("renewal fee too large for the UI");

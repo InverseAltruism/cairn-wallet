@@ -70,7 +70,7 @@ function watchPage(page, label, errs) {
   page.on("pageerror", (e) => {
     const t = e.message;
     // standalone-mode API gaps (dev Wallet implements a subset; extension-only paths throw) — not product bugs
-    if (/^unknown (history|sealedClaims|connectedSites|explorerList|cairnxNameRenewFee|openApproval)/.test(t)) return;
+    if (/^unknown (history|sealedClaims|connectedSites|explorerList|cairnxNameRenewQuote|openApproval)/.test(t)) return;
     if (label === "approve" && /sendMessage/.test(t)) return; // approve.ts is extension-only; standalone load is for ID sweep + styling
     errs.push(`[${label}] pageerror: ${t}`);
   });

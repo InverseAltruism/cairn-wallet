@@ -41,7 +41,7 @@ const handlers = {
   history: () => [{ to: RCPT }],
   sealedClaims: () => [],
   tokenFillQuote: () => quoteMode === "auto" ? autoQuote : new Promise((r) => quoteCalls.push(r)),
-  tip: () => 65_000, epoch: () => 2_166, tipFloor: () => 0, tokenDisplayMeta: () => ({}),
+  tip: () => 65_000, tipVia: () => ({ tip: 65_000, via: null }), epoch: () => 2_166, tipFloor: () => 0, tokenDisplayMeta: () => ({}),
   fillOfferView: () => null,
   resolve: (...a) => { resolves.push(a); state.pending = state.pending.filter((p) => p.id !== a[0]); return { done: true, ok: true, txid: "0x" + "ee".repeat(32) }; },
 };

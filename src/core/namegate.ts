@@ -4,6 +4,7 @@
 // earlier cannot pay a fee the resolver would ignore.
 
 import { TRADE_PATH, hostList, routeOf } from "./sources.js";
+import { nameRouteNotFound } from "./hosts.js";
 
 /** The name service's answer: a record, a clean 404 (`record: null`), or no usable answer (`failed`). */
 export type NameFetchResult =
@@ -13,12 +14,14 @@ export type NameFetchResult =
 /** Both readers give up after this long and proceed on `failed` (the gate fails open on transport). */
 export const NAME_READ_TIMEOUT_MS = 6000;
 
-/** Reads `/cairnx/name/:name` through `get` (a fetch bound to the trade API base and a timeout). Never throws: a
- *  network error, a timeout, a non-404 error status or a body that is not a JSON object is `failed`. */
+/** Reads `/cairnx/name/:name` through `get` (a fetch bound to the trade API base and a timeout). Never throws: the
+ *  route's own 404 (hosts.ts nameRouteNotFound) is a clean 404; a network error, a timeout, another error status, a 404
+ *  that is not the route's (a parking page) or a body that is not a JSON object is `failed`. */
 export async function readNameRecord(get: (path: string) => Promise<Response>, name: string): Promise<NameFetchResult> {
   try {
-    const res = await get(`/cairnx/name/${encodeURIComponent(name)}`);
-    if (res.status === 404) return { record: null };
+    const path = `/cairnx/name/${encodeURIComponent(name)}`;
+    const res = await get(path);
+    if (res.status === 404) return (await nameRouteNotFound(res, path, name)) === true ? { record: null } : { failed: true };
     if (res.ok) { const j = await res.json().catch(() => null); if (j && typeof j === "object") return { record: j }; }
   } catch { /* unreachable or timed out: not definitive, so the caller fails open */ }
   return { failed: true };

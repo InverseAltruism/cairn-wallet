@@ -21,7 +21,8 @@ export interface Answer { result: SourceResult; used: ReadonlySet<string>; check
  *  beside a record list (`existenceDisagree`), a hint below the names floor (`belowFloor`). `recovered`: a per-server
  *  recovery, `unproven` when a usable source's own records did not prove the winner. `hinted`: the highest unioned
  *  record's height when the proof read fewer (a recovery), for [A13]. `served`: the default hosts' /resolve answers read
- *  while the name was looked up (names.ts passes no answer of the user's server), each a party's claim like a name
+ *  while the name was looked up (names.ts passes the user's server's own answer only beside a default's that differs,
+ *  with it first), each a party's claim like a name
  *  history's (one rule for both routes): one naming another address is
  *  the `claim` cause, one saying the name lapsed or is not registered (`gone`) the `existence` cause, and a served answer
  *  is nothing else (it never decides whose records the verdict rests on). */

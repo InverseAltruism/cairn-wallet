@@ -20,6 +20,8 @@
   selection, a post or seal not yet mined). It needs no new permission.
 - While a Cairn server's block header differs from the chain the wallet holds, the main screen says under the balance
   "Cairn's servers disagree right now. Wait before a large payment.", with what was compared under Details.
+- The SPV anchor table gains the entry at 151,551 (`0x000000000000191f...62eecb94`) from csd-anchors 0.1.2, so a fresh
+  install and a name check after a browser start begin 4,096 blocks closer to the tip.
 - A name lookup with a server of your own saved now asks that server when both Cairn servers answer with a 404 that
   is not the name service's reply (a parked domain's page, an empty page); it ended "name lookup failed" before. The
   name service's own "not registered" is unchanged: from Cairn's main server it refuses the name, from the second it
@@ -85,7 +87,10 @@
   asks before it uses one ("Use node.example.org? It sees your payments. ..."). The wallet asks it for the balance, the
   tip, the coin list and the names you look up only when Cairn's servers are not working or have not answered within
   4.5 seconds, or always with "Use this server first" on, and sends it a copy of each payment a Cairn server
-  accepted; a server without name routes
+  accepted. A block or transaction the wallet reads to check a name, an offer or a spend goes to it too when Cairn's
+  servers have not finished that read within 3 seconds (Cairn answering each request in 1.7 seconds: each block of a
+  looked-up name's records, 3.0 seconds after its read began; in 1.3 seconds: nothing); its answer is checked, so it
+  cannot change what the wallet uses, only learn which one was read. A server without name routes
   is not asked for names. Saving asks for no permission, and no page can set, change, read or remove it. The Cairn
   API and CairnX API fields are gone; one on this computer saved by an earlier version still works and shows with a
   button back to Cairn's server.
@@ -112,15 +117,18 @@
   proof of work, a block against its verified header, a coin against the transaction that created it. With both
   servers healthy, slow or throttled, the header requests are the ones the wallet sent before, to the main server
   only: a header sync moves to the backup server only when the main server does not work (no connection, no answer
-  in time, a redirect, a server error after the usual retries, or a refusal other than throttling), and stays there
-  while the main server is not working. A block read the main server has not answered within 1.5 s, and a chain height it answers with a 429, are
-  also asked of the backup server. A chain height the backup server gives first does not decide a check against a
+  in time, a redirect, a server error after the usual retries, a refusal other than throttling, or a page that is not
+  a header page, such as a parked domain's), and stays there while the main server is not working. A block read the
+  main server has not answered within 1.5 s, and a chain height it answers with a 429, are also asked of the backup
+  server. A chain height the backup server gives first does not decide a check against a
   name's newest record while the main server works: the check takes the main server's answer to the same request
-  (a main server answering in 3 s: the check takes 3 s, as before). The costs: while the main server is down, a
-  backup server whose chain is behind a recent transfer decides the name by its own records, flagged as one source
-  alone; when the main server failed a request in the last minute and works again while the backup server is
-  throttling, a header sync waits out the backup server's throttling and fails as it would on a throttled main server; on a connection too slow for the first header pages, a check that fails takes
-  longer to fail; and with both servers failing, a check also takes longer to fail.
+  (a main server answering in 3 s: the check takes 3 s, as before), and when the main server's chain height fails
+  (refused, throttled, refused otherwise, a parked page, a server error, no answer) a record above the backup
+  server's height leaves the check unverified with the served address, as before, instead of the backup server's
+  older records deciding. The costs: when the main server failed a request in the last minute and works again while
+  the backup server is throttling, a header sync waits out the backup server's throttling and fails as it would on a
+  throttled main server; on a connection too slow for the first header pages, a check that fails takes longer to
+  fail; and with both servers failing, a check also takes longer to fail.
 - A header page whose download broke off part way on every server was read as a break in the chain, and the wallet
   dropped its verified headers and fetched them again from the built-in table (0.3.5). It is now read as a network
   failure: the stored headers are kept and the next check tries again.

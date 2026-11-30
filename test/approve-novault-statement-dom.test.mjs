@@ -16,7 +16,7 @@ const SIGNIN = { id: "s1", origin: "https://app.example", method: "signinWithCsd
 let status = { hasVault: false, unlocked: false, accounts: [] };
 const { registry } = mountApproveWindow({
   status: async () => status, pending: async () => [SIGNIN],
-  balance: async () => ({ confirmed: 0, utxos: [] }), history: async () => [], tipFloor: async () => null, tip: async () => 1,
+  balance: async () => ({ confirmed: 0, utxos: [] }), history: async () => [], tipFloor: async () => null, tip: async () => 1, tipVia: async () => ({ tip: 1, via: null }),
 });
 const tick = await loadApprove();
 const step = async () => { await tick(); await sleep(30); await flush(); };

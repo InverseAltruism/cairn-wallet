@@ -65,7 +65,7 @@ globalThis.fetch = async (url) => {
     status: async () => ({ hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }] }),
     pending: async () => queue,
     attestTarget: async (pid) => { asked.push(pid); return views.get(pid) ?? { ok: false }; },
-    tipFloor: async () => null, balance: async () => ({ confirmed: 10e8, utxos: [] }), history: async () => [], tip: async () => 1,
+    tipFloor: async () => null, balance: async () => ({ confirmed: 10e8, utxos: [] }), history: async () => [], tip: async () => 1, tipVia: async () => ({ tip: 1, via: null }),
   });
   const tick = await loadApprove();
   const show = async (pid) => { queue = [{ id: "r-" + pid.slice(2, 6), origin: "https://cairn-substrate.com", method: "attest", params: { proposalId: pid, score: 0, confidence: 100, fee: 5_000_000 } }]; await tick(); await sleep(50); await flush(); return String(registry.get("req").innerHTML); };

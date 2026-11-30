@@ -57,7 +57,7 @@ const handlers = {
   history: () => [],
   sealedClaims: () => [],
   tokenFillQuote: () => quote,
-  tip: () => 65_000,
+  tip: () => 65_000, tipVia: () => ({ tip: 65_000, via: null }),
   epoch: () => epochGate ?? 2_166,
   tipFloor: () => 0,
   tokenDisplayMeta: () => ({}),
@@ -71,7 +71,7 @@ let fetchDelayMs = 0;
 globalThis.fetch = async (url) => {
   if (!/\/cairnx\/name\//.test(String(url))) throw new Error("unexpected fetch: " + url);
   if (fetchDelayMs) await sleep(fetchDelayMs);
-  return nameRecord == null ? { status: 404, ok: false, json: async () => null } : { status: 200, ok: true, json: async () => nameRecord };
+  return nameRecord == null ? { status: 404, ok: false, json: async () => ({ ok: false, error: "unregistered name" }) } : { status: 200, ok: true, json: async () => nameRecord };
 };
 
 const approveBtn = () => registry.get("btn-approve");

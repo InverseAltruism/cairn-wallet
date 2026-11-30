@@ -411,13 +411,15 @@ Beside it:
     would set the verifier's height and buys no check), with the default RPC and a default API (a stored second-host
     API is the same list); a node on this computer is the one host of the tip, bodies and spent coins, a loopback API
     of the pages. The tip is an unprovable read; when another host's tip decided and the height `prepare` asks lies
-    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`
-    (test/spv-lagging-tip.test.mjs). Header pages: one host per run of the runner (and per chunk
+    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`; when
+    the tip it reports is still another host's (`tipHost` not the main host), replayName reads a record above it as
+    short (test/spv-lagging-tip.test.mjs). Header pages: one host per run of the runner (and per chunk
     acquisition), taken from the list: the defaults, the main host last while `mainNotWorking()`, then a user's server.
     A 429 or a 502/503 is retried on that host as with one host (Retry-After capped at 15 s, else 1.2 to 7.2 s steps,
     six retries); the run moves to the next host, for that page and the rest of the run, only when its host is not
-    working (transport, timeout, redirect, a 5xx after those retries, or a 4xx other than 429), never on a 429, a
-    malformed page or a chain the wallet refuses, which fail the run as with one host. With the main host throttling, the second host
+    working (transport, timeout, redirect, a 5xx after those retries, a 4xx other than 429, or a page that is not the
+    route's reply, such as a parked domain's HTML), never on a 429 or a chain the wallet refuses, which fail the run as
+    with one host (test/spv-hostile-hosts.test.mjs (f)). With the main host throttling, the second host
     is asked no page; with it down, the second carries the run (test/spv-light-hosts.test.mjs,
     test/spv-hostile-hosts.test.mjs).
     Block bodies and spent coins are proven reads: the bind (`spvbind.ts` `bindBlock`, with the signers of the records

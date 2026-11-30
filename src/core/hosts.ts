@@ -126,6 +126,16 @@ export function replyOfError(e: unknown): HostReply<never> {
   return { wrong: "malformed" };
 }
 
+/** A 404 from a CairnX name route (`/resolve`, `/name-history`) read as the route's own "not known" (true) only when its
+ *  body is a JSON object with ok false that names `name` or none (the resolver's body since 2026-06); any other 404 (a
+ *  parking page, an empty body) is the reply class replyOfError gives it, a server not working. */
+export async function nameRouteNotFound(r: Response, path: string, name: string): Promise<true | HostReply<never>> {
+  let j: unknown = null;
+  try { j = await r.json(); } catch (e) { if (!(e instanceof SyntaxError)) return replyOfError(e); }
+  const o = j !== null && typeof j === "object" && !Array.isArray(j) ? (j as { ok?: unknown; name?: unknown }) : null;
+  return o && o.ok === false && (!("name" in o) || o.name === name) ? true : replyOfError(new StatusError(path, r));
+}
+
 const HEDGED = new Set<Kind>(["unprovable", "proven"]);
 const NOT_WORKING = new Set<ReplyClass>(["transport", "timeout", "redirect", "5xx"]);
 
