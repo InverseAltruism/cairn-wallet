@@ -11,7 +11,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { A1, A2, hostList, setUserHost } from "../src/core/sources.ts";
+import { A1, A2, DEFAULT_HOSTS, hostList, setUserHost } from "../src/core/sources.ts";
 import { USER_SERVER_KEY } from "../src/core/userserver.ts";
 import { SPV_ANCHORS } from "../src/core/spvanchors.ts";
 import { SPV_NEWEST_HEIGHT } from "../src/core/spvnewest.ts";
@@ -68,14 +68,14 @@ async function restartOn(h) { setUserHost(null); const w = new Wallet(h.raw); aw
   await h.release(h.held.map((_, i) => i));
   await saving;
   const saved = await restartOn(h);
-  check(`(0) one save: memory ${(await w.status()).server?.origin}, stored ${(await h.raw.get(USER_SERVER_KEY))?.origin}, after a restart ${saved.server?.origin} with hosts ${saved.hosts.length}`, (await w.status()).server?.origin === U && (await h.raw.get(USER_SERVER_KEY))?.origin === U && saved.server?.origin === U && saved.hosts.length === 3);
+  check(`(0) one save: memory ${(await w.status()).server?.origin}, stored ${(await h.raw.get(USER_SERVER_KEY))?.origin}, after a restart ${saved.server?.origin} with hosts ${saved.hosts.length}`, (await w.status()).server?.origin === U && (await h.raw.get(USER_SERVER_KEY))?.origin === U && saved.server?.origin === U && saved.hosts.length === DEFAULT_HOSTS.length + 1);
   h.hold();
   const removing = w.removeServer();
   await tick();
   await h.release(h.held.map((_, i) => i));
   await removing;
   const removed = await restartOn(h);
-  check(`(0) then one removal: stored ${JSON.stringify(await h.raw.get(USER_SERVER_KEY))}, after a restart ${JSON.stringify(removed.server)}`, (await h.raw.get(USER_SERVER_KEY)) == null && removed.server === null && removed.hosts.length === 2);
+  check(`(0) then one removal: stored ${JSON.stringify(await h.raw.get(USER_SERVER_KEY))}, after a restart ${JSON.stringify(removed.server)}`, (await h.raw.get(USER_SERVER_KEY)) == null && removed.server === null && removed.hosts.length === DEFAULT_HOSTS.length);
 }
 // (1)
 {
@@ -91,7 +91,7 @@ async function restartOn(h) { setUserHost(null); const w = new Wallet(h.raw); aw
   await h.release(h.held.map((_, i) => i));
   await Promise.all([saving, removing]);
   const after = await restartOn(h);
-  check(`(1) a removal while a save's write is held: memory ${JSON.stringify((await w.status()).server)}, stored ${JSON.stringify(await h.raw.get(USER_SERVER_KEY))}, after a restart ${JSON.stringify(after.server)}`, (await w.status()).server === null && (await h.raw.get(USER_SERVER_KEY)) == null && after.server === null && after.hosts.length === 2);
+  check(`(1) a removal while a save's write is held: memory ${JSON.stringify((await w.status()).server)}, stored ${JSON.stringify(await h.raw.get(USER_SERVER_KEY))}, after a restart ${JSON.stringify(after.server)}`, (await w.status()).server === null && (await h.raw.get(USER_SERVER_KEY)) == null && after.server === null && after.hosts.length === DEFAULT_HOSTS.length);
 }
 // (2)
 {

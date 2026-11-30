@@ -42,7 +42,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { A1, A2, DEFAULT_RPC, first, hostList, originAllowed, routeOf, serverAddress, serverOrigin, setUserHost, userServerHost, RPC_PATH } from "../src/core/sources.ts";
+import { A1, A2, DEFAULT_HOSTS, DEFAULT_RPC, first, hostList, originAllowed, routeOf, serverAddress, serverOrigin, setUserHost, userServerHost, RPC_PATH } from "../src/core/sources.ts";
 import { checkServer, USER_SERVER_KEY } from "../src/core/userserver.ts";
 import { netFetch, NetError } from "../src/core/net.ts";
 import { DB_VERSION } from "../src/core/headerstore.ts";
@@ -183,7 +183,7 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
   const after = await keysOf(s);
   check("(3) and no other endpoint key", ["rpc", "api", "tradeApi", "customRpcs", "explorer"].every((k) => JSON.stringify(before[k]) === JSON.stringify(after[k])));
   check(`(3) the header store's version stays 1 (${DB_VERSION})`, DB_VERSION === 1);
-  check(`(3) the server is in the host list, last, not first (${hostList().map((h) => h.origin).join(", ")}; ${first()})`, hostList().at(-1)?.origin === U && hostList().length === 3 && first() === "defaults");
+  check(`(3) the server is in the host list, last, not first (${hostList().map((h) => h.origin).join(", ")}; ${first()})`, hostList().at(-1)?.origin === U && hostList().length === DEFAULT_HOSTS.length + 1 && first() === "defaults");
   setUserHost(null);
   const { w: again } = await freshWallet({ vault: VAULT, [USER_SERVER_KEY]: saved });
   check("(3) a new Wallet on the store has it in its host list, not first", hostList().at(-1)?.origin === U && first() === "defaults" && (await again.status()).server?.origin === U);
@@ -197,7 +197,7 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
   const { w: firstOn, s: s2 } = await freshWallet({ vault: VAULT, [USER_SERVER_KEY]: { v: 1, vault: V, origin: U, layout: "cairn", provides: ["rpc", "headers"], first: true } });
   check("(3) a key with first true, as a later release writes it, puts it first", first() === "user");
   await firstOn.removeServer();
-  check("(3) removeServer clears it: the default order, no server, no key", first() === "defaults" && hostList().length === 2 && (await s2.get(USER_SERVER_KEY)) == null);
+  check("(3) removeServer clears it: the default order, no server, no key", first() === "defaults" && hostList().length === DEFAULT_HOSTS.length && (await s2.get(USER_SERVER_KEY)) == null);
   await firstOn.setServer(OPEN);
   check("(3) a new save after it is not first", first() === "defaults" && (await s2.get(USER_SERVER_KEY)).first === false);
   // The control (4b): setServerFirst puts the saved server first and back; a save of any origin after it is not first.
@@ -218,7 +218,7 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
   check(`(3) setServerFirst with no server saved is refused, nothing stored (${noServer})`, noServer === "no server saved" && (await s2.get(USER_SERVER_KEY)) == null && first() === "defaults");
   for (const bad of [{ v: 1, vault: V, origin: "https://x.example.", layout: "cairn", provides: ["rpc", "headers"] }, { v: 2, vault: V, origin: U, layout: "cairn", provides: ["rpc", "headers"] }, { v: 1, vault: V, origin: U, layout: "cairn", provides: ["rpc"] }, "x"])
     await freshWallet({ vault: VAULT, [USER_SERVER_KEY]: bad });
-  check(`(3) a damaged or foreign key is not used (${hostList().length} hosts)`, hostList().length === 2);
+  check(`(3) a damaged or foreign key is not used (${hostList().length} hosts)`, hostList().length === DEFAULT_HOSTS.length);
   // What serving() reads (a user's host's `provides`) comes only from a record parseSaved accepts; any other is
   // dropped at start, nothing thrown, and the read a send starts with goes to the defaults.
   for (const [what, bad] of [["no provides", { v: 1, vault: V, origin: U, layout: "cairn" }], ["provides not a list", { v: 1, vault: V, origin: U, layout: "cairn", provides: "rpc,headers" }], ["an unknown family", { v: 1, vault: V, origin: U, layout: "cairn", provides: ["rpc", "headers", "tokens"] }], ["the unknown layout an earlier build saved with no answer", { v: 1, vault: V, origin: U, layout: "unknown", provides: [] }], ["no layout", { v: 1, vault: V, origin: U, provides: ["rpc", "headers"] }], ["null", null], ["a number", 7]]) {
@@ -226,14 +226,14 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
     await x.unlock(PW);
     const server = (await x.status()).server;
     const read = await x.balance().then((b) => b.host?.origin ?? "answered", (e) => `threw ${e?.message}`);
-    check(`(3) a stored record with ${what} is dropped: server ${JSON.stringify(server)}, ${hostList().length} hosts, a balance read from ${read}`, server === null && hostList().length === 2 && !read.startsWith("threw"));
+    check(`(3) a stored record with ${what} is dropped: server ${JSON.stringify(server)}, ${hostList().length} hosts, a balance read from ${read}`, server === null && hostList().length === DEFAULT_HOSTS.length && !read.startsWith("threw"));
   }
   // A record of another wallet: saved under another vault, or with no vault on this profile (an older release's reset
   // keeps the key), or without a vault at all. The first two are deleted when read; none is used.
   for (const [what, stored, deleted] of [["another vault's", { vault: VAULT, [USER_SERVER_KEY]: { ...saved, vault: "00".repeat(16) } }, true], ["one with no wallet on the profile", { [USER_SERVER_KEY]: saved }, true], ["one without a vault", { vault: VAULT, [USER_SERVER_KEY]: { v: 1, origin: U, layout: "cairn", provides: ["rpc", "headers"] } }, false]]) {
     const { w: x, s: xs } = await freshWallet(stored);
     const left = await xs.get(USER_SERVER_KEY);
-    check(`(3) ${what} record is not used${deleted ? " and is deleted" : ""}: server ${JSON.stringify((await x.status()).server)}, ${hostList().length} hosts, stored ${JSON.stringify(left)}`, (await x.status()).server === null && hostList().length === 2 && (deleted ? left == null : left != null));
+    check(`(3) ${what} record is not used${deleted ? " and is deleted" : ""}: server ${JSON.stringify((await x.status()).server)}, ${hostList().length} hosts, stored ${JSON.stringify(left)}`, (await x.status()).server === null && hostList().length === DEFAULT_HOSTS.length && (deleted ? left == null : left != null));
   }
   {
     // A rollback to 0.3.4, its reset (which deletes a fixed list without `userServer`), a new wallet there, and the
@@ -248,11 +248,11 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
     setUserHost(null);
     const fwd = new Wallet(rs);
     await fwd.init();
-    check(`(3) after a rollback, a reset there and a new wallet, the update forward has no server (${JSON.stringify((await fwd.status()).server)}, ${hostList().length} hosts, stored ${JSON.stringify(await rs.get(USER_SERVER_KEY))})`, (await fwd.status()).server === null && hostList().length === 2 && (await rs.get(USER_SERVER_KEY)) == null);
+    check(`(3) after a rollback, a reset there and a new wallet, the update forward has no server (${JSON.stringify((await fwd.status()).server)}, ${hostList().length} hosts, stored ${JSON.stringify(await rs.get(USER_SERVER_KEY))})`, (await fwd.status()).server === null && hostList().length === DEFAULT_HOSTS.length && (await rs.get(USER_SERVER_KEY)) == null);
   }
   await firstOn.setServer(OPEN);
   await w.reset();
-  check(`(3) reset deletes the key and the server (${JSON.stringify(await s.get(USER_SERVER_KEY))})`, (await s.get(USER_SERVER_KEY)) == null && hostList().length === 2);
+  check(`(3) reset deletes the key and the server (${JSON.stringify(await s.get(USER_SERVER_KEY))})`, (await s.get(USER_SERVER_KEY)) == null && hostList().length === DEFAULT_HOSTS.length);
   let threw = 0;
   for (const bad of [{ origin: U, layout: "cairn", provides: ["rpc"] }, { origin: U, layout: "node", provides: ["rpc", "names"] }, { origin: U, layout: "unknown", provides: [] }, { origin: "http://node.example.org", layout: "cairn", provides: ["rpc", "headers"] }, { origin: U, layout: "cairn", provides: ["rpc", "headers"], first: true }]) {
     try { await firstOn.setServer(bad); if (bad.first && (await s2.get(USER_SERVER_KEY)).first === false) threw++; } catch { threw++; }
