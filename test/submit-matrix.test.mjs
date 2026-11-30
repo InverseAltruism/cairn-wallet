@@ -4,7 +4,8 @@
 //   (1) the matrix: A1 and A2; A1, A2 and U; A1, A2, B and U; each host accepted, duplicate, refused or unclear; the
 //       default order and the user's order. The oracle is written here from the rule: the default order sends U the
 //       copy once a default accepted it, or the transaction when every default answered unclear, never when a default
-//       refused and none accepted; the user's order sends every host at once. The outcome over the hosts whose
+//       refused and none accepted; the user's order sends every host at once; in both, B (a default outside the main
+//       host's zone) is sent it only once A1 and A2 both answered unclear. The outcome over the hosts whose
 //       verdicts count: an acceptance is "sent"; else an unclear one is "unclear", carrying the main host's refusal;
 //       else a duplicate; else refused with the first refusing host's reason. The copy's verdict never counts.
 //   (2) timing: no default verdict by U_WAIT_MS sends U then; a default's refusal before it keeps U out; the cap after
@@ -68,19 +69,23 @@ async function submit(list, first, script, horizon = 30_000) {
 
 // The oracle, from the rule.
 function expected(list, first, kinds) {
-  const defaults = list.filter((h) => h.role === "default"), user = list.find((h) => h.role === "user");
+  const user = list.find((h) => h.role === "user");
+  // B (a default outside the main host's zone) is sent it only once every default of that zone answered unclear.
+  const later = (h) => h.role === "default" && h.zone !== A1.zone;
+  const bSent = list.filter((h) => h.role === "default" && !later(h)).every((h) => kinds[list.indexOf(h)] === "unclear");
+  const defaults = list.filter((h) => h.role === "default" && (!later(h) || bSent));
   const dk = defaults.map((h) => kinds[list.indexOf(h)]);
   const copy = first === "defaults" && !!user && dk.includes("accepted");
   const noVerdict = first === "defaults" && !!user && dk.every((k) => k === "unclear");
   const uSent = !user ? false : first === "user" || copy || noVerdict;
-  const counted = list.filter((h) => h.role === "default" || first === "user" || noVerdict).map((h) => kinds[list.indexOf(h)]);
+  const counted = list.filter((h) => (h.role === "default" ? defaults.includes(h) : first === "user" || noVerdict)).map((h) => kinds[list.indexOf(h)]);
   const mainKind = kinds[list.indexOf(A1)];
   let outcome;
   if (counted.includes("accepted")) outcome = "sent";
   else if (counted.includes("unclear")) outcome = mainKind === "refused" ? "unclear+mainRefused" : "unclear";
   else if (counted.includes("duplicate")) outcome = "duplicate";
   else outcome = "refused";
-  return { uSent, outcome };
+  return { uSent, outcome, bSent: list.some(later) && bSent };
 }
 const got = (r) => (r.result?.outcome.kind === "unclear" && r.result.outcome.mainRefused ? "unclear+mainRefused" : r.result?.outcome.kind);
 
@@ -95,10 +100,10 @@ for (const [label, list] of LISTS) {
       const script = Object.fromEntries(list.map((h, i) => [nameOf(base(h)), { kind: kinds[i] }]));
       const r = await submit(list, first, script);
       const want = expected(list, first, kinds);
-      const uSent = r.sent.includes("U@");
+      const uSent = r.sent.includes("U@"), bSent = r.sent.includes("B@");
       const once = new Set(r.sent.split(" ").map((x) => x.split("@")[0])).size === r.sent.split(" ").length;
       rows++;
-      if (got(r) !== want.outcome || uSent !== want.uSent || !once) bad.push(`${first} ${kinds.join(",")}: ${got(r)} (want ${want.outcome}), sent ${r.sent} (U ${want.uSent ? "" : "not "}expected)`);
+      if (got(r) !== want.outcome || uSent !== want.uSent || bSent !== want.bSent || !once) bad.push(`${first} ${kinds.join(",")}: ${got(r)} (want ${want.outcome}), sent ${r.sent} (U ${want.uSent ? "" : "not "}expected, B ${want.bSent ? "" : "not "}expected)`);
     }
   }
   check(`(1) ${label}: ${rows} combinations in both orders match the rule${bad.length ? ": " + bad.slice(0, 3).join("; ") : ""}`, bad.length === 0 && rows === 2 * combos);

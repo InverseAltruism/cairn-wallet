@@ -167,9 +167,9 @@ setUserHost(null);
     coins = null;
     const submits = log.filter((l) => l.endsWith(" /tx/submit")).map((l) => l.split(" ")[0]);
     const label = `U ${putFirst ? "first" : "not first"}, the defaults ${verdict === "accept" ? "accepting" : "refusing"}`;
-    if (verdict === "refuse") check(`(3) ${label}: refused, and the user's server is sent nothing (${r.ok ? "sent" : r.code}; ${submits.join(" ")})`, r.ok === false && submits.slice().sort().join(" ") === "A1 A2 B");
-    else if (!putFirst) check(`(3) ${label}: sent, the defaults first and the user's server a copy after them (${submits.join(" ")})`, r.ok === true && submits.slice(0, 3).sort().join(" ") === "A1 A2 B" && submits[3] === "U" && submits.length === 4);
-    else check(`(3) ${label}: sent to every host (${submits.slice().sort().join(" ")})`, r.ok === true && submits.slice().sort().join(" ") === "A1 A2 B U");
+    if (verdict === "refuse") check(`(3) ${label}: refused, and the user's server is sent nothing (${r.ok ? "sent" : r.code}; ${submits.join(" ")})`, r.ok === false && submits.slice().sort().join(" ") === "A1 A2");
+    else if (!putFirst) check(`(3) ${label}: sent, the defaults first and the user's server a copy after them (${submits.join(" ")})`, r.ok === true && submits.slice(0, 2).sort().join(" ") === "A1 A2" && submits[2] === "U" && submits.length === 3);
+    else check(`(3) ${label}: sent to every host (${submits.slice().sort().join(" ")})`, r.ok === true && submits.slice().sort().join(" ") === "A1 A2 U");
   }
 }
 

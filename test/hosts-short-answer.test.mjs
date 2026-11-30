@@ -193,7 +193,7 @@ try {
     route(nodeOf([A], { forge: true }), nodeOf([A]));
     const r = await x.send(RCPT, 1e8, 1e6);
     check(`(3a) the main host's source body does not recompute: the send completes from the second host (${r.ok ? "ok" : r.code})`,
-      r.ok === true && submits().length === 3 && reads("backup").some((e) => /\/tx\/0x[0-9a-f]{64}$/i.test(e.u)));
+      r.ok === true && submits().length === 2 && reads("backup").some((e) => /\/tx\/0x[0-9a-f]{64}$/i.test(e.u)));
   }
   {
     nextMinute();

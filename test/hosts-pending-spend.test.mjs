@@ -130,7 +130,7 @@ try {
     const r = await w.send(RCPT2, 2e8, 1e6);
     const spends = submits().map((e) => e.u);
     check(`(2b) a pending spend of another coin: the gate read covers and the send signs at once (${r.ok ? "sent" : r.code}, ${secondReads()} second-host reads, ${minedReads()} mined-set reads)`,
-      gate.confirmed === 4e8 && gate.via === undefined && r.ok === true && secondReads() === 0 && minedReads() === 0 && spends.length === 3);
+      gate.confirmed === 4e8 && gate.via === undefined && r.ok === true && secondReads() === 0 && minedReads() === 0 && spends.length === 2);
   }
   // (3) the main host's mined set cannot be read: its answer stands, as with one host, and the wait ends at HEDGE_MS
   for (const how of ["busy", "hang", "malformed", "cut"]) {
