@@ -1766,9 +1766,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   };
   // Reads the host's header at `height` (at or below the held tip) and records it. A host with no header there (behind,
   // or an error) is unknown: its record goes, so it neither lifts a name nor reads off until it is compared again.
-  // `lower` (the unlock's compare): with no header there, the host's own tip is read once, off the foreground gate, and
-  // when it is below the held tip the host is compared at that tip minus 6 instead, so a held chain taller than a
-  // default's still meets that default's header; a tip it cannot give leaves the host unknown.
+  // `lower` (the unlock's compare, with the default RPC): with no header there, the host's own tip is read once, off the
+  // foreground gate, and when it is below the held tip the host is compared at that tip minus 6 instead, so a held
+  // chain taller than a default's still meets that default's header; a tip it cannot give leaves the host unknown.
   const compareAt = async (h: Host, height: number, lower = false): Promise<void> => {
     if (height <= newest || !live()) return;
     let at = height, hash = await servedHash(h, height);
@@ -1794,7 +1794,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     ranHere = true;
     await idle();
     const at = tipOf(LC) - 6; // MUTATE_COMPARE_HEIGHT
-    await Promise.all(ruleHosts.map((h) => compareAt(h, at, true)));
+    // a host's tip is read only with the default RPC: with a node on this computer every node read is that node's
+    await Promise.all(ruleHosts.map((h) => compareAt(h, at, !!nodeHosts))); // MUTATE_FALLBACK_DEFAULT_RPC
   };
   // The name verdicts' call: each host not already on at or above min(height, the held tip) is read and compared there.
   const checkHosts = async (hosts: readonly Host[], height: number): Promise<void> => {
