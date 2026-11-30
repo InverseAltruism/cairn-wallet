@@ -72,8 +72,8 @@ function renderApiLocal(st: { api: string; tradeApi: string }) {
   });
 }
 
-// The user's server: the field and its save check, the saved server with Remove, and a server saved with no answer
-// with the last check's line and Try again. Nothing here asks for host permission: Chrome counts the content script's
+// The user's server: the field and its save check (Try again after one that did not read it), and the saved server with
+// Remove and "Use this server first". Nothing here asks for host permission: Chrome counts the content script's
 // https matches as host access (with site access restricted, the server must answer CORS).
 type ServerView = ServerStatus | null;
 type Check = ServerCheck;

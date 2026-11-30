@@ -1054,8 +1054,7 @@ export class Wallet {
   }
   // v1.8: the height-gated renewal fee priced at the CURRENT tip; for the popup's pre-spend estimate, so
   // the displayed cost matches what cairnxNameRenew will actually sign (WL-V18-1). Returns base units.
-  async cairnxNameRenewFee(name: string): Promise<number> { return (await this.cairnxNameRenewQuote(name)).fee; }
-  /** cairnxNameRenewFee with `via`: the user's server's origin when it gave the tip the fee was priced at. */
+  /** The renewal fee the review shows, and `via`: the user's server's origin when it gave the tip it was priced at. */
   async cairnxNameRenewQuote(name: string): Promise<{ fee: number; via: string | null }> {
     // Priced at pricingTip (feePricingTip), as the sign site below and the review warning are. With no usable tip it
     // refuses: a height of 0 prices the cheapest tier, and the resolver rejects an underpaid record after the fee left.
@@ -1081,11 +1080,11 @@ export class Wallet {
     const me = this.addr();
     const nameRead = this.readNameForAct(name);   // in flight beside the tip read below
     const built = buildNameRenew({ name });
-    // The same pricing as cairnxNameRenewFee.
+    // The same pricing as cairnxNameRenewQuote.
     const tip = await this.pricingTip();
     // W5 (Q-02): the null refusal at the BUILD site is the one that matters. Without it a degenerate tip
     // read prices the cheapest tier and this method signs a treasury output the resolver rejects: the fee
-    // burns. See cairnxNameRenewFee above and the helper's own comment for why 0 is not an option.
+    // burns. See cairnxNameRenewQuote above and the helper's own comment for why 0 is not an option.
     if (tip == null) throw new RangeError("cannot price this renewal: no usable chain tip (the node returned no valid height). Nothing was signed.");
     const liveFee = nameRegFee(name, buildFeeHeight(tip));  // v1.8: height-gated; V18-1 boundary-safe build pricing
     if (liveFee > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("renewal fee too large for the UI");
