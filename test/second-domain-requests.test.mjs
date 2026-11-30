@@ -5,10 +5,12 @@
 //   (1) the constant: B's zone is its own, its machine A2's; the defaults in the order A1, A2, B; netFetch admits it.
 //   (2) every default healthy: per flow (an unlock's header source on a new install: its restore, background run and
 //       rule H's compare; the balance; the send review's tip; a send; /resolve), this build's requests to A1 and A2
-//       equal the base's, and B gets one header at the held tip minus 6 per unlock and each submit, nothing else.
+//       equal the base's, and B gets one header at the held tip minus 6 per unlock and each submit, nothing else; the
+//       two reads that ask for a second opinion after the main host's answer (a review gate's balance that falls
+//       short, a proposal the main host does not know) ask B beside A2, one request each.
 //   (3) the main host down: the same, B asked for nothing A2 answers.
 //   (4) the main host and A2 down: what B serves in their place (the counts are B's load while Cairn's first domain is
-//       down; the base fails each read).
+//       down; the base fails each read, and a proposal no host knows stays none).
 // The name verdict's name-history parties are the two hosts of names.ts nameSources on this base, so a lookup adds no
 // request to B here.
 // Mutations (each in a copy, red): B in A2's place in DEFAULT_HOSTS (3); every default of an unprovable read asked at
@@ -23,7 +25,7 @@ import { mkCoin, txReply } from "./_coin.ts";
 const { check, done } = checker("the second domain's requests:");
 const EXPORTS = [
   'export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts";',
-  'export { tip, balance, send } from "./src/core/node.ts";',
+  'export { tip, balance, send, getProposal } from "./src/core/node.ts";',
   'export { resolveName } from "./src/core/names.ts";',
   'export { A1, A2, B, DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, originAllowed } from "./src/core/sources.ts";',
   'export { BACKUP_FIRST_MS } from "./src/core/hosts.ts";',
@@ -97,6 +99,10 @@ const FLOWS = {
     return held;
   },
   balance: async (C) => (await C.balance(C.DEFAULT_RPC, ADDR)).confirmed,
+  // A review gate's balance read that falls short: the other defaults' answers are weighed (hosts.ts firstAnswerUnless).
+  "short gate": async (C) => (await C.balance(C.DEFAULT_RPC, ADDR, COIN.coin.value + 1)).confirmed,
+  // A post's or a seal's commit not mined yet: the main host's "no such proposal" is asked of the other defaults.
+  "unmined proposal": async (C) => C.getProposal(C.DEFAULT_RPC, "0x" + "22".repeat(32)),
   tip: async (C) => C.tip(C.DEFAULT_RPC),
   send: async (C) => { const r = await C.send(C.DEFAULT_RPC, { to: RCPT, amount: 1e8, fee: 1e6 }, PRIV); await tick(100); return r.ok ? "sent" : r.code; },
   resolve: async (C) => { const r = await C.resolveName(nameIo(C), "dora"); return r.ok ? r.addr === RCPT : r.error; },
@@ -132,12 +138,13 @@ for (const [label, downs] of [["2. every default healthy", []], ["3. the main ho
     const head = await run(HEAD, flow, downs), base = await run(BASE, flow, downs);
     loads.push(`${label.slice(3)}, ${flow}: ${ofB(head.reqs)}`);
     if (n === "4") {
-      check(`(4) ${flow}: B in their place (${head.result}; base ${base.result}): B ${ofB(head.reqs)}`, onB(head.reqs).length > 0 && JSON.stringify(head.result) !== JSON.stringify(base.result));
+      check(`(4) ${flow}: B in their place (${head.result}; base ${base.result}): B ${ofB(head.reqs)}`, onB(head.reqs).length > 0 && (flow === "unmined proposal" ? head.result === null : JSON.stringify(head.result) !== JSON.stringify(base.result)));
       continue;
     }
     const same = JSON.stringify(offB(head.reqs)) === JSON.stringify(base.reqs);
     const unlockB = `B headers(1 at ${SEAL_TOP - 6})`;
-    const wantB = flow === "unlock" ? [unlockB] : flow === "send" ? ["B rpc-submit"] : [];
+    // The second opinions (a short gate, a missing proposal) ask every other default at once, B beside A2.
+    const wantB = { unlock: [unlockB], send: ["B rpc-submit"], "short gate": ["B rpc-utxos"], "unmined proposal": ["B rpc-proposal"] }[flow] ?? [];
     check(`(${n}) ${flow}: the base's result (${head.result}) and its requests to A1 and A2 (${same ? "equal" : `${count(offB(head.reqs))} against ${count(base.reqs)}`}); B ${ofB(head.reqs)}`,
       JSON.stringify(head.result) === JSON.stringify(base.result) && same && JSON.stringify(onB(head.reqs)) === JSON.stringify(wantB));
   }
