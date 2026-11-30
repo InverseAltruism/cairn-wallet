@@ -342,16 +342,22 @@ can show it; the notice refuses nothing, and a server is still saved only after 
 ### The second domain
 
 With the default RPC the wallet has a third default host, `wallet.cairn-pool.com` (B, `src/core/sources.ts`), a
-constant of the release like the second host. It is under another registrable domain, `cairn-pool.com`, held at
-another registrar with another DNS operator than `cairn-substrate.com`, so a lapse, a suspension or a DNS fault of the
-main domain does not take B's name with it. It is not another party: it has the same operator, and it is served by
-the second host's machine (clarvis), so B with the second host is one machine and B with the main host is two. TLS for B ends on
-another host of the same operator, which relays every request to that machine over a private network; that relay is
-in B's path and can read and change what B serves, as the second host's own front can for it.
+constant of the release like the second host. It is under another registrable domain, `cairn-pool.com`, whose DNS is
+run by another operator than `cairn-substrate.com`'s (GoDaddy against Cloudflare), so a DNS fault of the main domain
+does not take B's name with it. Both domains are at one registrar today (GoDaddy); `cairn-substrate.com`'s move to
+Cloudflare's registrar is under way, and until it completes a lapse or a suspension at that registrar can reach both.
+It is not another party: it has the same operator, and it is served by the second host's machine (clarvis), so B with
+the second host is one machine and B with the main host is two. B's requests reach another host of the same operator
+first, which ends TLS and relays every request to that machine over a private network; that relay is in B's path and
+can read and change what B serves, as the second host's own front can for it.
 
-What B gets: every signed transaction, at once, as the other two hosts do (`submitEach`); one block header per unlock
-for the comparison below; each name lookup's name-history read, as the other two get it (a name party of its own zone,
-on the second host's machine); a read when the main host and the second host both failed or had not answered within
+What B gets: a signed transaction only when neither the main host nor the second host answered it (each gave a
+transport failure, a timeout, a redirect, a 5xx or a body that is not the node's verdict), so a refusal by the main
+domain stays a refusal and B carries a send while that domain does not answer (`submitEach`; test/submit-two-hosts.test.mjs
+S2a to S2c); one block header per unlock for the comparison below (and, when it has none at the compared height, its
+tip and one more header); each name lookup's name-history read, as the other two get it (a name party of its own
+zone, on the second host's machine), and for a name completed above the release's newest table entry one header at
+the completing height while B is not checked there; a read when the main host and the second host both failed or had not answered within
 1.5 s each (`askHosts`); and, beside the second host, the reads above where one host's answer must not decide alone
 (a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"). With both
 healthy B gets nothing else (test/second-domain-requests.test.mjs, test/second-domain-lift.test.mjs (5)). For a name
@@ -364,8 +370,8 @@ every route the wallet calls.
 
 The zone and machine tags that count B are facts about the operator's hosting, and every installed release carries
 them for years. The operator's standing promise: `cairn-substrate.com` and `wallet.cairn-pool.com` are never served by
-one machine; `cairn-pool.com`'s registrar, DNS and any CDN in front of B are never on the account that holds
-`cairn-substrate.com`'s; the two registrar logins have their own second factors and no shared recovery mailbox. No
+one machine; `cairn-pool.com`'s DNS and any CDN in front of B are never on the account that holds
+`cairn-substrate.com`'s, and its registrar is not either once `cairn-substrate.com`'s registrar move completes; the two registrar logins have their own second factors and no shared recovery mailbox. No
 code can check this; the operator checks it from outside (the registrar of each domain, its name servers, the
 addresses B resolves to) on a schedule.
 
@@ -389,7 +395,9 @@ When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX 
   disagree. Wait before a large payment." until the next unlock's comparison, and the name checks can say the servers
   disagree. A server that has no header at the compared height (its chain is shorter there) has its tip read once and
   is compared at its own tip minus 6, so a forged chain taller and lighter than a server's honest one still shows the
-  caution; a server that gives no tip either is not compared. The tip, the headers and the blocks are asked in the usual order, so a server marked this way
+  caution when it forks more than 6 blocks below that server's tip (a fork inside its last 6 blocks is not seen); a
+  server that gives no tip either is not compared, and with a node on this computer as the RPC no server's tip is
+  read. The tip, the headers and the blocks are asked in the usual order, so a server marked this way
   still brings a heavier chain to the wallet. It does not sync that server's chain: a server that lies about its own
   header changes only its own comparison. When the adopted chain replaced more than 100 blocks the
   wallet held, a name whose current holding was completed above the point where the two chains part shows "The

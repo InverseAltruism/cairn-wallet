@@ -38,13 +38,17 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   `cairn-substrate.com/api/content` after the transaction is mined.
 - To `clarvis.cairn-substrate.com`, a second copy of the same public chain data, on its own server and run by
   the same operator: lookups of the name or offer you are about to use, so the wallet can compare two sources before
-  you sign; the same chain reads when `cairn-substrate.com` does not answer; and each signed transaction you approve,
-  so one server being down does not stop a payment.
+  you sign; each time you unlock, one block-header request (and, when its chain is shorter than the wallet's, one tip
+  request and one more header); the same chain reads when `cairn-substrate.com` does not answer or when its answer is
+  checked with another; and each signed transaction you approve, so one server being down does not stop a payment.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
-  the same operator under another domain: every signed transaction you approve and the names you look up, as the
-  other two servers get them; each time you unlock, one block-header request (and, when its chain is shorter than the
-  wallet's, one tip request and one more header); and the same public chain-data requests when the other two servers
-  do not answer or when the main server's answer is checked with another.
+  the same operator under another domain; its requests reach another host of the same operator first, which ends the
+  encrypted connection and passes them on. It gets the names you look up, as the other two servers do; each time you
+  unlock, one block-header request (and, when its chain is shorter than the wallet's, one tip request and one more
+  header); for a name registered after this release's newest built-in block, one block-header request when you look
+  it up; the same public chain-data requests when the other two servers do not answer or when the main server's
+  answer is checked with another; and a signed transaction you approve only when neither of the other two servers
+  answered it.
 - To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
   you choose to use it first, and sends it a copy of each payment. When Cairn's servers are slow (no answer within 4.5

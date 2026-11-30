@@ -599,7 +599,8 @@ entry.
   the merge sheet), and a spend selection the main host refused when the main host's mined set (`/utxos-all`, also
   read after a short gate answer) shows no pending spend of this account. Every submit goes to both at once. B,
   https://wallet.cairn-pool.com/api/rpc, is the third default: a read goes there 1.5 s after A2 was asked, or at once
-  when A2 failed; with A1 and A2 healthy it gets each submit, rule H's one header per unlock and, beside A2, the
+  when A2 failed; a submit only once A1 and A2 both answered unclear (`submitEach`); with A1 and A2 healthy it gets
+  no submit, rule H's one header per unlock and, beside A2, the
   second-opinion reads above (`later()`: a short gate's balance, a refused selection, a missing proposal), nothing
   else (test/second-domain-requests.test.mjs). A loopback RPC has no second host and no B. A seal's reveal reads the headers to the commit's height and one block body.
 - Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains, /api/headers at 15 s with

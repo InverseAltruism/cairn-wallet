@@ -10,10 +10,11 @@
   parked domain's page counts as a failure, an answer from Cairn's servers ends the count, and 3 days with no failed
   read start it again, so a wallet left unused for a week shows nothing on its first failed read. One stored key holds
   the count's first and latest failed read.
-- A third Cairn server, `wallet.cairn-pool.com`, under a domain of its own (another registrar and another DNS
-  operator than `cairn-substrate.com`) and run on the same machine as `clarvis.cairn-substrate.com`. It gets every
-  signed transaction and the name history of each name you look up, as the other two do, and one block header per
-  unlock for the comparison below; a name registered after this release's newest built-in block loses its "only
+- A third Cairn server, `wallet.cairn-pool.com`, under a domain of its own (another DNS operator than
+  `cairn-substrate.com` now, another registrar once that domain's move completes) and run on the same machine as
+  `clarvis.cairn-substrate.com`, reached through another host of the same operator. It gets a signed transaction only
+  when neither of the other two answered it, the name history of each name you look up, as the other two do, and one
+  block header per unlock for the comparison below; a name registered after this release's newest built-in block loses its "only
   partly verified" line when Cairn's main server and this one agree on it and both serve the chain the wallet holds.
   It is asked for a read when both other servers failed or had not answered within 1.5 s each, and beside the second
   server where the main server's answer is checked with another (a balance short of a payment, a refused coin

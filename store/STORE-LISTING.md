@@ -109,7 +109,8 @@ Injects a tiny in-page provider (window.cairn) so any website the user visits ca
 Keys are generated and stored encrypted on the user's device and never leave it. The
 wallet sends reads of public chain data for the user's own addresses, the transactions
 and sign-in signatures the user approves, and the off-chain content of posts the user
-publishes, only to the hosts listed above and to a server the user adds in Settings. No
+publishes, only to the hosts listed above, to wallet.cairn-pool.com (Cairn's third server, on the same machine as
+clarvis.cairn-substrate.com) and to a server the user adds in Settings. No
 analytics or tracking. Whether any of
 Chrome's data categories applies to a published post's content is the owner's call when
 filling in the dashboard (the categories below were left unchecked until now).
