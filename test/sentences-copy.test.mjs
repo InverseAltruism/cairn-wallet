@@ -78,4 +78,8 @@ check("(6) a hostile reason takes the default too", sentenceKeyOf({ code: "SUBMI
 const REAL = { SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10", VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11", SEAL_UNKNOWN: "Q4" };
 for (const [code, key] of Object.entries(REAL)) check(`(6) honest: ${code} reads ${key}, with the code under Details`, sentenceKeyOf({ ok: false, code }) === key && sentenceKeyOf({ ok: false, code }, "send") === key && sentenceOf(key, code).details.endsWith(`(${code})`));
 for (const [code, key] of Object.entries({ INSUFFICIENT: "S4", TOO_MANY_INPUTS: "S8", ZERO_ADDR_REFUSED: "S2" })) check(`(6) honest: a send's ${code} reads ${key}`, sentenceKeyOf({ ok: false, code }, "send") === key);
+// (7) A line that stays on screen for the life of a release names no age: [A18] shows for every name registered after
+// the release's newest table entry, years later too, so it does not call the name new.
+const AGES = /\b(new|newly|recent|recently|just|latest)\b/i;
+check(`(7) [A18] names no age: "${SENTENCES.A18.text}"`, SENTENCES.A18.text === "Only partly verified. Check the address before a large payment." && !AGES.test(SENTENCES.A18.text));
 done("sentences-copy");

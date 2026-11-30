@@ -99,7 +99,7 @@ function legacyBadge(key: NameKey, sources: number | undefined, conf: string): s
     case "A12": return `Chain-backed, but a name source disagreed (or hasn't indexed it yet): verify the address${conf}.`;
     case "A13_LOW": return `Chain-backed, ${sources} servers agree, only${conf}: it could still reorg.`;
     case "A8": return `Chain-backed, ${sources} name servers agree (same operator)${conf}.`;
-    case "A11": return `Chain-backed, but only 1 source answered: the second server is unreachable, a weaker guarantee${conf}.`;
+    case "A11": return `Chain-backed, but only 1 name server confirmed it, a weaker guarantee${conf}.`;
     // [A9]; every other key is a sheet line shown in place of the badge
     default: return "Not chain-verified: confirm the address.";
   }

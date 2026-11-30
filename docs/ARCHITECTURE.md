@@ -462,7 +462,8 @@ Beside it:
     `spvRuleH` and read `on`, `off` or unknown against the held chain (`checkState`, memory only); a default host
     `off` is asked after the other defaults for an unprovable read (`hosts.ts` `offLast`, in `askHosts`); the light
     source's tip read and header pages and every proven read keep the host order. It starts no sync.
-    With a node on this computer as the RPC or a loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
+    With a node on this computer as the RPC it compares as with the default RPC (the pages still come from the
+    default hosts); with a loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
   - Store, sync, migration and the union's lapse and badge rules: `docs/DESIGN-namespv-scaling.md`.
 - `spvnewest.ts`: the anchor table's newest height alone, rendered with `spvanchors.ts` from csd-anchors.
   `chainbound.ts`: `heightOf` (a served tip or stored floor counts only as a positive safe integer) and
