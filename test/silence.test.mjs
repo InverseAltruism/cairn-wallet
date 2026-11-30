@@ -5,7 +5,7 @@
 // Mutations (each in a copy, red): drop silence.ts's `!online()` check (13 offline); a malformed reply "answered" in
 // hosts.ts FOR_NOTICE (13 parking); busy, 5xx, timeout or 4xx as another class (13 429, 503, timeout, 403); `some` for
 // `every` in forNotice (13 a 429 beside a failure); note the user's server's replies too (13 user); NOTICE_AFTER_MS of 6
-// days (13 day 7); SPAN_GAP_MS of 1 day or 9 days (13 every two days, asleep); drop `lastFailed &&` (13 latest); drop
+// days (13 day 7); SPAN_GAP_MS of 1 day, 5 days or 9 days, or `<=` for `<` (13 every two days, the gap's value, asleep); drop `lastFailed &&` (13 latest); drop
 // `if (next === span) return;` (14); a second key written (15); rethrow a failed write, or set `span` before the write
 // (the storage rows).
 // Run: npx tsx test/silence.test.mjs   (offline)
@@ -108,6 +108,16 @@ for (const [what, how] of [["a 503", status(503)], ["a timeout", timedOut]]) {
   await fresh(); route(how); await read();
   check(`(13) ${what} on every default starts a span`, (await span()) !== null);
 }
+// the gap's value, on a frozen clock: 2.9 days apart extends, exactly 3 days apart and 3.1 days apart start again
+const at = async (t) => { Date.now = () => t; await read(); Date.now = () => realNow() + skew; };
+await fresh(); route(down);
+const g0 = Date.now();
+await at(g0); await at(g0 + 2.9 * DAY);
+check("(13) failed reads 2.9 days apart: one span", (await span())?.start === g0);
+await at(g0 + 5.9 * DAY);
+check("(13) the next failed read exactly 3 days after the last: a new span", (await span())?.start === g0 + 5.9 * DAY);
+await at(g0 + 9 * DAY);
+check("(13) the next 3.1 days after the last: a new span", (await span())?.start === g0 + 9 * DAY);
 await fresh(); route(status(429), down); await read();
 check("(13) a 429 beside a default that does not answer: no span", (await span()) === null);
 
