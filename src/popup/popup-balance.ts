@@ -8,7 +8,7 @@ import { call } from "./popup-bridge.js";
 import { $ } from "./popup-dom.js";
 import { renderHistory } from "./popup-history.js";
 import { balanceState, knownNames, serverOrigin } from "./popup-state.js";
-import { M11_BACKUP_SERVER, NOTICE_BUTTONS, TONE_CLASS, balanceNoteKey, hostOf, noticeDay, sentenceOf, viaText } from "./sentences.js";
+import { M11_BACKUP_SERVER, NOTICE_BUTTONS, TONE_CLASS, balanceNoteKey, hostnameOf, noticeDay, sentenceOf, viaText } from "./sentences.js";
 
 // Send-success moment: the balance settles once (popup.css `.bal-hero.sent`), `delay` ms from now (once the closing sheet
 // has cleared the hero); display only, reduced-motion aware.
@@ -107,12 +107,12 @@ export async function refreshBalance(settleIn = 0) {
     const b = await call("balance");
     if (seq !== balSeq) return;                // a newer refresh superseded this one
     void updateMergePending(b.utxos, b.via, b.host);   // piggybacks the utxos this fetch already carried
-    void paintNotice(true);
     el.classList.remove("loading", "stale", "failed");
     const note = $("bal-note") as HTMLElement;
     const noteKey = balanceNoteKey(b);
     note.textContent = noteKey === "M12" ? viaText(String(b.host.origin)) : noteKey === "M11" ? M11_BACKUP_SERVER : "";
     note.hidden = noteKey === null;
+    void paintNotice(noteKey === "M12");
     const next = Number(b.confirmed);
     const from = balanceState.last;
     balanceState.last = next; balanceState.stale = false;
@@ -139,8 +139,8 @@ export async function refreshBalance(settleIn = 0) {
   catch { if (seq === balSeq) { balanceFailed(); void paintNotice(false); } }
 }
 // [M13], [M13_DOWN] or [M14] once Cairn's servers have failed every read for 7 days (core/silence.ts), asked after each
-// balance read, the latest read the notice weighs; `answered`: the balance read got an answer (with Cairn's servers
-// failing, the saved server's). Memory and storage only: no request.
+// balance read, the latest read the notice weighs; `answered`: the saved server answered it ([M12]). Memory and storage
+// only: no request.
 $("silence-add").textContent = NOTICE_BUTTONS.add;
 $("silence-help").textContent = NOTICE_BUTTONS.help;
 $("silence-add").addEventListener("click", () => { $("btn-settings").click(); ($("server-url") as HTMLInputElement | null)?.focus(); });
@@ -153,7 +153,7 @@ async function paintNotice(answered: boolean) {
   box.hidden = typeof since !== "number";
   if (typeof since !== "number") return;
   const key = !serverOrigin ? "M14" : answered ? "M13" : "M13_DOWN";
-  const s = sentenceOf(key, undefined, { host: serverOrigin ? hostOf(serverOrigin) : "", day: noticeDay(since) });
+  const s = sentenceOf(key, undefined, { host: serverOrigin ? hostnameOf(serverOrigin) : "", day: noticeDay(since) });
   box.className = TONE_CLASS[s.tone];
   box.dataset.line = key;
   $("silence-text").textContent = s.text;

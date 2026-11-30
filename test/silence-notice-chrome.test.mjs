@@ -44,7 +44,8 @@ await p.page.click("#silence-add");
 t.check("\"Add a server\" opens Settings at the server field", await p.page.evaluate(() => !document.getElementById("settings").hidden && document.activeElement?.id === "server-url"));
 t.check(`no page error (${p.errors.join("; ") || "none"})`, p.errors.length === 0);
 await p.ctx.close();
-p = await popup({ defaultsNotice: SINCE, status: { ...status, server: SERVER } });
+// the balance as the wallet returns it when the saved server answered (its host's role, which [M12] reads)
+p = await popup({ defaultsNotice: SINCE, status: { ...status, server: SERVER }, balance: { confirmed: 0, utxos: [], host: { role: "user", origin: SERVER.origin } } });
 t.check(`[M13] with a server saved that answered the balance: "${p.line.text}", no buttons`, p.line.shown && !p.line.buttons && p.line.text === "Cairn's servers are unreachable. Using node.example.org.");
 await p.ctx.close();
 p = await popup({ defaultsNotice: SINCE, status: { ...status, server: SERVER }, balance: undefined });
