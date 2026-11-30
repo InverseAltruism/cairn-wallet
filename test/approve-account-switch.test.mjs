@@ -16,11 +16,11 @@ import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== an account switch inside the approval's status read refuses ===");
 const mem = new Map();
-let listener = () => {};
+let listener = () => undefined;
 let park = null; // when set, the next storage.local.get("vault") waits on it
 globalThis.chrome = {
   runtime: { id: "cairnwallettestid", lastError: undefined, getURL: (p) => "chrome-extension://x/" + p,
-    onMessage: { addListener: (fn) => { listener = fn; } }, onConnect: { addListener: () => {} } },
+    onMessage: { addListener: (fn) => { listener = fn; } }, onConnect: { addListener: () => undefined } },
   storage: {
     local: {
       get: async (k) => { if (k === "vault" && park) { const p = park; park = null; await p.wait; } return { [k]: mem.get(k) }; },
@@ -28,9 +28,9 @@ globalThis.chrome = {
       remove: async (k) => { mem.delete(k); },
     },
   },
-  alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
-  action: { setBadgeText: () => {} },
-  windows: { create: async () => ({ id: 7 }), update: async () => ({}), remove: async () => {}, onRemoved: { addListener: () => {} } },
+  alarms: { create: () => undefined, onAlarm: { addListener: () => undefined } },
+  action: { setBadgeText: () => undefined },
+  windows: { create: async () => ({ id: 7 }), update: async () => ({}), remove: async () => undefined, onRemoved: { addListener: () => undefined } },
 };
 const MC = mkCoin(1_000_000_000, 0, { coinbase: false });
 const submits = [];
