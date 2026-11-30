@@ -83,7 +83,8 @@ the server that receives them.
   `127.0.0.1:8789` if you run one. Other local addresses (`localhost` or `127.0.0.1` on another port) are requested
   only when you set one in Settings.
 - **Content script** on https pages and on `localhost` and `127.0.0.1`: lets a website request a connection or a
-  signature (`window.cairn`); it reads no page content, and nothing happens until you approve in the wallet.
+  signature (`window.cairn`); it reads no page content, and nothing happens until you approve in the wallet. Because it
+  adds `window.cairn`, any site can see that the wallet is installed.
 
 ## Data retention and deletion
 

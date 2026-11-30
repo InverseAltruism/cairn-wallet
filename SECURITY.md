@@ -354,7 +354,8 @@ can read and change what B serves, as the second host's own front can for it.
 What B gets: a signed transaction only when neither the main host nor the second host answered it (each gave a
 transport failure, a timeout, a redirect, a 5xx or a body that is not the node's verdict), so a refusal by the main
 domain stays a refusal and B carries a send while that domain does not answer (`submitEach`; test/submit-two-hosts.test.mjs
-S2a to S2c); one block header per unlock for the comparison below (and, when it has none at the compared height, its
+S2a to S2c); B is sent it once the slower of the two has failed, so with both hanging the send reaches B after their
+timeouts (up to 20 s, the submit's own limit; 0.3.3 gave no answer at all there); one block header per unlock for the comparison below (and, when it has none at the compared height, its
 tip and one more header); each name lookup's name-history read, as the other two get it (a name party of its own
 zone, on the second host's machine), and for a name completed above the release's newest table entry one header at
 the completing height while B is not checked there; a read when the main host and the second host both failed or had not answered within
