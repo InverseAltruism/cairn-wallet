@@ -66,7 +66,7 @@ installBridge({
   pending: () => [],
   history: () => [],
   sealedClaims: () => [],
-  cairnxNameRenewFee: (...a) => w.cairnxNameRenewFee(a[0]),
+  cairnxNameRenewQuote: (...a) => w.cairnxNameRenewQuote(a[0]),
   cairnxNameRenew: (...a) => w.cairnxNameRenew(a[0], a[1], a[2], a[3]),
   cairnxSetPrimary: (...a) => w.cairnxSetPrimary(a[0], a[1]),
 });

@@ -36,7 +36,7 @@ const h = {
   pending: () => [],
   history: () => history,
   sealedClaims: () => [],
-  cairnxNameRenewFee: () => 3e8,
+  cairnxNameRenewQuote: () => ({ fee: 3e8, via: null }),
   consolidatePreview: () => ({ ok: true, coins: 3, merge: 3, total: 3e8, out: 3e8 - 1e6 }),
 };
 const { breakChannel } = installBridge(h);

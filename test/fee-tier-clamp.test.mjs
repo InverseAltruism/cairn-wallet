@@ -98,9 +98,9 @@ function tipStub(height) {
 const wsrc = readFileSync(new URL("../src/core/wallet.ts", import.meta.url), "utf8");
 const csrc = readFileSync(new URL("../src/popup/clearsign.ts", import.meta.url), "utf8");
 const wCalls = (wsrc.match(/buildFeeHeight\(/g) || []).length;
-const wPriced = (wsrc.match(/= await this\.pricingTip\(\)/g) || []).length;
+const wPriced = (wsrc.match(/= await this\.pricingTip(Via)?\(\)/g) || []).length;   // pricingTipVia: the same tip with its host
 check(`wallet.ts: every buildFeeHeight call prices pricingTip's tip (${wPriced} of ${wCalls})`, wCalls >= 2 && wPriced >= wCalls);
-check("wallet.ts: pricingTip is feePricingTip over the served tip, the floor and the lowest chain height", /return feePricingTip\(raw, floor, lowestChainHeight\(floor\)\)/.test(wsrc));
+check("wallet.ts: pricingTip is feePricingTip over the served tip, the floor and the lowest chain height", /tip: feePricingTip\(raw\.height, floor, lowestChainHeight\(floor\)\)/.test(wsrc) && /pricingTip\(\): Promise<number \| null> \{ return \(await this\.pricingTipVia\(\)\)\.tip; \}/.test(wsrc));
 check("clearsign.ts: the review tip is the shared feePricingTip with the lowest chain height, and the bound where it is null", /feePricingTip\(r\.currentTip, r\.tipFloor, lowest\) \?\? lowest/.test(csrc));
 check("clearsign.ts: no raw currentTip reaches buildFeeHeight", !/buildFeeHeight\(\s*Number\(r\.currentTip/.test(csrc));
 

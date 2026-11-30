@@ -30,6 +30,8 @@
 //       with them is (with every default down); with healthy defaults, slow ones included, the server is asked no
 //       read (invariant 18) once the 60 s window its answers opened has passed (hosts.ts userSoonUntil); with it first,
 //       a bare node and a server without name routes are sent no name, one with them is.
+//   (7) the tip's host ([M12] beside the screens built from it): Cairn's tip names no server; with the user's server
+//       first, or deciding the tip with Cairn down, tipVia and the renew fee's quote name it.
 // Mutations (each in a copy, red): names on any 200 (2); the anchor compared without folding case or 0x (2);
 // parseSaved without its families check (3); init using a record of another vault (3); accept a trailing dot (1); refuse on no answer (2); default first true on save (3);
 // keep first after removeServer (3); removeServer without endpointChanged (4); setServer without endpointChanged (4);
@@ -365,6 +367,28 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
   }
   check(`(6) first on, healthy defaults: a bare node and a server without name routes are sent no name, one with them is (${firstNames.join(", ")})`, firstNames[0] === 0 && firstNames[1] === 0 && firstNames[2] === 1);
   await w.removeServer();
+}
+// (7) the tip's host, which the screens built from the tip name ([M12]): tipVia and the renew fee's quote.
+{
+  const { w } = await freshWallet();
+  await w.create(PW);
+  healthy();
+  hosts[U] = cairnHost({ tip: SPV_NEWEST_HEIGHT + 5_000 });
+  await w.setServer(OPEN);
+  leaveWindows();
+  const off = await w.tipVia(), offQuote = await w.cairnxNameRenewQuote("alice");
+  check(`(7) honest: Cairn's servers healthy, the default order: the tip names no server (${JSON.stringify(off)}, ${offQuote.via})`, off.tip === SPV_NEWEST_HEIGHT + 4_000 && off.via === null && offQuote.via === null && offQuote.fee > 0);
+  await w.setServerFirst(true);
+  const on = await w.tipVia(), onQuote = await w.cairnxNameRenewQuote("alice");
+  check(`(7) first on: the tip and the renew fee's tip are the user's server's, named (${JSON.stringify(on)}, ${onQuote.via})`, on.tip === SPV_NEWEST_HEIGHT + 5_000 && on.via === U && onQuote.via === U);
+  check(`(7) the fee is priced at that tip, as cairnxNameRenewFee prices it (${onQuote.fee})`, onQuote.fee === await w.cairnxNameRenewFee("alice"));
+  await w.setServerFirst(false);
+  defaultsDown();
+  leaveWindows();
+  const down = await w.tipVia();
+  check(`(7) the default order, every Cairn server down: the user's server's tip, named (${JSON.stringify(down)})`, down.via === U && down.tip === SPV_NEWEST_HEIGHT + 5_000);
+  await w.removeServer();
+  healthy();
 }
 check("the default RPC is unchanged", DEFAULT_RPC === A1.origin + RPC_PATH);
 done("user-server");

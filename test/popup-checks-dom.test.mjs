@@ -14,7 +14,8 @@
 //      RED-FIRST: put "Filled offer" back in TX_LABEL and 3a fails. HONEST PATH: 3b.
 //   4. Names (W-11, W-12): a pending reservation or a lapsed name offers no owner action; the Renew chip shows only
 //      near the lease's end. RED-FIRST: render the live actions for every name in openNameDetail and 4a, 4b fail.
-//      HONEST PATH: 4c-4e (a renew from the detail reviews and signs with the production call shape).
+//      HONEST PATH: 4c-4e (a renew from the detail reviews and signs with the production call shape). 4f: a fee priced
+//      at the user's server's tip shows [M12] beside it (RED-FIRST: drop the via from the fee row and 4f fails).
 //   5. The imported-key removal warning (W-23) renders as a danger row with its R3 section 4 text (meaning kept, the
 //      em dash now a colon). RED-FIRST: write it back as a plain line, or as caution, and 5a fails. HONEST PATH: 5b
 //      (an HD account still removes with one confirm, with no password). The rows carry no Rename or Remove until
@@ -74,7 +75,7 @@ const h = {
   resolveName: () => resolveAns,
   confirmName: () => resolveAns,
   send: (...args) => { sent.push(args); return { ok: true, txid: TXID }; },
-  cairnxNameRenewFee: () => 15e8,
+  cairnxNameRenewQuote: () => ({ fee: 15e8, via: null }),
   cairnxNameRenew: (...args) => { renewed.push(args); return { ok: true, txid: TXID }; },
   cairnxSetPrimary: (...args) => { primaried.push(args); return { ok: true, txid: TXID }; },
   removeAccount: (...args) => { removed.push(args); return true; },
@@ -191,6 +192,15 @@ const detail = async (name) => {
   check("4e honest: renew from the detail opens the review priced at 15 CSD", byId("name-action-form").hidden === false && byId("nc-fee").textContent === "15 CSD");
   await byId("btn-name-confirm").click(); await flush();
   check("4e honest: Confirm signs the reviewed renew with the production call shape", JSON.stringify(renewed.at(-1)) === JSON.stringify(["alice", 15e8, ME]));
+  // The user's server gave the tip the fee was priced at: [M12] beside the fee; the same fee is signed.
+  h.cairnxNameRenewQuote = () => ({ fee: 15e8, via: "https://node.example.org" });
+  await detail("alice");
+  await byId("nd-actions").querySelectorAll("[data-nrenew]")[0].click(); await flush();
+  check(`4f the fee priced at the user's server's tip names it (${byId("nc-fee").textContent})`, byId("nc-fee").textContent === "15 CSD · via node.example.org");
+  await byId("btn-name-confirm").click(); await flush();
+  check("4f honest: Confirm signs the same fee", JSON.stringify(renewed.at(-1)) === JSON.stringify(["alice", 15e8, ME]));
+  h.cairnxNameRenewQuote = () => ({ fee: 15e8, via: null });
+  renewed.pop();   // section 6 counts the signs from 4e
 }
 
 console.log("5. imported-key removal");

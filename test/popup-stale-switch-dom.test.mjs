@@ -48,7 +48,7 @@ const h = {
   removeAccount: () => { active = 1; return true; },
   resolveName: () => ({ ok: true, addr: TO, verified: true, sources: 2, depth: 14, via: "owner" }),
   confirmName: () => ({ ok: true, addr: TO, verified: true, sources: 2, depth: 14, via: "owner" }),
-  cairnxNameRenewFee: () => 15e8,
+  cairnxNameRenewQuote: () => ({ fee: 15e8, via: null }),
   cairnxSetPrimary: (...a) => { dispatched.push(["cairnxSetPrimary", ...a]); return { ok: true, txid: TXID }; },
   cairnxNameRenew: (...a) => {
     dispatched.push(["cairnxNameRenew", ...a]);
