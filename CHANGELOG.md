@@ -59,15 +59,18 @@
   proof of work, a block against its verified header, a coin against the transaction that created it. With both
   servers healthy, slow or throttled, the header requests are the ones the wallet sent before, to the main server
   only: a header sync moves to the backup server only when the main server does not work (no connection, no answer
-  in time, a redirect, a server error after the usual retries, or a refusal other than throttling), and stays there
-  while the main server is not working. A block read the main server has not answered within 1.5 s, and a chain height it answers with a 429, are
-  also asked of the backup server. A chain height the backup server gives first does not decide a check against a
+  in time, a redirect, a server error after the usual retries, a refusal other than throttling, or a page that is not
+  a header page, such as a parked domain's), and stays there while the main server is not working. A block read the
+  main server has not answered within 1.5 s, and a chain height it answers with a 429, are also asked of the backup
+  server. A chain height the backup server gives first does not decide a check against a
   name's newest record while the main server works: the check takes the main server's answer to the same request
-  (a main server answering in 3 s: the check takes 3 s, as before). The costs: while the main server is down, a
-  backup server whose chain is behind a recent transfer decides the name by its own records, flagged as one source
-  alone; when the main server failed a request in the last minute and works again while the backup server is
-  throttling, a header sync waits out the backup server's throttling and fails as it would on a throttled main server; on a connection too slow for the first header pages, a check that fails takes
-  longer to fail; and with both servers failing, a check also takes longer to fail.
+  (a main server answering in 3 s: the check takes 3 s, as before), and when the main server's chain height fails
+  (refused, throttled, refused otherwise, a parked page, a server error, no answer) a record above the backup
+  server's height leaves the check unverified with the served address, as before, instead of the backup server's
+  older records deciding. The costs: when the main server failed a request in the last minute and works again while
+  the backup server is throttling, a header sync waits out the backup server's throttling and fails as it would on a
+  throttled main server; on a connection too slow for the first header pages, a check that fails takes longer to
+  fail; and with both servers failing, a check also takes longer to fail.
 - A header page whose download broke off part way on every server was read as a break in the chain, and the wallet
   dropped its verified headers and fetched them again from the built-in table (0.3.5). It is now read as a network
   failure: the stored headers are kept and the next check tries again.

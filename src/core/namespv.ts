@@ -292,10 +292,13 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
   let prepared: Awaited<ReturnType<SpvSource["prepare"]>>;
   try { prepared = await src.prepare(maxHeight); }
   catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
-  const { verifiedTip, nodeTip, floorTip, tipKnown, servedTip } = prepared;
+  const { verifiedTip, nodeTip, floorTip, tipKnown, servedTip, tipHost } = prepared;
   if (maxHeight > verifiedTip) {
-    // A record above the node's tip is a hint no header can back yet, so the per-server recovery still answers it.
-    const short = tipKnown === false || (servedTip !== undefined && maxHeight <= servedTip);
+    // A record above the main host's tip is a hint no header can back yet, so the per-server recovery still answers it.
+    // Above a tip another host gave (`tipHost` not the main host) it may be a record that host's node has not reached:
+    // short, so no server's older records prove a holder over it (test/spv-lagging-tip.test.mjs). A node on this
+    // computer gives no `tipHost` and is its own main host; an unknown tip is short already.
+    const short = tipKnown === false || (servedTip !== undefined && maxHeight <= servedTip) || tipHost?.clearsMarks === false; // MUTATE_OTHER_TIP_SHORT
     return { ok: false, short, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` };
   }
   const lapseTip = Math.max(verifiedTip, heightOf(nodeTip));
@@ -916,9 +919,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // A run of header pages has one host. With a default API it is taken from the host list: the defaults, the main host
   // last while it is not working (hosts.ts mainNotWorking), then the user's server. A 429 or a 502/503 is answered on
   // that host by its own retries (headersFrom), as with one host; the run moves to the next host, for this page and the
-  // rest of the run, only when its host is not working (transport, timeout, redirect, a 5xx after those retries, or a
-  // 4xx other than 429), never on a 429, a malformed page or a chain the wallet refuses. With a loopback API, that host
-  // alone.
+  // rest of the run, only when its host is not working (transport, timeout, redirect, a 5xx after those retries, a 4xx
+  // other than 429, or a page that is not the route's reply: not JSON, not dense, over the size cap), never on a 429 or
+  // a chain the wallet refuses. With a loopback API, that host alone.
   type HeaderPage = (from: number, count: number, cancel?: AbortSignal) => Promise<{ header: BlockHeader; hash: string }[]>;
   const pageRun = (): HeaderPage => {
     if (!headerHosts) return headersFrom(headersBase);
@@ -932,7 +935,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
         if (!host) throw new Error("/api/headers: no host");
         try { return await headersFrom(host.origin)(from, count, cancel); }
         catch (e) {
-          if (cancel?.aborted || !live() || mine + 1 >= hosts.length || !("noAnswer" in replyOfError(e))) throw e; // MUTATE_NEXT_ON_NOT_WORKING
+          const r = replyOfError(e);
+          if (cancel?.aborted || !live() || mine + 1 >= hosts.length || !("noAnswer" in r || ("wrong" in r && r.wrong === "malformed"))) throw e; // MUTATE_NEXT_ON_NOT_WORKING
           if (at === mine) at = mine + 1;
         }
       }
