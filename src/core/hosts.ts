@@ -443,7 +443,7 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
   const bases = own ? [rpc] : [...defaults, ...(user ? [user] : [])].map((h) => routeOf(h, RPC_PATH));
   const main = mainBase(rpc, list);
   const userBase = user ? routeOf(user, RPC_PATH) : undefined;
-  // The main host's zone, and the defaults outside it, which wait for that zone's silence (MUTATE_B_SUBMIT_AT_ONCE).
+  // The main host's zone, and the defaults outside it, which wait for that zone's silence.
   const mainZone = defaults.find((h) => routeOf(h, RPC_PATH) === main)?.zone;
   const laterBases = defaults.filter((h) => h.zone !== mainZone).map((h) => routeOf(h, RPC_PATH));
   const zoneBases = defaults.filter((h) => h.zone === mainZone).map((h) => routeOf(h, RPC_PATH));
@@ -487,7 +487,7 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
         decide();
       });
     }
-    for (const b of bases) if ((b !== userBase || first === "user") && !laterBases.includes(b)) sendTo(b);
+    for (const b of bases) if ((b !== userBase || first === "user") && !laterBases.includes(b)) sendTo(b); // MUTATE_B_SUBMIT_AT_ONCE
     if (userBase && first !== "user") wait = setTimeout(() => {
       if (!decided && !sent.has(userBase) && !defaultVerdicts().some(definite)) sendTo(userBase);
     }, U_WAIT_MS);
