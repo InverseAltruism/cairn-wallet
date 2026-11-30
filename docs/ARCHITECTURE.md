@@ -467,7 +467,9 @@ Beside it:
     host reads `off`, the main screen shows [M16] under the balance (`Wallet.hostsOff`, which waits for the compare
     `syncSpv` started and makes no request; `popup-balance.ts` `paintHostsNote`). A host that gives no tip then, or no
     header at that height, is unknown (test/second-domain-chain.test.mjs (4), (5)).
-    With a node on this computer as the RPC or a loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
+    With a node on this computer as the RPC it compares as with the default RPC (the pages still come from the
+    default hosts) but reads no host's tip: a host with no header at the compared height stays unknown; with a
+    loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
   - Store, sync, migration and the union's lapse and badge rules: `docs/DESIGN-namespv-scaling.md`.
 - `spvnewest.ts`: the anchor table's newest height alone, rendered with `spvanchors.ts` from csd-anchors.
   `chainbound.ts`: `heightOf` (a served tip or stored floor counts only as a positive safe integer) and

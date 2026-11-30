@@ -111,5 +111,15 @@ try {
     w.nameSpvForTest = source(nova.blocks, C + 200);
     setUserHost(null);
   }
+  console.log("6. one server's records: the line says so, whichever server it was");
+  {
+    // the main host down: the second answers and its records prove the name; the line must not call it unreachable
+    const a = await lookup({ "A2 resolve": { addr: A, owner: A }, "A2 history": history });
+    const line = a.r.ok ? nameRecipient("nova", a.r) : null;
+    check(`(6a) the main host down, the second's records prove the name: "${line?.badge}" (${line?.key}, ${a.r.sources} source)`, line?.key === "A11" && a.r.sources === 1 && !/unreachable/.test(line.badge) && /only 1 name server confirmed it/.test(line.badge));
+    const b = await lookup({ "A1 resolve": { addr: A, owner: A }, "A1 history": history, "A2 history": history });
+    const both = b.r.ok ? nameRecipient("nova", b.r) : null;
+    check(`(6b) honest: both servers' records: "${both?.badge}" (${both?.key})`, both?.key === "A8" && /2 name servers agree/.test(both.badge));
+  }
 } finally { globalThis.fetch = origFetch; setUserHost(null); }
 done("name-refusals-recheck");

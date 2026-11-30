@@ -14,7 +14,8 @@
 //       not retried. A header whose served hash is not its own reads unknown, not on.
 //   (4) once per unlock: a second call and a restarted source on the same session slot ask nothing; after a lock it
 //       compares again.
-//   (5) a node on this computer as the RPC, or a loopback API: no host is asked.
+//   (5) a node on this computer as the RPC: the default hosts serve the pages, so they are compared as with the
+//       default RPC and a name checked on two zones lifts ([A18]) the same way; a loopback API: no host is asked.
 //   (6) the session record: a lock that lands while a source write is in flight keeps `unlockRan` false; the Wallet's
 //       slot is chrome.storage.session `spvRuleH`, nothing new in the local area, reset deletes it. Wallet.syncSpv
 //       starts the source's compare once when unlocked, and none while locked (the build only).
@@ -138,15 +139,28 @@ console.log("4. once per unlock:");
   await stopAll();
 }
 
-console.log("5. a node on this computer as the RPC, or a loopback API: no host is asked:");
-for (const [what, extra] of [["RPC", { rpcBase: "http://127.0.0.1:2699/api/rpc" }], ["API", { headersBase: "http://127.0.0.1:2698" }]]) {
+console.log("5. a node on this computer as the RPC: compared as with the default RPC; a loopback API: no host is asked:");
+{
+  const { liftOf } = await import("../src/core/nameverdict.ts");
+  const AT = SEAL_TOP - 50; // a holding completed above the rig's table, below the held tip
+  for (const [what, extra] of [["the default RPC", {}], ["a node on this computer as the RPC", { rpcBase: "http://127.0.0.1:2699/api/rpc" }]]) {
+    serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
+    net.set("http://127.0.0.1:2699", { chain: R, tip: SEAL_TOP, shownTip: SEAL_TOP, fail: () => false });
+    const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot(), ...extra }));
+    resetLog();
+    await src.compareHosts(); await settled();
+    const compared = ones("A1") + ones("A2") + ones("B");
+    await src.checkHosts([A1, B], AT); await settled();
+    const lift = liftOf([A1, B], AT, (h) => src.checkState(h));
+    check(`(5) ${what}: ${compared} header comparisons (one per default); A1 ${JSON.stringify(src.checkState(A1))}, B ${JSON.stringify(src.checkState(B))}; lifted ${lift.lifted}`, compared === 3 && lift.lifted === true);
+    await stopAll();
+  }
   serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
-  net.set("http://127.0.0.1:2699", { chain: R, tip: SEAL_TOP, shownTip: SEAL_TOP, fail: () => false });
   net.set("http://127.0.0.1:2698", { chain: R, tip: SEAL_TOP, shownTip: SEAL_TOP, fail: () => false });
-  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot(), ...extra }));
+  const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot(), headersBase: "http://127.0.0.1:2698" }));
   resetLog();
   await src.compareHosts(); await src.checkHosts([A1, A2, B], SEAL_TOP);
-  check(`(5) a loopback ${what}: ${log.filter((q) => ["A1", "A2", "B"].includes(q.who)).length} requests to the default hosts`, log.filter((q) => ["A1", "A2", "B"].includes(q.who)).length === 0);
+  check(`(5) a loopback API: ${log.filter((q) => ["A1", "A2", "B"].includes(q.who)).length} requests to the default hosts`, log.filter((q) => ["A1", "A2", "B"].includes(q.who)).length === 0);
   await stopAll();
 }
 

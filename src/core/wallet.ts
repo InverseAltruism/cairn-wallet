@@ -277,11 +277,17 @@ export class Wallet {
 
   async status(): Promise<WalletStatus> {
     const wallets: PubAcct[] = (await this.store.get("wallets")) || [];
-    const active = this.accts ? this.active : (((await this.store.get("active")) as number) ?? 0);
+    const stored = this.accts ? undefined : ((await this.store.get("active")) as number | undefined);
+    const hasVault = !!(await this.store.get("vault"));
+    const rpcMovedFrom = (await this.store.get("rpcMovedFrom")) || null;
+    // The account is read after the last await: resolvePending compares `addr` with the reviewed signer and then signs
+    // in the same tick, so an account switch during these reads is the account it compares
+    // (test/approve-account-switch.test.mjs).
+    const active = this.accts ? this.active : (stored ?? 0);
     const addr = this.accts ? (this.accts[this.active]?.addr ?? null) : (wallets[active]?.addr ?? null);
     const sv = this.server;
     const server = sv ? { origin: sv.origin, layout: sv.layout, provides: [...sv.provides], first: sv.first } : null;
-    return { hasVault: !!(await this.store.get("vault")), unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom: (await this.store.get("rpcMovedFrom")) || null, server };
+    return { hasVault, unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom, server };
   }
 
   // Persist the in-memory accounts: re-seal the vault (fresh IV, same salt+key, incl.

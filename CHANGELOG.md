@@ -33,7 +33,9 @@
   chain is shorter than the wallet's: it is then compared at its own tip); your own server is not asked. A server
   whose header differs is asked last for the balance, the history and the other reads that nothing proves. The block
   headers, the blocks and the coins a send spends are asked in the order they were before, since proof of work and
-  the transaction ids decide those. Name checks, fill checks and proofs make the requests they made before.
+  the transaction ids decide those. Name checks, fill checks and proofs make the requests they made before. With a
+  node on this computer as the Node RPC the comparison runs the same way; with a block-header API on this computer it
+  does not run.
 - When the wallet re-syncs its block headers and meets a chain with more proof of work than the one it holds, it now
   takes that chain even when it is shorter; before, a shorter chain was refused whatever its work. After such a
   change the wallet's lowest trusted chain height follows the new chain down when the new chain replaced the block it
@@ -53,7 +55,7 @@
 - A name check counts servers by the machine behind them: two of Cairn's addresses on one machine count as one server
   agreeing, and a lease that has ended counts as confirmed only when two machines report it. With Cairn's two servers
   (two machines) and the default settings every screen and every request is as before, except the lines under "Fixes
-  of today's behaviour" below. A name registered after this wallet version was made ("New name, only partly verified")
+  of today's behaviour" below. A name registered after this wallet version was made ("Only partly verified")
   is shown as plainly verified only when two agreeing servers in different domains and on different machines were each
   checked against the wallet's own block headers at that height; Cairn's two servers share a domain, so this does not
   happen yet. A server the user added is asked about a name only when no Cairn server answers; a name it then answers,
@@ -168,7 +170,7 @@
   WALLET-ERROR-CODES.md `SEAL_UNPROVEN`).
 - When the wallet adopts a chain that replaced more than 100 blocks it held, a name whose current holding was
   completed above the point where the two chains part shows "The record for this name changed recently. Check the
-  address before you send." in the send review, in place of "New name, only partly verified" or above the name's
+  address before you send." in the send review, in place of "Only partly verified" or above the name's
   paragraph, until the verified chain is 10,080 blocks past the adoption; its Details say up to how many blocks were
   replaced. Nothing is refused and the buttons are the usual ones. The wallet finds the point from the headers it
   holds in memory (where it does not hold them, it counts from the start of that 4,096-header chunk, which marks more
@@ -250,6 +252,20 @@
 
 ### Fixes of today's behaviour
 
+- A name registered after the wallet's newest header table entry showed "New name, only partly verified. Check the
+  address before a large payment."; a wallet runs for years on one table, so the name was often not new. The line
+  reads "Only partly verified. Check the address before a large payment." now; its Details are unchanged.
+- With Cairn's main server down and the second one answering, a name's line said "Chain-backed, but only 1 source
+  answered: the second server is unreachable, a weaker guarantee" although the second server was the one that
+  answered. The line now reads "Chain-backed, but only 1 name server confirmed it, a weaker guarantee", and the
+  review's paragraph, headed "chain-backed by 1 name server." where it said "chain-backed (1 source).", says "only one
+  name server confirmed it, and a single server could still hide a later transfer or a competing claim", true
+  whichever server it was.
+- An account switch made in the toolbar while a site's request was being approved could, in a window of a few
+  milliseconds, let the other account sign a record, a support attest, a sealed claim or a sign-in the user had
+  reviewed under the first account. Such a switch now refuses the request with "the active account changed since you
+  reviewed this request: reopen it and review again before approving" (ACCOUNT_CHANGED), as it already did for
+  payments and fills.
 - A sent payment or a coin merge that is not settled yet is now settled only by Cairn's main server or by the
   wallet's own check of the block. Before, the backup server could keep a payment at "sent, not yet included" after
   the main server had reported its coins spent by another transaction, where it now says "not included: its coins

@@ -966,7 +966,7 @@ export function nameCautionHtml(name: string, verified?: boolean, info?: NameInf
     case "A8": case "A13_LOW": case "A13": case "A18": case "A20":
       return `<b><code>${n}.csd</code>: chain-backed, ${info!.sources} name servers agree.</b> The wallet SPV-verified that this address is backed by signed, mined records. Those name servers currently share one operator, so they do not yet rule out that operator hiding a later transfer or competing claim. For any sizable send, confirm the full <b>To</b> address out-of-band.`;
     case "A11":
-      return `<b><code>${n}.csd</code>: chain-backed (1 source).</b> The wallet SPV-verified that this address is backed by signed, mined records, but only one name source answered, and a single source could still <b>hide</b> a later transfer or a competing claim. For any sizable send, confirm the full <b>To</b> address out-of-band.`;
+      return `<b><code>${n}.csd</code>: chain-backed by 1 name server.</b> The wallet SPV-verified that this address is backed by signed, mined records, but only one name server confirmed it, and a single server could still <b>hide</b> a later transfer or a competing claim. For any sizable send, confirm the full <b>To</b> address out-of-band.`;
     case "A9": case "A4":
       return `<b>Sending to <code>${n}.csd</code>: verify the full address below.</b> The address was supplied by the name service and could <b>not</b> be verified on-chain right now; a malicious or intercepted server could substitute it. Confirm the <b>To</b> address is the correct owner of <code>${n}.csd</code> before sending.`;
   }
