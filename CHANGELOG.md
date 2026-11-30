@@ -10,6 +10,12 @@
   parked domain's page counts as a failure, an answer from Cairn's servers ends the count, and 3 days with no failed
   read start it again, so a wallet left unused for a week shows nothing on its first failed read. One stored key holds
   the count's first and latest failed read.
+- A third Cairn server, `wallet.cairn-pool.com`, under a domain of its own (another registrar and another DNS
+  operator than `cairn-substrate.com`) and run on the same machine as `clarvis.cairn-substrate.com`. It gets every
+  signed transaction, as the other two do, and one block header per unlock for the comparison below; it is asked
+  for a read only after both other servers failed or had not answered within 1.5 s each. It needs no new permission.
+- While a Cairn server's block header differs from the chain the wallet holds, the main screen says under the balance
+  "Cairn's servers disagree right now. Wait before a large payment.", with what was compared under Details.
 - A name lookup with a server of your own saved now asks that server when both Cairn servers answer with a 404 that
   is not the name service's reply (a parked domain's page, an empty page); it ended "name lookup failed" before. The
   name service's own "not registered" is unchanged: from Cairn's main server it refuses the name, from the second it

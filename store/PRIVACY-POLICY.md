@@ -40,6 +40,10 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   the same operator: lookups of the name or offer you are about to use, so the wallet can compare two sources before
   you sign; the same chain reads when `cairn-substrate.com` does not answer; and each signed transaction you approve,
   so one server being down does not stop a payment.
+- To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
+  the same operator under another domain: every signed transaction you approve and the names you look up, as the
+  other two servers get them, one block-header request each time you unlock, and the same public chain-data requests
+  when the other two servers do not answer or when the main server's answer is checked with another.
 - To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
   you choose to use it first, and sends it a copy of each payment. It sees the address of your connection, when the wallet is

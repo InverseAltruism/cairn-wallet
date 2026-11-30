@@ -29,7 +29,8 @@ export const A2: Host = { origin: "https://clarvis.cairn-substrate.com", zone: "
 
 /** The third default host, under another registrable domain with its own registrar and DNS operator, served by the
  *  second host's machine (SECURITY.md, "The second domain"): with A2 it is one machine, with A1 two. Not in
- *  host_permissions, so every request to it is a CORS request (scripts/check-hosts.mjs CORS_HOSTS). */
+ *  host_permissions (scripts/check-hosts.mjs CORS_HOSTS): under restricted site access a request to it is
+ *  cross-origin, so it answers CORS on every route the wallet calls. */
 export const B: Host = { origin: "https://wallet.cairn-pool.com", zone: "cairn-pool.com", machine: "clarvis", role: "default", clearsMarks: false, layout: "cairn", provides: FAMILIES };
 
 /** The default hosts in the default order. */

@@ -326,6 +326,32 @@ failed reads, and the latest read failed too, the main screen says so and offers
 (test/silence.test.mjs). Whoever can make both of Cairn's servers fail from the user's network on each of those reads
 can show it; the notice refuses nothing, and a server is still saved only after its check and [X19].
 
+### The second domain
+
+With the default RPC the wallet has a third default host, `wallet.cairn-pool.com` (B, `src/core/sources.ts`), a
+constant of the release like the second host. It is under another registrable domain, `cairn-pool.com`, held at
+another registrar with another DNS operator than `cairn-substrate.com`, so a lapse, a suspension or a DNS fault of the
+main domain does not take B's name with it. It is not another party: it has the same operator, and it is served by the second
+host's machine (clarvis), so B with the second host is one machine and B with the main host is two. TLS for B ends on
+another host of the same operator, which relays every request to that machine over a private network; that relay is
+in B's path and can read and change what B serves, as the second host's own front can for it.
+
+What B gets: every signed transaction, at once, as the other two hosts do (`submitEach`); one block header per unlock
+for the comparison below; each name lookup's name-history read, as the other two get it (a name party of its own zone,
+on the second host's machine); a read when the main host and the second host both failed or had not answered within
+1.5 s each (`askHosts`); and, beside the second host, the reads above where one host's answer must not decide alone
+(a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"). With both
+healthy B gets nothing else (test/second-domain-requests.test.mjs). The fill's second source stays the second host,
+and no fixed-host request (content, sign-in, market price, domains) goes to B. B is not in `host_permissions`, so the update asks for no new permission;
+under restricted site access its requests are cross-origin, and B answers CORS on every route the wallet calls.
+
+The zone and machine tags that count B are facts about the operator's hosting, and every installed release carries
+them for years. The operator's standing promise: `cairn-substrate.com` and `wallet.cairn-pool.com` are never served by
+one machine; `cairn-pool.com`'s registrar, DNS and any CDN in front of B are never on the account that holds
+`cairn-substrate.com`'s; the two registrar logins have their own second factors and no shared recovery mailbox. No
+code can check this; the operator checks it from outside (the registrar of each domain, its name servers, the
+addresses B resolves to) on a schedule.
+
 ### Sending to a `.csd` name
 
 When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX name services as
@@ -342,8 +368,10 @@ When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX 
   built-in hash, the replacement is adopted only if it carries more proof of work than the chain the wallet already
   verified, counted from the same point; it may end below the wallet's verified tip, which then falls to it. Once per
   unlock the wallet compares each Cairn server's block header near its tip with the chain it holds; a server whose
-  header differs is asked last for the reads nothing proves (balance, history), and the name checks can say the
-  servers disagree. The tip, the headers and the blocks are asked in the usual order, so a server marked this way
+  header differs is asked last for the reads nothing proves (balance, history), the main screen says "Cairn's servers
+  disagree right now. Wait before a large payment.", and the name checks can say the servers disagree. A server that
+  has no header at the compared height (its chain is shorter there) is not compared, so a forged chain taller than a
+  server's honest one marks nobody. The tip, the headers and the blocks are asked in the usual order, so a server marked this way
   still brings a heavier chain to the wallet. It does not sync that server's chain: a server that lies about its own
   header changes only its own comparison. When the adopted chain replaced more than 100 blocks the
   wallet held, a name whose current holding was completed above the point where the two chains part shows "The
