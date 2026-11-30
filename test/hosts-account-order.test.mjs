@@ -16,7 +16,7 @@
 // Run: npx tsx test/hosts-account-order.test.mjs   (offline)
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { setUserHost, hostList, first, DEFAULT_HOSTS, DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
+import { setUserHost, hostList, first, B, DEFAULT_HOSTS, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.ts";
 import * as node from "../src/core/node.ts";
 import { TxHistory, histKey } from "../src/core/history.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -33,27 +33,29 @@ const leaveWindows = () => { skew += BACKUP_FIRST_MS + 1_000; };
 
 const U = { origin: "http://127.0.0.1:21", zone: "127.0.0.1", machine: "u", role: "user", clearsMarks: false };
 const U_RPC = U.origin + "/api/rpc";
+const B_RPC = routeOf(B, RPC_PATH);
+const nameOf = (u) => (u.startsWith(U_RPC + "/") ? "U" : u.startsWith(BACKUP_RPC + "/") ? "A2" : u.startsWith(B_RPC + "/") ? "B" : u.startsWith(DEFAULT_RPC + "/") ? "A1" : "other");
 
 // (1) the setter
 {
   const refused = (h) => { try { setUserHost(h, true); return false; } catch { return true; } };
   check("(1) http off this computer and an address with credentials are refused", refused({ ...U, origin: "http://node.example.org" }) && refused({ ...U, origin: "https://user:pw@node.example.org" }));
   check("(1) a default's origin is refused", refused({ ...U, origin: DEFAULT_HOSTS[1].origin }));
-  for (const spelling of ["https://cairn-substrate.com/", "HTTPS://CAIRN-SUBSTRATE.COM", "https://cairn-substrate.com:443", "https://clarvis.cairn-substrate.com/api"])
+  for (const spelling of ["https://cairn-substrate.com/", "HTTPS://CAIRN-SUBSTRATE.COM", "https://cairn-substrate.com:443", "https://clarvis.cairn-substrate.com/api", "https://WALLET.cairn-pool.com/api/rpc"])
     check(`(1) a default's origin spelt ${spelling} is refused`, refused({ ...U, origin: spelling }));
   check("(1) a user's server without a zone is refused", refused({ ...U, zone: "" }));
   check("(1) a user's server without a machine is refused", refused({ ...U, machine: undefined }));
   setUserHost({ ...U, origin: "http://127.0.0.1:21/foo?bar=1", role: "default", clearsMarks: true });
-  const kept = hostList()[2];
+  const kept = hostList()[DEFAULT_HOSTS.length];
   check(`(1) stored as its origin, a user's server that clears no mark, frozen (${JSON.stringify(kept)})`, kept.origin === U.origin && kept.role === "user" && kept.clearsMarks === false && Object.isFrozen(kept));
   const caller = { ...U };
   setUserHost(caller);
   caller.clearsMarks = true;
-  check("(1) the caller's object changed later changes nothing stored", hostList()[2].clearsMarks === false && hostList()[2] !== caller);
+  check("(1) the caller's object changed later changes nothing stored", hostList()[DEFAULT_HOSTS.length].clearsMarks === false && hostList()[DEFAULT_HOSTS.length] !== caller);
   setUserHost(null);
   check("(1) with none set: the defaults, the default order", hostList() === DEFAULT_HOSTS && first() === "defaults");
   setUserHost(U);
-  check(`(1) set, not first: the defaults then it, the default order (${first()})`, hostList().length === 3 && hostList()[2].origin === U.origin && first() === "defaults");
+  check(`(1) set, not first: the defaults then it, the default order (${first()})`, hostList().length === DEFAULT_HOSTS.length + 1 && hostList()[DEFAULT_HOSTS.length].origin === U.origin && first() === "defaults");
   setUserHost(U, true);
   check("(1) set and first: the user's order", first() === "user");
   setUserHost(null, true);
@@ -74,7 +76,7 @@ let log = [];
 // wallet sends to, each answering "accepted"
 globalThis.fetch = async (url) => {
   const u = String(url);
-  const who = u.startsWith(U_RPC + "/") ? "U" : u.startsWith(BACKUP_RPC + "/") ? "A2" : u.startsWith(DEFAULT_RPC + "/") ? "A1" : "other";
+  const who = nameOf(u);
   log.push(`${who} ${u.replace(/^https?:\/\/[^/]+\/api\/rpc/, "")}`);
   if (u.endsWith("/tip")) return json(200, { height: 5_000 });
   if (u.includes("/utxos/")) return json(200, { confirmed_balance: 7, utxos: [{ txid: "0x" + "e0".repeat(32), vout: 0, value: 7 }] });
@@ -140,7 +142,7 @@ for (const putFirst of [true, false]) {
 setUserHost(null);
 
 // (3) with a user's server set, who is sent each signed transaction (submitEach, invariant 7): not first, the defaults
-// at once and the user's server only a copy once a default accepted it, nothing when both defaults refuse; first, every
+// at once and the user's server only a copy once a default accepted it, nothing when every default refuses; first, every
 // host at once. A user's server is never sent a transaction ahead of the defaults' verdict in the default order.
 {
   const refusal = { ok: false, err: "feerate too low (0 < MIN_FEERATE_PPM=1)" };
@@ -153,7 +155,7 @@ setUserHost(null);
     globalThis.fetch = async (url, init) => {
       const u = String(url);
       if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [coin.coin] });
-      if (u.endsWith("/tx/submit") && verdict === "refuse" && !u.startsWith(U_RPC + "/")) { log.push(`${u.startsWith(BACKUP_RPC + "/") ? "A2" : "A1"} /tx/submit`); return json(200, refusal); }
+      if (u.endsWith("/tx/submit") && verdict === "refuse" && !u.startsWith(U_RPC + "/")) { log.push(`${nameOf(u)} /tx/submit`); return json(200, refusal); }
       return realFetch(url, init);
     };
     setUserHost(U, putFirst);
@@ -165,7 +167,7 @@ setUserHost(null);
     coins = null;
     const submits = log.filter((l) => l.endsWith(" /tx/submit")).map((l) => l.split(" ")[0]);
     const label = `U ${putFirst ? "first" : "not first"}, the defaults ${verdict === "accept" ? "accepting" : "refusing"}`;
-    if (verdict === "refuse") check(`(3) ${label}: refused, and the user's server is sent nothing (${r.ok ? "sent" : r.code}; ${submits.join(" ")})`, r.ok === false && submits.length === 2 && !submits.includes("U"));
+    if (verdict === "refuse") check(`(3) ${label}: refused, and the user's server is sent nothing (${r.ok ? "sent" : r.code}; ${submits.join(" ")})`, r.ok === false && submits.slice().sort().join(" ") === "A1 A2");
     else if (!putFirst) check(`(3) ${label}: sent, the defaults first and the user's server a copy after them (${submits.join(" ")})`, r.ok === true && submits.slice(0, 2).sort().join(" ") === "A1 A2" && submits[2] === "U" && submits.length === 3);
     else check(`(3) ${label}: sent to every host (${submits.slice().sort().join(" ")})`, r.ok === true && submits.slice().sort().join(" ") === "A1 A2 U");
   }

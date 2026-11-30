@@ -8,7 +8,7 @@ import { clearSendDrafts, syncNav } from "./popup-panels.js";
 import { resetRevealPanel, resetPhrasePanel } from "./popup-secrets.js";
 import { renderAcctSelect, renderAccts } from "./popup-accounts.js";
 import { invalidateAccountViews, renderAssets } from "./popup-assets.js";
-import { forgetBalance, paintAvatar, refreshBalance } from "./popup-balance.js";
+import { forgetBalance, paintAvatar, paintHostsNote, refreshBalance } from "./popup-balance.js";
 import { renderPending } from "./popup-pending.js";
 import { renderHistory } from "./popup-history.js";
 import { renderSealed } from "./popup-publish.js";
@@ -35,7 +35,7 @@ export async function render() {
   // The header sync starts once the balance has its answer, so no header request goes before the balance request
   // (invariant 10 of the WL2 design); refreshBalance settles on a failed read too. Fire-and-forget; the wallet
   // self-heals a failed warm on the real call.
-  void refreshBalance().then(() => call("prewarmSpv")).catch(() => { /* best-effort */ });
+  void refreshBalance().then(() => call("prewarmSpv")).then(() => paintHostsNote()).catch(() => { /* best-effort */ });
   renderAssets();
   renderPending();
   // keep open per-account panels in sync after a switch

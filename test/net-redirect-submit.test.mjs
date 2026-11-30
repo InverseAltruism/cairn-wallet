@@ -11,7 +11,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { A1, A2 } from "../src/core/sources.js";
+import { A1, A2, B } from "../src/core/sources.js";
 import { sentenceKeyOf } from "../src/popup/sentences.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
@@ -32,14 +32,15 @@ async function sendWith(submit) {
     if (u.startsWith("https://hop.example/")) { hops.push(u); return json(200, ACCEPTED); }
     if (u.endsWith("/tx/submit")) {
       submits.push(origin);
-      const s = submit[origin];
+      // B, the third default, is served by the second host's machine: it answers as the second host does.
+      const s = submit[origin === B.origin ? A2.origin : origin];
       if (typeof s === "number") {
         if (init.redirect === "error") throw new TypeError("Failed to fetch");
         return globalThis.fetch(`https://hop.example/tx/submit?from=${encodeURIComponent(origin)}&status=${s}`, { ...init, method: s === 307 || s === 308 ? init.method : "GET" });
       }
       return json(200, s);
     }
-    if (u.startsWith(A2.origin)) throw new TypeError("Failed to fetch");   // reads come from the main host
+    if (u.startsWith(A2.origin) || u.startsWith(B.origin)) throw new TypeError("Failed to fetch");   // reads come from the main host
     if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [COIN.coin] });
     const tr = txReply(u, [COIN]); if (tr) return json(200, await tr.json());
     return json(404, {});
@@ -51,7 +52,7 @@ const maybe = ({ r, hist }) => r.ok === false && r.code === "SUBMIT_MAYBE_INFLIG
 
 for (const status of [301, 302, 307, 308]) {
   const both = await sendWith({ [A1.origin]: status, [A2.origin]: status });
-  check(`(1) ${status} on both hosts: ${both.r.code}, [${sentenceKeyOf(both.r, "send")}], hops sent ${both.hops.length}, submits ${both.submits.length}`, maybe(both) && sentenceKeyOf(both.r, "send") === "R2" && both.hops.length === 0 && both.submits.length === 2);
+  check(`(1) ${status} on every host: ${both.r.code}, [${sentenceKeyOf(both.r, "send")}], hops sent ${both.hops.length}, submits ${both.submits.length}`, maybe(both) && sentenceKeyOf(both.r, "send") === "R2" && both.hops.length === 0 && both.submits.length === 3);
   const main = await sendWith({ [A1.origin]: status, [A2.origin]: ACCEPTED });
   check(`(1) ${status} on the main host, the second accepts: ${main.r.ok ? "sent" : main.r.code}, hops ${main.hops.length}`, main.r.ok === true && main.hops.length === 0 && main.hist.length === 1);
   const second = await sendWith({ [A1.origin]: ACCEPTED, [A2.origin]: status });

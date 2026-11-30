@@ -13,8 +13,11 @@ import { join } from "node:path";
 
 /** Hosts named in source that the wallet never fetches: one it opens in a tab, and the server field's example. */
 export const NEVER_FETCHED = new Set(["explorer.computesubstrate.org", "node.example.org"]);
-/** Hosts the wallet fetches that are not in host_permissions (named here so adding one is a reviewed decision). */
-export const CORS_HOSTS = Object.freeze([]);
+/** Hosts the wallet fetches that are not in host_permissions (named here so adding one is a reviewed decision): each
+ *  must answer CORS on every route the wallet calls, the JSON submit's preflight included, and expose Retry-After.
+ *  wallet.cairn-pool.com is the default host B (src/core/sources.ts); left out of host_permissions so the update
+ *  brings no permission prompt. */
+export const CORS_HOSTS = Object.freeze(["wallet.cairn-pool.com"]);
 
 /** The https host literals in one file's text, lower case, without a trailing dot. */
 export function hostsIn(text) {

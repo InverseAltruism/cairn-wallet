@@ -282,7 +282,9 @@ host's chain of its own (test/namespv-ruleh.test.mjs).
 
 - When: once per unlock (`compareHosts`, which `Wallet.syncSpv` starts after the prewarm's background run and nothing
   awaits; `spvRuleH.unlockRan`, cleared by `Wallet.lock`), after that run settles: each default host's header at the
-  held tip minus 6, one request each, no tip read; the user's server is not asked. `checkHosts` is the name verdicts'
+  held tip minus 6, one request each, and only for a host with no header there one tip read and its header at
+  min(held tip, its tip) minus 6 (so a held chain taller than that host's still meets its header); the user's server is
+  not asked. `checkHosts` is the name verdicts'
   call: a host not already `on` at or above the height asked is read at min(that height, the held tip). Name lookups,
   fill checks and proofs read nothing.
 - What a check is: the hash the host served at the height, checked against its own header (`verifyLinkedRecords`),
@@ -300,8 +302,10 @@ host's chain of its own (test/namespv-ruleh.test.mjs).
   compares the default hosts as with the default RPC, since they serve the header pages, so a name lifts the same way
   (namespv-ruleh (5)); with a loopback API it asks nothing.
 - What it does not do: under a forged chain from one default host the wallet says the hosts disagree until that host
-  serves the real chain again; then its pages stop linking, the ordinary reseed runs and the adoption by work brings
-  the real chain back. A rule H reseed of a differing host's chain was built and not shipped: it runs only under such
+  serves the real chain again and the real chain's tip has passed the held (forged) tip, since a sync starts only
+  above the held tip: then its pages stop linking, the ordinary reseed runs and the adoption by work brings the real
+  chain back. Against a taller forged branch that wait is the time the real chain needs to grow past it, longer the
+  older the release's table is when the forgery starts. A rule H reseed of a differing host's chain was built and not shipped: it runs only under such
   a forgery, its memory grows with the chain's distance above the table, and the wait a new install needed for it
   bought nothing at today's distance. Adding it later is one release and no migration.
 

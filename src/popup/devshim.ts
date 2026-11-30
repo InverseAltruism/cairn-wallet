@@ -35,6 +35,7 @@ export async function runDevPopupMethod(method: string, args: any[]): Promise<an
     case "balance": return w.balance(args[0]);
     case "csdMarket": return w.csdMarket();
     case "prewarmSpv": { w.syncSpv(); return { ok: true }; }
+    case "hostsOff": return w.hostsOff();
     case "epoch": return w.epoch();
     case "tip": return w.tip();
     case "tipVia": return w.tipVia();

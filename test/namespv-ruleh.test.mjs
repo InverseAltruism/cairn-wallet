@@ -8,12 +8,14 @@
 //   (2) the honest pair: a host serving another chain differs there and reads off, the others on; no page is asked of
 //       it, no reseed; the light source's tip and pages keep the host order, and the off mark goes with the source. The
 //       name verdict reads that mark: a name completed above the off height is a disagreement.
-//   (3) a host with no header at that height (behind its tip, or an error) is unknown: its earlier record goes, it reads
-//       null, and nothing asks it again before the next unlock. Its 502 (behind) or 429 is asked once, not retried. A
-//       header whose served hash is not its own reads unknown, not on.
+//   (3) a host with no header at that height has its tip read once: behind the held tip, it is compared at its tip
+//       minus 6 (on); with a tip at or above the held tip (an error there, a 429) it is unknown: its earlier record
+//       goes, it reads null. Nothing asks either again before the next unlock; its 502 (behind) or 429 is asked once,
+//       not retried. A header whose served hash is not its own reads unknown, not on.
 //   (4) once per unlock: a second call and a restarted source on the same session slot ask nothing; after a lock it
 //       compares again.
-//   (5) a node on this computer as the RPC: the default hosts serve the pages, so they are compared as with the
+//   (5) a node on this computer as the RPC: no default host's tip is read, so a default behind the held tip stays
+//       unknown (red with compareAt's tip fallback run for it); the default hosts serve the pages, so they are compared as with the
 //       default RPC and a name checked on two zones lifts ([A18]) the same way; a loopback API: no host is asked.
 //   (6) the session record: a lock that lands while a source write is in flight keeps `unlockRan` false; the Wallet's
 //       slot is chrome.storage.session `spvRuleH`, nothing new in the local area, reset deletes it. Wallet.syncSpv
@@ -101,9 +103,10 @@ console.log("3. a host with no header at that height is unknown:");
   await C.patchRuleH(slot, (r) => ({ ...r, unlockRan: false }));
   resetLog();
   await src.compareHosts(); await settled();
-  check(`(3) one header request each, none retried (A1 ${ones("A1")}, A2 ${ones("A2")}, B ${ones("B")})`, ones("A1") === 1 && ones("A2") === 1 && ones("B") === 1);
-  check(`(3) B on before (${JSON.stringify(before)}), behind now: ${JSON.stringify(src.checkState(B))}; A2 erring: ${JSON.stringify(src.checkState(A2))}; their records gone (${Object.keys(slot.value?.hosts ?? {}).length} left); A1 ${JSON.stringify(src.checkState(A1))}`,
-    before && "on" in before && src.checkState(B) === null && src.checkState(A2) === null && !slot.value?.hosts?.[B.origin] && !slot.value?.hosts?.[A2.origin] && "on" in (src.checkState(A1) ?? {}));
+  check(`(3) the held tip minus 6 asked once each, none retried; B behind, asked again at its tip minus 6 (A1 ${ones("A1")}, A2 ${ones("A2")}, B ${ones("B")}; tips A1 ${tips("A1")}, A2 ${tips("A2")}, B ${tips("B")})`,
+    ones("A1") === 1 && ones("A2") === 1 && ones("B") === 2 && tips("A1") === 0 && tips("A2") === 1 && tips("B") === 1);
+  check(`(3) B on before (${JSON.stringify(before)}), behind now: ${JSON.stringify(src.checkState(B))} (its tip minus 6); A2 erring: ${JSON.stringify(src.checkState(A2))}, its record gone (${!slot.value?.hosts?.[A2.origin]}); A1 ${JSON.stringify(src.checkState(A1))}`,
+    before && "on" in before && src.checkState(B)?.on === SEAL_TOP - 106 && src.checkState(A2) === null && !slot.value?.hosts?.[A2.origin] && "on" in (src.checkState(A1) ?? {}));
   resetLog();
   await src.compareHosts(); await tick(100);
   check(`  nothing asks them again before the next unlock (${log.length} requests)`, log.length === 0);
@@ -151,6 +154,19 @@ console.log("5. a node on this computer as the RPC: compared as with the default
     await src.checkHosts([A1, B], AT); await settled();
     const lift = liftOf([A1, B], AT, (h) => src.checkState(h));
     check(`(5) ${what}: ${compared} header comparisons (one per default); A1 ${JSON.stringify(src.checkState(A1))}, B ${JSON.stringify(src.checkState(B))}; lifted ${lift.lifted}`, compared === 3 && lift.lifted === true);
+    await stopAll();
+  }
+  // A node on this computer as the RPC and a default behind the held tip: no host's tip is read (its node reads are the
+  // local node's), so that default has no header at the compared height and stays unknown.
+  {
+    serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP - 20);
+    net.set("http://127.0.0.1:2699", { chain: R, tip: SEAL_TOP, shownTip: SEAL_TOP, fail: () => false });
+    const src = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: memSlot(), rpcBase: "http://127.0.0.1:2699/api/rpc" }));
+    resetLog();
+    await src.compareHosts(); await settled();
+    const hostTips = ["A1", "A2", "B"].reduce((n, w) => n + tips(w), 0);
+    check(`(5) a node on this computer as the RPC, B 20 behind: B ${JSON.stringify(src.checkState(B))} (unknown), ${hostTips} tip reads of the default hosts, B asked ${ones("B")} header`,
+      src.checkState(B) === null && hostTips === 0 && ones("B") === 1);
     await stopAll();
   }
   serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);

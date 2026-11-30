@@ -27,7 +27,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC, setUserHost } from "../src/core/sources.ts";
+import { B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf, setUserHost } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS, HEDGE_MS } from "../src/core/hosts.ts";
 import { NetError } from "../src/core/net.ts";
 import * as node from "../src/core/node.ts";
@@ -89,9 +89,10 @@ function route(a1, a2, u = down) {
   log = [];
   globalThis.fetch = async (url, init) => {
     const s = String(url);
-    const host = s.startsWith(BACKUP_RPC + "/") ? "A2" : s.startsWith(DEFAULT_RPC + "/") ? "A1" : s.startsWith(U_RPC + "/") ? "U" : "other";
+    const host = s.startsWith(BACKUP_RPC + "/") ? "A2" : s.startsWith(routeOf(B, RPC_PATH) + "/") ? "B" : s.startsWith(DEFAULT_RPC + "/") ? "A1" : s.startsWith(U_RPC + "/") ? "U" : "other";
     log.push({ host, u: s, body: init?.body, t: vnow });
-    return host === "other" ? json(404, {}) : { A1: a1, A2: a2, U: u }[host](s, init);
+    // B, the third default, is down in this file: the rules here are A1's and A2's.
+    return host === "other" ? json(404, {}) : { A1: a1, A2: a2, B: down, U: u }[host](s, init);
   };
 }
 const isTx = (e) => /\/tx\/0x[0-9a-f]{64}$/i.test(e.u);
@@ -117,7 +118,7 @@ try {
     route(nodeOf([c], { src: on(c, "horizon") }), nodeOf([c]));
     const r = await w.send(RCPT, 1e8, 1e6);
     check(`(1) one input, a horizon on A1, nothing pending: ${said(r)} by the whole-spend retry on A2 (${reads()})`,
-      r.ok === true && reads() === "A1 list, A1 tx, A1 mined, A2 list, A2 tx");
+      r.ok === true && reads() === "A1 list, A1 tx, A1 mined, A2 list, B list, A2 tx");
     nextMinute();
     const c1 = coin(), c2 = coin();
     route(nodeOf([c1, c2], { src: on(c2, 502) }), nodeOf([c1, c2]));
@@ -433,7 +434,7 @@ try {
     const c = coin();
     route(nodeOf([c], { src: on(c, "horizon") }), nodeOf([], { all: [c], src: on(c, 404) }), nodeOf([], { all: [c] }));
     const r = await w.send(RCPT, 1e8, 1e6);
-    check(`(12a) a user's server: the defaults before it (${txOrder(c)}), ${said(r)}`, r.ok === true && txOrder(c) === "A1 A2 U");
+    check(`(12a) a user's server: the defaults before it (${txOrder(c)}), ${said(r)}`, r.ok === true && txOrder(c) === "A1 A2 B U");
     nextMinute();
     const c2 = coin();
     route(nodeOf([c2], { src: on(c2, "horizon") }), nodeOf([c2]), nodeOf([c2]));
@@ -459,7 +460,7 @@ try {
         ? `(12d) the user's server first serves a body that does not recompute: no answer, A2 still asked (${txOrder(c4)}), ${said(r4)} on A2's value (change ${change})`
         : `(12d) ...and with A2 failing too the coin keeps A1's horizon (${txOrder(c4)}): ${said(r4)}, ${submits().length} submits`,
       a2serves ? r4.ok === true && txOrder(c4) === "A1 U A2" && change === c4.coin.value - 1e8 - 1e6
-        : r4.code === "VERIFY_HORIZON" && submits().length === 0 && txOrder(c4) === "A1 U A2");
+        : r4.code === "VERIFY_HORIZON" && submits().length === 0 && txOrder(c4) === "A1 U A2 B");
     }
     setUserHost(U);
     nextMinute();

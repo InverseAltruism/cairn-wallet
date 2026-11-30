@@ -286,11 +286,10 @@ Cairn server failed), and takes its answer. A 429 from Cairn's servers does not 
 balance, the tip, `/resolve`; test/spv-light-hosts.test.mjs (10), test/hosts-notworking.test.mjs); a proven read such
 as `/tx/<id>` goes to it as the last host then too, and its answer is checked as any host's (the transaction must
 recompute to its id). A proven read (a block or a transaction the wallet reads to check a name, an offer or a spend)
-goes to Cairn's two servers 1.5 seconds apart and to it 1.5 seconds after the second when no Cairn server has
-finished that read by then, so it is also asked while Cairn's servers are slow and working: with each Cairn request
-taking 1.7 seconds it was asked each block of a looked-up name's records 3.0 seconds after that block's read began,
-at 4.0 seconds the transactions too, at 1.3 seconds nothing (hosts.ts askHosts; measured on the wallet with the
-repository's header and name fixture). Its answer is checked like any server's, so it cannot change what the wallet
+goes to Cairn's three servers 1.5 seconds apart and to it 1.5 seconds after the third when no Cairn server has
+finished that read by then (4.5 seconds after it began), so it is also asked while Cairn's servers are slow and
+working: with each Cairn request answered in 5 seconds it is asked at 4.5 seconds, in 4.3 seconds not at all (hosts.ts
+askHosts; test/second-domain-requests.test.mjs (5)). Its answer is checked like any server's, so it cannot change what the wallet
 uses; it learns which block or transaction was read. It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
 no Cairn server gave a definite verdict within 4.5 seconds or every one answered unclear. A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
 without the header route. With a node on this computer set as the RPC that node stays the only host of node reads and
@@ -340,6 +339,42 @@ failed reads, and the latest read failed too, the main screen says so and offers
 (test/silence.test.mjs). Whoever can make both of Cairn's servers fail from the user's network on each of those reads
 can show it; the notice refuses nothing, and a server is still saved only after its check and [X19].
 
+### The second domain
+
+With the default RPC the wallet has a third default host, `wallet.cairn-pool.com` (B, `src/core/sources.ts`), a
+constant of the release like the second host. It is under another registrable domain, `cairn-pool.com`, whose DNS is
+run by another operator than `cairn-substrate.com`'s (GoDaddy against Cloudflare), so a DNS fault of the main domain
+does not take B's name with it. Both domains are at one registrar today (GoDaddy); `cairn-substrate.com`'s move to
+Cloudflare's registrar is under way, and until it completes a lapse or a suspension at that registrar can reach both.
+It is not another party: it has the same operator, and it is served by the second host's machine (clarvis), so B with
+the second host is one machine and B with the main host is two. B's requests reach another host of the same operator
+first, which ends TLS and relays every request to that machine over a private network; that relay is in B's path and
+can read and change what B serves, as the second host's own front can for it.
+
+What B gets: a signed transaction only when neither the main host nor the second host answered it (each gave a
+transport failure, a timeout, a redirect, a 5xx or a body that is not the node's verdict), so a refusal by the main
+domain stays a refusal and B carries a send while that domain does not answer (`submitEach`; test/submit-two-hosts.test.mjs
+S2a to S2c); one block header per unlock for the comparison below (and, when it has none at the compared height, its
+tip and one more header); each name lookup's name-history read, as the other two get it (a name party of its own
+zone, on the second host's machine), and for a name completed above the release's newest table entry one header at
+the completing height while B is not checked there; a read when the main host and the second host both failed or had not answered within
+1.5 s each (`askHosts`); and, beside the second host, the reads above where one host's answer must not decide alone
+(a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"). With both
+healthy B gets nothing else (test/second-domain-requests.test.mjs, test/second-domain-lift.test.mjs (5)). For a name
+completed above the release's newest table entry, the main host and B agreeing, each checked on the held chain at or
+above the completing height, lift the "only partly verified" line; the second host and B do not, being one machine
+(test/second-domain-lift.test.mjs). The fill's second source stays the second host,
+and no fixed-host request (content, sign-in, market price, domains) goes to B. B is not in `host_permissions`, so the
+update asks for no new permission; under restricted site access its requests are cross-origin, and B answers CORS on
+every route the wallet calls.
+
+The zone and machine tags that count B are facts about the operator's hosting, and every installed release carries
+them for years. The operator's standing promise: `cairn-substrate.com` and `wallet.cairn-pool.com` are never served by
+one machine; `cairn-pool.com`'s DNS and any CDN in front of B are never on the account that holds
+`cairn-substrate.com`'s, and its registrar is not either once `cairn-substrate.com`'s registrar move completes; the two registrar logins have their own second factors and no shared recovery mailbox. No
+code can check this; the operator checks it from outside (the registrar of each domain, its name servers, the
+addresses B resolves to) on a schedule.
+
 ### Sending to a `.csd` name
 
 When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX name services as
@@ -356,8 +391,13 @@ When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX 
   built-in hash, the replacement is adopted only if it carries more proof of work than the chain the wallet already
   verified, counted from the same point; it may end below the wallet's verified tip, which then falls to it. Once per
   unlock the wallet compares each Cairn server's block header near its tip with the chain it holds; a server whose
-  header differs is asked last for the reads nothing proves (balance, history), and the name checks can say the
-  servers disagree. The tip, the headers and the blocks are asked in the usual order, so a server marked this way
+  header differs is asked last for the reads nothing proves (balance, history), the main screen says "Cairn's servers
+  disagree. Wait before a large payment." until the next unlock's comparison, and the name checks can say the servers
+  disagree. A server that has no header at the compared height (its chain is shorter there) has its tip read once and
+  is compared at its own tip minus 6, so a forged chain taller and lighter than a server's honest one still shows the
+  caution when it forks more than 6 blocks below that server's tip (a fork inside its last 6 blocks is not seen); a
+  server that gives no tip either is not compared, and with a node on this computer as the RPC no server's tip is
+  read. The tip, the headers and the blocks are asked in the usual order, so a server marked this way
   still brings a heavier chain to the wallet. It does not sync that server's chain: a server that lies about its own
   header changes only its own comparison. When the adopted chain replaced more than 100 blocks the
   wallet held, a name whose current holding was completed above the point where the two chains part shows "The

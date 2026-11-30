@@ -15,7 +15,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.js";
+import { B as HOST_B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.js";
 import { rpcAllowed } from "../src/core/endpoints.js";
 import { HEDGE_MS, BACKUP_FIRST_MS } from "../src/core/hosts.js";
 import * as node from "../src/core/node.js";
@@ -54,9 +54,10 @@ function route(main, backup) {
   log = [];
   globalThis.fetch = async (url, init) => {
     const u = String(url);
-    const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+    const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(routeOf(HOST_B, RPC_PATH) + "/") ? "b" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
     log.push({ host, u, t: realNow() });
-    return (host === "backup" ? backup : main)(u, init);
+    // B, the third default, is served by the second host's machine: it answers as the second host does.
+    return (host === "backup" || host === "b" ? backup : main)(u, init);
   };
 }
 const asked = (host, pred = () => true) => log.filter((e) => e.host === host && pred(e.u)).length;
@@ -68,11 +69,11 @@ async function timed(fn) { const t0 = realNow(); try { return { v: await fn(), m
 let w = await wallet();
 route(healthy(), healthy());
 let b = await timed(() => w.balance());
-check(`U1: both healthy: the balance from the main host, no via, 0 requests to the second host (${b.ms} ms)`,
-  b.v?.confirmed === 5e8 && b.v.via === undefined && asked("backup") === 0 && asked("main") === 1);
+check(`U1: both healthy: the balance from the main host, no via, 0 requests to the second host or B (${b.ms} ms)`,
+  b.v?.confirmed === 5e8 && b.v.via === undefined && asked("backup") === 0 && asked("b") === 0 && asked("main") === 1);
 route(healthy(HEDGE_MS - 400), healthy());
 b = await timed(() => w.balance());
-check(`U2: a main answer at ${HEDGE_MS - 400} ms: no request to the second host (${b.ms} ms)`, b.v?.via === undefined && asked("backup") === 0);
+check(`U2: a main answer at ${HEDGE_MS - 400} ms: no request to the second host or B (${b.ms} ms)`, b.v?.via === undefined && asked("backup") === 0 && asked("b") === 0);
 
 // ── F1: the main host hangs ──
 route(hang, healthy());

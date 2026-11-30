@@ -428,7 +428,10 @@ const definite = (v: HostVerdict | undefined): boolean => !!v && v.kind !== "unc
  * timeout). The default order sends it to every default at once and to the user's server only as a copy once a
  * default accepted it, or when no default gave a definite verdict (accepted, duplicate, refused) by U_WAIT_MS or
  * every default answered unclear; never when a default refused and none accepted. The user's order sends it to every
- * host at once. `answers` holds the verdicts known at that moment, in host order. A host that answers later is passed
+ * host at once. A default outside the main host's zone (B, sources.ts) is sent it, in either order, only once every
+ * default of the main host's zone answered unclear (no answer: a transport failure, a timeout, a redirect, a 5xx, a
+ * body that is not the node's verdict), so a refusal there stays a refusal and B carries a send while that domain
+ * does not answer. `answers` holds the verdicts known at that moment, in host order. A host that answers later is passed
  * to `onLate` with the whole vector so far: it never changes the outcome. A `send` that rejects counts as that host's
  * unclear answer. Once the main host (`clearsMarks`) has refused, the others get `capMs`: then the outcome is unclear,
  * carrying the main host's refusal, and `capped`.
@@ -440,6 +443,11 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
   const bases = own ? [rpc] : [...defaults, ...(user ? [user] : [])].map((h) => routeOf(h, RPC_PATH));
   const main = mainBase(rpc, list);
   const userBase = user ? routeOf(user, RPC_PATH) : undefined;
+  // The main host's zone, and the defaults outside it, which wait for that zone's silence.
+  const mainZone = defaults.find((h) => routeOf(h, RPC_PATH) === main)?.zone;
+  const laterBases = defaults.filter((h) => h.zone !== mainZone).map((h) => routeOf(h, RPC_PATH));
+  const zoneBases = defaults.filter((h) => h.zone === mainZone).map((h) => routeOf(h, RPC_PATH));
+  const zoneSilent = () => zoneBases.every((b) => verdicts.get(b)?.kind === "unclear");
   const verdicts = new Map<string, HostVerdict>();
   const sent = new Set<string>();
   return new Promise((resolve) => {
@@ -472,12 +480,14 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
           if (decided) return;
           finish(mainRefusedOr(v, { kind: "unclear", text: v.text }), true);
         }, capMs);
+        // every default of the main host's zone answered unclear: the defaults outside it are sent it now
+        if (zoneBases.includes(b) && zoneSilent() && laterBases.some((x) => !sent.has(x))) { for (const x of laterBases) if (!sent.has(x)) sendTo(x); return; }
         // every default answered unclear: the user's server is sent it now, and decides with them
         if (userBase && !sent.has(userBase) && first !== "user" && defaultVerdicts().every((x) => x?.kind === "unclear")) { sendTo(userBase); return; }
         decide();
       });
     }
-    for (const b of bases) if (b !== userBase || first === "user") sendTo(b);
+    for (const b of bases) if ((b !== userBase || first === "user") && !laterBases.includes(b)) sendTo(b); // MUTATE_B_SUBMIT_AT_ONCE
     if (userBase && first !== "user") wait = setTimeout(() => {
       if (!decided && !sent.has(userBase) && !defaultVerdicts().some(definite)) sendTo(userBase);
     }, U_WAIT_MS);

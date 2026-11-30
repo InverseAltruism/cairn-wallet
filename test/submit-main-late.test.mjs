@@ -14,7 +14,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.js";
+import { B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
 
@@ -38,7 +38,8 @@ function answer(spec, init) {
 }
 globalThis.fetch = async (url, init) => {
   const u = String(url);
-  const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+  // B, the third default, is served by the second host's machine: it answers as the second host does.
+  const host = u.startsWith(BACKUP_RPC + "/") || u.startsWith(routeOf(B, RPC_PATH) + "/") ? "backup" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
   if (u.endsWith("/tx/submit")) return answer(plan[host], init);
   if (host === "backup") throw new TypeError("reads stay on the main host in this file");
   if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [COIN.coin] });

@@ -12,7 +12,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { BACKUP_RPC, DEFAULT_RPC, setUserHost, userServerHost } from "../src/core/sources.js";
+import { BACKUP_RPC, DEFAULT_RPC, setUserHost, userServerHost, B, RPC_PATH, routeOf } from "../src/core/sources.js";
 import { setDefaultsRecorder } from "../src/core/hosts.js";
 import { DEFAULTS_FAILING_KEY, silenceRecorder } from "../src/core/silence.js";
 import { mkCoin } from "./_coin.js";
@@ -33,7 +33,8 @@ const parked = async () => ({ ok: true, status: 200, headers: new Headers(), jso
 const status = (n) => async () => json(n, {});
 const U = "https://node.example.org";
 function route(main, backup = main, user = healthy) {
-  globalThis.fetch = async (url) => { const u = String(url); log.push(u); return (u.startsWith(BACKUP_RPC) ? backup : u.startsWith(DEFAULT_RPC) ? main : user)(u); };
+  // B, the third default, is served by the second host's machine: it answers as the second host does.
+  globalThis.fetch = async (url) => { const u = String(url); log.push(u); return (u.startsWith(BACKUP_RPC) || u.startsWith(routeOf(B, RPC_PATH)) ? backup : u.startsWith(DEFAULT_RPC) ? main : user)(u); };
   log = [];
 }
 let log = [];

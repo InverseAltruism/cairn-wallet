@@ -15,7 +15,7 @@ The build, plus the tripwires that abort it:
   in `src/` or `public/`;
 - source-host coverage (`scripts/check-hosts.mjs`): every https host written as a literal in `src/` must be admitted
   by the manifest's CSP `connect-src` and be in `host_permissions` (an https permission) or in the CORS list (other
-  fetched hosts, named so adding one is reviewed; empty), unless it is only opened in a tab. Neither list decides
+  fetched hosts, named so adding one is reviewed: `wallet.cairn-pool.com`, B), unless it is only opened in a tab. Neither list decides
   whether Chrome asks a host for CORS: with the wallet's default site access Chrome counts the content script's https
   matches as host access and asks no host for CORS; a user who restricts the wallet's site access withholds every
   host, `host_permissions` included, and then every host the wallet reads must allow cross-origin requests. It finds
@@ -137,8 +137,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   set-primary, sealClaim, SIWC), SPV wiring and its test seams. The modules below hold the rest; each reads the wallet
   through a small IO object or host the class builds from closures, called when the code runs. Every flow captures its
   histKey before its first await so entries file under the account that signed.
-- `sources.ts`: the default hosts (the main host and clarvis, each with its zone, machine, role, `clearsMarks`, layout
-  and route families), the user's server once saved (`setUserHost`; `userServerHost` gives its zone, a default's when
+- `sources.ts`: the default hosts in their order (the main host A1, clarvis A2, and B, `wallet.cairn-pool.com`, under
+  its own registrable domain and served by A2's machine; each with its zone, machine, role, `clearsMarks`, layout and
+  route families), the user's server once saved (`setUserHost`; `userServerHost` gives its zone, a default's when
   its host name is under a default's zone, and its machine, its origin), the routes below them (`routeOf`: a bare
   node's RPC at its root), `serving(family)`, the hosts a request kind asks (a server without the name routes is
   asked no `/resolve`, one without the header route no header page), and `originAllowed`, the set a request may go to:
@@ -457,13 +458,18 @@ Beside it:
     again); a page's ingest and the rebase's re-ingest yield every 128 headers (`ingestSliced`). After a refused
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
   - Rule H (`restoreSpvSource`, `hostcheck.ts`): once per unlock (`compareHosts`, started by `syncSpv` after the
-    prewarm's background run, never awaited) each default host's header at the held tip minus 6, one request each;
+    prewarm's background run, never awaited) each default host's header at the held tip minus 6, one request each,
+    and for a host with no header there one tip read and its header at min(held tip, its tip) minus 6 (`compareAt`);
     `checkHosts` is the name verdicts' call. Each check is kept per `Host.origin` in `chrome.storage.session`
     `spvRuleH` and read `on`, `off` or unknown against the held chain (`checkState`, memory only); a default host
     `off` is asked after the other defaults for an unprovable read (`hosts.ts` `offLast`, in `askHosts`); the light
-    source's tip read and header pages and every proven read keep the host order. It starts no sync.
+    source's tip read and header pages and every proven read keep the host order. It starts no sync. While a default
+    host reads `off`, the main screen shows [M16] under the balance (`Wallet.hostsOff`, which waits for the compare
+    `syncSpv` started and makes no request; `popup-balance.ts` `paintHostsNote`). A host that gives no tip then, or no
+    header at that height, is unknown (test/second-domain-chain.test.mjs (4), (5)).
     With a node on this computer as the RPC it compares as with the default RPC (the pages still come from the
-    default hosts); with a loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
+    default hosts) but reads no host's tip: a host with no header at the compared height stays unknown; with a
+    loopback API it asks nothing (`DESIGN-namespv-scaling.md`, "Rule H").
   - Store, sync, migration and the union's lapse and badge rules: `docs/DESIGN-namespv-scaling.md`.
 - `spvnewest.ts`: the anchor table's newest height alone, rendered with `spvanchors.ts` from csd-anchors.
   `chainbound.ts`: `heightOf` (a served tip or stored floor counts only as a positive safe integer) and
@@ -591,8 +597,12 @@ entry.
   `/proposal` after the main host's "no such proposal" (a post or a seal not mined yet, a score-0 attest's target the main host does not know), a
   review gate's balance after a main answer that falls short (the send and token send reviews, the approval window,
   the merge sheet), and a spend selection the main host refused when the main host's mined set (`/utxos-all`, also
-  read after a short gate answer) shows no pending spend of this account. Every submit goes to both at once. A
-  loopback RPC has no second host. A seal's reveal reads the headers to the commit's height and one block body.
+  read after a short gate answer) shows no pending spend of this account. Every submit goes to both at once. B,
+  https://wallet.cairn-pool.com/api/rpc, is the third default: a read goes there 1.5 s after A2 was asked, or at once
+  when A2 failed; a submit only once A1 and A2 both answered unclear (`submitEach`); with A1 and A2 healthy it gets
+  no submit, rule H's one header per unlock and, beside A2, the
+  second-opinion reads above (`later()`: a short gate's balance, a refused selection, a missing proposal), nothing
+  else (test/second-domain-requests.test.mjs). A loopback RPC has no second host and no B. A seal's reveal reads the headers to the commit's height and one block body.
 - Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains, /api/headers at 15 s with
   Retry-After-aware 429 and 502/503 backoff, the second host's /api/headers for a run whose host stopped working (or
   first while the main host is not working), at most five header pages in flight per sync of a source (`IN_FLIGHT`,

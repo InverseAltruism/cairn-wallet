@@ -112,16 +112,17 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   check(`(1d) a 404 declaring ${BIG} bytes: the status, then NetError cap on reading, the body cancelled (${r?.status}, ${e?.cls}, cancelled ${cancelled})`, r?.status === 404 && e instanceof NetError && e.cls === "cap" && cancelled);
   route = (u) => (u.includes("/cairnx/resolve/") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response("{}", { status: 200 }));
   const io = { tradeApi: () => DEFAULT_TRADE_API, tradeGet: (p) => netFetch(DEFAULT_TRADE_API + p, { timeoutMs: 12_000 }), verifyName: async () => ({ verified: false }), tip: async () => 1, spvGen: () => 0, nameHints: () => new Map(), spvSource: async () => ({}) };
-  const whose = () => asked.map((u) => (u.startsWith("https://clarvis.") ? "A2" : "A1")).join(" ");
+  const whose = () => asked.map((u) => (u.startsWith("https://clarvis.") ? "A2" : u.startsWith("https://wallet.cairn-pool.com/") ? "B" : "A1")).join(" ");
   // /resolve asks the host list: section 1c failed the main host, whose window puts the second host first for 60 s;
-  // the second host's 404 says nothing (busy), the main host is asked at once; its capped 404 is no reply of the route
+  // the second host's 404 and B's say nothing (a server not working), the main host is asked at once; its capped 404 is
+  // no reply of the route
   asked.length = 0;
   let nr = await resolveName(io, "dora");
-  check(`(1d) /resolve inside the main host's window: the second host first, then the main host, whose capped 404 is no "not registered" (${nr.error}; ${whose()})`, nr.error === "name lookup failed" && whose() === "A2 A1");
+  check(`(1d) /resolve inside the main host's window: the second host first, then the main host, whose capped 404 is no "not registered" (${nr.error}; ${whose()})`, nr.error === "name lookup failed" && whose() === "A2 B A1");
   skew += 120_000;   // past every window: the main host alone, as on master
   asked.length = 0;
   nr = await resolveName(io, "dora");
-  check(`(1d) /resolve: a 404 declaring an oversize body is no "not registered": the second host asked (${nr.error}; ${whose()})`, nr.error === "name lookup failed" && whose() === "A1 A2");
+  check(`(1d) /resolve: a 404 declaring an oversize body is no "not registered": the second host and B asked (${nr.error}; ${whose()})`, nr.error === "name lookup failed" && whose() === "A1 A2 B");
   const TX = "0x" + "ce".repeat(32);
   route = (u) => (u.endsWith("/status") ? new Response(big(), { status: 404, headers: { "content-length": BIG } }) : new Response(JSON.stringify({ ok: true, height: 99 }), { status: 200 }));
   const st = await txInclusion(DEFAULT_RPC, TX);

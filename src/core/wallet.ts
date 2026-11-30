@@ -28,7 +28,7 @@ import { readNameRecordChecked, otherDefaultTrade, nameActSignVerdict, CONFIRM_O
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
-import { DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, setUserHost, userServerHost } from "./sources.js";
+import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
@@ -1056,7 +1056,16 @@ export class Wallet {
   // lookup after it finds the headers there. Locked, the build only (the install hook's prewarm).
   syncSpv(): void {
     if (!this.accts) return this.prewarmSpv();
-    void this.headerSource().then((s) => { s.background?.(); void s.compareHosts?.(); }, () => { /* best-effort, as prewarmSpv */ });
+    this.ruleHRun = this.headerSource().then((s) => { s.background?.(); return s.compareHosts?.(); }).catch(() => { /* best-effort, as prewarmSpv */ });
+  }
+  // The compare syncSpv last started (rule H), which hostsOff waits for; nothing else waits on it.
+  private ruleHRun: Promise<void> = Promise.resolve();
+  // [M16]'s trigger: a default host whose header differs from the chain the wallet holds, by its latest check (rule H,
+  // namespv.ts checkState). Popup-only and in READ_ONLY_METHODS; no request: it waits for the compare syncSpv started.
+  async hostsOff(): Promise<boolean> {
+    await this.ruleHRun;
+    const s = this.nameSpvForTest ?? this._spvLive;
+    return !!s?.checkState && DEFAULT_HOSTS.some((h) => { const st = s.checkState!(h); return !!st && "off" in st; });
   }
   // v1.8: the height-gated renewal fee priced at the CURRENT tip; for the popup's pre-spend estimate, so
   // the displayed cost matches what cairnxNameRenew will actually sign (WL-V18-1). Returns base units.

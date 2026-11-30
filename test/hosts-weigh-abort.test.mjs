@@ -12,7 +12,7 @@
 //   the early finish when every other host failed and (3) fails on time.
 // Run: node --import tsx test/hosts-weigh-abort.test.mjs   (offline; about 3 s)
 // routes the second host itself
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
+import { B as HOST_B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS, HEDGE_MS } from "../src/core/hosts.ts";
 import { QUIET_MS, foregroundBusy } from "../src/core/netgate.ts";
 import * as node from "../src/core/node.ts";
@@ -45,10 +45,11 @@ function route(main, second) {
   open = new Set(); log = [];
   globalThis.fetch = async (url, init) => {
     const u = String(url);
-    const which = u.startsWith(BACKUP_RPC + "/") ? "second" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+    const which = u.startsWith(BACKUP_RPC + "/") ? "second" : u.startsWith(routeOf(HOST_B, RPC_PATH) + "/") ? "b" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
     const key = `${which} ${u.includes("/utxos-all/") ? "/utxos-all" : u.includes("/utxos/") ? "/utxos" : u}`;
     log.push(key);
-    const h = { main, second }[which];
+    // B, the third default, is served by the second host's machine: it answers as the second host does.
+    const h = { main, second, b: second }[which];
     if (!h) return json(404, {});
     if (u.includes("/utxos-all/")) return answer(h.mined, key, init);
     if (u.includes("/utxos/")) return answer(h.available, key, init);
@@ -83,8 +84,8 @@ try {
     r.b.via === undefined && r.ms < 300 && r.left.length === 0 && r.busy === false);
   // (4) honest: nothing pending, the second server covers
   r = await gate({ available: [], mined: [] }, { available: [A] }, need);
-  check(`(4) honest, a short main answer, the second server covering: its answer, the weighing's three requests, nothing in flight (${r.log.join(", ")})`,
-    r.b.via === "backup" && r.b.confirmed === 5e8 && r.log.join(",") === "main /utxos,second /utxos,main /utxos-all" && r.left.length === 0);
+  check(`(4) honest, a short main answer, the second server covering: its answer, the weighing's four requests (B's list beside the second server's), nothing in flight (${r.log.join(", ")})`,
+    r.b.via === "backup" && r.b.confirmed === 5e8 && r.log.join(",") === "main /utxos,second /utxos,b /utxos,main /utxos-all" && r.left.length === 0);
   // (5) honest: the main answer covers
   r = await gate({ available: [A], mined: [A] }, { available: [A] }, need);
   check(`(5) honest, the main answer covers: one request, at once (${r.log.join(", ")}, ${r.ms} ms)`, r.b.via === undefined && r.log.join(",") === "main /utxos" && r.ms < 300);

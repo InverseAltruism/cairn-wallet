@@ -20,7 +20,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { DEFAULT_RPC, BACKUP_RPC } from "../src/core/sources.ts";
+import { B as HOST_B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.ts";
 import { BACKUP_FIRST_MS, HEDGE_MS } from "../src/core/hosts.ts";
 import * as node from "../src/core/node.ts";
 import { mkCoin, txReply } from "./_coin.ts";
@@ -59,9 +59,10 @@ function route(main, second) {
   hosts = { main, second }; log = [];
   globalThis.fetch = async (url, init) => {
     const u = String(url);
-    const which = u.startsWith(BACKUP_RPC + "/") ? "second" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
+    const which = u.startsWith(BACKUP_RPC + "/") ? "second" : u.startsWith(routeOf(HOST_B, RPC_PATH) + "/") ? "b" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
     log.push({ which, u });
-    const h = hosts[which];
+    // B, the third default, is served by the second host's machine: it answers as the second host does.
+    const h = hosts[which === "b" ? "second" : which];
     if (!h) return json(404, {});
     if (u.endsWith("/tx/submit")) return h.submit(JSON.parse(String(init.body)).tx);
     if (u.endsWith("/tip")) return json(200, { height: 1000 });
@@ -74,7 +75,7 @@ const conflict = () => json(400, { ok: false, err: "mempool conflict: a differen
 const failed = () => json(503, {});
 const submits = () => log.filter((e) => e.u.endsWith("/tx/submit"));
 const minedReads = () => log.filter((e) => e.u.includes("/utxos-all/")).length;
-const secondReads = () => log.filter((e) => e.which === "second" && !e.u.endsWith("/tx/submit")).length;
+const secondReads = () => log.filter((e) => (e.which === "second" || e.which === "b") && !e.u.endsWith("/tx/submit")).length;
 
 // A wallet holding `coins` that sent P1 (spending `spent`, answered by the main host only); afterwards the main host
 // holds P1: its available list leaves `spent` out, its mined set keeps it, and another spend of it is a conflict there.

@@ -10,6 +10,18 @@
   parked domain's page counts as a failure, an answer from Cairn's servers ends the count, and 3 days with no failed
   read start it again, so a wallet left unused for a week shows nothing on its first failed read. One stored key holds
   the count's first and latest failed read.
+- A third Cairn server, `wallet.cairn-pool.com`, under a domain of its own (another DNS operator than
+  `cairn-substrate.com` now, another registrar once that domain's move completes) and run on the same machine as
+  `clarvis.cairn-substrate.com`, reached through another host of the same operator. It gets a signed transaction only
+  when neither of the other two answered it, the name history of each name you look up, as the other two do, and one
+  block header per unlock for the comparison below; a name registered after this release's newest built-in block loses its "only
+  partly verified" line when Cairn's main server and this one agree on it and both serve the chain the wallet holds.
+  It is asked for a read when both other servers failed or had not answered within 1.5 s each, and beside the second
+  server where the main server's answer is checked with another (a balance short of a payment, a refused coin
+  selection, a post or seal not yet mined). It needs no new permission.
+- While a Cairn server's block header differs from the chain the wallet holds, the main screen says under the balance
+  "Cairn's servers disagree. Wait before a large payment.", with what was compared under Details, until the next
+  unlock's comparison.
 - The SPV anchor table gains the entry at 151,551 (`0x000000000000191f...62eecb94`) from csd-anchors 0.1.2, so a fresh
   install and a name check after a browser start begin 4,096 blocks closer to the tip.
 - A name lookup with a server of your own saved now asks that server when both Cairn servers answer with a 404 that
@@ -18,7 +30,8 @@
   does not, and your server is not asked on it.
 
 - Once per unlock the wallet compares each Cairn server's block header near its tip with the chain it holds, one
-  request per Cairn server after the unlock's sync, which nothing waits on; your own server is not asked. A server
+  request per Cairn server after the unlock's sync, which nothing waits on (and one more, its tip, for a server whose
+  chain is shorter than the wallet's: it is then compared at its own tip); your own server is not asked. A server
   whose header differs is asked last for the balance, the history and the other reads that nothing proves. The block
   headers, the blocks and the coins a send spends are asked in the order they were before, since proof of work and
   the transaction ids decide those. Name checks, fill checks and proofs make the requests they made before. With a
@@ -80,8 +93,8 @@
   tip, the coin list and the names you look up only when Cairn's servers are not working or have not answered within
   4.5 seconds, or always with "Use this server first" on, and sends it a copy of each payment a Cairn server
   accepted. A block or transaction the wallet reads to check a name, an offer or a spend goes to it too when Cairn's
-  servers have not finished that read within 3 seconds (Cairn answering each request in 1.7 seconds: each block of a
-  looked-up name's records, 3.0 seconds after its read began; in 1.3 seconds: nothing); its answer is checked, so it
+  servers have not finished that read within 4.5 seconds (Cairn answering each request in 5 seconds: asked at 4.5
+  seconds; in 4.3 seconds: not asked); its answer is checked, so it
   cannot change what the wallet uses, only learn which one was read. A server without name routes
   is not asked for names. Saving asks for no permission, and no page can set, change, read or remove it. The Cairn
   API and CairnX API fields are gone; one on this computer saved by an earlier version still works and shows with a
