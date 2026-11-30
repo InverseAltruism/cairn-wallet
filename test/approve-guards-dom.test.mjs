@@ -57,7 +57,7 @@ const handlers = {
   history: () => [],
   sealedClaims: () => [],
   tokenFillQuote: () => quote,
-  tip: () => 65_000,
+  tip: () => 65_000, tipVia: () => ({ tip: 65_000, via: null }),
   epoch: () => epochGate ?? 2_166,
   tipFloor: () => 0,
   tokenDisplayMeta: () => ({}),

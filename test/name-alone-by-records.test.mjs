@@ -9,7 +9,8 @@
 //   (it was sent the name and marked the verdict).
 //   (7): a saved server without name routes is asked no records. (8): with the user's server first, its /resolve naming
 //   another address than Cairn's flags the proven verdict; agreeing, or with Cairn's /resolve silent, nothing changes
-//   (RED-FIRST: without the comparison in names.ts resolveName, (8a) and (8b) fail). (9): a name-history 403 or parked
+//   (RED-FIRST: without the comparison in names.ts resolveName, (8a) and (8b) fail; without Cairn's "not registered"
+//   kept as a claim, (8e)). (9): a name-history 403 or parked
 //   404 is a server not working, so a saved server is asked ([A20]) and with none the other source stands alone
 //   ([A11]); a 429 stays busy and the route's 404 a disagreement ([A12]) (RED-FIRST: on 631d846, (9a) and (9c) fail).
 // Run: node --import tsx test/name-alone-by-records.test.mjs   (offline)
@@ -125,6 +126,8 @@ try {
     check(`(8a) it names another address than Cairn's /resolve: the proven address, flagged as servers disagreeing [A12] (${split.addr === A}, disagree ${split.disagree}, ${tag(split)})`, split.ok === true && split.verified === true && split.addr === A && split.disagree === true && tag(split) === "none");
     const gone = await run({ ...proved, "U resolve": { addr: A, owner: A }, "A1 resolve": { lapsed: true } });
     check(`(8b) Cairn's /resolve says the name lapsed while it names the proven address: flagged too (disagree ${gone.disagree})`, gone.ok === true && gone.verified === true && gone.disagree === true);
+    const unreg = await run({ ...proved, "U resolve": { addr: A, owner: A }, "A1 resolve": 404 });
+    check(`(8e) Cairn's /resolve says "not registered" while it names the proven address: flagged (disagree ${unreg.disagree})`, unreg.ok === true && unreg.verified === true && unreg.addr === A && unreg.disagree === true);
     const same = await run({ ...proved, "U resolve": { addr: A, owner: A }, "A1 resolve": { addr: A, owner: A } });
     check(`(8c) honest: both name the proven address: no flag (disagree ${same.disagree}, ${tag(same)})`, same.ok === true && same.verified === true && same.disagree === false && tag(same) === "none");
     const silent = await run({ ...proved, "U resolve": { addr: OTHER, owner: OTHER }, "A1 resolve": 500, "A2 resolve": 500 });

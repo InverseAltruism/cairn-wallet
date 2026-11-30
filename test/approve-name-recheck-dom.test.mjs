@@ -18,7 +18,7 @@ const { registry } = mountApproveWindow({
   pending: () => state.pending,
   balance: () => ({ confirmed: 100_00000000 }),
   history: () => [], sealedClaims: () => [], tokenFillQuote: () => null,
-  tip: () => 65_000, epoch: () => 2_166, tipFloor: () => 0, unlock: () => true,
+  tip: () => 65_000, tipVia: () => ({ tip: 65_000, via: null }), epoch: () => 2_166, tipFloor: () => 0, unlock: () => true,
   resolveName: () => { resolves++; return records; },
 });
 let main = null, other = null;

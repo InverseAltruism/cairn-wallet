@@ -74,7 +74,7 @@ const handlers = {
   history: () => { counts.history++; return []; },
   sealedClaims: () => [],
   tokenFillQuote: () => null,
-  tip: () => 65_000,
+  tip: () => 65_000, tipVia: () => ({ tip: 65_000, via: null }),
   epoch: () => 2_166,
   tipFloor: () => 0,
   resolve: () => ({ ok: true }),
