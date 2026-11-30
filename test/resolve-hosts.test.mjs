@@ -217,7 +217,7 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   for (const m of ["404real", "404old", "404"]) {
     // the second host's 404 too: the main host's 404 asks it before "not registered" (names.ts secondLook)
     const r = await lookup({ A1: m, A2: m });
-    check(`(5) the main host's ${m === "404real" ? "real" : m === "404old" ? "2026-06" : "name-less"} 404 body: not registered, the second host asked only by the refusal's look (${r.r.error}; ${r.asked})`, /not registered/.test(r.r.error) && r.asked === "A1 A2");
+    check(`(5) the main host's ${m === "404real" ? "real" : m === "404old" ? "2026-06" : "name-less"} 404 body: not registered, the second host and B asked only by the refusal's look (${r.r.error}; ${r.asked})`, /not registered/.test(r.r.error) && r.asked === "A1 A2 B");
   }
   for (const m of ["404html", "404empty", "404other", "404nook"]) {
     const label = m === "404html" ? "a parking page's 404" : m === "404empty" ? "an empty 404" : m === "404other" ? "a 404 about another name" : "a JSON 404 without ok false";
@@ -238,7 +238,7 @@ async function lookup(m, tradeApi, keepWindows = false, verify) {
   for (const m of ["404real", "404old", "404"]) {
     // the second host's route 404 too: the main host's asks it before "not registered" (names.ts secondLook), never U
     const main = await lookup({ A1: m, A2: m });
-    check(`(5) U set, the main host's route 404 (${m}): not registered, the second host asked only by the refusal's look, U not asked (${main.r.error}; ${main.asked})`, /not registered/.test(main.r.error) && main.asked === "A1 A2");
+    check(`(5) U set, the main host's route 404 (${m}): not registered, the second host and B asked only by the refusal's look, U not asked (${main.r.error}; ${main.asked})`, /not registered/.test(main.r.error) && main.asked === "A1 A2 B");
     const second = await lookup({ A1: "down", A2: m });
     check(`(5) U set, the main host down, the second's route 404 (${m}): U not asked, name lookup failed (${second.r.error}; ${second.asked})`, second.r.error === "name lookup failed" && second.asked === "A1 A2 B");
   }
