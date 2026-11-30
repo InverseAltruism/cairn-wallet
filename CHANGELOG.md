@@ -246,8 +246,9 @@
 - With Cairn's main server down and the second one answering, a name's line said "Chain-backed, but only 1 source
   answered: the second server is unreachable, a weaker guarantee" although the second server was the one that
   answered. The line now reads "Chain-backed, but only 1 name server confirmed it, a weaker guarantee", and the
-  review's paragraph "only one name server confirmed it, and a single server could still hide a later transfer or a
-  competing claim", true whichever server it was.
+  review's paragraph, headed "chain-backed by 1 name server." where it said "chain-backed (1 source).", says "only one
+  name server confirmed it, and a single server could still hide a later transfer or a competing claim", true
+  whichever server it was.
 - An account switch made in the toolbar while a site's request was being approved could, in a window of a few
   milliseconds, let the other account sign a record, a support attest, a sealed claim or a sign-in the user had
   reviewed under the first account. Such a switch now refuses the request with "the active account changed since you

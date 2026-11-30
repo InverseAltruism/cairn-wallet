@@ -234,7 +234,7 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   check(`(1e) a server disagreeing: [A13] above the paragraph (${shown(dis)}, disagree ${dis.r.disagree})`, dis.r.verified === true && dis.r.disagree === true && dis.r.replaced === 101 && dis.warn.includes(A13) && dis.warn.indexOf(A13) < dis.warn.indexOf("sources disagree"));
   net.secondAddr = A; net.clarvisDown = true;
   const one = await review(w, "hugo");
-  check(`(1f) one server answering: [A13] above the paragraph (${shown(one)}, sources ${one.r.sources})`, one.r.verified === true && one.r.sources === 1 && one.r.replaced === 101 && one.warn.includes(A13) && one.warn.indexOf(A13) < one.warn.indexOf("chain-backed (1 source)"));
+  check(`(1f) one server answering: [A13] above the paragraph (${shown(one)}, sources ${one.r.sources})`, one.r.verified === true && one.r.sources === 1 && one.r.replaced === 101 && one.warn.includes(A13) && one.warn.indexOf(A13) < one.warn.indexOf("chain-backed by 1 name server"));
   net.clarvisDown = false;
   // A record above the node tip from the second server fails the union; each server's own records recover lena, whose
   // holding completed below the fork, and the unioned record above the fork marks the recovered result.

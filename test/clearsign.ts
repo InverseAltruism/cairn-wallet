@@ -548,6 +548,13 @@ ok("BIDI-1: plain text is unchanged (no false neutralization)", escapeHtml("alic
   const strong = nameCautionHtml("alice", true, { sources: 2, disagree: false });
   ok("NS-1 badge control: a real 2-source agreement still reads 'servers agree' (strong badge unchanged)", /servers agree/i.test(strong) && !/only ONE name source/i.test(strong));
 }
+// [A11], one name server's records (the main server down and the second answering, or a second server that sent none
+// of the name's records): the paragraph says one server confirmed it, true whichever server it was, and names no
+// unreachable server.
+{
+  const one = nameCautionHtml("alice", true, { sources: 1, disagree: false });
+  ok(`A11 paragraph: "chain-backed by 1 name server" and "only one name server confirmed it" (${one.slice(0, 70)})`, one.startsWith("<b><code>alice.csd</code>: chain-backed by 1 name server.</b>") && /only one name server confirmed it, and a single server could still/.test(one) && !/source|unreachable/.test(one));
+}
 
 // nameCheck and nameCautionHtml read one branch selector, so the review row's tier cannot drift from its copy: positive
 // exactly on the two-sources-agree copy at a depth that can no longer reorg, caution on every other branch.
