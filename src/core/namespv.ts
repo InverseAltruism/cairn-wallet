@@ -1751,9 +1751,10 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     return mine === c.hash ? { on: c.height } : { off: Math.max(newest, markingFact()?.fork ?? 0) }; // MUTATE_OFF_BOUND
   }
   if (live()) clearOff = setOffCheck(isOff);
-  // Rule H compares the default hosts only, and only where they serve the pages: not with a node on this computer as
-  // the RPC or a loopback API. The user's server is no party to headers while a default answers.
-  const ruleHosts = nodeHosts && headerHosts ? listed.filter((h) => h.role === "default") : null; // MUTATE_RULEH_DEFAULTS
+  // Rule H compares the default hosts only, and only where they serve the pages: with a node on this computer as the
+  // RPC they still do (its header reads are /api/headers), with a loopback API they do not. The user's server is no
+  // party to headers while a default answers.
+  const ruleHosts = headerHosts ? listed.filter((h) => h.role === "default") : null; // MUTATE_RULEH_DEFAULTS
   // A host's header at `height` as served, its hash checked against the header itself, or null when it did not answer.
   const servedHash = async (h: Host, height: number): Promise<string | null> => {
     try {
