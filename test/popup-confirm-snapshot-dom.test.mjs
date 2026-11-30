@@ -62,7 +62,7 @@ const h = {
   cairnPost: async (p) => { posts.push(p); await new Promise((r) => setTimeout(r, 30)); return { ok: true, txid: TXID }; },
   sealClaim: async (p) => { seals.push(p); await new Promise((r) => setTimeout(r, 30)); return { ok: true, txid: TXID }; },
   cairnxTransfer: async (p) => { transfers.push(p); await new Promise((r) => setTimeout(r, 30)); return { ok: true, txid: TXID }; },
-  cairnxNameRenewFee: () => 15e8,
+  cairnxNameRenewQuote: () => ({ fee: 15e8, via: null }),
   cairnxNameRenew: async (...a) => { renews.push(a); await new Promise((r) => setTimeout(r, 30)); return { ok: true, txid: TXID }; },
 };
 installBridge(h);

@@ -125,7 +125,7 @@ const CASES = [
 const base = {
   status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "http://127.0.0.1:19" },
   balance: { confirmed: 128_473_500_000 }, history: [], tokenDisplayMeta: { CAIRN: { decimals: 8, deployId: cx.PINNED_TOKENS.CAIRN.deployId } },
-  epoch: Math.floor(nfinTip / 30), tip: nfinTip, tipFloor: 0, sealedClaims: [{ txid: "0x" + "5e".repeat(32), domain: "csd:sealed", claim: "ETH > $4000 by Friday, as posted on the board at noon UTC" }],
+  epoch: Math.floor(nfinTip / 30), tip: nfinTip, tipVia: { tip: nfinTip, via: null }, tipFloor: 0, sealedClaims: [{ txid: "0x" + "5e".repeat(32), domain: "csd:sealed", claim: "ETH > $4000 by Friday, as posted on the board at noon UTC" }],
 };
 
 // W-3: the density each request paints in, from every frame since it first showed: one value means no jump on open and no

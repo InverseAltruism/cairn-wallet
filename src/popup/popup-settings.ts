@@ -1,13 +1,18 @@
-// The Settings sheet: endpoints, the node RPC and block explorer menus, connected sites.
+// The Settings sheet: the user's server, a Cairn API on this computer, the node RPC and block explorer menus, connected
+// sites.
 import { EXPLORER_PRESETS } from "../core/explorer.js";
 import { escapeHtml } from "./clearsign.js";
 import { EXT, call, chrome } from "./popup-bridge.js";
-import { $, msg, msgAction, val } from "./popup-dom.js";
+import { $, msg, msgAction } from "./popup-dom.js";
 import { currentRpc, currentExplorer } from "./popup-state.js";
 import { openPanel } from "./popup-panels.js";
 import { forgetTokenMeta } from "./popup-assets.js";
 import { renderCoinsInfo } from "./popup-coins.js";
 import { render } from "./popup-render.js";
+import { DEFAULT_API, isLoopbackUrl, serverOrigin } from "../core/sources.js";
+import { SERVER_BUTTONS, SERVER_FIELD, hostOf, sentenceOf, type SentenceKey } from "./sentences.js";
+import type { ServerCheck } from "../core/userserver.js";
+import type { ServerStatus } from "../core/wallet.js";
 
 $("btn-settings").addEventListener("click", () => { if (openPanel("settings")) { renderConnectedSites(); renderCoinsInfo(); } });
 
@@ -54,16 +59,103 @@ async function ensureHostAccess(urls: string[]): Promise<boolean> {
     return await chrome.permissions.request({ origins });
   } catch { return false; }
 }
-$("btn-save-settings").addEventListener("click", async () => {
-  const api = val("set-api").trim();
-  const tradeApi = val("set-tradeapi").trim();
-  const granted = await ensureHostAccess(tradeApi ? [api, tradeApi] : [api]);
-  if (!granted) return msg("Not saved: host access denied (the wallet can't reach an API it has no permission for).", "err");
-  await call("setApi", api);
-  await call("setTradeApi", tradeApi);
-  forgetTokenMeta(); // re-read token metadata from the new endpoint
-  msg("Settings saved.", "ok"); render();
-});
+// The Cairn API and CairnX API on this computer, which earlier versions let a user set: each shows with a reset to
+// Cairn's server (a remote value an older version stored is not used, so it does not show).
+function renderApiLocal(st: { api: string; tradeApi: string }) {
+  const box = $("api-local") as HTMLElement;
+  const local = [{ url: st.api, reset: () => call("setApi", DEFAULT_API) }, { url: st.tradeApi, reset: () => call("setTradeApi", "") }].filter((x) => isLoopbackUrl(x.url));
+  box.hidden = !local.length;
+  box.innerHTML = local.map((x, i) => `<div class="row">${lineHtml("API_LOCAL", hostOf(x.url))}<button class="mini" data-api-reset="${i}">${escapeHtml(SERVER_BUTTONS.useCairn)}</button></div>`).join("");
+  box.querySelectorAll<HTMLElement>("[data-api-reset]").forEach((b) => b.onclick = async () => {
+    try { await local[Number(b.dataset.apiReset)]!.reset(); } catch (e: any) { return msg(e.message, "err"); }
+    forgetTokenMeta(); render();
+  });
+}
+
+// The user's server: the field and its save check (Try again after one that did not read it), and the saved server with
+// Remove and "Use this server first". Nothing here asks for host permission: Chrome counts the content script's
+// https matches as host access (with site access restricted, the server must answer CORS).
+type ServerView = ServerStatus | null;
+type Check = ServerCheck;
+// The line of a check that did not pass: a refused address by its reason, the rest by what the check found.
+const ADDRESS_LINE = { https: "X2", local: "X2_LOCAL", form: "X2_FORM", cairn: "X2_CAIRN" } as const;
+const WHY_LINE = { noAnswer: "X15", behind: "X15_BEHIND", otherNetwork: "X16" } as const;
+function failedLine(c: Exclude<Check, { ok: true }>): string {
+  return lineHtml(c.why === "address" ? ADDRESS_LINE[c.problem] : WHY_LINE[c.why]);
+}
+const TONE_CLASS = { grey: "callout", amber: "callout caution", red: "callout danger" } as const;
+function lineHtml(key: SentenceKey, host = ""): string {
+  const s = sentenceOf(key, undefined, { host });
+  return `<div class="${TONE_CLASS[s.tone]}" data-line="${key}">${escapeHtml(s.text)}</div>`;
+}
+let serverDraft = "";
+// The box is rebuilt only when what it shows changed, so a render() while a check or the question is open keeps them.
+let shownFor: string | null = null;
+// The last save or removal was refused by the browser's storage: [SERVER_NOT_SAVED] under the box until the next one.
+let notSaved = false;
+// Every save and removal of the server: the box then shows what is in use now; a refusal adds the line, never the
+// browser's own text.
+async function changeServer(write: () => Promise<unknown>) {
+  notSaved = false;
+  try { await write(); } catch (e) { console.warn("[popup] the server setting was not stored:", e); notSaved = true; }
+  render();
+}
+function renderServer(saved: ServerView) {
+  const box = $("server-box") as HTMLElement;
+  const key = JSON.stringify([saved, notSaved]);
+  if (key === shownFor) return;
+  shownFor = key;
+  const notSavedLine = notSaved ? lineHtml("SERVER_NOT_SAVED") : "";
+  if (saved) {
+    const host = hostOf(saved.origin);
+    box.innerHTML = lineHtml("SERVER_SAVED", host)
+      + `<label class="ack"><input id="server-first" type="checkbox"${saved.first ? " checked" : ""} /> ${escapeHtml(SERVER_BUTTONS.first)}</label><div id="server-first-step" class="stack"></div>`
+      + `<div class="row"><button class="mini" id="server-remove">${escapeHtml(SERVER_BUTTONS.remove)}</button></div>` + notSavedLine;
+    $("server-remove").onclick = () => changeServer(() => call("removeServer"));
+    // On only after [X20]'s Confirm; off at once.
+    const toggle = $("server-first") as HTMLInputElement, step = $("server-first-step") as HTMLElement;
+    toggle.onchange = () => {
+      if (!toggle.checked) return changeServer(() => call("setServerFirst", false));
+      toggle.checked = false;
+      step.innerHTML = lineHtml("X20", host)
+        + `<div class="row"><button class="mini" id="server-first-confirm">${escapeHtml(SERVER_BUTTONS.confirm)}</button><button class="mini" id="server-first-cancel">${escapeHtml(SERVER_BUTTONS.cancel)}</button></div>`;
+      $("server-first-confirm").onclick = () => changeServer(() => call("setServerFirst", true));
+      $("server-first-cancel").onclick = () => { step.innerHTML = ""; };
+    };
+    return;
+  }
+  box.innerHTML = `<label>${escapeHtml(SERVER_FIELD.label)} <input id="server-url" placeholder="${escapeHtml(SERVER_FIELD.hint)}" autocomplete="off" spellcheck="false" /></label>`
+    + `<button id="server-save" class="mini">${escapeHtml(SERVER_FIELD.save)}</button><div id="server-step" class="stack"></div>` + notSavedLine;
+  const input = $("server-url") as HTMLInputElement;
+  input.value = serverDraft;
+  input.oninput = () => { serverDraft = input.value; ($("server-step") as HTMLElement).innerHTML = ""; };
+  $("server-save").onclick = () => runCheck(input.value.trim());
+}
+// One save: the check, then its line; a server the check recognised is saved only after [X19]; one it did not is not
+// saved, and Try again checks it again.
+async function runCheck(url: string) {
+  const step = $("server-step") as HTMLElement, save = $("server-save") as HTMLButtonElement, input = $("server-url") as HTMLInputElement;
+  const origin = serverOrigin(url);
+  save.disabled = true; input.disabled = true;
+  step.innerHTML = origin ? lineHtml("SERVER_CHECKING", hostOf(origin)) : "";
+  let c: Check;
+  try { c = await call("checkServer", url); } catch (e: any) { step.innerHTML = ""; return msg(e.message, "err"); } finally { save.disabled = false; input.disabled = false; }
+  if (c.ok) return ask(step, c, c.provides.includes("names") ? "" : lineHtml("X18"));
+  step.innerHTML = failedLine(c);
+  if (c.why !== "noAnswer" && c.why !== "behind") return;
+  step.insertAdjacentHTML("beforeend", `<div class="row"><button class="mini" id="server-again">${escapeHtml(SERVER_BUTTONS.retry)}</button></div>`);
+  $("server-again").onclick = () => void runCheck(url);
+}
+function ask(step: HTMLElement, save: Extract<Check, { ok: true }>, before: string) {
+  step.innerHTML = before + lineHtml("X19", hostOf(save.origin))
+    + `<div class="row"><button class="mini" id="server-use">${escapeHtml(SERVER_BUTTONS.use)}</button><button class="mini" id="server-cancel">${escapeHtml(SERVER_BUTTONS.cancel)}</button></div>`;
+  $("server-cancel").onclick = () => { step.innerHTML = ""; };
+  $("server-use").onclick = () => { serverDraft = ""; return changeServer(() => call("setServer", { origin: save.origin, layout: save.layout, provides: save.provides })); };
+}
+export function renderNetworkSettings(st: { api: string; tradeApi: string; server?: ServerView }) {
+  renderApiLocal(st);
+  renderServer(st.server ?? null);
+}
 
 // ── header dropdown menus (RPC + Explorer); one builder, two configs ──────────────────────────
 // The two menus are the same visual component with different plumbing; the deltas ride in the config

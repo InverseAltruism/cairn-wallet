@@ -1,14 +1,15 @@
 // The API and the trade API a user sets, and those an older release stored (src/core/wallet.ts init, setApi,
-// setTradeApi; the rule is sources.ts originAllowed, the set netFetch reaches).
+// setTradeApi; the rule is sources.ts fixedHostAllowed: a default host's origin or a node on this computer).
 //   (1) a stored remote `api` and `tradeApi` are not used: the wallet starts on the defaults, its reads go to the main
 //       host, Settings is handed the defaults, and the stored values stay in the store, unwritten (a rollback finds
 //       them).
 //   (2) a stored loopback API and the second default host are used as before.
 //   (3) setApi and setTradeApi refuse an origin netFetch would refuse, and take the defaults, a loopback node and an
 //       empty trade API (the default), on the call shape the Settings save sends.
+//   (4) the saved server's origin is refused as either, and a stored value equal to it is not used at the next start.
 // Under the manifest's connect-src a remote value could not be reached before this change either; the CSP proof in
 // Chrome is the PR's evidence, not this file's.
-// Mutation (in a copy, red): read the stored `api` unconditionally in init (1).
+// Mutations (each in a copy, red): read the stored `api` unconditionally in init (1); the settings on originAllowed (4).
 // Run: npx tsx test/endpoints-stored.test.mjs   (offline)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
@@ -44,6 +45,12 @@ async function readsOf(w) {
   const origins = await readsOf(w);
   check(`(1) the reads go to the main host (${origins.join(", ")})`, origins.length === 2 && origins.every((o) => o === DEFAULT_API));
   check("(1) the stored values stay as they were", (await s.get("api")) === REMOTE && (await s.get("tradeApi")) === REMOTE_TRADE);
+  // A remote node RPC an older release kept in the menu is not offered, and the server field takes none of these.
+  const { w: w3 } = await walletWith({ customRpcs: ["https://my-node.example/rpc", "http://127.0.0.1:9000"], api: REMOTE });
+  sent.length = 0;
+  const menu = await w3.rpcList();
+  await w3.tip();
+  check(`(1) a stored remote RPC is not in the menu (${menu.join(", ")}) and gets no request (${sent.filter((u) => u.includes("example")).length})`, menu.join() === "http://127.0.0.1:9000" && !sent.some((u) => u.includes("example")) && (await w3.status()).server === null);
 }
 
 // (2)
@@ -73,4 +80,21 @@ async function readsOf(w) {
   check("(3) a node on this computer is taken", (await refusal(() => w.setApi("http://localhost:8080"))) === null && (await refusal(() => w.setTradeApi("http://127.0.0.1:8794/trade/api"))) === null && (await s.get("api")) === "http://localhost:8080");
 }
 
+// (4) the saved server's origin is no fixed host: with it saved, the settings refuse it, a stored value equal to it is
+// not used at the next start (the saved host is then already set in this process), and the USD rate goes to Cairn.
+{
+  const SAVED = "https://node.example.org";
+  const { w, s } = await walletWith({});
+  await w.create("correct horse battery staple");
+  await w.setServer({ origin: SAVED, layout: "cairn", provides: ["rpc", "headers", "names"] });
+  const refusal = async (f) => { try { await f(); return null; } catch (e) { return e.message; } };
+  const a = await refusal(() => w.setApi(SAVED)), t = await refusal(() => w.setTradeApi(SAVED + "/trade/api"));
+  check(`(4) with a server saved, its origin is refused as the API and the trade API (${a}; ${t})`, a === "API " + API_LOCAL_ERR && t === "trade API " + API_LOCAL_ERR);
+  await s.set("api", SAVED); await s.set("tradeApi", SAVED + "/trade/api");
+  const again = new Wallet(s);
+  await again.init();
+  const st = await again.status();
+  const origins = await readsOf(again);
+  check(`(4) a stored API equal to the saved origin is not used at the next start (${st.api}; reads ${origins.join(", ")})`, st.server?.origin === SAVED && st.api === DEFAULT_API && st.tradeApi === DEFAULT_TRADE_API && origins.every((o) => o === DEFAULT_API));
+}
 done("endpoints-stored");

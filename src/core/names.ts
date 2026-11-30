@@ -6,8 +6,8 @@ import { verifyNameUnion, fetchNameUnion, type NameVerification, type SpvSource,
 import { answersOf, cautious, marksOf, usedBy, verdictOf, type LiftOutcome, type Served, type UserAlone } from "./nameverdict.js";
 import { evaluateHintSetSkip, sortHintPairs, type HintSetEntry } from "./namecache.js";
 import type { KeptVerdict } from "./nameverdict.js";
-import { CLARVIS_TRADE_API, TRADE_PATH, first, hostList, originOf, routeOf, type Host } from "./sources.js";
-import { HEDGE_MS, askBeside, askHosts, replyOfError, type HostReply } from "./hosts.js";
+import { CLARVIS_TRADE_API, TRADE_PATH, first, hostList, originOf, routeOf, serving, type Host } from "./sources.js";
+import { HEDGE_MS, askBeside, askHosts, nameRouteNotFound, replyOfError, type HostReply } from "./hosts.js";
 import { StatusError } from "./net.js";
 import { foregroundFetch } from "./netgate.js";
 
@@ -57,7 +57,9 @@ const normName = (name: unknown): string => String(name || "").toLowerCase().rep
 // The resolver's body for a name: the parsed JSON a host served, "notRegistered" (the main host's 404), or null; with
 // the default hosts, the host that decided.
 type ServedBody = { [field: string]: any };
-async function servedResolve(wallet: NameIo, nm: string): Promise<{ got: ServedBody | "notRegistered"; host?: Host } | null> {
+// `beside`: when the user's server, asked first, decided the read, the defaults' own answer to it (null when they gave
+// none), for resolveName's comparison.
+async function servedResolve(wallet: NameIo, nm: string): Promise<{ got: ServedBody | "notRegistered"; host?: Host; beside?: Promise<ServedBody | "notRegistered" | null> } | null> {
   const path = `/cairnx/resolve/${encodeURIComponent(nm)}`;
   // a caller without a trade API of its own (a test double of NameIo) keeps the old path
   const own = typeof wallet.tradeApi === "function" ? wallet.tradeApi() : undefined;
@@ -67,13 +69,10 @@ async function servedResolve(wallet: NameIo, nm: string): Promise<{ got: ServedB
         const base = routeOf(h, TRADE_PATH);
         const r = base === own ? await wallet.tradeGet(path) : await foregroundFetch(base + path, { timeoutMs: 12_000 });
         if (r.status === 404) {
-          // The route's reply is a JSON object with ok false that names this name or none (the resolver's body since
-          // 2026-06): "not registered" from the main host, busy from another default. Any other 404 (a parking page, an
-          // empty body) is a server not working from every host, so the next host is asked.
-          let j: unknown = null;
-          try { j = await r.json(); } catch (e) { if (!(e instanceof SyntaxError)) return replyOfError(e); }
-          const o = j !== null && typeof j === "object" && !Array.isArray(j) ? (j as { ok?: unknown; name?: unknown }) : null;
-          if (!(o && o.ok === false && (!("name" in o) || o.name === nm))) return replyOfError(new StatusError(path, r));
+          // The route's 404 (hosts.ts nameRouteNotFound): "not registered" from the main host, busy from another default.
+          // Any other 404 is a server not working from every host, so the next host is asked.
+          const nf = await nameRouteNotFound(r, path, nm);
+          if (nf !== true) return nf;
           return h.clearsMarks ? { answer: "notRegistered" } : { busy: null };
         }
         if (!r.ok) return replyOfError(new StatusError(path, r));
@@ -83,7 +82,17 @@ async function servedResolve(wallet: NameIo, nm: string): Promise<{ got: ServedB
         return j && (j.lapsed === true || servedAddr(j)) ? { answer: j } : { wrong: "malformed" };
       } catch (e) { return replyOfError(e); }
     };
-    const d = first() === "user" ? (await askBeside(read)).decided : await askHosts("unprovable", "defaults", read);
+    // A user's server without the name routes is not asked (a bare node answers no /resolve).
+    const hosts = serving("names");
+    if (first() === "user") {
+      const { decided, defaults } = await askBeside(read, hosts);
+      if (!("value" in decided)) return null;
+      if (decided.host.role !== "user") return { got: decided.value, host: decided.host };
+      // the defaults failing to answer leave the user's server's answer alone, as without the comparison
+      const beside = defaults.then((dd) => ("value" in dd ? dd.value : null), () => null);
+      return { got: decided.value, host: decided.host, beside };
+    }
+    const d = await askHosts("unprovable", "defaults", read, hosts);
     return "value" in d ? { got: d.value, host: d.host } : null;
   }
   let r: Response | null = null;
@@ -147,6 +156,15 @@ export async function resolveName(wallet: NameIo, name: string): Promise<NameRes
     noteServed?.({ addr: servedAddr(j), lapsed: j?.lapsed === true });
     // the user's server's /resolve is no party's claim: it is a name party only as the fallback, by its records
     if (served?.host?.role !== "user") claim(j); // MUTATE_USER_CLAIM
+    // With it first and deciding /resolve, the defaults' own answer, asked at the same moment, is a default's claim, and
+    // the user's server's answer becomes one beside a default's that differs: two servers naming different addresses
+    // flag the proven verdict ([A12]). Counted when it is in before the verdict is derived.
+    const mine = j;
+    served?.beside?.then((dd) => {
+      if (dd === null) return;
+      if (dd === "notRegistered") claimed.push({ gone: true }); else claim(dd);
+      if (dd === "notRegistered" || servedAddr(dd) !== servedAddr(mine)) claim(mine); // MUTATE_RESOLVE_CROSS
+    });
     if (j?.lapsed) {
       // A served `lapsed` flag is not a refusal by itself: the chain proves the lease current -> the proven answer;
       // the lapse holds at a verified height -> refuse; anything else -> the unconfirmed-lapse caution.
@@ -289,11 +307,11 @@ export async function confirmName(wallet: NameIo, name: string): Promise<NameRes
   return resolveName(wallet, nm);
 }
 
-// The name parties: every host of sources.ts when the trade API is a default host's (a stored clarvis API is the A2 host,
-// one party), else the trade API on this computer and clarvis.
+// The name parties: every host of sources.ts that serves name routes when the trade API is a default host's (a stored
+// clarvis API is the A2 host, one party), else the trade API on this computer and clarvis.
 function nameSources(wallet: NameIo): ResolverSource[] {
   const own = wallet.tradeApi();
-  if (ownIsDefault(own)) return hostList().map((h) => ({ label: h.origin, base: routeOf(h, TRADE_PATH), host: h }));
+  if (ownIsDefault(own)) return serving("names").map((h) => ({ label: h.origin, base: routeOf(h, TRADE_PATH), host: h }));
   return [{ label: "primary", base: own }, { label: "clarvis", base: CLARVIS_TRADE_API }];
 }
 

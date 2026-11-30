@@ -32,7 +32,7 @@ const handlers = {
   pending: () => state.pending,
   balance: () => ({ confirmed: 5_000_00000000 }),
   history: () => [],
-  tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 140_000, epoch: () => 4_666, tipFloor: () => 0,
+  tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 140_000, tipVia: () => ({ tip: 140_000, via: null }), epoch: () => 4_666, tipFloor: () => 0,
   fillOfferView: () => null,
   resolve: async (id, approve, _signer, _quote, ack) => {
     resolved.push([id, approve, ack ? "ack" : ""]);

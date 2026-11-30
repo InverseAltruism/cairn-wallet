@@ -297,12 +297,16 @@ console.log("XREPO-1 name verifier (real signed txs + synthetic PoW-verified blo
   // fetch mock: primary serves history; clarvis 404s (affirmatively unregistered) or 502s (merely down)
   const mk = (clarvisStatus) => async (url) => {
     const u = String(url);
-    if (u.includes("clarvis")) return { ok: clarvisStatus === 200, status: clarvisStatus, json: async () => ({}) };
+    // 404: the resolver's own body (hosts.ts nameRouteNotFound), the route's "unregistered"; "bare404": a 404 with no
+    // such body (a parking page, a gone route), a server not working
+    if (u.includes("clarvis")) return clarvisStatus === "bare404" ? { ok: false, status: 404, json: async () => ({}) } : { ok: clarvisStatus === 200, status: clarvisStatus, json: async () => (clarvisStatus === 404 ? { ok: false, error: "unregistered name", name: NM } : {}) };
     return { ok: true, status: 200, json: async () => ({ ok: true, resolve: { addr: TARGET, owner: A, via: "nset" }, events: ev }) };
   };
   const r404 = await verifyNameUnion(NM, SRC, src, mk(404));
   ok("S-B6: a lagging-404 peer no longer suppresses the SPV proof: the PROVEN address is served", r404.verified === true && r404.addr === TARGET);
   ok("S-B6: the 404 rides as a disagree flag (the UI badge shows a source disagreed)", r404.disagree === true);
+  const bare = await verifyNameUnion(NM, SRC, src, mk("bare404"));
+  ok("S-B6: a bare 404 (no resolver body) is a server not working, no disagreement: the lone honest source verifies", bare.verified === true && bare.addr === TARGET && bare.sources === 1 && bare.disagree === false);
   const r502 = await verifyNameUnion(NM, SRC, src, mk(502));
   ok("S-B6: a merely-DOWN peer (502) is NOT a disagreement: lone honest source still verifies", r502.verified === true && r502.addr === TARGET && r502.sources === 1 && r502.disagree === false);
 }

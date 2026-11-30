@@ -37,8 +37,17 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   when you publish a post, its off-chain content (title, body, links), registered at
   `cairn-substrate.com/api/content` after the transaction is mined.
 - To `clarvis.cairn-substrate.com`, a second copy of the same public chain data, on its own server and run by
-  the same operator: read-only lookups of the name or offer you are about to use, so the wallet can compare two sources
-  before you sign. Nothing about you is sent beyond the lookup itself.
+  the same operator: lookups of the name or offer you are about to use, so the wallet can compare two sources before
+  you sign; the same chain reads when `cairn-substrate.com` does not answer; and each signed transaction you approve,
+  so one server being down does not stop a payment.
+- To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
+  names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
+  you choose to use it first, and sends it a copy of each payment. When Cairn's servers are slow (no answer within 3
+  seconds) it may also be asked for a block or transaction the wallet is checking; the wallet checks that answer, so the
+  server learns which one was read but cannot change it. It sees the address of your connection, when the wallet is
+  open, and the accounts and payments it is asked about; it never receives your key, and it could hold a payment that
+  only it was given. If you choose to use it first, it is asked first for balances, names and payments, and Cairn's
+  servers still see every name you look up, the block header reads and a copy of each payment.
 - For "Sign in with CSD", the wallet signs the site's sign-in message locally and returns the signature and that
   message to the site that asked. No password and no key are sent.
 

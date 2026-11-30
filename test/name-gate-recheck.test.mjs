@@ -15,7 +15,7 @@ const ME = "0x" + "ab".repeat(20);
 const res = (status, body) => ({ status, ok: status === 200, json: async () => body });
 const reads = [];
 const host = (label, answer) => async (path) => { reads.push(`${label} ${path}`); return answer(); };
-const notFound = () => res(404, { error: "not found" });
+const notFound = () => res(404, { ok: false, error: "unregistered name" });   // the resolver's readName 404
 const record = () => res(200, { name: "nova", owner: ME });
 let asked = 0;
 const records = (v) => async () => { asked++; return v; };

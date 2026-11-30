@@ -65,7 +65,7 @@ for (const floor of [0, ANCHOR + 5, ...FRACT]) {
     if (t) return t;
     return { ok: false, status: 404, json: async () => ({}) };
   };
-  const quoted = await w.cairnxNameRenewFee("abc");
+  const quoted = (await w.cairnxNameRenewQuote("abc")).fee;
   const r = await w.cairnxNameRenew("abc", quoted);
   const paid = submitted.flatMap((b) => b?.tx?.outputs ?? []).filter((o) => hexOf(o.script_pubkey).toLowerCase() === TREASURY_ADDR.toLowerCase()).reduce((a, o) => a + Number(o.value), 0);
   check(`B. stored floor ${floor}, served tip 39,000: "abc" quoted ${quoted} and signed paying ${paid}`, quoted === PRICE && r?.ok === true && paid === PRICE);

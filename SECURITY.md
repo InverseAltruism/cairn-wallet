@@ -276,6 +276,65 @@ answer is copied into the result: a refusal carries the wallet's label and the H
 its address and session. What a server serves as data under review (tickers, amounts,
 profile keys) stays on screen, escaped, and the cards say where it comes from.
 
+### A server the user adds
+
+A user may save one server of their own in Settings (`src/core/userserver.ts`; the host in `src/core/sources.ts`). It
+is a third host after Cairn's two, never a default: with the default order the wallet asks it a read when every Cairn
+server is not working (no answer, a timeout, a redirect, a 5xx, a 4xx other than 429, or a body that is not the
+route's reply), or when none has answered within 4.5 seconds (1.5 seconds for a minute after it answered a read every
+Cairn server failed), and takes its answer. A 429 from Cairn's servers does not hand it an unprovable read (the
+balance, the tip, `/resolve`; test/spv-light-hosts.test.mjs (10), test/hosts-notworking.test.mjs); a proven read such
+as `/tx/<id>` goes to it as the last host then too, and its answer is checked as any host's (the transaction must
+recompute to its id). A proven read (a block or a transaction the wallet reads to check a name, an offer or a spend)
+goes to Cairn's two servers 1.5 seconds apart and to it 1.5 seconds after the second when no Cairn server has
+finished that read by then, so it is also asked while Cairn's servers are slow and working: with each Cairn request
+taking 1.7 seconds it was asked each block of a looked-up name's records 3.0 seconds after that block's read began,
+at 4.0 seconds the transactions too, at 1.3 seconds nothing (hosts.ts askHosts; measured on the wallet with the
+repository's header and name fixture). Its answer is checked like any server's, so it cannot change what the wallet
+uses; it learns which block or transaction was read. It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
+no Cairn server gave a definite verdict within 4.5 seconds or every one answered unclear. A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
+without the header route. With a node on this computer set as the RPC that node stays the only host of node reads and
+submits.
+
+The user may put it first ("Use this server first" in Settings, set only after the question "Put node.example.org
+first? ..."; turning it off asks nothing; a new save or another origin is not first). Then the account reads (the tip,
+a balance, a spend's coin list, a proposal's status, the merge preview) ask it first and Cairn's servers 1.5 seconds
+later without its answer, or at once on any other reply (for a minute after it failed such a read, after them); each
+payment goes to it and to Cairn's servers at once; a name's address (`/resolve`) is asked of it and of Cairn's servers
+at once, its answer deciding when it comes within 1.5 seconds. That address is still checked against the chain with
+Cairn's records, and when Cairn's servers' own `/resolve` names another address (or says the name lapsed) both count as
+claims, so a proven name shows the servers' disagreement (test/name-alone-by-records.test.mjs (8)). Screens built from
+a tip it gave (the renew fee, a proposal's expiry, an offer's expiry) and a balance it gave say "via node.example.org"
+(test/tip-via-lines.test.mjs, test/approve-bound-dom.test.mjs). The light source's tip, header pages and blocks and the
+reconcile of sent payments keep the default order, and the name history is read from Cairn's servers while one answers. Its word still clears no "may be in flight"
+mark and marks no payment gone, and its refusal of a payment does not end the send while a Cairn server's verdict is
+unclear (test/hosts-account-order.test.mjs, test/user-server.test.mjs).
+
+What it sees: the requests it is asked, so the address of your connection, the accounts whose balance or coins it
+serves, and each payment it is sent. What it cannot do: it receives no key, password or phrase, and builds nothing
+the wallet signs; each coin's value is checked against its source transaction, each block against its verified
+header, each name record against the chain, as for Cairn's servers. What it can do when Cairn's servers cannot be
+reached or are slow, and with "first" on at any time: show a wrong balance, or for a name the wallet cannot prove, its
+own address under the ordinary "Not verified" line ([A9]) even where Cairn's own `/resolve` named another; or hold a
+payment it alone was given.
+
+Saving it asks no permission. With the wallet's default site access the wallet reaches the server whether or not it
+sends CORS headers: Chrome counts the content script's https matches as host access, as it shows at install. A user
+who has limited the wallet's site access in Chrome's extension settings needs a server that allows cross-origin
+requests, and otherwise sees "Couldn't read this server." (the same holds there for Cairn's own servers, whose
+routes the wallet reads send CORS headers; test/restricted-access-chrome.test.mjs). The save first checks the server
+with fixed requests that carry nothing of the user's (the tip, the block at this release's newest table height, the
+name-history of the public name `cairn`): only a server the check recognised is saved; one on another network, one
+that does not answer and one still behind this release's newest checkpoint are not (test/user-server-chrome.test.mjs). The check finds which routes the server
+answers; it is not a trust check: a server that repeats the public block passes it, and nothing it serves afterwards
+is believed beyond the checks above. No page can set, change, remove or read it: the four methods (`checkServer`,
+`setServer`, `setServerFirst`, `removeServer`) are popup-only (test/server-boundary.test.mjs). Removing or changing it takes effect for every request issued after the call returns
+(test/user-server.test.mjs), and a removed or replaced server stays gone after the wallet's background worker restarts
+(test/user-server-writes.test.mjs). A rollback to 0.3.4 ignores the stored `userServer` key, and its content security policy
+blocks the server. The key belongs to the wallet that saved it: it records that wallet's vault, and a key of another
+vault is deleted when read, so a reset in 0.3.4 (which keeps the key) and a new wallet there do not hand the old server
+to the new wallet after the update (test/user-server.test.mjs).
+
 ### Sending to a `.csd` name
 
 When you send to a `.csd` name (e.g. `alice.csd`), the wallet treats the CairnX name services as
@@ -486,16 +545,15 @@ on all sites (like MetaMask) so any dApp can request a connection, but injection
 Chrome counts its matches as host access (`chrome.permissions.getAll()` lists `https://*/*` beside the declared
 `host_permissions`); the manifest's content security policy lets the wallet's pages and worker connect to the
 extension itself, any https host and localhost or 127.0.0.1, and what limits the wallet's own requests is that every
-request goes through one function (`src/core/net.ts`) that sends it only to Cairn's two servers or a node on this
-computer, refuses any other origin before it is sent, sends no cookies or other credentials and follows no
-redirect, so a request reaches only the origin that was checked (test/net-fetch.test.mjs, test/net-redirect.test.mjs).
-This widens the connect rule before any feature uses it: until the server field lands, the origin allowlist in that
-function still admits only Cairn's two servers and loopback, so no request to another host can be made through the
-wallet's code. The build fails on a request written the usual ways outside it (fetch, XMLHttpRequest, EventSource,
-sendBeacon, WebSocket, the Cache API, a node client built without it; test/net-tripwire.test.mjs). That build check reads the
-source's syntax, so a native call spelled at run time (`globalThis["fe" + "tch"]`) would pass it, and since the content
-security policy admits any https host it would not stop such a request either; what stops it is that no such code
-exists and that each change is reviewed (WebRTC, which nothing in the wallet uses, is outside `connect-src`).
+request goes through one function (`src/core/net.ts`) that sends it only to Cairn's two servers, a node on this
+computer or the server the user saved in Settings, refuses any other origin before it is sent, sends no cookies or
+other credentials and follows no redirect, so a request reaches only the origin that was checked
+(test/net-fetch.test.mjs, test/net-redirect.test.mjs). The build fails on a request written the usual ways outside it
+(fetch, XMLHttpRequest, EventSource, sendBeacon, WebSocket, the Cache API, a node client built without it;
+test/net-tripwire.test.mjs). That build check reads the source's syntax, so a native call spelled at run time
+(`globalThis["fe" + "tch"]`) would pass it, and since the content security policy admits any https host it would not
+stop such a request either; what stops it is that no such code exists and that each change is reviewed (WebRTC, which
+nothing in the wallet uses, is outside `connect-src`).
 The provider exposes a fixed set of actions: connect, getAddress, sign in, propose, attest,
 sealed claims, **send** (a plain CSD transfer), and **fillOffer** (a CairnX offer fill: one transaction pays
 the recipients and records the fill, and CairnX then decides delivery; if it refuses the fill, the payment is not

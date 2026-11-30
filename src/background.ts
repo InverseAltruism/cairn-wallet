@@ -218,6 +218,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "prewarmSpv": { wallet.syncSpv(); return { ok: true }; }
     case "epoch": return wallet.epoch();
     case "tip": return wallet.tip();
+    case "tipVia": return wallet.tipVia(); // the tip and the user's server's origin when it gave it, for [M12] (READ_ONLY)
     case "tipFloor": return wallet.tipFloor(); // M11/B5b: PoW-backed floor for review-side fee clamping (popup-only; READ_ONLY so it never extends the idle lock)
     case "send": return wallet.send(args[0], args[1], args[2], args[3], args[4]); // args[3] = expectSigner (A1 popup snapshot), args[4] = the name
     // popup-only coin maintenance (deliberately NOT in DAPP_METHODS; a dApp must not restructure the user's coins)
@@ -237,13 +238,18 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "fillOfferView": return wallet.fillOfferView(args[0]); // listing id + listed asset for a CSD-paid fill card (display only)
     case "attestTarget": return wallet.attestTarget(args[0]); // the target an attest names, for the cancel title (display only)
     case "cairnxNameRenew": return wallet.cairnxNameRenew(args[0], args[1], args[2], args[3] === true); // args[2] = expectSigner (A1), args[3] = the other-owner acknowledgement
-    case "cairnxNameRenewFee": return wallet.cairnxNameRenewFee(args[0]);
+    case "cairnxNameRenewQuote": return wallet.cairnxNameRenewQuote(args[0]);
     case "cairnxSetPrimary": return wallet.cairnxSetPrimary(args[0], args[1]); // args[1] = expectSigner (A1)
     case "setTradeApi": return wallet.setTradeApi(args[0]);
     case "export": return wallet.exportKey(args[0]);
     case "exportMnemonic": return wallet.exportMnemonic(args[0]);
     case "setRpc": return wallet.setRpc(args[0]);
     case "setApi": return wallet.setApi(args[0]);
+    // The user's server (Settings): popup-only, in neither list below, so no page can check, set, order, remove or read it.
+    case "checkServer": return wallet.checkServer(args[0]);
+    case "setServer": return wallet.setServer(args[0]);
+    case "setServerFirst": return wallet.setServerFirst(args[0]);
+    case "removeServer": return wallet.removeServer();
     case "rpcList": return wallet.rpcList();
     case "addRpc": return wallet.addRpc(args[0]);
     case "removeRpc": return wallet.removeRpc(args[0]);
@@ -431,7 +437,7 @@ const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd"
 // defeating the 15-min idle lock (WL-1/R19). Genuine user actions (unlock/send/propose/…)
 // still touch(). The DENY-list is intentionally conservative; anything NOT listed here
 // (i.e. any write/sign/settings method) keeps extending the unlock as before.
-const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "prewarmSpv", "dismissRpcNotice"]);
+const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "prewarmSpv", "dismissRpcNotice"]);
 
 // dApp request → queue for approval and pop a MetaMask-style approval window.
 let approveWinId: number | null = null; // track the approval popup so we can raise it for queued requests

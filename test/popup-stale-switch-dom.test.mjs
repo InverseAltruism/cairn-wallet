@@ -48,7 +48,7 @@ const h = {
   removeAccount: () => { active = 1; return true; },
   resolveName: () => ({ ok: true, addr: TO, verified: true, sources: 2, depth: 14, via: "owner" }),
   confirmName: () => ({ ok: true, addr: TO, verified: true, sources: 2, depth: 14, via: "owner" }),
-  cairnxNameRenewFee: () => 15e8,
+  cairnxNameRenewQuote: () => ({ fee: 15e8, via: null }),
   cairnxSetPrimary: (...a) => { dispatched.push(["cairnxSetPrimary", ...a]); return { ok: true, txid: TXID }; },
   cairnxNameRenew: (...a) => {
     dispatched.push(["cairnxNameRenew", ...a]);
@@ -189,7 +189,7 @@ console.log("7. render() sees a new address with a send review primed");
   await byId("btn-send").click(); await flush();
   const primed = byId("send-confirm").hidden === false;
   active = 1;                                                          // the account moved outside this popup
-  await byId("btn-save-settings").click(); await flush();              // a path that re-renders without a switch
+  await (await import("../src/popup/popup-render.ts")).render(); await flush();   // a re-render without a switch
   await byId("btn-send-confirm").click(); await flush();
   check(`7a the primed review is gone and nothing was sent (${JSON.stringify(dispatched)})`, primed && dispatched.length === 0 && byId("send-confirm").hidden === true);
 }

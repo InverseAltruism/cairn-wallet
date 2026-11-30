@@ -19,7 +19,7 @@ const state = { pending: [] };
 const { registry } = mountApproveWindow({
   status: () => ({ unlocked: true, accounts: [{ label: "Main", addr: ME }], active: 0, addr: ME }),
   pending: () => state.pending, balance: () => ({ confirmed: 5_000_00000000 }), history: () => [],
-  tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 116_520, epoch: () => 3_884, tipFloor: () => 0,
+  tokenDisplayMeta: () => ({}), sealedClaims: () => [], tip: () => 116_520, tipVia: () => ({ tip: 116_520, via: null }), epoch: () => 3_884, tipFloor: () => 0,
   resolve: () => ({ done: true, ok: true }), unlock: () => true,
 });
 const req = (id, origin) => ({ id, method: "connect", origin, params: {} });

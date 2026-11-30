@@ -89,7 +89,7 @@ The default Compute Substrate node proxy and Cairn API. Used to read public chai
 ```
 - Host permission `https://clarvis.cairn-substrate.com/*`
 ```
-A second copy of the public chain data, on its own server and run by the same operator. Used for read-only lookups of the name or offer the user is about to use, so the wallet can compare two sources before the user signs.
+A second copy of the public chain data, on its own server and run by the same operator. Used to compare the name or offer the user is about to use against a second source before the user signs, to read the chain when the first server does not answer, and to send each transaction the user approves, so that one server being down does not stop a payment.
 ```
 - Host permission `http://127.0.0.1:8789/*`
 ```
@@ -101,7 +101,7 @@ Requested only at the moment a user chooses a custom local node/API URL in Setti
 ```
 - Content scripts on `https://*/*` (broad match)
 ```
-Injects a tiny in-page provider (window.cairn) so any website the user visits can REQUEST to connect this wallet, the same model as MetaMask and other Web3 wallets. The content script only relays connection/signing REQUESTS to the extension; it reads no page content, sends no data, and exposes no keys. Nothing happens on any site until the user explicitly approves a connection in the wallet's own popup, and every transaction/signature is approved per-action in a separate clear-signing window. Connected sites are listed and revocable in Settings. Chrome counts the content script's matches as host access: with them, chrome.permissions.getAll() lists https://*/* beside the declared host_permissions (127.0.0.1:8789, cairn-substrate.com and clarvis.cairn-substrate.com). What limits the wallet's own network requests is the extension itself: the content security policy's connect-src allows 'self', any https host and localhost or 127.0.0.1, and every request of the wallet's pages and service worker goes through one function, so the wallet sends a request only to cairn-substrate.com, clarvis.cairn-substrate.com and a node on this computer, refuses any other address before the request leaves, sends no cookies and follows no redirect. The content script itself makes no network request.
+Injects a tiny in-page provider (window.cairn) so any website the user visits can REQUEST to connect this wallet, the same model as MetaMask and other Web3 wallets. The content script only relays connection/signing REQUESTS to the extension; it reads no page content, sends no data, and exposes no keys. Nothing happens on any site until the user explicitly approves a connection in the wallet's own popup, and every transaction/signature is approved per-action in a separate clear-signing window. Connected sites are listed and revocable in Settings. Chrome counts the content script's matches as host access: with them, chrome.permissions.getAll() lists https://*/* beside the declared host_permissions (127.0.0.1:8789, cairn-substrate.com and clarvis.cairn-substrate.com). What limits the wallet's own network requests is the extension itself: the content security policy's connect-src allows 'self', any https host and localhost or 127.0.0.1, and every request of the wallet's pages and service worker goes through one function, so the wallet sends a request only to cairn-substrate.com, clarvis.cairn-substrate.com, a node on this computer and a server the user saves in Settings (and, while Settings checks it, one the user has typed there), refuses any other address before the request leaves, sends no cookies and follows no redirect. A server the user saves needs no permission request: the content script's matches already give that access, and a user who restricts the wallet's site access needs a server that allows cross-origin requests. The content script itself makes no network request.
 ```
 
 **Data usage: categories collected**
@@ -109,7 +109,8 @@ Injects a tiny in-page provider (window.cairn) so any website the user visits ca
 Keys are generated and stored encrypted on the user's device and never leave it. The
 wallet sends reads of public chain data for the user's own addresses, the transactions
 and sign-in signatures the user approves, and the off-chain content of posts the user
-publishes, only to the hosts listed above. No analytics or tracking. Whether any of
+publishes, only to the hosts listed above and to a server the user adds in Settings. No
+analytics or tracking. Whether any of
 Chrome's data categories applies to a published post's content is the owner's call when
 filling in the dashboard (the categories below were left unchecked until now).
 ```

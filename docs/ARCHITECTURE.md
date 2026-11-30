@@ -137,9 +137,21 @@ test/provider-discovery.test.mjs pins the discovery part.
   set-primary, sealClaim, SIWC), SPV wiring and its test seams. The modules below hold the rest; each reads the wallet
   through a small IO object or host the class builds from closures, called when the code runs. Every flow captures its
   histKey before its first await so entries file under the account that signed.
-- `sources.ts`: the default hosts (the main host and clarvis, each with its zone, machine, role and `clearsMarks`), the
-  routes below them, and `originAllowed`, the set a request may go to: the default hosts and a loopback node (the
-  manifest's `connect-src` admits more: any https host).
+- `sources.ts`: the default hosts (the main host and clarvis, each with its zone, machine, role, `clearsMarks`, layout
+  and route families), the user's server once saved (`setUserHost`; `userServerHost` gives its zone, a default's when
+  its host name is under a default's zone, and its machine, its origin), the routes below them (`routeOf`: a bare
+  node's RPC at its root), `serving(family)`, the hosts a request kind asks (a server without the name routes is
+  asked no `/resolve`, one without the header route no header page), and `originAllowed`, the set a request may go to:
+  the default hosts, a loopback node, the saved server and an origin a save check is reading (`allowProbe`); the
+  manifest's `connect-src` admits more: any https host.
+- `userserver.ts`: the stored key `userServer` { v: 1, vault, origin, layout, provides, first } (`vault`: the id of the
+  vault it was saved under; `init` deletes a key of another vault) and the save check (the tip,
+  the block at the release's newest table height, the name-history of `cairn`; nothing of the user's). A server is
+  saved only after the check recognised it, and no check runs after the save. `Wallet.init` joins a saved server to
+  the host list; `setServer`, `setServerFirst` (the control behind [X20]; `first` in the key, read by sources.ts
+  `first()`) and `removeServer` (popup-only) change the server in memory, call `endpointChanged`, then
+  write the key on one chain that stores the server as it is when the write runs, so a removed or replaced server
+  never returns from the store (test/user-server-writes.test.mjs); `reset` waits for that chain and deletes the key.
 - `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
   `credentials: "omit"`, `redirect: "error"` whatever the caller asks (a refused redirect rejects as a lost connection
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
@@ -154,8 +166,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   to build the vendored node client, whose requests end at its `timeoutMs`.
 - `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node
   (`http://127.0.0.1:<port>`, `http://localhost:<port>`); a saved remote RPC is moved to the proxy once with a notice.
-  The Cairn and CairnX API settings take what `originAllowed` admits; a remote value an older release stored stays in
-  the store and is not used.
+  The Cairn and CairnX API are no longer fields in Settings; `setApi` and `setTradeApi` take what
+  `fixedHostAllowed` admits (a default host or a node on this computer, never the saved server), a value on this computer shows in Settings with a reset to Cairn's server, and a remote value an older
+  release stored stays in the store and is not used.
 - `signfields.ts`: the fields the wallet signs for each dApp request type, from its params (fee defaults, the u32
   clamps, the token-fill confidence that turns an attest into a fill at score 100, a fill's score refusal, the trimmed
   seal domain): `attestFields`, `fillFields`, `proposeFields`, `sendFields`, `sealFields`, `revealFields`, `fillOf`
@@ -213,8 +226,9 @@ otherwise (`names.ts`), and a submit's answers are verdicts
 defaults, or the user's server) is chosen at the call site and never read from storage: the account reads in
 `node.ts` (a review's tip, proposals, the balance, a spend's coin list, the merge preview) pass `sources.ts`
 `first()`, and the reconcile's reads pass the defaults. `first()` is `"user"` only when a user's server is set
-with `setUserHost(host, true)`; nothing calls the setter before the server field (pull request 4), so the list is
-the two defaults and the order the default order (test/hosts-account-order.test.mjs pins that); the reconcile's
+with `setUserHost(host, true)`, which `wallet.ts` calls for the saved server, first only after Settings' confirm
+(`setServerFirst`); with no server saved the list is the two defaults and the order the default order
+(test/hosts-account-order.test.mjs pins that); the reconcile's
 reads, a merge row's balance included, keep the defaults. With three or more defaults the next one is asked
 `HEDGE_MS` after the one before, or at once when the latest one asked replies without an answer: the main host
 failing after the second was started leaves the third to its `HEDGE_MS`. Three windows, each 60 s and kept in the
@@ -308,7 +322,8 @@ answer settles the history row on the whole vector (`node.ts` `lateFact`): the m
 only once every host sent it answered. `/resolve` (`names.ts`) asks the hosts through `askHosts`, hedged, with a 404
 the answer only from the main host; each host's read parses the body, and a 200 that is cut off, is not JSON or names
 no address and no lapse is that host's malformed reply. With the user's server first it is asked beside the defaults
-(`askBeside`), and its 4xx opens no window. A stored trade API is matched to a host by origin; a loopback trade API
+(`askBeside`), and its 4xx opens no window; when it decided, the defaults' own answer (askBeside's `defaults`) is a
+claim in the name's verdict, and its own answer one beside a differing default's (names.ts resolveName). A stored trade API is matched to a host by origin; a loopback trade API
 keeps its own path. The "still not included" notice is raised only on a status reading at the
 tip and cleared only by the row settling; the proofs of open rows the main host cannot settle run at once.
 
@@ -556,7 +571,7 @@ entry.
 ## Runtime footprint
 
 - Every request: `netFetch` (`net.ts`), no credentials, no redirect followed, a default host's body read to at most 16 MiB, to the default
-  hosts or a loopback node only.
+  hosts, a loopback node or the server the user saved only.
 - Node RPC: the Cairn proxy https://cairn-substrate.com/api/rpc or a loopback node only. GET 12 s, POST 20 s. Every
   outer timeout sits above its server-side worst case; do not lower one without re-deriving the inner chain. The
   default RPC's second host, https://clarvis.cairn-substrate.com/api/rpc (`hosts.ts`): a read goes there 1.5 s

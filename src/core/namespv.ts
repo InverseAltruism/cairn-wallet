@@ -42,9 +42,9 @@ import { checkSeals, noSeals, sealRecord, type SealedChunk, type SealKey, type S
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
 import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
-import { csdClient, following, netFetch, NetError, type NetFetch } from "./net.js";
-import { askHosts, mainNotWorking, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
-import { DEFAULT_RPC, RPC_PATH, hostList, isLoopbackUrl, routeOf, type Host } from "./sources.js";
+import { csdClient, following, netFetch, NetError, StatusError, type NetFetch } from "./net.js";
+import { askHosts, mainNotWorking, nameRouteNotFound, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
+import { DEFAULT_RPC, FAMILIES, RPC_PATH, hostList, isLoopbackUrl, routeOf, serving, type Host } from "./sources.js";
 import type { HostChecks } from "./hostcheck.js";
 import { patchRuleH, type HostCheckState, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
 import { answersOf, askLift, groupOf, machinesOf, marksOf, routeKey, usedBy, verdictOf, type Answers, type LiftOutcome, type NameParty, type Served, type UserAlone } from "./nameverdict.js";
@@ -146,7 +146,7 @@ export async function fetchNameUnion(name: string, sources: ResolverSource[], fe
   const uniq = sources.filter((s) => s.base && !seen.has(routeKey(s.base)) && seen.add(routeKey(s.base)));
   // Every default is asked at once, the user's server only when none answered (askHosts "names"); a source outside the
   // host list is asked as a default of its own.
-  const asked = uniq.map((s): Host => s.host ?? { origin: s.base, zone: s.base, machine: s.base, role: "default", clearsMarks: false });
+  const asked = uniq.map((s): Host => s.host ?? { origin: s.base, zone: s.base, machine: s.base, role: "default", clearsMarks: false, layout: "cairn", provides: FAMILIES });
   const d = await askHosts<SourceResult>("names", "defaults", (h) => fetchNameHistory(uniq[asked.indexOf(h)]!, name, fetchImpl), asked);
   // in source order, as the union and the recovery read them
   const fetched = "parties" in d ? [...d.parties].sort((a, b) => asked.indexOf(a.host) - asked.indexOf(b.host)).map((p) => p.value) : [];
@@ -421,15 +421,19 @@ const viaFillReason = (name: string): string =>
 const scopeInsufficientReason = (name: string): string =>
   `a name source reported that ${name}.csd cannot be name-scope-proven (its replay may disagree with the full chain): confirm the address out-of-band before sending`;
 
-// One resolver's /cairnx/name-history as askHosts reads it (the names row): a 404 is the answer "unregistered", a 429 or
-// another 4xx busy, a failed request no party, a body without `ok` malformed (no party).
+// One resolver's /cairnx/name-history as askHosts reads it (the names row): the route's 404 (hosts.ts nameRouteNotFound)
+// is the answer "unregistered"; any other status as replyOfError reads it (a 429 busy, any other 4xx, a 5xx or a 404
+// that is not the route's a server not working); a failed request no party, a body without `ok` malformed (no party).
 async function fetchNameHistory(s: ResolverSource, name: string, fetchImpl: NetFetch): Promise<HostReply<SourceResult>> {
   const of = { label: s.label, ...(s.host ? { host: s.host } : {}), machine: s.host ? groupOf(s.host)?.machine ?? "" : routeKey(s.base) };
+  const path = `/cairnx/name-history/${encodeURIComponent(name)}`;
   try {
-    const r = await fetchImpl(`${s.base.replace(/\/$/, "")}/cairnx/name-history/${encodeURIComponent(name)}`, { timeoutMs: 8000 });
-    if (r.status === 404) return { answer: { ...of, ok: false, unregistered: true, hints: [] } };
-    if (r.status >= 400 && r.status < 500) return { busy: null };
-    if (!r.ok) return { noAnswer: r.status >= 500 ? "5xx" : "transport" };
+    const r = await fetchImpl(`${s.base.replace(/\/$/, "")}${path}`, { timeoutMs: 8000 });
+    if (r.status === 404) {
+      const nf = await nameRouteNotFound(r, path, name);
+      return nf === true ? { answer: { ...of, ok: false, unregistered: true, hints: [] } } : nf;
+    }
+    if (!r.ok) return replyOfError(new StatusError(path, r));
     const j: any = await r.json();
     if (!j?.ok) return { wrong: "malformed" };
     // Capture the resolver's scopedReplaySufficient flag (cairnx `service.ts`): true = "a name-scoped replay
@@ -904,7 +908,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // list, not another party); a node on this computer is the one host of the node reads, a loopback API of the pages.
   const listed = opts.hosts ?? hostList();
   const nodeHosts = rpcBase === DEFAULT_RPC ? listed : null;
-  const headerHosts = isLoopbackUrl(headersBase) ? null : listed;
+  const headerHosts = isLoopbackUrl(headersBase) ? null : serving("headers", listed);
   // One read down `hosts` (askHosts `kind`, the default order, with no host moved for rule H: proof of work and the
   // proofs decide these reads), or at the one base. The value comes with the base that gave it, and down the list
   // with askHosts' deciding host and `later`.

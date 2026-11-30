@@ -131,7 +131,7 @@ const h = {
   balance: () => ({ confirmed: state.balance }),
   history: () => [],
   sealedClaims: () => [],
-  tip: () => TIP, epoch: () => Math.floor(TIP / 30), tipFloor: () => 0,
+  tipVia: () => ({ tip: TIP, via: null }), epoch: () => Math.floor(TIP / 30), tipFloor: () => 0,   // Cairn's tip
   fillOfferView: (id) => { state.views++; return state.view ?? { ok: true, offerId: LIST, giveTicker: "CAIRN", giveAmount: "18401371902", giveDecimals: 8, expiresAt: EXP, _id: id }; },
   resolve: () => { state.resolves++; return { ok: true, txid: "0x" + "ee".repeat(32) }; },
 };

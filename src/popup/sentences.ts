@@ -6,7 +6,8 @@
 export type Tone = "grey" | "amber" | "red";
 export type Sentence = { text: string; tone: Tone; details: string };
 /** The variable parts a line or its Details names, already formatted by the caller: `{amount}` and `{cap}` are
- *  "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{host}` a server's hostname. */
+ *  "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{host}` a server's host
+ *  name in full ("node.example.org"). */
 export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
@@ -55,7 +56,7 @@ export const SENTENCES = {
   // the server field names the saved one.
   // Proposed 2026-11-29 for the owner's signature.
   A20: { text: "Only {host} confirmed this; Cairn's servers are silent. Be careful if someone asked you to add this server.", tone: "amber", details: "The server you added is the only one behind this address; no Cairn server answered for this name." },
-  M12: { text: "via {host}", tone: "grey", details: "The balance was read from the server you added." },
+  M12: { text: "via {host}", tone: "grey", details: "The value beside it was read from the server you added." },
   Q3: { text: "Could not publish the reveal. Try again later.", tone: "grey", details: "The core's code, or the content API's HTTP status." },
   Q4: { text: "This account has no matching sealed claim. Check you are on the account that sealed it.", tone: "red", details: "SEAL_UNKNOWN: no local seal with that txid in this account." },
   Q5: { text: "Could not check that this seal has landed. If it has not, revealing now makes your text public before it is sealed.", tone: "amber", details: "SEAL_UNPROVEN: a server says the commit is mined, but its txid was not found in the verified block at any height a server named (no height, a block without it, or headers or a block that could not be read). Nothing was revealed; Reveal anyway reveals it." },
@@ -64,6 +65,24 @@ export const SENTENCES = {
   S11: { text: "Some coins can't be used right now and the rest don't cover this. Nothing was sent; Max shows what you can send.", tone: "red", details: "VERIFY_HORIZON, VERIFY_UNREPRESENTABLE or GHOST_INPUTS_SKIPPED: some coins could not be checked and the rest are too few." },
   MR_FEE: { text: "Cairn's server refused this payment: the fee is too low. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused (fee) and the backup server had not answered in 4 s." },
   MR_BUSY: { text: "Cairn's server refused this payment: the network is busy. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused (busy) and the backup server had not answered in 4 s." },
+  // The user's server in Settings (sheet section 9). [X19] is the owner's decided question of 2026-11-28 and [X20] a
+  // draft for the owner that says what "first" does (three sentences each, test/sentences-copy.test.mjs names the
+  // exemption); SERVER_SAVED, SERVER_CHECKING, SERVER_NOT_SAVED, API_LOCAL, X2_LOCAL, X2_FORM, X2_CAIRN and X15_BEHIND are drafted for the owner; [X15]'s words are the lead's draft of
+  // 2026-11-29.
+  X2: { text: "This address can't be used. Enter a full https:// address.", tone: "red", details: "Not an https address." },
+  X2_LOCAL: { text: "An address on this computer goes in the RPC menu above.", tone: "grey", details: "http://127.0.0.1 and http://localhost are set as the Node RPC, not as a server." },
+  X2_FORM: { text: "This address can't be used. Remove the user name or the dot at the end.", tone: "red", details: "A user name or password in the address, or a host name ending in a dot." },
+  X2_CAIRN: { text: "This is Cairn's own server. The wallet already uses it.", tone: "grey", details: "cairn-substrate.com and clarvis.cairn-substrate.com are the wallet's own servers." },
+  X15: { text: "Couldn't read this server.", tone: "amber", details: "No tip, or no block at this release's newest checkpoint height, was read from its address's origin: it may be down, refuse the wallet, or redirect." },
+  X15_BEHIND: { text: "This server is still catching up with the network. Try again later.", tone: "amber", details: "Its tip is below this release's newest checkpoint height." },
+  X16: { text: "This server is on a different network and can't be used.", tone: "red", details: "Its block at this release's newest checkpoint height is not the checkpoint." },
+  X18: { text: "This server offers balances and sending, not names.", tone: "grey", details: "It has no name routes: names are checked with Cairn's servers only." },
+  X19: { text: "Use {host}? It sees your payments. If Cairn can't be reached, it could show a wrong balance or name address, but can't spend your coins.", tone: "amber", details: "The server gets no key. It can withhold or misreport what it serves." },
+  X20: { text: "Put {host} first? Balances and name addresses will come from it first, then Cairn if it can't be reached. It can't spend your coins.", tone: "amber", details: "With it first, balances, a spend's coins, the tip and name addresses are asked of it before Cairn's servers, and each payment goes to it and to them at once. A name's address is still checked against the chain with Cairn's records, and when Cairn's servers name another address a proven name's line says the servers disagree. The server gets no key." },
+  SERVER_SAVED: { text: "Your server: {host}", tone: "grey", details: "Asked for balances, the tip and names only when Cairn's servers aren't working or haven't answered in 4.5 seconds, or always with \"Use this server first\" on. When they are slow (3 seconds) it may be asked for a block the wallet then checks. It is sent a copy of each payment." },
+  SERVER_CHECKING: { text: "Checking {host}...", tone: "grey", details: "Up to three reads, each with a 12-second limit: the tip, one block, the name routes." },
+  SERVER_NOT_SAVED: { text: "Couldn't save this change, so it may not last.", tone: "amber", details: "Your browser didn't store it, so the wallet may go back to the earlier setting. Try again." },
+  API_LOCAL: { text: "Using {host} on this computer instead of Cairn's server.", tone: "grey", details: "A Cairn API or CairnX API on this computer, saved in Settings by an earlier version." },
   MR_OTHER: { text: "Cairn's server refused this payment. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused and the backup server had not answered in 4 s." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;
@@ -77,6 +96,12 @@ export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as con
 export const REVEAL_ANYWAY = "Reveal anyway";
 /** [A16]'s button, shown from D12's 10 s while the check runs and the name service has answered. */
 export const SKIP_CHECK = "Send without check";
+/** [X14], the server field, and the buttons of the server lines in Settings. */
+/** A server's host for {host}, from its origin: its name and its port when it has one (a server on another port is
+ *  another server). */
+export const hostOf = (origin: string): string => { try { return new URL(origin).host; } catch { return String(origin); } };
+export const SERVER_FIELD = { label: "Custom server", hint: "https://node.example.org", save: "Save" } as const;
+export const SERVER_BUTTONS = { retry: "Try again", first: "Use this server first", confirm: "Confirm", use: "Use this server", cancel: "Cancel", remove: "Remove", useCairn: "Use Cairn's server" } as const;
 export type ReviewButtons = { readonly confirm: string; readonly back: string };
 
 // The codes worded wherever they appear; any other code keeps the engine's own text in a flow whose lines are not built
@@ -148,3 +173,5 @@ export function balanceNoteKey(b: { via?: unknown; host?: { role?: unknown } | n
 }
 /** A server's hostname for {host}, from its origin. */
 export const hostnameOf = (origin: string): string => { try { return new URL(origin).hostname; } catch { return String(origin); } };
+/** [M12]'s text for the user's server at `origin` ("via node.example.org"), beside a value it gave. */
+export const viaText = (origin: string): string => sentenceOf("M12", undefined, { host: hostnameOf(origin) }).text;

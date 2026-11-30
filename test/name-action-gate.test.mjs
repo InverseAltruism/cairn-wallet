@@ -46,7 +46,7 @@ globalThis.fetch = async (url, init) => {
     }[nameState] ?? (nameState === "otherKnows" && u.startsWith("https://clarvis.") ? { name: NAME, owner: ME } : undefined);
     if (nameState === "throw") throw new TypeError("Failed to fetch");
     if (nameState === "down") return { ok: false, status: 503, json: async () => ({}) };
-    if (!rec) return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
+    if (!rec) return { ok: false, status: 404, json: async () => ({ ok: false, error: "unregistered name" }) };   // the resolver's 404
     return { ok: true, status: 200, json: async () => rec };
   }
   if (u.includes("/tx/submit")) { submits.push(JSON.parse(init?.body ?? "{}")); return { ok: true, status: 200, json: async () => ({ ok: true, txid: "0x" + "aa".repeat(32) }) }; }
@@ -66,7 +66,7 @@ installBridge({
   pending: () => [],
   history: () => [],
   sealedClaims: () => [],
-  cairnxNameRenewFee: (...a) => w.cairnxNameRenewFee(a[0]),
+  cairnxNameRenewQuote: (...a) => w.cairnxNameRenewQuote(a[0]),
   cairnxNameRenew: (...a) => w.cairnxNameRenew(a[0], a[1], a[2], a[3]),
   cairnxSetPrimary: (...a) => w.cairnxSetPrimary(a[0], a[1]),
 });

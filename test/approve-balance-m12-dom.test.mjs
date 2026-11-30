@@ -18,7 +18,7 @@ const { registry } = mountApproveWindow({
   pending: () => state.pending,
   balance: () => bal,
   history: () => [], sealedClaims: () => [], tokenFillQuote: () => null,
-  tip: () => 65_000, epoch: () => 2_166, tipFloor: () => 0, resolve: () => ({ ok: true }), unlock: () => true,
+  tip: () => 65_000, tipVia: () => ({ tip: 65_000, via: null }), epoch: () => 2_166, tipFloor: () => 0, resolve: () => ({ ok: true }), unlock: () => true,
 });
 globalThis.fetch = async (url) => { throw new Error("unexpected fetch: " + url); };
 const req = (id) => ({ id, method: "send", origin: "https://dapp.example", params: { to: TO, amount: 1_00000000, fee: 1_000_000 } });

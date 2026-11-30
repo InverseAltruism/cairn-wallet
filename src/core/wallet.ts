@@ -28,7 +28,8 @@ import { readNameRecordChecked, otherDefaultTrade, nameActSignVerdict, CONFIRM_O
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
-import { DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, originAllowed } from "./sources.js";
+import { DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, setUserHost, userServerHost } from "./sources.js";
+import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
@@ -44,7 +45,9 @@ import { foregroundFetch } from "./netgate.js";
 export interface PubAcct { addr: string; label: string; imported?: boolean }
 // An account label is display text in the popup and the approval window's signer line; one line of it is enough.
 export const MAX_LABEL = 40;
-export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null }
+/** The saved server as Settings shows it: its origin, what it serves, and whether the user put it first. */
+export type ServerStatus = { origin: string; layout: SavedServer["layout"]; provides: readonly string[]; first: boolean };
+export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null }
 
 // An in-memory account: its key + label, plus how it was created; `index` is its
 // BIP-44 derivation index (HD accounts), `imported` marks a raw-key account that is
@@ -188,10 +191,15 @@ export class Wallet {
     if (customs.some((u) => !rpcAllowed(u))) await this.store.set("customRpcs", customs.filter(rpcAllowed));
     // A stored API another release allowed and netFetch would refuse stays in the store, unread (a rollback finds it).
     const storedApi: unknown = await this.store.get("api"), storedTradeApi: unknown = await this.store.get("tradeApi");
-    this.api = typeof storedApi === "string" && originAllowed(storedApi) ? storedApi : DEFAULT_API;
-    this.tradeApi = typeof storedTradeApi === "string" && originAllowed(storedTradeApi) ? storedTradeApi : DEFAULT_TRADE_API;
+    this.api = typeof storedApi === "string" && fixedHostAllowed(storedApi) ? storedApi : DEFAULT_API;
+    this.tradeApi = typeof storedTradeApi === "string" && fixedHostAllowed(storedTradeApi) ? storedTradeApi : DEFAULT_TRADE_API;
     this.explorer = (await this.store.get("explorer")) || DEFAULT_EXPLORER;
     this.vaultIdNow = ((await this.store.get("vault")) as Vault | null)?.salt ?? null;
+    // A saved server joins the host list; with none saved the list is not touched. One saved under another vault (an
+    // older release's reset keeps the key) belongs to another wallet: it is deleted, never used.
+    const saved = parseSaved(await this.store.get(USER_SERVER_KEY));
+    if (saved && saved.vault === this.vaultIdNow) { this.server = saved; this.applyServer(); }
+    else if (saved) await this.writeServer();
     await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
   }
   /** The current vault's identifier (see vaultIdNow), read with no await; null with no vault. */
@@ -199,14 +207,56 @@ export class Wallet {
   // The SPV source reads block bodies from `rpc` and headers from `api`, so a changed endpoint drops it, and the
   // hint-set cache, whose header hashes came from it.
   async setRpc(u: string) { if (!rpcAllowed(u)) throw new Error(RPC_LOCAL_ERR); if (u !== this.rpc) this.endpointChanged(); this.rpc = u; await this.store.set("rpc", u); }
-  async setApi(u: string) { if (!originAllowed(u)) throw new Error("API " + API_LOCAL_ERR); if (u !== this.api) this.endpointChanged(); this.api = u; await this.store.set("api", u); }
+  async setApi(u: string) { if (!fixedHostAllowed(u)) throw new Error("API " + API_LOCAL_ERR); if (u !== this.api) this.endpointChanged(); this.api = u; await this.store.set("api", u); }
   // The dropped source is stopped: it requests and writes nothing more (namespv LiveSpvOpts.signal).
   private endpointChanged(): void { this.spvStop?.abort(); this.spvStop = null; this._spvSrc = null; this._spvLive = null; this.spvGen++; this.nameHints.clear(); this.servedNames.clear(); this.liftWatches.clear(); }
   async setTradeApi(u: string) {
-    if (u && !originAllowed(u)) throw new Error("trade API " + API_LOCAL_ERR);
+    if (u && !fixedHostAllowed(u)) throw new Error("trade API " + API_LOCAL_ERR);
     const next = u || DEFAULT_TRADE_API;
-    if (next !== this.tradeApi) this.servedNames.clear();   // a served answer belongs to the name service that gave it
+    // a served answer and its lift check belong to the name service that gave it
+    if (next !== this.tradeApi) { this.servedNames.clear(); this.liftWatches.clear(); }
     this.tradeApi = next; await this.store.set("tradeApi", this.tradeApi);
+  }
+  // The user's server (userserver.ts), saved only after a check recognised it; its host joins sources.ts's list.
+  private server: SavedServer | null = null;
+  // Every write of USER_SERVER_KEY runs on this one chain and stores `this.server` as it is when the write runs, so
+  // the store ends on the latest intent whatever order earlier calls finish in; reset() waits for it.
+  private serverChain: Promise<void> = Promise.resolve();
+  private writeServer(): Promise<void> {
+    const write = () => (this.server ? this.store.set(USER_SERVER_KEY, this.server) : this.store.del(USER_SERVER_KEY));
+    const run = this.serverChain.then(write, write);
+    const settle = (): void => undefined;   // the chain goes on either way; the caller gets `run` and its rejection
+    this.serverChain = run.then(settle, settle);
+    return run;
+  }
+  private applyServer(): void {
+    const s = this.server;
+    setUserHost(s ? userServerHost(s.origin, s.layout, s.provides) : null, s?.first === true);
+  }
+  /** The save check of Settings (popup-only). */
+  checkServer(u: unknown): Promise<ServerCheck> { return checkServer(String(u ?? "")); }
+  /** Saves the server a check found, never first. Every request issued after it returns goes to the new list. */
+  async setServer(given: unknown): Promise<void> {
+    this.server = savedOf(given, this.vaultIdNow);
+    this.applyServer();
+    this.endpointChanged();
+    await this.writeServer();
+  }
+  /** Puts the saved server first (only [X20]'s confirm passes true) or back after Cairn's servers (anything else);
+   *  popup-only. Refused with no server saved. Every request issued after it returns asks in the new order. */
+  async setServerFirst(on: unknown): Promise<void> {
+    if (!this.server) throw new Error("no server saved");
+    this.server = { ...this.server, first: on === true };
+    this.applyServer();
+    this.endpointChanged();
+    await this.writeServer();
+  }
+  /** Forgets the saved server; no request issued after it returns reaches it. */
+  async removeServer(): Promise<void> {
+    this.server = null;
+    this.applyServer();
+    this.endpointChanged();
+    await this.writeServer();
   }
   // User-added custom RPC URLs (for the header RPC switcher). Plain config, no secrets.
   async rpcList(): Promise<string[]> { return (await this.store.get("customRpcs")) || []; }
@@ -229,7 +279,9 @@ export class Wallet {
     const wallets: PubAcct[] = (await this.store.get("wallets")) || [];
     const active = this.accts ? this.active : (((await this.store.get("active")) as number) ?? 0);
     const addr = this.accts ? (this.accts[this.active]?.addr ?? null) : (wallets[active]?.addr ?? null);
-    return { hasVault: !!(await this.store.get("vault")), unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom: (await this.store.get("rpcMovedFrom")) || null };
+    const sv = this.server;
+    const server = sv ? { origin: sv.origin, layout: sv.layout, provides: [...sv.provides], first: sv.first } : null;
+    return { hasVault: !!(await this.store.get("vault")), unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom: (await this.store.get("rpcMovedFrom")) || null, server };
   }
 
   // Persist the in-memory accounts: re-seal the vault (fresh IV, same salt+key, incl.
@@ -459,7 +511,7 @@ export class Wallet {
 
   async lock(): Promise<void> {
     this.accts = null; this.vaultKey = null; this.salt = ""; this.iter = 0; this.mnemonic = null; this.nextIndex = 0;
-    this.servedNames.clear();
+    this.servedNames.clear(); this.liftWatches.clear();
     // W4 (AW-SEAL-LOCK-1): lock() no longer wipes the parked arrays. `pendingSeals` holds a PAID commit's
     // reveal nonce (already vault ciphertext at the park site) and `pendingHist` holds the parked history
     // rows behind the double-pay backstop; both are the only copy after a failed storage write, so an idle
@@ -641,7 +693,13 @@ export class Wallet {
   async epoch(): Promise<number | null> { try { return Math.floor((await node.tip(this.rpc)) / EPOCH_LEN); } catch { return null; } }
   // CLEARSIGN-FEE-1: exact tip for the clear-sign fee-sufficiency check on a dApp-built name registration/
   // renewal (epoch*30 is too coarse near a fee-gate boundary). Best-effort; null when offline.
-  async tip(): Promise<number | null> { try { return await node.tip(this.rpc); } catch { return null; } }
+  async tip(): Promise<number | null> { return (await this.tipVia()).tip; }
+  /** The tip and, when the user's server gave it, that server's origin (`via`), for a screen built from the tip to name
+   *  it ([M12]); popup and approval window only. */
+  async tipVia(): Promise<{ tip: number | null; via: string | null }> {
+    try { const t = await node.tipRead(this.rpc); return { tip: t.height, via: t.by?.role === "user" ? t.by.origin : null }; }
+    catch { return { tip: null, via: null }; }
+  }
   // The persisted tip floor, advanced only by namespv floorAdvance after a successful sync. Guards clamp the
   // served tip up with it so a deflating RPC cannot roll the wallet's view of the chain back below a height
   // it synced. A fresh install reads 0, so the floor raises nothing until the first sync; the offer-id fill
@@ -650,10 +708,12 @@ export class Wallet {
   async tipFloor(): Promise<number> { try { return heightOf(Number(await this.store.get("spvNodeTipFloor"))); } catch { return 0; } }
   // The name-fee pricing tip at both build sites: cairnx.ts feePricingTip over the served tip, the stored floor and the
   // lowest chain height; null when neither the served tip nor the floor is usable (the sites refuse then).
-  private async pricingTip(): Promise<number | null> {
-    const raw = await node.tip(this.rpc);
+  private async pricingTip(): Promise<number | null> { return (await this.pricingTipVia()).tip; }
+  // pricingTip with the served tip's `via` (tipVia): the renew review names the user's server when it gave the tip.
+  private async pricingTipVia(): Promise<{ tip: number | null; via: string | null }> {
+    const raw = await node.tipRead(this.rpc);
     const floor = await this.tipFloor();
-    return feePricingTip(raw, floor, lowestChainHeight(floor));
+    return { tip: feePricingTip(raw.height, floor, lowestChainHeight(floor)), via: raw.by?.role === "user" ? raw.by.origin : null };
   }
   async propose(p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee?: number; outputs?: { to: string; value: number }[] }) {
     // B9: an omitted fee signs defaultFeeFor("propose"); the node-enforced MIN_FEE_PROPOSE floor the
@@ -904,7 +964,8 @@ export class Wallet {
   };
   // The latest verification's check toward the [A18] lift, per name; cleared with the served answers.
   private liftWatches = new Map<string, LiftWatch>();
-  // The served answer per name, from the latest resolve of it only (`seq`); cleared on an endpoint change and on lock.
+  // The served answer per name, from the latest resolve of it only (`seq`); cleared on an endpoint or name-service
+  // change and on lock.
   private servedNames = new Map<string, { seq: number; served: ServedName | null }>();
   private servedSeq = 0;
   // What the send review shows while resolveName runs (popup-only, READ_ONLY_METHODS): the served answer once it
@@ -993,13 +1054,14 @@ export class Wallet {
   }
   // v1.8: the height-gated renewal fee priced at the CURRENT tip; for the popup's pre-spend estimate, so
   // the displayed cost matches what cairnxNameRenew will actually sign (WL-V18-1). Returns base units.
-  async cairnxNameRenewFee(name: string): Promise<number> {
+  /** The renewal fee the review shows, and `via`: the user's server's origin when it gave the tip it was priced at. */
+  async cairnxNameRenewQuote(name: string): Promise<{ fee: number; via: string | null }> {
     // Priced at pricingTip (feePricingTip), as the sign site below and the review warning are. With no usable tip it
     // refuses: a height of 0 prices the cheapest tier, and the resolver rejects an underpaid record after the fee left.
-    const tip = await this.pricingTip();
+    const { tip, via } = await this.pricingTipVia();
     if (tip == null) throw new RangeError("cannot price this renewal: no usable chain tip (the node returned no valid height). Nothing was signed.");
     const fee = nameRegFee(name, buildFeeHeight(tip));
-    return fee > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(fee);
+    return { fee: fee > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(fee), via };
   }
   // The name's state at the sign, read the way the approval window reads it (namegate.ts), so a renew or set primary
   // reviewed before the name turned pending, lapsed or changed owner is refused instead of paying a fee for a no-op.
@@ -1018,11 +1080,11 @@ export class Wallet {
     const me = this.addr();
     const nameRead = this.readNameForAct(name);   // in flight beside the tip read below
     const built = buildNameRenew({ name });
-    // The same pricing as cairnxNameRenewFee.
+    // The same pricing as cairnxNameRenewQuote.
     const tip = await this.pricingTip();
     // W5 (Q-02): the null refusal at the BUILD site is the one that matters. Without it a degenerate tip
     // read prices the cheapest tier and this method signs a treasury output the resolver rejects: the fee
-    // burns. See cairnxNameRenewFee above and the helper's own comment for why 0 is not an option.
+    // burns. See cairnxNameRenewQuote above and the helper's own comment for why 0 is not an option.
     if (tip == null) throw new RangeError("cannot price this renewal: no usable chain tip (the node returned no valid height). Nothing was signed.");
     const liveFee = nameRegFee(name, buildFeeHeight(tip));  // v1.8: height-gated; V18-1 boundary-safe build pricing
     if (liveFee > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("renewal fee too large for the UI");
@@ -1228,7 +1290,7 @@ export class Wallet {
   // Wipe ALL wallet state; every account's vault, history, and sealed-claim
   // preimages; so a freshly-created wallet can't surface a prior owner's data.
   // RESET-RESURRECT (fund-safety red-team + P75-6): the wipe must not race ANY parked write. It is
-  // serialized behind ALL THREE write chains (vault, history, seals); lock() above nulled
+  // serialized behind every write chain (vault, history, seals, the saved server); lock() above nulled
   // this.accts, and every chained WRITE callback bails on !this.accts (history's `annotate`, which
   // writes while locked, bails on `wiped`, set first below), so nothing queued after this point can
   // land, and everything queued before it settles before the deletes run. doReset() below clears the
@@ -1238,22 +1300,24 @@ export class Wallet {
   async reset(): Promise<void> {
     this.wiped = true;
     this.vaultIdNow = null;
-    // The header source, its hints and the session pin belong to the vault being reset.
+    // The header source, its hints, the session pin and the saved server belong to the wallet being reset.
+    this.server = null;
+    this.applyServer();
     this.endpointChanged();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
     try { await this.session?.del("spvRuleH"); } catch (e) { console.warn("[wallet] rule H record not cleared at reset:", e); }
     const wallets: PubAcct[] = (await this.store.get("wallets")) || [];
     await this.lock();
     const wipe = () => this.doReset(wallets);
-    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain]).then(wipe);
+    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain]).then(wipe);
     const settled = run.then(() => {}, () => {});
-    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled;
+    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled;
     return run;
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
-    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent"]) await this.store.del(k);
+    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY]) await this.store.del(k);
   }
 }

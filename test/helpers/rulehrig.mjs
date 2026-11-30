@@ -35,7 +35,8 @@ export const resetClock = () => { clock = NOW; };
 
 export const R = { rowOn: (h) => (h <= SEAL_TOP ? row(h) : null) };
 export const F = await genChain(C, { fork: FORK, tip: 147010, spacing: 1440 });
-export const host = (port, zone, machine, role = "default", clearsMarks = false) => ({ origin: `http://127.0.0.1:${port}`, zone, machine, role, clearsMarks });
+// A host of cairn's layout serving every family (sources.ts Host), as setUserHost stores a saved server by default.
+export const host = (port, zone, machine, role = "default", clearsMarks = false) => ({ origin: `http://127.0.0.1:${port}`, zone, machine, role, clearsMarks, layout: "cairn", provides: ["rpc", "headers", "names"] });
 export const A1 = host(2611, "a.test", "m1", "default", true), A2 = host(2612, "a.test", "m2"), B = host(2613, "b.test", "mb"), U = host(2614, "u.test", "mu", "user");
 
 export const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
