@@ -911,6 +911,17 @@ export function proposeFeeRefusal(fee: unknown): Refusal | null {
   if (bad) return bad;
   return (fee as number) < MIN_FEE_PROPOSE ? { code: "FEE_TOO_LOW", error: `a proposal's fee must be at least ${fmtCsd(MIN_FEE_PROPOSE)}, the minimum the network takes` } : null;
 }
+// The planned key-record topic of the post-quantum rule change, matched as the node will match it: the domain's bytes
+// equal to these, nothing looser. A record there can hand the address to another key at the switch-on height, the
+// first valid one made before it counts, and no honest record in it is anything a page or a post needs, so the engine
+// signs none (the wallet's own key record will be a function of its own). A consensus constant csd-sdk does not export
+// yet: replace this with its constant once it does, and re-declare nothing else of the rule here.
+const KEY_RECORD_DOMAIN = "csd.key";
+/** The refusal of a proposal in that topic, given the domain as it is signed (a seal's after sealFields trims it).
+ *  proposeRefusal runs it first, and prequeue.ts runs it on a page's seal, so both paths refuse the same requests. */
+export function keyRecordRefusal(domain: unknown): Refusal | null {
+  return domain === KEY_RECORD_DOMAIN ? { code: "KEY_RECORD_REFUSED", error: "this wallet does not sign records in the csd.key domain: such a record can hand this address and everything it holds to another key" } : null;
+}
 /** Why the engine refuses a proposal's parameters, before it selects a coin, or null. background.ts asks the same
  *  function before it queues a page's propose, so the window never opens for a request the signer would refuse
  *  (test/propose-prequeue.test.mjs). A malformed payloadHash or expiresEpoch would otherwise throw in the codec or wrap
@@ -920,6 +931,8 @@ export function proposeFeeRefusal(fee: unknown): Refusal | null {
  *  coins. The node's other Propose rules (an empty domain or uri, an all-zero payload hash) are not in csd-sdk, and the
  *  wallet does not re-declare consensus: the node refuses those at submit, with nothing spent. */
 export function proposeRefusal(p: { domain: unknown; payloadHash: unknown; uri: unknown; expiresEpoch: unknown; fee: unknown; outputs: { to: string; value: number }[] }): Refusal | null {
+  const key = keyRecordRefusal(p.domain);
+  if (key) return key;
   if (!isText(p.payloadHash, TXID_RE)) return { code: "BAD_REQUEST", error: "payloadHash must be a 0x… 32-byte hash" };
   if (!Number.isSafeInteger(p.expiresEpoch) || (p.expiresEpoch as number) < 0) return { code: "BAD_REQUEST", error: "expiresEpoch must be a non-negative safe integer" };
   const text = byteCapRefusal("domain", p.domain, MAX_DOMAIN_BYTES) ?? byteCapRefusal("uri", p.uri, MAX_URI_BYTES);

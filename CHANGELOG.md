@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- The wallet no longer signs a proposal in the domain `csd.key`, for a website or for its own posts and seals. That
+  domain holds the network's planned key records: from the height at which the post-quantum rule change switches on,
+  an address with a key record is spent only with the key its record commits to, and the first valid key record an
+  address makes before that height is the one that counts. A website could ask for a proposal there naming its own
+  key, and the approval window showed it as a record the wallet does not interpret. A website's request is now
+  answered `KEY_RECORD_REFUSED` before any window opens, a proposal or a seal (a seal's domain counts as the wallet
+  signs it, trimmed), and nothing is signed; the wallet's own post or seal there is refused at once, before any
+  request. The domain is matched byte for byte, as the node matches it; `CSD.KEY` or `csd.keys` are other domains and
+  are not refused. A key record of the wallet's own, for the address it holds, is a later change with its own screen.
+
 ## 0.3.6
 
 - When every read of Cairn's servers has failed for 7 days of use, the last one included, the main screen says "Cairn's

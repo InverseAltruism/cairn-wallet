@@ -527,7 +527,7 @@ function queueDappRequest(origin: string, method: string, params: any): Promise<
   // A request the wallet would refuse after the user approved it is refused now, before anyone is asked, by the
   // function the signer refuses it with (core/prequeue.ts).
   const bad = prequeueRefusal(method, params, origin);
-  if (bad) return Promise.resolve({ ok: false, code: "BAD_REQUEST", error: bad });
+  if (bad) return Promise.resolve({ ok: false, code: bad.code, error: bad.error });
   const fillTarget = fillTargetOf(method, params);
   const holder = fillTarget ? fillHolds.get(fillTarget) : undefined;
   if (holder) {
