@@ -1,16 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.3.7
 
-- The wallet no longer signs a proposal in the domain `csd.key`, for a website or for its own posts and seals. That
-  domain holds the network's planned key records: from the height at which the post-quantum rule change switches on,
-  an address with a key record is spent only with the key its record commits to, and the first valid key record an
-  address makes before that height is the one that counts. A website could ask for a proposal there naming its own
-  key, and the approval window showed it as a record the wallet does not interpret. A website's request is now
-  answered `KEY_RECORD_REFUSED` before any window opens, a proposal or a seal (a seal's domain counts as the wallet
-  signs it, trimmed), and nothing is signed; the wallet's own post or seal there is refused at once, before any
-  request. The domain is matched byte for byte, as the node matches it; `CSD.KEY` or `csd.keys` are other domains and
-  are not refused. A key record of the wallet's own, for the address it holds, is a later change with its own screen.
+- The wallet no longer signs anything in the domain `csd.key`. That domain holds the key records of the network's
+  planned post-quantum rules: once those rules switch on, an address with a key record can be spent only with the key
+  the record names, and the first valid record counts. A website could ask the wallet to sign one naming the website's
+  own key, which would hand it the address and everything it holds; the approval window showed it only as a record the
+  wallet does not interpret. Such a request, a proposal or a seal, is now refused with `KEY_RECORD_REFUSED` before any
+  window opens, and nothing is signed. The wallet's own posts and seals in that domain are refused too. The domain must
+  match exactly, as on the network (a seal's domain as it is signed, without the spaces around it): `CSD.KEY` or `csd.keys` are other domains and still sign. A key record for your own
+  address is a later change with its own screen.
 
 ## 0.3.6
 
