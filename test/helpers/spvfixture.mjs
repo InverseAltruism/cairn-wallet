@@ -194,6 +194,6 @@ export function splitSource(live, synthetic, top = 32767) {
     headerSource: live.headerSource,
     prepare: (h) => synthetic.prepare(h),
     blockAt: (h) => (h <= top ? live.blockAt(h) : synthetic.blockAt(h)),
-    prevoutScriptPubkey: async (t, v) => (String(t).toLowerCase() === OFFER.prevout.txid ? live.prevoutScriptPubkey(t, v) : synthetic.prevoutScriptPubkey(t, v)),
+    prevoutTx: async (t, v) => (String(t).toLowerCase() === OFFER.prevout.txid ? live.prevoutTx(t, v) : synthetic.prevoutTx(t, v)),
   };
 }

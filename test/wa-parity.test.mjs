@@ -96,7 +96,7 @@ function fillSource(blocks, tip) {
       const txs = blocks.get(height) ?? [FILLER];
       return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(txs) };
     },
-    async prevoutScriptPubkey(prevTxid) { return prevoutFor(prevTxid); },
+    async prevoutTx(prevTxid) { return prevoutFor(prevTxid); },
   };
 }
 const worldOf = (placements) => { const b = new Map(); for (const { height, tx } of placements) (b.get(height) ?? b.set(height, []).get(height)).push(tx); return b; };

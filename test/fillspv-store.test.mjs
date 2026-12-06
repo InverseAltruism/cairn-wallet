@@ -47,7 +47,7 @@ const window = {
     const txs = blocks.get(h) ?? [FILLER];
     return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(txs) };
   },
-  async prevoutScriptPubkey(t) { return prevoutFor(t); },
+  async prevoutTx(t) { return prevoutFor(t); },
 };
 const fillIo = async (live) => liveFillSpvSource({
   rpcBase: PROXY, headersBase: API, spvSource: splitSource(live, window),

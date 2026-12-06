@@ -112,7 +112,7 @@ console.log("Wallet.confirmName skip (no merkle on the cheap path):");
   w.nameSpvForTest = {
     prepare: async () => ({ verifiedTip: 33800, nodeTip: 33800 }),
     blockAt: async () => { merkleHits.n++; throw new Error("merkle must not run on skip"); },
-    prevoutScriptPubkey: async () => { merkleHits.n++; throw new Error("prevout must not run on skip"); },
+    prevoutTx: async () => { merkleHits.n++; throw new Error("prevout must not run on skip"); },
     hashAt: async (h) => HASHES[h] ?? null,
   };
   let claimOf = () => TARGET;

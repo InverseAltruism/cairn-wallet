@@ -9,7 +9,7 @@
 // module-scoped; each tsx test file is its own process, so the registry is naturally isolated per file.
 import { TREASURY_ADDR } from "../src/core/cairnx.js";
 import { signSighash, buildScriptSig, addrFromPriv } from "../src/core/csdtx.js";
-import { txid as ctxid, sighash as vSighash, merkleRoot, rpcTxToTx, countOtherHoldsAtGrant, parseRecord, type RpcTxJson } from "../src/vendor/cairnx-spv.js";
+import { txid as ctxid, sighash as vSighash, merkleRoot, rpcTxToTx, countOtherHoldsAtGrant, parseRecord, type RpcTxJson, type Tx } from "../src/vendor/cairnx-spv.js";
 
 // Re-export the building blocks so a test imports its whole rig surface from here (one import line).
 export { buildNameClaim, buildNameSet, buildNameXfer, buildNameProfile, TREASURY_ADDR } from "../src/core/cairnx.js";
@@ -39,10 +39,23 @@ export interface Placement { height: number; tx: RpcTxJson }
 interface Built { uri: string; payloadHash: string }
 interface Output { to: string; value: number }
 
-// prevTxid(lowercase) -> 0x scriptPubkey of that outpoint (the H3 prevout-ownership oracle)
-const PREVOUTS = new Map<string, string>();
+// prevTxid(lowercase) -> the source tx that created that coin (the prevout-ownership oracle)
+const PREVOUTS = new Map<string, Tx>();
 let _utxoSeq = 0;
-export const prevoutFor = (t: unknown): string | null => PREVOUTS.get(String(t).toLowerCase()) ?? null;
+export const prevoutFor = (t: unknown): Tx | null => PREVOUTS.get(String(t).toLowerCase()) ?? null;
+// A unique source tx whose output 0 pays `owner`, registered for prevoutFor; returns its txid, the prevTxid of a
+// record that spends that coin.
+export function newCoin(owner: string): string {
+  const src: Tx = {
+    version: 1, locktime: 0,
+    inputs: [{ prevTxid: "0x" + (++_utxoSeq).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" }],
+    outputs: [{ value: 1, scriptPubkey: String(owner).toLowerCase() }],
+    app: { type: "None" },
+  } as Tx;
+  const id = ctxid(src).toLowerCase();
+  PREVOUTS.set(id, src);
+  return id;
+}
 
 export const pick = (b: Built): Built => ({ uri: b.uri, payloadHash: b.payloadHash });
 export const feeOut = (v: number = REG_FEE): Output[] => [{ to: TREASURY_ADDR, value: v }];
@@ -77,8 +90,7 @@ export const FILLER = nodeTx({ version: 1, locktime: 0, inputs: [{ prev_txid: "0
 // OWN coin (the honest case), and `prevScriptPubkey` overrides it to simulate a swapped scriptSig.
 export function proposeTx(p: { uri: string; payloadHash: string; expiresEpoch?: number; priv: string; outputs?: Output[]; prevScriptPubkey?: string; domain?: string }): RpcTxJson {
   const { uri, payloadHash, expiresEpoch = 9_999_999, priv, outputs = [], prevScriptPubkey, domain = CAIRNX_DOMAIN } = p;
-  const prevTxid = "0x" + (++_utxoSeq).toString(16).padStart(64, "0"); // a unique, real-looking prevout per tx
-  PREVOUTS.set(prevTxid.toLowerCase(), String(prevScriptPubkey ?? addrFromPriv(priv)).toLowerCase());
+  const prevTxid = newCoin(prevScriptPubkey ?? addrFromPriv(priv)); // a unique coin per tx
   const in0 = { prevTxid, vout: 0, scriptSig: "0x" };
   const tx = {
     version: 1, locktime: 0,
@@ -101,8 +113,7 @@ export function proposeTx(p: { uri: string; payloadHash: string; expiresEpoch?: 
 // default the signer spends their OWN coin, and `prevScriptPubkey` overrides it to simulate a swapped scriptSig.
 export function attestTx(p: { proposalId: string; score: number; confidence?: number; priv: string; outputs?: Output[]; prevScriptPubkey?: string }): RpcTxJson {
   const { proposalId, score, confidence = 0, priv, outputs = [], prevScriptPubkey } = p;
-  const prevTxid = "0x" + (++_utxoSeq).toString(16).padStart(64, "0");
-  PREVOUTS.set(prevTxid.toLowerCase(), String(prevScriptPubkey ?? addrFromPriv(priv)).toLowerCase());
+  const prevTxid = newCoin(prevScriptPubkey ?? addrFromPriv(priv));
   const in0 = { prevTxid, vout: 0, scriptSig: "0x" };
   const tx = {
     version: 1, locktime: 0,
@@ -142,7 +153,7 @@ export function source(
 ): {
   prepare(): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number }>;
   blockAt(height: number): Promise<{ merkle: string; body: string }>;
-  prevoutScriptPubkey(prevTxid: string): Promise<string | null>;
+  prevoutTx(prevTxid: string): Promise<Tx | null>;
 } {
   // floorTip (WALLET-LAPSE-TIP-1): the persisted, trusted-across-sessions tip high-water used ONLY to
   // corroborate a lease-lapse verdict. Omitted ⇒ uncorroborated (a single-source lapse degrades to caution).
@@ -156,7 +167,7 @@ export function source(
       if (tamperMerkle === height) merkle = "0x" + "ff".repeat(32);
       return { merkle, body: nodeBlockBody(txs) };
     },
-    async prevoutScriptPubkey(prevTxid: string) { return prevoutFor(prevTxid); }, // H3 prevout-ownership oracle
+    async prevoutTx(prevTxid: string) { return prevoutFor(prevTxid); }, // the prevout-ownership oracle
   };
 }
 

@@ -59,7 +59,7 @@ function mkSource(blocks, tip, serve = (_h, txs) => txs) {
       const txs = blocks.get(height) ?? [FILLER];
       return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(serve(height, txs)) };
     },
-    async prevoutScriptPubkey(prevTxid) { return prevoutFor(prevTxid); },
+    async prevoutTx(prevTxid) { return prevoutFor(prevTxid); },
   };
 }
 // Serve block `height` with the tx `targetId` mutated; `otherId` is another tx's id in that block.

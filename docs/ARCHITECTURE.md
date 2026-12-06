@@ -483,8 +483,11 @@ Beside it:
   `bindBlockBody`: exact parse of the served `/block` text, a transaction not written as the node writes it refused
   as a body mismatch (its `txid` field absent or not the id the body hashes to, a hash, address or script not `0x`
   and lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
-  repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over csd-crypto `authorOf`: the owner of the coin
-  input 0 spends, test/namespv-fillspv-parity.test.mjs), signer recovery, the coinbase test, `paidTo` and the event
+  repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over csd-crypto `recordAuthor` with the block's
+  height and H, `PQ_HEIGHT`, null while no height is named: the owner of the coin input 0 spends, below H only when
+  input 0 is that owner's signature, test/namespv-fillspv-parity.test.mjs, and from H whatever the signature area
+  holds, test/spv-author-from-h.test.mjs; the source's `prevoutTx` returns the spent coin's source transaction, whose
+  txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the event
   mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
   test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks; the two forms where
   they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason

@@ -12,7 +12,7 @@
 //   per block touched: fetch it, rebuild EVERY tx, require merkleRoot(txids) == the PoW-verified
 //                      header's merkle root (so a lying node can't omit/alter/add a committed tx body),
 //                      then bind each relevant tx's author to the owner of the coin its first input
-//                      spends (authorOf: the merkle root does NOT commit the scriptSig, so a valid
+//                      spends (recordAuthor: the merkle root does NOT commit the scriptSig, so a valid
 //                      signature alone names no author) and reconstruct the resolver ChainEvent.
 //   then: resolve(events, verifiedTip).names[name]; the audited resolver, byte-for-byte.
 //
@@ -32,7 +32,7 @@
 // keeps a loud caution for high-value sends; the COMPLETENESS cure is a second-source / multi-resolver
 // cross-check (doc 34 §6 follow-on), still unbuilt. Everything here fails CLOSED: any gap, mismatch, or
 // error returns verified:false with a reason; never a false pass against FABRICATION.
-import { rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, nameCommit, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord } from "../vendor/cairnx-spv.js";
+import { rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, nameCommit, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord, type Tx } from "../vendor/cairnx-spv.js";
 import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
 import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, replacedFact, REPLACED_DEPTH, REPLACED_SPAN, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
@@ -197,13 +197,12 @@ export interface SpvSource extends Partial<HostChecks> {
   blockAt(height: number): Promise<{ merkle: string; body: string }>;
   /** The block read with the bind inside the host loop (spvbind.ts BlockReader); absent on a one-host source. */
   blockFromHosts?<T>(height: number, take: (got: BlockRead) => Promise<Taken<T>>): Promise<T>;
-  // NSPV-SIGSUB-1 (H3): resolve the scriptPubkey of a record's spent prevout, BOUND to its txid; the
-  // fetched source tx must recompute to `prevTxid` (the consensus txid commits its outputs incl. scriptPubkey),
-  // reusing the TXB-1 fetch+recompute pattern. Lets replayName require that the recovered signer actually OWNS
-  // the coin it spends (mirroring consensus / BIP-174), so a hostile node can't swap in a foreign valid
-  // scriptSig to re-attribute a record. Returns the 0x-prefixed 20-byte scriptPubkey, or null on any
-  // mismatch / unavailable / malformed body → the caller fails CLOSED.
-  prevoutScriptPubkey(prevTxid: string, vout: number): Promise<string | null>;
+  // The transaction that created a record's spent coin, whose txid recomputes to `prevTxid` (the txid commits its
+  // outputs), for the author bind (spvbind.ts bindSigner, which recomputes it again); null on any mismatch,
+  // unavailable or malformed body, and the caller fails CLOSED.
+  prevoutTx(prevTxid: string): Promise<Tx | null>;
+  /** H for this source's chain (spvbind.ts PrevoutReader); production sources leave it absent. */
+  readonly pqHeight?: number | null;
   // 0.2.70: network-free reads of the already-verified header chain. Confirm-time hint-set
   // skip uses hashAt to refuse a skip when the local header at a hinted height has moved
   // (reorg / reseed). Omitted on synthetic sources that do not carry headers.
@@ -368,7 +367,7 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
       // NSPV-SIGSUB-1 (H3): the signer must own the coin the record spends; each refusal keeps its own reason. A
       // signer only an altered body gives (bodyAltered) is a block the wallet asked for and did not get from any host,
       // so it is short (test/spv-body-hosts.test.mjs).
-      const author = bound.signers.get(id.toLowerCase()) ?? await bindSigner(tx, src);
+      const author = bound.signers.get(id.toLowerCase()) ?? await bindSigner(tx, src, height);
       if (!author.ok) {
         const why = author.kind === "unsigned" ? "couldn't be authenticated (not a signed cairnx record)"
           : author.kind === "no-input" ? "has no spendable authenticating input"
@@ -1899,21 +1898,16 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     },
     async hashAt(height: number) { return (await headerOrNull(height))?.hash ?? null; },
     async merkleAt(height: number) { return (await headerOrNull(height))?.merkle ?? null; },
-    // NSPV-SIGSUB-1 (H3): fetch a record's spent prevout and bind it to its txid exactly as verifyInputValues
-    // (TXB-1) does; fetch the source tx, recompute its consensus txid, and require it == prevTxid (the txid
-    // commits every output incl. its 20-byte scriptPubkey). A hostile node cannot serve a fake body whose
-    // recomputed txid still matches the outpoint. Returns the 0x scriptPubkey, or null (→ fail-closed) on any
-    // missing / not-yet-mined / mismatched / malformed body. Same untrusted-node read path as blockAt.
+    // A spent coin's source tx, read like verifyInputValues (TXB-1) reads one: its consensus txid must recompute to
+    // prevTxid, so a hostile node cannot serve a fake body for the outpoint. Same untrusted-node read path as blockAt.
     // A proven read: a host whose body is missing or does not recompute is no proof, and the next host is asked.
-    async prevoutScriptPubkey(prevTxid: string, vout: number) {
-      const got = await down<string>("proven", nodeHosts, rpcBase, RPC_PATH, async (base) => {
+    async prevoutTx(prevTxid: string) {
+      const got = await down<Tx>("proven", nodeHosts, rpcBase, RPC_PATH, async (base) => {
         try {
           const body = (await clientsAt(base).client.tx(prevTxid))?.tx;
           if (!body) return { wrong: "proof" };
           const tx = rpcTxToTx(body);
-          if (String(ctxid(tx)).toLowerCase() !== String(prevTxid).toLowerCase()) return { wrong: "proof" }; // forged source body
-          const a = String(tx.outputs?.[vout]?.scriptPubkey ?? "").toLowerCase().replace(/^0x/, "");
-          return /^[0-9a-f]{40}$/.test(a) ? { answer: "0x" + a } : { wrong: "proof" };
+          return String(ctxid(tx)).toLowerCase() === String(prevTxid).toLowerCase() ? { answer: tx } : { wrong: "proof" }; // forged source body
         } catch (e) { return replyOfError(e); }
       });
       return got?.value ?? null;

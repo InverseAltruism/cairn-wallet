@@ -101,7 +101,7 @@ check(`a listed fill whose signature is not the coin owner's, one host: a block 
     const base = source(blocks, TIP);
     // the read of each coin in `failOnce` fails the first time (a timeout, a node without the old tx), as the live
     // reader's null does
-    wal.nameSpvForTest = { ...base, async prevoutScriptPubkey(t, v) { return failOnce.delete(String(t).toLowerCase()) ? null : base.prevoutScriptPubkey(t, v); } };
+    wal.nameSpvForTest = { ...base, async prevoutTx(t, v) { return failOnce.delete(String(t).toLowerCase()) ? null : base.prevoutTx(t, v); } };
     return { wal, addr: String(addr).toLowerCase() };
   };
   const buyRest = async (wal) => {

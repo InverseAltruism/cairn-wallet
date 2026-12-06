@@ -131,7 +131,7 @@ async function walletOn(st, { seals = true } = {}) {
     const writes = [];
     const store = { ...st, write: (x) => { writes.push(x); if (x.replaced) written.push(structuredClone(x.replaced)); return st.write(x); } };
     const s = await C.liveSpvSource({ ...o, store: async () => store, legacy: undefined, ...(seals ? {} : { sealKey: undefined }) });
-    const src = { ...s, prevoutScriptPubkey: async (p, v) => prevoutFor(p) ?? s.prevoutScriptPubkey(p, v) };
+    const src = { ...s, prevoutTx: async (p, v) => prevoutFor(p) ?? s.prevoutTx(p, v) };
     w.sources.push({ src, writes, signal: o.signal });
     return src;
   };

@@ -100,7 +100,7 @@ try {
   console.log("5. the user's server first says the lease lapsed and gives no address; the check cannot settle");
   {
     setUserHost(U, true);
-    const offline = { prepare: async () => { throw new Error("light client offline"); }, blockAt: async () => { throw new Error("offline"); }, prevoutScriptPubkey: async () => null };
+    const offline = { prepare: async () => { throw new Error("light client offline"); }, blockAt: async () => { throw new Error("offline"); }, prevoutTx: async () => null };
     w.nameSpvForTest = offline;
     const a = await lookup({ "U resolve": { lapsed: true }, "U history": history, "A1 resolve": { addr: A, owner: A }, "A1 history": history, "A2 history": history });
     const lines = a.r.ok ? nameRecipient("nova", a.r).badge : "";

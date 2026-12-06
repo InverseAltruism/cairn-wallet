@@ -324,7 +324,7 @@ function fillSource(blocks, tip) {
       const txs = blocks.get(height) ?? [FILLER];
       return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(txs) };
     },
-    async prevoutScriptPubkey(prevTxid) { return prevoutFor(prevTxid); },
+    async prevoutTx(prevTxid) { return prevoutFor(prevTxid); },
   };
 }
 const worldOf = (placements) => { const b = new Map(); for (const { height, tx } of placements) (b.get(height) ?? b.set(height, []).get(height)).push(tx); return b; };
@@ -425,7 +425,7 @@ const fcTxFor = (offerId = LOID, priv = meKey) => proposeTx({ ...pick(fclaim({ o
   // instrument the prevout seam: record every prevout the scan fetches
   const prevoutCalls = [];
   const base = fillSource(blocks, TIP);
-  const instrumented = { ...base, prevoutScriptPubkey: async (t, v) => { prevoutCalls.push(String(t).toLowerCase()); return base.prevoutScriptPubkey(t, v); } };
+  const instrumented = { ...base, prevoutTx: async (t, v) => { prevoutCalls.push(String(t).toLowerCase()); return base.prevoutTx(t, v); } };
   const io = await liveFillSpvSource({ rpcBase: "http://x", headersBase: "http://x", spvSource: instrumented, hints: { offerId: LOID, fclaimTxid: ctxid(rpcTxToTx(fill)), me: ME, offerHeight: H0 + 2 } });
   check("D1: a live legacy me-hold NEVER counts toward the cap (the scan+count is deleted)", io.myLiveHoldsAtGrant === 0);
   check("D1: the prevout seam is never queried for a legacy claim's coin (the hostile-minable fetch is gone)", !prevoutCalls.some((t) => legacyPrevouts.includes(t)));
@@ -829,7 +829,7 @@ check(`MUTATION[denied-fclaim guard removed]: the forgery now SUBMITS (proves th
   let inFlight = 0, maxInFlight = 0;
   const counting = {
     prepare: () => base.prepare(),
-    prevoutScriptPubkey: (p) => base.prevoutScriptPubkey(p),
+    prevoutTx: (p) => base.prevoutTx(p),
     async blockAt(height) {
       fetched.push(height);
       inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
@@ -858,7 +858,7 @@ check(`MUTATION[denied-fclaim guard removed]: the forgery now SUBMITS (proves th
   const tamperH = TIP - 3;   // mid-window, well inside [fclaimHeight - SCAN, tip]
   const tampering = {
     prepare: () => base.prepare(),
-    prevoutScriptPubkey: (p) => base.prevoutScriptPubkey(p),
+    prevoutTx: (p) => base.prevoutTx(p),
     async blockAt(height) {
       const b = await base.blockAt(height);
       if (height === tamperH) return { merkle: "0x" + "ee".repeat(32), body: b.body };   // real body, wrong root

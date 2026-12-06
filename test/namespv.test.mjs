@@ -119,7 +119,7 @@ console.log("XREPO-1 name verifier (real signed txs + synthetic PoW-verified blo
   const blocks = new Map([[33700, txs]]);
   const hints = [{ txid: ctxid(rpcTxToTx(claimTx)), height: 33700, pos: 0 }];
   // a source that serves the real (filler-padded) tx-set + its true merkle
-  const src = { async prepare() { return { verifiedTip: 33800, nodeTip: 33800 }; }, async blockAt() { return { merkle, body: nodeBlockBody(txs) }; }, async prevoutScriptPubkey(t) { return prevoutFor(t); } };
+  const src = { async prepare() { return { verifiedTip: 33800, nodeTip: 33800 }; }, async blockAt() { return { merkle, body: nodeBlockBody(txs) }; }, async prevoutTx(t) { return prevoutFor(t); } };
   // only a claim (no nset) ⇒ addr defaults to owner A
   const r = await unionOne(NAME, { addr: A, owner: A }, hints, src);
   ok("an app-less filler tx in a hinted block does NOT break verification (no throw)", r.verified === true && r.owner === A);
