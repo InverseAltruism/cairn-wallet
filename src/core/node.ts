@@ -913,7 +913,7 @@ export function proposeFeeRefusal(fee: unknown): Refusal | null {
 }
 // The planned key-record topic of the post-quantum rule change, matched as the node will match it: the domain's bytes
 // equal to these, nothing looser. A record there can hand the address to another key at the switch-on height, the
-// first valid one made before it counts, and no honest record in it is anything a page or a post needs, so the engine
+// first valid record counts, and no honest record in it is anything a page or a post needs, so the engine
 // signs none (the wallet's own key record will be a function of its own). A consensus constant csd-sdk does not export
 // yet: replace this with its constant once it does, and re-declare nothing else of the rule here.
 const KEY_RECORD_DOMAIN = "csd.key";

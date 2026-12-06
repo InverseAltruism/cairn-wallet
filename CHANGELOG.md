@@ -8,8 +8,8 @@
   own key, which would hand it the address and everything it holds; the approval window showed it only as a record the
   wallet does not interpret. Such a request, a proposal or a seal, is now refused with `KEY_RECORD_REFUSED` before any
   window opens, and nothing is signed. The wallet's own posts and seals in that domain are refused too. The domain must
-  match exactly, as on the network (a seal's domain as it is signed, without the spaces around it): `CSD.KEY` or `csd.keys` are other domains and still sign. A key record for your own
-  address is a later change with its own screen.
+  match exactly, as on the network (a seal's domain as it is signed, without the spaces around it): `CSD.KEY` or
+  `csd.keys` are other domains and still sign. A key record for your own address is a later change with its own screen.
 
 ## 0.3.6
 
