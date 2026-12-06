@@ -912,9 +912,18 @@ export class Wallet {
     return r;
   }
 
+  // A post or a seal in the planned key-record topic is refused before any read or key use, with node.propose's own
+  // refusal (node.ts keyRecordRefusal), so the answer comes at once and offline; node.propose still checks it again.
+  private keyRecordRefused(domain: unknown): node.SubmitResult | null {
+    const key = node.keyRecordRefusal(domain);
+    return key ? { ok: false, error: key.error, sighashMatch: false, code: key.code } : null;
+  }
+
   // Post a Cairn item directly: propose on-chain + register the off-chain content
   // (the content only "takes" once the tx mines, so we register in the background).
   async cairnPost(p: { domain: string; title: string; body?: string; links?: string[]; fee: number }) {
+    const refused = this.keyRecordRefused(p.domain);
+    if (refused) return refused;
     const priv = this.must().privkey;
     const hk = this.histKeyNow(); // captured with the signer (F5): the tip fetch below is an await
     const content = { v: 1, domain: p.domain, title: p.title, body: p.body ?? "", links: p.links ?? [] };
@@ -1161,6 +1170,8 @@ export class Wallet {
     // so the .d.ts type cannot be trusted at runtime. Refuse BEFORE any fee is spent.
     const sf = sealFields(p);
     if (sf.refused) throw new Error(sf.refused);
+    const refused = this.keyRecordRefused(sf.domain);
+    if (refused) return refused;
     const priv = this.must().privkey;
     const hk = this.histKeyNow(), sk = sealKey(this.addr()); // captured with the signer (F5)
     const domain = sf.domain;

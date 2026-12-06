@@ -730,6 +730,22 @@ does not interpret it and that it cannot change CairnX names, tokens or offers (
 only). The CSD-paid fill card carries the ticker look-alike warning and the unverified-token mark the token-priced card
 shows for the same listing.
 
+One domain is refused outright: `csd.key`, the topic of the network's planned key records. Under the post-quantum rule
+change, from its switch-on height an address with a key record is spent only with the key the record commits to and
+its old key signs nothing for it, and before that height the first valid key record an address makes is the one that
+counts, so a later one cannot undo it. A site that got the wallet to sign a proposal there committing to the site's
+key would own the address, and everything it holds, from that height. The signer (`node.ts` `keyRecordRefusal`, which
+`proposeRefusal` runs first) refuses every proposal in that domain, whatever its text, hash or expiry, from a page and
+from the popup's post and seal; the popup's post and seal refuse it before any request. A seal's domain is trimmed
+before it is signed (`signfields.ts` `sealFields`), so a seal whose domain is `csd.key` once trimmed is a proposal in
+that domain and is refused; a proposal's domain is signed as given. A page's `propose` there, and a page's seal there,
+are answered `KEY_RECORD_REFUSED` before they are queued, by the same function on the same domain, so no window opens
+for them (a seal's text, `cairn:seal:v1:` and a hash prefix, is not the key-record text, so even an older wallet's
+seal there binds no key). The domain is compared byte for byte, as the node compares it: `CSD.KEY`, `csd.keys` or a
+proposal's `csd.key ` with a space are other topics to the node, bind nothing, and are not refused
+(test/key-record-refused.test.mjs). Wallets up to 0.3.6 sign a proposal in `csd.key` like any other domain, with the
+line that it cannot change CairnX names, tokens or offers.
+
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the
 configured CairnX API after the paint (a profile write shares the read "Keys removed" already makes) and, when the

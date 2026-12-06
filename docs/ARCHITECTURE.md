@@ -70,7 +70,11 @@ test/readonly-no-touch.test.mjs).
   types, their consensus byte caps and surrogates, the fee checks that need no coins and the proposal minimum, the
   outputs and the zero address), and a `sealClaim` by `signfields.ts` `sealFields`, which `wallet.sealClaim` signs
   from, and `proposeFeeRefusal`; one the signer would refuse is answered `BAD_REQUEST` with no window and no queue
-  slot (test/propose-prequeue.test.mjs). The fee and zero-address helpers are the ones `assembleValueTx` and
+  slot (test/propose-prequeue.test.mjs). A proposal or a seal in the key-record domain `csd.key` is the one pre-queue
+  refusal with its own code, `KEY_RECORD_REFUSED` (no parameter fixes it), from `node.ts` `keyRecordRefusal`, which
+  the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields` gives
+  and `wallet.sealClaim` signs; `wallet.sealClaim` and `wallet.cairnPost` refuse it before any read
+  (test/key-record-refused.test.mjs). The fee and zero-address helpers are the ones `assembleValueTx` and
   `buildSignSubmit` run; the 10% fee cap needs the selected coins and runs only there. A `send` is checked by
   `node.ts` `sendRefusal` and a `fillOffer` by `fillpreflight.ts` `fillRefusal`, which run the checks `node.send`,
   `node.sendMany` and `node.fillOffer` run before they select a coin (the outputs and their caps of 500 and 100, an
@@ -649,7 +653,10 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
     `test/selftest.ts` pin it;
   - `toChainEvent` in `src/core/spvbind.ts` maps a bound tx to a resolver event beside the bundle's `eventOfTx`;
     test/spvbind-eventoftx-parity.test.mjs holds the two equal and test/namespv.test.mjs replays the events through
-    the vendored resolver.
+    the vendored resolver;
+  - `KEY_RECORD_DOMAIN` in `src/core/node.ts`, the planned key-record topic `csd.key` the engine refuses: csd-sdk does
+    not export it yet, and test/key-record-refused.test.mjs pins the exact bytes; csd-sdk exporting the constant, read
+    through the vendored bundle, retires it.
 - `npm run lint` (Biome, `biome.json`) reports empty blocks in `src/` and `test/` as warnings (`noEmptyBlockStatements`
   is `warn`; the run's last line gives the count), so that rule does not fail CI yet.
 - Comment essays and audit IDs in `src/` are trimmed per module, not as drive-by edits.

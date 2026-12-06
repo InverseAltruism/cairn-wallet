@@ -71,8 +71,10 @@ name outputs, never inputs or a change address.
 | `revealClaim(txid)` | the seal's txid | the Cairn API's answer to the content post | always |
 
 - `propose`: `domain` is a string of at most 128 UTF-8 bytes and `uri` a string of at most 512 (the network's caps),
-  neither with an unpaired surrogate; the wallet does not check what a domain means. `payloadHash` is `0x` and 64 hex
-  digits, `expiresEpoch` a non-negative safe integer. `fee` is an integer number from 25,000,000 (0.25 CSD, the
+  neither with an unpaired surrogate; the wallet does not check what a domain means, except that it signs nothing in
+  `csd.key` (exactly those bytes), the network's planned key-record topic: such a proposal is answered
+  `KEY_RECORD_REFUSED` before any window opens, and so is a seal there. `payloadHash` is `0x` and 64 hex digits,
+  `expiresEpoch` a non-negative safe integer. `fee` is an integer number from 25,000,000 (0.25 CSD, the
   network's proposal minimum and the default) to 100 CSD. `outputs` is `[{ to, value }]`, at most 8, each `to` `0x`
   and 40 hex digits and not the zero address, each `value` a positive integer or a string of decimal digits. A
   proposal with any other parameter is answered `BAD_REQUEST` before any window opens, by the check the signer
@@ -113,7 +115,9 @@ name outputs, never inputs or a change address.
 - `sealClaim`: `claim` is a non-empty string, `domain` a string of at most 128 UTF-8 bytes once trimmed, with no
   unpaired surrogate (default `csd:sealed`), `fee` as on a proposal (default 25,000,000). The wallet makes the salt and
   keeps it; the commit expires 720 epochs after the current one. Any other claim, domain or fee is answered
-  `BAD_REQUEST` before any window opens.
+  `BAD_REQUEST` before any window opens. A domain that is `csd.key` once trimmed (the wallet signs the trimmed
+  domain) is answered `KEY_RECORD_REFUSED` before any window opens, as a proposal there is. The order: a bad claim is
+  `BAD_REQUEST` first; with a valid claim the domain is refused before the fee is looked at.
 - `revealClaim`: the txid of a seal this account made in this wallet, a string (an object or a list is answered
   `BAD_REQUEST` before any window opens). No transaction; refused `SEAL_NOT_MINED` until the commit is mined. When the
   wallet cannot check the commit against the block headers, the window asks "Reveal anyway" before it reveals, and the
@@ -287,7 +291,8 @@ the defaults and the limits are not part of the contract; a change to a default 
   `src/core/node.ts`; the checks made before the window, `proposeRefusal` and `sendRefusal` there and
   `src/core/fillpreflight.ts` `fillRefusal` for a fill. The 128 and 512 byte caps on
   a proposal's domain and uri: the vendored `MAX_DOMAIN_BYTES` and `MAX_URI_BYTES`. 100,000,000 base units to one
-  CSD: `src/core/cairnx.ts` `CSD_DECIMALS`.
+  CSD: `src/core/cairnx.ts` `CSD_DECIMALS`. The refused key-record domain `csd.key`: `src/core/node.ts`
+  `KEY_RECORD_DOMAIN`.
 - Fee defaults: `src/core/cairnx.ts` `defaultFeeFor`; 0.25 and 0.05 CSD are the vendored `MIN_FEE_PROPOSE` and
   `MIN_FEE_ATTEST` (`src/vendor/cairnx-spv.js`).
 - Score 100, confidence 1,000,000: the vendored `SCORE_FILL` and `CONF_TOKEN_FILL`, used by `src/core/signfields.ts`.
