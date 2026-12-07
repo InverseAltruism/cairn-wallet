@@ -147,14 +147,17 @@ Vendored consensus, permissions and the build:
 - Consensus rules are imported or vendored from csd-sdk, never re-declared in this repo. The deliberate copy stays a
   copy, never deduplicated into an import: `src/core/csdtx.ts` (server codec twin, pinned by the golden vectors in
   test/selftest.ts). Coin selection is csd-tx's `selectInputs` from the bundle, not a copy.
-- The vendored bundle (`src/vendor/cairnx-spv.js` and its generated `cairnx-spv.d.ts`) changes only via
-  `scripts/build-spv-vendor.sh` and `check-vendor-fresh.mjs --write`. `src/vendor/PROVENANCE.json` pins both files'
-  sha256, each csd-sdk package's version and lockfile integrity, and the noble versions; `npm run verify:vendor` (CI
-  and the release build) checks those pins and that a rebuild is byte-identical.
+- The vendored bundles (`src/vendor/cairnx-spv.js`, `src/vendor/csd-slh.js` and their generated `.d.ts`) change only
+  via `scripts/build-spv-vendor.sh` and `check-vendor-fresh.mjs --write`. `src/vendor/PROVENANCE.json` pins the four
+  files' sha256, each csd-sdk package's version and lockfile integrity, the noble versions, and every package
+  directory csd-slh.js holds by its lockfile path (its noble 2.x line is nested); `npm run verify:vendor` (CI and the
+  release build) checks those pins and that a rebuild is byte-identical. The csd-slh bundle may hold no third-party
+  package but `@noble/post-quantum`, `@noble/hashes` and `@noble/curves`, never `@noble/ciphers`, and stays out of
+  `popup.js` and `approve.js` (build.mjs).
 - Re-vendor csd-sdk by moving the exact `@inversealtruism/*` dev dependency pins in package.json to the published
   versions (`npm install --save-dev --save-exact` with the per-command cooldown exclusion for the scope), then
   `bash scripts/build-spv-vendor.sh`, then `node scripts/check-vendor-fresh.mjs --write`, and commit package.json,
-  package-lock.json, the bundle, its `.d.ts` and PROVENANCE.json together. No csd-sdk checkout is read; esbuild runs
+  package-lock.json, the bundles, their `.d.ts` and PROVENANCE.json together. No csd-sdk checkout is read; esbuild runs
   from the wallet root, so the bytes do not depend on where the checkout sits.
 - Dependencies: four runtime deps, exact-pinned (@noble/curves, @noble/hashes, @scure/bip32, @scure/bip39). Dev
   dependencies are exact-pinned too, each to the version package-lock.json installs (test/dep-pins.test.mjs). The

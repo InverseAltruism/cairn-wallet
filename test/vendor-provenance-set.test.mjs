@@ -13,7 +13,13 @@
 //      the wallet, an esbuild alias) fails it;
 // --write refuses on files that are not a rebuild's bytes, on a bundled package of ours without a pin, on a nested
 // copy, on a file outside the wallet's node_modules and on an unrecorded third-party package;
-// and the honest inputs pass, --write recording the committed packages.
+// csd-slh.js, whose packages PROVENANCE pins by lockfile path (nested copies included), fails the gate on:
+//   11. a duplicate @noble/hashes 2.4.0 (a copy the package above it would not need), which --write also refuses;
+//   12. @noble/ciphers, which csd-slh reaching @noble/post-quantum's Falcon brings in, refused by --write too;
+//   13. a package directory package-lock.json does not install, refused by --write too;
+//   14. a path PROVENANCE does not pin, and a pinned path the bundle does not hold;
+//   15. a lockfile integrity other than the pinned one;
+// and the honest inputs pass, --write recording the committed packages and csd-slh's pins.
 // Run: npx tsx test/vendor-provenance-set.test.mjs   (offline; about a minute: each case bundles)
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -59,7 +65,12 @@ const provOf = (dir) => readJson(join(dir, "src/vendor/PROVENANCE.json"));
 const dropFromProv = (dir, name) => { const p = provOf(dir); delete p.packages[name]; writeJson(join(dir, "src/vendor/PROVENANCE.json"), p); };
 const editEntry = (dir, f) => { const p = join(dir, "scripts/build-spv-vendor.sh"); writeFileSync(p, f(readFileSync(p, "utf8"))); };
 const said = (r) => `exit ${r.code}${r.code ? `: ${(r.err || r.out).split("\n").filter((l) => /✗|failed|refus/i.test(l))[0]?.trim().slice(0, 160) ?? ""}` : ""}`;
-const bundles = (dir, pkg) => readFileSync(join(dir, "src/vendor/cairnx-spv.js"), "utf8").includes(`node_modules/${pkg}/`);
+const bundles = (dir, pkg, file = "cairnx-spv.js") => readFileSync(join(dir, "src/vendor", file), "utf8").includes(`node_modules/${pkg}/`);
+const VENDORED = ["cairnx-spv.js", "cairnx-spv.d.ts", "csd-slh.js", "csd-slh.d.ts"];
+// PROVENANCE's sha256 made the copy's rebuilt bytes (its bundles' path comments name the copy's node_modules), so a
+// case fails on what it plants, not on stale files.
+const reseal = (dir) => { const p = provOf(dir); for (const f of VENDORED) p.sha256[f] = createHash("sha256").update(readFileSync(join(dir, "src/vendor", f))).digest("hex"); writeJson(join(dir, "src/vendor/PROVENANCE.json"), p); };
+const SLH_PQ = "node_modules/@noble/post-quantum";
 
 try {
   // 0. The honest inputs: rebuilt in a copy (its bundle's path comments name the copy's node_modules), --write
@@ -71,6 +82,8 @@ try {
     const b = build(dir), w = gate(dir, true), g = gate(dir);
     const p = provOf(dir);
     check(`honest copy: --write (${said(w)}) records the committed packages and @noble versions, and the gate passes (${said(g)})`, b.code === 0 && w.code === 0 && g.code === 0 && JSON.stringify(p.packages) === JSON.stringify(committed.packages) && JSON.stringify(p.noble) === JSON.stringify(committed.noble));
+    const slhPins = Object.entries(p["csd-slh"]?.packages ?? {});
+    check(`honest copy: --write pins csd-slh's packages as committed (${slhPins.length} directories, csd-slh and @noble/post-quantum among them, nested copies too)`, JSON.stringify(p["csd-slh"]) === JSON.stringify(committed["csd-slh"]) && slhPins.some(([k]) => k === "node_modules/@inversealtruism/csd-slh") && slhPins.some(([, v]) => v.name === "@noble/post-quantum") && slhPins.some(([k]) => k.split("node_modules/").length > 2));
     const stale = copy("stale");
     const before = readFileSync(join(stale, "src/vendor/PROVENANCE.json"), "utf8");
     const sw = gate(stale, true);
@@ -114,7 +127,7 @@ try {
     build(dir);
     const p = provOf(dir);
     delete p.packages["@inversealtruism/csd-codec"];
-    for (const f of ["cairnx-spv.js", "cairnx-spv.d.ts"]) p.sha256[f] = createHash("sha256").update(readFileSync(join(dir, "src/vendor", f))).digest("hex");
+    for (const f of VENDORED) p.sha256[f] = createHash("sha256").update(readFileSync(join(dir, "src/vendor", f))).digest("hex");
     writeJson(join(dir, "src/vendor/PROVENANCE.json"), p);
     const g = gate(dir), w = gate(dir, true);
     check(`not a dev dependency: --write refuses it and writes nothing (${said(w)})`, w.code === 1 && /@inversealtruism\/csd-codec is in the bundle but has no dev dependency pin/.test(w.err) && !("@inversealtruism/csd-codec" in provOf(dir).packages) && provOf(dir).sha256["cairnx-spv.js"] === p.sha256["cairnx-spv.js"]);
@@ -126,7 +139,7 @@ try {
     const dir = copy("extra-in-provenance");
     build(dir);
     const p = provOf(dir), lock = readJson(join(dir, "package-lock.json"));
-    for (const f of ["cairnx-spv.js", "cairnx-spv.d.ts"]) p.sha256[f] = createHash("sha256").update(readFileSync(join(dir, "src/vendor", f))).digest("hex");
+    for (const f of VENDORED) p.sha256[f] = createHash("sha256").update(readFileSync(join(dir, "src/vendor", f))).digest("hex");
     p.packages["@inversealtruism/csd-anchors"] = { version: lock.packages["node_modules/@inversealtruism/csd-anchors"].version, integrity: lock.packages["node_modules/@inversealtruism/csd-anchors"].integrity };
     writeJson(join(dir, "src/vendor/PROVENANCE.json"), p);
     const g = gate(dir);
@@ -178,6 +191,76 @@ try {
     const b = build(dir), w = gate(dir, true), g = gate(dir);
     const planted = b.code === 0 && readFileSync(join(dir, "src/vendor/cairnx-spv.js"), "utf8").includes(rel.split("/").at(-1) === "index.js" ? "local/node_modules/@inversealtruism/csd-tx" : "__PLANTED");
     check(`planted code in ${label} (bundled ${planted}) fails --write and the gate (--write ${said(w)}; gate ${said(g)})`, planted && w.code === 1 && g.code === 1 && /is in the bundle but not under the wallet's node_modules/.test(g.err));
+  }
+
+  // 11. A duplicate 2.4.0: a second @noble/hashes 2.4.0 under @noble/post-quantum's curves, installed (as a lockfile
+  //     entry npm ci would honour) where the hashes copy above it already resolves the same version. csd-slh is a real
+//     copy too, so that its imports resolve inside the copy's node_modules.
+  {
+    const dir = copy("slh-duplicate", ["@noble/post-quantum", "@inversealtruism/csd-slh"]);
+    const twin = `${SLH_PQ}/node_modules/@noble/curves/node_modules/@noble/hashes`;
+    cpSync(join(NM, "@noble/post-quantum/node_modules/@noble/hashes"), join(dir, twin), { recursive: true, dereference: true });
+    const lock = readJson(join(dir, "package-lock.json"));
+    lock.packages[twin] = { ...lock.packages[`${SLH_PQ}/node_modules/@noble/hashes`] };
+    writeJson(join(dir, "package-lock.json"), lock);
+    const b = build(dir);
+    reseal(dir);
+    const w = gate(dir, true), g = gate(dir);
+    check(`duplicate: the twin is bundled (${b.code === 0 && bundles(dir, "@noble/post-quantum/node_modules/@noble/curves/node_modules/@noble/hashes", "csd-slh.js")}) and --write refuses it (${said(w)})`, b.code === 0 && bundles(dir, "@noble/post-quantum/node_modules/@noble/curves/node_modules/@noble/hashes", "csd-slh.js") && w.code === 1 && w.err.includes(`${twin}: a duplicate @noble/hashes 2.4.0; without it the package above resolves the same version at ${SLH_PQ}/node_modules/@noble/hashes`));
+    check(`duplicate: the gate fails naming it a further copy of the pinned one (${said(g)})`, g.code === 1 && g.err.includes(`${twin}: a further copy of @noble/hashes 2.4.0 in csd-slh.js; PROVENANCE pins it at`) && !/STALE|sha256 .* != PROVENANCE/.test(g.err));
+  }
+
+  // 12. @noble/ciphers: csd-slh made to import @noble/post-quantum's Falcon, which brings in ciphers.
+  {
+    const dir = copy("slh-ciphers", ["@inversealtruism/csd-slh"]);
+    const idx = join(dir, "node_modules/@inversealtruism/csd-slh/dist/index.js");
+    writeFileSync(idx, `import { falcon512 as __falcon } from "@noble/post-quantum/falcon.js";\nglobalThis.__falcon = __falcon;\n${readFileSync(idx, "utf8")}`);
+    const b = build(dir);
+    reseal(dir);
+    const w = gate(dir, true), g = gate(dir);
+    const msg = "node_modules/@noble/ciphers: @noble/ciphers is in the csd-slh bundle, which holds no third-party package but @noble/post-quantum, @noble/hashes, @noble/curves";
+    check(`ciphers: bundled (${b.code === 0 && bundles(dir, "@noble/ciphers", "csd-slh.js")}), refused by --write (${said(w)}) and the gate (${said(g)})`, b.code === 0 && bundles(dir, "@noble/ciphers", "csd-slh.js") && w.code === 1 && w.err.includes(msg) && g.code === 1 && g.err.includes(msg));
+  }
+
+  // 13. A package directory the lockfile does not install: a copy of @noble/post-quantum placed under csd-slh,
+  //     which csd-slh's import then resolves.
+  {
+    const dir = copy("slh-unlisted-dir", ["@inversealtruism/csd-slh"]);
+    const stray = "node_modules/@inversealtruism/csd-slh/node_modules/@noble/post-quantum";
+    cpSync(join(NM, "@noble/post-quantum"), join(dir, stray), { recursive: true, dereference: true });
+    const b = build(dir);
+    reseal(dir);
+    const w = gate(dir, true), g = gate(dir);
+    const msg = `${stray} is in the csd-slh bundle but is not a package directory package-lock.json installs`;
+    check(`unlisted directory: bundled (${b.code === 0 && bundles(dir, "@inversealtruism/csd-slh/node_modules/@noble/post-quantum", "csd-slh.js")}), refused by --write (${said(w)}) and the gate (${said(g)})`, b.code === 0 && bundles(dir, "@inversealtruism/csd-slh/node_modules/@noble/post-quantum", "csd-slh.js") && w.code === 1 && w.err.includes(msg) && g.code === 1 && g.err.includes(msg));
+  }
+
+  // 14. A path PROVENANCE does not pin (as a layout change after a re-vendor would leave it), and one it pins that
+  //     the bundle does not hold.
+  {
+    const dir = copy("slh-unpinned");
+    build(dir);
+    const p = provOf(dir), key = `${SLH_PQ}/node_modules/@noble/curves`;
+    const was = p["csd-slh"].packages[key];
+    delete p["csd-slh"].packages[key];
+    p["csd-slh"].packages["node_modules/@noble/curves-moved"] = was;
+    writeJson(join(dir, "src/vendor/PROVENANCE.json"), p);
+    reseal(dir);
+    const g = gate(dir);
+    check(`unpinned path: the gate fails naming the bundled path PROVENANCE lacks and the pinned one the bundle lacks (${said(g)})`, g.code === 1 && g.err.includes(`${key} (@noble/curves 2.4.0) is in csd-slh.js but PROVENANCE does not pin it`) && g.err.includes("node_modules/@noble/curves-moved: PROVENANCE pins it but csd-slh.js does not hold it") && !/STALE|sha256 .* != PROVENANCE/.test(g.err));
+  }
+
+  // 15. An integrity change: package-lock.json naming another tarball for @noble/post-quantum 0.7.1.
+  {
+    const dir = copy("slh-integrity");
+    const lock = readJson(join(dir, "package-lock.json"));
+    const was = lock.packages[SLH_PQ].integrity;
+    lock.packages[SLH_PQ].integrity = `sha512-${Buffer.alloc(64, 7).toString("base64")}`;
+    writeJson(join(dir, "package-lock.json"), lock);
+    build(dir);
+    reseal(dir);
+    const g = gate(dir);
+    check(`integrity: the gate fails naming the lockfile's integrity and the pinned one (${said(g)})`, g.code === 1 && g.err.includes(`${SLH_PQ}: package-lock.json has @noble/post-quantum 0.7.1 ${lock.packages[SLH_PQ].integrity}, PROVENANCE pins @noble/post-quantum 0.7.1 ${was}`) && !/STALE|sha256 .* != PROVENANCE/.test(g.err));
   }
 } finally { rmSync(work, { recursive: true, force: true }); }
 

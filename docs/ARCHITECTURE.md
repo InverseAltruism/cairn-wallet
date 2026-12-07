@@ -33,7 +33,8 @@ The build, plus the tripwires that abort it:
   cannot see; what stops it is that no such code exists and each change's review;
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
   `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
-  whose dev path would inline the Wallet;
+  whose dev path would inline the Wallet; and esbuild's metafile must not list the vendored csd-slh bundle among the
+  inputs of either page (test/slh-isolation-tripwire.test.mjs);
 - the vendored cairn-ui files must match `src/vendor/cairn-ui/PROVENANCE.json` (`scripts/check-ui-vendor.mjs`).
 
 The release version lives only in `package.json`; the build stamps it into `dist/manifest.json` and the inpage provider
@@ -624,6 +625,24 @@ dependency recorded in PROVENANCE.json, PROVENANCE.json may name no other, every
 at its PROVENANCE version, and a nested second copy of a package or a file outside the wallet's own node_modules
 fails the gate (test/vendor-provenance-set.test.mjs). csd-anchors, a dev dependency the bundle does not hold, needs no
 entry.
+
+## Vendored csd-slh bundle (`src/vendor/csd-slh.js`)
+
+The same script builds a second bundle from csd-slh (SLH-DSA keys from 48 bytes, the derivation, transaction and
+sign-in signatures, the signature areas), the package's whole export list named in the entry, with `csd-slh.d.ts`
+beside it; the same gate checks its sha256 and its byte-identical rebuild. csd-slh carries `@noble/post-quantum` and
+the noble 2.x line, while the wallet's own noble is 1.x, so npm installs that line nested, `@noble/hashes` 2.x once
+under csd-slh and once under `@noble/post-quantum`, and csd-slh's own csd-codec while it is another version than the
+wallet's. The gate therefore pins this bundle by path: `PROVENANCE.json` `csd-slh.packages` names every package
+directory the rebuild's metafile shows, by its package-lock.json path, with its version and integrity, and the gate
+fails on a directory it does not pin, a pinned one the bundle no longer holds, or another integrity. Whatever
+PROVENANCE says, and so in `--write` too, it refuses a directory the lockfile does not install, any third-party
+package but `@noble/post-quantum`, `@noble/hashes` and `@noble/curves` (`@noble/ciphers`, which
+`@noble/post-quantum`'s Falcon imports, among them), and a duplicate: a copy without which its holder would find the
+same version next on its resolution path, a copy npm does not make. `scripts/third-party-notices.mjs` lists this
+bundle's third-party packages from those pins (test/vendor-provenance-set.test.mjs cases 11 to 15,
+test/third-party-notices.test.mjs). Nothing in `src/` imports the bundle yet; the build keeps it out of the popup and
+the approval window.
 
 ## Manifest, icons, store
 

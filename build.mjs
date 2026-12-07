@@ -58,10 +58,10 @@ mkdirSync("dist", { recursive: true });
 const common = { bundle: true, target: "es2022", logLevel: "info", legalComments: "none", define: { __WALLET_VERSION__: JSON.stringify(PKG_VERSION) } };
 
 // MV3 service worker cannot dynamic-import: background + approve stay single-file.
-await esbuild.build({ ...common, entryPoints: { background: "src/background.ts", approve: "src/popup/approve.ts" }, format: "esm", outdir: "dist", splitting: false });
+const workerBuild = await esbuild.build({ ...common, entryPoints: { background: "src/background.ts", approve: "src/popup/approve.ts" }, format: "esm", outdir: "dist", splitting: false, metafile: true });
 // Popup gets its own build with splitting:true so the Wallet class lands in a dynamically
 // imported chunk (a lone import() is INLINED when splitting:false).
-await esbuild.build({ ...common, entryPoints: { popup: "src/popup/popup.ts" }, format: "esm", outdir: "dist", splitting: true, chunkNames: "[name]" });
+const popupBuild = await esbuild.build({ ...common, entryPoints: { popup: "src/popup/popup.ts" }, format: "esm", outdir: "dist", splitting: true, chunkNames: "[name]", metafile: true });
 await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpage: "src/inpage.ts" }, format: "iife", outdir: "dist" });
 
 {
@@ -88,6 +88,17 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
     process.exit(1);
   }
   console.log(`✓ popup isolation: ${NEEDLE} ×0 in popup.js and approve.js, ×${chunkHits} in ${chunks.join(", ") || "(chunks)"}`);
+  // The signer's code (the vendored csd-slh bundle) stays out of the two pages too, by the bundler's own account of
+  // each output's inputs (test/slh-isolation-tripwire.test.mjs).
+  const SLH_VENDOR = "src/vendor/csd-slh.js";
+  for (const [out, res] of [["dist/popup.js", popupBuild], ["dist/approve.js", workerBuild]]) {
+    const inputs = res.metafile.outputs[out]?.inputs;
+    if (!inputs || Object.hasOwn(inputs, SLH_VENDOR)) {
+      console.error(`✗ build aborted: ${inputs ? `${SLH_VENDOR} is bundled into ${out}` : `the bundler names no output ${out}`}; the signer's code stays out of the popup and approval pages.`);
+      process.exit(1);
+    }
+  }
+  console.log(`✓ signer isolation: ${SLH_VENDOR} in neither popup.js nor approve.js`);
 }
 
 writeFileSync("dist/manifest.json", JSON.stringify({ ...JSON.parse(readFileSync("public/manifest.json", "utf8")), version: PKG_VERSION }, null, 2) + "\n");

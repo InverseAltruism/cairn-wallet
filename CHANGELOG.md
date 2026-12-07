@@ -58,6 +58,15 @@
   call too.
 - The test of the foreground gate counts every use of `netFetch` and `netFetchUntil` outside the gate, a fetch passed
   on as a value included; the rules read's and the server save check's defaults are listed with their reasons.
+- The wallet vendors csd-slh, the SLH-DSA signer of the network's planned post-quantum rules, as a second bundle,
+  `src/vendor/csd-slh.js`, built by `scripts/build-spv-vendor.sh` and checked by `npm run verify:vendor` like the
+  first. Nothing imports it yet, so the extension's code is unchanged. The bundle carries `@noble/post-quantum` 0.7.1
+  and the `@noble` 2.x line, which npm installs nested beside the wallet's `@noble` 1.x, so
+  `src/vendor/PROVENANCE.json` pins every package directory it holds by its `package-lock.json` path, version and
+  integrity; the gate refuses `@noble/ciphers` or any other third-party package, a directory the lockfile does not
+  install, and a duplicate copy npm would not have made. `THIRD-PARTY-LICENSES.txt` lists the bundle's packages with
+  their MIT notices, and the build aborts if the bundle reaches the popup or the approval window.
+
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the
