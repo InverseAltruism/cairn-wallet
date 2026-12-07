@@ -665,7 +665,8 @@ function submitResult(o: SubmitOutcome, localTxid: string): Omit<SubmitResult, "
   if (o.kind === "sent") return { ok: true, txid: localTxid, error: undefined, sighashMatch: true, code: undefined };
   if (o.kind === "duplicate") return { ok: false, txid: localTxid, error: DUPLICATE_TEXT, sighashMatch: true, code: "SUBMIT_DUPLICATE" };
   if (o.kind === "unclear") return { ok: false, txid: localTxid, error: o.mainRefused ? `the main server refused this transaction (${o.mainRefused}) and the other server has not answered, so it may still go through; check before sending again` : "no server accepted this transaction and one may hold it; check before sending again", sighashMatch: true, code: "SUBMIT_MAYBE_INFLIGHT", ...(o.mainRefused ? { reason: o.mainRefused } : {}) };
-  return { ok: false, txid: undefined, error: `every server refused this transaction (${o.reason})`, sighashMatch: true, code: "SUBMIT_REJECTED", reason: o.reason };
+  const error = o.reason === "NODE_PRICE" ? "every server asks a higher fee than this transaction pays (NODE_PRICE)" : `every server refused this transaction (${o.reason})`;
+  return { ok: false, txid: undefined, error, sighashMatch: true, code: "SUBMIT_REJECTED", reason: o.reason };
 }
 
 // Build the FULL tx locally (we set the app ourselves), sign OUR OWN codec sighash,

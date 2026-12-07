@@ -1,11 +1,14 @@
 // What one host's answer to POST /tx/submit says, and what the answers of every host the submit went to say together.
 // Pure: no fetch, no clock. The node answers every verdict with HTTP 200 (compute-substrate src/api/mod.rs tx_submit);
 // a non-2xx comes from the proxy in front of it or from the network. The reasons are prefix matches on the node's own
-// refusal texts at the fork (cairn-node v0.1.17) and upstream (`test/submit-classify.test.mjs` holds each text).
+// refusal texts at the fork (cairn-node v0.1.17) and upstream (`test/submit-classify.test.mjs` holds each text), except
+// where the node names the refusal with its `code` (byCode below).
 
 /** Why a host refused a submit. CONFLICT: a different pending transaction spends these coins. PROXY: the proxy refused
- *  the request before forwarding it (its 400 or 413 body cap). UNKNOWN: a refusal text this wallet does not know. */
-export type RefusalReason = "FEE" | "BUSY" | "SPENT" | "CONFLICT" | "PROXY" | "INVALID" | "UNKNOWN";
+ *  the request before forwarding it (its 400 or 413 body cap). NODE_PRICE: the node's own price is above the fee, which
+ *  pays the network's minimum; the node checked nothing else, so it is no verdict on the transaction and another node
+ *  may take it. UNKNOWN: a refusal text this wallet does not know. */
+export type RefusalReason = "FEE" | "BUSY" | "SPENT" | "CONFLICT" | "PROXY" | "INVALID" | "NODE_PRICE" | "UNKNOWN";
 
 /** One host's answer. `text` is the answer's own error text (a server's words, for the result's `error` and the log),
  *  or a transport label when there was none. `txid` is the txid the host echoed on an acceptance. */
@@ -44,6 +47,15 @@ export function refusalReason(text: string): RefusalReason {
 // The node's text when the check of a submit panicked: the admission may or may not have run.
 const NOT_FINISHED = /^submit validation did not finish/i;
 
+// The node's machine name for a refusal (its answer's `code`, upstream's TxSubmitResp), read before the text: these three
+// are all it sends. Any other value is not read, and an answer without one is read by its text alone.
+function byCode(code: string, err: string): HostVerdict | null {
+  if (code === "duplicate") return { kind: "duplicate", text: err };
+  if (code === "conflict") return { kind: "refused", reason: "CONFLICT", text: err };
+  if (code === "node_price") return { kind: "refused", reason: "NODE_PRICE", text: err };
+  return null;
+}
+
 /** The answer of one host: `thrown` when the request failed or timed out, else the HTTP status and the parsed body
  *  (`undefined` when it was not JSON). */
 export type SubmitAnswer = { thrown: true } | { status: number; body: unknown };
@@ -77,6 +89,8 @@ function classify(a: SubmitAnswer, path: string): HostVerdict {
   if (ok === true) return { kind: "accepted", ...(textOf(j, "txid") ? { txid: textOf(j, "txid") } : {}) };
   const err = ok === false ? textOf(j, "err") : "";
   if (!err) return { kind: "unclear", text: `${path} -> answer without the node's verdict` };
+  const coded = byCode(textOf(j, "code"), err);
+  if (coded) return coded;
   if (isSubmitDuplicateErr(err)) return { kind: "duplicate", text: err };
   if (NOT_FINISHED.test(err)) return { kind: "unclear", text: err };
   return { kind: "refused", reason: refusalReason(err), text: err };
@@ -87,7 +101,7 @@ function classify(a: SubmitAnswer, path: string): HostVerdict {
  * the main host's verdict (the host whose refusal leads an unclear outcome's text), by default the first. Returns null while the outcome can still change. Only an acceptance decides before every host has
  * answered: any other answer could be followed by another host's acceptance, and reporting it first could prompt a
  * second payment. Once all have answered: a host that may hold it makes it unclear, then a duplicate, else refused
- * with the first refusing host's reason.
+ * with the first refusing host's reason, a NODE_PRICE refusal only when every refusal is one (it judged nothing).
  */
 export function decideSubmit(vs: readonly (HostVerdict | undefined)[], main: HostVerdict | undefined = vs[0]): SubmitOutcome | null {
   if (vs.some((v) => v?.kind === "accepted")) return { kind: "sent" };
@@ -96,8 +110,14 @@ export function decideSubmit(vs: readonly (HostVerdict | undefined)[], main: Hos
   const unclear = all.find((v) => v.kind === "unclear");
   if (unclear) return mainRefusedOr(main, { kind: "unclear", text: unclear.text });
   if (all.some((v) => v.kind === "duplicate")) return { kind: "duplicate" };
-  const r = all.find((v) => v.kind === "refused") as Extract<HostVerdict, { kind: "refused" }>;
+  const refusals = all.filter((v): v is Extract<HostVerdict, { kind: "refused" }> => v.kind === "refused");
+  const r = refusals.find((v) => v.reason !== "NODE_PRICE") ?? refusals[0]!;
   return { kind: "refused", reason: r.reason, text: r.text };
+}
+/** Every host answered and refused for its own price alone: none judged the transaction, so a host not asked yet may
+ *  take it (hosts.ts submitEach). False while a host has not answered, and for no hosts. */
+export function priceOnly(vs: readonly (HostVerdict | undefined)[]): boolean {
+  return vs.length > 0 && vs.every((v) => v?.kind === "refused" && v.reason === "NODE_PRICE");
 }
 /** Unclear, carrying the main host's refusal when it refused: what is known leads the text (popup/sentences.ts). */
 export function mainRefusedOr(main: HostVerdict | undefined, o: Extract<SubmitOutcome, { kind: "unclear" }>): SubmitOutcome {

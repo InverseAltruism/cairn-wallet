@@ -38,13 +38,14 @@ for (const [k, s] of entries) {
 }
 const over120 = entries.filter(([, s]) => s.text.length > 120).map(([k, s]) => `${k} ${s.text.length}`);
 console.log(`  (lines over the 120-character aim, under the 160 limit: ${over120.join(", ") || "none"})`);
-const REASONS = ["FEE", "BUSY", "SPENT", "CONFLICT", "PROXY", "INVALID", "UNKNOWN"];
+const REASONS = ["FEE", "BUSY", "SPENT", "CONFLICT", "PROXY", "INVALID", "NODE_PRICE", "UNKNOWN"];
 for (const reason of REASONS) {
   check(`(2) SUBMIT_REJECTED ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_REJECTED", reason })})`, !!sentenceKeyOf({ code: "SUBMIT_REJECTED", reason }));
   check(`(2) SUBMIT_MAYBE_INFLIGHT with the main server's ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })})`, String(sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })).startsWith("MR_"));
 }
 for (const code of ["SUBMIT_MAYBE_INFLIGHT", "SUBMIT_DUPLICATE", "USER_REJECTED", "WALLET_LOCKED", "ACCOUNT_CHANGED", "FIRST_PARTY_ONLY", "VERIFY_UNAVAILABLE", "VERIFY_TAMPER", "VERIFY_HORIZON", "VERIFY_UNREPRESENTABLE", "GHOST_INPUTS_SKIPPED"])
   check(`(2) ${code} has a key (${sentenceKeyOf({ code })})`, !!sentenceKeyOf({ code }));
+check("(2) a refusal for the servers' own price reads [R4_PRICE], not the network's refusal [R6]", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "NODE_PRICE" }, "send") === "R4_PRICE");
 check("(2) a code this slice does not word has no key (it keeps the engine's own text)", sentenceKeyOf({ code: "FILL_UNSAFE" }) === null && sentenceKeyOf({}) === null);
 check("(3) Details carries the code, not a served text", sentenceOf("R6", "SUBMIT_REJECTED").details.endsWith("(SUBMIT_REJECTED)"));
 // (4) In a send every refusal has a line: each code a send can return (node.ts send, sendMany, assembleValueTx and the
@@ -56,6 +57,7 @@ check("(4) the sheet's example: S12 with a 1 CSD cap", sentenceOf("S12", undefin
 check("(4) the sheet's example: A19 for alice.csd", sentenceOf("A19", undefined, { name: "alice.csd" }).text === "alice.csd points to a different address than when you last paid it. Continue only if you expected this.");
 check("(4) the sheet's example: A13 (agreed 2026-11-23) and its Details with up to 240 blocks (proposed 2026-11-28)", sentenceOf("A13", undefined, { blocks: "240" }).text === "The record for this name changed recently. Check the address before you send." && sentenceOf("A13", undefined, { blocks: "240" }).details === "The chain changed recently and up to 240 blocks were replaced. This name's record is newer than that change.");
 check("(4) [A13] with an unproven record above the change: the same line, Details that say a record may be newer (proposed 2026-11-28)", sentenceOf("A13_HINT", undefined, { blocks: "240" }).text === sentenceOf("A13").text && sentenceOf("A13_HINT", undefined, { blocks: "240" }).details === "The chain changed recently and up to 240 blocks were replaced. A record for this name may be newer than that change.");
+check("(4) [R4_PRICE] is the owner's signed wording (2026-12-07)", sentenceOf("R4_PRICE").text === "The fee is too low for this payment. Nothing was sent.");
 check("(4) an accepted send has no refusal line", sentenceKeyOf({ ok: true, txid: "0x" }, "send") === null);
 // (5) Outside a send the send's own lines do not apply: a merge's INSUFFICIENT means the coins are smaller than the fee.
 check("(5) a merge's INSUFFICIENT keeps its own text (no key outside a send)", sentenceKeyOf({ ok: false, code: "INSUFFICIENT" }) === null && sentenceKeyOf({ ok: false, code: "FEE_CAP", feeCap: 1 }) === null);

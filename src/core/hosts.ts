@@ -4,7 +4,7 @@
 // node reads and submits.
 import { A1, DEFAULT_RPC, RPC_PATH, hostList, routeOf, type Host } from "./sources.js";
 import { NetError, StatusError } from "./net.js";
-import { decideSubmit, mainRefusedOr, type HostVerdict, type SubmitOutcome } from "./submitverdict.js";
+import { decideSubmit, mainRefusedOr, priceOnly, type HostVerdict, type SubmitOutcome } from "./submitverdict.js";
 
 /** A read goes to the next host when the one before has not answered this long after it was asked. */
 export const HEDGE_MS = 1_500;
@@ -428,14 +428,18 @@ const definite = (v: HostVerdict | undefined): boolean => !!v && v.kind !== "unc
  * decided: at the first acceptance, else once every host it was sent to has answered (each POST ends at its own
  * timeout). The default order sends it to every default at once and to the user's server only as a copy once a
  * default accepted it, or when no default gave a definite verdict (accepted, duplicate, refused) by U_WAIT_MS or
- * every default answered unclear; never when a default refused and none accepted. The user's order sends it to every
- * host at once. A default outside the main host's zone (B, sources.ts) is sent it, in either order, only once every
- * default of the main host's zone answered unclear (no answer: a transport failure, a timeout, a redirect, a 5xx, a
- * body that is not the node's verdict), so a refusal there stays a refusal and B carries a send while that domain
- * does not answer. `answers` holds the verdicts known at that moment, in host order. A host that answers later is passed
- * to `onLate` with the whole vector so far: it never changes the outcome. A `send` that rejects counts as that host's
- * unclear answer. Once the main host (`clearsMarks`) has refused, the others get `capMs`: then the outcome is unclear,
- * carrying the main host's refusal, and `capped`.
+ * every default answered unclear, or in the price round below; never when a default refused otherwise and none
+ * accepted. The user's order sends it to every host at once. A default outside the main host's zone (B, sources.ts)
+ * is sent it, in either order, only once every default of the main host's zone answered unclear (no answer: a
+ * transport failure, a timeout, a redirect, a 5xx, a body that is not the node's verdict), so a refusal there stays a
+ * refusal and B carries a send while that domain does not answer. When every host it was sent to refused for its own
+ * price alone (NODE_PRICE: it judged nothing), the hosts not sent it yet whose machine none of those is on are sent
+ * the same bytes, once, before the outcome, and decide with them: another machine's node may take it, while a host on
+ * a machine already asked reaches the node that refused (B with A2). A host is never sent it twice, so the fee is the
+ * one the user reviewed and signed. `answers` holds the verdicts known at that moment, in host order. A host that
+ * answers later is passed to `onLate` with the whole vector so far: it never changes the outcome. A `send` that
+ * rejects counts as that host's unclear answer. Once the main host (`clearsMarks`) has refused, the others get
+ * `capMs`: then the outcome is unclear, carrying the main host's refusal, and `capped`.
  */
 export function submitEach(rpc: string, send: (host: string) => Promise<HostVerdict>, first: First, onLate?: (a: HostAnswer, capped: boolean, all: SubmitVector) => void, capMs = MAIN_REFUSED_WAIT_MS, list: readonly Host[] = hostList()): Promise<{ outcome: SubmitOutcome; answers: HostAnswer[]; capped: boolean }> {
   const own = rpc !== DEFAULT_RPC;
@@ -444,6 +448,7 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
   const bases = own ? [rpc] : [...defaults, ...(user ? [user] : [])].map((h) => routeOf(h, RPC_PATH));
   const main = mainBase(rpc, list);
   const userBase = user ? routeOf(user, RPC_PATH) : undefined;
+  const machineOf = new Map((own ? [] : [...defaults, ...(user ? [user] : [])]).map((h) => [routeOf(h, RPC_PATH), h.machine] as const));
   // The main host's zone, and the defaults outside it, which wait for that zone's silence.
   const mainZone = defaults.find((h) => routeOf(h, RPC_PATH) === main)?.zone;
   const laterBases = defaults.filter((h) => h.zone !== mainZone).map((h) => routeOf(h, RPC_PATH));
@@ -465,10 +470,10 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
       if (outcome.kind === "sent" && userBase && !sent.has(userBase) && defaultVerdicts().some((v) => v?.kind === "accepted")) sendTo(userBase);
       resolve({ outcome, answers: answered(), capped: wasCapped });
     };
+    const counted = () => inOrder((b) => (sent.has(b) ? verdicts.get(b) ?? null : undefined)).map((v) => v ?? undefined);
     const decide = () => {
       if (decided) return;
-      const counted = inOrder((b) => (sent.has(b) ? verdicts.get(b) ?? null : undefined)).map((v) => v ?? undefined);
-      const outcome = decideSubmit(counted, verdicts.get(main));
+      const outcome = decideSubmit(counted(), verdicts.get(main));
       if (outcome) finish(outcome, false);
     };
     function sendTo(b: string): void {
@@ -485,6 +490,10 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
         if (zoneBases.includes(b) && zoneSilent() && laterBases.some((x) => !sent.has(x))) { for (const x of laterBases) if (!sent.has(x)) sendTo(x); return; }
         // every default answered unclear: the user's server is sent it now, and decides with them
         if (userBase && !sent.has(userBase) && first !== "user" && defaultVerdicts().every((x) => x?.kind === "unclear")) { sendTo(userBase); return; }
+        // every host sent it refused for its own price alone: the hosts not sent it yet, on a machine not asked, now
+        const asked = new Set([...sent].map((x) => machineOf.get(x)));
+        const unsent = bases.filter((x) => !sent.has(x) && !asked.has(machineOf.get(x))); // MUTATE_PRICE_MACHINE
+        if (unsent.length && priceOnly(counted())) { for (const x of unsent) sendTo(x); return; } // MUTATE_PRICE_ROUND
         decide();
       });
     }

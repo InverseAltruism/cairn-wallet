@@ -29,6 +29,15 @@
 - A block body is read up to 32 MiB, where every other read stays at 16 MiB: from H a block may hold 8 MiB, and the
   node writes each of its bytes as two hex digits. The same holds for the block a bare node is asked when you save it
   as your server.
+- A submit answer that carries the node's `code` is read by it: `duplicate` is the pending notice as before,
+  `conflict` is a refusal (an older node's combined "already present or mempool conflict" text with this code no
+  longer reads as a duplicate), and `node_price` is a new refusal reason, `NODE_PRICE`: the server's own price is
+  above the fee, which pays the network's minimum, and it checked nothing else. When every server asked refused that
+  way, the same signed transaction goes once, within the same send, to a server you added, if there is one (not to
+  `wallet.cairn-pool.com`, which reaches the same machine as Cairn's second server); if it refuses too, the send reads
+  "The fee is too low for this payment. Nothing was sent." A refusal by a server that checked the
+  transaction names the reason over a price refusal. Answers without a code, as cairn-node 0.1.17 sends, are read as
+  before.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the
