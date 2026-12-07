@@ -6,8 +6,8 @@
 // asks to read the warning, and neither the buttons nor the density move. The longest honest removed-keys list beside
 // the caution can run past the fold as served text can: what comes before it stays above the buttons and the line says
 // more is below. Both cards paint compact at both heights, so their density reserve (approve-density.ts reservesFor)
-// decides nothing here: these checks pass with or without it (run 2026-11-18). Its own file because
-// test/approve-layout-chrome.test.mjs already takes most of the runner's 180 s per-file cap.
+// decides nothing here: these checks pass with or without it (run 2026-11-18). Its own file so that
+// each layout file stays well under the runner's 180 s per-file cap.
 //   RED-FIRST: drop the paintLabels call in approve.ts applyNfin and the label and line checks fail (40 of them).
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 import * as cx from "../src/core/cairnx.ts";

@@ -7,7 +7,7 @@
 // longest asking origin (the caution and the claim above the buttons); a seal made in this wallet; a record that does
 // not name the site. A 253-character sealing host with the longest asking origin, claim and domain does not fit: the
 // caution comes first and stays above the buttons, and the line under them says more is below.
-// Its own file because test/approve-layout-chrome.test.mjs already takes most of the runner's 180 s per-file cap.
+// Its own file so that each layout file stays well under the runner's 180 s per-file cap.
 //   RED-FIRST (2026-11-18, in a disposable worktree): a line of its own (18.6 px) on every request fails 8 checks of
 //   test/approve-layout-chrome.test.mjs (fill-unconfirmed, name-nfinalize-underpaid and the profile row below the fold,
 //   propose-raw no longer roomy) and 26 here: the header height and the line's words in all 12 header cases each,
