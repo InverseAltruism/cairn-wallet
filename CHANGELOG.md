@@ -42,6 +42,7 @@
   network, a fee below a server's own price (the line of the entry above), the fee cap with its amount, and the same
   reasons when the main server refused and the other did not answer. It showed the general refusal line for each,
   because the background did not pass the reason (or the cap) to the window.
+- `SECURITY.md` names the price round among the times a server you added is sent a transaction.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the

@@ -294,7 +294,8 @@ finished that read by then (4.5 seconds after it began), so it is also asked whi
 working: with each Cairn request answered in 5 seconds it is asked at 4.5 seconds, in 4.3 seconds not at all (hosts.ts
 askHosts; test/second-domain-requests.test.mjs (5)). Its answer is checked like any server's, so it cannot change what the wallet
 uses; it learns which block or transaction was read. It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
-no Cairn server gave a definite verdict within 4.5 seconds or every one answered unclear. A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
+no Cairn server gave a definite verdict within 4.5 seconds, when every one answered unclear, or once within the same
+send when every Cairn server asked refused it for its own price alone (`NODE_PRICE`). A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
 without the header route. With a node on this computer set as the RPC that node stays the only host of node reads and
 submits.
 
