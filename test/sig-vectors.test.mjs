@@ -6,7 +6,7 @@
 // also DER-shaped, which the node accepts, and one 64-byte DER signature, which it refuses. Each is run through both
 // primitives and through a name replay; the last block pins that src/ has no other signature check. The vectors spend
 // a made-up coin (prevTxid 0xabab...), so no source tx recomputes to it and an accepted vector's bind ends at the coin
-// check; recordAuthor's own signature check on these vectors is csd-crypto's test (packages/crypto/test).
+// check; csd-crypto's test (packages/crypto/test) runs authorOf, the rule recordAuthor applies below H, on these vectors.
 // Run: npx tsx test/sig-vectors.test.mjs   (offline)
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -47,8 +47,8 @@ for (const v of vectors) {
   check(`${v.name}: bindSigner ${v.nodeAccepts ? "takes the signature and reads the coin" : "refuses the record as unsigned before the coin read"} (${JSON.stringify(bound)})`,
     v.nodeAccepts ? asked.length === 1 && bound.ok === false && bound.kind === "not-owner" : asked.length === 0 && bound.ok === false && bound.kind === "unsigned");
 
-  // A name replay over a hint naming the vector tx: an accepted signature proves the record (its uri is no name
-  // record, so the replay then finds no owner); a refused one stops the replay at the record's authentication.
+  // A name replay over a hint naming the vector tx: an accepted signature passes the record's authentication and the
+  // replay stops at the vector's made-up coin; a refused one stops it at the authentication.
   const { blocks, hints } = world([{ height: H, tx: rpcJson(v.tx) }]);
   const spv = { ...source(blocks, TIP), async prevoutTx(prevTxid) { return String(prevTxid).toLowerCase() === v.tx.inputs[0].prevTxid ? coin : null; } };
   const r = await verifyNameUnion("zzsig", SRC, spv, mkFetch({ [SRC[0].base]: { ok: true, resolve: { addr: owner, owner }, events: hints } }));

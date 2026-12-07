@@ -346,8 +346,9 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // scriptSig (the txid strips it, so the merkle check still passes) to make a prior HOLD / CANCEL / consuming
   // FILL vanish from the replay -> a denied-fclaim / cancelled-offer false-accept -> BURN. Fail CLOSED here (the
   // wallet retries as VERIFY_UNAVAILABLE), mirroring namespv's fail-closed-on-unbindable. An honestly-mined tx
-  // binds: L0 mined it with the owner's compact low-S signature, and csd-crypto verifyDigest reads the 64 bytes the
-  // same way (test/sig-vectors.test.mjs), so an honest read does not trip this. A
+  // binds: below H, L0 mined it with the owner's compact low-S signature, and csd-crypto verifyDigest reads the 64
+  // bytes the same way (test/sig-vectors.test.mjs); from H its author is its coin's owner
+  // (test/spv-author-from-h.test.mjs). So an honest read does not trip this. A
   // genuinely-ADDED fake id (a lying resolver hint, absent from every block) is NOT here -- scannedIds holds
   // ONLY events THIS independent scan proved in a merkle-bound block, so it correctly cannot be a suppression.
   // The offer is the one scanned id that may be a foreign-domain Propose (the scan exempts it from its domain
@@ -405,7 +406,8 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
 /** A partial offer's running state from its proven listed fills, or why the list does not prove: "missing" (a listed
  *  fill is not in the block it is listed at, which an honest reorg before the service re-reads also produces),
  *  "unavailable" (the coin a listed fill spends could not be read, so its author is unknown, not disproven),
- *  "unbound" (its signature is not the spent coin's owner's), "not-this-offer", or "unresolved". */
+ *  "unbound" (below H its signature is not the spent coin's owner's; from H it spends no coin), "not-this-offer", or
+ *  "unresolved". */
 export type OfferProgress = { paid: string; delivered: string } | { unproven: string; kind: "missing" | "unavailable" | "unbound" | "not-this-offer" | "unresolved" };
 
 // F2-legacy: prove an offer's PAYMENT recipients (want.payto + the seller/rebate address) for the LEGACY /

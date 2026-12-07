@@ -224,6 +224,22 @@ await test("from H, this wallet's own fills in the new form close their offers: 
   assert.equal(v.safe, true, v.reason);
 });
 
+// The fclaim lane binds each record at its own block's height: a record one block below H in the new form is an altered
+// body, never its coin owner's. RED-FIRST: bind at height + 1 in proveEventAt (fillspv.ts) and the fourth claim below
+// is accepted with holds 0.
+await test("one block below H, the claim being filled in the new form is refused; at H it is its coin owner's", async () => {
+  const run = async (pqHeight) => {
+    const s = fourBuys();
+    for (const tx of s.blocks.get(H_G) ?? []) tx.inputs[0].script_sig = NEW_FORM;
+    return liveFillSpvSource({
+      rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: { ...fillSource(s.blocks, TIP), pqHeight },
+      hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF }, offerHeightOf: heightsOf(s),
+    });
+  };
+  await assert.rejects(run(H_G + 1), /with its signature/);
+  assert.equal((await run(H_G)).myLiveHoldsAtGrant, 0);
+});
+
 await test("from H, attests by someone else that name my claims cost one coin read each and no resolver lookup", async () => {
   const s = fourBuys({ fills: { 0: "stranger", 1: "stranger", 2: "stranger" } });
   newFormFills(s);

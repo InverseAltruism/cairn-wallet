@@ -9,6 +9,8 @@
   new signature form counts for the coin's owner, where it would now be taken for a body a server altered, and a fill
   of this wallet's own in that form still counts as its own in the hold count. The source of the coin a record spends
   is read as before, from the node, and its txid is checked again in `recordAuthor`.
+- The vendored csd-sdk bundle is rebuilt from csd-crypto 0.1.23 (`recordAuthor`) and the packages that move with it:
+  csd-codec 0.1.20, csd-client 0.1.22, csd-light 0.1.29, csd-tx 0.1.26 and cairnx-core 0.2.12.
 
 ## 0.3.7
 
