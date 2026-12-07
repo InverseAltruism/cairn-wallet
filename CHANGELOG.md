@@ -23,7 +23,9 @@
   compared nothing, and the main screen's notice that the servers disagree kept the answer of the last comparison
   until a later lock. The same held after a lock that came while the wallet was still loading its stored headers: the
   comparison then ran while locked and counted for the next unlock. Now it does not start after such a lock, and a
-  lock, a reset or a change of server ends a comparison under way with no further request.
+  lock, a reset or a change of server ends a comparison under way with no further request. A comparison stopped
+  before it sent anything (while the wallet was still loading headers) is made at the next opening of the main
+  screen in the same unlock, where it used to wait for the next unlock.
 - A block body is read up to 32 MiB, where every other read stays at 16 MiB: from H a block may hold 8 MiB, and the
   node writes each of its bytes as two hex digits. The same holds for the block a bare node is asked when you save it
   as your server.

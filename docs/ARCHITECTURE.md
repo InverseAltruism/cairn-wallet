@@ -496,8 +496,9 @@ Beside it:
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
   - Rule H (`restoreSpvSource`, `hostcheck.ts`): once per unlock (`compareHosts`, started by `syncSpv` after the
     prewarm's background run, never awaited; neither starts after a lock that came during the restore, and a lock, a
-    reset or a server change ends the comparison with no further request and no host written) each default host's
-    header at the held tip minus 6, one request each,
+    reset or a server change ends the comparison with no further request and no host written; `unlockRan` is set as
+    its requests go out, so one stopped while it waits for the background run is run by the next call) each default
+    host's header at the held tip minus 6, one request each,
     and for a host with no header there one tip read and its header at min(held tip, its tip) minus 6 (`compareAt`);
     `checkHosts` is the name verdicts' call. Each check is kept per `Host.origin` in `chrome.storage.session`
     `spvRuleH` and read `on`, `off` or unknown against the held chain (`checkState`, memory only); a default host

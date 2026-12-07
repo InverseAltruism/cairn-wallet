@@ -204,7 +204,7 @@ export class ForkRules {
         return false;
       }
       await this.put({ v: 1, h: p.h, k: p.k }, gen);
-      return this.view(rpc).h !== before;
+      return gen === this.gen && this.view(rpc).h !== before;   // a clear() during the write kept nothing
     });
     this.chain = run.catch(() => undefined);   // the chain goes on either way; the caller gets `run` and its rejection
     return run;

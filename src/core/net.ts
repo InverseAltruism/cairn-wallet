@@ -187,6 +187,10 @@ export class StatusError extends Error {
   }
 }
 
+/** netFetch whose requests also end at `stop`; the vendored client's own timeout signal it replaces is netFetch's timer
+ *  (timeoutMs). */
+export const netFetchUntil = (stop: AbortSignal): NetFetch => (url, init) => netFetch(url, { ...init, signal: stop });
+
 type CsdClientOpts = ConstructorParameters<typeof CsdClient>[0];
 /** The one way to build the vendored node client: its requests go through `via` (netFetch, or a counted wrapper of it),
  *  never through the client's own default, the global fetch, and end at the client's `timeoutMs`. Its

@@ -42,7 +42,7 @@ import { checkSeals, noSeals, sealRecord, type SealedChunk, type SealKey, type S
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
 import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
-import { BLOCK_CAP_BYTES, csdClient, following, netFetch, NetError, StatusError, type NetFetch } from "./net.js";
+import { BLOCK_CAP_BYTES, csdClient, following, netFetch, netFetchUntil, NetError, StatusError, type NetFetch } from "./net.js";
 import { askHosts, mainNotWorking, nameRouteNotFound, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
 import { DEFAULT_RPC, FAMILIES, RPC_PATH, hostList, isLoopbackUrl, routeOf, serving, type Host } from "./sources.js";
 import type { HostChecks } from "./hostcheck.js";
@@ -890,13 +890,16 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const rpcBase = opts.rpcBase.replace(/\/$/, "");
   type NodeClient = ReturnType<typeof csdClient>;
   const clients = new Map<string, { client: NodeClient; backgroundClient: NodeClient; bodyClient: NodeClient }>();
+  const rpcOptsAt = (baseUrl: string) => ({ baseUrl, timeoutMs: 12_000 });
+  // The background reads' node client (not counted by the foreground gate); with `stop`, one whose requests end at it.
+  const backgroundAt = (baseUrl: string, stop?: AbortSignal) => csdClient(rpcOptsAt(baseUrl), stop ? netFetchUntil(stop) : netFetch);
   const clientsAt = (baseUrl: string) => {
     let c = clients.get(baseUrl);
     if (!c) {
-      const rpcOpts = { baseUrl, timeoutMs: 12_000 };
+      const rpcOpts = rpcOptsAt(baseUrl);
       c = {
         client: csdClient(rpcOpts, foregroundFetch),
-        backgroundClient: csdClient(rpcOpts, netFetch),
+        backgroundClient: backgroundAt(baseUrl),
         bodyClient: csdClient({ ...rpcOpts, maxResponseBytes: BLOCK_CAP_BYTES, parseJson: (text: string) => ({ text }) }, foregroundFetch),
       };
       clients.set(baseUrl, c);
@@ -1779,8 +1782,11 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     let at = height, hash = await servedHash(h, height, stop);
     if (!hash && lower && going()) { // MUTATE_TIP_FALLBACK
       let tip = 0;
-      try { tip = Number((await clientsAt(routeOf(h, RPC_PATH)).backgroundClient.tip())?.height); }
-      catch (e) { console.warn(`[namespv] rule H: no tip from ${h.origin}:`, messageOf(e)); }
+      // the background client's read, ended by `stop` too
+      const base = routeOf(h, RPC_PATH);
+      const reader = stop ? backgroundAt(base, stop) : clientsAt(base).backgroundClient;
+      try { tip = Number((await reader.tip())?.height); }
+      catch (e) { if (!stop?.aborted) console.warn(`[namespv] rule H: no tip from ${h.origin}:`, messageOf(e)); }
       const lowerAt = Number.isSafeInteger(tip) ? Math.min(tipOf(LC), tip) - 6 : 0;
       if (lowerAt < height && lowerAt > newest && going()) { at = lowerAt; hash = await servedHash(h, lowerAt, stop); }
     }
@@ -1790,16 +1796,16 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   };
   // Once per unlock (Wallet.syncSpv, after the prewarm's background run): each host's header at the held tip minus 6,
   // one request each (and a tip read for a host with no header there, compareAt), read off the foreground gate and
-  // awaited by nothing the user waits on.
+  // awaited by nothing the user waits on. `unlockRan` is set as the requests go out, so a comparison stopped while it
+  // waits for the background run leaves the unlock's comparison to the next call.
   const compareHosts = async (stop?: AbortSignal): Promise<void> => {
     const going = () => live() && !stop?.aborted;
     if (!ruleHosts || !going()) return;
+    await idle();
     let ran = ranHere;
     if (slot) await patchRuleH(slot, (cur) => { ran = !!cur?.unlockRan || !going(); return ran ? null : { ...(cur ?? rec), unlockRan: true }; });
-    if (ran) return; // MUTATE_UNLOCK_RAN
+    if (ran || !going()) return; // MUTATE_UNLOCK_RAN
     ranHere = true;
-    await idle();
-    if (!going()) return;
     const at = tipOf(LC) - 6; // MUTATE_COMPARE_HEIGHT
     // a host's tip is read only with the default RPC: with a node on this computer every node read is that node's
     await Promise.all(ruleHosts.map((h) => compareAt(h, at, !!nodeHosts, stop))); // MUTATE_FALLBACK_DEFAULT_RPC

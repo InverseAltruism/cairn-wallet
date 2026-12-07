@@ -26,7 +26,8 @@
 //       a clock set back does not hold the gate shut; a read that a lock, a reset or a server change overtakes, before
 //       or while it asks, starts no request (not B, not the saved server) and writes nothing (not the gate, the record,
 //       the status or `fixed`), and reset waits only for it to settle; setRpc's new RPC is the one a load asks; a lock
-//       while a moved H is written still drops the light client; its own RPC handed on (a node on this computer asked alone);
+//       while a moved H is written still drops the light client, and a clear (reset) while it is written reports no
+//       move; its own RPC handed on (a node on this computer asked alone);
 //       the built light client's verified tip handed on; reset deletes the record, also with its write held or its read in flight; init with a release pair
 //       that differs from the kept H, and a refresh that learns or moves H, drop the light client; one that changes
 //       nothing keeps it.
@@ -406,6 +407,21 @@ const NAMED = { h: 180_000, k: 175_000 };
     const rec = await st.get(FORK_RULES_KEY);
     check(`(11) ${name}: ${want ? "fixed" : "not fixed"} (${JSON.stringify(rec)})`, (rec.fixed === true) === want && rec.h === 180_000);
   }
+}
+
+// (10) refresh: a clear (reset) while its moved H's write is held: no move reported for a pair it did not keep
+{
+  const raw = memoryStore(), held = [];
+  const hs = { get: (k) => raw.get(k), set: (k, v) => (k === FORK_RULES_KEY ? new Promise((r) => held.push(() => raw.set(k, v).then(r))) : raw.set(k, v)), del: (k) => raw.del(k) };
+  await raw.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
+  const fr = reader(hs, { [A1.origin]: ok(rules({ h: 182_000 })), [A2.origin]: ok(rules({ h: 182_000 })) }).fr;
+  await fr.load();
+  const moving = fr.refresh(DEFAULT_RPC, null);
+  for (let i = 0; i < 200 && !held.length; i++) await new Promise((r) => setTimeout(r, 0));
+  fr.clear();
+  for (const run of held.splice(0)) await run();
+  const moved = await moving;
+  check(`(10) a clear while refresh writes a moved H: no move reported (${moved}), nothing kept in memory (${fr.view(DEFAULT_RPC).from})`, moved === false && fr.view(DEFAULT_RPC).from === "none");
 }
 
 // (10) the Wallet

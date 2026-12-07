@@ -14,7 +14,8 @@
 //       not retried. A header whose served hash is not its own reads unknown, not on.
 //   (4) once per unlock: a second call and a restarted source on the same session slot ask nothing; after a lock it
 //       compares again. A comparison its caller's signal stops (Wallet.syncSpv's: a lock, a reset, a server change)
-//       asks nothing further and writes no host.
+//       asks nothing further and writes no host, and its header and tip requests in flight end with it; one stopped
+//       while it waits for the background run asked nothing, so the next call runs the unlock's comparison, once.
 //   (5) a node on this computer as the RPC: no default host's tip is read, so a default behind the held tip stays
 //       unknown (red with compareAt's tip fallback run for it); the default hosts serve the pages, so they are compared as with the
 //       default RPC and a name checked on two zones lifts ([A18]) the same way; a loopback API: no host is asked.
@@ -212,10 +213,63 @@ console.log("5. a node on this computer as the RPC: compared as with the default
   globalThis.fetch = rigFetch;
   await settled();
   check(`  a header request that never answers ends with the caller's abort: the comparison ${ended}`, ended === "settled");
+  // B behind, its tip read never answers: the caller's abort ends that request too
+  await C.patchRuleH(slot, (r) => ({ ...r, unlockRan: false }));
+  const tipHung = new AbortController();
+  globalThis.fetch = (url, init) => {
+    if (!(String(url).startsWith(B.origin) && /\/tip$/.test(String(url)))) return rigFetch(url, init);
+    const sig = init?.signal;
+    queueMicrotask(() => tipHung.abort());
+    return new Promise((_, no) => { if (sig?.aborted) no(sig.reason); sig?.addEventListener("abort", () => no(sig.reason), { once: true }); });
+  };
+  const tipEnded = await Promise.race([src.compareHosts(tipHung.signal).then(() => "settled"), new Promise((r) => setTimeout(() => r("still waiting after 2 s"), 2_000))]);
+  globalThis.fetch = rigFetch;
+  await settled();
+  check(`  B behind, a tip read that never answers ends with the caller's abort: the comparison ${tipEnded}`, tipEnded === "settled");
   await C.patchRuleH(slot, (r) => ({ ...r, unlockRan: false }));
   resetLog();
   await src.compareHosts(new AbortController().signal); await settled();
   check(`  honest path: with a signal that holds, B behind is asked its tip and compared at its tip minus 6 (${JSON.stringify(src.checkState(B))})`, tips("B") === 1 && src.checkState(B)?.on === SEAL_TOP - 106);
+  await stopAll();
+}
+
+{
+  // A comparison stopped while it waits for the background run (a lock, a server change, a moved H): it asked
+  // nothing, so the unlock's comparison is still to run, and the next source on the slot runs it, once.
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
+  const slot = memSlot();
+  const src = await C.liveSpvSource(opts(memStore(), { ruleH: slot }));
+  resetLog();
+  src.background();
+  const stop = new AbortController();
+  const waiting = src.compareHosts(stop.signal);
+  await until(() => pages("A1") >= 2, 4000);
+  stop.abort();
+  await waiting; await settled();
+  const asked = ones("A1") + ones("A2") + ones("B"), flag = slot.value?.unlockRan;
+  const next = await C.liveSpvSource(opts(heldTo(SEAL_TOP), { ruleH: slot }));
+  resetLog();
+  await next.compareHosts(new AbortController().signal); await settled();
+  const again = ones("A1") + ones("A2") + ones("B");
+  await next.compareHosts(new AbortController().signal); await settled();
+  check(`(4) a comparison stopped during the background run: no header asked (${asked}), unlockRan ${flag}; the next source compares (${again} headers), once (${ones("A1") + ones("A2") + ones("B")} after a second call)`,
+    asked === 0 && flag !== true && again === 3 && ones("A1") + ones("A2") + ones("B") === 3);
+  await stopAll();
+}
+{
+  // The same without a session slot: the source's own memory of the unlock's comparison stays unset too.
+  serve(A1, R, SEAL_TOP); serve(A2, R, SEAL_TOP); serve(B, R, SEAL_TOP);
+  const src = await C.liveSpvSource(opts(memStore(), {}));
+  resetLog();
+  src.background();
+  const stop = new AbortController();
+  const waiting = src.compareHosts(stop.signal);
+  await until(() => pages("A1") >= 2, 4000);
+  stop.abort();
+  await waiting; await settled();
+  resetLog();
+  await src.compareHosts(new AbortController().signal); await settled();
+  check(`  without a slot: the same source compares on its next call (${ones("A1") + ones("A2") + ones("B")} headers)`, ones("A1") + ones("A2") + ones("B") === 3);
   await stopAll();
 }
 
