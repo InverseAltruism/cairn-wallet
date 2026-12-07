@@ -36,9 +36,12 @@ The build, plus the tripwires that abort it:
   whose dev path would inline the Wallet;
 - signer isolation: no output `dist/popup.js` or `dist/approve.js` loads, by a static import or a dynamic `import()`,
   holds the vendored csd-slh bundle, the csd-slh package or `@noble/post-quantum`, by esbuild's metafile (each
-  output's inputs and imports, walked from the two pages). The one edge not followed is the popup's dynamic import of
-  the dev shim, which throws at load inside the extension and holds the Wallet class by design
-  (test/slh-isolation-tripwire.test.mjs);
+  output's inputs and imports, walked from the two pages). The one edge not followed is `popup.js`'s dynamic import of
+  the dev shim, which `popup-bridge.ts` alone makes (the build aborts on another importer or a missing shim output);
+  the shim throws at load inside the extension, and it loads the Wallet by a dynamic import only after that check, so
+  no code of the Wallet or the signer runs before the throw (test/slh-isolation-tripwire.test.mjs,
+  test/devshim.test.mjs). Known limits: an `import()` of a computed specifier is in no metafile, and an external
+  import (the build marks none) names no output;
 - the vendored cairn-ui files must match `src/vendor/cairn-ui/PROVENANCE.json` (`scripts/check-ui-vendor.mjs`).
 
 The release version lives only in `package.json`; the build stamps it into `dist/manifest.json` and the inpage provider
@@ -643,12 +646,13 @@ fails on a directory it does not pin, a pinned one the bundle no longer holds, o
 PROVENANCE says, and so in `--write` too, it refuses a directory the lockfile does not install, any third-party
 package but `@noble/post-quantum`, `@noble/hashes` and `@noble/curves` (`@noble/ciphers`, which
 `@noble/post-quantum`'s Falcon imports, among them), a directory whose own package.json or lockfile entry names
-another package than its path (an npm alias), a version missing on either side or differing, no integrity, and a
-duplicate: a nested copy whose next copy up its resolution path is the same version or absent, which npm does not
-make, since it nests a package only below another version of it. `scripts/third-party-notices.mjs` lists this bundle's
-third-party packages from those pins (test/vendor-provenance-set.test.mjs cases 11 to 22,
-test/third-party-notices.test.mjs). Nothing in `src/` imports the bundle yet; the build keeps it out of the popup and
-the approval window (signer isolation, above).
+another package than its path (an npm alias), a version missing on either side or differing, no integrity, a
+`resolved` other than the registry tarball of that name and version (a `file:` pack or another host; the same holds
+for cairnx-spv's packages of ours), and a duplicate: a nested copy whose next copy up its resolution path is the same
+version or absent, which npm does not make, since it nests a package only below another version of it.
+`scripts/third-party-notices.mjs` lists this bundle's third-party packages from those pins
+(test/vendor-provenance-set.test.mjs cases 11 to 27, test/third-party-notices.test.mjs). Nothing in `src/` imports the
+bundle yet; the build keeps it out of the popup and the approval window (signer isolation, above).
 
 ## Manifest, icons, store
 

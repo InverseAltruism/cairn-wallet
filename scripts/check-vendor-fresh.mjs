@@ -21,6 +21,8 @@
 //      @noble/curves only (@noble/ciphers, which @noble/post-quantum depends on, never), each directory holds the
 //      package its path names at a version both the lockfile and its package.json state, and no nested copy is one npm
 //      would not make: the next copy up its resolution path is another version.
+// Every package PROVENANCE pins with an integrity (cairnx-spv's of ours, every csd-slh directory) must resolve in
+// package-lock.json to its registry tarball, https://registry.npmjs.org/<name>/-/<name>-<version>.tgz.
 //
 // Usage:
 //   node scripts/check-vendor-fresh.mjs            verify (CI and pre-publish gate; exit 1 on drift)
@@ -54,6 +56,14 @@ const shas = Object.fromEntries(FILES.map((f) => [f, sha256(readFileSync(join(VE
 const cryptoPkgPath = join(WALLET, "node_modules/@inversealtruism/csd-crypto/package.json");
 const sdkNoble = existsSync(cryptoPkgPath) ? Object.fromEntries(NOBLE.map((k) => [k, readJson(cryptoPkgPath).dependencies?.[k]])) : null;
 const OURS = "@inversealtruism/";
+// The registry tarball of a package version. A pinned package must resolve to it in package-lock.json: the integrity
+// then binds bytes the registry serves under that name (npm refuses a publish into another's name), where a file: or
+// another host's tarball could carry any code behind a matching package.json.
+const registryTarball = (name, version) => `https://registry.npmjs.org/${name}/-/${name.split("/").at(-1)}-${version}.tgz`;
+const notFromRegistry = (key, name, version) => {
+  const resolved = lock.packages?.[key]?.resolved ?? null;
+  return resolved === registryTarball(name, version) ? null : `${key}: package-lock.json resolves it from ${resolved}, not ${registryTarball(name, version)}`;
+};
 
 // A rebuild from the installed packages into a temp dir, removed on every path, with esbuild's metafiles: the rebuilt
 // files' sha256 and each bundle's inputs. Null when the build fails.
@@ -111,7 +121,7 @@ function slhPackages(inputs) {
     const at = lock.packages?.[p.key];
     const manifest = join(WALLET, p.key, "package.json");
     const own = existsSync(manifest) ? readJson(manifest) : {}; // none: name and version null, which slhRefusals refuses
-    found.set(p.key, { name: p.name, installedName: own.name ?? null, lockName: at?.name ?? null, version: own.version ?? null, lockVersion: at?.version ?? null, integrity: at?.integrity ?? null, listed: !!at });
+    found.set(p.key, { name: p.name, installedName: own.name ?? null, lockName: at?.name ?? null, version: own.version ?? null, lockVersion: at?.version ?? null, integrity: at?.integrity ?? null, listed: !!at, resolvedBad: at ? notFromRegistry(p.key, p.name, at.version) : null });
   }
   return { found, other };
 }
@@ -142,9 +152,10 @@ function slhRefusals(slh) {
   if (!slh.found.has(own) || !pkg.devDependencies?.[`${OURS}csd-slh`]) out.push(`${OURS}csd-slh is not in the csd-slh bundle as the pinned dev dependency at ${own}`);
   for (const [key, p] of slh.found) {
     if (!p.listed) { out.push(`${key} is in the csd-slh bundle but is not a package directory package-lock.json installs`); continue; }
-    if (p.installedName !== p.name || (p.lockName !== null && p.lockName !== p.name)) out.push(`${key}: the package installed there is ${p.lockName ?? p.installedName}, not ${p.name} (an npm alias)`);
+    if (p.installedName !== p.name || (p.lockName !== null && p.lockName !== p.name)) out.push(`${key}: the package installed there is ${p.installedName !== p.name ? p.installedName : p.lockName}, not ${p.name} (an npm alias)`);
     if (!p.version || !p.lockVersion || p.version !== p.lockVersion) out.push(`${key}: installed ${p.version}, package-lock.json has ${p.lockVersion}; run \`npm ci\``);
     if (!p.integrity) out.push(`${key}: package-lock.json records no integrity for it`);
+    if (p.resolvedBad) out.push(p.resolvedBad);
     if (!p.name.startsWith(OURS) && !SLH_THIRD_PARTY.includes(p.name)) out.push(`${key}: ${p.name} is in the csd-slh bundle, which holds no third-party package but ${SLH_THIRD_PARTY.join(", ")}`);
     const why = duplicateOf(key, p.name, p.lockVersion);
     if (why) out.push(`${key}: a duplicate ${p.name} ${p.lockVersion}; ${why}`);
@@ -168,11 +179,13 @@ if (WRITE) {
   if (!built) process.exit(1);
   const stale = FILES.filter((f) => built.shas[f] !== shas[f]);
   const unpinned = ours.filter((n) => !packages[n]?.integrity);
+  const offRegistry = ours.map((n) => notFromRegistry(`node_modules/${n}`, n, packages[n]?.version)).filter(Boolean);
   const unrecordedThird = [...bundle.found.keys()].filter((n) => !n.startsWith(OURS) && !Object.hasOwn(sdkNoble ?? {}, n));
   const slhBad = slhRefusals(slh);
-  if (stale.length || unpinned.length || bundle.nested.length || bundle.other.length || unrecordedThird.length || slhBad.length) {
+  if (stale.length || unpinned.length || offRegistry.length || bundle.nested.length || bundle.other.length || unrecordedThird.length || slhBad.length) {
     if (stale.length) fail(`${stale.join(" and ")} not the bytes a rebuild gives: run scripts/build-spv-vendor.sh first`);
     for (const n of unpinned) fail(`${n} is in the bundle but has no dev dependency pin with a lockfile integrity`);
+    for (const m of offRegistry) fail(m);
     for (const i of bundle.nested) fail(`${i}: a nested copy of a package is in the bundle`);
     for (const i of bundle.other) fail(`${i} is in the bundle but not under the wallet's node_modules`);
     for (const n of unrecordedThird) fail(`${n} is in the bundle but is not a @noble package PROVENANCE records`);
@@ -220,6 +233,7 @@ if (bundle) {
     const a = packages[name], b = prov.packages?.[name], inBundle = ours.includes(name);
     if (!inBundle) fail(`${name}: PROVENANCE records it but the bundle does not hold it`);
     else if (!pkg.devDependencies?.[name]) fail(`${name} is in the bundle but is not a dev dependency (it has no pin)`);
+    else if (notFromRegistry(`node_modules/${name}`, name, a.version)) fail(notFromRegistry(`node_modules/${name}`, name, a.version));
     else if (a.integrity && b && a.version === b.version && a.integrity === b.integrity) ok(`${name} ${a.version} matches PROVENANCE`);
     else fail(`${name}: package.json/package-lock.json have ${a.version} ${a.integrity ?? "no lockfile integrity"}, PROVENANCE has ${b ? `${b.version} ${b.integrity}` : "none"}`);
   }

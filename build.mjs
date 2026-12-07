@@ -91,10 +91,18 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
   // The signer's code stays out of the two pages too: no output either page loads, by a static import or a dynamic
   // import(), holds the vendored csd-slh bundle, the csd-slh package or @noble/post-quantum, by the bundler's own
   // account of each output's inputs and imports (test/slh-isolation-tripwire.test.mjs). The one edge not followed is
-  // the popup's dynamic import of the dev shim, which throws at load inside the extension and holds the Wallet class
-  // by design (the check above).
+  // popup.js's dynamic import of the dev shim, made only by popup-bridge.ts: the shim throws at load inside the
+  // extension before any import reaches the Wallet or the signer (devshim.ts), and holds the Wallet by design.
+  // Known limits: an import() of a computed specifier is in no metafile; an external import (the build marks none)
+  // names no output, so the walk cannot look inside it.
   const isSignerCode = (input) => input === "src/vendor/csd-slh.js" || /(^|\/)node_modules\/(@inversealtruism\/csd-slh|@noble\/post-quantum)\//.test(input);
-  const DEV_SHIM = "src/popup/devshim.ts";
+  const DEV_SHIM = "src/popup/devshim.ts", BRIDGE = "src/popup/popup-bridge.ts";
+  const shimOut = Object.keys(popupBuild.metafile.outputs).find((k) => popupBuild.metafile.outputs[k].entryPoint === DEV_SHIM);
+  const shimImporters = Object.entries(popupBuild.metafile.inputs).filter(([, v]) => v.imports.some((i) => i.path === DEV_SHIM)).map(([k]) => k);
+  if (!shimOut || shimImporters.length !== 1 || shimImporters[0] !== BRIDGE) {
+    console.error(`✗ build aborted: the dev shim must be its own output, imported by ${BRIDGE} alone (output ${shimOut ?? "none"}; imported by ${shimImporters.join(", ") || "nothing"}); the signer isolation check skips that one edge only.`);
+    process.exit(1);
+  }
   for (const [page, res] of [["dist/popup.js", popupBuild], ["dist/approve.js", workerBuild]]) {
     const outputs = res.metafile.outputs;
     if (!outputs[page]) { console.error(`✗ build aborted: the bundler names no output ${page}; the signer isolation check cannot run.`); process.exit(1); }
@@ -107,7 +115,7 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
         process.exit(1);
       }
       for (const { path, kind } of outputs[out].imports) {
-        if (!outputs[path] || seen.has(path) || (kind === "dynamic-import" && outputs[path].entryPoint === DEV_SHIM)) continue;
+        if (!outputs[path] || seen.has(path) || (out === "dist/popup.js" && path === shimOut && kind === "dynamic-import")) continue;
         seen.add(path);
         queue.push(path);
       }

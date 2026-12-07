@@ -1,9 +1,10 @@
 // Dev/E2E popup shim: drives a local Wallet against localStorage when chrome.runtime
 // is absent. MUST NOT load in the packaged extension: a static Wallet import in
 // popup.ts would embed the signing class in popup.js. This module throws at load if
-// the extension message surface exists, so a mistaken static import fails closed.
-import { Wallet } from "../core/wallet.js";
-import { localStore } from "../core/storage.js";
+// the extension message surface exists, so a mistaken import fails closed; it has no
+// static import that reaches the Wallet or the signer, so no code of theirs runs before
+// that throw (test/devshim.test.mjs). build.mjs relies on this for its one unfollowed edge.
+import type { Wallet } from "../core/wallet.js";
 
 const chromeRef = (globalThis as { chrome?: { runtime?: { sendMessage?: unknown } } }).chrome;
 if (chromeRef?.runtime?.sendMessage) {
@@ -12,7 +13,11 @@ if (chromeRef?.runtime?.sendMessage) {
 
 let dev: Wallet | null = null;
 async function devWallet(): Promise<Wallet> {
-  if (!dev) { dev = new Wallet(localStore()); await dev.init(); }
+  if (!dev) {
+    const [{ Wallet }, { localStore }] = await Promise.all([import("../core/wallet.js"), import("../core/storage.js")]);
+    dev = new Wallet(localStore());
+    await dev.init();
+  }
   return dev;
 }
 

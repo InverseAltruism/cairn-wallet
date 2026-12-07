@@ -152,8 +152,12 @@ Vendored consensus, permissions and the build:
   files' sha256, each csd-sdk package's version and lockfile integrity, the noble versions, and every package
   directory csd-slh.js holds by its lockfile path (its noble 2.x line is nested); `npm run verify:vendor` (CI and the
   release build) checks those pins and that a rebuild is byte-identical. The csd-slh bundle may hold no third-party
-  package but `@noble/post-quantum`, `@noble/hashes` and `@noble/curves`, never `@noble/ciphers`, and stays out of
-  `popup.js`, `approve.js` and every output they load (build.mjs walks esbuild's metafile).
+  package but `@noble/post-quantum`, `@noble/hashes` and `@noble/curves`, never `@noble/ciphers`; every package
+  PROVENANCE pins must resolve to its registry tarball; and the bundle stays out of `popup.js`, `approve.js` and every
+  output they load (build.mjs walks esbuild's metafile, all but the popup's one dynamic import of the dev shim, which
+  throws in the extension before the Wallet loads).
+  - Known limit: an `import()` of a computed specifier is in no metafile, so the walk cannot see it.
+  - Known limit: an external import (the build marks none) names no output, so the walk cannot look inside it.
 - Re-vendor csd-sdk by moving the exact `@inversealtruism/*` dev dependency pins in package.json to the published
   versions (`npm install --save-dev --save-exact` with the per-command cooldown exclusion for the scope), then
   `bash scripts/build-spv-vendor.sh`, then `node scripts/check-vendor-fresh.mjs --write`, and commit package.json,

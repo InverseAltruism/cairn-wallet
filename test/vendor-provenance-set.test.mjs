@@ -19,10 +19,11 @@
 //   13. a package directory package-lock.json does not install, refused by --write too;
 //   14. a path PROVENANCE does not pin, and a pinned path the bundle does not hold;
 //   15. a lockfile integrity other than the pinned one;
-//   16 to 22, refused by --write and the gate alike: an npm alias (a directory holding another package than its path
-//      names), a version neither the lockfile nor the package.json states, an installed version other than the
-//      lockfile's, no lockfile integrity, a file outside every package, csd-slh not a dev dependency, and a nested
-//      copy with no copy above it (npm would have installed it higher);
+//   16 to 27, refused by --write and the gate alike: an npm alias seen in the package.json, and one seen in the
+//      lockfile; a tarball from file: or from another host than the registry, for csd-slh's packages and for
+//      cairnx-spv's; csd-slh missing from its own bundle; a version neither the lockfile nor the package.json states,
+//      an installed version other than the lockfile's, no lockfile integrity, a file outside every package, csd-slh
+//      not a dev dependency, and a nested copy with no copy above it (npm would have installed it higher);
 // and the honest inputs pass, --write recording the committed packages and csd-slh's pins.
 // Run: npx tsx test/vendor-provenance-set.test.mjs   (offline; about a minute: each case bundles)
 import { execFileSync } from "node:child_process";
@@ -40,11 +41,21 @@ const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 const writeJson = (p, v) => writeFileSync(p, JSON.stringify(v, null, 2) + "\n");
 
 // A copy of the vendor inputs. node_modules is a symlink to this tree's, or with `real` a directory of symlinks in
-// which the named packages are real copies the case may edit.
+// which the named packages are real copies the case may edit. Its package-lock.json resolves every file: entry to the
+// registry tarball of that name and version, as the published package will: until npm window 2 the committed lockfile
+// takes csd-slh and its csd-codec from local packs, which the gate refuses on this tree (case 0's last check), and the
+// copies are the fixture on which each case tests its own rule. With no file: entry left it changes nothing.
 function copy(name, real = []) {
   const dir = join(work, name);
   mkdirSync(join(dir, "src"), { recursive: true });
   for (const p of ["scripts", "src/vendor", "package.json", "package-lock.json"]) cpSync(join(WALLET, p), join(dir, p), { recursive: true });
+  const lock = readJson(join(dir, "package-lock.json"));
+  for (const [key, entry] of Object.entries(lock.packages)) {
+    if (!entry.resolved?.startsWith("file:")) continue;
+    const pkgName = key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
+    entry.resolved = `https://registry.npmjs.org/${pkgName}/-/${pkgName.split("/").at(-1)}-${entry.version}.tgz`;
+  }
+  writeJson(join(dir, "package-lock.json"), lock);
   if (!real.length) { symlinkSync(NM, join(dir, "node_modules")); return dir; }
   const nm = join(dir, "node_modules");
   mkdirSync(nm);
@@ -94,6 +105,8 @@ try {
     check(`--write on files that are not a rebuild's bytes refuses and writes nothing (${said(sw)})`, sw.code === 1 && /not the bytes a rebuild gives: run scripts\/build-spv-vendor.sh first/.test(sw.err) && readFileSync(join(stale, "src/vendor/PROVENANCE.json"), "utf8") === before);
     const here = run(WALLET, process.execPath, [join(WALLET, "scripts/check-vendor-fresh.mjs")]);
     check(`honest: the gate passes on this tree (${said(here)})`, here.code === 0);
+    const fixture = readJson(join(dir, "package-lock.json")).packages;
+    check("honest copy: its lockfile resolves csd-slh from the registry, so the gate above passed on registry URLs", fixture["node_modules/@inversealtruism/csd-slh"]?.resolved === "https://registry.npmjs.org/@inversealtruism/csd-slh/-/csd-slh-0.1.0.tgz");
   }
 
   // 1. A package of ours that only another bundled package imports.
@@ -276,10 +289,27 @@ try {
   const CSD_SLH = "node_modules/@inversealtruism/csd-slh";
   const editJson = (dir, rel, f) => { const file = join(dir, rel); const v = readJson(file); f(v); writeJson(file, v); };
   for (const [label, real, edit, msg] of [
-    ["an npm alias: @noble/ciphers installed in post-quantum's @noble/curves directory", ["@noble/post-quantum"], (dir) => {
+    ["an npm alias seen in the package.json: @noble/ciphers installed in post-quantum's @noble/curves directory", ["@noble/post-quantum"], (dir) => {
       editJson(dir, `${SLH_PQ}/node_modules/@noble/curves/package.json`, (v) => { v.name = "@noble/ciphers"; });
+    }, `${SLH_PQ}/node_modules/@noble/curves: the package installed there is @noble/ciphers, not @noble/curves (an npm alias)`],
+    ["an npm alias seen in the lockfile: its entry names @noble/ciphers for that directory", ["@noble/post-quantum"], (dir) => {
       editJson(dir, "package-lock.json", (v) => { v.packages[`${SLH_PQ}/node_modules/@noble/curves`].name = "@noble/ciphers"; });
     }, `${SLH_PQ}/node_modules/@noble/curves: the package installed there is @noble/ciphers, not @noble/curves (an npm alias)`],
+    ["a tarball from file: for post-quantum", [], (dir) => {
+      editJson(dir, "package-lock.json", (v) => { v.packages[SLH_PQ].resolved = "file:../packs/noble-post-quantum-0.7.1.tgz"; });
+    }, `${SLH_PQ}: package-lock.json resolves it from file:../packs/noble-post-quantum-0.7.1.tgz, not https://registry.npmjs.org/@noble/post-quantum/-/post-quantum-0.7.1.tgz`],
+    ["a tarball from another host for csd-slh's nested hashes", [], (dir) => {
+      editJson(dir, "package-lock.json", (v) => { v.packages["node_modules/@inversealtruism/csd-slh/node_modules/@noble/hashes"].resolved = "https://registry.example.org/@noble/hashes/-/hashes-2.4.0.tgz"; });
+    }, "node_modules/@inversealtruism/csd-slh/node_modules/@noble/hashes: package-lock.json resolves it from https://registry.example.org/@noble/hashes/-/hashes-2.4.0.tgz, not https://registry.npmjs.org/@noble/hashes/-/hashes-2.4.0.tgz"],
+    ["cairnx-spv's csd-tx from a file: tarball", [], (dir) => {
+      editJson(dir, "package-lock.json", (v) => { v.packages["node_modules/@inversealtruism/csd-tx"].resolved = "file:../packs/csd-tx.tgz"; });
+    }, "node_modules/@inversealtruism/csd-tx: package-lock.json resolves it from file:../packs/csd-tx.tgz, not https://registry.npmjs.org/@inversealtruism/csd-tx/-/csd-tx-"],
+    ["csd-slh not in the csd-slh bundle (its entry bundling @noble/post-quantum alone), though still a dev dependency", [], (dir) => {
+      editEntry(dir, (t) => t
+        .replace(/SLH_ENTRY='[^']*'/, `SLH_ENTRY='export { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
+'`)
+        .replace(/exports "\$OUT_DIR\/csd-slh\.js" [^\n]*/, 'exports "$OUT_DIR/csd-slh.js" slh_dsa_sha2_128s'));
+    }, `@inversealtruism/csd-slh is not in the csd-slh bundle as the pinned dev dependency at ${CSD_SLH}`],
     ["no version in the lockfile or the package.json", [], (dir) => {
       editJson(dir, `${CSD_SLH}/node_modules/@noble/hashes/package.json`, (v) => { delete v.version; });
       editJson(dir, "package-lock.json", (v) => { delete v.packages[`${CSD_SLH}/node_modules/@noble/hashes`].version; });
