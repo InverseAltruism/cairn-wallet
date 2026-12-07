@@ -36,7 +36,7 @@ const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, con
 function malleateLastTx(src, target) {
   return {
     prepare: (...a) => src.prepare(...a),
-    prevoutScriptPubkey: (...a) => src.prevoutScriptPubkey(...a),
+    prevoutTx: (...a) => src.prevoutTx(...a),
     async blockAt(height) {
       const b = await src.blockAt(height);
       if (height !== target) return b;
@@ -93,7 +93,7 @@ console.log("M7/F11 (B5e) - CVE-2012-2459 duplicate-txid rejection:");
   const honestSrc = {
     async prepare() { return { verifiedTip: H + 10, nodeTip: H + 10 }; },
     async blockAt(height) { const txs = blocks.get(height); return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(txs) }; },
-    async prevoutScriptPubkey(prevTxid) { return prevoutFor(prevTxid); },
+    async prevoutTx(prevTxid) { return prevoutFor(prevTxid); },
   };
 
   const okp = await provenOfferPayto({ rpcBase: "http://x", headersBase: "http://x", spvSource: honestSrc, offerId: OID, offerHeight: H });

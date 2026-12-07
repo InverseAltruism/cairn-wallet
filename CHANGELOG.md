@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
+  and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
+  input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the
+  author is still the coin's owner only when the first input carries that owner's signature. From H a record in the
+  new signature form counts for the coin's owner, where it would now be taken for a body a server altered, and a fill
+  of this wallet's own in that form still counts as its own in the hold count. The source of the coin a record spends
+  is read as before, from the node, and its txid is checked again in `recordAuthor`.
+- The vendored csd-sdk bundle is rebuilt from csd-crypto 0.1.23 (`recordAuthor`) and the packages that move with it:
+  csd-codec 0.1.20, csd-client 0.1.22, csd-light 0.1.29, csd-tx 0.1.26 and cairnx-core 0.2.12.
+
 ## 0.3.7
 
 - The wallet no longer signs anything in the domain `csd.key`. That domain holds the key records of the network's

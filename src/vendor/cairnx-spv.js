@@ -480,6 +480,10 @@ var MAX_TX_INPUTS = 512;
 var MAX_DOMAIN_BYTES = 128;
 var MAX_URI_BYTES = 512;
 var MAX_U128 = (1n << 128n) - 1n;
+var SLH_PUB_BYTES = 32;
+var SLH_SIG_BYTES = 7856;
+var SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES;
+var isHeight = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 function blockReward(height) {
   const halvings = Math.floor(height / HALVING_INTERVAL);
   if (halvings >= MAX_HALVINGS) return 0;
@@ -1006,8 +1010,8 @@ function expectedBitsFromWindow(window, height) {
   if (bitsToTargetBigInt(bits) > POW_LIMIT_TARGET2) return POW_LIMIT_BITS;
   return bits;
 }
-var HASH = /^0x[0-9a-f]{64}$/;
 var ADDR = /^0x[0-9a-f]{40}$/;
+var HASH = /^0x[0-9a-f]{64}$/;
 var BYTES = /^0x(?:[0-9a-f]{2})*$/;
 var offForm = (v, form) => typeof v !== "string" || !form.test(v);
 function nonCanonicalField(j, id) {
@@ -3607,6 +3611,30 @@ function authorOf(tx, prevoutScriptPubkey) {
   }
   return recoverSigner(in0.scriptSig, digest) === owner ? owner : null;
 }
+var TXID = /^0x[0-9a-f]{64}$/;
+function recordAuthor(tx, sourceTx, at) {
+  if (!isHeight(at?.height) || !(at.pqHeight === null || isHeight(at.pqHeight))) return null;
+  const in0 = tx?.inputs?.[0];
+  if (!in0) return null;
+  if (isCoinbaseInput(in0)) return null;
+  if (typeof in0.prevTxid !== "string" || !TXID.test(in0.prevTxid)) return null;
+  if (!Number.isSafeInteger(in0.vout) || in0.vout < 0 || in0.vout > 4294967295) return null;
+  if (!sourceTx) return null;
+  let sourceId;
+  try {
+    serialize(tx);
+    sourceId = txid(sourceTx);
+  } catch {
+    return null;
+  }
+  if (sourceId !== in0.prevTxid) return null;
+  const spk = sourceTx.outputs[in0.vout]?.scriptPubkey;
+  const owner = addrFromScriptPubkey(spk);
+  if (!owner) return null;
+  if (at.pqHeight !== null && at.height >= at.pqHeight) return owner;
+  return authorOf(tx, spk);
+}
+var PUB32 = new RegExp(`^0x[0-9a-f]{${2 * SLH_PUB_BYTES}}$`);
 
 // node_modules/@inversealtruism/csd-tx/dist/index.js
 function selectInputs(utxos, need, exclude) {
@@ -6018,7 +6046,7 @@ function nameView(names, name) {
   if (r.lapsed) return { name, state: "lapsed", ...none, owner: n.owner, paidThroughEpoch };
   return { name, state: "held", owner: n.owner, addr: r.addr, profile: { ...n.profile }, paidThroughEpoch };
 }
-var CAIRNX_CORE_VERSION = "0.2.11";
+var CAIRNX_CORE_VERSION = "0.2.12";
 var GATE_HEIGHTS = Object.freeze({
   ACTIVATION_HEIGHT,
   V11_HEIGHT,
@@ -6526,7 +6554,6 @@ export {
   addrFromPub,
   addrFromScriptPubkey,
   applyOrder,
-  authorOf,
   beforeActivation,
   bid,
   bindBlockBody,
@@ -6600,6 +6627,7 @@ export {
   provenOfferRefusal,
   provenOfferTerms,
   ptAmt,
+  recordAuthor,
   recoverSigner,
   replayLiveHold,
   requiredClaimDepth,

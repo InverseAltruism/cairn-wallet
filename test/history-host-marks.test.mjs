@@ -246,7 +246,7 @@ try {
   for (const [label, minedThere, want] of [["(4a) the second host reports the send mined, its change listed", true, "sent"], ["(4b) the second host reports it pending", false, "stuck"]]) {
     nextMinute();
     const t = await mkWallet();
-    t.w.nameSpvForTest = { async prepare() { throw new Error("/tip -> fetch failed (main host down)"); }, async blockAt() { throw new Error("main host down"); }, async prevoutScriptPubkey() { return null; } };
+    t.w.nameSpvForTest = { async prepare() { throw new Error("/tip -> fetch failed (main host down)"); }, async blockAt() { throw new Error("main host down"); }, async prevoutTx() { return null; } };
     await t.seed();
     const second = host({ tip: H, status: minedThere ? { state: "mined", height: H } : { state: "pending" }, utxos: minedThere ? [coinOf(TXID)] : [] });
     route(host({ up: false }), second);
@@ -265,7 +265,7 @@ try {
     for (const [label, plan] of steps) {
       nextMinute();
       const t = await mkWallet();
-      t.w.nameSpvForTest = { async prepare() { throw new Error("main host down"); }, async blockAt() { throw new Error("main host down"); }, async prevoutScriptPubkey() { return null; } };
+      t.w.nameSpvForTest = { async prepare() { throw new Error("main host down"); }, async blockAt() { throw new Error("main host down"); }, async prevoutTx() { return null; } };
       await t.seed();
       const second = host({ tip: H, status: { state: "mined", height: H } });
       route(host({ up: false }), second);
@@ -277,7 +277,7 @@ try {
     // last report, so it is raised when no host reported the send included for the whole window
     nextMinute();
     const t = await mkWallet();
-    t.w.nameSpvForTest = { async prepare() { throw new Error("main host down"); }, async blockAt() { throw new Error("main host down"); }, async prevoutScriptPubkey() { return null; } };
+    t.w.nameSpvForTest = { async prepare() { throw new Error("main host down"); }, async blockAt() { throw new Error("main host down"); }, async prevoutTx() { return null; } };
     await t.seed();
     const second = host({ tip: H, status: { state: "mined", height: H } });
     route(host({ up: false }), second);

@@ -97,7 +97,7 @@ async function walletOn(st = chain.storeTo(H), { create = false } = {}) {
   w.spvBuildForTest = async (o) => {
     built.push(o.headersBase);
     const s = await C.liveSpvSource({ ...o, store: async () => st, legacy: undefined });
-    const src = { ...s, prepare: (h) => { net.prepares++; return s.prepare(h); }, prevoutScriptPubkey: async (p) => prevoutFor(p) };
+    const src = { ...s, prepare: (h) => { net.prepares++; return s.prepare(h); }, prevoutTx: async (p) => prevoutFor(p) };
     srcs.push(src);
     return src;
   };
@@ -165,7 +165,7 @@ console.log("2. verifyNameUnion on a dropped source runs no per-server recovery 
   const stop = new AbortController();
   const s = await C.liveSpvSource({ rpcBase: `${API_A}/api/rpc`, headersBase: API_A, store: async () => st, legacy: undefined, signal: stop.signal });
   const prepared = [];
-  const src = { ...s, prepare: (h) => { prepared.push(h); return s.prepare(h); }, prevoutScriptPubkey: async (p) => prevoutFor(p) };
+  const src = { ...s, prepare: (h) => { prepared.push(h); return s.prepare(h); }, prevoutTx: async (p) => prevoutFor(p) };
   net.hold = (from) => from === 145920;
   const pending = C.verifyNameUnion(NM, sources, src);
   await until(() => net.held.length > 0);
@@ -185,7 +185,7 @@ console.log("2. verifyNameUnion on a dropped source runs no per-server recovery 
   const prepared = [];
   // A union replay short of a header is read again as a whole: the second prepare is that retry (the union's height,
   // 146,600), and the drop as it starts ends the retries. A server's own replay would ask 146,313 (the lagging subset).
-  const src = { ...s, prepare: (h) => { prepared.push(h); if (prepared.length === 2) stop.abort(); return s.prepare(h); }, prevoutScriptPubkey: async (p) => prevoutFor(p) };
+  const src = { ...s, prepare: (h) => { prepared.push(h); if (prepared.length === 2) stop.abort(); return s.prepare(h); }, prevoutTx: async (p) => prevoutFor(p) };
   const v = await C.verifyNameUnion(NM, sources, src);
   check(`(2b) the lagging server's replay below the held tip is not an answer: one union retry, no server's replay (verified ${v.verified}, ${who(v.addr)}, prepares ${prepared.join(",")})`, v.verified === false && v.addr === undefined && prepared.length === 2 && prepared.every((h) => h === at.xfer));
 }
@@ -196,7 +196,7 @@ console.log("2. verifyNameUnion on a dropped source runs no per-server recovery 
   const stop = new AbortController();
   const s = await C.liveSpvSource({ rpcBase: `${API_A}/api/rpc`, headersBase: API_A, store: async () => st, legacy: undefined, signal: stop.signal });
   const prepared = [];
-  const src = { ...s, prepare: (h) => { prepared.push(h); if (prepared.length === 2) stop.abort(); return s.prepare(h); }, prevoutScriptPubkey: async (p) => prevoutFor(p) };
+  const src = { ...s, prepare: (h) => { prepared.push(h); if (prepared.length === 2) stop.abort(); return s.prepare(h); }, prevoutTx: async (p) => prevoutFor(p) };
   const v = await C.verifyNameUnion(NM, sources, src);
   check(`(2c) the lagging server's replay on the dropped source is not an answer (verified ${v.verified}, ${who(v.addr)}, prepares ${prepared.join(",")})`, v.verified === false && v.addr === undefined && prepared.length === 3);
 }

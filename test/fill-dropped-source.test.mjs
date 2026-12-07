@@ -135,7 +135,7 @@ async function walletFor(buyer, st = storeToH(), built = []) {
     const s = await C.liveSpvSource({ ...o, store: async () => st, legacy: undefined });
     built.push(s);
     const prepare = (h) => { net.inPrepare = true; return s.prepare(h).then((r) => { net.prepared.push(r); return r; }, (e) => { net.prepared.push({ error: String(e?.message ?? e) }); throw e; }); };
-    return { ...s, prepare, prevoutScriptPubkey: async (p) => prevoutFor(p) };
+    return { ...s, prepare, prevoutTx: async (p) => prevoutFor(p) };
   };
   await w.importKey(buyer.key, "pw-dropped-source-1");
   await w.setApi(API_A);
@@ -166,7 +166,7 @@ console.log("2. the burial scan's own guard, on the real liveFillSpvSource:");
   const st = storeToH();
   serve(lapsing);
   const base = await C.liveSpvSource({ rpcBase: `${API_A}/api/rpc`, headersBase: API_A, store: async () => st, legacy: undefined });
-  const real = { ...base, prevoutScriptPubkey: async (p) => prevoutFor(p) };
+  const real = { ...base, prevoutTx: async (p) => prevoutFor(p) };
   await real.prepare(T2 - 12);
   // A source that answers its held tip and the node tip it read, with no sync: the shape a short tip takes.
   const short = { ...real, prepare: async () => ({ verifiedTip: T2, nodeTip: TOP, tipKnown: true, servedTip: TOP }) };
@@ -225,7 +225,7 @@ console.log("4. a background run stopped at T2, then the endpoint changes during
   check(`(4) the current source syncs to the node tip and reports the tip it read (verified ${last?.verifiedTip}, servedTip ${last?.servedTip})`, last?.verifiedTip === TOP && last?.servedTip === TOP);
   check(`(4) and the lapsed hold is refused there, with 0.3.5's answer to this buy (${again?.ok ? "signed" : `${again?.code}: ${String(again?.error).slice(0, 80)}`})`, again?.ok !== true && again?.code === "VERIFY_UNAVAILABLE" && net.submits.length === 0);
   const hints = { offerId: lapsing.offerId, fclaimTxid: lapsing.fid, me: lapsing.me, offerHeight: lapsing.offerAt };
-  const real = { ...(await C.liveSpvSource({ rpcBase: `${API_A}/api/rpc`, headersBase: API_A, store: async () => storeToH(), legacy: undefined })), prevoutScriptPubkey: async (p) => prevoutFor(p) };
+  const real = { ...(await C.liveSpvSource({ rpcBase: `${API_A}/api/rpc`, headersBase: API_A, store: async () => storeToH(), legacy: undefined })), prevoutTx: async (p) => prevoutFor(p) };
   const oneShort = { ...real, prepare: async () => ({ verifiedTip: TOP - 1, nodeTip: TOP, tipKnown: true, servedTip: TOP }) };
   const out = await C.liveFillSpvSource({ rpcBase: `${API_A}/api/rpc`, headersBase: API_A, spvSource: oneShort, hints }).then(() => "built", (e) => `refused: ${e?.message}`);
   check(`(4) a verified tip one below the node tip the source read refuses the scan (${out.slice(0, 90)})`, out.startsWith("refused") && /below the node tip/.test(out));

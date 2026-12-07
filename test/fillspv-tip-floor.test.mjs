@@ -52,7 +52,7 @@ function fillSource(tips) {
   return {
     async prepare() { return { verifiedTip: tips.verifiedTip, nodeTip: tips.nodeTip, ...(tips.floorTip !== undefined ? { floorTip: tips.floorTip } : {}) }; },
     async blockAt(height) { const txs = blocks.get(height) ?? [FILLER]; return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(txs) }; },
-    async prevoutScriptPubkey(p) { return prevoutFor(p); },
+    async prevoutTx(p) { return prevoutFor(p); },
   };
 }
 const runLive = (tips, src) => (src ?? liveFillSpvSource)({ rpcBase: "http://x", headersBase: "http://x", spvSource: fillSource(tips), hints: { offerId: LOID, fclaimTxid: FID, me: ME, offerHeight: H0 + 2 } });

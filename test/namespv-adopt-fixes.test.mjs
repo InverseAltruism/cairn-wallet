@@ -63,7 +63,7 @@ let srcA = null;
   const { blocks, hints } = world([{ height: 33700, tx: claimTx }, { height: 33710, tx: nsetTx }]);
   const SRC = [{ label: "primary", base: "https://primary.example/trade/api" }];
   const synth = source(blocks, 131100);
-  const onBlocks = { ...srcA, prepare: (h) => srcA.prepare(h), blockAt: (h) => synth.blockAt(h), blockFromHosts: undefined, prevoutScriptPubkey: (t, v) => synth.prevoutScriptPubkey(t, v) };
+  const onBlocks = { ...srcA, prepare: (h) => srcA.prepare(h), blockAt: (h) => synth.blockAt(h), blockFromHosts: undefined, prevoutTx: (t, v) => synth.prevoutTx(t, v) };
   serve(A, 131100);
   const v = await C.verifyNameUnion("alice", SRC, onBlocks, mkFetch({ [SRC[0].base]: { ok: true, resolve: { addr: TARGET, owner, via: "nset" }, events: hints } }));
   check(`(B) the lapsed name stays refused as lapsed (verified ${v.verified}, lapsed ${v.lapsed})`, v.verified === false && v.lapsed === true);

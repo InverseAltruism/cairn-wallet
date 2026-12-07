@@ -22,7 +22,7 @@ import {
   type Tx, type FillSpvIo, type ProvenEvent, type ProvenPropose, type MintedProvenOfferTerms, type OfferRecord, type HoldCandidate,
 } from "../vendor/cairnx-spv.js";
 import { liveSpvSource, type LiveSpvOpts, type SpvSource } from "./namespv.js";
-import { BodyMismatchError, bindBlock, bindSigner, bodyAltered, recoverSigner, toChainEvent, type SignerBind } from "./spvbind.js";
+import { BodyMismatchError, bindBlock, bindSigner, bodyAltered, coinAloneAt, recoverSigner, toChainEvent, type SignerBind } from "./spvbind.js";
 import { heightOf as servedHeight } from "./chainbound.js";
 import { OfferNotAdmittedError } from "./fillpreflight.js";
 
@@ -204,7 +204,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
       let tx = rebuilt[pos], bid = bids[pos];
       if (!tx || bid === undefined) throw new Error(`block ${height}: no rebuilt body for ${k}`);
       // NSPV-SIGSUB-1: the signer must own the coin the record spends; an unbindable record proves no event.
-      let author = await bindSigner(tx, spv);
+      let author = await bindSigner(tx, spv, height);
       // A record the body's host altered: the block is read again down the host list for it (throws when every host
       // altered it), and the scan goes on with that body.
       if (bodyAltered(tx, author)) {
@@ -214,7 +214,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
         pos = bids.findIndex((x) => x.toLowerCase() === k);
         tx = rebuilt[pos]; bid = bids[pos];
         if (!tx || bid === undefined) throw new Error(`block ${height}: no rebuilt body for ${k}`);
-        author = again.signers.get(k) ?? await bindSigner(tx, spv);
+        author = again.signers.get(k) ?? await bindSigner(tx, spv, height);
       }
       if (author.ok) boundSigner.set(k, author.signer);
       const base = author.ok ? toChainEvent(tx, bid, height, pos, author.signer) : null;
@@ -312,16 +312,19 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   const rawCount = holdsAtGrant();
   if (rawCount >= MAX_ACTIVE_CLAIMS && opts.offerHeightOf) {
     const lookup = opts.offerHeightOf;
-    // Recover each candidate fill's signer from its already-bound block before any network read, so attests
+    // Below H, recover each candidate fill's signer from its already-bound block before any network read, so attests
     // anyone can mine naming my fclaim cannot force prevout or resolver reads. A swapped scriptSig can only
-    // drop an exclusion here (over-count); proveEventAt still binds the signer to the spent coin.
-    const signerIsMe = (id: string, height: number): boolean => {
+    // drop an exclusion here (over-count); proveEventAt still binds the signer to the spent coin. From H no signature
+    // names the author, so a candidate is proven (one coin read) before the resolver is asked.
+    const signerIsMe = async (id: string, height: number): Promise<boolean> => {
+      if (coinAloneAt(spv, height)) { const ev = await proveEventAt(id, height); return ev?.kind === "attest" && ev.attester.toLowerCase() === me; } // MUTATE_FILL_MINE_FROM_H
       const b = blockMemo.get(height);
       const pos = b ? b.ids.findIndex((x) => x.toLowerCase() === id) : -1;
       return pos >= 0 && String(recoverSigner(b!.rebuilt[pos]!) ?? "").toLowerCase() === me;
     };
     const provenClosed = async (c: (typeof liveOthers)[number]): Promise<boolean> => {
-      const fills = attestBuf.filter((a) => a.proposalId === c.id && signerIsMe(a.id, a.height));
+      const fills: typeof attestBuf = [];
+      for (const a of attestBuf) if (a.proposalId === c.id && await signerIsMe(a.id, a.height)) fills.push(a);
       if (fills.length === 0) return false;
       const oh = await lookup(c.offer);
       if (oh === null) return false;
@@ -343,8 +346,9 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // scriptSig (the txid strips it, so the merkle check still passes) to make a prior HOLD / CANCEL / consuming
   // FILL vanish from the replay -> a denied-fclaim / cancelled-offer false-accept -> BURN. Fail CLOSED here (the
   // wallet retries as VERIFY_UNAVAILABLE), mirroring namespv's fail-closed-on-unbindable. An honestly-mined tx
-  // binds: L0 mined it with the owner's compact low-S signature, and csd-crypto verifyDigest reads the 64 bytes the
-  // same way (test/sig-vectors.test.mjs), so an honest read does not trip this. A
+  // binds: below H, L0 mined it with the owner's compact low-S signature, and csd-crypto verifyDigest reads the 64
+  // bytes the same way (test/sig-vectors.test.mjs); from H its author is its coin's owner
+  // (test/spv-author-from-h.test.mjs). So an honest read does not trip this. A
   // genuinely-ADDED fake id (a lying resolver hint, absent from every block) is NOT here -- scannedIds holds
   // ONLY events THIS independent scan proved in a merkle-bound block, so it correctly cannot be a suppression.
   // The offer is the one scanned id that may be a foreign-domain Propose (the scan exempts it from its domain
@@ -402,7 +406,9 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
 /** A partial offer's running state from its proven listed fills, or why the list does not prove: "missing" (a listed
  *  fill is not in the block it is listed at, which an honest reorg before the service re-reads also produces),
  *  "unavailable" (the coin a listed fill spends could not be read, so its author is unknown, not disproven),
- *  "unbound" (its signature is not the spent coin's owner's), "not-this-offer", or "unresolved". */
+ *  "unbound" (it spends no coin: its first input is missing or the coinbase outpoint; below H a signature that is not
+ *  the coin owner's is an altered body, replaced by another host's or read as an unread block), "not-this-offer", or
+ *  "unresolved". */
 export type OfferProgress = { paid: string; delivered: string } | { unproven: string; kind: "missing" | "unavailable" | "unbound" | "not-this-offer" | "unresolved" };
 
 // F2-legacy: prove an offer's PAYMENT recipients (want.payto + the seller/rebate address) for the LEGACY /
@@ -413,7 +419,7 @@ export type OfferProgress = { paid: string; delivered: string } | { unproven: st
 // on ANY unprovable / tampered / unreachable read, so the caller fails CLOSED-RETRYABLE (never a hard decline on
 // an honest fill). A proven offer the resolver does not admit (cairnx-core provenOfferRefusal) returns
 // { refused: reason }, a definite refusal. Reuses the same light-client primitives (liveSpvSource, bindBlock,
-// prevoutScriptPubkey).
+// prevoutTx).
 // With `fills` (a partial offer: the fills the offer service lists, in any order), it also proves the offer's running
 // state: each listed fill is merkle-proven at its listed height and bound to the coin its signer spent, and the
 // vendored resolve() replays them over the proven offer, so `progress` carries the paid and delivered the chain gives
@@ -440,7 +446,7 @@ export async function provenOfferPayto(
     if (!app || app.type !== "Propose") return null;
     const rec = parseRecord(app.uri, String(app.payloadHash)) as { t?: string; want?: { payto?: string; value?: string; ticker?: string; amount?: string }; taker?: string; bid?: string; min?: string } | null;
     if (!rec || rec.t !== "offer") return null;
-    const author = signers.get(offerId) ?? await bindSigner(tx, spv);
+    const author = signers.get(offerId) ?? await bindSigner(tx, spv, offerHeight);
     if (!author.ok) return null;                                   // authorship not prevout-bound (tampered)
     const seller = author.signer;
     const refused = provenOfferRefusal(rec as OfferRecord, { domain: app.domain, height: offerHeight, expiresEpoch: app.expiresEpoch, seller });
@@ -463,7 +469,7 @@ export async function provenOfferPayto(
       const at = b.ids.findIndex((x) => x.toLowerCase() === f.txid);
       const ftx = b.rebuilt[at];
       if (at < 0 || !ftx) return { ...base, progress: { kind: "missing", unproven: `listed fill ${f.txid.slice(0, 12)}… is not in block ${f.height}` } };
-      const author = b.signers.get(f.txid.toLowerCase()) ?? await bindSigner(ftx, spv);
+      const author = b.signers.get(f.txid.toLowerCase()) ?? await bindSigner(ftx, spv, f.height);
       if (!author.ok && author.kind === "no-prevout") return { ...base, progress: { kind: "unavailable", unproven: `the coin listed fill ${f.txid.slice(0, 12)}… spends could not be read` } };
       if (!author.ok) return { ...base, progress: { kind: "unbound", unproven: `listed fill ${f.txid.slice(0, 12)}… could not be bound to the coin it spends` } };
       const ev = toChainEvent(ftx, f.txid, f.height, at, author.signer);

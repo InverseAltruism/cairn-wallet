@@ -38,7 +38,7 @@ function fillSource(blocks, tip) {
       const txs = blocks.get(height) ?? [FILLER];
       return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(txs) };
     },
-    async prevoutScriptPubkey(prevTxid) { return prevoutFor(prevTxid); },
+    async prevoutTx(prevTxid) { return prevoutFor(prevTxid); },
   };
 }
 
@@ -195,12 +195,67 @@ await test("attests by someone else that name my claims cause no prevout read an
   let lookups = 0;
   const io = await liveFillSpvSource({
     rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16",
-    spvSource: { ...base, prevoutScriptPubkey: async (t, v) => { read.push(String(t).toLowerCase()); return base.prevoutScriptPubkey(t, v); } },
+    spvSource: { ...base, prevoutTx: async (t, v) => { read.push(String(t).toLowerCase()); return base.prevoutTx(t, v); } },
     hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF },
     offerHeightOf: async (id) => { lookups++; return heightsOf(s)(id); },
   });
   assert.equal(io.myLiveHoldsAtGrant, 3);
   assert.equal(read.filter((t) => plantedPrevouts.has(t)).length, 0, "a planted attest's coin was read");
+  assert.equal(lookups, 0);
+});
+
+// From H (cairn docs/Plans/94 section 3.2) a fill's author is the owner of the coin it spends and its signature area may
+// be the new form, which names no key the wallet can recover: the own-fill check proves the candidate's author from its
+// coin instead. RED-FIRST: drop MUTATE_FILL_MINE_FROM_H and the three new-form fills are not seen as mine, so their
+// holds count (3) and the fourth buy is refused after its claim was granted.
+const NEW_FORM = "0x01" + "ab".repeat(32) + "cd".repeat(7856);   // tag, 32-byte key, 7,856-byte signature
+const newFormFills = (s) => { for (const tx of s.blocks.get(H_F) ?? []) tx.inputs[0].script_sig = NEW_FORM; };
+
+await test("from H, this wallet's own fills in the new form close their offers: the fourth buy verifies", async () => {
+  const s = fourBuys();
+  newFormFills(s);
+  assert.equal(resolverGranted(s), true, "fixture: the resolver grants the fourth claim");
+  const io = await liveFillSpvSource({
+    rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: { ...fillSource(s.blocks, TIP), pqHeight: H_F },
+    hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF }, offerHeightOf: heightsOf(s),
+  });
+  assert.equal(io.myLiveHoldsAtGrant, 0);
+  const v = await verifyFillSpv(s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+});
+
+// The fclaim lane binds each record at its own block's height: a record one block below H in the new form is an altered
+// body, never its coin owner's. RED-FIRST: bind at height + 1 in proveEventAt (fillspv.ts) and the fourth claim below
+// is accepted with holds 0.
+await test("one block below H, the claim being filled in the new form is refused; at H it is its coin owner's", async () => {
+  const run = async (pqHeight) => {
+    const s = fourBuys();
+    for (const tx of s.blocks.get(H_G) ?? []) tx.inputs[0].script_sig = NEW_FORM;
+    return liveFillSpvSource({
+      rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: { ...fillSource(s.blocks, TIP), pqHeight },
+      hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF }, offerHeightOf: heightsOf(s),
+    });
+  };
+  await assert.rejects(run(H_G + 1), /with its signature/);
+  assert.equal((await run(H_G)).myLiveHoldsAtGrant, 0);
+});
+
+await test("from H, attests by someone else that name my claims cost one coin read each and no resolver lookup", async () => {
+  const s = fourBuys({ fills: { 0: "stranger", 1: "stranger", 2: "stranger" } });
+  newFormFills(s);
+  const plantedPrevouts = new Set((s.blocks.get(H_F) ?? []).map((tx) => String(tx.inputs[0].prev_txid).toLowerCase()));
+  assert.equal(plantedPrevouts.size, 3, "fixture: three planted attests");
+  const base = fillSource(s.blocks, TIP), read = [];
+  let lookups = 0;
+  const io = await liveFillSpvSource({
+    rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16",
+    spvSource: { ...base, pqHeight: H_F, prevoutTx: async (t) => { read.push(String(t).toLowerCase()); return base.prevoutTx(t); } },
+    hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF },
+    offerHeightOf: async (id) => { lookups++; return heightsOf(s)(id); },
+  });
+  assert.equal(io.myLiveHoldsAtGrant, 3);
+  assertNotBelowResolver(io.myLiveHoldsAtGrant, s);
+  assert.equal(read.filter((t) => plantedPrevouts.has(t)).length, 3, "each planted attest's coin read once");
   assert.equal(lookups, 0);
 });
 

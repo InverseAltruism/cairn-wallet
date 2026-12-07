@@ -176,7 +176,7 @@ console.log("\nMPB-1 (producer mutation coverage: provenOfferPayto + liveFillSpv
   const fillSource = (tip) => ({
     async prepare() { return { verifiedTip: tip, nodeTip: tip }; },
     async blockAt(height) { const txs = blocks.get(height) ?? [FILLER]; return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(txs) }; },
-    async prevoutScriptPubkey(p) { return prevoutFor(p); },
+    async prevoutTx(p) { return prevoutFor(p); },
   });
   const drive = (mod) => (mod ?? { liveFillSpvSource }).liveFillSpvSource({ rpcBase: "http://x", headersBase: "http://x", spvSource: fillSource(TIP2), hints: { offerId: loid, fclaimTxid: fid, me: MEL, offerHeight: H0 + 2 } });
   const base = await drive();

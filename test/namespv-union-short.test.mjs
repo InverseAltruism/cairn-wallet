@@ -105,8 +105,8 @@ async function walletOn() {
   net.prepares = [];
   w.spvBuildForTest = async (o) => {
     const s = await C.liveSpvSource({ ...o, store: async () => st, legacy: undefined });
-    // namespv.ts prevoutScriptPubkey answers null for a read of the spent coin's transaction that failed.
-    return { ...s, prepare: (h) => { net.prepares.push(h); return s.prepare(h); }, prevoutScriptPubkey: async (p) => (net.prevoutDown && String(p).toLowerCase() === xferPrevout ? null : prevoutFor(p)) };
+    // namespv.ts prevoutTx answers null for a read of the spent coin's transaction that failed.
+    return { ...s, prepare: (h) => { net.prepares.push(h); return s.prepare(h); }, prevoutTx: async (p) => (net.prevoutDown && String(p).toLowerCase() === xferPrevout ? null : prevoutFor(p)) };
   };
   await w.importKey(keyB, "pw-namespv-union-short");
   await w.setApi("https://cairn-substrate.com");

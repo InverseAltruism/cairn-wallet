@@ -106,7 +106,7 @@ async function walletOn() {
   const st = chain.storeTo(H);
   w.spvBuildForTest = async (o) => {
     const s = await C.liveSpvSource({ ...o, store: async () => st, legacy: undefined });
-    return { ...s, prevoutScriptPubkey: async (p) => prevoutFor(p) };
+    return { ...s, prevoutTx: async (p) => prevoutFor(p) };
   };
   await w.importKey(keyB, "pw-spv-lagging-tip");
   await w.setApi("https://cairn-substrate.com");

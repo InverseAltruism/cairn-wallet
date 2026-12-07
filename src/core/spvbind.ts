@@ -1,9 +1,9 @@
 // spvbind.ts; the SPV primitives the name verifier (namespv.ts) and the fill boundary (fillspv.ts) share: the
-// block bind (csd-light bindBlockBody), the author bind (csd-crypto authorOf), signer recovery, the coinbase test
+// block bind (csd-light bindBlockBody), the author bind (csd-crypto recordAuthor), signer recovery, the coinbase test
 // and the mapping from a bound tx to a resolver event.
 // Each caller keeps its own failure contract (namespv returns a reason, fillspv throws), so the bind returns its
 // refusal and the caller turns it into that contract.
-import { sighash, recoverSigner as recoverSignerFromScriptSig, authorOf, bindBlockBody, paidToFromOutputs, DOMAIN, type BlockHeader, type ProvenAttest, type ProvenPropose, type Tx } from "../vendor/cairnx-spv.js";
+import { sighash, recoverSigner as recoverSignerFromScriptSig, recordAuthor, bindBlockBody, paidToFromOutputs, DOMAIN, type BlockHeader, type ProvenAttest, type ProvenPropose, type Tx } from "../vendor/cairnx-spv.js";
 
 // The all-zeros coinbase outpoint (consensus): a coinbase tx is never a signed cairnx record, so a record whose
 // authenticating input looks like one has no prevout owner to bind against. Kept local because the vendored
@@ -35,39 +35,56 @@ export function recoverSigner(tx: Tx): string | null {
   catch { return null; }
 }
 
-/** Reads the scriptPubkey of a spent output, bound to its txid; null when it cannot be proven. */
+/** H, the height from which a record's author is the owner of the coin input 0 spends whatever its signature area
+ *  holds (cairn docs/Plans/94 section 3.2); null while no height is named. It ships in the release: a light verifier
+ *  does not take it from a host it reads. */
+export const PQ_HEIGHT: number | null = null;
+
+/** Reads the transaction that created a spent coin; null when no host served one whose txid recomputes to `prevTxid`.
+ *  `pqHeight` is H for this reader's chain; absent, PQ_HEIGHT applies (production sources leave it absent). */
 export interface PrevoutReader {
-  prevoutScriptPubkey(prevTxid: string, vout: number): Promise<string | null>;
+  prevoutTx(prevTxid: string): Promise<Tx | null>;
+  readonly pqHeight?: number | null;
 }
 
-/** "no-prevout": the spent coin could not be read or bound to its txid (missing evidence, not a mismatch);
- *  "not-owner": the coin was read and the signature is not its owner's. */
+/** Whether a record mined at `height` on `src`'s chain takes its author from the coin alone: at or above H. */
+export function coinAloneAt(src: Pick<PrevoutReader, "pqHeight">, height: number): boolean {
+  const h = src.pqHeight === undefined ? PQ_HEIGHT : src.pqHeight;
+  return h !== null && height >= h;
+}
+
+/** "no-prevout": the spent coin could not be read or bound to input 0 (missing evidence, not a mismatch);
+ *  "not-owner": below H, the coin was read and the signature is not its owner's. */
 export type SignerBind = { ok: true; signer: string } | { ok: false; kind: "unsigned" | "no-input" | "no-prevout" | "not-owner" };
 
 /**
- * The tx's author: csd-crypto `authorOf`, the owner of the coin input 0 spends when input 0's scriptSig is that
- * owner's valid signature. The merkle root commits the body but not the scriptSig and the sighash is public, so a
- * block-body provider could splice in a foreign valid signature to re-attribute a record; the coin owner cannot be
- * spliced (test/namespv-fillspv-parity.test.mjs). An unsigned tx and a coinbase or missing input are refused before
- * the prevout read. Each caller maps the refusal to its own contract.
+ * The author of a record mined at `height`: csd-crypto `recordAuthor`, the owner of the coin input 0 spends. Below H,
+ * or while H is null, only when input 0's scriptSig is that owner's valid signature: the merkle root commits the body
+ * but not the scriptSig and the sighash is public, so a block-body provider could splice in a foreign valid signature
+ * to re-attribute a record, and the coin owner cannot be spliced (test/namespv-fillspv-parity.test.mjs); an unsigned
+ * tx is refused before the coin read. From H the coin alone decides, so "unsigned" and "not-owner" do not arise
+ * (test/spv-author-from-h.test.mjs). A coinbase or missing input is refused before the coin read. Each caller maps
+ * the refusal to its own contract.
  */
-export async function bindSigner(tx: Tx, src: PrevoutReader): Promise<SignerBind> {
-  // A key that signed sighash(tx), not yet bound to the coin; authorOf replaces it with the coin's owner or null.
-  let signer = recoverSigner(tx);
-  if (!signer) return { ok: false, kind: "unsigned" };
+export async function bindSigner(tx: Tx, src: PrevoutReader, height: number): Promise<SignerBind> {
+  const at = { height, pqHeight: src.pqHeight === undefined ? PQ_HEIGHT : src.pqHeight };
+  const fromH = coinAloneAt(src, height);
+  // Below H, a key that signed sighash(tx), not yet bound to the coin; recordAuthor replaces it with the owner or null.
+  let signer = fromH ? null : recoverSigner(tx);
+  if (!fromH && !signer) return { ok: false, kind: "unsigned" };
   const in0 = tx.inputs?.[0];
   if (!in0 || isCoinbaseInput(in0)) return { ok: false, kind: "no-input" };
-  const spk = await src.prevoutScriptPubkey(String(in0.prevTxid), Number(in0.vout));
-  if (spk == null) return { ok: false, kind: "no-prevout" };
-  signer = authorOf(tx, spk); // MUTATE_SPV_PREVOUT_BIND
-  if (!signer) return { ok: false, kind: "not-owner" };
+  const source = await src.prevoutTx(String(in0.prevTxid));
+  if (source == null) return { ok: false, kind: "no-prevout" };
+  signer = recordAuthor(tx, source, at); // MUTATE_SPV_PREVOUT_BIND
+  if (!signer) return { ok: false, kind: fromH ? "no-prevout" : "not-owner" };
   return { ok: true, signer };
 }
 
-/** A signer bind that only an altered body can give: a transaction whose first input spends a real coin (not the
- *  coinbase outpoint) is valid on the chain only when that input is its coin owner's signature, so an unsigned or
+/** A signer bind that only an altered body can give: below H a transaction whose first input spends a real coin (not
+ *  the coinbase outpoint) is valid on the chain only when that input is its coin owner's signature, so an unsigned or
  *  foreign-signed one is a scriptSig the body's server changed (the merkle root does not commit it). A coinbase or an
- *  input-less transaction stays a refused record. */
+ *  input-less transaction stays a refused record. From H no bind is altered: bindSigner gives neither kind there. */
 export function bodyAltered(tx: Tx, bind: SignerBind): boolean {
   if (bind.ok) return false;
   if (bind.kind === "not-owner") return true;
@@ -145,9 +162,9 @@ export type BlockBind =
  * every host altered is returned bound, with those signer binds.
  */
 export async function bindBlock(src: BlockReader, height: number, records: readonly string[] = []): Promise<BlockBind> {
-  // A coin's owner is the same whichever host's body asks, so one bind reads each spent coin once.
-  const owners = new Map<string, Promise<string | null>>();
-  const reader: PrevoutReader = { prevoutScriptPubkey: (t, v) => { const k = `${String(t).toLowerCase()}:${v}`; if (!owners.has(k)) owners.set(k, src.prevoutScriptPubkey(t, v)); return owners.get(k)!; } };
+  // A spent coin's source is the same whichever host's body asks, so one bind reads each source once.
+  const sources = new Map<string, Promise<Tx | null>>();
+  const reader: PrevoutReader = { pqHeight: src.pqHeight, prevoutTx: (t) => { const k = String(t).toLowerCase(); if (!sources.has(k)) sources.set(k, src.prevoutTx(t)); return sources.get(k)!; } };
   const take = async ({ merkle, body, from }: BlockRead): Promise<Taken<BlockBind>> => {
     // bindBlockBody reads `height` and `header.merkle` of the verified header (csd-light bind.ts, unchanged in
     // 0.1.27); the header store keeps no chainwork, so the other fields are placeholders.
@@ -163,7 +180,7 @@ export async function bindBlock(src: BlockReader, height: number, records: reado
       const pos = ids.findIndex((x) => x.toLowerCase() === String(want).toLowerCase());
       const tx = rebuilt[pos];
       if (pos < 0 || !tx || signers.has(ids[pos]!.toLowerCase())) continue;
-      const bind = await bindSigner(tx, reader);
+      const bind = await bindSigner(tx, reader, height);
       signers.set(ids[pos]!.toLowerCase(), bind);
       if (bodyAltered(tx, bind)) { pass = false; break; } // MUTATE_ALTERED_NEXT_HOST
     }

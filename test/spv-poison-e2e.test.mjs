@@ -64,7 +64,7 @@ check("the poison tx's txid recomputes EXACTLY (the block's merkle bind holds)",
   try {
     const kv = new Map();
     const src = await liveSpvSource({ rpcBase: "http://127.0.0.1:6/api/rpc", headersBase: "http://127.0.0.1:6", anchors: FIX_ANCHORS, store: async () => memStore(), legacy: legacyOf(kv) });
-    const spk = await src.prevoutScriptPubkey(onChainTxid, 0);
+    const spk = (await src.prevoutTx(onChainTxid))?.outputs[0]?.scriptPubkey;
     check(`the live prevout read proves the poison tx's output 0 (${spk})`, spk === TREASURY_ADDR.toLowerCase());
   } finally { restore(); }
 }
