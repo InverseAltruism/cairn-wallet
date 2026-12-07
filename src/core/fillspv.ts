@@ -406,7 +406,8 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
 /** A partial offer's running state from its proven listed fills, or why the list does not prove: "missing" (a listed
  *  fill is not in the block it is listed at, which an honest reorg before the service re-reads also produces),
  *  "unavailable" (the coin a listed fill spends could not be read, so its author is unknown, not disproven),
- *  "unbound" (below H its signature is not the spent coin's owner's; from H it spends no coin), "not-this-offer", or
+ *  "unbound" (it spends no coin: its first input is missing or the coinbase outpoint; below H a signature that is not
+ *  the coin owner's is an altered body, replaced by another host's or read as an unread block), "not-this-offer", or
  *  "unresolved". */
 export type OfferProgress = { paid: string; delivered: string } | { unproven: string; kind: "missing" | "unavailable" | "unbound" | "not-this-offer" | "unresolved" };
 
