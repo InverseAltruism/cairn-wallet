@@ -41,7 +41,8 @@
 - The approval window shows why a site's payment was refused as the popup does: a fee too low for the network, a busy
   network, a fee below a server's own price (the line of the entry above), the fee cap with its amount, and the same
   reasons when the main server refused and the other did not answer. It showed the general refusal line for each,
-  because the background did not pass the reason (or the cap) to the window.
+  because the background did not pass the reason (or the cap) to the window. A reveal the content server refused shows
+  its HTTP status under Details there too, as in the popup.
 - `SECURITY.md` names the price round among the times a server you added is sent a transaction.
 - Tests pin two more cases of the price round: when the main server's price refusal is the answer that starts it, the
   4-second wait after that refusal still ends the send and a later answer changes nothing; and over three refusals
