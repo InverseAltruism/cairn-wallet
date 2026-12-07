@@ -212,7 +212,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   the body is read is a `NetError` carrying the platform's error, a TimeoutError or AbortError keeping its name; the
   answer's own `json()`, `text()` and `arrayBuffer()` read the body through its reader, because Chrome's would report
   any such error as "Failed to fetch", and `blob()`, `formData()`, `bytes()` and `clone()` throw), `NetError` with its
-  class (origin, transport, timeout, cap; redirect is declared and this build produces none); `csdClient`, the one way
+  class (origin, transport, timeout, cap; redirect is declared and this build produces none); `netFetchUntil(stop)`,
+  netFetch whose requests also end at `stop` (NetInit `until`) and still at the caller's own signal, each abort thrown
+  with its own reason (test/net-fetch.test.mjs (9)); `csdClient`, the one way
   to build the vendored node client, whose requests end at its `timeoutMs` and whose `maxResponseBytes`, when named,
   is netFetch's cap too (the light source's block reads name `BLOCK_CAP_BYTES`, test/block-cap.test.mjs).
 - `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node

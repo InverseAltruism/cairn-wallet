@@ -35,7 +35,9 @@ export class NetError extends Error {
   }
 }
 
-export type NetInit = RequestInit & { timeoutMs?: number; capBytes?: number };
+/** `until`: a second signal the request also ends at, beside the caller's own (netFetchUntil); its reason is thrown as
+ *  the caller's is. */
+export type NetInit = RequestInit & { timeoutMs?: number; capBytes?: number; until?: AbortSignal };
 export type NetFetch = (url: string, init: NetInit) => Promise<Response>;
 
 /** A signal that aborts with the first of `signals` to abort, and its reason: AbortSignal.any, which not every engine
@@ -61,25 +63,28 @@ const NULL_BODY = new Set([204, 205, 304]);
 /**
  * One request, the only one in `src/`. Refuses an origin sources.ts does not allow before anything is sent; sends no
  * credentials and follows no redirect, whatever the caller asks; ends at `timeoutMs` (GET_TIMEOUT_MS, or
- * POST_TIMEOUT_MS for a POST) or at the caller's own signal, whose reason is thrown as it is; returns when the headers
- * arrive, with the status, headers, url, type and redirected of the answer and its body capped at `capBytes` (CAP_BYTES
- * for a remote host, none for a node on this computer, unless the caller names one): a body over it errors NetError
- * "cap" when read. An opaque response and a response without a body pass through untouched. A failure, before the
- * headers or while the body is read (json(), text(), arrayBuffer() or the body's reader), is a NetError carrying the
- * platform's error (the caller's own abort: its reason as it is); a body-phase TimeoutError or AbortError keeps its
- * name.
+ * POST_TIMEOUT_MS for a POST) or at the caller's own signal or `until`, whose reason is thrown as it is; returns when
+ * the headers arrive, with the status, headers, url, type and redirected of the answer and its body capped at
+ * `capBytes` (CAP_BYTES for a remote host, none for a node on this computer, unless the caller names one): a body over
+ * it errors NetError "cap" when read. An opaque response and a response without a body pass through untouched. A
+ * failure, before the headers or while the body is read (json(), text(), arrayBuffer() or the body's reader), is a
+ * NetError carrying the platform's error (the caller's own abort: its reason as it is); a body-phase TimeoutError or
+ * AbortError keeps its name.
  */
 export async function netFetch(url: string, init: NetInit): Promise<Response> {
   if (!originAllowed(url)) throw new NetError("origin", url, `${url}: not a host this wallet uses`);
-  const { timeoutMs, capBytes: asked, signal: own, ...rest } = init;
+  const { timeoutMs, capBytes: asked, signal, until, ...rest } = init;
+  const callers = [signal, until].filter((s): s is AbortSignal => !!s);
+  const ended = (): AbortSignal | undefined => callers.find((s) => s.aborted);
   const capBytes = asked ?? (isLoopbackUrl(url) ? Number.POSITIVE_INFINITY : CAP_BYTES);
   const ms = timeoutMs ?? (String(rest.method ?? "GET").toUpperCase() === "POST" ? POST_TIMEOUT_MS : GET_TIMEOUT_MS);
   // An unbounded call (timeoutMs Infinity) has no timer, as the call sites that had none.
   const timer = Number.isFinite(ms) ? AbortSignal.timeout(ms) : undefined;
-  const call = following([own, timer].filter((s): s is AbortSignal => s !== undefined));
+  const call = following(timer ? [...callers, timer] : callers);
   const fail = (e: unknown): never => {
     call.done();
-    if (own?.aborted) throw own.reason ?? e;
+    const by = ended();
+    if (by) throw by.reason ?? e;
     // The platform's message is kept: a refusal's text shows it as before.
     const said = (e as Error)?.message || String(e);
     if (timer?.aborted || (e as Error)?.name === "TimeoutError") throw new NetError("timeout", url, said, e);
@@ -143,7 +148,8 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
   // platform's error (timeout when the timer fired or it is a TimeoutError, else transport), named as the platform
   // named it when that is TimeoutError or AbortError (namespv.ts lanePage tests the name).
   const bodyError = (e: unknown): unknown => {
-    if (own?.aborted) return own.reason ?? e;
+    const by = ended();
+    if (by) return by.reason ?? e;
     const pe = e as Error;
     const err = new NetError(timer?.aborted || pe?.name === "TimeoutError" ? "timeout" : "transport", url, pe?.message || String(e), e);
     if (pe?.name === "TimeoutError" || pe?.name === "AbortError") err.name = pe.name;
@@ -187,9 +193,8 @@ export class StatusError extends Error {
   }
 }
 
-/** netFetch whose requests also end at `stop`; the vendored client's own timeout signal it replaces is netFetch's timer
- *  (timeoutMs). */
-export const netFetchUntil = (stop: AbortSignal): NetFetch => (url, init) => netFetch(url, { ...init, signal: stop });
+/** netFetch whose requests also end at `stop`, and still at the caller's own signal. */
+export const netFetchUntil = (stop: AbortSignal): NetFetch => (url, init) => netFetch(url, { ...init, until: stop });
 
 type CsdClientOpts = ConstructorParameters<typeof CsdClient>[0];
 /** The one way to build the vendored node client: its requests go through `via` (netFetch, or a counted wrapper of it),

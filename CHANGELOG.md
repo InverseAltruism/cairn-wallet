@@ -46,6 +46,10 @@
 - Tests pin two more cases of the price round: when the main server's price refusal is the answer that starts it, the
   4-second wait after that refusal still ends the send and a later answer changes nothing; and over three refusals
   the reason shown is the first, in server order, of a server that checked the transaction.
+- A background request that a lock, a reset or a server change can stop (`netFetchUntil`) also ends at its caller's
+  own signal, which the stop signal used to replace; the one caller today, rule H's tip read, passes only the node
+  client's timer, so nothing changes in what is sent. The test of the foreground gate counts a direct `netFetchUntil`
+  call too.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the

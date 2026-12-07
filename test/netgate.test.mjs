@@ -255,16 +255,18 @@ console.log("6. every wallet request in src/core and the worker goes through the
 {
   const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
   // net.ts is where a request leaves (scripts/check-net.mjs keeps every other way out of src/); here, every call of it
-  // that is not counted by the gate: netFetch itself, and a node client built on it.
+  // that is not counted by the gate: netFetch itself, netFetchUntil, and a node client built on either.
+  // RED-FIRST: a direct netFetchUntil(stop)(url, init) call in src/core passed the scan that counted netFetch( and
+  // csdClient( alone.
   const files = ["src/background.ts", ...readdirSync(new URL("../src/core/", import.meta.url)).filter((f) => f.endsWith(".ts") && f !== "net.ts").map((f) => `src/core/${f}`)];
   const bare = [];
   for (const f of files) {
     const code = strip(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"));
-    for (const m of code.matchAll(/(?<![\w.])netFetch\(|(?<![\w.])csdClient\((?![^\n]*foregroundFetch)/g)) bare.push(`${f}: ${code.slice(m.index, code.indexOf("\n", m.index)).slice(0, 70)}`);
+    for (const m of code.matchAll(/(?<![\w.])netFetch(Until)?\(|(?<![\w.])csdClient\((?![^\n]*foregroundFetch)/g)) bare.push(`${f}: ${code.slice(m.index, code.indexOf("\n", m.index)).slice(0, 70)}`);
   }
   // The gate's own call, the background run's page requests (they give way in runPage) and tip read, and the USD line,
   // which the popup reads in its own context.
-  const allowed = [/^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{base\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOptsAt\(baseUrl\), stop \? netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
+  const allowed = [/^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{base\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOptsAt\(baseUrl\), stop \? netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/namespv\.ts: netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
   const stray = bare.filter((b) => !allowed.some((a) => a.test(b)));
   check(`no request bypasses the gate (${stray.length ? stray.join(" | ") : "none"}; ${bare.length} bare fetch calls, each allowed)`, stray.length === 0 && bare.length === allowed.length);
 }
