@@ -125,7 +125,8 @@ main host has not answered, or at once when it fails, and the first answer wins.
 short. After a main failure, or a read the second host answered first, the second host is asked first for 60 s; a
 main answer ends that window. With both hosts healthy the second host gets no
 read, except the network's rules (`/rules`, `src/core/forkrules.ts`, beside the main host's: at most once per unlock
-and at most once every 10 minutes, and at once after a server setting is changed), and where one host's answer must
+and at most once every 10 minutes, counted for the browser session, and at once after a server setting is changed or
+a reset), and where one host's answer must
 not decide alone (below): a balance a review gate finds short, a spend selection the main host refused, and a "no such
 proposal". The popup says "Using Cairn's backup server." under a balance it answered. One spend takes one host's coin list: the
 host that answered it answers every source transaction read, so the coin-value check above runs on that host exactly
@@ -298,12 +299,22 @@ without the header route. With a node on this computer set as the RPC that node 
 submits.
 
 It is also asked the network's rules (`/rules`, `src/core/forkrules.ts`) in a rules read (at most once per unlock and
-at most once every 10 minutes, and at once after a server setting is changed) when Cairn's answers come from fewer
+at most once every 10 minutes, counted for the browser session, and at once after a server setting is changed or a
+reset) when Cairn's answers come from fewer
 than two machines and one of Cairn's servers is not working, and in every rules read when it is first. There it counts
 as a machine in the agreement on H and K: with one Cairn machine naming the same pair and the same rule fields it
 writes the kept record, and an answer that differs is a disagreement, which pauses binding offers and, before the
 verified tip has reached the kept H, leaves signing's H unknown. It cannot name a pair alone: a Cairn machine has to
 name the same one.
+
+The kept heights and when they are fixed (`src/core/forkrules.ts`). The pair two machines agree on is kept in
+`chrome.storage.local`. Until it is fixed, a later agreement of two machines on another pair replaces it, so a height
+the servers moved, also while the wallet was closed, is followed at the next read (a new K only while the next block
+is below the kept K). It becomes fixed in a read where two machines name the kept pair while the light client's
+verified chain has reached its H (the verified tip is read from the headers already held, with no request). From then
+no answer from any number of servers moves it: another pair is a disagreement and changes nothing, and signing keeps
+that H. Only a release that names the heights, or a reset, changes a fixed pair. One server that differs at that
+read delays the mark and fixes nothing.
 
 The user may put it first ("Use this server first" in Settings, set only after the question "Put node.example.org
 first? ..."; turning it off asks nothing; a new save or another origin is not first). Then the account reads (the tip,

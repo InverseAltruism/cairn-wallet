@@ -18,13 +18,15 @@
 //       and changes nothing else. A moved H with the same K is taken and reported.
 //   (9) signing: once the verified tip has reached the kept H it keeps it when the hosts disagree later; before that a
 //       disagreement leaves it unknown.
-//  (10) the Wallet: the rules read at most once per unlock and once every 10 minutes, none while locked, at once after
-//       a server change; its own RPC handed on (a node on this computer asked alone); the light client's verified tip
-//       handed on; reset deletes the record, also with its write held or its read in flight; init with a release pair
+//  (10) the Wallet: the rules read at most once per unlock and once every 10 minutes, across worker restarts too (the
+//       gate in the session store), none while locked, at once after a server change (setRpc, setServer,
+//       setServerFirst, removeServer) and after a reset; its own RPC handed on (a node on this computer asked alone);
+//       the built light client's verified tip handed on; reset deletes the record, also with its write held or its read in flight; init with a release pair
 //       that differs from the kept H, and a refresh that learns or moves H, drop the light client; one that changes
 //       nothing keeps it.
-//  (11) an H the verified tip has reached is fixed: two machines naming another H move nothing, also after a restart;
-//       before the crossing they do.
+//  (11) an H two machines confirm at a verified tip that has reached it is fixed: another H or K then moves nothing,
+//       in later workers too; an H moved while the wallet was closed is taken, offers not paused, and fixed once
+//       confirmed; one machine, a tip below H or unknown confirm nothing; a tip equal to H does.
 //  (12) the light source's heldTip is its verified tip.
 // Mutations (each in a copy, each red): machines counted as hosts (2); every host asked at once, B never asked after
 // clarvis fails, B or the saved server asked after a host that works without the route, the saved server never or
@@ -35,9 +37,11 @@
 // offers not paused (9); reset keeping the key, not clearing, not waiting for the chain, both generation checks
 // dropped (a read in flight); a moved H not dropping the light client; init not loading; the read gate dropped, its
 // unlock or its 10-minute bound dropped, the unlock count not bumped; a refresh while locked; the Wallet handing on the
-// default RPC; setRpc or removeServer not opening the gate; the Wallet handing on no verified tip (10); a pause that
-// does not lift (8); the fixed H ignored, not written, not read back, not used by signingH (11); heldTip off by one
-// (12).
+// default RPC; setRpc, setServer, setServerFirst, removeServer or reset not opening the gate; the gate kept in
+// memory only; lock not clearing it; the reads not run one after another; the Wallet handing on no verified tip, or
+// the live client's (10); a pause that does not lift (8); fixed before the answers are examined, or without two
+// machines naming the kept pair; fixed only past H, not at it; the fixed H or K ignored, not read back, not used by
+// signingH (11); heldTip off by one (12).
 // Run: npx tsx test/forkrules.test.mjs   (offline)
 // routes the second host itself
 import { ForkRules, FORK_RULES_KEY, RELEASE_H, RELEASE_K, RELEASE_PAIR, agreement, releasePairOf, rulesAnswer } from "../src/core/forkrules.ts";
@@ -333,27 +337,52 @@ const NAMED = { h: 180_000, k: 175_000 };
   check(`agreement: the hosts that differ from the main host's answer are named (${JSON.stringify(r)})`, r.kind === "differs" && JSON.stringify(r.hosts) === JSON.stringify([A2.origin, B.origin]));
 }
 
-// (11) an H the verified tip has reached is fixed
+// (11) an H two machines confirm at a verified tip past it is fixed
 {
-  const store = memoryStore();
-  await store.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
-  const other = { [A1.origin]: ok(rules({ h: 190_000, next: 181_001 })), [A2.origin]: ok(rules({ h: 190_000, next: 181_001 })) };
-  const { fr } = reader(store, other);
-  await fr.load();
-  const moved = await fr.refresh(DEFAULT_RPC, 181_000);
-  const v = fr.view(DEFAULT_RPC);
-  check(`(11) verified tip 181,000 past the kept H 180,000, both machines naming H 190,000: nothing moves (H ${v.h}, moved ${moved}, signing H ${fr.signingH(DEFAULT_RPC, null)}, ${JSON.stringify(v.status)})`, v.h === 180_000 && moved === false && fr.signingH(DEFAULT_RPC, null) === 180_000 && v.status.kind === "differs" && v.status.hosts.length === 2);
-  check(`(11) the record says it is fixed (${JSON.stringify(await store.get(FORK_RULES_KEY))})`, JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000, fixed: true }));
-  const { fr: next } = reader(store, other);
-  await next.load();
-  await next.refresh(DEFAULT_RPC, null);
-  check(`(11) after a worker restart, with no verified tip yet, the same two machines move nothing (H ${next.view(DEFAULT_RPC).h}, signing H ${next.signingH(DEFAULT_RPC, null)})`, next.view(DEFAULT_RPC).h === 180_000 && next.signingH(DEFAULT_RPC, null) === 180_000 && (await store.get(FORK_RULES_KEY)).h === 180_000);
-  const before = memoryStore();
-  await before.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
-  const { fr: early } = reader(before, other);
-  await early.load();
-  const m2 = await early.refresh(DEFAULT_RPC, 179_999);
-  check(`(11) honest path: before the verified tip reaches H, two machines naming another H move it (H ${early.view(DEFAULT_RPC).h}, moved ${m2}, stored ${JSON.stringify(await before.get(FORK_RULES_KEY))})`, early.view(DEFAULT_RPC).h === 190_000 && m2 === true && JSON.stringify(await before.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 190_000, k: 175_000 }));
+  const keptAt = async (h = 180_000, k = 175_000, fixed = false) => { const st = memoryStore(); await st.set(FORK_RULES_KEY, { v: 1, h, k, ...(fixed ? { fixed: true } : {}) }); return st; };
+  const both = (r) => ({ [A1.origin]: ok(r), [A2.origin]: ok(r) });
+  // three workers: the held chain at 181,000, the kept H 180,000
+  const store = await keptAt();
+  const w1 = reader(store, both(rules({ next: 181_001 }))).fr;
+  await w1.load();
+  await w1.refresh(DEFAULT_RPC, 181_000);
+  check(`(11) worker 1: both machines name the kept pair at verified tip 181,000: fixed (${JSON.stringify(await store.get(FORK_RULES_KEY))})`, JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000, fixed: true }));
+  const w2 = reader(store, both(rules({ h: 190_000, next: 181_001 }))).fr;
+  await w2.load();
+  const m2 = await w2.refresh(DEFAULT_RPC, null);
+  check(`(11) worker 2, no verified tip yet: both machines naming H 190,000 move nothing (H ${w2.view(DEFAULT_RPC).h}, moved ${m2}, signing H ${w2.signingH(DEFAULT_RPC, null)}, ${JSON.stringify(w2.view(DEFAULT_RPC).status)})`, w2.view(DEFAULT_RPC).h === 180_000 && m2 === false && w2.signingH(DEFAULT_RPC, null) === 180_000 && w2.view(DEFAULT_RPC).status.kind === "differs");
+  const w3 = reader(store, both(rules({ h: 190_001, next: 181_001 }))).fr;
+  await w3.load();
+  await w3.refresh(DEFAULT_RPC, 181_000);
+  check(`(11) worker 3 at 181,000: both naming H 190,001 move nothing (H ${w3.view(DEFAULT_RPC).h}, stored ${JSON.stringify(await store.get(FORK_RULES_KEY))})`, w3.view(DEFAULT_RPC).h === 180_000 && (await store.get(FORK_RULES_KEY)).h === 180_000);
+  const w4 = reader(store, both(rules({ k: 176_000, next: 170_000 }))).fr;
+  await w4.load();
+  await w4.refresh(DEFAULT_RPC, 181_000);
+  check(`(11) a fixed record's K: both naming K 176,000 with the same H move nothing (K ${w4.view(DEFAULT_RPC).k}, ${JSON.stringify(w4.view(DEFAULT_RPC).status)})`, w4.view(DEFAULT_RPC).k === 175_000 && (await store.get(FORK_RULES_KEY)).k === 175_000 && w4.view(DEFAULT_RPC).status.kind === "differs");
+  // moved while the wallet was closed: the first read past the old H takes the new one, and offers stand
+  const moved = await keptAt();
+  const mv = reader(moved, both(rules({ h: 185_000, next: 180_501 }))).fr;
+  await mv.load();
+  const m5 = await mv.refresh(DEFAULT_RPC, 180_500);
+  check(`(11) H moved while closed: at verified tip 180,500 both name 185,000: taken (H ${mv.view(DEFAULT_RPC).h}, moved ${m5}, stored ${JSON.stringify(await moved.get(FORK_RULES_KEY))}), offers not paused (offer K ${mv.offerK(DEFAULT_RPC)}, paused ${mv.view(DEFAULT_RPC).kPaused})`,
+    mv.view(DEFAULT_RPC).h === 185_000 && m5 === true && JSON.stringify(await moved.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 185_000, k: 175_000 }) && mv.offerK(DEFAULT_RPC) === 175_000 && !mv.view(DEFAULT_RPC).kPaused && mv.view(DEFAULT_RPC).status.kind === "agreed");
+  await mv.refresh(DEFAULT_RPC, 186_000);
+  check(`(11) the next read at 186,000 naming 185,000 again fixes it (${JSON.stringify(await moved.get(FORK_RULES_KEY))})`, JSON.stringify(await moved.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 185_000, k: 175_000, fixed: true }));
+  // fixed only after confirmation
+  for (const [name, by, tip, want] of [
+    ["one machine names the kept pair, the other another H", { [A1.origin]: ok(rules()), [A2.origin]: ok(rules({ h: 185_000 })) }, 181_000, false],
+    ["the main host alone names it", { [A1.origin]: ok(rules()) }, 181_000, false],
+    ["both name it at a verified tip one below H", both(rules()), 179_999, false],
+    ["both name it at a verified tip equal to H", both(rules()), 180_000, true],
+    ["both name it with the tip unknown", both(rules()), null, false],
+  ]) {
+    const st = await keptAt();
+    const r = reader(st, by).fr;
+    await r.load();
+    await r.refresh(DEFAULT_RPC, tip);
+    const rec = await st.get(FORK_RULES_KEY);
+    check(`(11) ${name}: ${want ? "fixed" : "not fixed"} (${JSON.stringify(rec)})`, (rec.fixed === true) === want && rec.h === 180_000);
+  }
 }
 
 // (10) the Wallet
@@ -427,15 +456,79 @@ const NAMED = { h: 180_000, k: 175_000 };
   w.prewarmSpv();
   await tick();
   check(`(10) a server removed reads at once, and a refresh that moves H drops the light client (${builds - b0} built, H ${(await store.get(FORK_RULES_KEY)).h}; ${asked.length} asked)`, builds - b0 === 1 && (await store.get(FORK_RULES_KEY)).h === 182_000 && asked.length === 9);
+  // setServer and setServerFirst open the gate
+  rulesOf[U] = rules({ h: 182_000 });
+  await w.setServer({ origin: U, layout: "cairn", provides: ["rpc", "headers"] });
+  await sync(w);
+  check(`(10) saving a server reads at once (${asked.length} asked)`, asked.length === 11);
+  await w.setServerFirst(true);
+  await sync(w);
+  check(`(10) putting it first reads at once, and it is asked (${asked.slice(11).join(", ")})`, asked.length === 14 && asked.includes(`${U}/api/rpc/rules`));
+  // the built light client's verified tip: two machines confirming the kept pair past it fix it; then another H moves nothing
   heldNow = 183_000;
+  await w.removeServer();
+  await sync(w);
+  check(`(10) the built light client's verified tip (183,000) past the kept H, both machines naming the kept pair: fixed (${JSON.stringify(await store.get(FORK_RULES_KEY))})`, JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 182_000, k: 175_000, fixed: true }));
   rulesOf[A1.origin] = rules({ h: 190_000 }); rulesOf[A2.origin] = rules({ h: 190_000 });
   await w.removeServer();
-  w.prewarmSpv();
-  await tick();
   await sync(w);
-  check(`(10) the light client's verified tip (183,000) past the kept H: the Wallet hands it on, and two machines naming H 190,000 move nothing (${JSON.stringify(await store.get(FORK_RULES_KEY))})`, JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 182_000, k: 175_000, fixed: true }));
+  check(`(10) then two machines naming H 190,000 move nothing (${JSON.stringify(await store.get(FORK_RULES_KEY))})`, (await store.get(FORK_RULES_KEY)).h === 182_000);
   await w.reset();
   check(`(10) reset deletes the record (${JSON.stringify(await store.get(FORK_RULES_KEY))}) and forgets it in memory (H ${w.forkRules.view(DEFAULT_RPC).h})`, (await store.get(FORK_RULES_KEY)) === null && w.forkRules.view(DEFAULT_RPC).h === null);
+  rulesOf[A1.origin] = rules(); rulesOf[A2.origin] = rules();
+  const n0 = asked.length;
+  await w.create(PW);
+  await sync(w);
+  check(`(10) reset opens the gate: a new wallet in the same worker reads at once (${asked.length - n0} asked, H ${(await store.get(FORK_RULES_KEY))?.h})`, asked.length - n0 === 2 && (await store.get(FORK_RULES_KEY))?.h === 180_000);
+
+  // one unlock, four worker restarts within a second: one read
+  {
+    const st = memoryStore(), se = memoryStore();
+    const n1 = asked.length;
+    setUserHost(null);
+    const first = new Wallet(st, se);
+    await first.init();
+    await first.create(PW);
+    first.spvBuildForTest = async () => ({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined });
+    await sync(first);
+    let unlocked = 0;
+    for (let i = 0; i < 4; i++) {
+      setUserHost(null);
+      const next = new Wallet(st, se);
+      await next.init();
+      if ((await next.status()).unlocked) unlocked++;
+      next.spvBuildForTest = async () => ({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined });
+      await sync(next);
+    }
+    check(`(10) one unlock and four worker restarts (each restored unlocked: ${unlocked} of 4): one read (${asked.length - n1} asked)`, unlocked === 4 && asked.length - n1 === 2);
+  }
+
+  // three loads at once in a new wallet: one read; a plain open in a new worker takes the built light client's tip
+  {
+    const st = memoryStore(), se = memoryStore();
+    setUserHost(null);
+    const a1 = new Wallet(st, se);
+    await a1.init();
+    await a1.create(PW);
+    a1.spvBuildForTest = async () => ({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined });
+    const n2 = asked.length;
+    a1.syncSpv(); a1.syncSpv(); a1.syncSpv();
+    await a1.forkRulesRun;
+    await tick();
+    check(`(10) three main-screen loads at once: one read (${asked.length - n2} asked)`, asked.length - n2 === 2 && (await st.get(FORK_RULES_KEY))?.h === 180_000);
+    await a1.lock();
+    skew += RULES_GAP_MS;
+    setUserHost(null);
+    const a2 = new Wallet(st, se);
+    await a2.init();
+    await a2.unlock(PW);
+    // the build resolves after the read has started: the tip comes from the built client, not the live one
+    a2.spvBuildForTest = () => new Promise((r) => setTimeout(() => r({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined, heldTip: () => 181_000 }), 30));
+    a2.syncSpv();
+    await a2.forkRulesRun;
+    await tick();
+    check(`(10) a plain open in a new worker, the light client built after the read began, its chain at 181,000: two machines confirming the kept pair fix it (${JSON.stringify(await st.get(FORK_RULES_KEY))})`, JSON.stringify(await st.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000, fixed: true }));
+  }
 
   // a reset while the record's write is held: nothing comes back
   const raw = memoryStore(), held = [];

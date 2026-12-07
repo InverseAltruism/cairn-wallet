@@ -8,12 +8,15 @@
   compares the fields that say which rules a server holds, and a server that names another value is a disagreement
   that pauses new keys. `wallet.cairn-pool.com` is asked only when clarvis is not working, and a saved server only
   when one of Cairn's two machines is not working (or first, when you chose that). The read runs while the wallet is
-  unlocked, at most once per unlock and at most once every 10 minutes, and at once after a server setting is changed;
+  unlocked, at most once per unlock and at most once every 10 minutes (counted for the browser session, so a restart
+  of the wallet's background process does not read again), and at once after a server setting is changed or a reset;
   so clarvis, and a saved server when it is asked, get that one more request, which carries nothing of yours (the
-  privacy policy says so). Once the light client has verified the chain up to H, that H is fixed: no answer from any
-  number of servers moves it. A node on this computer set as the RPC is asked alone, and its answer is used but not
-  kept. No height is named yet, so nothing changes today; later steps of this release use the heights for key records,
-  the new signature form and the light client's rules. A reset deletes them.
+  privacy policy says so). Until H is reached, heights the servers move are followed, also when they moved while the
+  wallet was closed. Once two machines name the kept heights in a read made after the light client has verified the
+  chain up to H, they are fixed: no answer from any number of servers moves them, and only a release that names them
+  or a reset changes them. A node on this computer set as the RPC is asked alone, and its answer is used but not kept.
+  No height is named yet, so nothing changes today; later steps of this release use the heights for key records, the
+  new signature form and the light client's rules. A reset deletes them.
 - A block body is read up to 32 MiB, where every other read stays at 16 MiB: from H a block may hold 8 MiB, and the
   node writes each of its bytes as two hex digits. The same holds for the block a bare node is asked when you save it
   as your server.

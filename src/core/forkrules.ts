@@ -13,8 +13,8 @@ export const RELEASE_H: number | null = null;
 /** K as this release names it, null with H; csd-codec's `KEY_RECORDS_FROM` is its source, as for RELEASE_H. */
 export const RELEASE_K: number | null = null;
 
-/** The stored key: the pair two machines last agreed on, and `fixed` once the verified tip has reached its H. Reset
- *  deletes it (wallet.ts doReset). */
+/** The stored key: the pair two machines last agreed on, and `fixed` once two machines confirmed it at a verified tip
+ *  that had reached its H (refresh). Reset deletes it (wallet.ts doReset). */
 export const FORK_RULES_KEY = "forkRules";
 
 export type Pair = { readonly h: number; readonly k: number };
@@ -142,9 +142,9 @@ export class ForkRules {
     return v.k;
   }
 
-  /** H for signing at a verified tip of `verifiedTip` (null: unknown). Once the verified tip has reached the kept H it
-   *  is fixed: no answer of any number of hosts moves it (refresh); before that, a disagreement leaves H unknown, and a
-   *  transaction in the wrong form is refused by the node with nothing moved. */
+  /** H for signing at a verified tip of `verifiedTip` (null: unknown): the kept H once it is fixed (refresh) or the tip
+   *  has reached it; before that, a disagreement leaves H unknown, and a transaction in the wrong form is refused by
+   *  the node with nothing moved. */
   signingH(rpc: string, verifiedTip: number | null): number | null {
     const v = this.view(rpc);
     if (v.from !== "kept" || v.h === null) return v.h;
@@ -169,10 +169,11 @@ export class ForkRules {
    * Reads `/rules` for `rpc`: a node on this computer alone, its answer held in memory and never written
    * (test/forkrules.test.mjs (6)); otherwise the hosts of the RPC, Cairn's and the saved server (ask()), whose agreement
    * updates the kept record. A 404, a failed read or a body that is not the route's is no answer. A new K is taken only while the next block is below
-   * the kept K; after that another K pauses binding offers and changes nothing else. Once `verifiedTip` (the light
-   * client's, null when unknown) has reached the kept H, that H is fixed, in the record too: an agreement naming
-   * another H is a disagreement and moves nothing. True when the H in use for `rpc` changed (the caller then rebuilds
-   * the light client).
+   * the kept K; after that another K pauses binding offers and changes nothing else. The kept pair is fixed (`fixed` in
+   * the record) in a read where two machines name it at a `verifiedTip` (the light client's, null when unknown) that
+   * has reached its H; from then an agreement naming another H or K is a disagreement and moves nothing. An H moved
+   * before that is taken as before. True when the H in use for `rpc` changed (the caller then rebuilds the light
+   * client).
    */
   async refresh(rpc: string, verifiedTip: number | null = null): Promise<boolean> {
     if (this.release) return false;
@@ -188,14 +189,17 @@ export class ForkRules {
     const run = this.chain.then(async () => {
       if (gen !== this.gen) return false;
       const before = this.view(rpc).h;
-      if (this.kept && !this.kept.fixed && verifiedTip !== null && verifiedTip >= this.kept.h) await this.put({ ...this.kept, fixed: true }, gen);
       this.status = a.kind === "differs" ? { kind: "differs", hosts: a.hosts } : { kind: a.kind };
       if (a.kind !== "agreed" || !a.pair) return false;
       const k = this.kept, p = a.pair;
       if (k?.fixed && (p.h !== k.h || p.k !== k.k)) { this.status = { kind: "differs", hosts: a.hosts }; return false; }
       if (k && p.k !== k.k && (a.next === null || a.next >= k.k)) { this.kPaused = true; return false; }
       this.kPaused = false;
-      if (k && k.h === p.h && k.k === p.k) return false;
+      if (k && k.h === p.h && k.k === p.k) {
+        // Confirmed: two machines name the kept pair at a verified tip that has reached its H.
+        if (!k.fixed && verifiedTip !== null && verifiedTip >= k.h) await this.put({ ...k, fixed: true }, gen);
+        return false;
+      }
       await this.put({ v: 1, h: p.h, k: p.k }, gen);
       return this.view(rpc).h !== before;
     });

@@ -40,8 +40,8 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   the same operator: lookups of the name or offer you are about to use, so the wallet can compare two sources before
   you sign; each time you unlock, one block-header request (and, when its chain is shorter than the wallet's, one tip
   request and one more header); while the wallet is unlocked, at most once per unlock and at most once every
-  10 minutes (and again at once when you change a server setting), one request for the network's rules, which
-  carries nothing of yours; the same chain reads when `cairn-substrate.com` does not answer or when its answer is
+  10 minutes, counted for the browser session (and again at once when you change a server setting or reset the
+  wallet), one request for the network's rules, which carries nothing of yours; the same chain reads when `cairn-substrate.com` does not answer or when its answer is
   checked with another; and each signed transaction you approve, so one server being down does not stop a payment.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
   the same operator under another domain; its requests reach another host of the same operator first, which ends the

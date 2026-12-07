@@ -163,25 +163,27 @@ test/provider-discovery.test.mjs pins the discovery part.
   `KEY_RECORDS_FROM` are their source once a vendored bundle carries them), which no server answer replaces and which
   replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
-  unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes in a worker,
-  `RULES_GAP_MS`, and at once after a server setting is changed; the light client's verified tip, `heldTip`, handed
-  on) reads `/rules` from the hosts of the RPC in an order of its own: the main host and clarvis at once, B only when
-  clarvis is not working (no response, a timeout, a 5xx; a 404 or a body that is not the route's comes from the node B
-  serves too), the saved server (whose save check proves mainnet) only when Cairn's answers come from fewer than two
-  machines and one of them is not working, or at once when the user put it first. It takes a pair only when two
-  machines answered (A2 and B are one) and none differs: compared are H, K, `block_rules_from_switch_on`'s header
-  version, time bound, block spacing, signature and coinbase fields and `key_record`; `max_block_bytes`,
-  `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be exact safe integers with 0 < K <=
-  H. A 404, a failed read or a body that is not the route's is no answer; a null or another value from a host that
-  answers is a disagreement naming it. A new K is taken only while the highest next block named is below the kept K;
-  after that another K pauses binding offers (`offerK` null) and changes nothing else. Once the verified tip has
-  reached the kept H it is fixed (`fixed` in the record): no answer of any number of hosts moves it, and `signingH`
-  returns it; before that the agreement rules apply and a disagreement leaves signing's H unknown (a transaction in
-  the wrong form is refused by the node, nothing moves). A saved server that is asked counts as a machine: with one
-  Cairn machine it writes the record, and its differing answer is a disagreement. A learned or moved H calls
-  `endpointChanged`. `reset` clears it in memory, waits for its write chain and deletes the key. The light client's
-  author rule takes the release's H only (`spvbind.ts`); a server's H reaches it once csd-crypto checks an old-form
-  input 0 at every height.
+  unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
+  gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts and lock clears `ran`, and at
+  once after a server setting is changed or a reset; the reads run one after another; the built light client's
+  verified tip, `heldTip`, handed on) reads `/rules` from the hosts of the RPC in an order of its own: the main host
+  and clarvis at once, B only when clarvis is not working (no response, a timeout, a 5xx; a 404 or a body that is not
+  the route's comes from the node B serves too), the saved server (whose save check proves mainnet) only when Cairn's
+  answers come from fewer than two machines and one of them is not working, or at once when the user put it first. It
+  takes a pair only when two machines answered (A2 and B are one) and none differs: compared are H, K,
+  `block_rules_from_switch_on`'s header version, time bound, block spacing, signature and coinbase fields and
+  `key_record`; `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
+  exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer; a null or
+  another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
+  block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
+  else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
+  reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement), and `signingH`
+  returns it. Before that an H the hosts moved, also while the wallet was closed, is taken, and a disagreement leaves
+  signing's H unknown unless the verified tip has reached the kept H (a transaction in the wrong form is refused by
+  the node, nothing moves). A saved server that is asked counts as a machine: with one Cairn machine it writes the
+  record, and its differing answer is a disagreement. A learned or moved H calls `endpointChanged`. `reset` clears it
+  in memory, waits for its write chain and deletes the key. The light client's author rule takes the release's H only
+  (`spvbind.ts`); a server's H reaches it once csd-crypto checks an old-form input 0 at every height.
 - `silence.ts`: the main screen's notice. One stored span, `defaultsFailingSince` { start, last }: askHosts reports how
   each read ended for Cairn's servers (hosts.ts `FOR_NOTICE`); a read every default failed while `navigator.onLine` is
   true extends the span, or starts it when there is none or its last failed read is `SPAN_GAP_MS` (3 days) old; a
@@ -628,7 +630,7 @@ entry.
   default RPC's second host, https://clarvis.cairn-substrate.com/api/rpc (`hosts.ts`): a read goes there 1.5 s
   (`HEDGE_MS`) after the main host if it has not answered, or at once when it failed; after a main failure or a read
   the second host answered first, the second host is asked first for 60 s (`BACKUP_FIRST_MS`). With both healthy it gets no reads, except
-  `/rules` while unlocked, at most once per unlock and every 10 minutes (`forkrules.ts`, beside the main host's, and B's only when it is not working),
+  `/rules` while unlocked, at most once per unlock and every 10 minutes counted for the browser session, and at once after a server setting is changed or a reset (`forkrules.ts`, beside the main host's, and B's only when it is not working),
   `/proposal` after the main host's "no such proposal" (a post or a seal not mined yet, a score-0 attest's target the main host does not know), a
   review gate's balance after a main answer that falls short (the send and token send reviews, the approval window,
   the merge sheet), and a spend selection the main host refused when the main host's mined set (`/utxos-all`, also
