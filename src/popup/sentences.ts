@@ -25,6 +25,8 @@ export const SENTENCES = {
   R3: { text: "This payment, or one using the same coins, is already on its way. Check your history once it confirms.", tone: "grey", details: "SUBMIT_DUPLICATE: already present or a conflict in the pending pool." },
   R4: { text: "Fee too low for the network right now. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as fee." },
   R5: { text: "Network busy, so nothing was sent. Try again in a minute.", tone: "red", details: "SUBMIT_REJECTED, classed as busy (a full pending pool, or HTTP 429)." },
+  // Not in the sheet: proposed 2026-12-07 for the owner's signature.
+  R4_PRICE: { text: "The servers ask a higher fee for this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, which meets the network's minimum, and checked nothing else." },
   R6: { text: "The network did not accept this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, any other refusal (200 ok:false, 400, 413)." },
   R7: { text: "Rejected. Nothing was signed.", tone: "grey", details: "USER_REJECTED." },
   R8: { text: "The wallet locked before anything was signed, so nothing was sent. Unlock and try again.", tone: "red", details: "WALLET_LOCKED." },
@@ -137,7 +139,7 @@ export type Flow = "send" | "fill" | "other";
 const own = (t: Record<string, SentenceKey>, code: string): SentenceKey | null => Object.hasOwn(t, code) ? t[code]! : null;
 export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknown; feeCap?: unknown } | null | undefined, flow: Flow = "other"): SentenceKey | null {
   const code = typeof r?.code === "string" ? r.code : "", reason = typeof r?.reason === "string" ? r.reason : "";
-  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : "R6";
+  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? "R4_PRICE" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;

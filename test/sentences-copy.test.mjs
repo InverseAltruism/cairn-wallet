@@ -38,13 +38,14 @@ for (const [k, s] of entries) {
 }
 const over120 = entries.filter(([, s]) => s.text.length > 120).map(([k, s]) => `${k} ${s.text.length}`);
 console.log(`  (lines over the 120-character aim, under the 160 limit: ${over120.join(", ") || "none"})`);
-const REASONS = ["FEE", "BUSY", "SPENT", "CONFLICT", "PROXY", "INVALID", "UNKNOWN"];
+const REASONS = ["FEE", "BUSY", "SPENT", "CONFLICT", "PROXY", "INVALID", "NODE_PRICE", "UNKNOWN"];
 for (const reason of REASONS) {
   check(`(2) SUBMIT_REJECTED ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_REJECTED", reason })})`, !!sentenceKeyOf({ code: "SUBMIT_REJECTED", reason }));
   check(`(2) SUBMIT_MAYBE_INFLIGHT with the main server's ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })})`, String(sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })).startsWith("MR_"));
 }
 for (const code of ["SUBMIT_MAYBE_INFLIGHT", "SUBMIT_DUPLICATE", "USER_REJECTED", "WALLET_LOCKED", "ACCOUNT_CHANGED", "FIRST_PARTY_ONLY", "VERIFY_UNAVAILABLE", "VERIFY_TAMPER", "VERIFY_HORIZON", "VERIFY_UNREPRESENTABLE", "GHOST_INPUTS_SKIPPED"])
   check(`(2) ${code} has a key (${sentenceKeyOf({ code })})`, !!sentenceKeyOf({ code }));
+check("(2) a refusal for the servers' own price reads [R4_PRICE], not the network's refusal [R6]", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "NODE_PRICE" }, "send") === "R4_PRICE");
 check("(2) a code this slice does not word has no key (it keeps the engine's own text)", sentenceKeyOf({ code: "FILL_UNSAFE" }) === null && sentenceKeyOf({}) === null);
 check("(3) Details carries the code, not a served text", sentenceOf("R6", "SUBMIT_REJECTED").details.endsWith("(SUBMIT_REJECTED)"));
 // (4) In a send every refusal has a line: each code a send can return (node.ts send, sendMany, assembleValueTx and the

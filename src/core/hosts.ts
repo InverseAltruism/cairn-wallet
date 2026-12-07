@@ -3,7 +3,7 @@
 // picks a host. A node on this computer set as the RPC is the only host of the wallet's node reads and submits.
 import { A1, DEFAULT_RPC, RPC_PATH, hostList, routeOf, type Host } from "./sources.js";
 import { NetError, StatusError } from "./net.js";
-import { decideSubmit, mainRefusedOr, type HostVerdict, type SubmitOutcome } from "./submitverdict.js";
+import { decideSubmit, mainRefusedOr, priceOnly, type HostVerdict, type SubmitOutcome } from "./submitverdict.js";
 
 /** A read goes to the next host when the one before has not answered this long after it was asked. */
 export const HEDGE_MS = 1_500;
@@ -431,10 +431,12 @@ const definite = (v: HostVerdict | undefined): boolean => !!v && v.kind !== "unc
  * host at once. A default outside the main host's zone (B, sources.ts) is sent it, in either order, only once every
  * default of the main host's zone answered unclear (no answer: a transport failure, a timeout, a redirect, a 5xx, a
  * body that is not the node's verdict), so a refusal there stays a refusal and B carries a send while that domain
- * does not answer. `answers` holds the verdicts known at that moment, in host order. A host that answers later is passed
- * to `onLate` with the whole vector so far: it never changes the outcome. A `send` that rejects counts as that host's
- * unclear answer. Once the main host (`clearsMarks`) has refused, the others get `capMs`: then the outcome is unclear,
- * carrying the main host's refusal, and `capped`.
+ * does not answer. When every host it was sent to refused for its own price alone (NODE_PRICE: it judged nothing), the
+ * hosts not sent it yet are sent the same bytes, once, before the outcome, and decide with them (a host is never sent
+ * it twice, so the fee is the one the user reviewed and signed). `answers` holds the verdicts known at that moment, in
+ * host order. A host that answers later is passed to `onLate` with the whole vector so far: it never changes the
+ * outcome. A `send` that rejects counts as that host's unclear answer. Once the main host (`clearsMarks`) has
+ * refused, the others get `capMs`: then the outcome is unclear, carrying the main host's refusal, and `capped`.
  */
 export function submitEach(rpc: string, send: (host: string) => Promise<HostVerdict>, first: First, onLate?: (a: HostAnswer, capped: boolean, all: SubmitVector) => void, capMs = MAIN_REFUSED_WAIT_MS, list: readonly Host[] = hostList()): Promise<{ outcome: SubmitOutcome; answers: HostAnswer[]; capped: boolean }> {
   const own = rpc !== DEFAULT_RPC;
@@ -464,10 +466,10 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
       if (outcome.kind === "sent" && userBase && !sent.has(userBase) && defaultVerdicts().some((v) => v?.kind === "accepted")) sendTo(userBase);
       resolve({ outcome, answers: answered(), capped: wasCapped });
     };
+    const counted = () => inOrder((b) => (sent.has(b) ? verdicts.get(b) ?? null : undefined)).map((v) => v ?? undefined);
     const decide = () => {
       if (decided) return;
-      const counted = inOrder((b) => (sent.has(b) ? verdicts.get(b) ?? null : undefined)).map((v) => v ?? undefined);
-      const outcome = decideSubmit(counted, verdicts.get(main));
+      const outcome = decideSubmit(counted(), verdicts.get(main));
       if (outcome) finish(outcome, false);
     };
     function sendTo(b: string): void {
@@ -484,6 +486,9 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
         if (zoneBases.includes(b) && zoneSilent() && laterBases.some((x) => !sent.has(x))) { for (const x of laterBases) if (!sent.has(x)) sendTo(x); return; }
         // every default answered unclear: the user's server is sent it now, and decides with them
         if (userBase && !sent.has(userBase) && first !== "user" && defaultVerdicts().every((x) => x?.kind === "unclear")) { sendTo(userBase); return; }
+        // every host sent it refused for its own price alone: the hosts not sent it yet are sent it now
+        const unsent = bases.filter((x) => !sent.has(x));
+        if (unsent.length && priceOnly(counted())) { for (const x of unsent) sendTo(x); return; } // MUTATE_PRICE_ROUND
         decide();
       });
     }

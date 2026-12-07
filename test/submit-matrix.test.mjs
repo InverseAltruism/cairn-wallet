@@ -13,7 +13,12 @@
 //   (3) lateFact: the main host holding it settles at once; otherwise only once every host it was sent to answered;
 //       "none took it" only after the cap and when every host sent it refused, a host never sent it not waited for
 //       (the cap rows driven through submitEach, its onLate and its vector).
-// Mutations (each in a copy, each red): send U at once in the default order (1); send U on a default's refusal (1, 2);
+//   (4) the price round: when every host sent it refused for its own price alone (NODE_PRICE), the hosts not sent it
+//       yet (B, the user's server) are sent it once and decide with it; a refusal that judged it, an unclear answer
+//       or a host still out keeps them out; no host is sent it twice; the round is inside the submit's own wait (the
+//       cap on the main host's refusal still ends it).
+// Mutations (each in a copy, each red): no price round, or one on any refusal (4);
+// send U at once in the default order (1); send U on a default's refusal (1, 2);
 // count the copy's verdict (1); the main host's refusal from slot 0 (2); lateFact on the first late answer (3);
 // lateFact on the last late answer alone (3); lateFact counting hosts never sent it (3).
 // Run: npx tsx test/submit-matrix.test.mjs   (offline, virtual time)
@@ -164,6 +169,41 @@ for (const [label, list] of LISTS) {
     lateAllRefuse.result?.capped === true && lateAllRefuse.late.join() === "U,A2" && lateAllRefuse.facts.join() === ",noneTook");
   check("(3) the user's order, the cap, the second refusing late, U still out: nothing yet", lateFact(ans(S, "refused"), true, vec([M, S, UU], [ans(M, "refused"), ans(S, "refused")])) === undefined);
   check("(3) then U accepting late: open, the row stays", lateFact(ans(UU, "accepted"), true, vec([M, S, UU], [ans(M, "refused"), ans(S, "refused"), ans(UU, "accepted")])) === "open");
+}
+
+// (4) the price round
+{
+  VERDICT.price = { kind: "refused", reason: "NODE_PRICE", text: "the fee is below what this node passes on" };
+  const P = { kind: "price" }, four = [A1, A2, B, U];
+  const once = (r) => new Set(r.sent.split(" ").map((x) => x.split("@")[0])).size === r.sent.split(" ").length;
+  const reason = (r) => r.result?.outcome.reason ?? r.result?.outcome.mainRefused;
+  const bTakes = await submit(four, "defaults", { A1: P, A2: P, B: { kind: "accepted" }, U: P });
+  check(`(4) A1 and A2 refuse for their price: B and U are sent it once, and B's acceptance is "sent" (${bTakes.sent}; ${got(bTakes)} at ${bTakes.result?.at})`,
+    bTakes.sent === "A1@0 A2@0 B@10 U@10" && got(bTakes) === "sent" && bTakes.result.at === 20 && once(bTakes));
+  const allPrice = await submit(four, "defaults", { A1: P, A2: P, B: P, U: P });
+  check(`(4) every host refuses for its price: refused NODE_PRICE, each host sent it once, no third round (${allPrice.sent}; ${got(allPrice)} ${reason(allPrice)})`,
+    allPrice.sent === "A1@0 A2@0 B@10 U@10" && got(allPrice) === "refused" && reason(allPrice) === "NODE_PRICE" && once(allPrice));
+  const judged = await submit(four, "defaults", { A1: P, A2: { kind: "refused" }, B: { kind: "accepted" }, U: { kind: "accepted" } });
+  check(`(4) paired: A2's refusal judged it: no round, refused with A2's reason (${judged.sent}; ${got(judged)} ${reason(judged)})`,
+    judged.sent === "A1@0 A2@0" && got(judged) === "refused" && reason(judged) === "FEE");
+  const unclearOne = await submit(four, "defaults", { A1: P, A2: { kind: "unclear" }, B: { kind: "accepted" } });
+  check(`(4) paired: A2 unclear: no round, unclear carrying the main refusal (${unclearOne.sent}; ${got(unclearOne)} ${reason(unclearOne)})`,
+    unclearOne.sent === "A1@0 A2@0" && got(unclearOne) === "unclear+mainRefused" && reason(unclearOne) === "NODE_PRICE");
+  const silentOne = await submit(four, "defaults", { A1: P, B: { kind: "accepted" } });
+  check(`(4) A2 silent: no round, the cap ends it (${silentOne.sent}; ${got(silentOne)} capped ${silentOne.result?.capped})`,
+    silentOne.sent === "A1@0 A2@0" && got(silentOne) === "unclear+mainRefused" && silentOne.result.capped === true);
+  const slow = await submit(four, "defaults", { A1: P, A2: { kind: "price", after: 2_000 } });
+  check(`(4) the round inside the cap: A2's price refusal at 2 s sends B and U then, and the cap on A1's refusal still ends the submit (${slow.sent}; ${got(slow)} at ${slow.result?.at})`,
+    slow.sent === "A1@0 A2@0 B@2000 U@2000" && got(slow) === "unclear+mainRefused" && slow.result.capped === true && slow.result.at === 10 + MAIN_REFUSED_WAIT_MS);
+  const userFirst = await submit(four, "user", { A1: P, A2: P, U: P, B: { kind: "accepted" } });
+  check(`(4) the user's order: B, the one host not sent it, is sent it once (${userFirst.sent}; ${got(userFirst)})`, userFirst.sent === "A1@0 A2@0 U@0 B@10" && got(userFirst) === "sent");
+  const two = await submit([A1, A2], "defaults", { A1: P, A2: P });
+  check(`(4) two hosts, both refuse for their price: refused NODE_PRICE, nothing sent again (${two.sent}; ${got(two)} ${reason(two)})`, two.sent === "A1@0 A2@0" && got(two) === "refused" && reason(two) === "NODE_PRICE");
+  // a node on this computer as the RPC is the only host: its price refusal stands
+  let loopSent = 0, loop;
+  submitEach("http://127.0.0.1:8789", () => { loopSent++; return Promise.resolve(VERDICT.price); }, "defaults", undefined, MAIN_REFUSED_WAIT_MS, four).then((r) => { loop = r; });
+  await runUntil(now + 1_000);
+  check(`(4) a loopback RPC: one host, sent once, refused NODE_PRICE (${loopSent}; ${loop?.outcome.kind} ${loop?.outcome.reason})`, loopSent === 1 && loop?.outcome.kind === "refused" && loop.outcome.reason === "NODE_PRICE");
 }
 
 done("submit-matrix");
