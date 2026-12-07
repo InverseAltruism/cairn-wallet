@@ -67,6 +67,8 @@ interface VaultState { mnemonic: string | null; nextIndex: number; accts: Acct[]
 // background alarm that ENFORCES the lock. Exported so the decoy default here and background's
 // AUTO_LOCK_MS can never drift out of one another (they were two independent 15-min literals).
 export const AUTO_LOCK_MS = 15 * 60 * 1000; // 15 min
+/** The least time between two reads of the network's rules (forkrules.ts) in one worker. */
+export const RULES_GAP_MS = 10 * 60_000;
 
 // The frozen signing context captured before a flow's first await (A1, Plans/68): the account
 // slot, its address, its key, and the history key entries must file under. Immutable snapshot:
@@ -106,7 +108,9 @@ export class Wallet {
   private active = 0;
   private heldVaultKey: CryptoKey | null = null;
   private get vaultKey(): CryptoKey | null { return this.heldVaultKey; }
-  private set vaultKey(key: CryptoKey | null) { this.heldVaultKey = key; if (!key) this.headersReleased = false; }
+  private set vaultKey(key: CryptoKey | null) { if (key && !this.heldVaultKey) this.unlocks++; this.heldVaultKey = key; if (!key) this.headersReleased = false; }
+  // Bumped each time a vault key arrives (an unlock, a new vault, a session restored in a new worker).
+  private unlocks = 0;
   // A header source parked while locked (a sealed store) resumes after an unlock once the balance has answered or a
   // lookup asks for it, so its requests follow the balance's (invariant 10).
   private headersReleased = false;
@@ -154,6 +158,11 @@ export class Wallet {
   forkRules: ForkRules;
   /** The last refresh of H and K syncSpv started; nothing waits on it but a test. */
   forkRulesRun: Promise<void> = Promise.resolve();
+  // The rules read runs at most once per unlock and at most once every RULES_GAP_MS in a worker, whichever is rarer; a
+  // server setting the user changes lets the next one run at once (rulesOpen).
+  private rulesUnlock = -1;
+  private rulesAt = Number.NEGATIVE_INFINITY;
+  private rulesOpen(): void { this.rulesUnlock = -1; this.rulesAt = Number.NEGATIVE_INFINITY; }
   constructor(private store: Store, private session: Store | null = null) {
     this.forkRules = new ForkRules(store);
     this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
@@ -213,7 +222,7 @@ export class Wallet {
   vaultId(): string | null { return this.vaultIdNow; }
   // The SPV source reads block bodies from `rpc` and headers from `api`, so a changed endpoint drops it, and the
   // hint-set cache, whose header hashes came from it.
-  async setRpc(u: string) { if (!rpcAllowed(u)) throw new Error(RPC_LOCAL_ERR); if (u !== this.rpc) this.endpointChanged(); this.rpc = u; await this.store.set("rpc", u); }
+  async setRpc(u: string) { if (!rpcAllowed(u)) throw new Error(RPC_LOCAL_ERR); if (u !== this.rpc) { this.endpointChanged(); this.rulesOpen(); } this.rpc = u; await this.store.set("rpc", u); }
   async setApi(u: string) { if (!fixedHostAllowed(u)) throw new Error("API " + API_LOCAL_ERR); if (u !== this.api) this.endpointChanged(); this.api = u; await this.store.set("api", u); }
   // The dropped source is stopped: it requests and writes nothing more (namespv LiveSpvOpts.signal).
   private endpointChanged(): void { this.spvStop?.abort(); this.spvStop = null; this._spvSrc = null; this._spvLive = null; this.spvGen++; this.nameHints.clear(); this.servedNames.clear(); this.liftWatches.clear(); }
@@ -247,6 +256,7 @@ export class Wallet {
     this.server = savedOf(given, this.vaultIdNow);
     this.applyServer();
     this.endpointChanged();
+    this.rulesOpen();
     await this.writeServer();
   }
   /** Puts the saved server first (only [X20]'s confirm passes true) or back after Cairn's servers (anything else);
@@ -256,6 +266,7 @@ export class Wallet {
     this.server = { ...this.server, first: on === true };
     this.applyServer();
     this.endpointChanged();
+    this.rulesOpen();
     await this.writeServer();
   }
   /** Forgets the saved server; no request issued after it returns reaches it. */
@@ -263,6 +274,7 @@ export class Wallet {
     this.server = null;
     this.applyServer();
     this.endpointChanged();
+    this.rulesOpen();
     await this.writeServer();
   }
   // User-added custom RPC URLs (for the header RPC switcher). Plain config, no secrets.
@@ -1073,8 +1085,12 @@ export class Wallet {
   syncSpv(): void {
     if (!this.accts) return this.prewarmSpv();
     this.ruleHRun = this.headerSource().then((s) => { s.background?.(); return s.compareHosts?.(); }).catch(() => { /* best-effort, as prewarmSpv */ });
-    // H and K beside it; a learned or moved H drops the light client, which the next use builds on it.
-    this.forkRulesRun = this.forkRules.refresh(this.rpc).then((moved) => { if (moved) this.endpointChanged(); }, (e: unknown) => console.warn("[wallet] H and K not refreshed:", e));
+    // H and K beside it, at the verified tip held now; a learned or moved H drops the light client, which the next use
+    // builds on it.
+    if (this.rulesUnlock === this.unlocks || Date.now() - this.rulesAt < RULES_GAP_MS) return;
+    this.rulesUnlock = this.unlocks; this.rulesAt = Date.now();
+    const tip = (this.nameSpvForTest ?? this._spvLive)?.heldTip?.() ?? null;
+    this.forkRulesRun = this.forkRules.refresh(this.rpc, tip).then((moved) => { if (moved) this.endpointChanged(); }, (e: unknown) => console.warn("[wallet] H and K not refreshed:", e));
   }
   // The compare syncSpv last started (rule H), which hostsOff waits for; nothing else waits on it.
   private ruleHRun: Promise<void> = Promise.resolve();

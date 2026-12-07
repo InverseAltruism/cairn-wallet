@@ -3,15 +3,17 @@
 ## Unreleased
 
 - The wallet reads the heights of the network's planned post-quantum rules (H, from which they apply, and K, the
-  height key records count from) from `/rules` on Cairn's servers when the popup opens, and keeps them once two
+  height key records count from) from `/rules` on Cairn's servers when its main screen loads, and keeps them once two
   machines agree: Cairn's main server and clarvis, or one of them and a server you saved. Besides the two heights it
   compares the fields that say which rules a server holds, and a server that names another value is a disagreement
   that pauses new keys. `wallet.cairn-pool.com` is asked only when clarvis is not working, and a saved server only
-  when one of Cairn's two machines is not working (or first, when you chose that), so clarvis gets one more request
-  per popup open, which carries nothing of yours (the privacy policy says so). A node on this computer set as the RPC
-  is asked alone, and its answer is used but not kept. No height is named yet, so nothing changes today; later steps
-  of this release use the heights for key records, the new signature form and the light client's rules. A reset
-  deletes them.
+  when one of Cairn's two machines is not working (or first, when you chose that). The read runs while the wallet is
+  unlocked, at most once per unlock and at most once every 10 minutes, and at once after a server setting is changed;
+  so clarvis, and a saved server when it is asked, get that one more request, which carries nothing of yours (the
+  privacy policy says so). Once the light client has verified the chain up to H, that H is fixed: no answer from any
+  number of servers moves it. A node on this computer set as the RPC is asked alone, and its answer is used but not
+  kept. No height is named yet, so nothing changes today; later steps of this release use the heights for key records,
+  the new signature form and the light client's rules. A reset deletes them.
 - A block body is read up to 32 MiB, where every other read stays at 16 MiB: from H a block may hold 8 MiB, and the
   node writes each of its bytes as two hex digits.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height

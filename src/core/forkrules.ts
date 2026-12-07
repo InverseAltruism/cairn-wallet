@@ -13,11 +13,12 @@ export const RELEASE_H: number | null = null;
 /** K as this release names it, null with H; csd-codec's `KEY_RECORDS_FROM` is its source, as for RELEASE_H. */
 export const RELEASE_K: number | null = null;
 
-/** The stored key: the pair two machines last agreed on. Reset deletes it (wallet.ts doReset). */
+/** The stored key: the pair two machines last agreed on, and `fixed` once the verified tip has reached its H. Reset
+ *  deletes it (wallet.ts doReset). */
 export const FORK_RULES_KEY = "forkRules";
 
 export type Pair = { readonly h: number; readonly k: number };
-type Kept = { v: 1; h: number; k: number };
+type Kept = { v: 1; h: number; k: number; fixed?: true };
 
 /** One host's `/rules` reduced to what is compared: the pair (null while none is named), the named fields as one string,
  *  and the height of the next block. `bad`: the host answered with a pair the wallet cannot take. */
@@ -63,11 +64,11 @@ export function rulesAnswer(body: unknown): Reply | null {
 }
 
 /** What the hosts' answers say together. agreed: two machines or more answered and none differs (`next`: the highest next
- *  block any of them named, null when none did). differs: an answering host named another pair or other fields, or a
+ *  block any of them named, null when none did; `hosts`: theirs). differs: an answering host named another pair or other fields, or a
  *  pair the wallet cannot take, each such host by its origin (against the first answer in host order). short: fewer than
  *  two machines answered and none differs. */
 export type Agreement =
-  | { kind: "agreed"; pair: Pair | null; next: number | null }
+  | { kind: "agreed"; pair: Pair | null; next: number | null; hosts: string[] }
   | { kind: "differs"; hosts: string[] }
   | { kind: "short" };
 
@@ -79,7 +80,7 @@ export function agreement(replies: readonly { host: Host; reply: Reply }[]): Agr
   if (differs.length) return { kind: "differs", hosts: differs };
   if (!ref || new Set(replies.map((r) => r.host.machine)).size < 2) return { kind: "short" };
   const nexts = replies.map((r) => (r.reply as RulesAnswer).next).filter((n): n is number => n !== null);
-  return { kind: "agreed", pair: ref.pair, next: nexts.length ? Math.max(...nexts) : null };
+  return { kind: "agreed", pair: ref.pair, next: nexts.length ? Math.max(...nexts) : null, hosts: replies.map((r) => r.host.origin) };
 }
 
 /** Where the pair in use came from. */
@@ -91,7 +92,7 @@ export type ForkView = { h: number | null; k: number | null; from: Source; statu
 const keptOf = (raw: unknown): Kept | null => {
   const r = obj(raw);
   const p = r.v === 1 ? pairOf(r.h, r.k) : "bad";
-  return p && p !== "bad" ? { v: 1, h: p.h, k: p.k } : null;
+  return p && p !== "bad" ? { v: 1, h: p.h, k: p.k, ...(r.fixed === true ? { fixed: true as const } : {}) } : null;
 };
 
 export type ForkRulesOpts = {
@@ -141,13 +142,13 @@ export class ForkRules {
     return v.k;
   }
 
-  /** H for signing at a verified tip of `verifiedTip` (null: unknown). Once the verified tip has reached the kept H,
-   *  signing keeps it, whatever the hosts answer later; before that, a disagreement leaves H unknown, and a transaction
-   *  in the wrong form is refused by the node with nothing moved. */
+  /** H for signing at a verified tip of `verifiedTip` (null: unknown). Once the verified tip has reached the kept H it
+   *  is fixed: no answer of any number of hosts moves it (refresh); before that, a disagreement leaves H unknown, and a
+   *  transaction in the wrong form is refused by the node with nothing moved. */
   signingH(rpc: string, verifiedTip: number | null): number | null {
     const v = this.view(rpc);
     if (v.from !== "kept" || v.h === null) return v.h;
-    if (verifiedTip !== null && verifiedTip >= v.h) return v.h;
+    if (this.kept?.fixed || (verifiedTip !== null && verifiedTip >= v.h)) return v.h;
     return v.status.kind === "differs" ? null : v.h;
   }
 
@@ -168,10 +169,12 @@ export class ForkRules {
    * Reads `/rules` for `rpc`: a node on this computer alone, its answer held in memory and never written
    * (test/forkrules.test.mjs (6)); otherwise the hosts of the RPC, Cairn's and the saved server (ask()), whose agreement
    * updates the kept record. A 404, a failed read or a body that is not the route's is no answer. A new K is taken only while the next block is below
-   * the kept K; after that another K pauses binding offers and changes nothing else. True when the H in use for `rpc`
-   * changed (the caller then rebuilds the light client).
+   * the kept K; after that another K pauses binding offers and changes nothing else. Once `verifiedTip` (the light
+   * client's, null when unknown) has reached the kept H, that H is fixed, in the record too: an agreement naming
+   * another H is a disagreement and moves nothing. True when the H in use for `rpc` changed (the caller then rebuilds
+   * the light client).
    */
-  async refresh(rpc: string): Promise<boolean> {
+  async refresh(rpc: string, verifiedTip: number | null = null): Promise<boolean> {
     if (this.release) return false;
     const gen = this.gen;
     if (rpc !== DEFAULT_RPC && isLoopbackUrl(rpc)) {
@@ -185,9 +188,11 @@ export class ForkRules {
     const run = this.chain.then(async () => {
       if (gen !== this.gen) return false;
       const before = this.view(rpc).h;
+      if (this.kept && !this.kept.fixed && verifiedTip !== null && verifiedTip >= this.kept.h) await this.put({ ...this.kept, fixed: true }, gen);
       this.status = a.kind === "differs" ? { kind: "differs", hosts: a.hosts } : { kind: a.kind };
       if (a.kind !== "agreed" || !a.pair) return false;
       const k = this.kept, p = a.pair;
+      if (k?.fixed && (p.h !== k.h || p.k !== k.k)) { this.status = { kind: "differs", hosts: a.hosts }; return false; }
       if (k && p.k !== k.k && (a.next === null || a.next >= k.k)) { this.kPaused = true; return false; }
       this.kPaused = false;
       if (k && k.h === p.h && k.k === p.k) return false;
@@ -221,8 +226,9 @@ export class ForkRules {
   }
 
   /**
-   * The answers of the RPC's hosts, asked as the wallet's other reads ask them: one default per machine at once, and the
-   * next default of that machine (B after clarvis) only when the one before is not working; the saved server only when
+   * The answers of the RPC's hosts, in an order of their own (askHosts' kinds go to the next host after HEDGE_MS; this
+   * read waits for a host's failure): one default per machine at once, and the next default of that machine (B after
+   * clarvis) only when the one before is not working; the saved server only when
    * the defaults' answers come from fewer than two machines, none differs and a default is not working, or at once when
    * the user put it first. A working host without the route (a 404, a body that is not the route's) is asked again on
    * no other host of its machine: they serve the same node.

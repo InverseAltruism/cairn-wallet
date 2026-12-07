@@ -256,7 +256,8 @@ hardware 2FA, and a post-publish CRX check against the attested zip (commands in
   (https://clarvis.cairn-substrate.com) as the second source for name verification (same operator and same
   registrable domain as the first, so not independent), and to https://wallet.cairn-pool.com, a third default host
   on clarvis's machine under another registrable domain (a submit only when neither other host answered, one header
-  per unlock, a read after both others failed or were slow, and the second-opinion reads beside clarvis;
+  per unlock, a read after both others failed or were slow, the network's rules when clarvis is not working, and the
+  second-opinion reads beside clarvis;
   `SECURITY.md`, "The second domain").
   Related public surfaces: the csd-sdk packages on npm (@inversealtruism/*) and the csd-indexer block explorer.
 - Consensus math arrives only via the vendored csd-sdk bundle (csd-tx is bundled like the other packages, for its

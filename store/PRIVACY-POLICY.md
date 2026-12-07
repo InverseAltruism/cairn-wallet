@@ -39,7 +39,8 @@ data, and there are no analytics, telemetry, or tracking of any kind.
 - To `clarvis.cairn-substrate.com`, a second copy of the same public chain data, on its own server and run by
   the same operator: lookups of the name or offer you are about to use, so the wallet can compare two sources before
   you sign; each time you unlock, one block-header request (and, when its chain is shorter than the wallet's, one tip
-  request and one more header); each time you open the unlocked wallet, one request for the network's rules, which
+  request and one more header); while the wallet is unlocked, at most once per unlock and at most once every
+  10 minutes (and again at once when you change a server setting), one request for the network's rules, which
   carries nothing of yours; the same chain reads when `cairn-substrate.com` does not answer or when its answer is
   checked with another; and each signed transaction you approve, so one server being down does not stop a payment.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
@@ -52,7 +53,10 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   answered it.
 - To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
-  you choose to use it first, and sends it a copy of each payment. When Cairn's servers are slow (no answer within 4.5
+  you choose to use it first, and sends it a copy of each payment. When one of Cairn's two servers is not working, or
+  always if you choose to use it first, it is also asked for the network's rules, as often as Cairn's servers are
+  (a request that carries nothing of yours); its answer can then stand with one of Cairn's servers for the fork
+  heights the wallet keeps, and an answer that differs pauses new keys. It cannot set those heights alone. When Cairn's servers are slow (no answer within 4.5
   seconds) it may also be asked for a block or transaction the wallet is checking; the wallet checks that answer, so the
   server learns which one was read but cannot change it. It sees the address of your connection, when the wallet is
   open, and the accounts and payments it is asked about; it never receives your key, and it could hold a payment that

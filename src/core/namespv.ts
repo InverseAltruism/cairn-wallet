@@ -207,6 +207,8 @@ export interface SpvSource extends Partial<HostChecks> {
   // skip uses hashAt to refuse a skip when the local header at a hinted height has moved
   // (reorg / reseed). Omitted on synthetic sources that do not carry headers.
   hashAt?(height: number): Promise<string | null>;
+  /** The verified header chain's tip, read from memory (forkrules.ts: an H the verified tip has reached is fixed). */
+  heldTip?(): number;
   merkleAt?(height: number): Promise<string | null>;
   /** Where block bodies come from (the configured node RPC), named when a body does not match its header. */
   bodySource?: string;
@@ -1898,6 +1900,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       return f && height > Math.max(f.fork, newest) ? f.heldTip - f.fork : null; // MUTATE_FORK_EDGE MUTATE_TABLE_PINS
     },
     async hashAt(height: number) { return (await headerOrNull(height))?.hash ?? null; },
+    heldTip: () => tipOf(LC),
     async merkleAt(height: number) { return (await headerOrNull(height))?.merkle ?? null; },
     // A spent coin's source tx, read like verifyInputValues (TXB-1) reads one: its consensus txid must recompute to
     // prevTxid, so a hostile node cannot serve a fake body for the outpoint. Same untrusted-node read path as blockAt.
