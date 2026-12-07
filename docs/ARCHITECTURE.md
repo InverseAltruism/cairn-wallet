@@ -164,9 +164,12 @@ test/provider-discovery.test.mjs pins the discovery part.
   replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
   unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
-  gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts and lock clears `ran`, and at
-  once after a server setting is changed or a reset; the reads run one after another; the built light client's
-  verified tip, `heldTip`, handed on) reads `/rules` from the hosts of the RPC in an order of its own: the main host
+  gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts, `ran` cleared at the end of
+  an unlocked session (`clearSession`: lock, or a session a new worker finds expired or without its vault), and at
+  once after a server setting is changed or a reset; a clock set back below the last read's start does not hold it
+  shut; the reads run one after another, and one that a lock, a reset or a server change overtakes gives up before it
+  sets the gate and before it asks; reset waits for a read in flight; the built light client's verified tip,
+  `heldTip`, handed on) reads `/rules` from the hosts of the RPC in an order of its own: the main host
   and clarvis at once, B only when clarvis is not working (no response, a timeout, a 5xx; a 404 or a body that is not
   the route's comes from the node B serves too), the saved server (whose save check proves mainnet) only when Cairn's
   answers come from fewer than two machines and one of them is not working, or at once when the user put it first. It

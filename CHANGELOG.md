@@ -17,6 +17,11 @@
   or a reset changes them. A node on this computer set as the RPC is asked alone, and its answer is used but not kept.
   No height is named yet, so nothing changes today; later steps of this release use the heights for key records, the
   new signature form and the light client's rules. A reset deletes them.
+- The comparison of Cairn's servers' block headers runs again at the first unlock after the 15-minute auto-lock also
+  when that lock came while the wallet's background process was stopped (Chrome stops it when it is idle). Until now
+  only the Lock button and an auto-lock in a running process reset it, so after the other kind the next unlock
+  compared nothing, and the main screen's notice that the servers disagree kept the answer of the last comparison
+  until a later lock.
 - A block body is read up to 32 MiB, where every other read stays at 16 MiB: from H a block may hold 8 MiB, and the
   node writes each of its bytes as two hex digits. The same holds for the block a bare node is asked when you save it
   as your server.
