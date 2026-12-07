@@ -330,9 +330,13 @@ settles a plain merge too (never a gone one), at most once per row per tip; that
 with the record (test/history-clocks.test.mjs). `submitEach(rpc, send, first)` resolves with the outcome as soon as
 `decideSubmit` decides it, over the hosts it sent the transaction to. The default order sends it to every default at
 once and to a user's server only as a copy once a default accepted it, or when no default gave a definite verdict
-(accepted, duplicate, refused) by `U_WAIT_MS` or every default answered unclear, never when a default refused and none
-accepted; the user's order sends it to every host at once (test/submit-matrix.test.mjs walks both orders for two,
-three and four hosts). The main host's refusal (the 4 s cap, the unclear text) is the `clearsMarks` host's. A later
+(accepted, duplicate, refused) by `U_WAIT_MS` or every default answered unclear, or in the price round below, never
+when a default refused otherwise and none accepted; the user's order sends it to every host at once
+(test/submit-matrix.test.mjs walks both orders for two, three and four hosts). When every host it was sent to refused
+for its own price alone (`NODE_PRICE`), the hosts not sent it yet whose machine none of those is on (a user's server;
+never B, which reaches A2's node) are sent the same bytes once, before the outcome, and decide with them
+(test/submit-matrix.test.mjs (4)). The main host's refusal (the 4 s cap, the unclear text) is the `clearsMarks`
+host's. A later
 answer settles the history row on the whole vector (`node.ts` `lateFact`): the main host holding it at once, else
 only once every host sent it answered. `/resolve` (`names.ts`) asks the hosts through `askHosts`, hedged, with a 404
 the answer only from the main host; each host's read parses the body, and a 200 that is cut off, is not JSON or names
@@ -360,10 +364,12 @@ tip and cleared only by the row settling; the proofs of open rows the main host 
    an attempt already skipped and another host checks them again;
 4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only,
    and `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
-   read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear) and the outcome
+   read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear; a node's `code`,
+   `duplicate`, `conflict` or `node_price`, decides over its text, test/submit-node-code.test.mjs) and the outcome
    by `decideSubmit`: sent at the first acceptance, else once every host answered (after the main host's refusal the
    others get `MAIN_REFUSED_WAIT_MS`, 4 s, then the outcome is unclear carrying its reason), unclear before duplicate before
-   refused (`SUBMIT_MAYBE_INFLIGHT`, `SUBMIT_DUPLICATE`, `SUBMIT_REJECTED`). The result's `hosts` logs each answer
+   refused (`SUBMIT_MAYBE_INFLIGHT`, `SUBMIT_DUPLICATE`, `SUBMIT_REJECTED`; a `NODE_PRICE` refusal judged nothing, so
+   another refusal's reason wins over it). The result's `hosts` logs each answer
    and is stripped before a page receives it. `mainHolds` (stripped too) says whether the main host answered accepted
    or already present: `history.ts` records a sent row maybe while it does not, clears a mark only on it (a duplicate
    result included), and on a later answer kept as one fact (`laterFact`): the main host's hold clears the mark, the

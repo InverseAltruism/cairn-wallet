@@ -5,10 +5,14 @@
 // update here. The duplicate rule couples to the node's wording, so it stays pinned: a conflict must never read as a
 // duplicate (that would tell the user a payment that never settles "is already pending").
 // End to end through Wallet.send, with the red cases against 0.3.4: test/submit-answers.test.mjs.
+// The node's `code` (upstream's TxSubmitResp: duplicate, conflict, node_price) decides over the text when present.
+// RED-FIRST: without byCode in classifyAnswer the K rows fail (node_price reads UNKNOWN, a conflict carrying the old
+// combined text reads as a duplicate); with the NODE_PRICE pick in decideSubmit undone, P2 fails. Paired: an answer
+// without a code, or with one the wallet does not know, reads exactly by its text (K5, K6).
 //
 // Run: node --import tsx test/submit-classify.test.mjs   (offline)
 import * as node from "../src/core/node.js";
-import { classifyAnswer, decideSubmit, refusalReason } from "../src/core/submitverdict.js";
+import { classifyAnswer, decideSubmit, priceOnly, refusalReason } from "../src/core/submitverdict.js";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== submit answers: one host's verdict, the outcome of several ===");
@@ -129,6 +133,31 @@ check("502 with {error:{toString:1}} is unclear", kind(ans(502, { error: throwin
 check("a 4xx whose err is an array holding the duplicate text is not a duplicate", kind(ans(400, { ok: false, err: ["already present"] })) !== "duplicate");
 check("the edge's 502 with a text body (not JSON) is unclear, with the status label", (() => { const v = classifyAnswer(ans(502, undefined)); return v.kind === "unclear" && v.text === "/tx/submit -> 502"; })());
 
+// ── the node's code (upstream adb01e2: always HTTP 200; `code` only on these three refusals, omitted otherwise) ──
+const NODE_PRICE_TEXT = "the fee is below what this node passes on (100000 for this transaction); the network's own floor is lower, and another node may take it";
+const coded = (err, code) => classifyAnswer(ans(200, { ok: false, txid: "0x" + "ab".repeat(32), mempool_len: 3, err, code }));
+check("K1: code node_price is refused NODE_PRICE with the node's text (its text alone reads UNKNOWN)",
+  (() => { const v = coded(NODE_PRICE_TEXT, "node_price"); return v.kind === "refused" && v.reason === "NODE_PRICE" && v.text === NODE_PRICE_TEXT; })() && refusalReason(NODE_PRICE_TEXT) === "UNKNOWN");
+check("K2: code conflict is refused CONFLICT, whatever the text: the old combined text no longer reads as a duplicate",
+  [NODE_CONFLICT, NODE_DUPLICATE_UPSTREAM, "a reworded conflict"].every((t) => { const v = coded(t, "conflict"); return v.kind === "refused" && v.reason === "CONFLICT"; }));
+check("K3: code duplicate is a duplicate, whatever the text", [NODE_DUPLICATE, "a reworded duplicate"].every((t) => coded(t, "duplicate").kind === "duplicate"));
+check("K4: a code on an acceptance, on a non-2xx or without the node's err text is not read",
+  classifyAnswer(ans(200, { ok: true, code: "node_price" })).kind === "accepted"
+  && classifyAnswer(ans(400, { ok: false, error: "bad body", code: "duplicate" })).reason === "PROXY"
+  && classifyAnswer(ans(502, { ok: false, error: "x", code: "duplicate" })).kind === "unclear"
+  && classifyAnswer(ans(200, { ok: false, code: "duplicate" })).kind === "unclear");
+// paired: today's answers (cairn-node 0.1.17 sends no code), in the node's own shape, give today's verdicts (this table
+// passes unchanged on the commit before the code was read), and codes this wallet does not know read by their text
+const TODAY = [[NODE_DUPLICATE, "duplicate"], [NODE_DUPLICATE_UPSTREAM, "duplicate"], [NODE_CONFLICT, "refused", "CONFLICT"],
+  ["feerate too low (0 < MIN_FEERATE_PPM=1)", "refused", "FEE"], ["missing utxo", "refused", "SPENT"], ["mempool full; feerate 5 not competitive (min=9)", "refused", "BUSY"],
+  ["pubkey hash mismatch", "refused", "INVALID"], ["submit validation did not finish: task panicked", "unclear"], [NODE_PRICE_TEXT, "refused", "UNKNOWN"], ["something a newer node says", "refused", "UNKNOWN"]];
+const today = TODAY.filter(([t, k, r]) => { const v = classifyAnswer(ans(200, { ok: false, txid: "0x" + "ab".repeat(32), mempool_len: 3, err: t })); return v.kind === k && v.reason === r && v.text === t; });
+check(`K5: without a code each of today's answers gives today's verdict (${today.length} of ${TODAY.length})`, today.length === TODAY.length);
+const TEXTS = TODAY.map(([t]) => t);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+check("K6: an unknown code, or one that is not a string, is ignored: the text decides",
+  TEXTS.every((t) => ["NODE_PRICE", "Duplicate", "rate", "", 7, null, { toString: 1 }, ["conflict"]].every((code) => same(classifyAnswer(ans(200, { ok: false, err: t, code })), classifyAnswer(ans(200, { ok: false, err: t }))))));
+
 // ── the outcome of several hosts (the full table end to end: test/submit-two-hosts.test.mjs) ──
 const A = { kind: "accepted" }, D = { kind: "duplicate", text: NODE_DUPLICATE };
 const C = { kind: "refused", reason: "CONFLICT", text: NODE_CONFLICT }, R = { kind: "refused", reason: "FEE", text: "feerate too low" };
@@ -140,5 +169,12 @@ check("one host: each verdict decides", out([A]) === "sent" && out([D]) === "dup
 check("refused by both is refused, with the main host's reason", (() => { const o = decideSubmit([C, R]); return o?.kind === "refused" && o.reason === "CONFLICT"; })());
 check("unclear on either beats a refusal or a duplicate", out([R, U]) === "unclear" && out([U, C]) === "unclear" && out([D, U]) === "unclear");
 check("a duplicate beats a refusal", out([D, R]) === "duplicate" && out([C, D]) === "duplicate");
+const P = { kind: "refused", reason: "NODE_PRICE", text: NODE_PRICE_TEXT };
+check("P1: every host refused for its price: refused NODE_PRICE", (() => { const o = decideSubmit([P, P]); return o?.kind === "refused" && o.reason === "NODE_PRICE"; })());
+check("P2: a host that judged the transaction names the reason over a price refusal, in either slot",
+  [[P, R], [R, P], [P, C]].every((vs) => { const o = decideSubmit(vs); return o?.kind === "refused" && o.reason === vs.find((v) => v !== P).reason; }));
+check("P3: a price refusal is still no acceptance: unclear and duplicate keep their order", out([P, U]) === "unclear" && out([P, D]) === "duplicate" && out([P, A]) === "sent" && out([P, undefined]) === "wait");
+check("P4: priceOnly is true only when every host answered NODE_PRICE",
+  priceOnly([P]) && priceOnly([P, P]) && !priceOnly([]) && !priceOnly([P, undefined]) && !priceOnly([P, R]) && !priceOnly([P, U]) && !priceOnly([P, D]) && !priceOnly([P, A]));
 
 done("submit-classify");
