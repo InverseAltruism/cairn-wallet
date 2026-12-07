@@ -193,13 +193,15 @@ test/provider-discovery.test.mjs pins the discovery part.
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
   read, 20 s for a POST, unless the caller names one; Infinity sets none, as for `/api/domains`), the answer returned
   with its headers as `fetch` returns it, its body a stream that errors `NetError` cap past 16 MiB from a remote host (a
-  node on this computer has no cap unless the caller names one) and that the timer and the caller's signal cover until
+  node on this computer has no cap unless the caller names one; a block body is named `BLOCK_CAP_BYTES`, 32 MiB, which
+  holds the node's JSON of an 8 MiB block from H) and that the timer and the caller's signal cover until
   it ends (a declared length over the cap returns the status too, the body erroring on its first read; a failure while
   the body is read is a `NetError` carrying the platform's error, a TimeoutError or AbortError keeping its name; the
   answer's own `json()`, `text()` and `arrayBuffer()` read the body through its reader, because Chrome's would report
   any such error as "Failed to fetch", and `blob()`, `formData()`, `bytes()` and `clone()` throw), `NetError` with its
   class (origin, transport, timeout, cap; redirect is declared and this build produces none); `csdClient`, the one way
-  to build the vendored node client, whose requests end at its `timeoutMs`.
+  to build the vendored node client, whose requests end at its `timeoutMs` and whose `maxResponseBytes`, when named,
+  is netFetch's cap too (the light source's block reads name `BLOCK_CAP_BYTES`, test/block-cap.test.mjs).
 - `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node
   (`http://127.0.0.1:<port>`, `http://localhost:<port>`); a saved remote RPC is moved to the proxy once with a notice.
   The Cairn and CairnX API are no longer fields in Settings; `setApi` and `setTradeApi` take what
@@ -615,7 +617,7 @@ entry.
 
 ## Runtime footprint
 
-- Every request: `netFetch` (`net.ts`), no credentials, no redirect followed, a default host's body read to at most 16 MiB, to the default
+- Every request: `netFetch` (`net.ts`), no credentials, no redirect followed, a default host's body read to at most 16 MiB (a block body 32 MiB), to the default
   hosts, a loopback node or the server the user saved only.
 - Node RPC: the Cairn proxy https://cairn-substrate.com/api/rpc or a loopback node only. GET 12 s, POST 20 s. Every
   outer timeout sits above its server-side worst case; do not lower one without re-deriving the inner chain. The

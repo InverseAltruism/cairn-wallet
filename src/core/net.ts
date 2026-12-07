@@ -14,6 +14,10 @@ export const POST_TIMEOUT_MS = 20_000;
 /** A remote host's body is read to at most this many bytes, the vendored client's own cap. A node on this computer has
  *  no cap unless the caller names one: an unbounded local node's coin list can pass it (85,000 coins are 16.1 MiB). */
 export const CAP_BYTES = 16 * 1024 * 1024;
+/** A block body's cap, through netFetch and the vendored client alike: four times the largest block from H (8 MiB, the
+ *  node's MAX_BLOCK_BYTES_PQ), whose `/block` JSON writes each byte as two hex digits and adds the framing of every
+ *  transaction, input and output. */
+export const BLOCK_CAP_BYTES = 32 * 1024 * 1024;
 
 /** origin: refused before it left. transport: no response, a refused redirect included (the platform rejects it as it
  *  rejects a lost connection). timeout: no whole response within the timeout. redirect: declared for the host table;
@@ -185,7 +189,8 @@ export class StatusError extends Error {
 
 type CsdClientOpts = ConstructorParameters<typeof CsdClient>[0];
 /** The one way to build the vendored node client: its requests go through `via` (netFetch, or a counted wrapper of it),
- *  never through the client's own default, the global fetch, and end at the client's `timeoutMs`. */
+ *  never through the client's own default, the global fetch, and end at the client's `timeoutMs`. Its
+ *  `maxResponseBytes`, when named, is netFetch's cap too, so a body the client would take is not cut short below it. */
 export function csdClient(opts: Omit<CsdClientOpts, "fetch">, via: NetFetch = netFetch): CsdClient {
-  return new CsdClient({ ...opts, fetch: (input: RequestInfo | URL, init?: RequestInit) => via(String(input), { ...init, timeoutMs: opts.timeoutMs }) });
+  return new CsdClient({ ...opts, fetch: (input: RequestInfo | URL, init?: RequestInit) => via(String(input), { ...init, timeoutMs: opts.timeoutMs, capBytes: opts.maxResponseBytes }) });
 }

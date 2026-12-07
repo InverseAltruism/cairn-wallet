@@ -42,7 +42,7 @@ import { checkSeals, noSeals, sealRecord, type SealedChunk, type SealKey, type S
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
 import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
-import { csdClient, following, netFetch, NetError, StatusError, type NetFetch } from "./net.js";
+import { BLOCK_CAP_BYTES, csdClient, following, netFetch, NetError, StatusError, type NetFetch } from "./net.js";
 import { askHosts, mainNotWorking, nameRouteNotFound, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
 import { DEFAULT_RPC, FAMILIES, RPC_PATH, hostList, isLoopbackUrl, routeOf, serving, type Host } from "./sources.js";
 import type { HostChecks } from "./hostcheck.js";
@@ -882,7 +882,8 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // would have answered (timeout-inversion class, docs/Plans/66 B2).
   // No parseJson: the client's default, parseJsonExact, keeps a Propose's u64 expires_epoch above 2^53 exact, so the
   // txid recompute of a prevout source tx carrying one still matches (test/spv-poison-e2e.test.mjs). Block bodies
-  // are read as text through `bodyClient` (same transport, timeout and size cap): bindBlockBody parses them itself.
+  // are read as text through `bodyClient` (same transport and timeout, a block's size cap): bindBlockBody parses them
+  // itself.
   const rpcBase = opts.rpcBase.replace(/\/$/, "");
   type NodeClient = ReturnType<typeof csdClient>;
   const clients = new Map<string, { client: NodeClient; backgroundClient: NodeClient; bodyClient: NodeClient }>();
@@ -893,7 +894,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       c = {
         client: csdClient(rpcOpts, foregroundFetch),
         backgroundClient: csdClient(rpcOpts, netFetch),
-        bodyClient: csdClient({ ...rpcOpts, parseJson: (text: string) => ({ text }) }, foregroundFetch),
+        bodyClient: csdClient({ ...rpcOpts, maxResponseBytes: BLOCK_CAP_BYTES, parseJson: (text: string) => ({ text }) }, foregroundFetch),
       };
       clients.set(baseUrl, c);
     }
