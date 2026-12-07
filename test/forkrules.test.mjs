@@ -21,10 +21,12 @@
 //  (10) the Wallet: the rules read at most once per unlock and once every 10 minutes, across worker restarts too (the
 //       gate in the session store; the gate, setter and reset checks run in memory and in the session store), none
 //       while locked, at once after a server change (setRpc, setServer, setServerFirst, removeServer) and after a
-//       reset; every end of an unlocked session (lock, a session a new worker finds expired or without its vault)
-//       clears the unlock's flags, the rules gate's `ran` (its time kept) and rule H's `unlockRan`; a clock set back
-//       does not hold the gate shut; a read that a lock, a reset or a server change overtakes reads and sets nothing,
-//       and reset waits for one in flight; its own RPC handed on (a node on this computer asked alone);
+//       reset; every end of an unlocked session (lock, a worker's start with no session key, an expired one or one
+//       without its vault) clears the unlock's flags, the rules gate's `ran` (its time kept) and rule H's `unlockRan`;
+//       a clock set back does not hold the gate shut; a read that a lock, a reset or a server change overtakes, before
+//       or while it asks, starts no request (not B, not the saved server) and writes nothing (not the gate, the record,
+//       the status or `fixed`), and reset waits only for it to settle; setRpc's new RPC is the one a load asks; a lock
+//       while a moved H is written still drops the light client; its own RPC handed on (a node on this computer asked alone);
 //       the built light client's verified tip handed on; reset deletes the record, also with its write held or its read in flight; init with a release pair
 //       that differs from the kept H, and a refresh that learns or moves H, drop the light client; one that changes
 //       nothing keeps it.
@@ -45,9 +47,10 @@
 // default RPC; setRpc, setServer, setServerFirst, removeServer or reset not opening the gate; the gate kept in
 // memory only; lock not clearing it; the reads not run one after another; the Wallet handing on no verified tip, or
 // the live client's; the gate or unlockRan cleared at lock only, `at` dropped at the clear or in the session store,
-// rulesOpen ignoring the session store; the backward-clock check dropped; rulesOpen not bumping the epoch, the
-// wiped check dropped, either check of the run dropped, lock's bump and the unlock check dropped together, reset not
-// waiting (10); a pause that does not lift (8); fixed before the answers are examined, or without two
+// rulesOpen ignoring the session store; the backward-clock check dropped; lock or rulesOpen not aborting the reads,
+// the wiped check dropped, a check of the run dropped, the gate set before the tip, reset not waiting; refresh writing
+// after the abort, ask going on to B or the saved server, read not passing the signal; setRpc setting the RPC after
+// its await; the keyless start not clearing; the light client kept after a lock (10); a pause that does not lift (8); fixed before the answers are examined, or without two
 // machines naming the kept pair; fixed only past H, not at it; fixed in the read that learns or moves a pair; the
 // hosts of a fixed record's disagreement dropped; the fixed H or K ignored, not read back, not used by signingH (11); heldTip off by one (12).
 // Run: npx tsx test/forkrules.test.mjs   (offline)
@@ -410,9 +413,15 @@ const NAMED = { h: 180_000, k: 175_000 };
   const rulesOf = { [A1.origin]: rules(), [A2.origin]: rules() };
   const asked = [];
   let hold = null;
-  globalThis.fetch = async (url) => {
+  // `silent` origins answer no /rules request; it ends only at its signal (the caller's abort or netFetch's timeout).
+  const silent = new Set();
+  globalThis.fetch = async (url, init) => {
     const u = new URL(String(url));
     if (u.pathname.endsWith("/rules")) asked.push(String(url));
+    if (silent.has(u.origin) && u.pathname.endsWith("/rules")) {
+      const sig = init?.signal;
+      return new Promise((_, no) => { if (sig?.aborted) no(sig.reason); sig?.addEventListener("abort", () => no(sig.reason), { once: true }); });
+    }
     if (hold && u.pathname.endsWith("/rules")) await hold;
     if (u.pathname === "/api/rpc/rules" && rulesOf[u.origin]) return json(rulesOf[u.origin]);
     if (u.origin === LOCAL && u.pathname === "/rules") return json(rules({ h: 40, k: 20, next: 30 }));
@@ -734,6 +743,159 @@ const NAMED = { h: 180_000, k: 175_000 };
     await tick();
     check(`(10) a server change while the read waits for its gate: only the new RPC is asked (${asked.slice(n).join(", ")})`, asked.length - n === 1 && asked[n] === `${LOCAL}/rules` && v1.forkRules.view(LOCAL).h === 40);
     await v1.setRpc(DEFAULT_RPC);
+  }
+
+  // a server removed, or a lock, while the rules read is in flight: the replies write nothing; the next read takes them
+  for (const how of ["a server removed", "a lock"]) {
+    const st = memoryStore(), se = memoryStore();
+    await st.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
+    setUserHost(null);
+    const f1 = new Wallet(st, se);
+    await f1.init();
+    await f1.create(PW);
+    f1.spvBuildForTest = async () => ({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined, heldTip: () => 181_000 });
+    rulesOf[U] = rules();
+    await f1.setServer({ origin: U, layout: "cairn", provides: ["rpc", "headers"] });
+    await f1.setServerFirst(true);
+    let release = () => undefined;
+    hold = new Promise((r) => { release = r; });
+    f1.syncSpv();
+    await tick();
+    const view0 = JSON.stringify(f1.forkRules.view(DEFAULT_RPC));
+    if (how === "a lock") await f1.lock(); else await f1.removeServer();
+    release();
+    hold = null;
+    await f1.forkRulesRun;
+    await tick();
+    check(`(10) ${how} while the rules read is in flight: its replies write nothing (${JSON.stringify(await st.get(FORK_RULES_KEY))}, ${JSON.stringify(f1.forkRules.view(DEFAULT_RPC))})`,
+      JSON.stringify(await st.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }) && JSON.stringify(f1.forkRules.view(DEFAULT_RPC)) === view0);
+    if (how === "a lock") { await f1.unlock(PW); await f1.removeServer(); }
+    await sync(f1);
+    check(`(10) honest path: the next read confirms the kept pair at 181,000 (${JSON.stringify(await st.get(FORK_RULES_KEY))})`, (await st.get(FORK_RULES_KEY))?.fixed === true);
+    delete rulesOf[U];
+  }
+
+  // A2 and B silent, a reset (or a lock, with a saved server) 100 ms into the read: no request starts after it began
+  // (not B, not the saved server), and the reset does not wait for the 12 s request timeout
+  for (const how of ["a reset", "a lock"]) {
+    const st = memoryStore();
+    setUserHost(null);
+    const z1 = new Wallet(st);
+    await z1.init();
+    await z1.create(PW);
+    z1.spvBuildForTest = built;
+    rulesOf[U] = rules();
+    if (how === "a lock") await z1.setServer({ origin: U, layout: "cairn", provides: ["rpc", "headers"] });
+    silent.add(A2.origin); silent.add(B.origin);
+    const alive = setInterval(() => undefined, 1_000);   // netFetch's timeout timer does not hold the process open
+    const n = asked.length;
+    z1.syncSpv();
+    await new Promise((r) => setTimeout(r, 100));
+    const at = asked.length, t0 = performance.now();
+    if (how === "a reset") await z1.reset(); else await z1.lock();
+    const ms = performance.now() - t0;
+    await z1.forkRulesRun;
+    await tick();
+    silent.clear();
+    clearInterval(alive);
+    check(`(10) A2 and B silent, ${how} 100 ms into the read: before it ${asked.slice(n, at).join(", ")}; after it ${asked.slice(at).join(", ") || "none"}; it took ${Math.round(ms)} ms`,
+      at - n === 2 && asked.length === at && ms < 2_000 && (how === "a lock" || (await st.get(FORK_RULES_KEY)) === null));
+    if (how === "a lock") await z1.removeServer();
+    delete rulesOf[U];
+  }
+
+  // setRpc: a load while it opens the gate asks the new RPC
+  {
+    const st = memoryStore(), raw = memoryStore();
+    let delHold = null;
+    const se = { get: (k) => raw.get(k), set: (k, v) => raw.set(k, v), del: async (k) => { await raw.del(k); if (delHold) await delHold; } };
+    setUserHost(null);
+    const p1 = new Wallet(st, se);
+    await p1.init();
+    await p1.create(PW);
+    p1.spvBuildForTest = built;
+    const n = asked.length;
+    let release = () => undefined;
+    delHold = new Promise((r) => { release = r; });
+    const setting = p1.setRpc(LOCAL);
+    p1.syncSpv();
+    await tick();
+    release();
+    delHold = null;
+    await setting;
+    await p1.forkRulesRun;
+    await tick();
+    check(`(10) a load while setRpc opens the gate: the new RPC is asked (${asked.slice(n).join(", ")})`, asked.length - n === 1 && asked[n] === `${LOCAL}/rules` && p1.forkRules.view(LOCAL).h === 40);
+    await p1.setRpc(DEFAULT_RPC);
+  }
+
+  // a lock while the light client is restored: no read, the gate untouched; the next unlock reads
+  {
+    const st = memoryStore(), se = memoryStore();
+    setUserHost(null);
+    const h1 = new Wallet(st, se);
+    await h1.init();
+    await h1.create(PW);
+    let finish = () => undefined;
+    h1.spvBuildForTest = () => new Promise((r) => { finish = () => r({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined }); });
+    const n = asked.length;
+    h1.syncSpv();
+    await tick();
+    await h1.lock();
+    finish();
+    await h1.forkRulesRun;
+    await tick();
+    const g = await se.get("rulesRead");
+    await h1.unlock(PW);
+    await sync(h1);
+    check(`(10) a lock while the light client is restored: no read, the gate untouched (${JSON.stringify(g)}); the next unlock reads (${asked.length - n} asked)`, g === null && asked.length - n === 2);
+  }
+
+  // a worker that starts with no session key (a teardown cut short, a session never kept): the unlock's flags cleared
+  {
+    const st = memoryStore(), se = memoryStore();
+    setUserHost(null);
+    const k1 = new Wallet(st, se);
+    await k1.init();
+    await k1.create(PW);
+    await se.del("session");
+    await se.set("rulesRead", { ran: true, at: 5 });
+    await se.set("spvRuleH", { v: 2, unlockRan: true, hosts: {} });
+    setUserHost(null);
+    const k2 = new Wallet(st, se);
+    await k2.init();
+    const g = await se.get("rulesRead"), rh = await se.get("spvRuleH");
+    check(`(10) a worker's start with no session key: locked, the flags cleared (${JSON.stringify(g)}, unlockRan ${rh?.unlockRan})`, !(await k2.status()).unlocked && g?.ran === false && g?.at === 5 && rh?.unlockRan === false);
+  }
+
+  // a lock that lands while a moved H is written: the light client, built on the old H, is still dropped
+  {
+    const raw = memoryStore(), held = [];
+    let holding = false;
+    const hs = { get: (k) => raw.get(k), set: (k, v) => (holding && k === FORK_RULES_KEY ? new Promise((r) => held.push(() => raw.set(k, v).then(r))) : raw.set(k, v)), del: (k) => raw.del(k) };
+    await raw.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
+    setUserHost(null);
+    const m1 = new Wallet(hs);
+    await m1.init();
+    await m1.create(PW);
+    let b = 0;
+    m1.spvBuildForTest = async () => { b++; return { prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined }; };
+    rulesOf[A1.origin] = rules({ h: 182_000 }); rulesOf[A2.origin] = rules({ h: 182_000 });
+    m1.prewarmSpv();
+    await tick();
+    const b0 = b;
+    holding = true;
+    m1.syncSpv();
+    for (let i = 0; i < 100 && !held.length; i++) await tick(1);
+    await m1.lock();
+    holding = false;
+    for (const run of held.splice(0)) await run();
+    await m1.forkRulesRun;
+    await tick();
+    m1.prewarmSpv();
+    await tick();
+    check(`(10) a lock while a moved H is written: written (H ${(await raw.get(FORK_RULES_KEY))?.h}) and the light client built again (${b - b0})`, (await raw.get(FORK_RULES_KEY))?.h === 182_000 && b - b0 === 1);
+    rulesOf[A1.origin] = rules(); rulesOf[A2.origin] = rules();
   }
 
   // a reset while the record's write is held: nothing comes back

@@ -224,8 +224,9 @@ export interface SpvSource extends Partial<HostChecks> {
   /** A read of memory only: the held blocks a recent adoption replaced when `height` lies above its fork and the
    *  verified tip below its `until` (core/headerstore.ts ReplacedFact), else null. */
   recentlyReplaced?(height: number): number | null;
-  /** Rule H's comparison of the default hosts' headers with the held chain, once per unlock (Wallet.syncSpv). */
-  compareHosts?(): Promise<void>;
+  /** Rule H's comparison of the default hosts' headers with the held chain, once per unlock (Wallet.syncSpv); once
+   *  `stop` is aborted it starts no request and writes no host. */
+  compareHosts?(stop?: AbortSignal): Promise<void>;
 }
 
 // Headers to sync past the last record so its inclusion proof has a confirmation cushion. The verifier
@@ -1758,46 +1759,50 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // party to headers while a default answers.
   const ruleHosts = headerHosts ? listed.filter((h) => h.role === "default") : null; // MUTATE_RULEH_DEFAULTS
   // A host's header at `height` as served, its hash checked against the header itself, or null when it did not answer.
-  const servedHash = async (h: Host, height: number): Promise<string | null> => {
+  const servedHash = async (h: Host, height: number, stop?: AbortSignal): Promise<string | null> => {
     try {
-      const [r] = await headersFrom(h.origin, false)(height, 1);
+      const [r] = await headersFrom(h.origin, false)(height, 1, stop);
       const hash = String(r?.hash ?? "").toLowerCase();
       verifyLinkedRecords(serializeHeader(r!.header), { firstHeight: height, lastHeight: height, firstHash: hash, lastHash: hash });
       return hash;
-    } catch (e) { console.warn(`[namespv] rule H: no header from ${h.origin} at ${height}:`, messageOf(e)); return null; }
+    } catch (e) { if (!stop?.aborted) console.warn(`[namespv] rule H: no header from ${h.origin} at ${height}:`, messageOf(e)); return null; }
   };
   // Reads the host's header at `height` (at or below the held tip) and records it. A host with no header there (behind,
   // or an error) is unknown: its record goes, so it neither lifts a name nor reads off until it is compared again.
   // `lower` (the unlock's compare, with the default RPC): with no header there, the host's own tip is read once, off the
   // foreground gate, and when it is below the held tip the host is compared at that tip minus 6 instead, so a held
   // chain taller than a default's still meets that default's header; a tip it cannot give leaves the host unknown.
-  const compareAt = async (h: Host, height: number, lower = false): Promise<void> => {
-    if (height <= newest || !live()) return;
-    let at = height, hash = await servedHash(h, height);
-    if (!hash && lower && live()) { // MUTATE_TIP_FALLBACK
+  // `stop` (the unlock's compare: its Wallet's lock, reset or server change) ends it like the source's own drop.
+  const compareAt = async (h: Host, height: number, lower = false, stop?: AbortSignal): Promise<void> => {
+    const going = () => live() && !stop?.aborted;
+    if (height <= newest || !going()) return;
+    let at = height, hash = await servedHash(h, height, stop);
+    if (!hash && lower && going()) { // MUTATE_TIP_FALLBACK
       let tip = 0;
       try { tip = Number((await clientsAt(routeOf(h, RPC_PATH)).backgroundClient.tip())?.height); }
       catch (e) { console.warn(`[namespv] rule H: no tip from ${h.origin}:`, messageOf(e)); }
       const lowerAt = Number.isSafeInteger(tip) ? Math.min(tipOf(LC), tip) - 6 : 0;
-      if (lowerAt < height && lowerAt > newest && live()) { at = lowerAt; hash = await servedHash(h, lowerAt); }
+      if (lowerAt < height && lowerAt > newest && going()) { at = lowerAt; hash = await servedHash(h, lowerAt, stop); }
     }
-    if (!live()) return;
+    if (!going()) return;
     if (hash) rec.hosts[h.origin] = { height: at, hash }; else delete rec.hosts[h.origin]; // MUTATE_UNKNOWN_CLEARED
     saveRH();
   };
   // Once per unlock (Wallet.syncSpv, after the prewarm's background run): each host's header at the held tip minus 6,
   // one request each (and a tip read for a host with no header there, compareAt), read off the foreground gate and
   // awaited by nothing the user waits on.
-  const compareHosts = async (): Promise<void> => {
-    if (!ruleHosts || !live()) return;
+  const compareHosts = async (stop?: AbortSignal): Promise<void> => {
+    const going = () => live() && !stop?.aborted;
+    if (!ruleHosts || !going()) return;
     let ran = ranHere;
-    if (slot) await patchRuleH(slot, (cur) => { ran = !!cur?.unlockRan; return ran ? null : { ...(cur ?? rec), unlockRan: true }; });
+    if (slot) await patchRuleH(slot, (cur) => { ran = !!cur?.unlockRan || !going(); return ran ? null : { ...(cur ?? rec), unlockRan: true }; });
     if (ran) return; // MUTATE_UNLOCK_RAN
     ranHere = true;
     await idle();
+    if (!going()) return;
     const at = tipOf(LC) - 6; // MUTATE_COMPARE_HEIGHT
     // a host's tip is read only with the default RPC: with a node on this computer every node read is that node's
-    await Promise.all(ruleHosts.map((h) => compareAt(h, at, !!nodeHosts))); // MUTATE_FALLBACK_DEFAULT_RPC
+    await Promise.all(ruleHosts.map((h) => compareAt(h, at, !!nodeHosts, stop))); // MUTATE_FALLBACK_DEFAULT_RPC
   };
   // The name verdicts' call: each host not already on at or above min(height, the held tip) is read and compared there.
   const checkHosts = async (hosts: readonly Host[], height: number): Promise<void> => {

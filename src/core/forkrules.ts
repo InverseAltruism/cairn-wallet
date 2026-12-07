@@ -173,21 +173,24 @@ export class ForkRules {
    * the record) in a read where two machines name it at a `verifiedTip` (the light client's, null when unknown) that
    * has reached its H; from then an agreement naming another H or K is a disagreement and moves nothing. An H moved
    * before that is taken as before. True when the H in use for `rpc` changed (the caller then rebuilds the light
-   * client).
+   * client). Once `signal` is aborted (the caller's lock, reset or server change) the read starts no request and
+   * writes nothing (test/forkrules.test.mjs (10)).
    */
-  async refresh(rpc: string, verifiedTip: number | null = null): Promise<boolean> {
+  async refresh(rpc: string, verifiedTip: number | null = null, signal?: AbortSignal): Promise<boolean> {
     if (this.release) return false;
     const gen = this.gen;
+    const live = () => gen === this.gen && !signal?.aborted;
     if (rpc !== DEFAULT_RPC && isLoopbackUrl(rpc)) {
-      const reply = await this.read(rpc);
-      if (gen !== this.gen) return false;
+      const reply = await this.read(rpc, signal);
+      if (!live()) return false;
       const before = this.view(rpc).h;
       this.loopback = typeof reply === "object" ? { rpc, pair: reply.pair } : null;
       return this.view(rpc).h !== before;
     }
-    const a = agreement(await this.ask());
+    const a = agreement(await this.ask(signal));
+    if (!live()) return false;
     const run = this.chain.then(async () => {
-      if (gen !== this.gen) return false;
+      if (!live()) return false;
       const before = this.view(rpc).h;
       this.status = a.kind === "differs" ? { kind: "differs", hosts: a.hosts } : { kind: a.kind };
       if (a.kind !== "agreed" || !a.pair) return false;
@@ -237,14 +240,15 @@ export class ForkRules {
    * the user put it first. A working host without the route (a 404, a body that is not the route's) is asked again on
    * no other host of its machine: they serve the same node.
    */
-  private async ask(): Promise<{ host: Host; reply: Reply }[]> {
+  private async ask(signal?: AbortSignal): Promise<{ host: Host; reply: Reply }[]> {
     const hosts = serving("rpc", this.hosts());
     const defaults = hosts.filter((h) => h.role === "default"), user = hosts.find((h) => h.role === "user");
-    const one = async (host: Host) => ({ host, got: await this.read(routeOf(host, RPC_PATH)) });
+    const one = async (host: Host) => ({ host, got: await this.read(routeOf(host, RPC_PATH), signal) });
     const userFirst = user && this.first() === "user" ? one(user) : null;
     let down = false;
     const byMachine = await Promise.all([...new Set(defaults.map((h) => h.machine))].map(async (m) => {
       for (const h of defaults.filter((d) => d.machine === m)) {
+        if (signal?.aborted) return null;
         const r = await one(h);
         if (r.got !== "down") return r;
         down = true;
@@ -253,20 +257,24 @@ export class ForkRules {
     }));
     const answered = (r: { host: Host; got: Reply | "absent" | "down" } | null): r is { host: Host; got: Reply } => r !== null && r.got !== "absent" && r.got !== "down";
     const got = byMachine.filter(answered).map((r) => ({ host: r.host, reply: r.got }));
-    const late = user && !userFirst && down && agreement(got).kind === "short" ? one(user) : null;
+    const late = user && !userFirst && down && !signal?.aborted && agreement(got).kind === "short" ? one(user) : null;
     const u = await (userFirst ?? late);
     return answered(u) ? [...got, { host: u.host, reply: u.got }] : got;
   }
 
   /** A host's `/rules`: its answer; "absent" when it works and gives none (a status below 500, a body that is not the
-   *  route's); "down" when it is not working (no response, a timeout, a 5xx). */
-  private async read(base: string): Promise<Reply | "absent" | "down"> {
+   *  route's); "down" when it is not working (no response, a timeout, a 5xx) or `signal` ended the read. */
+  private async read(base: string, signal?: AbortSignal): Promise<Reply | "absent" | "down"> {
     let r: Response;
-    try { r = await this.fetchImpl(base + "/rules", {}); }
-    catch (e) { console.warn(`[forkrules] ${base}/rules not read:`, (e as Error)?.message ?? e); return "down"; }
+    try { r = await this.fetchImpl(base + "/rules", signal ? { signal } : {}); }
+    catch (e) { if (!signal?.aborted) console.warn(`[forkrules] ${base}/rules not read:`, (e as Error)?.message ?? e); return "down"; }
     if (r.status >= 500) return "down";
     if (r.status !== 200) return "absent";
     try { return rulesAnswer(await r.json()) ?? "absent"; }
-    catch (e) { console.warn(`[forkrules] ${base}/rules not read:`, (e as Error)?.message ?? e); return e instanceof NetError && e.cls !== "cap" ? "down" : "absent"; }
+    catch (e) {
+      if (signal?.aborted) return "down";
+      console.warn(`[forkrules] ${base}/rules not read:`, (e as Error)?.message ?? e);
+      return e instanceof NetError && e.cls !== "cap" ? "down" : "absent";
+    }
   }
 }

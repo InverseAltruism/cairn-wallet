@@ -165,11 +165,12 @@ test/provider-discovery.test.mjs pins the discovery part.
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
   unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
   gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts, `ran` cleared at the end of
-  an unlocked session (`clearSession`: lock, or a session a new worker finds expired or without its vault), and at
-  once after a server setting is changed or a reset; a clock set back below the last read's start does not hold it
-  shut; the reads run one after another, and one that a lock, a reset or a server change overtakes gives up before it
-  sets the gate and before it asks; reset waits for a read in flight; the built light client's verified tip,
-  `heldTip`, handed on) reads `/rules` from the hosts of the RPC in an order of its own: the main host
+  an unlocked session (`clearSession`: lock, or a worker's start that finds no session key, an expired one or one
+  without its vault), and at once after a server setting is changed or a reset; a clock set back below the last
+  read's start does not hold it shut; the gate is set once the read goes ahead, after the tip; the reads run one after
+  another; lock and every change that opens the gate abort the signal the read (and rule H's comparison) carries
+  (`Wallet.syncStop`), so a read they overtake starts no request, to B or the saved server either, and writes nothing,
+  and reset waits only for it to settle; the built light client's verified tip, `heldTip`, handed on) reads `/rules` from the hosts of the RPC in an order of its own: the main host
   and clarvis at once, B only when clarvis is not working (no response, a timeout, a 5xx; a 404 or a body that is not
   the route's comes from the node B serves too), the saved server (whose save check proves mainnet) only when Cairn's
   answers come from fewer than two machines and one of them is not working, or at once when the user put it first. It
@@ -494,7 +495,9 @@ Beside it:
     again); a page's ingest and the rebase's re-ingest yield every 128 headers (`ingestSliced`). After a refused
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
   - Rule H (`restoreSpvSource`, `hostcheck.ts`): once per unlock (`compareHosts`, started by `syncSpv` after the
-    prewarm's background run, never awaited) each default host's header at the held tip minus 6, one request each,
+    prewarm's background run, never awaited; neither starts after a lock that came during the restore, and a lock, a
+    reset or a server change ends the comparison with no further request and no host written) each default host's
+    header at the held tip minus 6, one request each,
     and for a host with no header there one tip read and its header at min(held tip, its tip) minus 6 (`compareAt`);
     `checkHosts` is the name verdicts' call. Each check is kept per `Host.origin` in `chrome.storage.session`
     `spvRuleH` and read `on`, `off` or unknown against the held chain (`checkState`, memory only); a default host
