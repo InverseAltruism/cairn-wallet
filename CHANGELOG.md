@@ -38,6 +38,10 @@
   "The fee is too low for this payment. Nothing was sent." A refusal by a server that checked the
   transaction names the reason over a price refusal. Answers without a code, as cairn-node 0.1.17 sends, are read as
   before.
+- The approval window shows why a site's payment was refused as the popup does: a fee too low for the network, a busy
+  network, a fee below a server's own price (the line of the entry above), the fee cap with its amount, and the same
+  reasons when the main server refused and the other did not answer. It showed the general refusal line for each,
+  because the background did not pass the reason (or the cap) to the window.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the

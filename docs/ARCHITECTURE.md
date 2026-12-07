@@ -92,6 +92,9 @@ test/readonly-no-touch.test.mjs).
   waits for nothing, so its answer carries no wallet state.
 - `spentTxids` and `inputs` on a submit result are internal: `resolvePending` strips both before a page receives the
   result.
+- The approval window's answer from `resolvePending` carries a refusal's `code`, `reason` and `feeCap`, the fields its
+  outcome line is chosen by (`sentences.ts` `sentenceKeyOf`), so a page's payment refused for its fee, a busy network,
+  a server's own price or the fee cap reads there as in the popup (test/resolve-outcome-reason.test.mjs).
 - `approvedOrigins` (storage key): `{ vault, origins: { [origin]: ms } }`, the origins the user has approved a request
   from and when they last did, at most `APPROVED_CAP` = 500, the newest by that time (the oldest is dropped and reads as
   new again). A list belongs to one vault: `vault` is `Wallet.vaultId()`, the vault's PBKDF2 salt (16 random bytes made
