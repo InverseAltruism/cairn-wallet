@@ -6,8 +6,10 @@
 //   (2) csdClient hands its maxResponseBytes to netFetch as capBytes; a read that names no cap keeps netFetch's 16 MiB
 //       from a remote host.
 //   (3) a body over BLOCK_CAP_BYTES is still refused, by blockAt and by netFetch.
+//   (4) the save check of a bare node (userserver.ts) reads its block at the release's newest table height under the
+//       same cap: a 17 MB block there still lets the server be saved.
 // Mutations (each in a copy, each red): bodyClient without maxResponseBytes (1: the client's own 16 MiB); csdClient not
-// handing it on (1, 2: netFetch's 16 MiB).
+// handing it on (1, 2: netFetch's 16 MiB); the save check's block read without the cap (4).
 // Run: npx tsx test/block-cap.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -15,6 +17,9 @@ import { serveFixture, memStore, legacyOf, hashOf, headerOf, FIX_TOP, FIX_ANCHOR
 import { liveSpvSource } from "../src/core/namespv.ts";
 import { BLOCK_CAP_BYTES, CAP_BYTES, NetError, csdClient, netFetch } from "../src/core/net.ts";
 import { A1, DEFAULT_RPC } from "../src/core/sources.ts";
+import { checkServer } from "../src/core/userserver.ts";
+import { SPV_ANCHORS } from "../src/core/spvanchors.ts";
+import { SPV_NEWEST_HEIGHT } from "../src/core/spvnewest.ts";
 
 const { check, done } = checker("=== a block body's cap ===");
 const MB = 1_000_000;
@@ -66,6 +71,24 @@ await src.prepare(FIX_TOP);
   let e;
   try { await (await netFetch(`${DEFAULT_RPC}/block/${hashOf(H)}`, { capBytes: BLOCK_CAP_BYTES })).text(); } catch (x) { e = x; }
   check(`(3) netFetch refuses it (${e?.cls})`, e instanceof NetError && e.cls === "cap");
+}
+
+// (4) a bare node's save check
+{
+  const NODE = "https://node.example.org";
+  const head = JSON.stringify({ ok: true, height: SPV_NEWEST_HEIGHT, hash: SPV_ANCHORS[SPV_ANCHORS.length - 1], txs: [], pad: "" });
+  const big = head.slice(0, -2) + "0".repeat(17 * MB) + "\"}";
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(String(url));
+    if (u.origin !== NODE) return inner(url, init);
+    if (u.pathname === "/tip") return new Response(JSON.stringify({ height: SPV_NEWEST_HEIGHT + 10 }), { status: 200 });
+    if (u.pathname === `/block/height/${SPV_NEWEST_HEIGHT}`) return new Response(big, { status: 200 });
+    return new Response("{}", { status: 404 });
+  };
+  const c = await checkServer(NODE);
+  globalThis.fetch = inner;
+  check(`(4) a bare node whose block at ${SPV_NEWEST_HEIGHT} is 17 MB is recognised (${JSON.stringify(c)})`, c.ok === true && c.layout === "node");
 }
 
 done("block-cap");

@@ -15,7 +15,8 @@
   kept. No height is named yet, so nothing changes today; later steps of this release use the heights for key records,
   the new signature form and the light client's rules. A reset deletes them.
 - A block body is read up to 32 MiB, where every other read stays at 16 MiB: from H a block may hold 8 MiB, and the
-  node writes each of its bytes as two hex digits.
+  node writes each of its bytes as two hex digits. The same holds for the block a bare node is asked when you save it
+  as your server.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the
