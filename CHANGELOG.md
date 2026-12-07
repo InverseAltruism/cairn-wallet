@@ -64,8 +64,9 @@
   and the `@noble` 2.x line, which npm installs nested beside the wallet's `@noble` 1.x, so
   `src/vendor/PROVENANCE.json` pins every package directory it holds by its `package-lock.json` path, version and
   integrity; the gate refuses `@noble/ciphers` or any other third-party package, a directory the lockfile does not
-  install, and a duplicate copy npm would not have made. `THIRD-PARTY-LICENSES.txt` lists the bundle's packages with
-  their MIT notices, and the build aborts if the bundle reaches the popup or the approval window.
+  install, a directory holding another package than its path names (an npm alias), and a duplicate copy npm would not
+  have made. `THIRD-PARTY-LICENSES.txt` lists the bundle's packages with their MIT notices, and the build aborts if
+  the signer's code reaches the popup, the approval window or any file they load.
 
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first

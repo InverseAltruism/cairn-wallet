@@ -18,8 +18,9 @@
 //      version and integrity: csd-slh's noble 2.x line is installed nested (the wallet's own noble is 1.x), so a
 //      nested copy counts here when it is pinned. Whatever PROVENANCE says, every directory is one the lockfile
 //      installs, csd-slh is a pinned dev dependency, the third-party packages are @noble/post-quantum, @noble/hashes and
-//      @noble/curves only (@noble/ciphers, which @noble/post-quantum depends on, never), and no copy is one the package
-//      above it would not need, because the next copy up its resolution path is the same version.
+//      @noble/curves only (@noble/ciphers, which @noble/post-quantum depends on, never), each directory holds the
+//      package its path names at a version both the lockfile and its package.json state, and no nested copy is one npm
+//      would not make: the next copy up its resolution path is another version.
 //
 // Usage:
 //   node scripts/check-vendor-fresh.mjs            verify (CI and pre-publish gate; exit 1 on drift)
@@ -98,7 +99,8 @@ function bundledPackages(inputs) {
   return { found, nested, other };
 }
 
-// The package directories csd-slh.js holds, each with what the lockfile and the installed package say of it, and the
+// The package directories csd-slh.js holds, each with what the lockfile and the installed package.json say of it
+// (an npm alias installs a package under another package's directory name, and the lockfile then names it), and the
 // inputs packageDir places in no package.
 function slhPackages(inputs) {
   const found = new Map(), other = [];
@@ -107,7 +109,9 @@ function slhPackages(inputs) {
     const p = packageDir(input);
     if (!p) { other.push(input); continue; }
     const at = lock.packages?.[p.key];
-    found.set(p.key, { name: p.name, version: installedVersion(join(WALLET, p.key)), lockVersion: at?.version ?? null, integrity: at?.integrity ?? null, listed: !!at });
+    const manifest = join(WALLET, p.key, "package.json");
+    const own = existsSync(manifest) ? readJson(manifest) : {}; // none: name and version null, which slhRefusals refuses
+    found.set(p.key, { name: p.name, installedName: own.name ?? null, lockName: at?.name ?? null, version: own.version ?? null, lockVersion: at?.version ?? null, integrity: at?.integrity ?? null, listed: !!at });
   }
   return { found, other };
 }
@@ -116,18 +120,19 @@ function slhPackages(inputs) {
 // directory: the order in which Node looks for a package from inside another one.
 const holderOf = (key, name) => key.slice(0, -`node_modules/${name}`.length).replace(/\/$/, "");
 const above = (dir) => { const i = dir.lastIndexOf("/node_modules/"); return i < 0 ? "" : dir.slice(0, i); };
-// The copy the package holding `key` would resolve if `key` were gone, when it is the same version: then npm would
-// not have installed `key`, and it is a duplicate.
-function shadowedCopy(key, name, version) {
+// Why a nested copy is one npm would not make, or null: npm nests a package only below another version of it on the
+// resolution path, so a nested copy is a duplicate when the next copy up that path is the same version or there is
+// none (it would have gone higher). A root copy is never one.
+function duplicateOf(key, name, version) {
   let dir = holderOf(key, name);
   if (!dir) return null;
   do {
     dir = above(dir);
     const next = dir ? `${dir}/node_modules/${name}` : `node_modules/${name}`;
     const at = lock.packages?.[next];
-    if (at) return at.version === version ? next : null;
+    if (at) return at.version === version ? `without it the package above resolves the same version at ${next}` : null;
   } while (dir);
-  return null;
+  return `no copy of ${name} is above it, so npm would have installed it higher`;
 }
 
 // The rules of check 5 that hold whatever PROVENANCE says, so that --write refuses to record a breach of one.
@@ -137,11 +142,12 @@ function slhRefusals(slh) {
   if (!slh.found.has(own) || !pkg.devDependencies?.[`${OURS}csd-slh`]) out.push(`${OURS}csd-slh is not in the csd-slh bundle as the pinned dev dependency at ${own}`);
   for (const [key, p] of slh.found) {
     if (!p.listed) { out.push(`${key} is in the csd-slh bundle but is not a package directory package-lock.json installs`); continue; }
-    if (p.version !== p.lockVersion) out.push(`${key}: installed ${p.version}, package-lock.json has ${p.lockVersion}; run \`npm ci\``);
+    if (p.installedName !== p.name || (p.lockName !== null && p.lockName !== p.name)) out.push(`${key}: the package installed there is ${p.lockName ?? p.installedName}, not ${p.name} (an npm alias)`);
+    if (!p.version || !p.lockVersion || p.version !== p.lockVersion) out.push(`${key}: installed ${p.version}, package-lock.json has ${p.lockVersion}; run \`npm ci\``);
     if (!p.integrity) out.push(`${key}: package-lock.json records no integrity for it`);
     if (!p.name.startsWith(OURS) && !SLH_THIRD_PARTY.includes(p.name)) out.push(`${key}: ${p.name} is in the csd-slh bundle, which holds no third-party package but ${SLH_THIRD_PARTY.join(", ")}`);
-    const twin = shadowedCopy(key, p.name, p.lockVersion);
-    if (twin) out.push(`${key}: a duplicate ${p.name} ${p.lockVersion}; without it the package above resolves the same version at ${twin}`);
+    const why = duplicateOf(key, p.name, p.lockVersion);
+    if (why) out.push(`${key}: a duplicate ${p.name} ${p.lockVersion}; ${why}`);
   }
   return out;
 }

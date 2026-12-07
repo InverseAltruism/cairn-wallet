@@ -19,6 +19,10 @@
 //   13. a package directory package-lock.json does not install, refused by --write too;
 //   14. a path PROVENANCE does not pin, and a pinned path the bundle does not hold;
 //   15. a lockfile integrity other than the pinned one;
+//   16 to 22, refused by --write and the gate alike: an npm alias (a directory holding another package than its path
+//      names), a version neither the lockfile nor the package.json states, an installed version other than the
+//      lockfile's, no lockfile integrity, a file outside every package, csd-slh not a dev dependency, and a nested
+//      copy with no copy above it (npm would have installed it higher);
 // and the honest inputs pass, --write recording the committed packages and csd-slh's pins.
 // Run: npx tsx test/vendor-provenance-set.test.mjs   (offline; about a minute: each case bundles)
 import { execFileSync } from "node:child_process";
@@ -208,6 +212,11 @@ try {
     const w = gate(dir, true), g = gate(dir);
     check(`duplicate: the twin is bundled (${b.code === 0 && bundles(dir, "@noble/post-quantum/node_modules/@noble/curves/node_modules/@noble/hashes", "csd-slh.js")}) and --write refuses it (${said(w)})`, b.code === 0 && bundles(dir, "@noble/post-quantum/node_modules/@noble/curves/node_modules/@noble/hashes", "csd-slh.js") && w.code === 1 && w.err.includes(`${twin}: a duplicate @noble/hashes 2.4.0; without it the package above resolves the same version at ${SLH_PQ}/node_modules/@noble/hashes`));
     check(`duplicate: the gate fails naming it a further copy of the pinned one (${said(g)})`, g.code === 1 && g.err.includes(`${twin}: a further copy of @noble/hashes 2.4.0 in csd-slh.js; PROVENANCE pins it at`) && !/STALE|sha256 .* != PROVENANCE/.test(g.err));
+    const p = provOf(dir);
+    p["csd-slh"].packages[twin] = { ...p["csd-slh"].packages[`${SLH_PQ}/node_modules/@noble/hashes`] };
+    writeJson(join(dir, "src/vendor/PROVENANCE.json"), p);
+    const pinned = gate(dir);
+    check(`duplicate: pinned in PROVENANCE, the gate still refuses it (${said(pinned)})`, pinned.code === 1 && pinned.err.includes(`${twin}: a duplicate @noble/hashes 2.4.0; without it the package above resolves the same version at ${SLH_PQ}/node_modules/@noble/hashes`) && !pinned.err.includes(`${twin}: a further copy`));
   }
 
   // 12. @noble/ciphers: csd-slh made to import @noble/post-quantum's Falcon, which brings in ciphers.
@@ -261,6 +270,50 @@ try {
     reseal(dir);
     const g = gate(dir);
     check(`integrity: the gate fails naming the lockfile's integrity and the pinned one (${said(g)})`, g.code === 1 && g.err.includes(`${SLH_PQ}: package-lock.json has @noble/post-quantum 0.7.1 ${lock.packages[SLH_PQ].integrity}, PROVENANCE pins @noble/post-quantum 0.7.1 ${was}`) && !/STALE|sha256 .* != PROVENANCE/.test(g.err));
+  }
+  // 16 to 22. Each refused by --write and by the gate, with the message `msg`. `real` are the packages the case
+  // copies (csd-slh with them, so that its imports resolve inside the copy); `edit` changes the copy before the build.
+  const CSD_SLH = "node_modules/@inversealtruism/csd-slh";
+  const editJson = (dir, rel, f) => { const file = join(dir, rel); const v = readJson(file); f(v); writeJson(file, v); };
+  for (const [label, real, edit, msg] of [
+    ["an npm alias: @noble/ciphers installed in post-quantum's @noble/curves directory", ["@noble/post-quantum"], (dir) => {
+      editJson(dir, `${SLH_PQ}/node_modules/@noble/curves/package.json`, (v) => { v.name = "@noble/ciphers"; });
+      editJson(dir, "package-lock.json", (v) => { v.packages[`${SLH_PQ}/node_modules/@noble/curves`].name = "@noble/ciphers"; });
+    }, `${SLH_PQ}/node_modules/@noble/curves: the package installed there is @noble/ciphers, not @noble/curves (an npm alias)`],
+    ["no version in the lockfile or the package.json", [], (dir) => {
+      editJson(dir, `${CSD_SLH}/node_modules/@noble/hashes/package.json`, (v) => { delete v.version; });
+      editJson(dir, "package-lock.json", (v) => { delete v.packages[`${CSD_SLH}/node_modules/@noble/hashes`].version; });
+    }, `${CSD_SLH}/node_modules/@noble/hashes: installed null, package-lock.json has null`],
+    ["an installed version other than the lockfile's", [], (dir) => {
+      editJson(dir, `${CSD_SLH}/node_modules/@noble/hashes/package.json`, (v) => { v.version = "2.4.1"; });
+    }, `${CSD_SLH}/node_modules/@noble/hashes: installed 2.4.1, package-lock.json has 2.4.0`],
+    ["no integrity in the lockfile", [], (dir) => {
+      editJson(dir, "package-lock.json", (v) => { delete v.packages[SLH_PQ].integrity; });
+    }, `${SLH_PQ}: package-lock.json records no integrity for it`],
+    ["a file outside every package (the entry importing a wallet source file)", [], (dir) => {
+      mkdirSync(join(dir, "src/core"), { recursive: true });
+      cpSync(join(WALLET, "src/core/spvnewest.ts"), join(dir, "src/core/spvnewest.ts"));
+      editEntry(dir, (t) => t.replace('export type { SlhKeyPair, SigArea, KeySlot } from "@inversealtruism/csd-slh";', 'export type { SlhKeyPair, SigArea, KeySlot } from "@inversealtruism/csd-slh";\nexport { SPV_NEWEST_HEIGHT } from "./src/core/spvnewest.ts";'));
+    }, "src/core/spvnewest.ts is in the csd-slh bundle but not in a package under the wallet's node_modules"],
+    ["csd-slh not a dev dependency", [], (dir) => {
+      editJson(dir, "package.json", (v) => { delete v.devDependencies["@inversealtruism/csd-slh"]; });
+    }, `@inversealtruism/csd-slh is not in the csd-slh bundle as the pinned dev dependency at ${CSD_SLH}`],
+    ["a nested copy with none above it: @noble/post-quantum moved under csd-slh, the root entry gone", [], (dir) => {
+      cpSync(join(NM, "@noble/post-quantum"), join(dir, `${CSD_SLH}/node_modules/@noble/post-quantum`), { recursive: true, dereference: true });
+      editJson(dir, "package-lock.json", (v) => {
+        for (const k of Object.keys(v.packages).filter((k) => k === SLH_PQ || k.startsWith(`${SLH_PQ}/`))) {
+          v.packages[`${CSD_SLH}/node_modules/@noble/post-quantum${k.slice(SLH_PQ.length)}`] = v.packages[k];
+          delete v.packages[k];
+        }
+      });
+    }, `${CSD_SLH}/node_modules/@noble/post-quantum: a duplicate @noble/post-quantum 0.7.1; no copy of @noble/post-quantum is above it, so npm would have installed it higher`],
+  ]) {
+    const dir = copy(`slh-rule-${label.split(":")[0].replace(/\W+/g, "-").slice(0, 40)}`, [...real, "@inversealtruism/csd-slh"]);
+    edit(dir);
+    const b = build(dir);
+    reseal(dir);
+    const w = gate(dir, true), g = gate(dir);
+    check(`${label}: refused by --write (${said(w)}) and the gate (${said(g)})`, b.code === 0 && w.code === 1 && w.err.includes(msg) && g.code === 1 && g.err.includes(msg));
   }
 } finally { rmSync(work, { recursive: true, force: true }); }
 

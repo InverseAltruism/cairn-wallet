@@ -814,7 +814,9 @@ post-quantum rules, not yet imported by the wallet), is built and gated the same
 * **csd-slh allow-list:** the csd-slh bundle holds exactly the package directories `PROVENANCE.json` pins, at the
   integrity `package-lock.json` records; whatever the pins say, it holds no third-party package but
   `@noble/post-quantum`, `@noble/hashes` and `@noble/curves` (never `@noble/ciphers`), no directory the lockfile
-  does not install, and no duplicate copy npm would not have made.
+  does not install, no directory holding another package than its path names (an npm alias), and no duplicate copy
+  npm would not have made. The build refuses any output the popup or the approval window loads that holds the
+  signer's code.
 
 Releases are built in CI from tagged source with `npm ci` and a deterministic zip writer, so they are
 **byte-for-byte reproducible**: rebuild from the same source and the SHA-256 matches the published

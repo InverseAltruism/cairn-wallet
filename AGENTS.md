@@ -153,7 +153,7 @@ Vendored consensus, permissions and the build:
   directory csd-slh.js holds by its lockfile path (its noble 2.x line is nested); `npm run verify:vendor` (CI and the
   release build) checks those pins and that a rebuild is byte-identical. The csd-slh bundle may hold no third-party
   package but `@noble/post-quantum`, `@noble/hashes` and `@noble/curves`, never `@noble/ciphers`, and stays out of
-  `popup.js` and `approve.js` (build.mjs).
+  `popup.js`, `approve.js` and every output they load (build.mjs walks esbuild's metafile).
 - Re-vendor csd-sdk by moving the exact `@inversealtruism/*` dev dependency pins in package.json to the published
   versions (`npm install --save-dev --save-exact` with the per-command cooldown exclusion for the scope), then
   `bash scripts/build-spv-vendor.sh`, then `node scripts/check-vendor-fresh.mjs --write`, and commit package.json,

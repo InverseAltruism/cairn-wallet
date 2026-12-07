@@ -33,8 +33,12 @@ The build, plus the tripwires that abort it:
   cannot see; what stops it is that no such code exists and each change's review;
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
   `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
-  whose dev path would inline the Wallet; and esbuild's metafile must not list the vendored csd-slh bundle among the
-  inputs of either page (test/slh-isolation-tripwire.test.mjs);
+  whose dev path would inline the Wallet;
+- signer isolation: no output `dist/popup.js` or `dist/approve.js` loads, by a static import or a dynamic `import()`,
+  holds the vendored csd-slh bundle, the csd-slh package or `@noble/post-quantum`, by esbuild's metafile (each
+  output's inputs and imports, walked from the two pages). The one edge not followed is the popup's dynamic import of
+  the dev shim, which throws at load inside the extension and holds the Wallet class by design
+  (test/slh-isolation-tripwire.test.mjs);
 - the vendored cairn-ui files must match `src/vendor/cairn-ui/PROVENANCE.json` (`scripts/check-ui-vendor.mjs`).
 
 The release version lives only in `package.json`; the build stamps it into `dist/manifest.json` and the inpage provider
@@ -638,11 +642,13 @@ directory the rebuild's metafile shows, by its package-lock.json path, with its 
 fails on a directory it does not pin, a pinned one the bundle no longer holds, or another integrity. Whatever
 PROVENANCE says, and so in `--write` too, it refuses a directory the lockfile does not install, any third-party
 package but `@noble/post-quantum`, `@noble/hashes` and `@noble/curves` (`@noble/ciphers`, which
-`@noble/post-quantum`'s Falcon imports, among them), and a duplicate: a copy without which its holder would find the
-same version next on its resolution path, a copy npm does not make. `scripts/third-party-notices.mjs` lists this
-bundle's third-party packages from those pins (test/vendor-provenance-set.test.mjs cases 11 to 15,
+`@noble/post-quantum`'s Falcon imports, among them), a directory whose own package.json or lockfile entry names
+another package than its path (an npm alias), a version missing on either side or differing, no integrity, and a
+duplicate: a nested copy whose next copy up its resolution path is the same version or absent, which npm does not
+make, since it nests a package only below another version of it. `scripts/third-party-notices.mjs` lists this bundle's
+third-party packages from those pins (test/vendor-provenance-set.test.mjs cases 11 to 22,
 test/third-party-notices.test.mjs). Nothing in `src/` imports the bundle yet; the build keeps it out of the popup and
-the approval window.
+the approval window (signer isolation, above).
 
 ## Manifest, icons, store
 

@@ -88,17 +88,32 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
     process.exit(1);
   }
   console.log(`✓ popup isolation: ${NEEDLE} ×0 in popup.js and approve.js, ×${chunkHits} in ${chunks.join(", ") || "(chunks)"}`);
-  // The signer's code (the vendored csd-slh bundle) stays out of the two pages too, by the bundler's own account of
-  // each output's inputs (test/slh-isolation-tripwire.test.mjs).
-  const SLH_VENDOR = "src/vendor/csd-slh.js";
-  for (const [out, res] of [["dist/popup.js", popupBuild], ["dist/approve.js", workerBuild]]) {
-    const inputs = res.metafile.outputs[out]?.inputs;
-    if (!inputs || Object.hasOwn(inputs, SLH_VENDOR)) {
-      console.error(`✗ build aborted: ${inputs ? `${SLH_VENDOR} is bundled into ${out}` : `the bundler names no output ${out}`}; the signer's code stays out of the popup and approval pages.`);
-      process.exit(1);
+  // The signer's code stays out of the two pages too: no output either page loads, by a static import or a dynamic
+  // import(), holds the vendored csd-slh bundle, the csd-slh package or @noble/post-quantum, by the bundler's own
+  // account of each output's inputs and imports (test/slh-isolation-tripwire.test.mjs). The one edge not followed is
+  // the popup's dynamic import of the dev shim, which throws at load inside the extension and holds the Wallet class
+  // by design (the check above).
+  const isSignerCode = (input) => input === "src/vendor/csd-slh.js" || /(^|\/)node_modules\/(@inversealtruism\/csd-slh|@noble\/post-quantum)\//.test(input);
+  const DEV_SHIM = "src/popup/devshim.ts";
+  for (const [page, res] of [["dist/popup.js", popupBuild], ["dist/approve.js", workerBuild]]) {
+    const outputs = res.metafile.outputs;
+    if (!outputs[page]) { console.error(`✗ build aborted: the bundler names no output ${page}; the signer isolation check cannot run.`); process.exit(1); }
+    const seen = new Set([page]), queue = [page];
+    while (queue.length) {
+      const out = queue.shift();
+      const hit = Object.keys(outputs[out].inputs).find(isSignerCode);
+      if (hit) {
+        console.error(`✗ build aborted: ${hit} is in ${out}, which ${page} loads${out === page ? "" : " through its imports"}; the signer's code stays out of the popup and approval pages.`);
+        process.exit(1);
+      }
+      for (const { path, kind } of outputs[out].imports) {
+        if (!outputs[path] || seen.has(path) || (kind === "dynamic-import" && outputs[path].entryPoint === DEV_SHIM)) continue;
+        seen.add(path);
+        queue.push(path);
+      }
     }
   }
-  console.log(`✓ signer isolation: ${SLH_VENDOR} in neither popup.js nor approve.js`);
+  console.log("✓ signer isolation: no csd-slh code in popup.js, approve.js or an output they import");
 }
 
 writeFileSync("dist/manifest.json", JSON.stringify({ ...JSON.parse(readFileSync("public/manifest.json", "utf8")), version: PKG_VERSION }, null, 2) + "\n");
