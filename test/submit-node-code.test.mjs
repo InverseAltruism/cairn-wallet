@@ -7,7 +7,8 @@
 // network did not accept this payment"), the user's server was never sent it, and a conflict carrying the old combined
 // text read as a duplicate. Mutations: undo the price round in hosts.ts submitEach (MUTATE_PRICE_ROUND) and E1, E2
 // fail; send it to a host on a machine already asked (MUTATE_PRICE_MACHINE) and E1, E2, E6 fail; drop byCode in
-// submitverdict.ts and E1 to E5 fail.
+// submitverdict.ts and E1 to E5 fail; take the second refusal when the first is a price one (refusals[1]) and E7 fails;
+// the first refusal whatever its reason, or the last, and E8 fails.
 // PAIRED (H1 to H6): today's answers, in 0.1.17's shape and without a code, give today's results, and B gets nothing;
 // these rows pass unchanged on the commit before.
 //
@@ -35,6 +36,7 @@ const ANSWER = {
   D: () => resp("already present in mempool"),
   C: () => resp("mempool conflict: a different pending transaction spends these coins"),
   F: () => resp("feerate too low (0 < MIN_FEERATE_PPM=1)"),
+  BUSY: () => resp("mempool full; feerate 5 not competitive (min=9)"),
   P0: () => resp(PRICE),                                         // the price text, no code (0.1.17 has no such refusal)
   P: () => resp(PRICE, "node_price"),
   Dc: () => resp("a reworded duplicate", "duplicate"),
@@ -54,7 +56,7 @@ async function sendWith(p) {
   plan = p; submits = [];
   const w = new Wallet(memoryStore());
   await w.create("super-secret-pw");
-  setUserHost(p.user ? USER : null);
+  setUserHost(p.user ? USER : null, p.first === true);
   const r = await w.send(RCPT, 1e8, 1e6);
   setUserHost(null);
   return { r, hist: await w.history(), to: submits.map((s) => s.host).join(","), same: submits.every((s) => s.body === submits[0]?.body) };
@@ -84,6 +86,15 @@ check(`E4: code duplicate with a reworded text: ${e4.r.code}, the local txid, no
 const e5 = await sendWith({ main: "Cc", backup: "Cc" });
 check(`E5: code conflict with the old combined text: ${e5.r.code} ${e5.r.reason ?? ""}, not a duplicate, no txid, no row`,
   e5.r.code === "SUBMIT_REJECTED" && e5.r.reason === "CONFLICT" && e5.r.txid === undefined && e5.hist.length === 0);
+// the reason shown over three refusals: the first, in host order, that judged the transaction
+const e7 = await sendWith({ main: "P", backup: "P", b: "A", user: "F" });
+const e7line = refusedCopy(e7.r, "send", "send");
+check(`E7: both Cairn servers refuse for their price, the user's server for the fee: ${e7.r.code} ${e7.r.reason}, [R4] (${e7.to}; ${e7line.text})`,
+  e7.r.code === "SUBMIT_REJECTED" && e7.r.reason === "FEE" && e7.to === "main,backup,user" && e7line.text === SENTENCES.R4.text);
+const e8 = await sendWith({ main: "P", backup: "F", b: "A", user: "BUSY", first: true });
+const e8line = refusedCopy(e8.r, "send", "send");
+check(`E8: three servers, three reasons (price, fee, busy), the user's server first: ${e8.r.code} ${e8.r.reason}, [R4] (${e8.to}; ${e8line.text})`,
+  e8.r.code === "SUBMIT_REJECTED" && e8.r.reason === "FEE" && e8.to === "main,backup,user" && e8line.text === SENTENCES.R4.text && e8.hist.length === 0);
 
 // ── paired: today's answers (0.1.17's shape, no code) give today's results; B gets nothing ──
 const today = [
