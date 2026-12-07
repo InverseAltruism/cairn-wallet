@@ -50,6 +50,8 @@
   own signal, which the stop signal used to replace; the one caller today, rule H's tip read, passes only the node
   client's timer, so nothing changes in what is sent. The test of the foreground gate counts a direct `netFetchUntil`
   call too.
+- The test of the foreground gate counts every use of `netFetch` and `netFetchUntil` outside the gate, a fetch passed
+  on as a value included; the rules read's and the server save check's defaults are listed with their reasons.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the
