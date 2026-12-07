@@ -30,6 +30,7 @@ import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
 import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
+import { ForkRules, FORK_RULES_KEY } from "./forkrules.js";
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
@@ -149,7 +150,12 @@ export class Wallet {
   // keep re-prompting for the password. null ⇒ in-memory-only (the old behaviour).
   private hist: TxHistory;
   private claims: SealedClaims;
+  /** H and K (forkrules.ts); a test replaces it before init to name a release pair. */
+  forkRules: ForkRules;
+  /** The last refresh of H and K syncSpv started; nothing waits on it but a test. */
+  forkRulesRun: Promise<void> = Promise.resolve();
   constructor(private store: Store, private session: Store | null = null) {
+    this.forkRules = new ForkRules(store);
     this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
@@ -200,6 +206,7 @@ export class Wallet {
     const saved = parseSaved(await this.store.get(USER_SERVER_KEY));
     if (saved && saved.vault === this.vaultIdNow) { this.server = saved; this.applyServer(); }
     else if (saved) await this.writeServer();
+    if (await this.forkRules.load()) this.endpointChanged();
     await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
   }
   /** The current vault's identifier (see vaultIdNow), read with no await; null with no vault. */
@@ -1066,6 +1073,8 @@ export class Wallet {
   syncSpv(): void {
     if (!this.accts) return this.prewarmSpv();
     this.ruleHRun = this.headerSource().then((s) => { s.background?.(); return s.compareHosts?.(); }).catch(() => { /* best-effort, as prewarmSpv */ });
+    // H and K beside it; a learned or moved H drops the light client, which the next use builds on it.
+    this.forkRulesRun = this.forkRules.refresh(this.rpc).then((moved) => { if (moved) this.endpointChanged(); }, (e: unknown) => console.warn("[wallet] H and K not refreshed:", e));
   }
   // The compare syncSpv last started (rule H), which hostsOff waits for; nothing else waits on it.
   private ruleHRun: Promise<void> = Promise.resolve();
@@ -1326,24 +1335,25 @@ export class Wallet {
   async reset(): Promise<void> {
     this.wiped = true;
     this.vaultIdNow = null;
-    // The header source, its hints, the session pin and the saved server belong to the wallet being reset.
+    // The header source, its hints, the session pin, the saved server and H and K belong to the wallet being reset.
     this.server = null;
     this.applyServer();
+    this.forkRules.clear();
     this.endpointChanged();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
     try { await this.session?.del("spvRuleH"); } catch (e) { console.warn("[wallet] rule H record not cleared at reset:", e); }
     const wallets: PubAcct[] = (await this.store.get("wallets")) || [];
     await this.lock();
     const wipe = () => this.doReset(wallets);
-    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain]).then(wipe);
+    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain]).then(wipe);
     const settled = run.then(() => {}, () => {});
-    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled;
+    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled;
     return run;
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
-    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY]) await this.store.del(k);
+    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY]) await this.store.del(k);
   }
 }

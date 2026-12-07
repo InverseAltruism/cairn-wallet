@@ -1,0 +1,397 @@
+// H and K (src/core/forkrules.ts), the wallet's only reader of both, one rule per section:
+//   (1) the honest path on production's call shape: the node's `/rules` (upstream adb01e2's body) from Cairn's main host
+//       and clarvis through netFetch and the host list is taken, written and read back by a new reader; this release
+//       names no pair, and one named wrongly stops at load.
+//   (2) two machines: A2 and B are one machine and do not agree alone; the main host alone does not; the main host and
+//       the saved server do. Asked as the other reads ask: B only when clarvis is not working, the saved server only
+//       when Cairn's hosts gave fewer than two machines with one not working, or at once when the user put it first.
+//   (3) compared: H, K and the named fields; `max_block_bytes`, `next_height`, `new_rules`, the prices and an unknown key
+//       are not. A difference names the host.
+//   (4) exact safe integers, 0 < K <= H: anything else from a host that answers is a disagreement naming it.
+//   (5) a 404, a failed read or a body that is not the route's is no answer, and only a host that is not working (no
+//       response, a 5xx) sends the read on to B or the saved server; a null H from a host that answers while
+//       another names one is a disagreement.
+//   (6) a node on this computer: asked alone, its answer used in memory, the kept record left as it was.
+//   (7) the release's pair wins: a kept H that differs is replaced at load (the caller rebuilds the light client), and no
+//       server answer moves it.
+//   (8) K: a new K is taken only while the next block is below the kept K; after that another K pauses binding offers
+//       and changes nothing else. A moved H with the same K is taken and reported.
+//   (9) signing: once the verified tip has reached the kept H it keeps it when the hosts disagree later; before that a
+//       disagreement leaves it unknown.
+//  (10) the Wallet: reset deletes the record, also with its write held; init with a release pair that differs from the
+//       kept H, and a refresh that learns or moves H, drop the light client; one that changes nothing keeps it.
+// Mutations (each in a copy, each red): machines counted as hosts (2); every host asked at once, B never asked after
+// clarvis fails, B or the saved server asked after a host that works without the route, the saved server never or
+// always asked, its first place ignored (1, 2, 5); the named fields not compared
+// (3); the K bounds or the safe-integer test dropped (4); the status check dropped, a null pair read as no answer (5);
+// the node on this computer's answer written (6); the release pair not winning in refresh, load or view (7); the K
+// rule dropped, or a next block not named read as below K (8); the sticky H dropped, a disagreement not clearing H,
+// offers not paused (9); reset keeping the key, not clearing, not waiting for the chain; a moved H not dropping the
+// light client; init not loading (10).
+// Run: npx tsx test/forkrules.test.mjs   (offline)
+// routes the second host itself
+import { ForkRules, FORK_RULES_KEY, RELEASE_H, RELEASE_K, RELEASE_PAIR, agreement, releasePairOf, rulesAnswer } from "../src/core/forkrules.ts";
+import { Wallet } from "../src/core/wallet.ts";
+import { memoryStore } from "../src/core/storage.ts";
+import { A1, A2, B, DEFAULT_RPC, setUserHost, userServerHost } from "../src/core/sources.ts";
+import { checker } from "./helpers/check.mjs";
+
+const { check, done } = checker("=== H and K: one reader, kept, compared ===");
+const U = "https://node.example.org", LOCAL = "http://127.0.0.1:8789";
+const USER = userServerHost(U, "cairn", ["rpc", "headers"]);
+
+// upstream adb01e2 src/api/mod.rs rules_get, with a height named
+const rules = ({ h = 180_000, k = 175_000, next = 172_500 } = {}) => ({
+  ok: true, next_height: next, switch_on_height: h, new_rules: h !== null && next >= h,
+  min_fee: { propose: 25_000_000, attest: 5_000_000 }, node_min_fee: null, min_output: 0, max_block_bytes: 2_097_152,
+  max_block_bytes_without_signatures: null, reward_wait_blocks: 0,
+  block_rules_from_switch_on: {
+    header_version: 2, max_block_bytes: 8_388_608, max_block_bytes_without_signatures: 2_097_152, max_time_ahead_secs: 600,
+    min_block_spacing_secs: 60, coinbase: { version: 1, fixed_bytes: 41, max_bytes: 256 },
+    signature: { scheme: "slh-dsa-sha2-128s", context: "csd/tx/v1", bytes: 7_856, key_bytes: 32 },
+    max_block_txs: 2_000, tx_version: 1, reward_wait_blocks: 100, min_fee: { per_tx: 10_000, per_byte: 1 }, min_output: 10_000,
+    node_min_fee: { per_tx: 10_000, per_byte: 1 },
+  },
+  key_record: { topic: "csd.key", text: "slh-dsa-sha2-128s" },
+  key_records_from: k,
+  from_switch_on: h === null ? null : { min_fee: { per_tx: 10_000, per_byte: 1 }, node_min_fee: { per_tx: 10_000, per_byte: 1 }, min_output: 10_000, max_block_bytes: 8_388_608, max_block_bytes_without_signatures: 2_097_152, reward_wait_blocks: 100 },
+});
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+// A fetch for ForkRules: `by` maps an origin to a function giving its reply (a Response, or a throw), counted per URL.
+function net(by) {
+  const asked = [];
+  const f = async (url) => {
+    asked.push(String(url));
+    const fn = by[new URL(String(url)).origin];
+    if (!fn) throw new TypeError("fetch failed");
+    return fn(String(url));
+  };
+  return { f, asked };
+}
+const ok = (body) => () => json(body);
+const reader = (store, by, hosts = [A1, A2, B], release = null) => {
+  const n = net(by);
+  return { fr: new ForkRules(store, { release, hosts: () => hosts, fetchImpl: n.f }), asked: n.asked };
+};
+const NAMED = { h: 180_000, k: 175_000 };
+
+// (1) the honest path: netFetch, the host list, the routes on cairn's layout
+{
+  setUserHost(null);
+  const seen = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url); seen.push(u);
+    if (u === `${A1.origin}/api/rpc/rules` || u === `${A2.origin}/api/rpc/rules`) return json(rules());
+    throw new TypeError("fetch failed");
+  };
+  const store = memoryStore();
+  const fr = new ForkRules(store);
+  const moved = await fr.refresh(DEFAULT_RPC);
+  const v = fr.view(DEFAULT_RPC);
+  check(`(1) the main host and clarvis agree: H ${v.h}, K ${v.k}, from ${v.from}, ${v.status.kind}; reported as moved (${moved})`, v.h === 180_000 && v.k === 175_000 && v.from === "kept" && v.status.kind === "agreed" && moved === true);
+  check(`(1) the routes asked: /api/rpc/rules on the main host and clarvis, not B while clarvis answers (${seen.join(", ")})`, seen.length === 2 && [A1, A2].every((h) => seen.includes(`${h.origin}/api/rpc/rules`)));
+  const stored = await store.get(FORK_RULES_KEY);
+  check(`(1) written as { v: 1, h, k } (${JSON.stringify(stored)})`, JSON.stringify(stored) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }));
+  const again = new ForkRules(store);
+  check("(1) a new reader on the store (a worker restart) has the pair before any read", (await again.load()) === false && again.view(DEFAULT_RPC).h === 180_000 && again.view(DEFAULT_RPC).k === 175_000 && again.view(DEFAULT_RPC).status.kind === "unread");
+  check(`(1) offer K and signing H follow it (${again.offerK(DEFAULT_RPC)}, ${again.signingH(DEFAULT_RPC, 100)})`, again.offerK(DEFAULT_RPC) === 175_000 && again.signingH(DEFAULT_RPC, 100) === 180_000);
+  check(`(1) this release names no pair (H ${RELEASE_H}, K ${RELEASE_K})`, RELEASE_H === null && RELEASE_K === null && again.view(DEFAULT_RPC).from === "kept");
+  const throws = (h, k) => { try { releasePairOf(h, k); return false; } catch { return true; } };
+  check("(1) a release naming H without K, K without H or K above H stops at load; a pair passes", RELEASE_PAIR === null && throws(180_000, null) && throws(null, 1) && throws(10, 11) && releasePairOf(180_000, 175_000)?.h === 180_000);
+}
+
+// (2) machines, not hosts
+{
+  const cases = [
+    ["A2 and B (one machine)", { [A2.origin]: ok(rules()), [B.origin]: ok(rules()) }, [A1, A2, B], "short"],
+    ["the main host alone", { [A1.origin]: ok(rules()) }, [A1, A2, B], "short"],
+    ["the main host and the saved server", { [A1.origin]: ok(rules()), [U]: ok(rules()) }, [A1, A2, B, USER], "agreed"],
+    ["the saved server and B", { [B.origin]: ok(rules()), [U]: ok(rules()) }, [A1, A2, B, USER], "agreed"],
+  ];
+  for (const [name, by, hosts, want] of cases) {
+    const store = memoryStore();
+    const { fr } = reader(store, by, hosts);
+    await fr.refresh(DEFAULT_RPC);
+    const v = fr.view(DEFAULT_RPC), stored = await store.get(FORK_RULES_KEY);
+    check(`(2) ${name}: ${v.status.kind}, H ${v.h}, stored ${JSON.stringify(stored)}`, v.status.kind === want && (want === "agreed" ? v.h === 180_000 && stored?.h === 180_000 : v.h === null && stored === null));
+  }
+  const ab = agreement([{ host: A2, reply: rulesAnswer(rules()) }, { host: B, reply: rulesAnswer(rules()) }]);
+  check(`(2) agreement(): clarvis and B answering alike are one machine (${ab.kind})`, ab.kind === "short");
+  const all = { [A1.origin]: ok(rules()), [A2.origin]: ok(rules()), [B.origin]: ok(rules()), [U]: ok(rules()) };
+  const { fr, asked } = reader(memoryStore(), all, [A1, A2, B, USER]);
+  await fr.refresh(DEFAULT_RPC);
+  check(`(2) honest path: with the main host and clarvis agreeing, B and the saved server are asked nothing (${asked.join(", ")})`, fr.view(DEFAULT_RPC).status.kind === "agreed" && asked.length === 2 && !asked.some((u) => u.startsWith(B.origin) || u.startsWith(U)));
+  const n2 = net({ ...all, [U]: ok(rules({ h: 190_000 })) });
+  const firstUser = new ForkRules(memoryStore(), { hosts: () => [A1, A2, B, USER], first: () => "user", fetchImpl: n2.f });
+  await firstUser.refresh(DEFAULT_RPC);
+  check(`(2) the saved server put first is asked at once and is a party (${n2.asked.length} asked, ${JSON.stringify(firstUser.view(DEFAULT_RPC).status)})`, n2.asked.includes(`${U}/api/rpc/rules`) && firstUser.view(DEFAULT_RPC).status.kind === "differs" && firstUser.view(DEFAULT_RPC).status.hosts[0] === U);
+}
+
+// (3) what is compared
+{
+  const change = (f) => { const b = rules(); f(b); return b; };
+  const notCompared = [
+    ["max_block_bytes", (b) => { b.max_block_bytes = 1; b.block_rules_from_switch_on.max_block_bytes = 4_194_304; }],
+    ["next_height and new_rules", (b) => { b.next_height = 172_501; b.new_rules = true; }],
+    ["the prices", (b) => { b.min_fee = { propose: 1, attest: 1 }; b.block_rules_from_switch_on.node_min_fee = { per_tx: 99, per_byte: 9 }; b.from_switch_on.min_output = 1; }],
+    ["an unknown key", (b) => { b.later_field = { x: 1 }; b.block_rules_from_switch_on.later = 2; }],
+    ["max_block_txs and tx_version", (b) => { b.block_rules_from_switch_on.max_block_txs = 1; b.block_rules_from_switch_on.tx_version = 2; }],
+  ];
+  for (const [name, f] of notCompared) {
+    const { fr } = reader(memoryStore(), { [A1.origin]: ok(rules()), [A2.origin]: ok(change(f)) });
+    await fr.refresh(DEFAULT_RPC);
+    check(`(3) ${name} differing: still agreed (${fr.view(DEFAULT_RPC).status.kind})`, fr.view(DEFAULT_RPC).status.kind === "agreed" && fr.view(DEFAULT_RPC).h === 180_000);
+  }
+  const compared = [
+    ["H", (b) => { b.switch_on_height = 180_001; }],
+    ["K", (b) => { b.key_records_from = 175_001; }],
+    ["header_version", (b) => { b.block_rules_from_switch_on.header_version = 3; }],
+    ["max_time_ahead_secs", (b) => { b.block_rules_from_switch_on.max_time_ahead_secs = 7_200; }],
+    ["min_block_spacing_secs", (b) => { b.block_rules_from_switch_on.min_block_spacing_secs = 1; }],
+    ["signature.scheme", (b) => { b.block_rules_from_switch_on.signature.scheme = "slh-dsa-shake-128s"; }],
+    ["signature.context", (b) => { b.block_rules_from_switch_on.signature.context = "csd/tx/v2"; }],
+    ["signature.bytes", (b) => { b.block_rules_from_switch_on.signature.bytes = 7_857; }],
+    ["signature.key_bytes", (b) => { b.block_rules_from_switch_on.signature.key_bytes = 64; }],
+    ["coinbase.version", (b) => { b.block_rules_from_switch_on.coinbase.version = 2; }],
+    ["coinbase.fixed_bytes", (b) => { b.block_rules_from_switch_on.coinbase.fixed_bytes = 40; }],
+    ["key_record.topic", (b) => { b.key_record.topic = "csd.keys"; }],
+    ["key_record.text", (b) => { b.key_record.text = "x"; }],
+    ["a named field missing", (b) => { delete b.block_rules_from_switch_on.signature; }],
+  ];
+  for (const [name, f] of compared) {
+    const store = memoryStore();
+    const { fr } = reader(store, { [A1.origin]: ok(rules()), [A2.origin]: ok(change(f)), [B.origin]: ok(rules()) });
+    await fr.refresh(DEFAULT_RPC);
+    const v = fr.view(DEFAULT_RPC);
+    check(`(3) ${name} differing on clarvis: a disagreement naming it (${JSON.stringify(v.status)}), nothing taken`, v.status.kind === "differs" && JSON.stringify(v.status.hosts) === JSON.stringify([A2.origin]) && v.h === null && (await store.get(FORK_RULES_KEY)) === null);
+  }
+}
+
+// (4) exact safe integers, 0 < K <= H
+{
+  const bad = [["K 0", 180_000, 0], ["K above H", 180_000, 180_001], ["H past 2^53", 2 ** 53 + 2, 175_000], ["H a string", "180000", 175_000], ["H a fraction", 180_000.5, 175_000], ["H with K null", 180_000, null], ["K with H null", null, 175_000], ["H negative", -1, -2]];
+  for (const [name, h, k] of bad) {
+    const store = memoryStore();
+    const body = { ...rules(), switch_on_height: h, key_records_from: k };
+    const { fr } = reader(store, { [A1.origin]: ok(body), [A2.origin]: ok(body) });
+    await fr.refresh(DEFAULT_RPC);
+    const v = fr.view(DEFAULT_RPC);
+    check(`(4) ${name} from both: a disagreement naming both (${JSON.stringify(v.status)}), nothing taken`, v.status.kind === "differs" && v.status.hosts.length === 2 && v.h === null && (await store.get(FORK_RULES_KEY)) === null);
+  }
+  check("(4) honest path: K equal to H is a pair", JSON.stringify(rulesAnswer({ ...rules(), key_records_from: 180_000 })?.pair) === JSON.stringify({ h: 180_000, k: 180_000 }));
+}
+
+// (5) no answer, and null
+{
+  // clarvis not working: B, on its machine, is asked in its place
+  for (const [name, reply] of [["a failed read", () => { throw new TypeError("fetch failed"); }], ["a 503 carrying another pair", () => json(rules({ h: 1, k: 1 }), 503)]]) {
+    const { fr, asked } = reader(memoryStore(), { [A1.origin]: ok(rules()), [A2.origin]: reply, [B.origin]: ok(rules()) });
+    await fr.refresh(DEFAULT_RPC);
+    check(`(5) ${name} on clarvis is no answer: B is asked, and the main host and B agree (${fr.view(DEFAULT_RPC).status.kind}; ${asked.length} asked)`, fr.view(DEFAULT_RPC).status.kind === "agreed" && fr.view(DEFAULT_RPC).h === 180_000 && asked.includes(`${B.origin}/api/rpc/rules`));
+  }
+  // clarvis working without the route: no answer, and B (the same node) and the saved server are not asked
+  for (const [name, reply] of [["a 404", () => json({ ok: false, err: "not found" }, 404)], ["a 404 carrying another pair", () => json(rules({ h: 1, k: 1 }), 404)], ["a parking page", () => new Response("<html>parked</html>", { status: 200 })], ["ok false", () => json({ ok: false })]]) {
+    const { fr, asked } = reader(memoryStore(), { [A1.origin]: ok(rules()), [A2.origin]: reply, [B.origin]: ok(rules()), [U]: ok(rules()) }, [A1, A2, B, USER]);
+    await fr.refresh(DEFAULT_RPC);
+    check(`(5) ${name} on clarvis is no answer: short, B and the saved server asked nothing (${fr.view(DEFAULT_RPC).status.kind}; ${asked.join(", ")})`, fr.view(DEFAULT_RPC).status.kind === "short" && fr.view(DEFAULT_RPC).h === null && asked.length === 2);
+  }
+  // today's nodes: every host answers /rules 404 until a node release serves it
+  {
+    const gone = () => json({ ok: false, err: "not found" }, 404);
+    const { fr, asked } = reader(memoryStore(), { [A1.origin]: gone, [A2.origin]: gone, [B.origin]: gone, [U]: gone }, [A1, A2, B, USER]);
+    await fr.refresh(DEFAULT_RPC);
+    check(`(5) honest path, the route not served yet: two requests, nothing taken (${asked.join(", ")})`, asked.length === 2 && fr.view(DEFAULT_RPC).h === null && fr.offerK(DEFAULT_RPC) === null);
+  }
+  const { fr: r3 } = reader(memoryStore(), { [A1.origin]: ok(rules()), [A2.origin]: ok(rules({ h: null, k: null })), [B.origin]: ok(rules()) });
+  await r3.refresh(DEFAULT_RPC);
+  check(`(5) clarvis answering null while the main host names H: a disagreement naming clarvis (${JSON.stringify(r3.view(DEFAULT_RPC).status)})`, r3.view(DEFAULT_RPC).status.kind === "differs" && r3.view(DEFAULT_RPC).status.hosts[0] === A2.origin && r3.view(DEFAULT_RPC).h === null);
+  const { fr: r4 } = reader(memoryStore(), { [A1.origin]: ok(rules({ h: null, k: null })), [A2.origin]: ok(rules({ h: null, k: null })) });
+  await r4.refresh(DEFAULT_RPC);
+  check(`(5) both answering null (no height named): agreed, nothing to take (${r4.view(DEFAULT_RPC).status.kind}, H ${r4.view(DEFAULT_RPC).h})`, r4.view(DEFAULT_RPC).status.kind === "agreed" && r4.view(DEFAULT_RPC).h === null && r4.offerK(DEFAULT_RPC) === null);
+}
+
+// (6) a node on this computer
+{
+  const store = memoryStore();
+  await store.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
+  const { fr, asked } = reader(store, { [LOCAL]: ok(rules({ h: 40, k: 20, next: 30 })), [A1.origin]: ok(rules({ h: 1, k: 1 })), [A2.origin]: ok(rules({ h: 1, k: 1 })) });
+  await fr.load();
+  const moved = await fr.refresh(LOCAL);
+  const v = fr.view(LOCAL);
+  check(`(6) asked alone, at its root (${asked.join(", ")})`, asked.length === 1 && asked[0] === `${LOCAL}/rules`);
+  check(`(6) its answer is used for it: H ${v.h}, K ${v.k}, from ${v.from}; reported as moved (${moved})`, v.h === 40 && v.k === 20 && v.from === "loopback" && moved === true && fr.offerK(LOCAL) === 20 && fr.signingH(LOCAL, 0) === 40);
+  check(`(6) the kept record is left as it was, in the store (${JSON.stringify(await store.get(FORK_RULES_KEY))}) and for the default RPC (H ${fr.view(DEFAULT_RPC).h})`, JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }) && fr.view(DEFAULT_RPC).h === 180_000 && fr.view(DEFAULT_RPC).from === "kept");
+  const { fr: down } = reader(store, { [LOCAL]: () => { throw new TypeError("fetch failed"); } });
+  await down.load();
+  await down.refresh(LOCAL);
+  check(`(6) a node on this computer that does not answer: the kept record (${down.view(LOCAL).from}, H ${down.view(LOCAL).h})`, down.view(LOCAL).from === "kept" && down.view(LOCAL).h === 180_000);
+  const fresh = new ForkRules(store);
+  await fresh.load();
+  check("(6) after a worker restart the node's answer is gone and the kept record stands", fresh.view(LOCAL).from === "kept" && fresh.view(LOCAL).h === 180_000);
+}
+
+// (7) the release's pair
+{
+  const store = memoryStore();
+  await store.set(FORK_RULES_KEY, { v: 1, h: 190_000, k: 185_000 });
+  const { fr, asked } = reader(store, { [A1.origin]: ok(rules()), [A2.origin]: ok(rules()) }, [A1, A2, B], NAMED);
+  const changed = await fr.load();
+  check(`(7) a kept H that differs is replaced at load, and reported (${changed}, stored ${JSON.stringify(await store.get(FORK_RULES_KEY))})`, changed === true && JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }));
+  const { fr: r2 } = reader(store, { [A1.origin]: ok(rules({ h: 200_000, k: 199_000 })), [A2.origin]: ok(rules({ h: 200_000, k: 199_000 })), [LOCAL]: ok(rules({ h: 40, k: 20 })) }, [A1, A2, B], NAMED);
+  await r2.load();
+  await r2.refresh(DEFAULT_RPC);
+  await r2.refresh(LOCAL);
+  check(`(7) no server answer moves it: H ${r2.view(DEFAULT_RPC).h} (${r2.view(DEFAULT_RPC).from}), on a node on this computer H ${r2.view(LOCAL).h}; stored ${JSON.stringify(await store.get(FORK_RULES_KEY))}`, r2.view(DEFAULT_RPC).h === 180_000 && r2.view(LOCAL).h === 180_000 && r2.view(DEFAULT_RPC).from === "release" && (await store.get(FORK_RULES_KEY)).h === 180_000);
+  const same = memoryStore();
+  await same.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
+  const { fr: r3 } = reader(same, {}, [A1, A2, B], NAMED);
+  check("(7) honest path: a kept record equal to the release's is not reported", (await r3.load()) === false);
+  check(`(7) nothing asked of any host while the release names the pair (${asked.length})`, asked.length === 0);
+}
+
+// (8) K and a moved H
+{
+  const kept = async (k = 175_000, h = 180_000) => { const s = memoryStore(); await s.set(FORK_RULES_KEY, { v: 1, h, k }); return s; };
+  // before the kept K: a new K is taken
+  {
+    const store = await kept();
+    const { fr } = reader(store, { [A1.origin]: ok(rules({ k: 176_000, next: 174_999 })), [A2.origin]: ok(rules({ k: 176_000, next: 174_000 })) });
+    await fr.load();
+    await fr.refresh(DEFAULT_RPC);
+    check(`(8) next block 174,999, below the kept K: the new K is taken (K ${fr.view(DEFAULT_RPC).k}, stored ${(await store.get(FORK_RULES_KEY)).k}, paused ${fr.view(DEFAULT_RPC).kPaused})`, fr.view(DEFAULT_RPC).k === 176_000 && (await store.get(FORK_RULES_KEY)).k === 176_000 && !fr.view(DEFAULT_RPC).kPaused && fr.offerK(DEFAULT_RPC) === 176_000);
+  }
+  // at the kept K: another K pauses offers and changes nothing else
+  for (const next of [175_000, 175_400]) {
+    const store = await kept();
+    const { fr } = reader(store, { [A1.origin]: ok(rules({ h: 181_000, k: 176_000, next })), [A2.origin]: ok(rules({ h: 181_000, k: 176_000, next: 170_000 })) });
+    await fr.load();
+    const moved = await fr.refresh(DEFAULT_RPC);
+    const v = fr.view(DEFAULT_RPC);
+    check(`(8) next block ${next} (one host's), at or above the kept K: another K pauses offers (offer K ${fr.offerK(DEFAULT_RPC)}, paused ${v.kPaused}) and changes nothing else (H ${v.h}, K ${v.k}, signing H ${fr.signingH(DEFAULT_RPC, null)}, moved ${moved}, stored ${JSON.stringify(await store.get(FORK_RULES_KEY))})`,
+      fr.offerK(DEFAULT_RPC) === null && v.kPaused && v.h === 180_000 && v.k === 175_000 && fr.signingH(DEFAULT_RPC, null) === 180_000 && moved === false && JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }));
+  }
+  {
+    const store = await kept();
+    const noNext = () => { const b = rules({ k: 176_000 }); delete b.next_height; return json(b); };
+    const { fr } = reader(store, { [A1.origin]: noNext, [A2.origin]: noNext });
+    await fr.load();
+    await fr.refresh(DEFAULT_RPC);
+    check("(8) with no next block named, another K pauses offers", fr.view(DEFAULT_RPC).kPaused && fr.view(DEFAULT_RPC).k === 175_000);
+  }
+  {
+    const store = await kept();
+    const { fr } = reader(store, { [A1.origin]: ok(rules({ next: 175_500 })), [A2.origin]: ok(rules({ next: 175_500 })) });
+    await fr.load();
+    await fr.refresh(DEFAULT_RPC);
+    check("(8) honest path: the kept K named again after K is no pause, and offers stand", !fr.view(DEFAULT_RPC).kPaused && fr.offerK(DEFAULT_RPC) === 175_000);
+  }
+  {
+    const store = await kept();
+    const { fr } = reader(store, { [A1.origin]: ok(rules({ h: 182_000, next: 176_000 })), [A2.origin]: ok(rules({ h: 182_000, next: 176_000 })) });
+    await fr.load();
+    const moved = await fr.refresh(DEFAULT_RPC);
+    check(`(8) a moved H with the same K is taken and reported (H ${fr.view(DEFAULT_RPC).h}, moved ${moved}, stored ${(await store.get(FORK_RULES_KEY)).h})`, fr.view(DEFAULT_RPC).h === 182_000 && moved === true && (await store.get(FORK_RULES_KEY)).h === 182_000);
+    const again = await fr.refresh(DEFAULT_RPC);
+    check(`(8) the same answer again is not reported (${again})`, again === false);
+  }
+}
+
+// (9) signing keeps H once the verified tip has reached it
+{
+  const store = memoryStore();
+  await store.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
+  const { fr } = reader(store, { [A1.origin]: ok(rules({ h: 185_000 })), [A2.origin]: ok(rules()) });
+  await fr.load();
+  await fr.refresh(DEFAULT_RPC);
+  check(`(9) the hosts now disagree (${JSON.stringify(fr.view(DEFAULT_RPC).status)}): offers paused (${fr.offerK(DEFAULT_RPC)})`, fr.view(DEFAULT_RPC).status.kind === "differs" && fr.offerK(DEFAULT_RPC) === null);
+  check(`(9) verified tip 180,000 (at the kept H): signing keeps it (${fr.signingH(DEFAULT_RPC, 180_000)}), and at 181,000 (${fr.signingH(DEFAULT_RPC, 181_000)})`, fr.signingH(DEFAULT_RPC, 180_000) === 180_000 && fr.signingH(DEFAULT_RPC, 181_000) === 180_000);
+  check(`(9) verified tip 179,999 or unknown: H is unknown for signing (${fr.signingH(DEFAULT_RPC, 179_999)}, ${fr.signingH(DEFAULT_RPC, null)})`, fr.signingH(DEFAULT_RPC, 179_999) === null && fr.signingH(DEFAULT_RPC, null) === null);
+  const { fr: one } = reader(store, { [A1.origin]: ok(rules()) });
+  await one.load();
+  await one.refresh(DEFAULT_RPC);
+  check(`(9) only the main host answering: the kept H for signing at any tip (${one.signingH(DEFAULT_RPC, 100)}, ${one.signingH(DEFAULT_RPC, 180_500)}), offers stand`, one.view(DEFAULT_RPC).status.kind === "short" && one.signingH(DEFAULT_RPC, 100) === 180_000 && one.signingH(DEFAULT_RPC, 180_500) === 180_000 && one.offerK(DEFAULT_RPC) === 175_000);
+}
+
+// agreement() as a function: the first answer in host order is the reference
+{
+  const a = rulesAnswer(rules()), b = rulesAnswer(rules({ h: 181_000 }));
+  const r = agreement([{ host: A1, reply: a }, { host: A2, reply: b }, { host: B, reply: b }]);
+  check(`agreement: the hosts that differ from the main host's answer are named (${JSON.stringify(r)})`, r.kind === "differs" && JSON.stringify(r.hosts) === JSON.stringify([A2.origin, B.origin]));
+}
+
+// (10) the Wallet
+{
+  const rulesOf = { [A1.origin]: rules(), [A2.origin]: rules() };
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url));
+    if (u.pathname === "/api/rpc/rules" && rulesOf[u.origin]) return json(rulesOf[u.origin]);
+    throw new TypeError("fetch failed");
+  };
+  const tick = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
+  const PW = "correct horse battery staple";
+  setUserHost(null);
+  const store = memoryStore();
+  const w = new Wallet(store);
+  await w.init();
+  await w.create(PW);
+  let builds = 0;
+  w.spvBuildForTest = async () => { builds++; return { prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined }; };
+  w.syncSpv();
+  await w.forkRulesRun;
+  await tick();
+  check(`(10) a refresh that learns H: written (${JSON.stringify(await store.get(FORK_RULES_KEY))})`, (await store.get(FORK_RULES_KEY))?.h === 180_000);
+  w.prewarmSpv();
+  await tick();
+  check(`(10) learning H drops the light client: the next use builds it again (${builds} builds)`, builds === 2);
+  w.syncSpv();
+  await w.forkRulesRun;
+  w.prewarmSpv();
+  await tick();
+  check(`(10) honest path: a refresh that changes nothing keeps the light client (${builds} builds)`, builds === 2);
+  rulesOf[A1.origin] = rules({ h: 182_000 }); rulesOf[A2.origin] = rules({ h: 182_000 });
+  w.syncSpv();
+  await w.forkRulesRun;
+  w.prewarmSpv();
+  await tick();
+  check(`(10) a refresh that moves H drops it again (${builds} builds, H ${(await store.get(FORK_RULES_KEY)).h})`, builds === 3 && (await store.get(FORK_RULES_KEY)).h === 182_000);
+  await w.reset();
+  check(`(10) reset deletes the record (${JSON.stringify(await store.get(FORK_RULES_KEY))}) and forgets it in memory (H ${w.forkRules.view(DEFAULT_RPC).h})`, (await store.get(FORK_RULES_KEY)) === null && w.forkRules.view(DEFAULT_RPC).h === null);
+
+  // a reset while the record's write is held: nothing comes back
+  const raw = memoryStore(), held = [];
+  let holding = false;
+  const hs = { get: (k) => raw.get(k), set: (k, v) => (holding && k === FORK_RULES_KEY ? new Promise((r) => held.push(() => raw.set(k, v).then(r))) : raw.set(k, v)), del: (k) => raw.del(k) };
+  setUserHost(null);
+  const w2 = new Wallet(hs);
+  await w2.init();
+  await w2.create(PW);
+  w2.spvBuildForTest = async () => ({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined });
+  rulesOf[A1.origin] = rules(); rulesOf[A2.origin] = rules();
+  holding = true;
+  w2.syncSpv();
+  await tick();
+  const resetting = w2.reset();
+  await tick();
+  holding = false;
+  for (const run of held.splice(0)) await run();
+  await resetting;
+  await w2.forkRulesRun;
+  check(`(10) a reset while the record's write is held: nothing comes back (${JSON.stringify(await raw.get(FORK_RULES_KEY))})`, (await raw.get(FORK_RULES_KEY)) === null && w2.forkRules.view(DEFAULT_RPC).h === null);
+
+  // init with a release pair that differs from the kept H
+  const s3 = memoryStore();
+  await s3.set(FORK_RULES_KEY, { v: 1, h: 190_000, k: 185_000 });
+  setUserHost(null);
+  const w3 = new Wallet(s3);
+  w3.forkRules = new ForkRules(s3, { release: NAMED });
+  let b3 = 0;
+  w3.spvBuildForTest = async () => { b3++; return { prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }) }; };
+  w3.prewarmSpv();
+  await tick();
+  await w3.init();
+  w3.prewarmSpv();
+  await tick();
+  check(`(10) init with a release pair that differs from the kept H: replaced (${JSON.stringify(await s3.get(FORK_RULES_KEY))}) and the light client dropped (${b3} builds)`, (await s3.get(FORK_RULES_KEY)).h === 180_000 && b3 === 2);
+}
+
+done("forkrules");

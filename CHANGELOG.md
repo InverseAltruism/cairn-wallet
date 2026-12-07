@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The wallet reads the heights of the network's planned post-quantum rules (H, from which they apply, and K, the
+  height key records count from) from `/rules` on Cairn's servers when the popup opens, and keeps them once two
+  machines agree: Cairn's main server and clarvis, or one of them and a server you saved. Besides the two heights it
+  compares the fields that say which rules a server holds, and a server that names another value is a disagreement
+  that pauses new keys. `wallet.cairn-pool.com` is asked only when clarvis is not working, and a saved server only
+  when one of Cairn's two machines is not working (or first, when you chose that), so clarvis gets one more request
+  per popup open, which carries nothing of yours (the privacy policy says so). A node on this computer set as the RPC
+  is asked alone, and its answer is used but not kept. No height is named yet, so nothing changes today; later steps
+  of this release use the heights for key records, the new signature form and the light client's rules. A reset
+  deletes them.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the

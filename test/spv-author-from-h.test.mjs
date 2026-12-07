@@ -1,7 +1,7 @@
 // A record's author from H (cairn docs/Plans/94 section 3.2): the owner of the coin input 0 spends, through csd-crypto
 // recordAuthor with the block's height and H. Below H, or while H is null, the owner's 99-byte signature is still
 // required, so a record that carries anything else there is one whose body a host altered.
-//   (1) the release names no height: PQ_HEIGHT is null, and a production source (no pqHeight) applies it.
+//   (1) the release names no height: forkrules.ts RELEASE_H is null, and a production source (no pqHeight) applies it.
 //   (2) bindSigner: a record whose input 0 carries a 7,889-byte new-form area and spends A's coin is A's from H; below
 //       H, with H null and on a production source, the same record has no author and is an altered body.
 //   (3) from H a signature another key made cannot move the author off the coin's owner; below H it is not-owner.
@@ -15,7 +15,8 @@
 // Run: npx tsx test/spv-author-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
-import { PQ_HEIGHT, bindSigner, bodyAltered, coinAloneAt } from "../src/core/spvbind.ts";
+import { bindSigner, bodyAltered, coinAloneAt } from "../src/core/spvbind.ts";
+import { RELEASE_H } from "../src/core/forkrules.ts";
 import { verifyNameUnion, liveSpvSource } from "../src/core/namespv.ts";
 import { provenOfferPayto } from "../src/core/fillspv.ts";
 import { DEFAULT_API, DEFAULT_RPC } from "../src/core/sources.ts";
@@ -37,7 +38,7 @@ const reader = (pqHeight) => ({ ...(pqHeight === undefined ? {} : { pqHeight }),
 const withSig = (tx, scriptSig) => ({ ...tx, inputs: tx.inputs.map((i, n) => (n === 0 ? { ...i, scriptSig } : i)) });
 
 // (1)
-check(`(1) the release names no height (PQ_HEIGHT ${PQ_HEIGHT})`, PQ_HEIGHT === null);
+check(`(1) the release names no height (RELEASE_H ${RELEASE_H})`, RELEASE_H === null);
 check("(1) a production source (no pqHeight) takes the record's author from its signature at any height",
   !coinAloneAt(reader(), 0) && !coinAloneAt(reader(), 10_000_000) && coinAloneAt(reader(H), H) && !coinAloneAt(reader(H), H - 1));
 

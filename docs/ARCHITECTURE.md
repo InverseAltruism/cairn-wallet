@@ -157,6 +157,27 @@ test/provider-discovery.test.mjs pins the discovery part.
   `first()`) and `removeServer` (popup-only) change the server in memory, call `endpointChanged`, then
   write the key on one chain that stores the server as it is when the write runs, so a removed or replaced server
   never returns from the store (test/user-server-writes.test.mjs); `reset` waits for that chain and deletes the key.
+- `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
+  the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
+  the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, null in this release; csd-codec's `PQ_HEIGHT` and
+  `KEY_RECORDS_FROM` are their source once a vendored bundle carries them), which no server answer replaces and which
+  replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
+  never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` on popup open, unlocked,
+  beside the header sync) reads `/rules` from the hosts of the RPC as the other reads ask them: the main host and
+  clarvis at once, B only when clarvis is not working (no response, a timeout, a 5xx; a 404 or a body that is not the
+  route's comes from the node B serves too), the saved server (whose save check proves mainnet) only when Cairn's
+  answers come from fewer than two machines and one of them is not working, or at once when the user put it first. It
+  takes a pair only when two machines answered (A2 and B are one) and none differs: compared are H, K,
+  `block_rules_from_switch_on`'s header version, time bound, block spacing, signature and coinbase fields and
+  `key_record`; `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
+  exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer; a null or
+  another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
+  block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
+  else. `signingH(rpc, verifiedTip)` keeps the kept H once the verified tip has reached it, whatever the hosts say
+  later; before that a disagreement leaves H unknown (a transaction in the wrong form is refused by the node, nothing
+  moves). A learned or moved H calls `endpointChanged`. `reset` clears it in memory, waits for its write chain and
+  deletes the key. The light client's author rule takes the release's H only (`spvbind.ts`); a server's H reaches it
+  once csd-crypto checks an old-form input 0 at every height.
 - `silence.ts`: the main screen's notice. One stored span, `defaultsFailingSince` { start, last }: askHosts reports how
   each read ended for Cairn's servers (hosts.ts `FOR_NOTICE`); a read every default failed while `navigator.onLine` is
   true extends the span, or starts it when there is none or its last failed read is `SPAN_GAP_MS` (3 days) old; a
@@ -484,7 +505,7 @@ Beside it:
   as a body mismatch (its `txid` field absent or not the id the body hashes to, a hash, address or script not `0x`
   and lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
   repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over csd-crypto `recordAuthor` with the block's
-  height and H, `PQ_HEIGHT`, null while no height is named: the owner of the coin input 0 spends, below H only when
+  height and H, the release's (`forkrules.ts` `RELEASE_PAIR`), null while no height is named: the owner of the coin input 0 spends, below H only when
   input 0 is that owner's signature, test/namespv-fillspv-parity.test.mjs, and from H whatever the signature area
   holds, test/spv-author-from-h.test.mjs; the source's `prevoutTx` returns the spent coin's source transaction, whose
   txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the event
@@ -601,6 +622,7 @@ entry.
   default RPC's second host, https://clarvis.cairn-substrate.com/api/rpc (`hosts.ts`): a read goes there 1.5 s
   (`HEDGE_MS`) after the main host if it has not answered, or at once when it failed; after a main failure or a read
   the second host answered first, the second host is asked first for 60 s (`BACKUP_FIRST_MS`). With both healthy it gets no reads, except
+  `/rules` on each popup open while unlocked (`forkrules.ts`, beside the main host's, and B's only when it is not working),
   `/proposal` after the main host's "no such proposal" (a post or a seal not mined yet, a score-0 attest's target the main host does not know), a
   review gate's balance after a main answer that falls short (the send and token send reviews, the approval window,
   the merge sheet), and a spend selection the main host refused when the main host's mined set (`/utxos-all`, also
@@ -624,8 +646,8 @@ entry.
   `/block/height/<h>` is never cached. The merkle bind checks the body either way (test/block-by-hash.test.mjs).
 - Storage: `unlimitedStorage` because the namespv header store (IndexedDB, 84 bytes per header, about 60 KB per
   chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
-  the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`) and
-  the block it rests on (`spvNodeTipFloorRest`, one height and one hash).
+  the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`), the
+  block it rests on (`spvNodeTipFloorRest`, one height and one hash) and H and K (`forkRules`).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.

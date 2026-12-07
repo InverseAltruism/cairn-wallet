@@ -360,7 +360,8 @@ tip and one more header); each name lookup's name-history read, as the other two
 zone, on the second host's machine), and for a name completed above the release's newest table entry one header at
 the completing height while B is not checked there; a read when the main host and the second host both failed or had not answered within
 1.5 s each (`askHosts`); and, beside the second host, the reads above where one host's answer must not decide alone
-(a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"). With both
+(a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"), and the
+network's rules (`/rules`, `src/core/forkrules.ts`) on a popup open when the second host is not working. With both
 healthy B gets nothing else (test/second-domain-requests.test.mjs, test/second-domain-lift.test.mjs (5)). For a name
 completed above the release's newest table entry, the main host and B agreeing, each checked on the held chain at or
 above the completing height, lift the "only partly verified" line; the second host and B do not, being one machine

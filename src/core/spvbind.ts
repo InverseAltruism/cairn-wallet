@@ -4,6 +4,7 @@
 // Each caller keeps its own failure contract (namespv returns a reason, fillspv throws), so the bind returns its
 // refusal and the caller turns it into that contract.
 import { sighash, recoverSigner as recoverSignerFromScriptSig, recordAuthor, bindBlockBody, paidToFromOutputs, DOMAIN, type BlockHeader, type ProvenAttest, type ProvenPropose, type Tx } from "../vendor/cairnx-spv.js";
+import { RELEASE_PAIR } from "./forkrules.js";
 
 // The all-zeros coinbase outpoint (consensus): a coinbase tx is never a signed cairnx record, so a record whose
 // authenticating input looks like one has no prevout owner to bind against. Kept local because the vendored
@@ -35,13 +36,11 @@ export function recoverSigner(tx: Tx): string | null {
   catch { return null; }
 }
 
-/** H, the height from which a record's author is the owner of the coin input 0 spends whatever its signature area
- *  holds (cairn docs/Plans/94 section 3.2); null while no height is named. It ships in the release: a light verifier
- *  does not take it from a host it reads. */
-export const PQ_HEIGHT: number | null = null;
-
 /** Reads the transaction that created a spent coin; null when no host served one whose txid recomputes to `prevTxid`.
- *  `pqHeight` is H for this reader's chain; absent, PQ_HEIGHT applies (production sources leave it absent). */
+ *  `pqHeight` is H for this reader's chain, from which a record's author is the owner of the coin input 0 spends
+ *  whatever its signature area holds (cairn docs/Plans/94 section 3.2); absent, the release's H applies (forkrules.ts
+ *  RELEASE_PAIR). Production sources leave it absent: a host's H is to reach the author rule only once csd-crypto checks
+ *  an old-form input 0 at every height, so that a low H does not credit an old-form record with a foreign signature. */
 export interface PrevoutReader {
   prevoutTx(prevTxid: string): Promise<Tx | null>;
   readonly pqHeight?: number | null;
@@ -49,7 +48,7 @@ export interface PrevoutReader {
 
 /** Whether a record mined at `height` on `src`'s chain takes its author from the coin alone: at or above H. */
 export function coinAloneAt(src: Pick<PrevoutReader, "pqHeight">, height: number): boolean {
-  const h = src.pqHeight === undefined ? PQ_HEIGHT : src.pqHeight;
+  const h = src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight;
   return h !== null && height >= h;
 }
 
@@ -67,7 +66,7 @@ export type SignerBind = { ok: true; signer: string } | { ok: false; kind: "unsi
  * the refusal to its own contract.
  */
 export async function bindSigner(tx: Tx, src: PrevoutReader, height: number): Promise<SignerBind> {
-  const at = { height, pqHeight: src.pqHeight === undefined ? PQ_HEIGHT : src.pqHeight };
+  const at = { height, pqHeight: src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight };
   const fromH = coinAloneAt(src, height);
   // Below H, a key that signed sighash(tx), not yet bound to the coin; recordAuthor replaces it with the owner or null.
   let signer = fromH ? null : recoverSigner(tx);
