@@ -8,7 +8,7 @@
   above the fee, which pays the network's minimum, and it checked nothing else. When every server asked refused that
   way, the same signed transaction goes once, within the same send, to a server you added, if there is one (not to
   `wallet.cairn-pool.com`, which reaches the same machine as Cairn's second server); if it refuses too, the send reads
-  "The servers ask a higher fee for this payment. Nothing was sent." A refusal by a server that checked the
+  "The fee is too low for this payment. Nothing was sent." A refusal by a server that checked the
   transaction names the reason over a price refusal. Answers without a code, as cairn-node 0.1.17 sends, are read as
   before.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
