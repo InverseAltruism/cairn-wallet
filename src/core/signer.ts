@@ -28,10 +28,6 @@ export interface Spender {
   signing(at: SpendAt): Signing | SignRefusal;
 }
 
-// The frozen signing context captured before a flow's first await: the account slot, its address, its spender and the
-// history key entries must file under. A later switchAccount cannot change what was captured.
-export interface SignerCtx { active: number; addr: string; spender: Spender; histKey: string }
-
 /** What a wallet's spender reads from its wallet. */
 export interface SpenderHost {
   /** H as the kept or released rules name it, before any tip is read; null when none is named. */

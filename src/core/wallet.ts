@@ -9,7 +9,7 @@ import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
-import { spenderOf, type Binding, type SignerCtx, type SpenderHost } from "./signer.js";
+import { spenderOf, type Binding, type Spender, type SpenderHost } from "./signer.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
 import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
@@ -80,6 +80,9 @@ export const AUTO_LOCK_MS = 15 * 60 * 1000; // 15 min
 /** The least time between two reads of the network's rules (forkrules.ts) in one worker. */
 export const RULES_GAP_MS = 10 * 60_000;
 
+// The frozen signing context captured before a flow's first await: the account slot, its address, its spender and the
+// history key entries must file under. A later switchAccount cannot change what was captured.
+interface SignerCtx { active: number; addr: string; spender: Spender; histKey: string }
 // Shared refusal for a signer mismatch detected at the sign tick (mirrors the background's
 // pre-dispatch M5 guard copy; same machine code, WALLET-ERROR-CODES.md).
 // The name a popup send resolved its recipient from, for its history row: a plain .csd name, lower-cased, else nothing.
