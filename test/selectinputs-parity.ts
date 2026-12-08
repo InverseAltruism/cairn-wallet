@@ -1,11 +1,11 @@
-// Coin selection runs csd-tx's selectInputs from the vendored bundle; spendableCoins (src/core/node.ts) is
+// Coin selection runs csd-tx's selectInputs from the vendored bundle; spendableCoins (src/core/coinverify.ts) is
 // the wallet's standalone spendability set and must accept exactly the coins selectInputs accepts. The
 // expectations below are a neutral oracle: largest-first greedy, non-coinbase preference with coinbase
 // fallback, maturity, duplicate and garbage hardening, the exclude key contract (lower-case `txid:vout`,
 // a key with or without `0x` matches either spelling, a mixed-case key matches nothing) and the null cases.
 // Run: npx tsx test/selectinputs-parity.ts
 import { selectInputs } from "../src/vendor/cairnx-spv.js";
-import { spendableCoins, opKey } from "../src/core/node.js";
+import { spendableCoins, opKey } from "../src/core/coinverify.js";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("selectinputs-parity");

@@ -6,7 +6,7 @@
 // Run: npx tsx test/feecap-parity.test.mjs   (offline)
 import { readFileSync } from "node:fs";
 import { feeCap, MAX_FEE_BACKSTOP, MAX_FEE_INPUT_FRACTION } from "@inversealtruism/csd-tx";
-import { proportionalFeeCap } from "../src/core/node.ts";
+import { proportionalFeeCap } from "../src/core/txvalidate.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("the wallet's proportional fee cap equals csd-tx feeCap:");

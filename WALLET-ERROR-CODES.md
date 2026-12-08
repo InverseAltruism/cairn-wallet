@@ -11,7 +11,7 @@ The provider resolves an envelope `{ok, result|error, code?}`. Tx methods (`send
 `propose`, `attest`, `fillOffer`, ...) nest their own `SubmitResult`
 `{ok, txid|error, sighashMatch, code?}` inside `result`. Through 0.2.53 only the OUTER
 envelope carried a `code`. **As of 0.2.54 the nested `SubmitResult` also carries a `code`**
-on every `{ok:false}` (the builder refusals from `src/core/node.ts` and the `fillOffer`
+on every `{ok:false}` (the builder refusals from `src/core/node.ts`, `coinverify.ts` and `txvalidate.ts` and the `fillOffer`
 preflight in `src/core/fillpreflight.ts`). The addition is purely additive: the human `error`
 strings are byte-unchanged, and a consumer that still matches the string keeps working.
 See "Nested SubmitResult codes" below.

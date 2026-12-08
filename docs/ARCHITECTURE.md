@@ -74,30 +74,30 @@ test/readonly-no-touch.test.mjs).
 - A `signinWithCsd` request is checked before it is queued by `siwcParamsRefusal` (`src/core/siwcparams.ts`, the
   wallet's sign-in parameter rules; `signInWithCsd` signs through the same `siwcMessageFor`): one the wallet would
   refuse is answered `BAD_REQUEST` with no window (test/siwc-prequeue.test.mjs). A `propose` is checked by
-  `node.ts` `proposeRefusal`, the function `node.propose` refuses with (payload hash, expiry, the domain and uri
+  `txvalidate.ts` `proposeRefusal`, the function `node.propose` refuses with (payload hash, expiry, the domain and uri
   types, their consensus byte caps and surrogates, the fee checks that need no coins and the proposal minimum, the
   outputs and the zero address), and a `sealClaim` by `signfields.ts` `sealFields`, which `wallet.sealClaim` signs
   from, and `proposeFeeRefusal`; one the signer would refuse is answered `BAD_REQUEST` with no window and no queue
   slot (test/propose-prequeue.test.mjs). A proposal or a seal in the key-record domain `csd.key` is the one pre-queue
-  refusal with its own code, `KEY_RECORD_REFUSED` (no parameter fixes it), from `node.ts` `keyRecordRefusal`, which
-  the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields` gives
-  and `wallet.sealClaim` signs; `wallet.sealClaim` and `wallet.cairnPost` refuse it before any read
+  refusal with its own code, `KEY_RECORD_REFUSED` (no parameter fixes it), from `txvalidate.ts` `keyRecordRefusal`,
+  which the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields`
+  gives and `wallet.sealClaim` signs; `wallet.sealClaim` and `wallet.cairnPost` refuse it before any read
   (test/key-record-refused.test.mjs). The fee and zero-address helpers are the ones `assembleValueTx` and
   `buildSignSubmit` run; the 10% fee cap needs the selected coins and runs only there. A `send` is checked by
-  `node.ts` `sendRefusal` and a `fillOffer` by `fillpreflight.ts` `fillRefusal`, which run the checks `node.send`,
+  `txvalidate.ts` `sendRefusal` and a `fillOffer` by `fillpreflight.ts` `fillRefusal`, which run the checks `node.send`,
   `node.sendMany` and `node.fillOffer` run before they select a coin (the outputs and their caps of 500 and 100, an
-  element that is not an object, the amount, the fee checks that need no coins, the zero address) and, for a fill,
-  the preflight's checks that read nothing (the target's shape, output values that are integer numbers); one the
-  signer would refuse is answered `BAD_REQUEST` the same way (test/send-fill-prequeue.test.mjs). An `attest` is
-  checked by `fillpreflight.ts` `attestRequestRefusal` (as a fill at the token-fill confidence, else `node.ts`
-  `attestRefusal`, which `node.attest` runs), and a `revealClaim` by `signfields.ts` `revealFields`. The engine reads
-  an id or address only from a string, and the readers in `signfields.ts` name a score, confidence or seal txid that
-  is a JSON object or list in `shape`, which the pre-queue check and the signer both refuse
+  element that is not an object, the amount, the fee checks that need no coins, the zero address) and, for a fill, the
+  preflight's checks that read nothing (the target's shape, output values that are integer numbers); one the signer
+  would refuse is answered `BAD_REQUEST` the same way (test/send-fill-prequeue.test.mjs). An `attest` is checked by
+  `fillpreflight.ts` `attestRequestRefusal` (as a fill at the token-fill confidence, else `txvalidate.ts`
+  `attestRefusal`, which `node.attest` runs), and a `revealClaim` by `signfields.ts` `revealFields`. The engine reads an
+  id or address only from a string, and the readers in `signfields.ts` name a score, confidence or seal txid that is a
+  JSON object or list in `shape`, which the pre-queue check and the signer both refuse
   (test/request-shape-prequeue.test.mjs). The chain lives in `src/core/prequeue.ts` `prequeueRefusal`, which
   `queueDappRequest` calls; every method on the allowlist is in it or takes no parameters, and a seeded fuzz finds no
-  request that passes it and makes the approval window's paint throw (test/request-shape-fuzz.test.mjs). Every
-  pre-queue check is a function of the request's parameters (and, for a sign-in, the origin): it reads nothing and
-  waits for nothing, so its answer carries no wallet state.
+  request that passes it and makes the approval window's paint throw (test/request-shape-fuzz.test.mjs). Every pre-queue
+  check is a function of the request's parameters (and, for a sign-in, the origin): it reads nothing and waits for
+  nothing, so its answer carries no wallet state.
 - `spentTxids` and `inputs` on a submit result are internal: `resolvePending` strips both before a page receives the
   result.
 - The approval window's answer from `resolvePending` carries a refusal's `code`, `reason` and `feeCap`, the fields its
@@ -393,22 +393,26 @@ claim in the name's verdict, and its own answer one beside a differing default's
 keeps its own path. The "still not included" notice is raised only on a status reading at the
 tip and cleared only by the row settling; the proofs of open rows the main host cannot settle run at once.
 
-### The send engine (`node.ts`)
+### The send engine (`node.ts`, `coinverify.ts`, `txvalidate.ts`)
 
-`assembleValueTx` is the single chokepoint for every value tx, in this order:
+`node.ts` reads the coin lists and runs a spend across the hosts; `coinverify.ts` holds the per-coin source checks,
+the skip caches, one host's selection (`selectOnHost`, `mergeOnHost`) and the spendability predicate
+(`spendableCoins`); `txvalidate.ts` holds the checks of a request that need no coins (outputs, fees, the zero
+address, a proposal's and an attest's fields). `assembleValueTx` (`node.ts`) is the single chokepoint for every value
+tx, in this order:
 
 1. fee > 0, flat `MAX_FEE` = 100 CSD, zero-address refusal;
 2. `selectVerified`, then csd-tx's `selectInputs` from the vendored bundle (greedy largest-first, `MAX_TX_INPUTS` =
    512 from csd-codec; one coin served in two txid spellings is one coin);
-3. `verifyInputValues`: fetch each source tx and recompute its txid with the consensus codec, in a bounded pool
-   (`VERIFY_CONCURRENCY` = 8) with a decisive short-circuit. Verdicts: number, notfound, transient, tamper, horizon,
-   unrepresentable. "horizon" is classified only on the node's exact 503 plus body code `SCAN_HORIZON`, so a
+3. `verifyInputValues` (`coinverify.ts`): fetch each source tx and recompute its txid with the consensus codec, in a
+   bounded pool (`VERIFY_CONCURRENCY` = 8) with a decisive short-circuit. Verdicts: number, notfound, transient, tamper,
+   horizon, unrepresentable. "horizon" is classified only on the node's exact 503 plus body code `SCAN_HORIZON`, so a
    cold-index window skips coins instead of refusing the spend (test/ghostcoin.test.mjs). "unrepresentable" is
    classified on the raw body before the txid recompute when a serialized number cannot survive `JSON.parse` exactly
    (test/unrepresentable-coin.test.mjs). Both are skipped per coin like notfound and add no rung to the decisive
    tamper/transient fold; all three skip classes are remembered for the session (`ghostSeen`, `horizonSeen`,
-   `unrepSeen`, 120 s, 2,048 each), keyed by host and outpoint, so a retry on the same host starts without the coins
-   an attempt already skipped and another host checks them again;
+   `unrepSeen`, 120 s, 2,048 each), keyed by host and outpoint, so a retry on the same host starts without the coins an
+   attempt already skipped and another host checks them again;
 4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only,
    and `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
    read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear; a node's `code`,
@@ -721,14 +725,14 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
 
 Not exhaustive. Counts are left to the commands, so this list does not go stale with each release.
 
-- Files over 800 lines: `src/core/wallet.ts`, `src/core/namespv.ts`, `src/core/node.ts`, `src/popup/clearsign.ts`,
+- Files over 800 lines: `src/core/wallet.ts`, `src/core/namespv.ts`, `src/popup/clearsign.ts`,
   `src/popup/popup.css`, and the third-party `src/popup/qr/qrcodegen.ts`, which tsc does not check (`@ts-nocheck` in
   its local banner: `noUncheckedIndexedAccess` would need edits to upstream code). List them with
   `git ls-files src | grep -E '\.(ts|css|html)$' | grep -v '^src/vendor/' | xargs wc -l | awk '$1>800 && $2!="total"'`.
 - Copies kept in step by hand where the standard prefers an import:
-  - the fee cap in `src/core/node.ts` (`proportionalFeeCap`): the vendored bundle does not export csd-tx's `feeCap`,
-    and test/feecap-parity.test.mjs compares the two against the pinned csd-tx over the totals it prints; adding
-    `feeCap` to the export list of `scripts/build-spv-vendor.sh` at the next re-vendor retires it;
+  - the fee cap in `src/core/txvalidate.ts` (`proportionalFeeCap`): the vendored bundle does not export csd-tx's
+    `feeCap`, and test/feecap-parity.test.mjs compares the two against the pinned csd-tx over the totals it prints;
+    adding `feeCap` to the export list of `scripts/build-spv-vendor.sh` at the next re-vendor retires it;
   - the field checks `src/core/siwc.ts` shares with csd-siwc (KEEP-IN-SYNC comment);
   - `src/core/csdtx.ts` calls itself the browser twin of the server codec and carries no marker; the golden vectors in
     `test/selftest.ts` pin it;

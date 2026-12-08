@@ -83,7 +83,7 @@ const FEE_WARN = 5n * 100_000_000n;
 // balances through fmtBalance; both are re-exported here for the popup and the approval window.
 export { fmtCsd, fmtBalance };
 // A base-unit number for the window's sums and balance-after math, read with csdBase like the rows (fmtCsd) and the
-// engine (node.ts validateOutputs): a value the rows print as "invalid amount" counts 0, and the engine refuses it.
+// engine (txvalidate.ts validateOutputs): a value the rows print as "invalid amount" counts 0, and the engine refuses it.
 export function baseVal(raw: unknown): number { const b = csdBase(raw); return b !== null && b <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(b) : 0; }
 // The zero address is the un-spendable burn sink (and, on an nset, the V23 "un-point" sentinel).
 // 0x-OPTIONAL by design: resolver/record fields can carry bare-hex, and the stricter 0x-required
@@ -104,7 +104,7 @@ export function truncLoud(s: unknown, cap: number): string {
 
 // The display caps for the on-chain domain and uri are the consensus byte caps (the vendored MAX_DOMAIN_BYTES and
 // MAX_URI_BYTES). A valid field of n UTF-8 bytes has at most n characters, so a character cap at the byte cap never
-// truncates a valid field; the wallet refuses a longer one before it is queued (node.ts proposeRefusal).
+// truncates a valid field; the wallet refuses a longer one before it is queued (txvalidate.ts proposeRefusal).
 
 // W8 + F12 (B5g): token amounts on the popup's own send surfaces render BOTH scales, single-sourced here.
 // The human-scaled number rides resolver-served `decimals` (untrusted: a decimals lie rescales it by up to

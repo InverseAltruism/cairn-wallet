@@ -18,7 +18,8 @@
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { confirmedUtxos, opKey } from "../src/core/node.ts";
+import { confirmedUtxos } from "../src/core/node.ts";
+import { opKey } from "../src/core/coinverify.ts";
 import { inclusionMark } from "../src/core/inclusion.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";

@@ -8,6 +8,7 @@ import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normal
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
+import { keyRecordRefusal } from "./txvalidate.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
 import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
@@ -963,9 +964,9 @@ export class Wallet {
   }
 
   // A post or a seal in the planned key-record topic is refused before any read or key use, with node.propose's own
-  // refusal (node.ts keyRecordRefusal), so the answer comes at once and offline; node.propose still checks it again.
+  // refusal (txvalidate.ts keyRecordRefusal), so the answer comes at once and offline; node.propose still checks it again.
   private keyRecordRefused(domain: unknown): node.SubmitResult | null {
-    const key = node.keyRecordRefusal(domain);
+    const key = keyRecordRefusal(domain);
     return key ? { ok: false, error: key.error, sighashMatch: false, code: key.code } : null;
   }
 

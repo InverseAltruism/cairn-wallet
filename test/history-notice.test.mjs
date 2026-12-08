@@ -95,7 +95,7 @@ const reconcile = async () => { leaveWindows(); TIP++; await hist.pendingMerge([
 // (4) whose coin set it is: a user's server's set is no evidence, another default's only while the main host gave the
 // row no reading, and a maybe or noticed row is settled only by the main host or a proof
 {
-  const { opKey } = await import("../src/core/node.ts");
+  const { opKey } = await import("../src/core/coinverify.ts");
   const U = { origin: "http://127.0.0.1:21", clearsMarks: false, role: "user" };
   const A2H = { origin: "https://clarvis.cairn-substrate.com", clearsMarks: false, role: "default" };
   const IN = "0x" + "e0".repeat(32);
