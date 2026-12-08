@@ -1,13 +1,15 @@
 // The popup's caution before a spend signs by a held height below the upgrade (popup-bridge.ts call, popup-dom.ts
 // msgChoice), on the real popup.ts against a fake DOM and a scripted background: a spend answered HEIGHT_UNCONFIRMED
 // shows [SIGN_HELD] in the status line with "Send anyway" and "Cancel" and signs nothing until "Send anyway", which
-// starts the same call through "heldHeight"; "Cancel" reads [R7]. A CSD send and a token send take the same path.
+// starts the same call through "heldHeight"; "Cancel", or any other write to the status line while it is open, reads
+// [R7]. A CSD send and a token send take the same path.
 // RED-FIRST: call() returning the first answer as it is shows the caution as a refusal with no button and never calls
-// heldHeight.
+// heldHeight; endChoice answering yes by default signs on any other status write.
 // Run: npx tsx test/held-caution-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
 import { SENTENCES } from "../src/popup/sentences.ts";
+import { busy, msg } from "../src/popup/popup-dom.ts";
 
 const { check, done } = checker("the popup asks before a spend by a held height:");
 const { byId } = installFakeDom({ autoCreate: true });
@@ -71,4 +73,13 @@ await tokenSend();
 check(`a token send: the same caution (${text().slice(0, 40)})`, text().includes(SENTENCES.SIGN_HELD.text) && held.length === 1);
 await button("Send anyway").click(); await flush(); await flush();
 check(`a token send: "Send anyway" starts cairnxTransfer through heldHeight (${JSON.stringify(held.at(-1)?.[0])})`, held.length === 2 && held[1][0] === "cairnxTransfer");
+// any other write to the status line while the caution is open (a msg() line, a busy() spinner) answers it "no": the
+// send reads [R7] and heldHeight is never called
+for (const [label, write] of [["a msg() line", () => msg("Copied")], ["a busy() spinner", () => busy("Loading…")]]) {
+  const before = held.length, asked = calls.filter((c) => c === "heldHeight").length;
+  await csdSend();
+  check(`${label} while the caution is open: the caution shown first (${text().slice(0, 30)})`, text().includes(SENTENCES.SIGN_HELD.text));
+  write(); await flush(); await flush();
+  check(`${label} while the caution is open: the send reads [R7], heldHeight never called (${text().slice(0, 30)})`, text().includes(SENTENCES.R7.text) && held.length === before && calls.filter((c) => c === "heldHeight").length === asked);
+}
 done();

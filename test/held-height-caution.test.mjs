@@ -6,6 +6,8 @@
 //   (2) the popup's send: nothing signed; "heldHeight" with "send" signs it; the next send asks again; "heldHeight"
 //       takes only a spend method.
 //   (3) paired: a server's tip read, the same send signs at once, with no caution.
+//   (4) the window closed while the approved spend was in flight: the page is answered APPROVAL_CLOSED, nothing is
+//       queued behind no window, nothing signed.
 // RED-FIRST: the held tip deciding whatever its height (signer.ts spendContext) signs in (1) and (2) without the
 // click; resolvePending's requeue removed answers the page with the caution in (1); the "heldHeight" case removed
 // leaves (2)'s second call unknown.
@@ -27,7 +29,7 @@ const chrome = {
   storage: { local: { get: async (k) => ({ [k]: structuredClone(mem.get(k)) }), set: async (o) => { for (const k of Object.keys(o)) mem.set(k, structuredClone(o[k])); }, remove: async (k) => { mem.delete(k); } } },
   alarms: { create: () => undefined, onAlarm: { addListener: () => undefined } },
   action: { setBadgeText: () => undefined },
-  windows: { create: (_o, cb) => cb?.({ id: 77 }), update: () => undefined, onRemoved: { addListener: () => undefined } },
+  windows: { create: (_o, cb) => cb?.({ id: 77 }), update: () => undefined, onRemoved: { addListener: (fn) => { chrome.closed = fn; } } },
 };
 globalThis.chrome = chrome;
 globalThis.__CAIRN_TEST__ = true;
@@ -35,11 +37,12 @@ globalThis.__CAIRN_TEST__ = true;
 const H = 50_000;
 const COIN = mkCoin(25e8);
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
-let tip = null, submits = 0;
+let tip = null, submits = 0, gate = null;
 globalThis.fetch = async (url) => {
   const u = String(url);
   if (!u.startsWith(DEFAULT_RPC + "/")) throw new TypeError("only the main host answers in this file");
   if (u.endsWith("/tx/submit")) { submits++; return json(200, { ok: true, txid: "0x" + "ab".repeat(32), err: null }); }
+  if (u.includes("/utxos/") && gate) await gate;
   if (u.includes("/utxos/")) return json(200, { confirmed_balance: COIN.coin.value, utxos: [COIN.coin] });
   if (u.endsWith("/tip")) return tip === null ? json(503, {}) : json(200, { height: tip });
   return txReply(u, [COIN]) ?? json(404, {});
@@ -93,5 +96,24 @@ const RCPT = "0x" + "11".repeat(20);
   const before = submits;
   const r = (await popup("send", RCPT, 1e8, 1_000_000)).result;
   check(`(3) honest: a server gives its tip: sent at once, no caution (${r.ok ? "ok" : r.code})`, r.ok === true && submits === before + 1);
+}
+// (4)
+{
+  tip = null;
+  const before = submits;
+  let release;
+  gate = new Promise((r) => { release = r; });
+  const page = { reply: undefined };
+  chrome.listener({ kind: "dapp", method: "send", params: { to: RCPT, amount: 1e8, fee: 1_000_000 } }, { origin: ORIGIN, url: ORIGIN + "/" }, (r) => { page.reply = r; });
+  await settle();
+  const req = (await popup("pending")).result.filter((x) => x.method === "send").at(-1);
+  const answer = popup("resolve", req.id, true, ME);
+  await settle();
+  chrome.closed(77);                                // the window closes while the spend reads its coins
+  release(); gate = null;
+  const win = (await answer).result;
+  await settle();
+  const left = (await popup("pending")).result.length;
+  check(`(4) the window closed during the spend: the page gets APPROVAL_CLOSED, nothing queued, nothing signed (${page.reply?.code}, ${win?.code}, ${left} queued)`, page.reply?.ok === false && page.reply.code === "APPROVAL_CLOSED" && left === 0 && submits === before);
 }
 done();

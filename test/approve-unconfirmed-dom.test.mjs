@@ -1,7 +1,8 @@
 // The approval window's reservation confirm step, driven through the REAL src/popup/approve.ts against the element
 // registry in helpers/approve-dom.mjs. When the worker answers RESERVATION_UNCONFIRMED (the request stays queued),
 // the window repaints the request with the warning and relabels its buttons "Sign anyway" / "Cancel"; "Sign anyway"
-// re-sends the approval with an acknowledgement bound to (request id, fclaim txid); "Cancel" rejects.
+// re-sends the approval with an acknowledgement bound to (request id, fclaim txid); "Cancel" rejects. (6) holds the
+// held height's caution (HEIGHT_UNCONFIRMED) to the same gate: no acknowledgement from a paint without it.
 //
 // RED-FIRST: drop the `ack` argument from the resolve call in approve.ts resolve() and (2) fails.
 // PAIRED HONEST PATH: (4) a fill the worker signs on the first approval shows no warning and one resolve call.
@@ -198,5 +199,42 @@ await click("btn-approve");
 assert.deepEqual(calls[n8][4], { requestId: "m3", fclaimTxid: FC }, "(5d) Sign anyway from the warning paint carries the acknowledgement");
 console.log("  ok (5d) a warning-less paint after the outcome sends no acknowledgement");
 
-console.log("approve-unconfirmed-dom: 9 passed, 0 failed");
+// (6) the same gate on the held height's acknowledgement (HEIGHT_UNCONFIRMED, src/core/signer.ts HELD_BELOW_H): the
+// caution outcome has landed (rs(id).heldCaution is set) while the window still shows an armed, caution-less paint of
+// the same page's send; a click on that Approve sends no acknowledgement. Only the `warnedFor` check stops it.
+//   RED-FIRST: make approve.ts resolve() take `rs(id).heldCaution` without the `warnedFor === id` check and (6) fails.
+const send = (id) => ({ id, method: "send", origin: "https://dapp.example", params: { to: "0x" + "aa".repeat(20), amount: 1e8, fee: 1_000_000 } });
+const HELD = { done: false, ok: false, code: "HEIGHT_UNCONFIRMED", error: "couldn't read the network's height" };
+state.pending = [send("h1")];
+answer = () => { state.pending = []; return { done: true, ok: true, txid: "0x" + "aa".repeat(32) }; };
+await tick(); await armed();
+assert.deepEqual(labels(), ["Approve", "Reject"], "(6) setup");
+answer = () => { const d = defer(); heldResolve = d; return d.p; };
+await click("btn-approve");                        // the first approval is in flight
+handlers.pending = () => { const d = defer(); heldPending = d; return d.p; };
+void tick(); await flush(20);                      // a poll started after the click waits on its pending reply
+heldPending.r([send("h1")]); await flush(20);     // the worker re-queued the request; the poll paints it ordinarily
+handlers.pending = realPending;
+state.pending = [send("h1")];
+handlers.status = () => new Promise(() => undefined);    // the busy worker: the caution repaint's status read hangs
+heldResolve.r({ ...HELD });
+await flush(20); await armed();
+assert.deepEqual(labels(), ["Approve", "Reject"], "(6) the caution-less paint is still shown");
+assert.equal(registry.get("btn-approve").disabled, false, "(6) and its Approve is armed");
+const n9 = calls.length;
+answer = () => ({ ...HELD });
+await click("btn-approve");
+assert.equal(calls.length, n9 + 1, "(6) the click reached the worker");
+assert.equal(calls[n9][4], undefined, "(6) a click on the caution-less paint carries no acknowledgement");
+// Paired honest path: once the worker answers, the caution is painted and Send anyway carries the acknowledgement.
+handlers.status = realStatus;
+await tick(); await armed();
+assert.deepEqual(labels(), ["Send anyway", "Cancel"], "(6) the caution is painted once the worker answers");
+const n10 = calls.length;
+answer = () => { state.pending = []; return { done: true, ok: true, txid: "0x" + "ad".repeat(32) }; };
+await click("btn-approve");
+assert.deepEqual(calls[n10][4], { requestId: "h1", heldHeight: true }, "(6) Send anyway from the caution paint carries the acknowledgement");
+console.log("  ok (6) a caution-less paint after the held-height outcome sends no acknowledgement");
+
+console.log("approve-unconfirmed-dom: 10 passed, 0 failed");
 process.exit(0);
