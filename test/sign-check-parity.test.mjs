@@ -42,6 +42,10 @@ const CASES = [
   ["a later input in the new form", 2, (d, n) => { const a = honest.signInputs(d, n); return [a[0], a[0]]; }, "later-input-not-same"],
   ["input 0 in the old form", 2, (d, n) => curveSigner(privkey).signInputs(d, n), "old-form-on-bound-address"],
   ["input 0 in the same form", 2, (d, n) => { const a = honest.signInputs(d, n); return [a[1], a[1]]; }, "first-input-form"],
+  ["input 0 one byte short", 2, (d, n) => { const a = honest.signInputs(d, n); return [a[0].slice(0, -2), a[1]]; }, "area-length"],
+  ["input 0 at the new form's length with tag 03", 2, (d, n) => { const a = honest.signInputs(d, n); return ["0x03" + a[0].slice(4), a[1]]; }, "first-input-form"],
+  ["input 2 in the old form", 3, (d, n) => { const a = honest.signInputs(d, n); return [a[0], a[1], curveSigner(privkey).signInputs(d, 1)[0]]; }, "later-input-not-same"],
+  ["input 3 in the new form", 4, (d, n) => { const a = honest.signInputs(d, n); return [a[0], a[1], a[2], a[0]]; }, "later-input-not-same"],
 ];
 for (const [name, inputs, make, refusal] of CASES) {
   let areas = [];

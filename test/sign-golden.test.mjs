@@ -1,7 +1,7 @@
 // The old signature form, byte for byte: the bodies a send, a three-input sendMany, a propose, a propose with an
 // output, an attest and a consolidate submit through the real Wallet, and an offer fill through the engine's fillOffer
-// with the wallet's key (the Wallet's fill runs a preflight against the offer service first), from one recovery phrase
-// and one set of coins, hashed. The digests were recorded on the engine before the post-quantum signer
+// with the Wallet's spender (the Wallet's fill runs a preflight against the offer service first), from one recovery
+// phrase and one set of coins, hashed. The digests were recorded on the engine before the post-quantum signer
 // (src/core/signer.ts) existed; with no fork height named every spend must still submit those bytes, and the signer
 // adds no request (no `/tip` read while H is null).
 // Run: npx tsx test/sign-golden.test.mjs   (offline)
@@ -12,7 +12,6 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { mkCoin } from "./_coin.ts";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
-import { deriveAccount } from "../src/core/account.ts";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
 
@@ -42,7 +41,8 @@ try {
     consolidate: [[mkCoin(1e8, 4), mkCoin(2e8, 5), mkCoin(3e8, 6)], (w) => w.consolidate(1e6)],
     proposeWithOutput: [[mkCoin(5e8, 7), mkCoin(7e8, 8)], (w) => w.propose({ domain: "cairnx:v1", payloadHash: "0x" + "cd".repeat(32), uri: "cx:nrenew:abc", expiresEpoch: 9100, fee: 25_000_000, outputs: [{ to: RCPT3, value: 6e8 }] })],
     attest: [[mkCoin(5e8, 9)], (w) => w.attest({ proposalId: PID, score: 7, confidence: 3, fee: 5_000_000 })],
-    fill: [[mkCoin(9e8, 10), mkCoin(2e8, 11)], () => node.fillOffer(DEFAULT_RPC, { proposalId: PID, score: 100, confidence: 1, outputs: [{ to: RCPT, value: 10e8 }, { to: RCPT3, value: 1e7 }], fee: 5_000_000 }, deriveAccount(PHRASE, 0).privkey, () => null)],
+    // the Wallet's own spender (its private captureSigner, as fillOffer captures it), with no offer preflight
+    fill: [[mkCoin(9e8, 10), mkCoin(2e8, 11)], (w) => node.fillOffer(DEFAULT_RPC, { proposalId: PID, score: 100, confidence: 1, outputs: [{ to: RCPT, value: 10e8 }, { to: RCPT3, value: 1e7 }], fee: 5_000_000 }, w.captureSigner().spender, () => null)],
   };
   for (const [name, [coins, act]] of Object.entries(runs)) {
     const s = stub(coins);
