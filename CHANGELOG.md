@@ -7,6 +7,12 @@
 - The README now matches the shipped wallet: the name check reads Cairn's three default hosts and a server you saved, reads
   are hedged at 1.5 seconds and fail over to the other hosts, and Settings saves a remote server and has no Cairn API or
   CairnX API fields. No code change.
+- The vendored csd-sdk bundles are rebuilt on the published packages (csd-codec 0.1.22, csd-crypto 0.1.25, csd-light
+  0.1.31, csd-client 0.1.24, csd-tx 0.1.28, cairnx-core 0.2.14, csd-slh 0.1.1); no package comes from a local pack.
+  csd-slh's bundle names the package's whole surface, its transaction signer and the node's transaction rules
+  included; nothing imports it yet. With no fork height named nothing changes in what the wallet signs or accepts.
+  Where a height is named, a record whose first input carries the old signature form is checked against its coin
+  owner's signature at every height, as csd-crypto now rules; only the new form takes its author from the coin alone.
 - The wallet reads the heights of the network's planned post-quantum rules (H, from which they apply, and K, the
   height key records count from) from `/rules` on Cairn's servers when its main screen loads, and keeps them once two
   machines agree: Cairn's main server and clarvis, or one of them and a server you saved. Besides the two heights it
@@ -58,6 +64,18 @@
   call too.
 - The test of the foreground gate counts every use of `netFetch` and `netFetchUntil` outside the gate, a fetch passed
   on as a value included; the rules read's and the server save check's defaults are listed with their reasons.
+- The wallet vendors csd-slh, the SLH-DSA signer of the network's planned post-quantum rules, as a second bundle,
+  `src/vendor/csd-slh.js`, built by `scripts/build-spv-vendor.sh` and checked by `npm run verify:vendor` like the
+  first. Nothing imports it yet. The bundle carries `@noble/post-quantum` 0.7.1 and the `@noble` 2.x line, which npm
+  installs nested beside the wallet's `@noble` 1.x, so `src/vendor/PROVENANCE.json` pins every package directory it
+  holds by its `package-lock.json` path, version and integrity; the gate refuses `@noble/ciphers` or any other
+  third-party package, a directory the lockfile does not install, a directory holding another package than its path
+  names (an npm alias), a package from anywhere but its registry tarball, and a duplicate copy npm would not have
+  made. `THIRD-PARTY-LICENSES.txt` lists the bundle's packages with their MIT notices, and the build aborts if the
+  signer's code reaches the popup, the approval window or any file they load. The dev shim, which drives a local
+  Wallet only outside the extension, now loads the Wallet when it runs rather than when it loads, so the Wallet is a
+  file of its own in the package.
+
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the

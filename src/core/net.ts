@@ -4,20 +4,21 @@
 // outside it (scripts/check-net.mjs); connect-src admits any https host, so what that check cannot see is kept out by
 // review alone.
 import { isLoopbackUrl, originAllowed } from "./sources.js";
-import { CsdClient } from "../vendor/cairnx-spv.js";
+import { CsdClient, DEFAULT_MAX_RESPONSE_BYTES } from "../vendor/cairnx-spv.js";
 
 // The outer timeout must sit above the inner worst case: the cairn proxy's failover chain takes up to 4 s (the routed
 // backend) plus 6 s (the fallback), so an 8 s abort raced it and turned a one-backend outage into VERIFY_UNAVAILABLE
 // on every read. A submit is longer: the node can be busy validating a 512-input transaction.
 export const GET_TIMEOUT_MS = 12_000;
 export const POST_TIMEOUT_MS = 20_000;
-/** A remote host's body is read to at most this many bytes, the vendored client's own cap. A node on this computer has
- *  no cap unless the caller names one: an unbounded local node's coin list can pass it (85,000 coins are 16.1 MiB). */
+/** A remote host's body is read to at most this many bytes, half the vendored client's default, which is a block's
+ *  cap. A node on this computer has no cap unless the caller names one: an unbounded local node's coin list can pass it
+ *  (85,000 coins are 16.1 MiB). */
 export const CAP_BYTES = 16 * 1024 * 1024;
-/** A block body's cap, through netFetch and the vendored client alike: four times the largest block from H (8 MiB, the
- *  node's MAX_BLOCK_BYTES_PQ), whose `/block` JSON writes each byte as two hex digits and adds the framing of every
- *  transaction, input and output. */
-export const BLOCK_CAP_BYTES = 32 * 1024 * 1024;
+/** A block body's cap, through netFetch and the vendored client alike: csd-client's default, four times the largest
+ *  block from H (8 MiB, the node's MAX_BLOCK_BYTES_PQ), whose `/block` JSON writes each byte as two hex digits and adds
+ *  the framing of every transaction, input and output. */
+export const BLOCK_CAP_BYTES: number = DEFAULT_MAX_RESPONSE_BYTES;
 
 /** origin: refused before it left. transport: no response, a refused redirect included (the platform rejects it as it
  *  rejects a lost connection). timeout: no whole response within the timeout. redirect: declared for the host table;

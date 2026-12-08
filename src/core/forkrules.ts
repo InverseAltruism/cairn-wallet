@@ -6,12 +6,12 @@
 import type { Store } from "./storage.js";
 import { NetError, netFetch, type NetFetch } from "./net.js";
 import { DEFAULT_RPC, RPC_PATH, first, hostList, isLoopbackUrl, routeOf, serving, type Host } from "./sources.js";
+import { KEY_RECORDS_FROM, PQ_HEIGHT } from "../vendor/cairnx-spv.js";
 
-/** H as this release names it; null while none is named. Its source is csd-codec's `PQ_HEIGHT` once a vendored bundle
- *  carries it (null there too until the release that names the height). */
-export const RELEASE_H: number | null = null;
-/** K as this release names it, null with H; csd-codec's `KEY_RECORDS_FROM` is its source, as for RELEASE_H. */
-export const RELEASE_K: number | null = null;
+/** H as this release names it: csd-codec's `PQ_HEIGHT` from the vendored bundle, null until the release that names it. */
+export const RELEASE_H: number | null = PQ_HEIGHT;
+/** K as this release names it: csd-codec's `KEY_RECORDS_FROM`, null with H. */
+export const RELEASE_K: number | null = KEY_RECORDS_FROM;
 
 /** The stored key: the pair two machines last agreed on, and `fixed` once two machines confirmed it at a verified tip
  *  that had reached its H (refresh). Reset deletes it (wallet.ts doReset). */

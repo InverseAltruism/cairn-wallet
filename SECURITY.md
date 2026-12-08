@@ -799,7 +799,10 @@ csd-sdk packages (`@inversealtruism/csd-light`, `csd-client`, `csd-codec`, `csd-
 pinned to exact versions as dev dependencies, with each tarball's registry integrity in `package-lock.json`.
 The bundle (`src/vendor/cairnx-spv.js`) and its types (`cairnx-spv.d.ts`, generated from the same export
 list) are committed; `PROVENANCE.json` pins both files' sha256, each package's version and integrity, and the
-exact `@noble` versions. The gate is `scripts/check-vendor-fresh.mjs` (`npm run verify:vendor`), run by the
+exact `@noble` versions. A second bundle, `src/vendor/csd-slh.js` (the SLH-DSA signer of the planned
+post-quantum rules, not yet imported by the wallet), is built and gated the same way; it carries
+`@noble/post-quantum` 0.7.1 and the `@noble` 2.x line, installed nested beside the wallet's `@noble` 1.x, so
+`PROVENANCE.json` pins every package directory it holds by its `package-lock.json` path, version and integrity. The gate is `scripts/check-vendor-fresh.mjs` (`npm run verify:vendor`), run by the
 `test` job in `ci.yml` and the `build` job in `release.yml`, which the release job depends on:
 
 * **Rebuild byte-diff:** both files are rebuilt from the installed packages into a temporary directory and
@@ -808,6 +811,13 @@ exact `@noble` versions. The gate is `scripts/check-vendor-fresh.mjs` (`npm run 
 * **Pins:** the committed files' sha256, the package versions and integrity, and the `@noble` versions must
   equal `PROVENANCE.json`, and the wallet's `@noble` pins must equal the versions csd-crypto declares, so the
   bundle's crypto and the signing path use the same `@noble`.
+* **csd-slh allow-list:** the csd-slh bundle holds exactly the package directories `PROVENANCE.json` pins, at the
+  integrity `package-lock.json` records; whatever the pins say, it holds no third-party package but
+  `@noble/post-quantum`, `@noble/hashes` and `@noble/curves` (never `@noble/ciphers`), no directory the lockfile
+  does not install, no directory holding another package than its path names (an npm alias), no package resolved
+  from anywhere but its registry tarball (a `file:` pack or another host; the rule covers the SPV bundle's
+  csd-sdk packages too), and no duplicate copy npm would not have made. The build refuses any output the popup or the approval window loads that holds the
+  signer's code.
 
 Releases are built in CI from tagged source with `npm ci` and a deterministic zip writer, so they are
 **byte-for-byte reproducible**: rebuild from the same source and the SHA-256 matches the published

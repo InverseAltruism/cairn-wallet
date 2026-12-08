@@ -34,6 +34,14 @@ The build, plus the tripwires that abort it:
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
   `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
   whose dev path would inline the Wallet;
+- signer isolation: no output `dist/popup.js` or `dist/approve.js` loads, by a static import or a dynamic `import()`,
+  holds the vendored csd-slh bundle, the csd-slh package or `@noble/post-quantum`, by esbuild's metafile (each
+  output's inputs and imports, walked from the two pages). The one edge not followed is `popup.js`'s dynamic import of
+  the dev shim, which `popup-bridge.ts` alone makes (the build aborts on another importer or a missing shim output);
+  the shim throws at load inside the extension, and it loads the Wallet by a dynamic import only after that check, so
+  no code of the Wallet or the signer runs before the throw (test/slh-isolation-tripwire.test.mjs,
+  test/devshim.test.mjs). Known limits: an `import()` of a computed specifier is in no metafile, and an external
+  import (the build marks none) names no output;
 - the vendored cairn-ui files must match `src/vendor/cairn-ui/PROVENANCE.json` (`scripts/check-ui-vendor.mjs`).
 
 The release version lives only in `package.json`; the build stamps it into `dist/manifest.json` and the inpage provider
@@ -163,8 +171,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   never returns from the store (test/user-server-writes.test.mjs); `reset` waits for that chain and deletes the key.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
-  the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, null in this release; csd-codec's `PQ_HEIGHT` and
-  `KEY_RECORDS_FROM` are their source once a vendored bundle carries them), which no server answer replaces and which
+  the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
+  `KEY_RECORDS_FROM`, null in this release), which no server answer replaces and which
   replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
   unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
@@ -207,8 +215,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
   read, 20 s for a POST, unless the caller names one; Infinity sets none, as for `/api/domains`), the answer returned
   with its headers as `fetch` returns it, its body a stream that errors `NetError` cap past 16 MiB from a remote host (a
-  node on this computer has no cap unless the caller names one; a block body is named `BLOCK_CAP_BYTES`, 32 MiB, which
-  holds the node's JSON of an 8 MiB block from H) and that the timer and the caller's signal cover until
+  node on this computer has no cap unless the caller names one; a block body is named `BLOCK_CAP_BYTES`, csd-client's
+  `DEFAULT_MAX_RESPONSE_BYTES`, 32 MiB, which holds the node's JSON of an 8 MiB block from H) and that the timer and the caller's signal cover until
   it ends (a declared length over the cap returns the status too, the body erroring on its first read; a failure while
   the body is read is a `NetError` carrying the platform's error, a TimeoutError or AbortError keeping its name; the
   answer's own `json()`, `text()` and `arrayBuffer()` read the body through its reader, because Chrome's would report
@@ -625,6 +633,27 @@ at its PROVENANCE version, and a nested second copy of a package or a file outsi
 fails the gate (test/vendor-provenance-set.test.mjs). csd-anchors, a dev dependency the bundle does not hold, needs no
 entry.
 
+## Vendored csd-slh bundle (`src/vendor/csd-slh.js`)
+
+The same script builds a second bundle from csd-slh (SLH-DSA keys from 48 bytes, the derivation, transaction and
+sign-in signatures, the signature areas), the package's whole export list named in the entry, with `csd-slh.d.ts`
+beside it; the same gate checks its sha256 and its byte-identical rebuild. csd-slh carries `@noble/post-quantum` and
+the noble 2.x line, while the wallet's own noble is 1.x, so npm installs that line nested, `@noble/hashes` 2.x once
+under csd-slh and once under `@noble/post-quantum`, and csd-slh's own csd-codec while it is another version than the
+wallet's. The gate therefore pins this bundle by path: `PROVENANCE.json` `csd-slh.packages` names every package
+directory the rebuild's metafile shows, by its package-lock.json path, with its version and integrity, and the gate
+fails on a directory it does not pin, a pinned one the bundle no longer holds, or another integrity. Whatever
+PROVENANCE says, and so in `--write` too, it refuses a directory the lockfile does not install, any third-party
+package but `@noble/post-quantum`, `@noble/hashes` and `@noble/curves` (`@noble/ciphers`, which
+`@noble/post-quantum`'s Falcon imports, among them), a directory whose own package.json or lockfile entry names
+another package than its path (an npm alias), a version missing on either side or differing, no integrity, a
+`resolved` other than the registry tarball of that name and version (a `file:` pack or another host; the same holds
+for cairnx-spv's packages of ours), and a duplicate: a nested copy whose next copy up its resolution path is the same
+version or absent, which npm does not make, since it nests a package only below another version of it.
+`scripts/third-party-notices.mjs` lists this bundle's third-party packages from those pins
+(test/vendor-provenance-set.test.mjs cases 11 to 27, test/third-party-notices.test.mjs). Nothing in `src/` imports the
+bundle yet; the build keeps it out of the popup and the approval window (signer isolation, above).
+
 ## Manifest, icons, store
 
 - `public/manifest.json`: permissions only `storage`, `alarms` and `unlimitedStorage` (the SPV header store grows
@@ -705,8 +734,5 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
     `test/selftest.ts` pin it;
   - `toChainEvent` in `src/core/spvbind.ts` maps a bound tx to a resolver event beside the bundle's `eventOfTx`;
     test/spvbind-eventoftx-parity.test.mjs holds the two equal and test/namespv.test.mjs replays the events through
-    the vendored resolver;
-  - `KEY_RECORD_DOMAIN` in `src/core/node.ts`, the planned key-record topic `csd.key` the engine refuses: csd-sdk does
-    not export it yet, and test/key-record-refused.test.mjs pins the exact bytes; csd-sdk exporting the constant, read
-    through the vendored bundle, retires it.
+    the vendored resolver.
 - Comment essays and audit IDs in `src/` are trimmed per module, not as drive-by edits.

@@ -3,7 +3,8 @@
 // and the mapping from a bound tx to a resolver event.
 // Each caller keeps its own failure contract (namespv returns a reason, fillspv throws), so the bind returns its
 // refusal and the caller turns it into that contract.
-import { sighash, recoverSigner as recoverSignerFromScriptSig, recordAuthor, bindBlockBody, paidToFromOutputs, DOMAIN, type BlockHeader, type ProvenAttest, type ProvenPropose, type Tx } from "../vendor/cairnx-spv.js";
+import { sighash, recoverSigner as recoverSignerFromScriptSig, recordAuthor, bindBlockBody, paidToFromOutputs, isNewSigArea, DOMAIN, type BlockHeader, type ProvenAttest, type ProvenPropose, type Tx } from "../vendor/cairnx-spv.js";
+import { hexToBytes } from "@noble/hashes/utils";
 import { RELEASE_PAIR } from "./forkrules.js";
 
 // The all-zeros coinbase outpoint (consensus): a coinbase tx is never a signed cairnx record, so a record whose
@@ -37,16 +38,16 @@ export function recoverSigner(tx: Tx): string | null {
 }
 
 /** Reads the transaction that created a spent coin; null when no host served one whose txid recomputes to `prevTxid`.
- *  `pqHeight` is H for this reader's chain, from which a record's author is the owner of the coin input 0 spends
- *  whatever its signature area holds (cairn docs/Plans/94 section 3.2); absent, the release's H applies (forkrules.ts
- *  RELEASE_PAIR). Production sources leave it absent: a host's H is to reach the author rule only once csd-crypto checks
- *  an old-form input 0 at every height, so that a low H does not credit an old-form record with a foreign signature. */
+ *  `pqHeight` is H for this reader's chain, from which a record whose input 0 is in the new form is the owner's of the
+ *  coin it spends (csd-crypto recordAuthor); absent, the release's H applies (forkrules.ts RELEASE_PAIR). Production
+ *  sources leave it absent until the light client takes a host's H (W10). */
 export interface PrevoutReader {
   prevoutTx(prevTxid: string): Promise<Tx | null>;
   readonly pqHeight?: number | null;
 }
 
-/** Whether a record mined at `height` on `src`'s chain takes its author from the coin alone: at or above H. */
+/** Whether a record mined at `height` on `src`'s chain can take its author from the coin alone: at or above H, and
+ *  then only when its input 0 is in the new form (coinAlone). */
 export function coinAloneAt(src: Pick<PrevoutReader, "pqHeight">, height: number): boolean {
   const h = src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight;
   return h !== null && height >= h;
@@ -56,18 +57,26 @@ export function coinAloneAt(src: Pick<PrevoutReader, "pqHeight">, height: number
  *  "not-owner": below H, the coin was read and the signature is not its owner's. */
 export type SignerBind = { ok: true; signer: string } | { ok: false; kind: "unsigned" | "no-input" | "no-prevout" | "not-owner" };
 
+/** Whether input 0's signature area has the new form's shape (csd-codec isNewSigArea); false for one that is not hex. */
+function newFormIn0(tx: Tx): boolean {
+  const ss = tx.inputs?.[0]?.scriptSig;
+  if (typeof ss !== "string" || !ss.startsWith("0x")) return false;
+  try { return isNewSigArea(hexToBytes(ss.slice(2))); }
+  catch { return false; } // not hex: no area of any form
+}
+
 /**
- * The author of a record mined at `height`: csd-crypto `recordAuthor`, the owner of the coin input 0 spends. Below H,
- * or while H is null, only when input 0's scriptSig is that owner's valid signature: the merkle root commits the body
- * but not the scriptSig and the sighash is public, so a block-body provider could splice in a foreign valid signature
- * to re-attribute a record, and the coin owner cannot be spliced (test/namespv-fillspv-parity.test.mjs); an unsigned
- * tx is refused before the coin read. From H the coin alone decides, so "unsigned" and "not-owner" do not arise
- * (test/spv-author-from-h.test.mjs). A coinbase or missing input is refused before the coin read. Each caller maps
- * the refusal to its own contract.
+ * The author of a record mined at `height`: csd-crypto `recordAuthor`, the owner of the coin input 0 spends. Unless
+ * input 0 is in the new form at or above H, only when its scriptSig is that owner's valid signature: the merkle root
+ * commits the body but not the scriptSig and the sighash is public, so a block-body provider could splice in a
+ * foreign valid signature to re-attribute a record, and the coin owner cannot be spliced
+ * (test/namespv-fillspv-parity.test.mjs); an unsigned tx is refused before the coin read. A new-form input 0 from H
+ * takes the coin alone, so "unsigned" and "not-owner" do not arise for it (test/spv-author-from-h.test.mjs). A coinbase
+ * or missing input is refused before the coin read. Each caller maps the refusal to its own contract.
  */
 export async function bindSigner(tx: Tx, src: PrevoutReader, height: number): Promise<SignerBind> {
   const at = { height, pqHeight: src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight };
-  const fromH = coinAloneAt(src, height);
+  const fromH = coinAloneAt(src, height) && newFormIn0(tx); // MUTATE_NEW_FORM_ONLY
   // Below H, a key that signed sighash(tx), not yet bound to the coin; recordAuthor replaces it with the owner or null.
   let signer = fromH ? null : recoverSigner(tx);
   if (!fromH && !signer) return { ok: false, kind: "unsigned" };
@@ -80,10 +89,11 @@ export async function bindSigner(tx: Tx, src: PrevoutReader, height: number): Pr
   return { ok: true, signer };
 }
 
-/** A signer bind that only an altered body can give: below H a transaction whose first input spends a real coin (not
- *  the coinbase outpoint) is valid on the chain only when that input is its coin owner's signature, so an unsigned or
- *  foreign-signed one is a scriptSig the body's server changed (the merkle root does not commit it). A coinbase or an
- *  input-less transaction stays a refused record. From H no bind is altered: bindSigner gives neither kind there. */
+/** A signer bind that only an altered body can give: unless its input 0 is in the new form from H, a transaction whose
+ *  first input spends a real coin (not the coinbase outpoint) is valid on the chain only when that input is its coin
+ *  owner's signature, so an unsigned or foreign-signed one is a scriptSig the body's server changed (the merkle root
+ *  does not commit it). A coinbase or an input-less transaction stays a refused record. A new-form input 0 from H is
+ *  never altered: bindSigner gives neither kind for it. */
 export function bodyAltered(tx: Tx, bind: SignerBind): boolean {
   if (bind.ok) return false;
   if (bind.kind === "not-owner") return true;
