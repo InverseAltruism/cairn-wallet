@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The README now matches the shipped wallet: the name check reads Cairn's three default hosts and a server you saved, reads
+  are hedged at 1.5 seconds and fail over to the other hosts, and Settings saves a remote server and has no Cairn API or
+  CairnX API fields. No code change.
 - The wallet reads the heights of the network's planned post-quantum rules (H, from which they apply, and K, the
   height key records count from) from `/rules` on Cairn's servers when its main screen loads, and keeps them once two
   machines agree: Cairn's main server and clarvis, or one of them and a server you saved. Besides the two heights it

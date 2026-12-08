@@ -113,11 +113,11 @@ semantics, and the code-less legacy strings consumers must still know live in
 
 `src/core/` is browser-safe, framework-free, and holds the security-critical code.
 
-* `csdtx.ts`: CSD serialization, txid, the `CSD_SIG_V1` sighash, and secp256k1 sign and verify.
+* `csdtx.ts`: CSD serialization, txid, the `CSD_SIG_V1` sighash, and secp256k1 signing. Signature verification is the vendored `csd-crypto`'s.
 * `account.ts`: BIP-39 phrase generation, BIP-32/BIP-44 HD derivation (`m/44'/7779'/0'/0/i`), and raw single-key import.
 * `keystore.ts`: the AES-256-GCM and PBKDF2 vault.
 * `node.ts`: coin selection and the build, sign, and submit flow.
-* `wallet.ts`: orchestration (create, restore, import, lock and unlock, multi-account, send, post, support, seal, auto-lock). Beside it: `fillpreflight.ts` (the checks before an offer fill is signed), `names.ts` (`.csd` name verification), `history.ts` (transaction history) and `claims.ts` (sealed claims and reveal).
+* `wallet.ts`: orchestration (create, restore, import, lock and unlock, multi-account, send, post, seal, auto-lock). Beside it: `fillpreflight.ts` (the checks before an offer fill is signed), `names.ts` (`.csd` name verification), `history.ts` (transaction history) and `claims.ts` (sealed claims and reveal).
 
 The extension layer:
 
@@ -125,12 +125,13 @@ The extension layer:
 * `content.ts` and `inpage.ts`: inject the `window.cairn` provider and relay requests to the background, behind explicit approval and same-origin checks.
 * `popup/`: the user interface.
 
-## Two-source `.csd` name verification
+## `.csd` name verification from several sources
 
 Sending to a `.csd` name never trusts a resolver's word. The wallet:
 
-1. fetches the name's on-chain record **hints** from **two sources**: the configured CairnX API (default
-   `cairn-substrate.com`) and `clarvis.cairn-substrate.com`;
+1. fetches the name's on-chain record **hints** from Cairn's three default hosts (`cairn-substrate.com`,
+   `clarvis.cairn-substrate.com` and `wallet.cairn-pool.com`, under two registrable domains) and from the server you
+   saved in Settings, if you saved one;
 2. **unions** them and **SPV-verifies every event** against a PoW header chain the wallet builds itself
    (`src/core/namespv.ts` → vendored `LightClient`): full-block merkle-bind + per-record signer-auth, so a
    resolver can only *add* records that are in blocks of the header chain the wallet verified and are signed by the
@@ -140,26 +141,27 @@ Sending to a `.csd` name never trusts a resolver's word. The wallet:
    dropped first) and **sends to the chain-proven winner**, not to any resolver's bare claim, and flags any
    source whose stated answer disagrees.
 
-The two default sources are run by one operator under one registrable domain, so they are not independent:
-the union covers one source being stale or broken, not that operator hiding a transfer from both.
+The three default hosts have one operator and `clarvis` serves `wallet.cairn-pool.com` from the same machine, so they
+are not independent: the union covers one source being stale or broken, not that operator hiding a transfer from all
+of them.
 
 A disagreeing source is a **warning, not a refusal**. When the records cannot be proven at all, the wallet
 shows the address the name service served, marked **not chain-verified**, and you decide whether to send
 after confirming it out-of-band; a hostile name service can redirect funds in that case if you confirm. A
 lease that has lapsed at the floor the wallet kept from earlier sessions, or at the wallet's own verified headers with
-both name sources behind it, or an address that changes between review and confirm, is refused; any other lapse is a caution with "Send
-anyway". If the second source is
-unreachable the wallet works from the first, with a caution. If Cairn's main server hangs, a send to a name is slow in
-this release, since the name check reads the chain from that server only; once the name service has answered (from
-the second server after the main one's 12 s limit) the send sheet offers "Send without check". Sending to a `0x`
-address never involves a name service. Details are in [SECURITY.md](SECURITY.md).
+two name sources on different machines behind it, or an address that changes between review and confirm, is refused; any other lapse is a caution with "Send
+anyway". If a source is
+unreachable the wallet works from the others, with a caution. Reads are hedged: when Cairn's main server has not
+answered in 1.5 seconds the wallet asks the next default host as well, and at once when the main server failed; header
+and block reads that fail on the main server go on from the other hosts. Once a name service has answered, the send
+sheet offers "Send without check". Sending to a `0x` address never involves a name service. Details are in
+[SECURITY.md](SECURITY.md).
 
 ## Configuration
 
 * **Node RPC.** Switch in Settings › Network. Choose the Cairn proxy (`https://cairn-substrate.com/api/rpc`) or a node on your own computer: `http://127.0.0.1:8789`, or another `http://127.0.0.1` or `localhost` port added in the menu. A saved remote RPC from an older version is moved to the Cairn proxy, and the wallet says so once.
-* Remote RPC servers are not supported; they may come in a later release.
-* **Cairn API.** Set in Settings: Cairn's server (`https://cairn-substrate.com`, the default) or a node on your own computer. An address elsewhere saved by an older version is not used; it could not be reached. It also serves the CSD/USD price behind the balance's USD line (`/api/market/csd`); while the site has no market data the line is not shown.
-* **CairnX API.** Set in Settings, like the Cairn API. The read-only endpoint for token balances and `.csd` names; defaults to `https://cairn-substrate.com/trade/api`. If it's unreachable the wallet shows no assets (with a retry) and the CSD balance and sends to a `0x` address are unaffected. Name lookups fall back to the second name source; offer fills need it.
+* **Remote server.** Settings saves one remote server: an `https` address, checked before it is saved (it must answer like a Cairn server). The wallet asks it after Cairn's three hosts, or first if you choose "Use this server first"; Remove deletes it.
+* **Cairn API and CairnX API.** Not fields in Settings: the wallet uses Cairn's servers. An address elsewhere saved by an older version is not used. The Cairn API also serves the CSD/USD price behind the balance's USD line (`/api/market/csd`); while the site has no market data the line is not shown. The CairnX API is the read-only endpoint for token balances and `.csd` names (`/trade/api`). If it's unreachable the wallet shows no assets (with a retry) and the CSD balance and sends to a `0x` address are unaffected. Name lookups go on from the other name sources; offer fills need it.
 
 The derivation path `m/44'/7779'/0'/0/i` is public metadata. It describes which keys are
 derived, not the keys themselves. 7779 is an unregistered SLIP-44 coin type, used as Cairn
