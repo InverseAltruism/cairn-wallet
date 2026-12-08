@@ -440,7 +440,7 @@ Beside it:
   `VERIFY_UNAVAILABLE` with nothing signed when neither is known; with H null nothing is read. The same next block and
   H go to csd-tx's `selectInputs` (from H a block reward needs 100 confirmations). Below H, while H is null, and from
   H for an address with no key record, every input carries the curve area `csdtx.ts` writes, byte for byte as before
-  (test/sign-golden.test.mjs pins four bodies). From H an address bound to a key record (`Wallet.keyBinding`, W4's key
+  (test/sign-golden.test.mjs pins seven bodies). From H an address bound to a key record (`Wallet.keyBinding`, W4's key
   state, null for every address until then) signs in the new form: the kind-2 key of its address from the vault
   phrase's seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then
   0 to 19 (`KEY_NOT_FOUND` when none does), one hedged csd-slh signature on input 0 and the 1-byte same form on every
