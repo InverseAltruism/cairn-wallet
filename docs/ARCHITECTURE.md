@@ -437,21 +437,22 @@ Beside it:
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip` plus
   1 (an answer that is not a height, chainbound.ts `heightOf`, counts as none) and the held tip plus 1 of a light
   client already built (a spend never builds or syncs one, so it waits on no header page), refused
-  `VERIFY_UNAVAILABLE` with nothing signed when neither is known; with H null nothing is read. The same next block and
-  H go to csd-tx's `selectInputs` (from H a block reward needs 100 confirmations); the merge, its preview and Max
-  select at that height too. Below H, while H is null, and from H for an address with no key record, every input
-  carries the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins seven bodies).
-  From H an address bound to a key record (`Wallet.keyBinding`, W4's key state, null for every address until then)
-  signs in the new form: the kind-2 key of its address from the vault phrase's seed (account.ts `seedOf`) whose
-  commitment matches, the generation that last matched tried first and then 0 to 19 (`KEY_NOT_FOUND` when none does),
-  one hedged csd-slh signature on input 0 and the 1-byte same form on every later input. The seed and the secret are
-  zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
-  form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every
-  later area is the same form (`SIGN_FAILED` otherwise), the rule of csd-slh `verifyTx`
-  (test/sign-check-parity.test.mjs). Sign-in stays on the curve key. Measured on the build host (2026-12-08, load
-  average 8, under nice 10): the seed 16 ms, one key 282 ms, one signature 2.1 s for one input and 2.0 s for ten
-  (csd-slh's own verify included), the wallet's check 2.9 ms and 2.5 ms; a binding no key of the first 20 generations
-  makes costs 20 keys, about 6 s, before `KEY_NOT_FOUND`.
+  `VERIFY_UNAVAILABLE` with nothing signed when neither is known; with no tip read the held tip decides only from H -
+  1 (a light client synced below it does not show how far the network has gone), else the same refusal; with H null
+  nothing is read. The same next block and H go to csd-tx's `selectInputs` (from H a block reward needs 100
+  confirmations); the merge, its preview and Max select at that height too. Below H, while H is null, and from H for
+  an address with no key record, every input carries the curve area `csdtx.ts` writes, byte for byte as before
+  (test/sign-golden.test.mjs pins seven bodies). From H an address bound to a key record (`Wallet.keyBinding`, W4's
+  key state, null for every address until then) signs in the new form: the kind-2 key of its address from the vault
+  phrase's seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then
+  0 to 19 (`KEY_NOT_FOUND` when none does), one hedged csd-slh signature on input 0 and the 1-byte same form on every
+  later input. The seed and the secret are zeroed after the signature. Before any submit the wallet checks a new-form
+  spend itself: input 0 parses as the new form, its key commits to the bound commitment and its signature verifies
+  over this transaction's sighash, and every later area is the same form (`SIGN_FAILED` otherwise), the rule of
+  csd-slh `verifyTx` (test/sign-check-parity.test.mjs). Sign-in stays on the curve key. Measured on the build host
+  (2026-12-08, load average 8, under nice 10): the seed 16 ms, one key 282 ms, one signature 2.1 s for one input and
+  2.0 s for ten (csd-slh's own verify included), the wallet's check 2.9 ms and 2.5 ms; a binding no key of the first
+  20 generations makes costs 20 keys, about 6 s, before `KEY_NOT_FOUND`.
 - `maxSendable()` is the send sheet's Max, two passes of `selectVerified`: the first with a target that each round is
   the reported total of the 512 largest coins still eligible, the second the send's own numeric call with that figure,
   from the session caches the first filled. Max answers only when the second succeeds, so the figure (minus the fee,

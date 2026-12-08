@@ -772,12 +772,12 @@ line that it cannot change CairnX names, tokens or offers.
 
 Which form a payment is signed in is decided by the height of the block it is built for: once the switch-on height H
 is named (by the release, or by the `/rules` record two machines agree on, `src/core/forkrules.ts`), a spend takes
-that next block as the higher of the first server's `/tip` plus 1 and the light client's verified tip plus 1, and from
-H an address with a key record signs with its new key (`src/core/signer.ts`). A server can make that height wrong,
-never the key or the payee: a wrong form is refused by the network with nothing moved. One case is accepted: before H,
-a server that answers a tip at or above H - 1 makes an address with a key record sign in the new form; honest servers
-refuse it, the transaction pays the recipient the user chose, and it becomes valid from H, so that server holds a
-payment it can submit then.
+that next block as the higher of the first server's `/tip` plus 1 and the light client's verified tip plus 1 (that tip
+alone only from H - 1), and from H an address with a key record signs with its new key (`src/core/signer.ts`). A
+server can make that height wrong, never the key or the payee: a wrong form is refused by the network with nothing
+moved. One case is accepted: before H, a server that answers a tip at or above H - 1 makes an address with a key
+record sign in the new form; honest servers refuse it, the transaction pays the recipient the user chose, and it
+becomes valid from H, so that server holds a payment it can submit then.
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

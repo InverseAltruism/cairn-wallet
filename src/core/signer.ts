@@ -20,9 +20,9 @@ export type SignRefusal = { code: string; error: string; reason?: "HEIGHT" };
 /** What a spend captures before its first await: the address whose coins it spends and where its change goes. */
 export interface Spender {
   readonly addr: string;
-  /** The next block and H for this spend, or HEIGHT_UNKNOWN when H is named and no height could be read. `tip` reads
-   *  the RPC's tip; it is asked only while H is named, and an answer that is not a height (chainbound.ts heightOf)
-   *  counts as none. */
+  /** The next block and H for this spend, or HEIGHT_UNKNOWN when H is named and no height could be read: no tip read
+   *  and no held tip at or past H - 1. `tip` reads the RPC's tip; it is asked only while H is named, and an answer that
+   *  is not a height (chainbound.ts heightOf) counts as none. */
   context(tip: () => Promise<number>): Promise<SpendAt | SignRefusal>;
   /** The signing of a transaction built at `at`, or why it cannot be signed. */
   signing(at: SpendAt): Signing | SignRefusal;
@@ -93,8 +93,11 @@ export function spenderOf(priv: string, host?: SpenderHost): Spender {
       const held = host.heldTip();
       const h = host.signingH(held);
       if (h === null) return NO_H;
-      const next = [await fromTip, held === null ? null : held + 1].filter((n): n is number => n !== null);
-      return next.length ? { next: Math.max(...next), h } : HEIGHT_UNKNOWN;
+      const fromHeld = held === null ? null : held + 1, read = await fromTip;
+      if (read !== null) return { next: Math.max(read, fromHeld ?? read), h };
+      // With no tip read, the held tip decides only from H: a light client synced below it does not show how far the
+      // network has gone since.
+      return fromHeld !== null && fromHeld >= h ? { next: fromHeld, h } : HEIGHT_UNKNOWN;
     },
     signing(at) {
       const bound = host && newFormAt(at) ? host.binding(addr) : null;

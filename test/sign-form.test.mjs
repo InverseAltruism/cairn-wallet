@@ -11,8 +11,8 @@
 //       signer's areas pass on the same call.
 //   (5) selection by height: from H a block reward with 99 confirmations is not spent and one with 100 is; below H and
 //       with H null one with 99 is; the merge, its preview and Max leave it out from H and count it below H.
-//   (6) with H named and no height readable (the tip read fails or answers no height, the light client holds none)
-//       nothing is signed; a `/tip` answer that is not a height does not hide the held tip.
+//   (6) with H named and no height readable (the tip read fails or answers no height, the light client holds none or
+//       one below H - 1) nothing is signed; a `/tip` answer that is not a height does not hide a held tip from H - 1.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
 //   (8) the seed is zeroed once the key is found and the secret once the signature is made.
@@ -189,6 +189,12 @@ try {
     const { w, s } = await walletAt({ h: H, coins: two(), bound: () => binding });
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(6) H named, no height readable: refused with nothing signed (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && r.reason === "HEIGHT" && /height/.test(r.error ?? "") && s.submits.length === 0);
+    // a light client synced below H - 1 does not decide without a tip read: the network may be past H
+    for (const [label, tipHeight] of [["failing", null], ["answering {}", {}]]) {
+      const stale = await walletAt({ h: H, coins: two(), tipHeight, held: H - 100, bound: () => binding });
+      const rs = await stale.w.send(RCPT, 5e8, 1e6);
+      check(`(6) /tip ${label}, the held tip at H - 100: refused with nothing signed (${rs.code})`, rs.ok === false && rs.code === "VERIFY_UNAVAILABLE" && rs.reason === "HEIGHT" && stale.s.submits.length === 0);
+    }
     for (const body of [{ height: "abc" }, {}]) {
       const none = await walletAt({ h: H, coins: two(), tipHeight: body, bound: () => binding });
       const rn = await none.w.send(RCPT, 5e8, 1e6);
