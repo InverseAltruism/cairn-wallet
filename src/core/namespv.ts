@@ -29,9 +29,9 @@
 //       resolver's claim → verified:true. NOT arbitrary (the attacker must have pre-registered + paid for
 //       a losing claim on that exact name AND control/MITM the resolver) but it CAN route to an attacker.
 // So "verified" means "chain-backed AS SHOWN", never "provably the current/winning mapping". The send UX
-// keeps a loud caution for high-value sends; the COMPLETENESS cure is a second-source / multi-resolver
-// cross-check (doc 34 §6 follow-on), still unbuilt. Everything here fails CLOSED: any gap, mismatch, or
-// error returns verified:false with a reason; never a false pass against FABRICATION.
+// keeps a loud caution for high-value sends; the COMPLETENESS cure is verifyNameUnion below, the union of
+// several sources' hints (sources one operator runs are not independent). Everything here fails CLOSED: any gap,
+// mismatch, or error returns verified:false with a reason; never a false pass against FABRICATION.
 import { rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, nameCommit, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord, type Tx } from "../vendor/cairnx-spv.js";
 import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";

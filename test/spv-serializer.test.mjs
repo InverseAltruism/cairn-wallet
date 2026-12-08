@@ -112,7 +112,7 @@ console.log("\nliveSpvSource concurrency (BP4/N11, behavioral):");
 const opts = (store) => ({
   rpcBase: "http://127.0.0.1:2/api/rpc", headersBase: "http://127.0.0.1:2", anchors: FIX_ANCHORS,
   store: async () => store, legacy: legacyOf(new Map()),
-  floor: { get: async () => null, set: async () => {} },
+  floor: { get: async () => null, set: async () => undefined },
 });
 await okA("two concurrent prepare() calls sync once (no out-of-order ingest) and both see the same verified tip", async () => {
   const net = { tip: FIX_TOP };

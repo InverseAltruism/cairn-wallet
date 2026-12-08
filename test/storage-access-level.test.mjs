@@ -6,16 +6,16 @@ import assert from "node:assert/strict";
 
 const calls = [];
 const area = (name) => ({
-  get: async () => ({}), set: async () => {}, remove: async () => {},
+  get: async () => ({}), set: async () => undefined, remove: async () => undefined,
   setAccessLevel: async (o) => { calls.push([name, o && o.accessLevel]); },
 });
 globalThis.chrome = {
-  storage: { local: area("local"), session: area("session"), onChanged: { addListener() {} } },
-  runtime: { getURL: (p) => "chrome-extension://x/" + p, onMessage: { addListener() {} }, onInstalled: { addListener() {} }, onStartup: { addListener() {} }, onConnect: { addListener() {} }, id: "x" },
-  alarms: { create() {}, onAlarm: { addListener() {} }, clear: async () => true },
-  windows: { create: async () => ({ id: 1 }), remove: async () => {}, onRemoved: { addListener() {} }, update: async () => {} },
-  tabs: { query: async () => [], sendMessage: async () => {} },
-  action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+  storage: { local: area("local"), session: area("session"), onChanged: { addListener: () => undefined } },
+  runtime: { getURL: (p) => "chrome-extension://x/" + p, onMessage: { addListener: () => undefined }, onInstalled: { addListener: () => undefined }, onStartup: { addListener: () => undefined }, onConnect: { addListener: () => undefined }, id: "x" },
+  alarms: { create: () => undefined, onAlarm: { addListener: () => undefined }, clear: async () => true },
+  windows: { create: async () => ({ id: 1 }), remove: async () => undefined, onRemoved: { addListener: () => undefined }, update: async () => undefined },
+  tabs: { query: async () => [], sendMessage: async () => undefined },
+  action: { setBadgeText: () => undefined, setBadgeBackgroundColor: () => undefined },
   permissions: { contains: async () => true, request: async () => true },
 };
 await import("../src/background.ts");

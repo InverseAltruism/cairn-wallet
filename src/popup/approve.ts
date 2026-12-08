@@ -17,8 +17,8 @@ type TipVia = { tip: number | null; via: string | null };
 import { netFetch } from "../core/net.js";
 const chrome: any = (globalThis as any).chrome;
 const $ = (id: string) => document.getElementById(id)!;
-// Bound a background call at 2.5s: node.get() carries no timeout, and a hung (not refused) RPC must
-// never hold the approval UI hostage. A miss degrades to null (callers fail soft).
+// Bound a background call at 2.5s: node.get() waits up to GET_TIMEOUT_MS (12 s, net.ts), and a hung (not refused)
+// RPC must not hold the approval UI hostage. A miss degrades to null (callers fail soft).
 const bounded = (p: Promise<unknown>): Promise<unknown> =>
   Promise.race([p.catch(() => null), new Promise((res) => setTimeout(() => res(null), 2500))]);
 

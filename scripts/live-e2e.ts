@@ -9,7 +9,7 @@ import { fromPriv, deriveAccount, newMnemonic } from "../src/core/account.ts";
 import * as node from "../src/core/node.ts";
 
 const RPC = process.env.CAIRN_RPC || "http://127.0.0.1:8789";
-const COIN = 1_000_000; // 0.01 CSD
+const CENTI_CSD = 1_000_000; // 0.01 CSD, in base units
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const key = JSON.parse(readFileSync(homedir() + "/.config/cairn/key.json", "utf8"));
@@ -49,7 +49,7 @@ async function waitFor(label: string, pred: () => Promise<boolean>, timeoutMs = 
   const big = [...start.utxos].sort((a: any, b: any) => b.value - a.value)[0];
 
   // ── A1: cairn → HD, single input (funds HD with a 1M coin) ──
-  const a1 = await node.send(RPC, { to: hd.addr, amount: COIN, fee: COIN }, cairn.privkey);
+  const a1 = await node.send(RPC, { to: hd.addr, amount: CENTI_CSD, fee: CENTI_CSD }, cairn.privkey);
   ok(a1.ok, `A1 cairn→HD (None transfer) accepted: ${a1.txid ?? a1.error}`);
   if (!a1.ok) return done();
 
@@ -60,7 +60,7 @@ async function waitFor(label: string, pred: () => Promise<boolean>, timeoutMs = 
   // ── A2: cairn → HD, MULTI-input (only the 1M+2M coins remain available; need 3M) ──
   const preA2 = await bal(cairn.addr);
   console.log("  cairn available before A2:", preA2.utxos.map((u: any) => u.value), "(no single coin ≥ 3M ⇒ must combine)");
-  const a2 = await node.send(RPC, { to: hd.addr, amount: 2 * COIN, fee: COIN }, cairn.privkey);
+  const a2 = await node.send(RPC, { to: hd.addr, amount: 2 * CENTI_CSD, fee: CENTI_CSD }, cairn.privkey);
   ok(a2.ok, `A2 cairn→HD (multi-input) accepted: ${a2.txid ?? a2.error}`);
 
   // ── wait for A1+A2 to mine: HD must hold 2 confirmed coins (1M and 2M) ──
@@ -74,10 +74,10 @@ async function waitFor(label: string, pred: () => Promise<boolean>, timeoutMs = 
   ok(hdBal.utxos.length >= 2, `HD received 2 coins: ${hdBal.utxos.map((u: any) => u.value)} (HD address is real + spendable)`);
 
   // ── B: HD → cairn, MULTI-input from the DERIVED key (coins 2M+1M, need 3M) ──
-  const b = await node.send(RPC, { to: cairn.addr, amount: 2 * COIN, fee: COIN }, hd.privkey);
+  const b = await node.send(RPC, { to: cairn.addr, amount: 2 * CENTI_CSD, fee: CENTI_CSD }, hd.privkey);
   ok(b.ok, `B HD→cairn (derived-key signature) accepted: ${b.txid ?? b.error}`);
 
-  await waitFor("B mined → funds returned to cairn", async () => (await bal(cairn.addr)).confirmed >= start.confirmed - 4 * COIN);
+  await waitFor("B mined → funds returned to cairn", async () => (await bal(cairn.addr)).confirmed >= start.confirmed - 4 * CENTI_CSD);
   if (b.ok) ok((await txInputs(b.txid!)) >= 2, `B used ≥2 inputs (multi-input from HD-derived key, confirmed via mined /tx)`);
   const end = await bal(cairn.addr);
   console.log(`cairn end: ${end.confirmed / 1e8} CSD (net fee cost ≈ ${(start.confirmed - end.confirmed) / 1e8} CSD)`);

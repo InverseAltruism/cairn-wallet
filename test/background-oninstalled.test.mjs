@@ -29,7 +29,7 @@ function mockChrome({ onInstalled, holdReads }) {
       id: "cairnwallettestid", lastError: undefined,
       getURL: (p) => "chrome-extension://x/" + p,
       onMessage: { addListener: (fn) => { chrome.listener = fn; } },
-      onConnect: { addListener: () => {} },
+      onConnect: { addListener: () => undefined },
       ...(onInstalled ? { onInstalled } : {}),
     },
     storage: { local: {
@@ -37,9 +37,9 @@ function mockChrome({ onInstalled, holdReads }) {
       set: async (o) => { for (const k of Object.keys(o)) mem.set(k, structuredClone(o[k])); },
       remove: async (k) => { mem.delete(k); },
     } },
-    alarms: { create: () => {}, onAlarm: { addListener: (fn) => { chrome.alarmListener = fn; } } },
-    action: { setBadgeText: () => {} },
-    windows: { create: () => {} },
+    alarms: { create: () => undefined, onAlarm: { addListener: (fn) => { chrome.alarmListener = fn; } } },
+    action: { setBadgeText: () => undefined },
+    windows: { create: () => undefined },
   };
   return { chrome, release: () => { holdReads.on = false; while (held.length) held.shift()(); } };
 }

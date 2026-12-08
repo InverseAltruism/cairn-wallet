@@ -72,7 +72,7 @@ export function okBody(reply: SecondSourceReply | null | undefined): unknown {
 export function startSecondSourceRead(base: string, route: "offer" | "record", id: string, timeoutMs: number): SecondSourceRead {
   let ans: SecondSourceReply | null | undefined = undefined;
   const key = String(id).toLowerCase();
-  if (!HASH_RE.test(key)) return { answer: () => null, stop: () => {} };
+  if (!HASH_RE.test(key)) return { answer: () => null, stop: () => undefined };
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   (async () => {

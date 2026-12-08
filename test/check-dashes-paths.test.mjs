@@ -32,14 +32,17 @@ try {
   put("src/reads-sdk.mjs", 'const d = process.env.X ?? "../csd-sdk/packages";\n');
   put("src/reads-host.ts", 'import x from "/opt/cairn_substrate/cairn/public/a.js";\n');
   put("tools/run.sh", 'cd "${DIR:-../cairnx}"\n');
+  put("scripts/home-path.mjs", 'const f = "/home/someone/csd-sdk/dist";\n');
+  put("docs/home.md", "the build lives in /home/someone/csd-sdk\n");
   put("src/core/local.ts", 'import { a } from "../cairnx.js";\nimport { b } from "../csd-local.ts";\n');
   put("scripts/build-spv-vendor.sh", 'SDK="${CSD_SDK_DIR:-../csd-sdk}"\n');
   const found = offences(dir).map((l) => l.split(":")[0]).sort();
   t.check(`only the tracked offences outside the exceptions are reported (${found.join(", ")})`, JSON.stringify(found) === JSON.stringify([
-    "README.md", "scripts/build-spv-vendor.sh", "src/reads-host.ts", "src/reads-sdk.mjs", "tools/run.sh",
+    "README.md", "scripts/build-spv-vendor.sh", "scripts/home-path.mjs", "src/reads-host.ts", "src/reads-sdk.mjs", "tools/run.sh",
   ]));
   t.check("an em dash is reported as one", offences(dir).includes("README.md: em dash (U+2014)"));
   t.check("a sibling read names the path it matched", offences(dir).includes("src/reads-sdk.mjs: reads a sibling checkout (../csd-sdk)"));
+  t.check("a path in a home directory is reported in code", offences(dir).includes("scripts/home-path.mjs: reads a sibling checkout (/home/)"));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

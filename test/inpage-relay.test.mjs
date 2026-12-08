@@ -38,7 +38,7 @@ globalThis.document = {
   documentElement: { appendChild: (el) => { scripts.push(el); } },
   createElement: () => {
     const attrs = new Map();
-    return { dataset: {}, setAttribute: (k, v) => attrs.set(k, v), removeAttribute: (k) => attrs.delete(k), remove() {}, attrs };
+    return { dataset: {}, setAttribute: (k, v) => attrs.set(k, v), removeAttribute: (k) => attrs.delete(k), remove: () => undefined, attrs };
   },
 };
 globalThis.__WALLET_VERSION__ = "0.0.0-test";
@@ -52,7 +52,7 @@ globalThis.chrome = {
     lastError: undefined,
     getURL: (p) => "chrome-extension://x/" + p,
     sendMessage(msg, cb) { toBackground.push(msg); setTimeout(() => cb({ ok: true, result: "0x" + "ab".repeat(20), echo: msg.method }), 0); },
-    connect: () => ({ onMessage: { addListener: (fn) => { portListener = fn; } }, onDisconnect: { addListener: () => {} } }),
+    connect: () => ({ onMessage: { addListener: (fn) => { portListener = fn; } }, onDisconnect: { addListener: () => undefined } }),
   },
 };
 

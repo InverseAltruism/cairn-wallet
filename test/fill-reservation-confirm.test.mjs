@@ -27,17 +27,17 @@ const chrome = {
     id: "cairnwallettestid", lastError: undefined,
     getURL: (p) => "chrome-extension://x/" + p,
     onMessage: { addListener: (fn) => { chrome.listener = fn; } },
-    onConnect: { addListener: () => {} },
-    onInstalled: { addListener: () => {} },
+    onConnect: { addListener: () => undefined },
+    onInstalled: { addListener: () => undefined },
   },
   storage: { local: {
     get: async (k) => ({ [k]: structuredClone(mem.get(k)) }),
     set: async (o) => { for (const k of Object.keys(o)) mem.set(k, structuredClone(o[k])); },
     remove: async (k) => { mem.delete(k); },
   } },
-  alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
-  action: { setBadgeText: () => {} },
-  windows: { create: (opts, cb) => { cb?.({ id: WIN }); }, update: () => {}, onRemoved: { addListener: (fn) => { onRemoved = fn; } } },
+  alarms: { create: () => undefined, onAlarm: { addListener: () => undefined } },
+  action: { setBadgeText: () => undefined },
+  windows: { create: (opts, cb) => { cb?.({ id: WIN }); }, update: () => undefined, onRemoved: { addListener: (fn) => { onRemoved = fn; } } },
 };
 globalThis.chrome = chrome;
 globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });

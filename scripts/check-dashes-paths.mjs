@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Fails when a tracked .md outside docs/archive/ contains an em dash (U+2014), or when tracked code reads a
-// sibling checkout (a parent-relative cairn* or csd-* directory, or the host's absolute checkout root). Docs may
-// name those paths; only code is checked for them. Run: node scripts/check-dashes-paths.mjs [repo root]
+// sibling checkout (a parent-relative cairn* or csd-* directory, the host's absolute checkout root, or a path in a
+// home directory under /home). Docs may name those paths; only code is checked for them.
+// Run: node scripts/check-dashes-paths.mjs [repo root]
 // KEEP-IN-SYNC with cairn-sdk's scripts/check-dashes-paths.mjs: the same checks with each repo's own exceptions (the
 // wallet takes no shared npm package, so the script has no common home).
 import { execFileSync } from "node:child_process";
@@ -14,7 +15,7 @@ export const PATH_EXCEPTIONS = {
   "test/check-dashes-paths.test.mjs": "fixtures for this check",
 };
 
-const SIBLING = /\.\.\/(?:cairn[a-z-]*|csd-[a-z-]+)(?![\w.])|\/opt\/cairn_substrate\//;
+const SIBLING = /\.\.\/(?:cairn[a-z-]*|csd-[a-z-]+)(?![\w.])|\/opt\/cairn_substrate\/|\/home\//;
 const CODE = /\.(?:[cm]?js|[cm]?ts|tsx|sh|json|ya?ml|html)$/;
 
 export function offences(root) {

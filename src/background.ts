@@ -52,7 +52,7 @@ function serialQueue(): <T>(work: () => Promise<T>) => Promise<T> {
   let chain: Promise<void> = Promise.resolve();
   return (work) => {
     const run = chain.then(work, work);
-    chain = run.then(() => {}, () => {});
+    chain = run.then(() => undefined, () => undefined);
     return run;
   };
 }

@@ -176,7 +176,7 @@ heldPending.r([fill("m3")]); await flush(20);     // the worker re-queued the re
 handlers.pending = realPending;
 state.pending = [fill("m3")];
 const realStatus = handlers.status;
-handlers.status = () => new Promise(() => {});    // the busy worker: the warning repaint's status read hangs
+handlers.status = () => new Promise(() => undefined);    // the busy worker: the warning repaint's status read hangs
 heldResolve.r({ ...UNCONFIRMED, unconfirmed: { ...U } });
 await flush(20); await armed();
 assert.deepEqual(labels(), ["Approve", "Reject"], "(5d) the warning-less paint is still shown");

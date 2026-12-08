@@ -15,7 +15,7 @@ const ROWS = JSON.parse(readFileSync(new URL("./fixtures/headers-29888-30079.jso
 const at = (h) => ROWS.find((r) => r.height === h);
 const CHUNK = 64, PAGE = 64;
 const TOP1 = 30015, TOP2 = 30079;
-const quiet = { sleep: async () => {} };
+const quiet = { sleep: async () => undefined };
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 // Serves /api/headers from the fixture; `tamper(from, rows)` may rewrite one page; `log` lists the URLs asked.

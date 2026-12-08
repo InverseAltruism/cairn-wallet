@@ -42,7 +42,7 @@ function mkStub({ coins, served, submit, gateUtxosOnce = false }) {
   const stats = { submits: [], utxos: 0, content: null };
   let utxoGate = null;
   const armUtxoGate = () => {
-    let release = () => {}, hitResolve = () => {};
+    let release = () => undefined, hitResolve = () => undefined;
     const promise = new Promise((r) => { release = r; });
     const hit = new Promise((r) => { hitResolve = r; });
     utxoGate = { promise, release, hitResolve };
@@ -96,7 +96,7 @@ function scriptedStore() {
     failGet: (p) => failGet.push(p),
     healGet: (p) => { const i = failGet.indexOf(p); if (i >= 0) failGet.splice(i, 1); },
     gatePrefix(prefix, skip = 0) {
-      let release = () => {}, hitResolve = () => {};
+      let release = () => undefined, hitResolve = () => undefined;
       const promise = new Promise((r) => { release = r; });
       const hit = new Promise((r) => { hitResolve = r; });
       gate = { prefix, skip, count: 0, promise, release, hitResolve };
@@ -290,7 +290,7 @@ await runCase("G2", async () => {
 //    chained WRITE callback bails on !this.accts). ──
 await runCase("H", async () => {
   const coins = [bigCoin(), bigCoin()];
-  let releaseSubmit = () => {};
+  let releaseSubmit = () => undefined;
   const submitGate = new Promise((r) => { releaseSubmit = r; });
   const { fetch } = mkStub({ coins, served: coins, submit: async () => { await submitGate; return { ok: true, status: 200, json: async () => ({ ok: true, txid: "0x" + "aa".repeat(32) }) }; } });
   globalThis.fetch = fetch;
@@ -301,7 +301,7 @@ await runCase("H", async () => {
   await tick(20);
   await w.reset();       // completes fully (nothing storage-parked)
   releaseSubmit();
-  await pSend.catch(() => {});
+  await pSend.catch(() => undefined);
   await tick(10);
   check("H (M5): a submit landing after reset() does NOT re-create history (the !accts bail holds)", (await sc.store.get(hk(addr))) === null);
   check("H: the wallet stays wiped after the late submit", (await sc.store.get("vault")) === null);
@@ -512,8 +512,8 @@ await runCase("F5", async () => {
 await runCase("source-pins", async () => {
   const hsrc = readFileSync(new URL("../src/core/history.ts", import.meta.url), "utf8");
   const csrc = readFileSync(new URL("../src/core/claims.ts", import.meta.url), "utf8");
-  check("SRC: histChain settles both paths (this.histChain = run.then(() => {}, () => {}))", hsrc.includes("this.histChain = run.then(() => {}, () => {});"));
-  check("SRC: sealChain settles both paths (this.sealChain = run.then(() => {}, () => {}))", csrc.includes("this.sealChain = run.then(() => {}, () => {});"));
+  check("SRC: histChain settles both paths (this.histChain = run.then(() => undefined, () => undefined))", hsrc.includes("this.histChain = run.then(() => undefined, () => undefined);"));
+  check("SRC: sealChain settles both paths (this.sealChain = run.then(() => undefined, () => undefined))", csrc.includes("this.sealChain = run.then(() => undefined, () => undefined);"));
 });
 
 done("storage-durability");

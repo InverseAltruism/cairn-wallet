@@ -21,20 +21,20 @@ const PW = "correct horse battery staple";
 const REMOTE = "https://my-node.example/rpc";
 const PROXY = "https://cairn-substrate.com/api/rpc";
 const mem = new Map([["rpc", REMOTE]]);
-let listener = () => {};
+let listener = () => undefined;
 globalThis.chrome = {
   runtime: {
     id: "cairnwallettestid", lastError: undefined, getURL: (p) => "chrome-extension://x/" + p,
-    onMessage: { addListener: (fn) => { listener = fn; } }, onConnect: { addListener: () => {} },
+    onMessage: { addListener: (fn) => { listener = fn; } }, onConnect: { addListener: () => undefined },
   },
   storage: { local: {
     get: async (k) => ({ [k]: structuredClone(mem.get(k)) }),
     set: async (o) => { for (const k of Object.keys(o)) mem.set(k, structuredClone(o[k])); },
     remove: async (k) => { mem.delete(k); },
   } },
-  alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
-  action: { setBadgeText: () => {} },
-  windows: { create: () => {} },
+  alarms: { create: () => undefined, onAlarm: { addListener: () => undefined } },
+  action: { setBadgeText: () => undefined },
+  windows: { create: () => undefined },
 };
 globalThis.fetch = async (url) => {
   const u = String(url);

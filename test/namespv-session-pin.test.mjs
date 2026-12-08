@@ -67,7 +67,7 @@ function slot(initial = null) {
 function opts(store, pin, anchors = FIX_ANCHORS) {
   const kv = new Map();
   return { rpcBase: `${API}/api/rpc`, headersBase: API, anchors, store: async () => store, legacy: legacyOf(kv),
-    floor: { get: async () => 0, set: async () => {} }, ...(pin ? { pin } : {}) };
+    floor: { get: async () => 0, set: async () => undefined }, ...(pin ? { pin } : {}) };
 }
 // The vendored work accounting for the real chain seeded at the anchor, to compare a pin's work with.
 async function workAt(tip, newest = NEWEST) {
@@ -252,7 +252,7 @@ console.log("11. a malformed or unreadable pin runs the full restore:");
     check(`${what}: the full restore runs and reaches the tip (${p.verifiedTip})`, p.verifiedTip === FIX_TOP);
   }
   reset();
-  const throwing = { get: async () => { throw new Error("session storage unavailable"); }, set: async () => {} };
+  const throwing = { get: async () => { throw new Error("session storage unavailable"); }, set: async () => undefined };
   const { p } = await restart(opts(st, throwing));
   check(`a slot that throws on read: the full restore runs (${p.verifiedTip})`, p.verifiedTip === FIX_TOP);
   check("parsePin keeps only the five fields", JSON.stringify(parsePin({ v: 1, newest: 1, tip: 2, hash: hashOf(FIX_TOP), work: "7", x: 1 })) === JSON.stringify({ v: 1, newest: 1, tip: 2, hash: hashOf(FIX_TOP), work: "7" }));
@@ -278,7 +278,7 @@ console.log("12b. the walk names the latest-dated record, not the newest one (ti
   const sha256d = (b) => createHash("sha256").update(createHash("sha256").update(b).digest()).digest();
   for (let i = mid + 1; i < 100; i++) recs.set(sha256d(recs.subarray((i - 1) * HB, i * HB)), i * HB + 4);
   const tipHash = "0x" + sha256d(recs.subarray(99 * HB)).toString("hex");
-  const got = await walkToPin(recs, newest, { v: 1, newest, tip: newest + 100, hash: tipHash, work: "1" }, { [newest]: SPV_ANCHORS[19] }, async () => {});
+  const got = await walkToPin(recs, newest, { v: 1, newest, tip: newest + 100, hash: tipHash, work: "1" }, { [newest]: SPV_ANCHORS[19] }, async () => undefined);
   check(`the walk returns the re-dated height ${newest + 1 + mid} (${got}), not the pin's ${newest + 100}`, got === newest + 1 + mid);
 }
 

@@ -709,6 +709,4 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
   - `KEY_RECORD_DOMAIN` in `src/core/node.ts`, the planned key-record topic `csd.key` the engine refuses: csd-sdk does
     not export it yet, and test/key-record-refused.test.mjs pins the exact bytes; csd-sdk exporting the constant, read
     through the vendored bundle, retires it.
-- `npm run lint` (Biome, `biome.json`) reports empty blocks in `src/` and `test/` as warnings (`noEmptyBlockStatements`
-  is `warn`; the run's last line gives the count), so that rule does not fail CI yet.
 - Comment essays and audit IDs in `src/` are trimmed per module, not as drive-by edits.

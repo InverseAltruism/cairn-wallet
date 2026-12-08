@@ -41,7 +41,7 @@ export class SealedClaims {
   sealChain: Promise<void> = Promise.resolve();
   inSealChain<T>(work: () => Promise<T>): Promise<T> {
     const run = this.sealChain.then(work, work);
-    this.sealChain = run.then(() => {}, () => {});
+    this.sealChain = run.then(() => undefined, () => undefined);
     return run;
   }
   pendingSeals: { k: string; rec: any }[] = [];

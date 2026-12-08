@@ -42,7 +42,7 @@ export function installFakeDom({ autoCreate = false } = {}) {
     addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); }
     setAttribute(name, value) { (this._attrs ||= {})[name] = String(value); }
     getAttribute(name) { return this._attrs?.[name] ?? null; }
-    focus() {}
+    focus() { /* no-op: the fake DOM keeps no focus */ }
     querySelector() { return null; }
     querySelectorAll(sel) {
       const m = /^\[data-([a-z-]+)\]$/.exec(String(sel));
@@ -69,13 +69,13 @@ export function installFakeDom({ autoCreate = false } = {}) {
     if (!el && autoCreate) { el = new El(id); registry.set(id, el); }
     return el ?? null;
   };
-  globalThis.document = { getElementById: byId, querySelector: () => null, querySelectorAll: () => [], createElement: () => new El(), addEventListener: () => {} };
+  globalThis.document = { getElementById: byId, querySelector: () => null, querySelectorAll: () => [], createElement: () => new El(), addEventListener: () => undefined };
   // approve.ts observes the request for its "more below" line; layout is not modelled here, so the observers never fire
   // (test/approve-layout-chrome.test.mjs measures the line in Chrome)
   class Unobserved { observe() { /* never fires */ } disconnect() { /* nothing to stop */ } }
   globalThis.MutationObserver = Unobserved;
   globalThis.ResizeObserver = Unobserved;
-  globalThis.window = { close: () => {} };
+  globalThis.window = { close: () => undefined };
   globalThis.matchMedia = () => ({ matches: true });
   // no tokens: motion reads none (tokenMs is null), so no tween or delay runs
   globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });

@@ -46,9 +46,9 @@ if (tests.length < EXPECTED_MIN) {
 }
 
 // A test that exits 0 after printing a `SKIP:` line (an unmet optional prereq) is NOT a
-// pass; counting it as one is the dead-green class that hides an unrun test. No wallet
-// test skips today, but the classification is kept so a future skip is visible, never a
-// silent pass. CAIRN_E2E_REQUIRED=1 turns a SKIP into a hard failure.
+// pass; counting it as one is the dead-green class that hides an unrun test. The in-Chrome
+// tests (test/*-chrome.test.mjs) print SKIP without PLAYWRIGHT_CORE and PLAYWRIGHT_CHROMIUM
+// and are listed as skipped, not passed. CAIRN_E2E_REQUIRED=1 turns a SKIP into a hard failure.
 const requireE2E = process.env.CAIRN_E2E_REQUIRED === "1";
 // Per-file wall-clock cap: a wedged test must FAIL, never hang the runner forever
 // ("it didn't finish" is not "it passed"). Generous default; the whole suite runs in

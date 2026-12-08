@@ -140,7 +140,7 @@ export class TxHistory {
   }
   inHistChain<T>(work: () => Promise<T>): Promise<T> {
     const run = this.histChain.then(work, work);
-    this.histChain = run.then(() => {}, () => {});
+    this.histChain = run.then(() => undefined, () => undefined);
     return run;
   }
   // Parked writes (PCD-2 / SEAL-WRITE-02): when a post-broadcast history/seal write fails, the

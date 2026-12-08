@@ -48,8 +48,8 @@ async function session({ maxEventHeight, anchors, pinned, clockMs }) {
   const seeds = [];
   if (!NS.LightClient.__orig) NS.LightClient.__orig = NS.LightClient.fromRecords;
   NS.LightClient.fromRecords = function (recs, at, ...rest) { seeds.push(at.anchorHeight); return NS.LightClient.__orig.call(this, recs, at, ...rest); };
-  const legacy = { get: async () => null, del: async () => {}, bytes: async () => null, attempts: { get: async () => 0, set: async () => {} } };
-  const floor = { get: async () => 0, set: async () => {} };
+  const legacy = { get: async () => null, del: async () => undefined, bytes: async () => null, attempts: { get: async () => 0, set: async () => undefined } };
+  const floor = { get: async () => 0, set: async () => undefined };
   // The session pin over the tab's sessionStorage, which a reload keeps (chrome.storage.session in the extension).
   const pin = pinned ? { get: async () => JSON.parse(sessionStorage.getItem("spvPin") ?? "null"), set: async (p) => sessionStorage.setItem("spvPin", JSON.stringify(p)) } : undefined;
   const src = await NS.liveSpvSource({ rpcBase: location.origin + "/api/rpc", headersBase: location.origin, anchors, store: () => NS.openHeaderStore(), legacy, floor, ...(pin ? { pin } : {}) });

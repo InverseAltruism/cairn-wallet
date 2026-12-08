@@ -26,7 +26,7 @@ const C26 = [106496, 110591], C27 = [110592, NEWEST];
 const opts = (store, legacy) => ({
   rpcBase: "http://127.0.0.1:2/api/rpc", headersBase: "http://127.0.0.1:2", anchors: FIX_ANCHORS,
   store: async () => store, legacy,
-  floor: { get: async () => null, set: async () => {} },
+  floor: { get: async () => null, set: async () => undefined },
 });
 const withNet = async (net, fn) => { const restore = serveFixture(net); try { return await fn(); } finally { restore(); } };
 const attempt = async (name, fn) => {

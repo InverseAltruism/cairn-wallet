@@ -107,7 +107,7 @@ console.log("3. the gate: quiet only QUIET_MS after the last foreground request;
   const realSet = globalThis.setTimeout;
   let cap = null;
   globalThis.setTimeout = (f, ms, ...a) => { if (ms === HOLD_MAX_MS) cap = f; return realSet(f, ms, ...a); };
-  void foreground(() => new Promise(() => {}));
+  void foreground(() => new Promise(() => undefined));
   globalThis.setTimeout = realSet;
   const before = await Promise.race([foregroundQuiet().then(() => "quiet"), tick(QUIET_MS * 2).then(() => "busy")]);
   check(`  a request that never settles holds the gate (${before}) until its ${HOLD_MAX_MS} ms cap`, before === "busy" && typeof cap === "function");

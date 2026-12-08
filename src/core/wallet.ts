@@ -359,7 +359,7 @@ export class Wallet {
   private persistChain: Promise<void> = Promise.resolve();
   private persistVault(write: () => Promise<void> = () => this.doPersistVault()): Promise<void> {
     const run = this.persistChain.then(write, write);
-    this.persistChain = run.then(() => {}, () => {});
+    this.persistChain = run.then(() => undefined, () => undefined);
     return run;
   }
   private async doPersistVault(): Promise<void> {
@@ -1407,7 +1407,7 @@ export class Wallet {
     await this.forkRulesRun;
     const wipe = () => this.doReset(wallets);
     const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain]).then(wipe);
-    const settled = run.then(() => {}, () => {});
+    const settled = run.then(() => undefined, () => undefined);
     this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled;
     return run;
   }
