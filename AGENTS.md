@@ -14,8 +14,8 @@ cairn-substrate.com, and audience-bound Sign in with CSD (SIWC).
 
 - Distribution: the Chrome Web Store (primary; extension id nnjiejlalkcfckfojhihbbcpfhimfemd) and reproducible GitHub
   release zips. The version is in `package.json` and the git tags. Public repo InverseAltruism/cairn-wallet, MIT.
-- Security posture: non-custodial, no hand-rolled crypto (every primitive comes from the four exact-pinned @noble and
-  @scure libraries). The threat model and what the wallet does and does not trust are public in `SECURITY.md`; read it
+- Security posture: non-custodial, no hand-rolled crypto (every primitive comes from the exact-pinned @noble and @scure
+  libraries; the SLH-DSA signer, @noble/post-quantum, through the vendored csd-slh bundle). The threat model and what the wallet does and does not trust are public in `SECURITY.md`; read it
   before touching a money path. The ranked hardening roadmap is maintained privately with the other audit docs.
 
 ## Check

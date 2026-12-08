@@ -23,7 +23,7 @@
 - The vendored csd-sdk bundles are rebuilt on the published packages (csd-codec 0.1.22, csd-crypto 0.1.25, csd-light
   0.1.31, csd-client 0.1.24, csd-tx 0.1.28, cairnx-core 0.2.14, csd-slh 0.1.1); no package comes from a local pack.
   csd-slh's bundle names the package's whole surface, its transaction signer and the node's transaction rules
-  included; nothing imports it yet. With no fork height named nothing changes in what the wallet signs or accepts.
+  included; the signer above imports it. With no fork height named nothing changes in what the wallet signs or accepts.
   Where a height is named, a record whose first input carries the old signature form is checked against its coin
   owner's signature at every height, as csd-crypto now rules; only the new form takes its author from the coin alone.
 - The wallet reads the heights of the network's planned post-quantum rules (H, from which they apply, and K, the

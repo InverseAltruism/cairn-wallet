@@ -770,6 +770,15 @@ proposal's `csd.key ` with a space are other topics to the node, bind nothing, a
 (test/key-record-refused.test.mjs). Wallets up to 0.3.6 sign a proposal in `csd.key` like any other domain, with the
 line that it cannot change CairnX names, tokens or offers.
 
+Which form a payment is signed in is decided by the height of the block it is built for: once the switch-on height H
+is named (by the release, or by the `/rules` record two machines agree on, `src/core/forkrules.ts`), a spend takes
+that next block as the higher of the first server's `/tip` plus 1 and the light client's verified tip plus 1, and from
+H an address with a key record signs with its new key (`src/core/signer.ts`). A server can make that height wrong,
+never the key or the payee: a wrong form is refused by the network with nothing moved. One case is accepted: before H,
+a server that answers a tip at or above H - 1 makes an address with a key record sign in the new form; honest servers
+refuse it, the transaction pays the recipient the user chose, and it becomes valid from H, so that server holds a
+payment it can submit then.
+
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the
 configured CairnX API after the paint (a profile write shares the read "Keys removed" already makes) and, when the
@@ -800,7 +809,8 @@ pinned to exact versions as dev dependencies, with each tarball's registry integ
 The bundle (`src/vendor/cairnx-spv.js`) and its types (`cairnx-spv.d.ts`, generated from the same export
 list) are committed; `PROVENANCE.json` pins both files' sha256, each package's version and integrity, and the
 exact `@noble` versions. A second bundle, `src/vendor/csd-slh.js` (the SLH-DSA signer of the planned
-post-quantum rules, not yet imported by the wallet), is built and gated the same way; it carries
+post-quantum rules, imported by `src/core/signer.ts` in the background worker alone, never by the popup or the
+approval window), is built and gated the same way; it carries
 `@noble/post-quantum` 0.7.1 and the `@noble` 2.x line, installed nested beside the wallet's `@noble` 1.x, so
 `PROVENANCE.json` pins every package directory it holds by its `package-lock.json` path, version and integrity. The gate is `scripts/check-vendor-fresh.mjs` (`npm run verify:vendor`), run by the
 `test` job in `ci.yml` and the `build` job in `release.yml`, which the release job depends on:
