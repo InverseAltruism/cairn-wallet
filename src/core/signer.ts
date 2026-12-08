@@ -21,8 +21,9 @@ export type SignRefusal = { code: string; error: string; reason?: "HEIGHT" | "NO
 /** What a spend captures before its first await: the address whose coins it spends and where its change goes. */
 export interface Spender {
   readonly addr: string;
-  /** The next block and H for this spend, or HEIGHT_UNKNOWN when H is named and no height could be read: no tip read
-   *  and no held tip at or past H - 1. `tip` reads the RPC's tip; it is asked only while H is named, and an answer that
+  /** The next block and H for this spend, or HEIGHT_UNKNOWN when H is named and no height could be read (no tip read
+   *  and no held tip), or HELD_BELOW_H when the only height is a held tip below H - 1 and the user has not chosen to
+   *  send by it. `tip` reads the RPC's tip; it is asked only while H is named, and an answer that
    *  is not a height, or has no next height (chainbound.ts nextHeightOf), counts as none; a held tip likewise. */
   context(tip: () => Promise<number>): Promise<SpendAt | SignRefusal>;
   /** The signing of a transaction built at `at`, or why it cannot be signed. */
@@ -48,6 +49,8 @@ export interface SpenderHost {
 }
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
+// A caution, not a final refusal: the user's "Send anyway" signs by the held tip (SpendOptions.acceptHeld).
+export const HELD_BELOW_H: SignRefusal = { code: "HEIGHT_UNCONFIRMED", error: "couldn't read the network's height, and the height this wallet holds is below the upgrade height; nothing was signed. Send anyway signs by the held height, and the network refuses the payment if it has passed the upgrade" };
 export const HEIGHT_UNKNOWN: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "HEIGHT", error: "couldn't read the chain's height, which decides how this payment is signed; nothing was signed, try again in a moment" };
 export const NO_PHRASE: SignRefusal = { code: "KEY_NOT_FOUND", reason: "NO_PHRASE", error: "this wallet holds no recovery phrase to make this address's new key from; nothing was signed" };
 export const LOCKED: SignRefusal = { code: "WALLET_LOCKED", error: "the wallet locked before this payment was signed; nothing was signed" };
@@ -88,9 +91,13 @@ function keyFor(seed: Uint8Array, addr: string, commitment: string): SlhKeyPair 
   return null;
 }
 
+/** How a spend takes its height. `acceptHeld`: the user chose "Send anyway" after HELD_BELOW_H, so a held tip below
+ *  H - 1 decides when no tip is read. */
+export type SpendOptions = { readonly acceptHeld?: boolean };
+
 /** A spend's height context (Spender.context) from `host`, which holds no key: what the merge's preview and Max read
  *  without a spender. No host: the old form's context, no height read. */
-export function spendContext(host?: SpenderHost): Spender["context"] {
+export function spendContext(host?: SpenderHost, opts: SpendOptions = {}): Spender["context"] {
   return async (tip) => {
     if (!host || host.namedH() === null) return NO_H;
     const held = host.heldTip();
@@ -99,18 +106,19 @@ export function spendContext(host?: SpenderHost): Spender["context"] {
     const fromHeld = nextHeightOf(held) || null;
     const read = await tip().then((t) => nextHeightOf(t) || null, () => null);
     if (read !== null) return { next: Math.max(read, fromHeld ?? read), h };
-    // With no tip read, the held tip decides only from H: a light client synced below it does not show how far the
-    // network has gone since.
-    return fromHeld !== null && fromHeld >= h ? { next: fromHeld, h } : HEIGHT_UNKNOWN;
+    // With no tip read, the held tip decides from H; below it a light client does not show how far the network has gone
+    // since, so it decides only after the user's "Send anyway".
+    if (fromHeld === null) return HEIGHT_UNKNOWN;
+    return fromHeld >= h || opts.acceptHeld === true ? { next: fromHeld, h } : HELD_BELOW_H;
   };
 }
 
 /** The spender of a wallet account. A key alone (`host` absent) signs the old form and reads no height. */
-export function spenderOf(priv: string, host?: SpenderHost): Spender {
+export function spenderOf(priv: string, host?: SpenderHost, opts: SpendOptions = {}): Spender {
   const addr = addrFromPriv(priv);
   return {
     addr,
-    context: spendContext(host),
+    context: spendContext(host, opts),
     signing(at) {
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
       if (!bound) return { signer: curveSigner(priv), commitment: null };

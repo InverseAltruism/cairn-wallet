@@ -25,7 +25,17 @@ async function devWallet(): Promise<Wallet> {
 // including expectSigner on spend paths and the remove-account password (A2).
 export async function runDevPopupMethod(method: string, args: any[]): Promise<any> {
   const w = await devWallet();
+  const { HELD_SPENDS } = await import("../core/wallet.js");
+  return dispatch(w, HELD_SPENDS, method, args);
+}
+// Synchronous to the wallet call, so "heldHeight" reaches the spend it starts (Wallet.spendByHeldHeight).
+function dispatch(w: Wallet, held: ReadonlySet<string>, method: string, args: any[]): any {
   switch (method) {
+    case "heldHeight": {
+      const m = String(args[0]);
+      if (!held.has(m)) throw new Error(`not a spend: ${m}`);
+      return w.spendByHeldHeight(async () => dispatch(w, held, m, args.slice(1)));
+    }
     case "status": return w.status();
     case "create": return w.create(args[0]);
     case "restore": return w.restore(args[0], args[1]);

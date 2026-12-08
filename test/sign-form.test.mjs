@@ -12,9 +12,10 @@
 //       signer's areas pass on the same call.
 //   (5) selection by height: from H a block reward with 99 confirmations is not spent and one with 100 is; below H and
 //       with H null one with 99 is; the merge, its preview and Max leave it out from H and count it below H.
-//   (6) with H named and no height readable (the tip read fails or answers no height, the light client holds none or
-//       one below H - 1, or a tip at Number.MAX_SAFE_INTEGER) nothing is signed; a `/tip` answer that is not a height
-//       does not hide a held tip from H - 1.
+//   (6) with H named and no height readable (the tip read fails or answers no height, the light client holds none, or a
+//       tip at Number.MAX_SAFE_INTEGER) nothing is signed; with only a held tip below H - 1 the spend returns the
+//       caution HEIGHT_UNCONFIRMED and signs by that tip only after "Send anyway" (spendByHeldHeight), for that spend; a
+//       `/tip` answer that is not a height does not hide a held tip from H - 1.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
 //   (8) the seed is zeroed once the key is found and the secret once the signature is made.
@@ -209,11 +210,23 @@ try {
     const { w, s } = await walletAt({ h: H, coins: two(), bound: () => binding });
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(6) H named, no height readable: refused with nothing signed (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && r.reason === "HEIGHT" && /height/.test(r.error ?? "") && s.submits.length === 0);
-    // a light client synced below H - 1 does not decide without a tip read: the network may be past H
+    // a light client synced below H - 1 does not decide without a tip read (the network may be past H) until the
+    // user's "Send anyway", which signs by it for that one spend: below H, the old form
     for (const [label, tipHeight] of [["failing", null], ["answering {}", {}]]) {
       const stale = await walletAt({ h: H, coins: two(), tipHeight, held: H - 100, bound: () => binding });
       const rs = await stale.w.send(RCPT, 5e8, 1e6);
-      check(`(6) /tip ${label}, the held tip at H - 100: refused with nothing signed (${rs.code})`, rs.ok === false && rs.code === "VERIFY_UNAVAILABLE" && rs.reason === "HEIGHT" && stale.s.submits.length === 0);
+      check(`(6) /tip ${label}, the held tip at H - 100: the caution, nothing signed (${rs.code})`, rs.ok === false && rs.code === "HEIGHT_UNCONFIRMED" && stale.s.submits.length === 0);
+      const ra = await stale.w.spendByHeldHeight(() => stale.w.send(RCPT, 5e8, 1e6));
+      check(`(6) /tip ${label}, after "Send anyway": signed by the held tip, the bytes of the send with H null (${ra.ok ? "ok" : ra.code})`, ra.ok === true && stale.s.submits.length === 1 && stale.s.submits[0] === oldBody);
+      const again = await stale.w.send(RCPT, 5e8, 1e6);
+      check(`(6) /tip ${label}: the choice was for that spend alone, the next asks again (${again.code})`, again.ok === false && again.code === "HEIGHT_UNCONFIRMED" && stale.s.submits.length === 1);
+    }
+    {
+      // the merge's preview and Max sign nothing and count by the held tip; the merge itself asks first
+      const stale = await walletAt({ h: H, coins: two(), held: H - 100, bound: () => binding });
+      const mx = await stale.w.maxSendable(1e6), pv = await stale.w.consolidatePreview(1e6);
+      const rm = await stale.w.consolidate(1e6);
+      check(`(6) the held tip at H - 100, no tip read: Max and the preview answer, the merge asks (${mx.ok ? mx.amount : mx.code}, ${pv.ok ? pv.coins : pv.error}, ${rm.code})`, mx.ok === true && mx.amount === 6e8 - 1e6 && pv.ok === true && pv.coins === 2 && rm.ok === false && rm.code === "HEIGHT_UNCONFIRMED" && stale.s.submits.length === 0);
     }
     // a tip at the largest safe integer has no next block: no height, the height refusal, never a throw
     {

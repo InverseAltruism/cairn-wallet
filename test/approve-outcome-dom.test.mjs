@@ -12,6 +12,8 @@
 //        and code, not [S9]'s "Could not load your coins"; a page's send refused VERIFY_UNAVAILABLE keeps [S9], and so
 //        does a renew, read as popup-nameaction.ts reads it; (10f) a token fill (an attest signed as a fill) reads as
 //        a fillOffer does. (10a), (10d) and (10f) red on fc8ec07.
+//   (12) a spend whose height the worker could not read (HEIGHT_UNCONFIRMED) asks "Send anyway", whose click carries
+//        the acknowledgement for that request; the first click carries none.
 //   (11) a reveal the wallet could not check (SEAL_UNPROVEN) asks "Reveal anyway", whose click carries the
 //        acknowledgement; red on 25b3c12.
 // A "Failed" on an ambiguous submit invites the site's retry, which pays twice when the first transaction lands.
@@ -135,6 +137,24 @@ check(`(5) honest: an answered throw on any other request keeps its own text unt
   registry.get("btn-approve")._listeners.click(); await flush(20);
   check(`(11b) "Reveal anyway" sends the acknowledgement for this request and its txid (${JSON.stringify(args[1]?.[4])})`,
     JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "s1", sealTxid: "0x" + "5e".repeat(32) }) && msgEl().textContent === "Approved.");
+}
+
+// (12) a spend the worker could not read the network's height for (HEIGHT_UNCONFIRMED, src/core/signer.ts HELD_BELOW_H):
+// the worker keeps the request queued; the window paints [SIGN_HELD] with "Send anyway" and "Cancel", and that click
+// sends the acknowledgement for this request. The first click carries none, and nothing signs without the second.
+{
+  const args = [];
+  state.pending = [send("h1")];
+  await tick(); await armed();
+  handlers.resolve = (...a) => { args.push(a); if (args.length === 1) return { done: false, ok: false, code: "HEIGHT_UNCONFIRMED", error: "unconfirmed" }; state.pending = []; return { done: true, ok: true, txid: TXID }; };
+  registry.get("btn-approve")._listeners.click(); await flush(20);
+  await armed();
+  const shown = String(registry.get("req").innerHTML).includes(SENTENCES.SIGN_HELD.text.replace(/'/g, "&#39;"));
+  check(`(12a) HEIGHT_UNCONFIRMED: [SIGN_HELD] on the request, "Send anyway" and "Cancel", and the first click sent no acknowledgement (${registry.get("btn-approve").textContent}, ${registry.get("btn-reject").textContent})`,
+    shown && registry.get("btn-approve").textContent === "Send anyway" && registry.get("btn-reject").textContent === "Cancel" && args[0].length === 4 && args[0][4] === undefined);
+  registry.get("btn-approve")._listeners.click(); await flush(20);
+  check(`(12b) "Send anyway" sends the acknowledgement for this request (${JSON.stringify(args[1]?.[4])})`,
+    JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "h1", heldHeight: true }) && String(msgEl().textContent).startsWith("Sent "));
 }
 
 done("approve-outcome-dom");

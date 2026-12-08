@@ -110,6 +110,10 @@ const CONTENT_MAX_DELAY_MS = 60 * 60_000; // ...and the longest wait between lat
 // (B5d) routes on it. B7e: SINGLE-SOURCED from the vendored cairnx-core (imported above) instead of a local
 // literal, so the wallet, the clearsign/approve popup formatters and the resolver all read the same value.
 
+/** The popup's spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other
+ *  method is refused that way. */
+export const HELD_SPENDS: ReadonlySet<string> = new Set(["send", "sendMany", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);
+
 export class Wallet {
   // Unlocked state (memory only): the decrypted accounts, the active index, and the
   // derived AES key (so we can re-seal on changes without retaining the password).
@@ -167,8 +171,17 @@ export class Wallet {
   keyBinding: (addr: string) => Binding | null = () => null;
   private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h, signingH: (held) => this.forkRules.signingH(this.rpc, held),
     heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts, binding: (a) => this.keyBinding(a) };
-  // The height context alone, with no key: the merge's preview and Max read the spend height through it.
-  private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost) };
+  // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
+  // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
+  private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost, { acceptHeld: true }) };
+  // The user's "Send anyway" after HEIGHT_UNCONFIRMED, set only while spendByHeldHeight starts one spend.
+  private heldAck = false;
+  /** Starts `run`, a spend method (HELD_SPENDS), with the user's "Send anyway" after HEIGHT_UNCONFIRMED: a spend
+   *  captures its signer before its first await (captureSigner), so the choice reaches that one spend and no other. */
+  spendByHeldHeight<T>(run: () => Promise<T>): Promise<T> {
+    this.heldAck = true;
+    try { return run(); } finally { this.heldAck = false; }
+  }
   /** The rules reads syncSpv starts, one after another; reset waits for the one in flight, and a test for any. */
   forkRulesRun: Promise<void> = Promise.resolve();
   // The rules read's gate (RULES_READ_KEY in chrome.storage.session, in memory without one): whether this unlock read
@@ -702,7 +715,7 @@ export class Wallet {
   // signerUnchanged re-asserts it at the sign tick. Refusal-only: it can never widen what signs.
   private captureSigner(): SignerCtx {
     const a = this.must();
-    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.spendHost), histKey: histKey(a.addr) };
+    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.spendHost, { acceptHeld: this.heldAck }), histKey: histKey(a.addr) };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     const a = this.accts?.[ctx.active];
