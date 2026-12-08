@@ -746,9 +746,6 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
   its local banner: `noUncheckedIndexedAccess` would need edits to upstream code). List them with
   `git ls-files src | grep -E '\.(ts|css|html)$' | grep -v '^src/vendor/' | xargs wc -l | awk '$1>800 && $2!="total"'`.
 - Copies kept in step by hand where the standard prefers an import:
-  - the fee cap in `src/core/txvalidate.ts` (`proportionalFeeCap`): the vendored bundle does not export csd-tx's
-    `feeCap`, and test/feecap-parity.test.mjs compares the two against the pinned csd-tx over the totals it prints;
-    adding `feeCap` to the export list of `scripts/build-spv-vendor.sh` at the next re-vendor retires it;
   - the field checks `src/core/siwc.ts` shares with csd-siwc (KEEP-IN-SYNC comment);
   - `src/core/csdtx.ts` calls itself the browser twin of the server codec and carries no marker; the golden vectors in
     `test/selftest.ts` pin it;

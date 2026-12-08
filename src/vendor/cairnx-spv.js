@@ -3786,6 +3786,11 @@ function spendable(utxos, exclude, pq) {
     return true;
   });
 }
+var MAX_FEE_BACKSTOP = 1e8;
+var MAX_FEE_INPUT_FRACTION = 0.1;
+function feeCap(inTotal) {
+  return Math.max(MAX_FEE_BACKSTOP, Math.floor(inTotal * MAX_FEE_INPUT_FRACTION));
+}
 var DRY_DIGEST = `0x${"00".repeat(32)}`;
 
 // node_modules/@inversealtruism/cairnx-core/dist/index.js
@@ -6760,6 +6765,7 @@ export {
   fclaimEpochFor,
   fclaimHoldEnd,
   feeBpsAt,
+  feeCap,
   fillEndorsement,
   fillIsSafe,
   fillOutputPlan,

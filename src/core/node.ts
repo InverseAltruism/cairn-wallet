@@ -6,7 +6,7 @@
 import { signSighash, txid as codecTxid, loginDigest, bytesArr, type App, type Tx } from "./csdtx.js";
 import { fmtCsd } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
-import { MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
+import { feeCap, MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
 import { firstAnswer, firstAnswerUnless, mainBase, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
 import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
@@ -14,7 +14,7 @@ import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
 import { ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
 import { signTx, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
-import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proportionalFeeCap, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
+import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
 
 // Every request here ends at netFetch's timeout (net.ts: 12 s for a read, 20 s for a submit) unless the call names its
 // own, so a node that accepts the connection and never answers reaches the fail-closed paths: get() throws to its
@@ -326,13 +326,13 @@ async function assembleValueTx(
   const at = spender.context(() => tip(rpc));
   const sv = await selectVerified(rpc, addr, need, undefined, at);
   if ("error" in sv) return { ok: false, error: sv.error, sighashMatch: false, code: sv.code };
-  // Proportional fee bound on the CHAIN-VERIFIED selected total, KEEP-IN-SYNC with csd-tx feeCap
-  // (packages/tx/src/index.ts: max(1 CSD, 10% of inputs)). Combined with the flat MAX_FEE pre-check
+  // Proportional fee bound on the CHAIN-VERIFIED selected total, csd-tx feeCap (max(1 CSD, 10% of
+  // inputs)). Combined with the flat MAX_FEE pre-check
   // above, the effective cap is min(100 CSD, max(1 CSD, 10% of verified inputs)); strictly TIGHTER
   // than either alone: the flat cap alone let a hostile dApp fee of e.g. 400 CSD through on whale
   // coins (>1000 CSD selected). Every legitimate flow's explicit fee is ≤ 0.25 CSD (name fees are
   // OUTPUTS, never this fee param), 4x under the 1 CSD floor; no honest tx can trip this.
-  const propCap = proportionalFeeCap(sv.total);
+  const propCap = feeCap(sv.total);
   if (fee > propCap)
     return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this spend uses); refusing (a legitimate fee is well under 1 CSD)`, sighashMatch: false, code: "FEE_CAP", feeCap: propCap };
   const outs = [...outputs];
@@ -450,7 +450,7 @@ export async function consolidate(rpc: string, p: { fee: number }, key: string |
   // through assembleValueTx, so it MUST re-assert the single-fee-chokepoint invariant itself: a
   // compromised UI must not be able to steer this into burning a huge fee past the 0.01 CSD the
   // preview shows. No honest merge approaches it (the popup hardcodes 0.01 CSD).
-  const propCap = proportionalFeeCap(total);
+  const propCap = feeCap(total);
   if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
   const r = await signSubmit(rpc, spender, at, pool, [{ value: total - fee, scriptPubkey: addr }], { type: "None" });
   return { ...r, merged: pool.length, remaining, truncated, total };
@@ -543,7 +543,7 @@ export async function maxSendable(rpc: string, who: string | Spender, fee: numbe
     const next = sv.code === "VERIFY_UNAVAILABLE" ? "try again shortly" : "press Max again to work it out from your coins as they are now";
     return { ok: false, error: `the most one transaction can send could not be confirmed against the chain just now. Nothing was signed; ${next}`, code: sv.code };
   }
-  if (fee > proportionalFeeCap(sv.total)) return { ok: false, error: `fee exceeds ${fmtCsd(proportionalFeeCap(sv.total))} (10% of the coins this spend uses); refusing`, code: "FEE_CAP" };
+  if (fee > feeCap(sv.total)) return { ok: false, error: `fee exceeds ${fmtCsd(feeCap(sv.total))} (10% of the coins this spend uses); refusing`, code: "FEE_CAP" };
   return { ok: true, amount: target - fee, fee, inputs: sv.inputs.length, eligible, skipped, capped: eligible > MAX_TX_INPUTS, truncated };
 }
 

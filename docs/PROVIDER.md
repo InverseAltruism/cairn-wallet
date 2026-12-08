@@ -287,8 +287,9 @@ the defaults and the limits are not part of the contract; a change to a default 
 
 - The page match patterns and the top frame: `public/manifest.json` (`content_scripts`).
 - `rdns`, `name`, the per-load `uuid`, the event list and `getCapabilities().methods`: `src/inpage.ts`.
-- Output caps 8, 500, 100, the fee caps (`MAX_FEE` 100 CSD, `proportionalFeeCap`) and the address and hash shapes:
-  `src/core/node.ts`; the checks made before the window, `proposeRefusal` and `sendRefusal` there and
+- Output caps 8, 500, 100, the flat fee cap (`MAX_FEE` 100 CSD) and the address and hash shapes:
+  `src/core/txvalidate.ts`, the proportional fee cap: the vendored csd-tx `feeCap`, applied in `src/core/node.ts`; the
+  checks made before the window, `proposeRefusal` and `sendRefusal` in `txvalidate.ts`, and
   `src/core/fillpreflight.ts` `fillRefusal` for a fill. The 128 and 512 byte caps on
   a proposal's domain and uri: the vendored `MAX_DOMAIN_BYTES` and `MAX_URI_BYTES`. 100,000,000 base units to one
   CSD: `src/core/cairnx.ts` `CSD_DECIMALS`. The refused key-record domain `csd.key`: the vendored csd-codec
