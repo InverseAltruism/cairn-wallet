@@ -27,8 +27,8 @@
     }
   },
   "sha256": {
-    "cairnx-spv.js": "5bf78892d6bbabbbc9589922530b3efde97f243048ada766f363f469923e7638",
-    "cairnx-spv.d.ts": "55f79856509ffffcc96b2798334f923b6408f00ee413f689394d7e4d657ec3d3",
+    "cairnx-spv.js": "68506f67111a1147923327bcd1ca442c08ab2d114199df5931a8567b2b1b29e8",
+    "cairnx-spv.d.ts": "efe7ffc483e5a40e7179718a2de39030fb71ce93a5663b5e598c25d653cf9f5c",
     "csd-slh.js": "44fe5591754a492f3109b8f7a6c6ed893aa10e6dcec31cf4fc4e488a3fe734ae",
     "csd-slh.d.ts": "91569a3bd8312c0ce4d37841626f75977e5111c2677795c6271ebac354922931"
   },

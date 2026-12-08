@@ -3786,6 +3786,28 @@ function spendable(utxos, exclude, pq) {
     return true;
   });
 }
+var bytesArr = (hex2) => Array.from(hb(hex2));
+function u64Json(v, field) {
+  if (typeof v === "number" && !Number.isInteger(v)) throw new Error(`${field} must be an integer, got ${v}`);
+  const n = typeof v === "bigint" ? v : BigInt(v);
+  if (n < 0n) throw new Error(`${field} must be non-negative, got ${v}`);
+  if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`${field}=${v} exceeds JSON-safe u64 range (2^53-1); cannot submit without value corruption`);
+  return Number(n);
+}
+function appToJson(app) {
+  if (app.type === "None") return "None";
+  if (app.type === "Propose") return { Propose: { domain: app.domain, payload_hash: bytesArr(app.payloadHash), uri: app.uri, expires_epoch: u64Json(app.expiresEpoch, "expires_epoch") } };
+  return { Attest: { proposal_id: bytesArr(app.proposalId), score: app.score, confidence: app.confidence } };
+}
+function txToNodeJson(tx) {
+  return {
+    version: tx.version,
+    locktime: tx.locktime,
+    app: appToJson(tx.app),
+    inputs: tx.inputs.map((i) => ({ prevout: { txid: bytesArr(i.prevTxid), vout: i.vout }, script_sig: bytesArr(i.scriptSig) })),
+    outputs: tx.outputs.map((o) => ({ value: u64Json(o.value, "output.value"), script_pubkey: bytesArr(o.scriptPubkey) }))
+  };
+}
 var MAX_FEE_BACKSTOP = 1e8;
 var MAX_FEE_INPUT_FRACTION = 0.1;
 function feeCap(inTotal) {
@@ -6827,6 +6849,7 @@ export {
   tokenMeta,
   tradeFee,
   transfer,
+  txToNodeJson,
   txid,
   unsafeMintProvenOfferTerms,
   verifyDigest,

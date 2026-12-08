@@ -3,10 +3,10 @@
 // utxos, assemble the whole tx and compute OUR OWN codec sighash locally, sign it, then POST /tx/submit.
 // We never sign a signing_hash the node handed us, so a malicious/MITM'd RPC cannot steer a signature
 // onto a different transaction. The private key only ever lives in the wallet; nothing here sends it away.
-import { signSighash, txid as codecTxid, loginDigest, bytesArr, type App, type Tx } from "./csdtx.js";
+import { signSighash, txid as codecTxid, loginDigest, type App, type Tx } from "./csdtx.js";
 import { fmtCsd } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
-import { feeCap, MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
+import { feeCap, txToNodeJson, MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
 import { firstAnswer, firstAnswerUnless, mainBase, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
 import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
@@ -144,19 +144,6 @@ export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET
     else return null;
     return j && typeof j === "object" && Array.isArray(j.utxos) ? { utxos: j.utxos, complete: j.truncated !== true } : null;
   } catch { return null; }   // unreachable or unreadable: no "gone" verdict this pass
-}
-
-function appToJson(app: App): unknown {
-  if (app.type === "None") return "None";
-  if (app.type === "Propose") return { Propose: { domain: app.domain, payload_hash: bytesArr(app.payloadHash), uri: app.uri, expires_epoch: Number(app.expiresEpoch) } };
-  return { Attest: { proposal_id: bytesArr(app.proposalId), score: app.score, confidence: app.confidence } };
-}
-function txToNodeJson(tx: Tx): any {
-  return {
-    version: tx.version, locktime: tx.locktime, app: appToJson(tx.app),
-    inputs: tx.inputs.map((i) => ({ prevout: { txid: bytesArr(i.prevTxid), vout: i.vout }, script_sig: bytesArr(i.scriptSig) })),
-    outputs: tx.outputs.map((o) => ({ value: Number(o.value), script_pubkey: bytesArr(o.scriptPubkey) })),
-  };
 }
 
 // One coin list per spend: the host that answered it is asked for every coin's source transaction, so the verdicts of

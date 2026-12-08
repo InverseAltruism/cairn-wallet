@@ -751,5 +751,10 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
     `test/selftest.ts` pin it;
   - `toChainEvent` in `src/core/spvbind.ts` maps a bound tx to a resolver event beside the bundle's `eventOfTx`;
     test/spvbind-eventoftx-parity.test.mjs holds the two equal and test/namespv.test.mjs replays the events through
-    the vendored resolver.
+    the vendored resolver;
+  - `nodeTxToTx` and `bodyNumbersRepresentable` in `src/core/coinverify.ts` read a coin's source body on the send path
+    beside the bundle's `parseJsonExact` and `rpcTxToTx`, which name verification uses (`namespv.ts`): the send path
+    skips a coin whose source carries a number above 2^53 as unrepresentable (test/unrepresentable-coin.test.mjs),
+    where the name path proves it with a bigint. Kept until after 0.4.0 (decided 2026-12-08): one parse would make
+    such a coin spendable, a change to the verify chokepoint for a case no honest user has.
 - Comment essays and audit IDs in `src/` are trimmed per module, not as drive-by edits.
