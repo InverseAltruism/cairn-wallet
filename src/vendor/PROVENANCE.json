@@ -2,35 +2,35 @@
   "note": "Provenance for src/vendor/cairnx-spv.js, csd-slh.js and their .d.ts. Built by scripts/build-spv-vendor.sh from the csd-sdk packages pinned in package.json: `packages` and `noble` are cairnx-spv's, `csd-slh.packages` every package directory csd-slh.js holds, by its package-lock.json path; regenerate with `node scripts/check-vendor-fresh.mjs --write`; verified by scripts/check-vendor-fresh.mjs.",
   "packages": {
     "@inversealtruism/cairnx-core": {
-      "version": "0.2.12",
-      "integrity": "sha512-eliTpDJ+QumQw8LsESOLEPqT9mvOGbZZoTgpMaj0r/MOQ6AJNDK3v4wg6vj0nczEbOUnvFD0XRk5YAHADvFvfA=="
+      "version": "0.2.14",
+      "integrity": "sha512-4s+4Yfo+K6dQt+33Shex9TM947gigLLH2VP2lB4t9xXtXu7zXDuBiE9n1w8ALpwUgm4sEhLTbJdzEIRi71UhMg=="
     },
     "@inversealtruism/csd-client": {
-      "version": "0.1.22",
-      "integrity": "sha512-T7OczpIAvy7A5BwaUeEBX8v48Swv6O1mnET/WpPBvwcVeI0Pr2ayPrgZ+/5vCXTOpxw3glP7ausEY8mBkuF8DQ=="
+      "version": "0.1.24",
+      "integrity": "sha512-NgxxTfHIH4JEPTmglmlUFyD74XNS+wHy0bTjb3CfUauExvajoWEHJ6FPftBBwWUEdN9kn52A0NZbtkgBa/8JJw=="
     },
     "@inversealtruism/csd-codec": {
-      "version": "0.1.20",
-      "integrity": "sha512-BcbZqKA3y6Hlpt1Msdp6GoLoXoJveVGD2C9ySzyiM0h2XlZlDC704OUPMcEqB9hu+tQDb4RNGiZsx/Dhu1Y+lQ=="
+      "version": "0.1.22",
+      "integrity": "sha512-6bVsgOpo4wyqtPHYcoWf0VpJ5/E0SU5HufU+FUx+xl1HhTkD5QJeojOCc9sXsrDlZ+8c6leoqAhsX7d5hobyAQ=="
     },
     "@inversealtruism/csd-crypto": {
-      "version": "0.1.23",
-      "integrity": "sha512-bl0jXE9khwqvZpSoB6/ob6xAmL9C70uxykqlCbEbtCA2B7VolVFYfG8aNOYZs6htnegleLKu2MXhCa6a58dFaQ=="
+      "version": "0.1.25",
+      "integrity": "sha512-Vb9hcCmCjrL5G1S6IeC+0Ffv42uKF1w22oZN0Gtjl9ZhnX22YsbwPkVGG58kXEpNAIX0xJ6Osy1zPpUGygaj6w=="
     },
     "@inversealtruism/csd-light": {
-      "version": "0.1.29",
-      "integrity": "sha512-mL5f4s0IxgXK9MZOPfDPNyk/cuMKHu+mXduSQLjfDfDzxTUZAHOQWgYygSSfXF88gtlbFDwg8iBaf8HjIG5y4g=="
+      "version": "0.1.31",
+      "integrity": "sha512-Ft+y+585D7BUX9drLZxG1CpdnxcP25dNY7ZnP8aZ/X8HpObGw/vNy3VffCRYd7FGlqumKnq3L6W8MScp5/YCJg=="
     },
     "@inversealtruism/csd-tx": {
-      "version": "0.1.26",
-      "integrity": "sha512-hvFjLb03MwXX7HPidcY0/sF+C5iA/EoqGOFVMG4nwvcPib4tooxkmhn8RsqGIt8GvWSGdp8Fx0SqGgvTiLdZbA=="
+      "version": "0.1.28",
+      "integrity": "sha512-cmOSwDI4NsHFXata5zGANUo+0c54N+BWE0SeMkaaegyusyz7LQSG9+e9T6bIxgTvSw+7sjGyfsiLbSyH+rFI8A=="
     }
   },
   "sha256": {
-    "cairnx-spv.js": "9fd04b8b35b5a5e91a077a40c8ffb5920979c7c3786006185f27560b255011ae",
-    "cairnx-spv.d.ts": "d676289d1b81bc1df8bf4d4e36a742417a94a10a6e174ab940b968fedb3e8da2",
-    "csd-slh.js": "6763c956b4f0fa9109772b8b2e0bed729c188d69ae4619a0d128bd086c9deaec",
-    "csd-slh.d.ts": "7a07eb921b94cdf38d2dd79542afb562197292127c1f478c44b280b894f4dbd9"
+    "cairnx-spv.js": "468c281e9e3af62c17db061dcd6128e0f8e9ea840aa8282c443ad0b8a84917cc",
+    "cairnx-spv.d.ts": "ca56264920524fe6a25ce6b35119a76c1e11ebd0e2d1a6fcbc8bb579ba39f840",
+    "csd-slh.js": "44fe5591754a492f3109b8f7a6c6ed893aa10e6dcec31cf4fc4e488a3fe734ae",
+    "csd-slh.d.ts": "91569a3bd8312c0ce4d37841626f75977e5111c2677795c6271ebac354922931"
   },
   "noble": {
     "@noble/curves": "1.9.7",
@@ -38,25 +38,35 @@
   },
   "csd-slh": {
     "packages": {
+      "node_modules/@inversealtruism/csd-codec": {
+        "name": "@inversealtruism/csd-codec",
+        "version": "0.1.22",
+        "integrity": "sha512-6bVsgOpo4wyqtPHYcoWf0VpJ5/E0SU5HufU+FUx+xl1HhTkD5QJeojOCc9sXsrDlZ+8c6leoqAhsX7d5hobyAQ=="
+      },
+      "node_modules/@inversealtruism/csd-crypto": {
+        "name": "@inversealtruism/csd-crypto",
+        "version": "0.1.25",
+        "integrity": "sha512-Vb9hcCmCjrL5G1S6IeC+0Ffv42uKF1w22oZN0Gtjl9ZhnX22YsbwPkVGG58kXEpNAIX0xJ6Osy1zPpUGygaj6w=="
+      },
       "node_modules/@inversealtruism/csd-slh": {
         "name": "@inversealtruism/csd-slh",
-        "version": "0.1.0",
-        "integrity": "sha512-R3ywC5UUiZ/5pl5NVio68sN4qwXCOo9LufM0aItOE4uauSqQtHI2DZGetb5ZGIv86cDo26YoZatkyUNXl2sPvw=="
-      },
-      "node_modules/@inversealtruism/csd-slh/node_modules/@inversealtruism/csd-codec": {
-        "name": "@inversealtruism/csd-codec",
-        "version": "0.1.21",
-        "integrity": "sha512-fmCVTi44EXAhRgVsw7RJYwvYaHUJ73YL32VeRixH6+AMCA+uHf+tVFJDHWdad449NXU0ycrC/42yeM0KOLxfbQ=="
-      },
-      "node_modules/@inversealtruism/csd-slh/node_modules/@inversealtruism/csd-codec/node_modules/@noble/hashes": {
-        "name": "@noble/hashes",
-        "version": "1.8.0",
-        "integrity": "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A=="
+        "version": "0.1.1",
+        "integrity": "sha512-LXdntSsW5Ra4RJboASdUc+lMMiz8cIIH0ayXRcrAHFAcm5E6O3YDhxgympolJ5kVZ+aSqlupm2jCVLTrZYjU5w=="
       },
       "node_modules/@inversealtruism/csd-slh/node_modules/@noble/hashes": {
         "name": "@noble/hashes",
         "version": "2.4.0",
         "integrity": "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="
+      },
+      "node_modules/@noble/curves": {
+        "name": "@noble/curves",
+        "version": "1.9.7",
+        "integrity": "sha512-gbKGcRUYIjA3/zCCNaWDciTMFI0dCkvou3TL8Zmy5Nc7sJ47a0jtOeZoTaMxkuqRo9cRhjOdZJXegxYE5FN/xw=="
+      },
+      "node_modules/@noble/hashes": {
+        "name": "@noble/hashes",
+        "version": "1.8.0",
+        "integrity": "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A=="
       },
       "node_modules/@noble/post-quantum": {
         "name": "@noble/post-quantum",

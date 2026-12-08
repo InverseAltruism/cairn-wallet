@@ -404,6 +404,11 @@ var sha256 = /* @__PURE__ */ createHasher(() => new SHA256());
 var sha2562 = sha256;
 
 // node_modules/@inversealtruism/csd-codec/dist/index.js
+var typedArrayProto = Object.getPrototypeOf(Uint8Array.prototype);
+var tagOf = Object.getOwnPropertyDescriptor(typedArrayProto, Symbol.toStringTag).get;
+var lengthOf = Object.getOwnPropertyDescriptor(typedArrayProto, "length").get;
+var isBytes2 = (b) => tagOf.call(b) === "Uint8Array";
+var isBytesOf = (b, n) => isBytes2(b) && lengthOf.call(b) === n;
 var strip0x = (h) => h.startsWith("0x") ? h.slice(2) : h;
 var hb = (h) => hexToBytes(strip0x(h));
 var hx = (b) => "0x" + bytesToHex(b);
@@ -449,6 +454,13 @@ function isWellFormedUtf16(s) {
   }
   return true;
 }
+var RUST_WS = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
+var rustTrim = (s) => {
+  let a = 0, b = s.length;
+  while (a < b && RUST_WS.test(s.charAt(a))) a++;
+  while (b > a && RUST_WS.test(s.charAt(b - 1))) b--;
+  return s.slice(a, b);
+};
 function utf8Strict(s, field) {
   if (!isWellFormedUtf16(s)) throw new Error(`${field} must not contain an unpaired surrogate`);
   return utf8ToBytes(s);
@@ -477,47 +489,31 @@ var MAX_HALVINGS = 64;
 var MIN_FEE_PROPOSE = 25e6;
 var MIN_FEE_ATTEST = 5e6;
 var MAX_TX_INPUTS = 512;
+var MAX_BLOCK_BYTES = 2 * 1024 * 1024;
+var MAX_BLOCK_BYTES_PQ = 8 * 1024 * 1024;
 var MAX_DOMAIN_BYTES = 128;
 var MAX_URI_BYTES = 512;
 var MAX_U128 = (1n << 128n) - 1n;
+var PQ_HEIGHT = null;
 var SLH_PUB_BYTES = 32;
 var SLH_SIG_BYTES = 7856;
+var SCRIPTSIG_NEW_TAG = 1;
 var SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES;
+var isNewSigArea = (area) => isBytesOf(area, SCRIPTSIG_NEW_BYTES) && area[0] === SCRIPTSIG_NEW_TAG;
+var HEADER_VERSION_PQ = 2;
+var MAX_FUTURE_DRIFT_SECS_PQ = 10 * 60;
+var MIN_OUTPUT_VALUE = 1e4;
+var DEFAULT_MIN_FEE_TX = 1e5;
+var COINBASE_MATURITY = 100;
+var COINBASE_VERSION_PQ = 1;
+var COINBASE_FIXED_BYTES_PQ = 8 + 1 + 32;
+var MAX_COINBASE_SCRIPTSIG_BYTES_PQ = 256;
 var isHeight = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+var isPqHeight = (h) => h === null || isHeight(h) && h > 0;
 function blockReward(height) {
   const halvings = Math.floor(height / HALVING_INTERVAL);
   if (halvings >= MAX_HALVINGS) return 0;
   return Math.floor(INITIAL_REWARD / 2 ** halvings);
-}
-var COINBASE_TXID = "0x" + "00".repeat(32);
-var COINBASE_VOUT = 4294967295;
-var isCoinbaseInput = (i) => i.prevTxid === COINBASE_TXID && i.vout === COINBASE_VOUT;
-function strippedTx(tx) {
-  return { ...tx, inputs: tx.inputs.map((i) => isCoinbaseInput(i) ? i : { ...i, scriptSig: "0x" }) };
-}
-function serializeApp(app) {
-  if (app.type === "None") return u32(0);
-  if (app.type === "Propose")
-    return concatBytes(u32(1), lenBytes(utf8Strict(app.domain, "Propose domain")), hbFixed(app.payloadHash, 32), lenBytes(utf8Strict(app.uri, "Propose uri")), u64(app.expiresEpoch));
-  return concatBytes(u32(2), hbFixed(app.proposalId, 32), u32(app.score), u32(app.confidence));
-}
-function serialize(tx) {
-  const parts = [u32(tx.version), u64(tx.inputs.length)];
-  for (const i of tx.inputs) parts.push(hbFixed(i.prevTxid, 32), u32(i.vout), lenBytes(hb(i.scriptSig)));
-  parts.push(u64(tx.outputs.length));
-  for (const o of tx.outputs) parts.push(u64(o.value), hbFixed(o.scriptPubkey, 20));
-  parts.push(u32(tx.locktime), serializeApp(tx.app));
-  return concatBytes(...parts);
-}
-function txid(tx) {
-  return hx(sha256d(serialize(strippedTx(tx))));
-}
-function taggedHash(tag, msg) {
-  const t = sha2562(utf8ToBytes(tag));
-  return sha2562(concatBytes(t, t, msg));
-}
-function sighash(tx) {
-  return hx(sha256d(taggedHash("CSD_SIG_V1", concatBytes(serialize(strippedTx(tx)), CHAIN_ID_HASH))));
 }
 var HEADER_BYTES = 84;
 function serializeHeader(h) {
@@ -650,6 +646,52 @@ function verifyMerkleProof(txidHex, pos, branchHex, merkleRootHex) {
     return false;
   }
 }
+var COINBASE_TXID = "0x" + "00".repeat(32);
+var COINBASE_VOUT = 4294967295;
+var isCoinbaseInput = (i) => i.prevTxid === COINBASE_TXID && i.vout === COINBASE_VOUT;
+function strippedTx(tx) {
+  return { ...tx, inputs: tx.inputs.map((i) => isCoinbaseInput(i) ? i : { ...i, scriptSig: "0x" }) };
+}
+function serializeApp(app) {
+  if (app.type === "None") return u32(0);
+  if (app.type === "Propose")
+    return concatBytes(u32(1), lenBytes(utf8Strict(app.domain, "Propose domain")), hbFixed(app.payloadHash, 32), lenBytes(utf8Strict(app.uri, "Propose uri")), u64(app.expiresEpoch));
+  return concatBytes(u32(2), hbFixed(app.proposalId, 32), u32(app.score), u32(app.confidence));
+}
+function serialize(tx) {
+  const parts = [u32(tx.version), u64(tx.inputs.length)];
+  for (const i of tx.inputs) parts.push(hbFixed(i.prevTxid, 32), u32(i.vout), lenBytes(hb(i.scriptSig)));
+  parts.push(u64(tx.outputs.length));
+  for (const o of tx.outputs) parts.push(u64(o.value), hbFixed(o.scriptPubkey, 20));
+  parts.push(u32(tx.locktime), serializeApp(tx.app));
+  return concatBytes(...parts);
+}
+function txid(tx) {
+  return hx(sha256d(serialize(strippedTx(tx))));
+}
+function wtxid(tx) {
+  return hx(sha256d(serialize(tx)));
+}
+function treeHash(leaves) {
+  if (leaves.length === 0) return sha2562(new Uint8Array(0));
+  if (leaves.length === 1) return leaves[0];
+  let k = 1;
+  while (k * 2 < leaves.length) k *= 2;
+  return sha2562(concatBytes(Uint8Array.of(1), treeHash(leaves.slice(0, k)), treeHash(leaves.slice(k))));
+}
+function sigTreeRootOfEntries(entries) {
+  return hx(treeHash(entries.map((e) => sha2562(concatBytes(Uint8Array.of(0), e)))));
+}
+function sigTreeRoot(txs) {
+  return sigTreeRootOfEntries(txs.slice(1).map((tx) => hb(wtxid(tx))));
+}
+function taggedHash(tag, msg) {
+  const t = sha2562(utf8ToBytes(tag));
+  return sha2562(concatBytes(t, t, msg));
+}
+function sighash(tx) {
+  return hx(sha256d(taggedHash("CSD_SIG_V1", concatBytes(serialize(strippedTx(tx)), CHAIN_ID_HASH))));
+}
 var MAX_DEPTH = 256;
 var NATIVE_OBJECT_SOURCE = Function.prototype.toString.call(Object);
 var isPlainObject = (v) => {
@@ -684,7 +726,7 @@ var exactIntReviver = (_key, value, context) => typeof value === "number" && !Nu
 function parseJsonExact(text) {
   return JSON.parse(text, exactIntReviver);
 }
-var DEFAULT_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+var DEFAULT_MAX_RESPONSE_BYTES = 4 * MAX_BLOCK_BYTES_PQ;
 var ERROR_BODY_MAX_BYTES = 4096;
 var ERROR_BODY_WAIT_MS = 1e3;
 var LATE = /* @__PURE__ */ Symbol("late");
@@ -1026,8 +1068,29 @@ function nonCanonicalField(j, id) {
   if (app.type === "Attest") return offForm(app.proposal_id, HASH) ? "app.proposal_id" : null;
   return type === "None" ? null : "app.type";
 }
-function bindBlockTxs(txs, verified) {
-  const h = verified.height;
+function checkPqHeight(h, who) {
+  if (!isPqHeight(h)) throw new Error(`${who}: H must be a height above 0 or null, not ${String(h)}`);
+}
+function coinbaseRuleBreach(txs, height) {
+  const cb = txs[0]?.tx;
+  if (!cb || cb.inputs.length !== 1 || !isCoinbaseInput(cb.inputs[0])) return "tx 0 is not a coinbase";
+  if (cb.version !== 1) return `the coinbase's version is ${cb.version}, not 1`;
+  const area = hb(cb.inputs[0].scriptSig);
+  if (area.length < COINBASE_FIXED_BYTES_PQ || area.length > MAX_COINBASE_SCRIPTSIG_BYTES_PQ)
+    return `the coinbase's signature area is ${area.length} bytes, not ${COINBASE_FIXED_BYTES_PQ} to ${MAX_COINBASE_SCRIPTSIG_BYTES_PQ}`;
+  if (hx(area.subarray(0, 8)) !== hx(u64(height))) return "the coinbase's signature area does not start with the block's height";
+  if (area[8] !== COINBASE_VERSION_PQ) return `the coinbase's version byte is ${area[8]}, not ${COINBASE_VERSION_PQ}`;
+  if (hx(area.subarray(9, COINBASE_FIXED_BYTES_PQ)) !== sigTreeRoot(txs.map((t) => t.tx)))
+    return "the coinbase's signature root is not the root of the served transactions";
+  return null;
+}
+function bindBlockTxs(txs, verified, pqHeight = PQ_HEIGHT) {
+  checkPqHeight(pqHeight, "bindBlockTxs");
+  const h = verified?.height;
+  if (!isHeight(h)) return { ok: false, kind: "malformed", reason: `the verified header's height ${String(h)} is not a height` };
+  const pq = pqHeight !== null && h >= pqHeight;
+  if (pq && verified.header?.version !== HEADER_VERSION_PQ)
+    return { ok: false, kind: "malformed", reason: `block ${h}: header version ${String(verified.header?.version)}, and from the fork height it must be ${HEADER_VERSION_PQ}` };
   if (!Array.isArray(txs)) return { ok: false, kind: "malformed", reason: `block ${h}: the body has no tx list` };
   const out = [];
   for (let pos = 0; pos < txs.length; pos++) {
@@ -1049,9 +1112,14 @@ function bindBlockTxs(txs, verified) {
     return { ok: false, kind: "duplicate-txid", reason: `block ${h} repeats a txid (a malleated body)` };
   if (merkleRoot(ids).toLowerCase() !== String(verified.header.merkle).toLowerCase())
     return { ok: false, kind: "body-mismatch", reason: `block ${h} does not match its verified merkle root` };
+  if (pq) {
+    const breach = coinbaseRuleBreach(out, h);
+    if (breach !== null) return { ok: false, kind: "body-mismatch", reason: `block ${h}: ${breach}` };
+  }
   return { ok: true, txs: out };
 }
-function bindBlockBody(bodyText, verified) {
+function bindBlockBody(bodyText, verified, pqHeight = PQ_HEIGHT) {
+  checkPqHeight(pqHeight, "bindBlockBody");
   let body;
   try {
     body = parseJsonExact(bodyText);
@@ -1060,7 +1128,7 @@ function bindBlockBody(bodyText, verified) {
   }
   const b = body;
   if (!b || typeof b !== "object" || b.ok === false) return { ok: false, kind: "malformed", reason: `block ${verified.height}: the node returned no block` };
-  return bindBlockTxs(b.txs, verified);
+  return bindBlockTxs(b.txs, verified, pqHeight);
 }
 var satAddWork = (a, bits) => {
   const s = a + workForBitsMemo(bits);
@@ -1124,6 +1192,8 @@ var LightClient = class _LightClient {
   chain = [];
   /** Height of chain[0]: 0 for genesis-start, the seed start for checkpoint-start. */
   baseHeight = 0;
+  /** H as given to the constructor, null while unnamed. */
+  pqHeight;
   batch;
   /** Whether a real per-height source exists (vs the default provider that can only throw). */
   hasHeaderSource;
@@ -1132,9 +1202,12 @@ var LightClient = class _LightClient {
     this.batch = opts.headersBatchProvider;
     this.hasHeaderSource = !!(opts.headerProvider ?? this.client);
     this.checkpoints = opts.checkpoints ?? {};
-    this.provider = opts.headerProvider ?? (async (h) => {
+    const h = opts.pqHeight === void 0 ? PQ_HEIGHT : opts.pqHeight;
+    checkPqHeight(h, "LightClient");
+    this.pqHeight = h;
+    this.provider = opts.headerProvider ?? (async (h2) => {
       if (!this.client) throw new Error("LightClient needs a client/baseUrl or a headerProvider");
-      const b = await this.client.blockByHeight(h);
+      const b = await this.client.blockByHeight(h2);
       return { header: rpcHeaderToHeader(b.header), hash: b.hash, txids: b.txs.map((t) => t.txid) };
     });
   }
@@ -1186,13 +1259,26 @@ var LightClient = class _LightClient {
   }
   /** Verify a single header at `height` and append it (full consensus checks). */
   ingest(height, header, claimedHash) {
+    return this.append(height, header, claimedHash, false);
+  }
+  /** ingest, with `stored` choosing the clock bound of a stored header (checkTimeRules). */
+  append(height, header, claimedHash, stored) {
     if (height !== this.baseHeight + this.chain.length) throw new Error(`out-of-order ingest at ${height} (tip ${this.baseHeight + this.chain.length - 1})`);
-    const vh = this.verifyOne(height, header, this.windowBefore(height), this.at(height - 1), claimedHash);
+    const vh = this.verifyOne(height, header, this.windowBefore(height), this.at(height - 1), claimedHash, stored);
     this.chain.push(vh);
     return vh;
   }
+  /** Whether `height` is under the rules of H. */
+  pqAt(height) {
+    return this.pqHeight !== null && height >= this.pqHeight;
+  }
+  /** From H a header's version is exactly HEADER_VERSION_PQ; before H it is not checked. */
+  checkVersion(height, header) {
+    if (this.pqAt(height) && header.version !== HEADER_VERSION_PQ)
+      throw new Error(`header version at ${height} is ${header.version}, and from the fork height ${this.pqHeight} it must be ${HEADER_VERSION_PQ}`);
+  }
   /** Pure verification of one header against a window + parent (no mutation). */
-  verifyOne(height, header, window, parent, claimedHash) {
+  verifyOne(height, header, window, parent, claimedHash, stored = false) {
     const hashBytes = headerHashBytes(header);
     const hash = hx(hashBytes);
     if (claimedHash && claimedHash.toLowerCase() !== hash.toLowerCase()) throw new Error(`header hash mismatch at ${height}`);
@@ -1202,7 +1288,8 @@ var LightClient = class _LightClient {
     } else {
       if (!parent) throw new Error(`no parent context for height ${height}`);
       if (header.prev.toLowerCase() !== parent.hash.toLowerCase()) throw new Error(`broken prev link at ${height}`);
-      this.checkTimeRules(height, header, window, parent);
+      this.checkVersion(height, header);
+      this.checkTimeRules(height, header, window, parent, stored);
       const exp = expectedBitsFromWindow(window, height);
       if (header.bits !== exp) throw new Error(`bad bits at ${height}: header ${header.bits.toString(16)} != LWMA ${exp.toString(16)}`);
     }
@@ -1214,7 +1301,11 @@ var LightClient = class _LightClient {
    * Timestamp consensus rules (H3), a faithful port of chain/index.rs + chain/time.rs:
    *   • min spacing:  time ≥ parent.time + MIN_BLOCK_SPACING_SECS
    *   • MTP:          time > median of the last MTP_WINDOW header times ending at parent (inclusive)
-   *   • future drift: time ≤ now() + MAX_FUTURE_DRIFT_SECS   (wall-clock, as the node does)
+   *   • future drift: time ≤ now() + MAX_FUTURE_DRIFT_SECS   (wall-clock, as the node does); from H the bound is
+   *                   MAX_FUTURE_DRIFT_SECS_PQ, and a time of exactly parent.time + MIN_BLOCK_SPACING_SECS passes
+   *                   whatever the clock says. A `stored` header, checked when it was fresh, keeps MAX_FUTURE_DRIFT_SECS
+   *                   at every height, with that exception from H, so a clock set back ten minutes does not fail a
+   *                   restore.
    * `window` is the chronological run preceding `height`; its last element IS the parent, so its
    * tail of MTP_WINDOW headers is exactly the node's MTP walk. Without these, a branch's times could run ahead of the
    * clock; with them a branch timed at the LWMA's solvetime clamp, which lowers its difficulty, must fork far enough
@@ -1226,15 +1317,17 @@ var LightClient = class _LightClient {
    * it can reject a header the node accepts, never accept one the node rejects. The standard API
    * (`syncFromCheckpoint`, context = LWMA_WINDOW = 45 ≥ MTP_WINDOW) always supplies a full window.
    */
-  checkTimeRules(height, header, window, parent) {
+  checkTimeRules(height, header, window, parent, stored) {
     const time = Number(header.time);
     const minAllowed = Number(parent.header.time) + MIN_BLOCK_SPACING_SECS;
     if (time < minAllowed) throw new Error(`time too early at ${height}: ${time} < parent+${MIN_BLOCK_SPACING_SECS} (${minAllowed})`);
     const recent = window.slice(Math.max(0, window.length - MTP_WINDOW)).map((h) => Number(h.time)).sort((a, b) => a - b);
     const mtp = recent.length ? recent[Math.floor(recent.length / 2)] : 0;
     if (time <= mtp) throw new Error(`time <= MTP at ${height}: ${time} <= ${mtp}`);
-    const maxAllowed = Math.floor(Date.now() / 1e3) + MAX_FUTURE_DRIFT_SECS;
-    if (time > maxAllowed) throw new Error(`time too far in future at ${height}: ${time} > now+${MAX_FUTURE_DRIFT_SECS}`);
+    const pq = this.pqAt(height);
+    const drift = pq && !stored ? MAX_FUTURE_DRIFT_SECS_PQ : MAX_FUTURE_DRIFT_SECS;
+    const maxAllowed = Math.floor(Date.now() / 1e3) + drift;
+    if (time > maxAllowed && !(pq && time === minAllowed)) throw new Error(`time too far in future at ${height}: ${time} > now+${drift}`);
   }
   /**
    * Seed a TRUSTED, contiguous header run ending at a pinned checkpoint, so forward sync needs
@@ -1257,6 +1350,7 @@ var LightClient = class _LightClient {
       const hash = hx(hashBytes);
       if (s.hash && s.hash.toLowerCase() !== hash.toLowerCase()) throw new Error(`seed header hash mismatch at ${s.height}`);
       if (prevHash && s.header.prev.toLowerCase() !== prevHash.toLowerCase()) throw new Error(`seed prev link broken at ${s.height}`);
+      this.checkVersion(s.height, s.header);
       if (!powOkMemo(hashBytes, s.header.bits)) throw new Error(`seed PoW invalid at ${s.height}`);
       this.pinCheckpoint(s.height, hash);
       this.chain.push({ height: s.height, hash, header: s.header, chainwork: satAddWork(this.chain[i - 1]?.chainwork ?? 0n, s.header.bits), trusted: true });
@@ -1354,7 +1448,7 @@ var LightClient = class _LightClient {
     const verified = this.at(height);
     if (!verified) return { trustLevel: "rpc-trusted", included: false, reason: "could not verify the containing header" };
     const b = await this.client.blockByHeight(height);
-    const bound = bindBlockTxs(b.txs, verified);
+    const bound = bindBlockTxs(b.txs, verified, this.pqHeight);
     if (!bound.ok) return { trustLevel: "rpc-trusted", included: false, reason: bound.reason };
     const hit = bound.txs.find((t2) => t2.txid.toLowerCase() === txidHex.toLowerCase());
     if (!hit) return { trustLevel: "rpc-trusted", included: false, reason: "tx body not found in block (or re-derived txid mismatch)" };
@@ -1438,11 +1532,12 @@ var LightClient = class _LightClient {
       if (e.header.bits !== INITIAL_BITS) throw new Error("snapshot genesis bits != INITIAL_BITS");
     }
     if (prevHash && e.header.prev.toLowerCase() !== prevHash) throw new Error(`snapshot prev link broken at ${height}`);
+    lc2.checkVersion(height, e.header);
     const fullWindowAvailable = baseHeight === 0 || height - baseHeight >= LWMA_WINDOW;
     if (height > 0 && (!e.trusted || fullWindowAvailable)) {
       const window = lc2.windowBefore(height);
       const parent = lc2.chain[i - 1];
-      if (parent) lc2.checkTimeRules(height, e.header, window, parent);
+      if (parent) lc2.checkTimeRules(height, e.header, window, parent, true);
       const exp = expectedBitsFromWindow(window, height);
       if (e.header.bits !== exp) throw new Error(`snapshot bad bits at ${height}: ${e.header.bits.toString(16)} != LWMA ${exp.toString(16)}`);
     }
@@ -1484,7 +1579,9 @@ var LightClient = class _LightClient {
    * (LWMA_WINDOW or LWMA_WINDOW + 1 of them, a full window for the first ingest) go through `seedTrusted` against `opts.checkpoints[anchorHeight]`,
    * which must be configured; a seed failure throws. Records above go through `ingest` (the wall-clock
    * drift bound included), and the first that fails stops the restore: the client keeps the records
-   * below it and `failed` names it.
+   * below it and `failed` names it. `at.stored: true` says the records were verified when fresh (a
+   * wallet's own store): their clock bound is then the stored one of checkTimeRules, MAX_FUTURE_DRIFT_SECS
+   * at every height; without it, records at or above H are held to the bound of a fresh header.
    */
   static async fromRecords(records, at, opts = {}, yieldEvery = 512) {
     const n = recordCount(records);
@@ -1503,7 +1600,7 @@ var LightClient = class _LightClient {
     try {
       for (let i = seedLen; i < n; i++) {
         try {
-          lc2.ingest(firstHeight + i, rec(i));
+          lc2.append(firstHeight + i, rec(i), void 0, at.stored === true);
         } catch (e) {
           return { client: lc2, failed: { height: firstHeight + i, reason: e instanceof Error ? e.message : String(e) } };
         }
@@ -3551,13 +3648,6 @@ function hash160(bytes) {
 function addrFromPub(pub33) {
   return hash160(hb(pub33));
 }
-var RUST_WS = /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/;
-var rustTrim = (s) => {
-  let a = 0, b = s.length;
-  while (a < b && RUST_WS.test(s.charAt(a))) a++;
-  while (b > a && RUST_WS.test(s.charAt(b - 1))) b--;
-  return s.slice(a, b);
-};
 var HEX40 = /^[0-9a-fA-F]{40}$/;
 function addrFromScriptPubkey(spk) {
   if (typeof spk !== "string") return null;
@@ -3613,7 +3703,7 @@ function authorOf(tx, prevoutScriptPubkey) {
 }
 var TXID = /^0x[0-9a-f]{64}$/;
 function recordAuthor(tx, sourceTx, at) {
-  if (!isHeight(at?.height) || !(at.pqHeight === null || isHeight(at.pqHeight))) return null;
+  if (!isHeight(at?.height) || !isPqHeight(at.pqHeight)) return null;
   const in0 = tx?.inputs?.[0];
   if (!in0) return null;
   if (isCoinbaseInput(in0)) return null;
@@ -3631,25 +3721,28 @@ function recordAuthor(tx, sourceTx, at) {
   const spk = sourceTx.outputs[in0.vout]?.scriptPubkey;
   const owner = addrFromScriptPubkey(spk);
   if (!owner) return null;
-  if (at.pqHeight !== null && at.height >= at.pqHeight) return owner;
+  if (at.pqHeight !== null && at.height >= at.pqHeight && isNewSigArea(hb(in0.scriptSig))) return owner;
   return authorOf(tx, spk);
 }
 var PUB32 = new RegExp(`^0x[0-9a-f]{${2 * SLH_PUB_BYTES}}$`);
 
 // node_modules/@inversealtruism/csd-tx/dist/index.js
-function selectInputs(utxos, need, exclude) {
-  const seen = /* @__PURE__ */ new Set();
-  const confirmed = utxos.filter((x) => {
-    const c = Number(x.confirmations ?? 0);
-    if (!Number.isFinite(c) || c < 1) return false;
-    const v = Number(x.value);
-    if (!Number.isFinite(v) || v <= 0 || !Number.isSafeInteger(v)) return false;
-    const key = `${strip0x(String(x.txid).toLowerCase())}:${Number(x.vout)}`;
-    if (exclude && (exclude.has(key) || exclude.has(`0x${key}`))) return false;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+var LEAST_CHANGE = DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE;
+function rulesAt(at) {
+  const h = at.pqHeight === void 0 ? PQ_HEIGHT : at.pqHeight;
+  if (!isPqHeight(h)) return { error: `pqHeight must be a height above 0 or null, not ${String(h)}` };
+  if (h === null) return { pq: false };
+  const height = at.height;
+  if (!isHeight(height))
+    return { error: `the fork height ${h} is named, so height, the height of the block the transaction is built for, is required (not ${String(height)}): the rules differ on its two sides` };
+  return { pq: height >= h };
+}
+function selectInputs(utxos, need, exclude, height, pqHeight = PQ_HEIGHT) {
+  const rules = rulesAt({ height, pqHeight });
+  if ("error" in rules) throw new RangeError(`selectInputs: ${rules.error}`);
+  return select(utxos, need, exclude, rules.pq);
+}
+function select(utxos, need, exclude, pq) {
   const take = (pool) => {
     const inputs = [];
     let total = 0;
@@ -3663,8 +3756,27 @@ function selectInputs(utxos, need, exclude) {
     }
     return null;
   };
-  return take(confirmed.filter((x) => !x.coinbase)) ?? take(confirmed);
+  return inPools(spendable(utxos, exclude, pq), take);
 }
+function inPools(coins, take) {
+  return take(coins.filter((x) => !x.coinbase)) ?? take(coins);
+}
+function spendable(utxos, exclude, pq) {
+  const seen = /* @__PURE__ */ new Set();
+  return utxos.filter((x) => {
+    const c = Number(x.confirmations ?? 0);
+    if (!Number.isFinite(c) || c < 1) return false;
+    if (pq && x.coinbase && c < COINBASE_MATURITY) return false;
+    const v = Number(x.value);
+    if (!Number.isFinite(v) || v <= 0 || !Number.isSafeInteger(v)) return false;
+    const key = `${strip0x(String(x.txid).toLowerCase())}:${Number(x.vout)}`;
+    if (exclude && (exclude.has(key) || exclude.has(`0x${key}`))) return false;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+var DRY_DIGEST = `0x${"00".repeat(32)}`;
 
 // node_modules/@inversealtruism/cairnx-core/dist/index.js
 var DOMAIN = "cairnx:v1";
@@ -3709,6 +3821,8 @@ var FEE_BPS_V16 = 150;
 var REBATE_FLAT = 25000000n;
 var REBATE_BPS = 50;
 var DEPLOY_FEE = 1e8;
+var CONVENTION_MIN_FEE_PROPOSE = 25000000n;
+var CONVENTION_MIN_FEE_ATTEST = 5000000n;
 var V18_HEIGHT = 4e4;
 var NAME_FEE_SHORT_V18 = 670000000n;
 var NAME_FEE_V18 = 300000000n;
@@ -5466,8 +5580,34 @@ function eventId(e) {
 function applyOrder(a, b) {
   return a.height - b.height || Number(a.kind === "attest") - Number(b.kind === "attest") || a.pos - b.pos || ord(eventId(a), eventId(b));
 }
-function resolve(events, tipHeight) {
-  return replay(events, tipHeight);
+var FeeUnknownError = class extends Error {
+  reason;
+  id;
+  height;
+  constructor(reason, id, height) {
+    super(`the fee of ${id} at height ${height} is ${reason === "absent" ? "absent at or above H" : "not a decimal u64"}: the record is not decided`);
+    this.name = "FeeUnknownError";
+    this.reason = reason;
+    this.id = id;
+    this.height = height;
+  }
+};
+var pqHeightOf = (opts) => {
+  const h = opts.pqHeight === void 0 ? PQ_HEIGHT : opts.pqHeight;
+  if (!isPqHeight(h)) throw new Error(`resolve: pqHeight ${String(h)} is neither null nor a height above 0`);
+  return h;
+};
+function feeBelowMinimum(ev, pqHeight) {
+  const fee = ev.fee;
+  if (fee === void 0) {
+    if (pqHeight === null || ev.height < pqHeight) return false;
+    throw new FeeUnknownError("absent", String(eventId(ev)), ev.height);
+  }
+  if (typeof fee !== "string" || !AMOUNT_RE.test(fee) || BigInt(fee) >= 1n << 64n) throw new FeeUnknownError("malformed", String(eventId(ev)), ev.height);
+  return BigInt(fee) < (ev.kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST);
+}
+function resolve(events, tipHeight, opts = {}) {
+  return replay(events, tipHeight, { pqHeight: opts.pqHeight });
 }
 function replay(events, tipHeight, opts = {}) {
   const fold = createFold(opts);
@@ -5476,6 +5616,7 @@ function replay(events, tipHeight, opts = {}) {
 }
 function createFold(opts = {}) {
   const seenIds = /* @__PURE__ */ new Set();
+  const pqHeight = pqHeightOf(opts);
   const store = createStore(opts);
   const c = createContext(store);
   const { refused, sweepExpired } = c;
@@ -5487,20 +5628,22 @@ function createFold(opts = {}) {
   const inDomain = (height) => {
     if (!isChainHeight(height)) store.endSplit();
   };
+  const reads = (ev, seen) => !(ev.height >= V29_HEIGHT && seen(eventId(ev))) && !beforeActivation(ev.height);
   const apply = (ev) => {
     inDomain(ev.height);
-    if (ev.height >= V29_HEIGHT) {
-      const k = eventId(ev);
-      if (seenIds.has(k)) return;
-      seenIds.add(k);
-    }
-    if (beforeActivation(ev.height)) return;
+    if (!reads(ev, (id) => seenIds.has(id))) return;
+    const belowMinimum = feeBelowMinimum(ev, pqHeight);
+    if (ev.height >= V29_HEIGHT) seenIds.add(eventId(ev));
     if (ev.height !== pendingBlock) {
       applyPendingCancels();
       pendingBlock = ev.height;
     }
     sweepExpired(ev.height);
     store.verify(ev.height);
+    if (belowMinimum) {
+      refused(ev, eventId(ev), ev.kind, "FEE_BELOW_MINIMUM", `paid ${ev.fee} under the convention's minimum`);
+      return;
+    }
     const feeToTreasury = ev.kind === "propose" ? ptAmt((ev.paidTo ?? {})[TREASURY_ADDR]) : 0n;
     if (ev.kind === "propose") {
       const parsed = explainRecord(ev.uri, ev.payloadHash);
@@ -5568,7 +5711,15 @@ function createFold(opts = {}) {
     store.verify(tipHeight + 1, true);
     return materialize(c, tipHeight);
   };
-  return { apply, finish };
+  const checkFees = (evs) => {
+    const batch = /* @__PURE__ */ new Set();
+    for (const ev of evs) {
+      if (!reads(ev, (id) => seenIds.has(id) || batch.has(id))) continue;
+      if (ev.height >= V29_HEIGHT) batch.add(eventId(ev));
+      feeBelowMinimum(ev, pqHeight);
+    }
+  };
+  return { apply, finish, checkFees };
 }
 function materialize(c, tipHeight) {
   const { tokens, balances, names, recaptures, offers, bids, fclaims, log } = c;
@@ -5768,9 +5919,9 @@ var ReplayContextRefusal = class extends Error {
 var strictCode = /* @__PURE__ */ (function() {
   return this === void 0;
 })();
-function newReplayContext() {
+function newReplayContext(opts = {}) {
   if (!strictCode) throw new ReplayContextRefusal("sloppy", "this build runs cairnx-core in sloppy mode, where a write to a frozen object is ignored");
-  const fold = createFold();
+  const fold = createFold({ pqHeight: opts.pqHeight });
   let height = -1;
   let broken = false;
   const live = () => {
@@ -5794,6 +5945,7 @@ function newReplayContext() {
         if (e.height <= height || e.height > toHeight) throw new ReplayContextRefusal("order", `event height ${e.height} is outside (${height}, ${toHeight}]`);
       }
       batch.sort(applyOrder);
+      fold.checkFees(batch);
       try {
         for (const e of batch) fold.apply(e);
       } catch (err) {
@@ -6046,7 +6198,7 @@ function nameView(names, name) {
   if (r.lapsed) return { name, state: "lapsed", ...none, owner: n.owner, paidThroughEpoch };
   return { name, state: "held", owner: n.owner, addr: r.addr, profile: { ...n.profile }, paidThroughEpoch };
 }
-var CAIRNX_CORE_VERSION = "0.2.12";
+var CAIRNX_CORE_VERSION = "0.2.14";
 var GATE_HEIGHTS = Object.freeze({
   ACTIVATION_HEIGHT,
   V11_HEIGHT,
@@ -6144,7 +6296,13 @@ async function verifyFillSpv(offerId, fclaimTxid, me, io, opts) {
     if (e.kind === "attest" && e.score === SCORE_FILL && laneIds.has(e.proposalId.toLowerCase()) && !(depthOf(e) >= need))
       return no(`an earlier fill-basis event is not buried deep enough yet (${depthOf(e)} < ${need}) - wait`);
   }
-  const r = replayLiveHold(proven, offerId, fclaimTxid, me, tip);
+  let r;
+  try {
+    r = replayLiveHold(proven, offerId, fclaimTxid, me, tip);
+  } catch (e) {
+    if (e instanceof FeeUnknownError) return no(`the fee of a proven event is unknown (${e.reason}), so the hold is not decided - refusing`);
+    throw e;
+  }
   if (!r.offer) return no("the offer does not resolve from the proven events (unknown/rejected offer)");
   if (!Number.isInteger(opts.myLiveHoldsAtGrant) || opts.myLiveHoldsAtGrant < 0)
     return no("the caller must assert myLiveHoldsAtGrant (the buyer's concurrent other-offer live-hold count) for the cap check");
@@ -6436,7 +6594,8 @@ var TABLE = {
   RECORD_PROFILE_TOO_MANY_KEYS: "refused",
   RECORD_PROFILE_BAD_KEY: "refused",
   RECORD_PROFILE_BAD_VALUE: "refused",
-  RECORD_PROFILE_VALUE_TOO_LONG: "refused"
+  RECORD_PROFILE_VALUE_TOO_LONG: "refused",
+  FEE_BELOW_MINIMUM: "refused"
 };
 var REASON_CODES = Object.freeze(Object.keys(TABLE));
 var REASON_CODE_OUTCOME = Object.freeze({ ...TABLE });
@@ -6458,6 +6617,8 @@ export {
   COMMIT_MAX_BLOCKS,
   COMMIT_REVEAL_MIN_DEPTH,
   CONF_TOKEN_FILL,
+  CONVENTION_MIN_FEE_ATTEST,
+  CONVENTION_MIN_FEE_PROPOSE,
   CsdClient,
   DEPLOY_FEE,
   DEPLOY_KEYS,
@@ -6474,6 +6635,7 @@ export {
   FILL_TIP_MARGIN,
   FINALIZE_TIP_MARGIN,
   FINAL_DEPTH,
+  FeeUnknownError,
   GAP_NEEDED,
   GATE_HEIGHTS,
   HALVING_INTERVAL,
@@ -6594,6 +6756,7 @@ export {
   isIndex,
   isName,
   isNameGive,
+  isNewSigArea,
   isOpenClaimLane,
   isTokenWant,
   isWellFormedUtf16,

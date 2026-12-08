@@ -4,14 +4,16 @@
 //   (1) the release names no height: forkrules.ts RELEASE_H is null, and a production source (no pqHeight) applies it.
 //   (2) bindSigner: a record whose input 0 carries a 7,889-byte new-form area and spends A's coin is A's from H; below
 //       H, with H null and on a production source, the same record has no author and is an altered body.
-//   (3) from H a signature another key made cannot move the author off the coin's owner; below H it is not-owner.
+//   (3) an old-form input 0 is checked at every height (csd-crypto recordAuthor): a body re-signed by another key is
+//       not-owner, an altered body, from H as below it; only a new-form area takes the coin alone.
 //   (4) a source transaction that is not input 0's gives no author on both sides of H.
 //   (5) a name replay over records in the new form verifies from H and stops at their signature below it.
 //   (6) the honest path on the production call shape: the real CSD offer at 30,332 through liveSpvSource, its spent
 //       coin's source fetched from the node, proves its seller with H null, below H and from H, and with its scriptSig
 //       replaced by a new-form area from H only.
 // Mutations (each red): the signature check not skipped from H (2, 5, 6); a refusal from H reported as not-owner
-// (4, the from-H side); the coin read skipped (bindSigner returning the recovered key) (3, below H).
+// (4, the from-H side); the coin read skipped (bindSigner returning the recovered key) (3); the coin alone taken from
+// H for any area, not only a new-form one (MUTATE_NEW_FORM_ONLY) (3, the from-H side).
 // Run: npx tsx test/spv-author-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -65,7 +67,7 @@ for (const [label, r, at] of [["below H", reader(H), H - 1], ["H null", reader(n
   const { sig64, pub33 } = signSighash(vSighash(honest), keyB);
   const resigned = withSig(honest, buildScriptSig(sig64, pub33));
   const from = await bindSigner(resigned, reader(H), H), below = await bindSigner(resigned, reader(H), H - 1);
-  check(`(3) from H a body re-signed by B is A's, never B's (${JSON.stringify(from)})`, from.ok && from.signer === A && !bodyAltered(resigned, from));
+  check(`(3) from H a body re-signed by B is not-owner, an altered body, never B's (${JSON.stringify(from)})`, !from.ok && from.kind === "not-owner" && bodyAltered(resigned, from));
   check(`(3) below H the re-signed body is not-owner, an altered body (${JSON.stringify(below)})`, !below.ok && below.kind === "not-owner" && bodyAltered(resigned, below));
 }
 

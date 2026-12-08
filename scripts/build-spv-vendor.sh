@@ -40,7 +40,7 @@ SPV_ENTRY='export { LightClient, CsdClient, verifyLinkedRecords, bindBlockBody }
 export type { VerifiedHeader, BlockBind, BoundTx } from "@inversealtruism/csd-light";
 export { rpcTxToTx, parseJsonExact } from "@inversealtruism/csd-client";
 export type { RpcTxJson } from "@inversealtruism/csd-client";
-export { txid, sighash, merkleRoot, verifyMerkleProof, serializeHeader, deserializeHeader, HEADER_BYTES, LWMA_WINDOW, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, isWellFormedUtf16 } from "@inversealtruism/csd-codec";
+export { txid, sighash, merkleRoot, verifyMerkleProof, serializeHeader, deserializeHeader, HEADER_BYTES, LWMA_WINDOW, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, isWellFormedUtf16, isNewSigArea } from "@inversealtruism/csd-codec";
 export type { Tx, BlockHeader } from "@inversealtruism/csd-codec";
 export { addrFromPub, verifyDigest, recoverSigner, recordAuthor, addrFromScriptPubkey } from "@inversealtruism/csd-crypto";
 export { selectInputs } from "@inversealtruism/csd-tx";
@@ -50,8 +50,8 @@ export * from "@inversealtruism/cairnx-core";
 
 # The csd-slh entry: the package's whole surface, named, so that a new export reaches the wallet only through a
 # reviewed change here.
-SLH_ENTRY='export { slhKeygen, signTxDigest, verifyTxDigest, signSignInDigest, verifySignInDigest, SLH_SEED_BYTES, SLH_SECRET_BYTES, newSigArea, parseSigArea, sameSigArea, deriveKey, deriveSecret, signingSeed, KIND_ADDRESS, KIND_NEW_ADDRESS } from "@inversealtruism/csd-slh";
-export type { SlhKeyPair, SigArea, KeySlot } from "@inversealtruism/csd-slh";
+SLH_ENTRY='export { slhKeygen, signTxDigest, verifyTxDigest, signSignInDigest, verifySignInDigest, SLH_SEED_BYTES, SLH_SECRET_BYTES, newSigArea, parseSigArea, sameSigArea, deriveKey, deriveSecret, signingSeed, KIND_ADDRESS, KIND_NEW_ADDRESS, slhTxSigner, verifyTx, TX_REFUSALS } from "@inversealtruism/csd-slh";
+export type { SlhKeyPair, SigArea, KeySlot, SlhTxSigner, SpentCoin, TxRefusal, TxVerdict, VerifyTxContext } from "@inversealtruism/csd-slh";
 '
 
 mkdir -p "$OUT_DIR"
@@ -79,5 +79,5 @@ exports() {
 
 bundle cairnx-spv "$SPV_ENTRY"
 bundle csd-slh "$SLH_ENTRY"
-exports "$OUT_DIR/cairnx-spv.js" selectInputs strip0x MAX_TX_INPUTS MAX_DOMAIN_BYTES MAX_URI_BYTES isWellFormedUtf16 LightClient CsdClient verifyLinkedRecords bindBlockBody parseJsonExact serializeHeader deserializeHeader HEADER_BYTES LWMA_WINDOW rpcTxToTx txid sighash merkleRoot addrFromPub verifyDigest recoverSigner recordAuthor resolve canonicalState parseRecord canonicalJson payloadHash tradeFee makerRebate nameRegFee previewFill fillIsSafe finalizeWinnerCheck isOpenClaimLane hasLiveClaim verifyFillSpv bindOfferTerms feeBpsAt provenOfferTerms provenOfferRefusal countOtherHoldsAtGrant bindProvenOffer replayLiveHold fclaimHoldEnd FILL_TIP_MARGIN MAX_ACTIVE_CLAIMS GAP_NEEDED MAX_SCAN V28_HEIGHT NAME_RE PKEY RESERVED_NAMES OFFER_KEYS BID_KEYS NAME_KEYS FEE_BPS FEE_BPS_V16 REBATE_BPS REBATE_FLAT V16_HEIGHT V18_HEIGHT MAX_AMOUNT MAX_RECORD_BYTES PROFILE_MAX_KEYS PROFILE_MAX_VALUE_BYTES TREASURY_ADDR TICKER_RE ADDR_RE AMOUNT_RE HASH_RE
-exports "$OUT_DIR/csd-slh.js" slhKeygen signTxDigest verifyTxDigest signSignInDigest verifySignInDigest SLH_SEED_BYTES SLH_SECRET_BYTES newSigArea parseSigArea sameSigArea deriveKey deriveSecret signingSeed KIND_ADDRESS KIND_NEW_ADDRESS
+exports "$OUT_DIR/cairnx-spv.js" selectInputs strip0x MAX_TX_INPUTS MAX_DOMAIN_BYTES MAX_URI_BYTES isWellFormedUtf16 isNewSigArea LightClient CsdClient verifyLinkedRecords bindBlockBody parseJsonExact serializeHeader deserializeHeader HEADER_BYTES LWMA_WINDOW rpcTxToTx txid sighash merkleRoot addrFromPub verifyDigest recoverSigner recordAuthor resolve canonicalState parseRecord canonicalJson payloadHash tradeFee makerRebate nameRegFee previewFill fillIsSafe finalizeWinnerCheck isOpenClaimLane hasLiveClaim verifyFillSpv bindOfferTerms feeBpsAt provenOfferTerms provenOfferRefusal countOtherHoldsAtGrant bindProvenOffer replayLiveHold fclaimHoldEnd FILL_TIP_MARGIN MAX_ACTIVE_CLAIMS GAP_NEEDED MAX_SCAN V28_HEIGHT NAME_RE PKEY RESERVED_NAMES OFFER_KEYS BID_KEYS NAME_KEYS FEE_BPS FEE_BPS_V16 REBATE_BPS REBATE_FLAT V16_HEIGHT V18_HEIGHT MAX_AMOUNT MAX_RECORD_BYTES PROFILE_MAX_KEYS PROFILE_MAX_VALUE_BYTES TREASURY_ADDR TICKER_RE ADDR_RE AMOUNT_RE HASH_RE
+exports "$OUT_DIR/csd-slh.js" slhKeygen signTxDigest verifyTxDigest signSignInDigest verifySignInDigest SLH_SEED_BYTES SLH_SECRET_BYTES newSigArea parseSigArea sameSigArea deriveKey deriveSecret signingSeed KIND_ADDRESS KIND_NEW_ADDRESS slhTxSigner verifyTx TX_REFUSALS

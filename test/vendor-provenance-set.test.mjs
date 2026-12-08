@@ -41,21 +41,11 @@ const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 const writeJson = (p, v) => writeFileSync(p, JSON.stringify(v, null, 2) + "\n");
 
 // A copy of the vendor inputs. node_modules is a symlink to this tree's, or with `real` a directory of symlinks in
-// which the named packages are real copies the case may edit. Its package-lock.json resolves every file: entry to the
-// registry tarball of that name and version, as the published package will: until npm window 2 the committed lockfile
-// takes csd-slh and its csd-codec from local packs, which the gate refuses on this tree (case 0's last check), and the
-// copies are the fixture on which each case tests its own rule. With no file: entry left it changes nothing.
+// which the named packages are real copies the case may edit; each case edits its copy to test its own rule.
 function copy(name, real = []) {
   const dir = join(work, name);
   mkdirSync(join(dir, "src"), { recursive: true });
   for (const p of ["scripts", "src/vendor", "package.json", "package-lock.json"]) cpSync(join(WALLET, p), join(dir, p), { recursive: true });
-  const lock = readJson(join(dir, "package-lock.json"));
-  for (const [key, entry] of Object.entries(lock.packages)) {
-    if (!entry.resolved?.startsWith("file:")) continue;
-    const pkgName = key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
-    entry.resolved = `https://registry.npmjs.org/${pkgName}/-/${pkgName.split("/").at(-1)}-${entry.version}.tgz`;
-  }
-  writeJson(join(dir, "package-lock.json"), lock);
   if (!real.length) { symlinkSync(NM, join(dir, "node_modules")); return dir; }
   const nm = join(dir, "node_modules");
   mkdirSync(nm);
@@ -105,8 +95,9 @@ try {
     check(`--write on files that are not a rebuild's bytes refuses and writes nothing (${said(sw)})`, sw.code === 1 && /not the bytes a rebuild gives: run scripts\/build-spv-vendor.sh first/.test(sw.err) && readFileSync(join(stale, "src/vendor/PROVENANCE.json"), "utf8") === before);
     const here = run(WALLET, process.execPath, [join(WALLET, "scripts/check-vendor-fresh.mjs")]);
     check(`honest: the gate passes on this tree (${said(here)})`, here.code === 0);
-    const fixture = readJson(join(dir, "package-lock.json")).packages;
-    check("honest copy: its lockfile resolves csd-slh from the registry, so the gate above passed on registry URLs", fixture["node_modules/@inversealtruism/csd-slh"]?.resolved === "https://registry.npmjs.org/@inversealtruism/csd-slh/-/csd-slh-0.1.0.tgz");
+    const slhPin = readJson(join(WALLET, "package.json")).devDependencies["@inversealtruism/csd-slh"];
+    const resolved = readJson(join(WALLET, "package-lock.json")).packages["node_modules/@inversealtruism/csd-slh"]?.resolved;
+    check(`honest: the committed lockfile resolves csd-slh ${slhPin} from its registry tarball (${resolved})`, resolved === `https://registry.npmjs.org/@inversealtruism/csd-slh/-/csd-slh-${slhPin}.tgz`);
   }
 
   // 1. A package of ours that only another bundled package imports.
@@ -323,7 +314,11 @@ try {
     ["a file outside every package (the entry importing a wallet source file)", [], (dir) => {
       mkdirSync(join(dir, "src/core"), { recursive: true });
       cpSync(join(WALLET, "src/core/spvnewest.ts"), join(dir, "src/core/spvnewest.ts"));
-      editEntry(dir, (t) => t.replace('export type { SlhKeyPair, SigArea, KeySlot } from "@inversealtruism/csd-slh";', 'export type { SlhKeyPair, SigArea, KeySlot } from "@inversealtruism/csd-slh";\nexport { SPV_NEWEST_HEIGHT } from "./src/core/spvnewest.ts";'));
+      editEntry(dir, (t) => {
+        const typeLine = /export type \{[^}]*\} from "@inversealtruism\/csd-slh";/;
+        if (!typeLine.test(t)) throw new Error("the csd-slh entry has no type export line to append to");
+        return t.replace(typeLine, (line) => `${line}\nexport { SPV_NEWEST_HEIGHT } from "./src/core/spvnewest.ts";`);
+      });
     }, "src/core/spvnewest.ts is in the csd-slh bundle but not in a package under the wallet's node_modules"],
     ["csd-slh not a dev dependency", [], (dir) => {
       editJson(dir, "package.json", (v) => { delete v.devDependencies["@inversealtruism/csd-slh"]; });

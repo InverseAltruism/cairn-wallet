@@ -7,6 +7,12 @@
 - The README now matches the shipped wallet: the name check reads Cairn's three default hosts and a server you saved, reads
   are hedged at 1.5 seconds and fail over to the other hosts, and Settings saves a remote server and has no Cairn API or
   CairnX API fields. No code change.
+- The vendored csd-sdk bundles are rebuilt on the published packages (csd-codec 0.1.22, csd-crypto 0.1.25, csd-light
+  0.1.31, csd-client 0.1.24, csd-tx 0.1.28, cairnx-core 0.2.14, csd-slh 0.1.1); no package comes from a local pack.
+  csd-slh's bundle names the package's whole surface, its transaction signer and the node's transaction rules
+  included; nothing imports it yet. With no fork height named nothing changes in what the wallet signs or accepts.
+  Where a height is named, a record whose first input carries the old signature form is checked against its coin
+  owner's signature at every height, as csd-crypto now rules; only the new form takes its author from the coin alone.
 - The wallet reads the heights of the network's planned post-quantum rules (H, from which they apply, and K, the
   height key records count from) from `/rules` on Cairn's servers when its main screen loads, and keeps them once two
   machines agree: Cairn's main server and clarvis, or one of them and a server you saved. Besides the two heights it

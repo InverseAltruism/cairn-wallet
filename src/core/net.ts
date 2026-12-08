@@ -11,8 +11,9 @@ import { CsdClient } from "../vendor/cairnx-spv.js";
 // on every read. A submit is longer: the node can be busy validating a 512-input transaction.
 export const GET_TIMEOUT_MS = 12_000;
 export const POST_TIMEOUT_MS = 20_000;
-/** A remote host's body is read to at most this many bytes, the vendored client's own cap. A node on this computer has
- *  no cap unless the caller names one: an unbounded local node's coin list can pass it (85,000 coins are 16.1 MiB). */
+/** A remote host's body is read to at most this many bytes, half the vendored client's default, which is a block's
+ *  cap. A node on this computer has no cap unless the caller names one: an unbounded local node's coin list can pass it
+ *  (85,000 coins are 16.1 MiB). */
 export const CAP_BYTES = 16 * 1024 * 1024;
 /** A block body's cap, through netFetch and the vendored client alike: four times the largest block from H (8 MiB, the
  *  node's MAX_BLOCK_BYTES_PQ), whose `/block` JSON writes each byte as two hex digits and adds the framing of every

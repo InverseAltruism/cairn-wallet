@@ -314,8 +314,8 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
     const lookup = opts.offerHeightOf;
     // Below H, recover each candidate fill's signer from its already-bound block before any network read, so attests
     // anyone can mine naming my fclaim cannot force prevout or resolver reads. A swapped scriptSig can only
-    // drop an exclusion here (over-count); proveEventAt still binds the signer to the spent coin. From H no signature
-    // names the author, so a candidate is proven (one coin read) before the resolver is asked.
+    // drop an exclusion here (over-count); proveEventAt still binds the signer to the spent coin. From H an area in
+    // the new form names no curve signer, so every candidate is proven (one coin read) before the resolver is asked.
     const signerIsMe = async (id: string, height: number): Promise<boolean> => {
       if (coinAloneAt(spv, height)) { const ev = await proveEventAt(id, height); return ev?.kind === "attest" && ev.attester.toLowerCase() === me; } // MUTATE_FILL_MINE_FROM_H
       const b = blockMemo.get(height);
