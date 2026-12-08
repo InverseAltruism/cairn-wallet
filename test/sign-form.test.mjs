@@ -15,11 +15,12 @@
 //       nothing is signed; a `/tip` answer that is not a height does not hide the held tip.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
+//   (8) the seed is zeroed once the key is found and the secret once the signature is made.
 // Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the lower of the two heights
 // taken (`Math.min`) (2); the later areas left in the old form (1, 4 honest); the cached generation taken without its
 // commitment check (3); the verify line dropped (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H,
 // the merge's selection or Max given none (5); the `/tip` answer taken without heightOf (6); the held tip read through
-// headerSource(), which builds the light client (7).
+// headerSource(), which builds the light client (7); either zeroing's `finally` removed (8).
 // Run: npx tsx test/sign-form.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -29,7 +30,8 @@ import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
-import { seedOf } from "../src/core/account.ts";
+import { seedOf, deriveAccount } from "../src/core/account.ts";
+import { spenderOf, signTx } from "../src/core/signer.ts";
 import { sighash } from "../src/core/csdtx.ts";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
@@ -205,6 +207,18 @@ try {
     const { w, s } = await walletAt({ h: H, coins: two(), spv: false, headers: "hang", bound: () => binding });
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(7) the same with no /tip answer: refused with nothing signed and no header page asked (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && s.submits.length === 0 && !s.log.some((u) => u.includes("/headers")));
+  }
+  // (8) the seed is zeroed once the key is found, the secret once the signature is made: the same signing signs once
+  {
+    const seeds = [];
+    const host = { namedH: () => H, heldTip: () => null, signingH: () => H, seed: () => { const sd = seedOf(PHRASE); seeds.push(sd); return sd; }, binding: () => ({ commitment: c0 }) };
+    const signing = spenderOf(deriveAccount(PHRASE, 0).privkey, host).signing({ next: H, h: H });
+    check(`(8) the seed the key was found from is zeroed (${seeds.length} read)`, seeds.length === 1 && seeds[0].length === 64 && seeds[0].every((b) => b === 0));
+    const txAt = (vout) => ({ version: 1, locktime: 0, app: { type: "None" }, inputs: [{ prevTxid: "0x" + "77".repeat(32), vout, scriptSig: "0x" }], outputs: [{ value: 1e8, scriptPubkey: RCPT }] });
+    const first = "code" in signing ? signing : signTx(txAt(0), signing);
+    check(`(8) honest: the first signature is made and checks (${first?.code ?? "signed"})`, first === null);
+    const again = "code" in signing ? signing : signTx(txAt(1), signing);
+    check(`(8) the same signing again: its secret is zeroed, so the wallet's check refuses (${again?.code ?? "signed"})`, again?.code === "SIGN_FAILED");
   }
 } finally {
   globalThis.fetch = origFetch;
