@@ -11,6 +11,8 @@
 //   (5) selection by height: from H a block reward with 99 confirmations is not spent and one with 100 is; below H and
 //       with H null one with 99 is.
 //   (6) with H named and no height readable (the tip read fails, the light client holds none) nothing is signed.
+//   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
+//       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
 // Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the later areas left in the old
 // form (1, 4 honest); the cached generation taken without its commitment check (3); the verify line dropped
 // (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H (5).
@@ -43,14 +45,15 @@ const txOf = (j) => ({
   outputs: j.outputs.map((o) => ({ value: o.value, scriptPubkey: hex(o.script_pubkey) })),
 });
 
-/** A wallet of PHRASE whose rules name `h` (null: none) and whose light client holds `held`, on a stub at `tipHeight`. */
-async function walletAt({ h, coins, tipHeight = null, held = null, bound = () => null }) {
-  const s = stub(coins, tipHeight);
+/** A wallet of PHRASE whose rules name `h` (null: none) and whose light client holds `held`, on a stub at `tipHeight`.
+ *  `spv: false` leaves the light client to the wallet's own builder, unbuilt, on a header route as `headers` says. */
+async function walletAt({ h, coins, tipHeight = null, held = null, bound = () => null, spv = true, headers }) {
+  const s = stub(coins, tipHeight, { headers });
   globalThis.fetch = s.fetch;
   const store = memoryStore();
   const w = new Wallet(store);
   w.forkRules = new ForkRules(store, { release: h === null ? null : { h, k: K } });
-  w.nameSpvForTest = { heldTip: () => held };
+  if (spv) w.nameSpvForTest = { heldTip: () => held };
   w.keyBinding = bound;
   const { addr } = await w.restore(PHRASE, "super-secret-pw");
   return { w, s, addr };
@@ -159,6 +162,18 @@ try {
     const { w, s } = await walletAt({ h: H, coins: two(), bound: () => binding });
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(6) H named, no height readable: refused with nothing signed (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && /height/.test(r.error ?? "") && s.submits.length === 0);
+  }
+  // (7)
+  for (const headers of ["503", "hang"]) {
+    const { w, s } = await walletAt({ h: H, coins: two(), tipHeight: H - 10, spv: false, headers });
+    const t0 = Date.now();
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(7) H named, no light client built, the header route ${headers === "hang" ? "silent" : "at 503"}: sent with no header page asked (${r.ok ? "ok" : r.code}, ${Date.now() - t0} ms)`, r.ok === true && s.submits.length === 1 && !s.log.some((u) => u.includes("/headers")));
+  }
+  {
+    const { w, s } = await walletAt({ h: H, coins: two(), spv: false, headers: "hang", bound: () => binding });
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(7) the same with no /tip answer: refused with nothing signed and no header page asked (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && s.submits.length === 0 && !s.log.some((u) => u.includes("/headers")));
   }
 } finally {
   globalThis.fetch = origFetch;

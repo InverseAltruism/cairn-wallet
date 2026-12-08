@@ -163,7 +163,7 @@ export class Wallet {
   /** An address's key record (signer.ts Binding); W4's key state answers it, and until then no address is bound. */
   keyBinding: (addr: string) => Binding | null = () => null;
   private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h, signingH: (held) => this.forkRules.signingH(this.rpc, held),
-    heldTip: () => this.headerSource().then((s) => s.heldTip?.() ?? null, () => null), seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), binding: (a) => this.keyBinding(a) };
+    heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), binding: (a) => this.keyBinding(a) };
   /** The rules reads syncSpv starts, one after another; reset waits for the one in flight, and a test for any. */
   forkRulesRun: Promise<void> = Promise.resolve();
   // The rules read's gate (RULES_READ_KEY in chrome.storage.session, in memory without one): whether this unlock read
@@ -1042,7 +1042,7 @@ export class Wallet {
     const nm = String(name ?? "").toLowerCase().replace(/\.csd$/, "");
     const w = this.liftWatches.get(nm);
     const lift = w?.landed === "lifted" || w?.landed === "disagree" ? w.landed : w !== undefined && w.landed === undefined && w.until !== undefined && Date.now() < w.until ? "pending" : null;
-    return { served: this.servedNames.get(nm)?.served ?? null, progress: (this.nameSpvForTest ?? this._spvLive)?.syncProgress?.() ?? null, lift };
+    return { served: this.servedNames.get(nm)?.served ?? null, progress: this.spvBuilt()?.syncProgress?.() ?? null, lift };
   }
   resolveName(name: string): Promise<NameResolution> { return resolveName(this.nameIo, name); }
   verifyName(name: string, served?: () => readonly Served[]): Promise<NameVerification & { name: string }> { return verifyName(this.nameIo, name, served); }
@@ -1085,10 +1085,13 @@ export class Wallet {
   // Lazily built SPV source (singleton per wallet), restored from the header store. Rebuilt on failure and after
   // setRpc/setApi change an endpoint; a failed build clears only itself, never a newer one.
   private _spvSrc: Promise<SpvSource> | null = null;
-  private _spvLive: SpvSource | null = null;   // the built source, for nameCheck's progress read
+  private _spvLive: SpvSource | null = null;   // the built source, for the reads that never build one
   private spvVault: string | null = null;      // the vault the source was built under
   private spvStop: AbortController | null = null;   // aborted when the source is dropped
   // A lookup's source: it releases a source parked on the unlock signal.
+  // The source already built, or null: for a read that must not wait for a build (a spend's held tip, nameCheck's
+  // progress, hostsOff).
+  private spvBuilt(): SpvSource | null { return this.nameSpvForTest ?? this._spvLive; }
   private spvSource(): Promise<SpvSource> {
     this.releaseHeaders();
     return this.headerSource();
@@ -1140,7 +1143,7 @@ export class Wallet {
   // namespv.ts checkState). Popup-only and in READ_ONLY_METHODS; no request: it waits for the compare syncSpv started.
   async hostsOff(): Promise<boolean> {
     await this.ruleHRun;
-    const s = this.nameSpvForTest ?? this._spvLive;
+    const s = this.spvBuilt();
     return !!s?.checkState && DEFAULT_HOSTS.some((h) => { const st = s.checkState!(h); return !!st && "off" in st; });
   }
   // v1.8: the height-gated renewal fee priced at the CURRENT tip; for the popup's pre-spend estimate, so

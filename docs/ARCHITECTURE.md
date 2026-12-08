@@ -435,8 +435,8 @@ Beside it:
 - `signer.ts` signs every value tx (`signTx`, through `signSubmit`, the tail `assembleValueTx` and `consolidate`
   share). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip` plus
-  1 and the light client's held tip plus 1, refused `VERIFY_UNAVAILABLE` with nothing signed when neither is known;
-  with H null nothing is read. The same next block and H go to csd-tx's `selectInputs` (from H a block reward needs
+  1 and the held tip plus 1 of a light client already built (a spend never builds or syncs one, so it waits on no
+  header page), refused `VERIFY_UNAVAILABLE` with nothing signed when neither is known; with H null nothing is read. The same next block and H go to csd-tx's `selectInputs` (from H a block reward needs
   100 confirmations). Below H, while H is null, and from H for an address with no key record, every input carries
   the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins four bodies). From H an
   address bound to a key record (`Wallet.keyBinding`, W4's key state, null for every address until then) signs in

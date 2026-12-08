@@ -32,8 +32,9 @@ export interface SignerCtx { active: number; addr: string; spender: Spender; his
 export interface SpenderHost {
   /** H as the kept or released rules name it, before any tip is read; null when none is named. */
   namedH(): number | null;
-  /** The light client's verified tip, without a request; null when unknown. */
-  heldTip(): Promise<number | null>;
+  /** The verified tip of a light client already built, null when none is or it holds none. It never builds or syncs
+   *  one, so it costs no request and no wait. */
+  heldTip(): number | null;
   /** H for signing at a verified tip (forkrules.ts signingH). */
   signingH(heldTip: number | null): number | null;
   /** The 64-byte BIP-39 seed of the vault's phrase, a fresh copy the caller zeroes; null for a vault with no phrase. */
@@ -89,7 +90,7 @@ export function spenderOf(priv: string, host?: SpenderHost): Spender {
     async context(tip) {
       if (!host || host.namedH() === null) return NO_H;
       const fromTip = tip().then((t) => t + 1, () => null);
-      const held = await host.heldTip();
+      const held = host.heldTip();
       const h = host.signingH(held);
       if (h === null) return NO_H;
       const next = [await fromTip, held === null ? null : held + 1].filter((n): n is number => n !== null);
