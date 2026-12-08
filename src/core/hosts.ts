@@ -1,6 +1,7 @@
 // Which host answers a request and whose reply counts. askHosts asks the hosts of sources.ts in the order the request's
-// kind and the call site's `first` give, and TABLE decides, per kind and reply class, what a reply means; nothing else
-// picks a host. A node on this computer set as the RPC is the only host of the wallet's node reads and submits.
+// kind and the call site's `first` give, and TABLE decides, per kind and reply class, what a reply means; the only other
+// order is the rules read's (forkrules.ts ask). A node on this computer set as the RPC is the only host of the wallet's
+// node reads and submits.
 import { A1, DEFAULT_RPC, RPC_PATH, hostList, routeOf, type Host } from "./sources.js";
 import { NetError, StatusError } from "./net.js";
 import { decideSubmit, mainRefusedOr, priceOnly, type HostVerdict, type SubmitOutcome } from "./submitverdict.js";

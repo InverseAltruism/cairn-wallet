@@ -124,8 +124,11 @@ Reads (`src/core/hosts.ts` `firstAnswer`): the main host is asked first; the sec
 main host has not answered, or at once when it fails, and the first answer wins. The main host's request is never cut
 short. After a main failure, or a read the second host answered first, the second host is asked first for 60 s; a
 main answer ends that window. With both hosts healthy the second host gets no
-read, except where one host's answer must not decide alone (below): a balance a review gate finds short, a spend
-selection the main host refused, and a "no such proposal". The popup says "Using Cairn's backup server." under a balance it answered. One spend takes one host's coin list: the
+read, except the network's rules (`/rules`, `src/core/forkrules.ts`, beside the main host's: at most once per unlock
+and at most once every 10 minutes, counted for the browser session, and at once after a server setting is changed or
+a reset), and where one host's answer must
+not decide alone (below): a balance a review gate finds short, a spend selection the main host refused, and a "no such
+proposal". The popup says "Using Cairn's backup server." under a balance it answered. One spend takes one host's coin list: the
 host that answered it answers every source transaction read, so the coin-value check above runs on that host exactly
 as on the main host, and a forged body there refuses that host's selection (test/hosts-spend-pin.test.mjs). Where
 that host's selection and the retry below would still refuse on a source it answered with a horizon or a transient
@@ -291,9 +294,28 @@ finished that read by then (4.5 seconds after it began), so it is also asked whi
 working: with each Cairn request answered in 5 seconds it is asked at 4.5 seconds, in 4.3 seconds not at all (hosts.ts
 askHosts; test/second-domain-requests.test.mjs (5)). Its answer is checked like any server's, so it cannot change what the wallet
 uses; it learns which block or transaction was read. It is sent a copy of each transaction a Cairn server accepted, and the transaction itself when
-no Cairn server gave a definite verdict within 4.5 seconds or every one answered unclear. A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
+no Cairn server gave a definite verdict within 4.5 seconds, when every one answered unclear, or once within the same
+send when every Cairn server asked refused it for its own price alone (`NODE_PRICE`). A server without the name routes (a bare node) is not asked for names or `/resolve`, nor for header pages
 without the header route. With a node on this computer set as the RPC that node stays the only host of node reads and
 submits.
+
+It is also asked the network's rules (`/rules`, `src/core/forkrules.ts`) in a rules read (at most once per unlock and
+at most once every 10 minutes, counted for the browser session, and at once after a server setting is changed or a
+reset) when Cairn's answers come from fewer
+than two machines and one of Cairn's servers is not working, and in every rules read when it is first. There it counts
+as a machine in the agreement on H and K: with one Cairn machine naming the same pair and the same rule fields it
+writes the kept record, and an answer that differs is a disagreement, which pauses binding offers and, before the
+verified tip has reached the kept H, leaves signing's H unknown. It cannot name a pair alone: a Cairn machine has to
+name the same one.
+
+The kept heights and when they are fixed (`src/core/forkrules.ts`). The pair two machines agree on is kept in
+`chrome.storage.local`. Until it is fixed, a later agreement of two machines on another pair replaces it, so a height
+the servers moved, also while the wallet was closed, is followed at the next read (a new K only while the next block
+is below the kept K). It becomes fixed in a read where two machines name the kept pair while the light client's
+verified chain has reached its H (the verified tip is read from the headers already held, with no request). From then
+no answer from any number of servers moves it: another pair is a disagreement and changes nothing, and signing keeps
+that H. Only a release that names the heights, or a reset, changes a fixed pair. One server that differs at that
+read delays the mark and fixes nothing.
 
 The user may put it first ("Use this server first" in Settings, set only after the question "Put node.example.org
 first? ..."; turning it off asks nothing; a new save or another origin is not first). Then the account reads (the tip,
@@ -310,12 +332,13 @@ mark and marks no payment gone, and its refusal of a payment does not end the se
 unclear (test/hosts-account-order.test.mjs, test/user-server.test.mjs).
 
 What it sees: the requests it is asked, so the address of your connection, the accounts whose balance or coins it
-serves, and each payment it is sent. What it cannot do: it receives no key, password or phrase, and builds nothing
+serves, each payment it is sent, and its rules reads. What it cannot do: it receives no key, password or phrase, and builds nothing
 the wallet signs; each coin's value is checked against its source transaction, each block against its verified
 header, each name record against the chain, as for Cairn's servers. What it can do when Cairn's servers cannot be
 reached or are slow, and with "first" on at any time: show a wrong balance, or for a name the wallet cannot prove, its
-own address under the ordinary "Not verified" line ([A9]) even where Cairn's own `/resolve` named another; or hold a
-payment it alone was given.
+own address under the ordinary "Not verified" line ([A9]) even where Cairn's own `/resolve` named another; hold a
+payment it alone was given; set H and K together with one Cairn machine that names the same pair; or, by differing,
+pause binding offers.
 
 Saving it asks no permission. With the wallet's default site access the wallet reaches the server whether or not it
 sends CORS headers: Chrome counts the content script's https matches as host access, as it shows at install. A user
@@ -360,7 +383,8 @@ tip and one more header); each name lookup's name-history read, as the other two
 zone, on the second host's machine), and for a name completed above the release's newest table entry one header at
 the completing height while B is not checked there; a read when the main host and the second host both failed or had not answered within
 1.5 s each (`askHosts`); and, beside the second host, the reads above where one host's answer must not decide alone
-(a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"). With both
+(a balance a review gate finds short, a spend selection the main host refused, a "no such proposal"), and the
+network's rules (`/rules`, `src/core/forkrules.ts`) in a rules read when the second host is not working. With both
 healthy B gets nothing else (test/second-domain-requests.test.mjs, test/second-domain-lift.test.mjs (5)). For a name
 completed above the release's newest table entry, the main host and B agreeing, each checked on the held chain at or
 above the completing height, lift the "only partly verified" line; the second host and B do not, being one machine

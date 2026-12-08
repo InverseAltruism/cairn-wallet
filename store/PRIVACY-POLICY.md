@@ -41,6 +41,8 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   you sign; each time you unlock, one block-header request (and, when its chain is shorter than the wallet's, one tip
   request and one more header); the same chain reads when `cairn-substrate.com` does not answer or when its answer is
   checked with another; and each signed transaction you approve, so one server being down does not stop a payment.
+  Each time you unlock, at most one request for the network's rules, and while the browser stays open no more than
+  one every 10 minutes (one more when you change a server setting or reset the wallet). It carries nothing of yours.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
   the same operator under another domain; its requests reach another host of the same operator first, which ends the
   encrypted connection and passes them on. It gets the names you look up, as the other two servers do; each time you
@@ -51,8 +53,12 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   answered it.
 - To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
-  you choose to use it first, and sends it a copy of each payment. When Cairn's servers are slow (no answer within 4.5
-  seconds) it may also be asked for a block or transaction the wallet is checking; the wallet checks that answer, so the
+  you choose to use it first, and sends it a copy of each payment. If one of Cairn's two servers is not working, or
+  always if you chose to use your server first, the wallet also asks your server for the network's rules, as often
+  as it asks Cairn's (nothing of yours is sent). The wallet takes the fork heights only when two servers give the
+  same answer. Your server can be one of the two, never the only one. If its answer differs, the wallet stops
+  offering new keys until the answers match. When Cairn's servers are slow (no answer within 4.5 seconds) it may also
+  be asked for a block or transaction the wallet is checking; the wallet checks that answer, so the
   server learns which one was read but cannot change it. It sees the address of your connection, when the wallet is
   open, and the accounts and payments it is asked about; it never receives your key, and it could hold a payment that
   only it was given. If you choose to use it first, it is asked first for balances, names and payments, and Cairn's

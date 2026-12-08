@@ -19,7 +19,7 @@
 //       sent it twice; the round is inside the submit's own wait (the cap on the main host's refusal still ends it)
 //       and never after the result.
 // Mutations (each in a copy, each red): no price round, one on any refusal, one to a machine already asked, one after
-// the result (4);
+// the result, the round before the cap on the main host's refusal is set (4);
 // send U at once in the default order (1); send U on a default's refusal (1, 2);
 // count the copy's verdict (1); the main host's refusal from slot 0 (2); lateFact on the first late answer (3);
 // lateFact on the last late answer alone (3); lateFact counting hosts never sent it (3).
@@ -207,6 +207,14 @@ for (const [label, list] of LISTS) {
   const after = await submit(four, "defaults", { A1: P, A2: { kind: "price", after: 5_000 }, B: { kind: "accepted" }, U: { kind: "accepted" } });
   check(`(4) A2's price refusal after the cap sends nothing: the result stood at ${after.result?.at} ms (${after.sent}; ${got(after)}; late ${after.late}: ${after.facts})`,
     after.sent === "A1@0 A2@0" && got(after) === "unclear+mainRefused" && after.result.capped === true && after.result.at === 10 + MAIN_REFUSED_WAIT_MS && after.facts.at(-1) === "noneTook");
+  // the main host's price refusal comes last, so it is the answer that starts the round: its cap still runs and ends
+  // the submit while U is silent, and U's answer after the result is late and sends nothing
+  const mainLast = await submit(four, "defaults", { A1: { kind: "price", after: 20 }, A2: { kind: "price", after: 10 }, B: { kind: "accepted" } });
+  check(`(4) A1's price refusal after A2's starts the round: U sent then, and the cap on A1's refusal ends the submit (${mainLast.sent}; ${got(mainLast)} at ${mainLast.result?.at})`,
+    mainLast.sent === "A1@0 A2@0 U@20" && got(mainLast) === "unclear+mainRefused" && mainLast.result?.capped === true && mainLast.result.at === 20 + MAIN_REFUSED_WAIT_MS);
+  const mainLastLate = await submit(four, "defaults", { A1: { kind: "price", after: 20 }, A2: { kind: "price", after: 10 }, B: { kind: "accepted" }, U: { kind: "accepted", after: MAIN_REFUSED_WAIT_MS + 1_000 } });
+  check(`(4) U accepting after that result: a late answer, the result stands and nobody is sent it after (${mainLastLate.sent}; ${got(mainLastLate)} at ${mainLastLate.result?.at}; late ${mainLastLate.late}: ${mainLastLate.facts})`,
+    mainLastLate.sent === "A1@0 A2@0 U@20" && got(mainLastLate) === "unclear+mainRefused" && mainLastLate.result?.at === 20 + MAIN_REFUSED_WAIT_MS && mainLastLate.late.join() === "U" && mainLastLate.facts.join() === "open");
   const userFirst = await submit(four, "user", { A1: P, A2: P, U: P, B: { kind: "accepted" } });
   check(`(4) the user's order: B, the one host not sent it, is on A2's machine: no round, refused NODE_PRICE (${userFirst.sent}; ${got(userFirst)} ${reason(userFirst)})`,
     userFirst.sent === "A1@0 A2@0 U@0" && got(userFirst) === "refused" && reason(userFirst) === "NODE_PRICE");

@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- The wallet reads the heights of the network's planned post-quantum rules (H, from which they apply, and K, the
+  height key records count from) from `/rules` on Cairn's servers when its main screen loads, and keeps them once two
+  machines agree: Cairn's main server and clarvis, or one of them and a server you saved. Besides the two heights it
+  compares the fields that say which rules a server holds, and a server that names another value is a disagreement
+  that pauses new keys. `wallet.cairn-pool.com` is asked only when clarvis is not working, and a saved server only
+  when one of Cairn's two machines is not working (or first, when you chose that). The read runs while the wallet is
+  unlocked, at most once per unlock and at most once every 10 minutes (counted for the browser session, so a restart
+  of the wallet's background process does not read again), and at once after a server setting is changed or a reset;
+  so clarvis, and a saved server when it is asked, get that one more request, which carries nothing of yours (the
+  privacy policy says so). Until H is reached, heights the servers move are followed, also when they moved while the
+  wallet was closed. Once two machines name the kept heights in a read made after the light client has verified the
+  chain up to H, they are fixed: no answer from any number of servers moves them, and only a release that names them
+  or a reset changes them. A node on this computer set as the RPC is asked alone, and its answer is used but not kept.
+  No height is named yet, so nothing changes today; later steps of this release use the heights for key records, the
+  new signature form and the light client's rules. A reset deletes them.
+- The comparison of Cairn's servers' block headers runs again at the first unlock after the 15-minute auto-lock also
+  when that lock came while the wallet's background process was stopped (Chrome stops it when it is idle). Until now
+  only the Lock button and an auto-lock in a running process reset it, so after the other kind the next unlock
+  compared nothing, and the main screen's notice that the servers disagree kept the answer of the last comparison
+  until a later lock. The same held after a lock that came while the wallet was still loading its stored headers: the
+  comparison then ran while locked and counted for the next unlock. Now it does not start after such a lock, and a
+  lock, a reset or a change of server ends a comparison under way with no further request. A comparison stopped
+  before it sent anything (while the wallet was still loading headers) is made at the next opening of the main
+  screen in the same unlock, where it used to wait for the next unlock.
+- A block body is read up to 32 MiB, where every other read stays at 16 MiB: from H a block may hold 8 MiB, and the
+  node writes each of its bytes as two hex digits. The same holds for the block a bare node is asked when you save it
+  as your server.
 - A submit answer that carries the node's `code` is read by it: `duplicate` is the pending notice as before,
   `conflict` is a refusal (an older node's combined "already present or mempool conflict" text with this code no
   longer reads as a duplicate), and `node_price` is a new refusal reason, `NODE_PRICE`: the server's own price is
@@ -11,6 +38,21 @@
   "The fee is too low for this payment. Nothing was sent." A refusal by a server that checked the
   transaction names the reason over a price refusal. Answers without a code, as cairn-node 0.1.17 sends, are read as
   before.
+- The approval window shows why a site's payment was refused as the popup does: a fee too low for the network, a busy
+  network, a fee below a server's own price (the line of the entry above), the fee cap with its amount, and the same
+  reasons when the main server refused and the other did not answer. It showed the general refusal line for each,
+  because the background did not pass the reason (or the cap) to the window. A reveal the content server refused shows
+  its HTTP status under Details there too, as in the popup.
+- `SECURITY.md` names the price round among the times a server you added is sent a transaction.
+- Tests pin two more cases of the price round: when the main server's price refusal is the answer that starts it, the
+  4-second wait after that refusal still ends the send and a later answer changes nothing; and over three refusals
+  the reason shown is the first, in server order, of a server that checked the transaction.
+- A background request that a lock, a reset or a server change can stop (`netFetchUntil`) also ends at its caller's
+  own signal, which the stop signal used to replace; the one caller today, rule H's tip read, passes only the node
+  client's timer, so nothing changes in what is sent. The test of the foreground gate counts a direct `netFetchUntil`
+  call too.
+- The test of the foreground gate counts every use of `netFetch` and `netFetchUntil` outside the gate, a fetch passed
+  on as a value included; the rules read's and the server save check's defaults are listed with their reasons.
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the

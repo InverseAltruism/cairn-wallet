@@ -32,6 +32,8 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `cairnx.ts` | the record builders, byte for byte against cairnx-core |
 | `namespv.test.mjs` | SPV name verification, with PoCs: union withholding, stale-tip lapse, srs escape, v23 burn guard |
 | `spv-author-from-h.test.mjs` | a record's author from H: a new-form record is its coin owner's from H and an altered body below H or while H is null; a source that is not input 0's names nobody; names and the offer-id lane over records in the new form, and the real offer at 30,332 through `liveSpvSource` |
+| `forkrules.test.mjs` | H and K (`forkrules.ts`): the node's `/rules` from two machines taken, written and read back; A2 and B one machine; who is asked when; the compared and ignored fields; exact integers with 0 < K <= H; no answer and null; a loopback node in memory only; the release's pair winning; a new K only before the kept K, and a pause lifting; signing after H; an H the verified tip has reached fixed; the Wallet's read at most once per unlock and every 10 minutes, none while locked, at once after a server change, its own RPC and verified tip handed on, reset (with the write held or the read in flight), init and refresh dropping the light client |
+| `block-cap.test.mjs` | a block body's cap: a 20 MB `/block/<hash>` body from the main host read whole through `blockAt` and through netFetch named `BLOCK_CAP_BYTES`, `csdClient` handing its `maxResponseBytes` to netFetch, other reads still stopping at 16 MiB, a body over the cap refused |
 | `spv-node-form.test.mjs` | a block body that hashes to the verified root but does not write a transaction as the node writes it, through the bind, both fill lanes and name verification, and the same blocks served honestly |
 | `spv-light-hosts.test.mjs`, `spv-body-hosts.test.mjs`, `fill-body-hosts.test.mjs` | the light source's reads down the host list over real headers and blocks on two loopback hosts: the main host down, one host per run of header pages (a 429 waited out on it, a 5xx after its retries moving the run), a user's server as the last host only when the defaults do not work (never asked the tip or a page on a 429), a body whose record's signature was stripped or swapped taken from the next host (names and the offer-id lane), a user's server asked nothing while the defaults answer |
 | `spv-hostile-hosts.test.mjs` | the second default while the main host throttles or is down, on a virtual clock: with the main host throttled for a minute and the second refusing, silent, serving pages that do not link or a lighter chain, master's 62.4 s and 38 page requests, the second asked no page; the main host down, verified from the second (and failing closed on pages that do not link); the accepted cost of a recent main-host blip while the second throttles; a background run giving way to a foreground read keeps its pages on the main host |
@@ -64,7 +66,10 @@ The in-Chrome tests (`test/*-chrome.test.mjs`) need playwright-core (`PLAYWRIGHT
 Chromium (`PLAYWRIGHT_CHROMIUM`, a full Chromium: `popup-font-chrome` loads an unpacked extension, which the headless
 shell cannot); without them they print SKIP, and `CAIRN_E2E_REQUIRED=1` turns a SKIP into a failure. The page
 measurements the approval window's layout tests share (`measure`, `settle`, the line's words) are in
-`test/helpers/approve-measure.mjs`. `headerstore-kill-chrome` launches its own Chromium (`PLAYWRIGHT_CHROMIUM` or
+`test/helpers/approve-measure.mjs`. The layout checks run in two files over the sections of
+`test/helpers/approve-layout.mjs`, so that each stays well under the per-file cap: `approve-layout-chrome` (the light
+theme, the whole window, row marks, many recipients) and `approve-layout-dark-chrome` (the dark theme, and the line
+under the buttons as a request scrolls, grows or is replaced). `headerstore-kill-chrome` launches its own Chromium (`PLAYWRIGHT_CHROMIUM` or
 playwright-core's) on a temporary persistent profile, with the DevTools port the OS picks, so it can send SIGKILL to
 that one PID mid-write and relaunch on the same profile.
 

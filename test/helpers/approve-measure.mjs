@@ -1,4 +1,5 @@
-// The approval window's page measurements, shared by the in-Chrome layout tests (test/approve-layout-chrome.test.mjs,
+// The approval window's page measurements, shared by the in-Chrome layout tests (test/approve-layout-chrome.test.mjs
+// and test/approve-layout-dark-chrome.test.mjs through test/helpers/approve-layout.mjs,
 // test/approve-name-caution-chrome.test.mjs). `measure` runs in the page (it is passed to page.evaluate), so it reads
 // nothing from this module.
 

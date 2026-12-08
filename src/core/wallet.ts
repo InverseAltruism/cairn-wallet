@@ -30,6 +30,15 @@ import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
 import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
+import { ForkRules, FORK_RULES_KEY } from "./forkrules.js";
+
+/** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
+const RULES_READ_KEY = "rulesRead";
+type RulesRead = { ran: boolean; at: number };
+const rulesReadOf = (raw: unknown): RulesRead | null => {
+  const r = raw as Partial<RulesRead> | null;
+  return r && typeof r === "object" && typeof r.ran === "boolean" && typeof r.at === "number" && Number.isFinite(r.at) ? { ran: r.ran, at: r.at } : null;
+};
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
@@ -66,6 +75,8 @@ interface VaultState { mnemonic: string | null; nextIndex: number; accts: Acct[]
 // background alarm that ENFORCES the lock. Exported so the decoy default here and background's
 // AUTO_LOCK_MS can never drift out of one another (they were two independent 15-min literals).
 export const AUTO_LOCK_MS = 15 * 60 * 1000; // 15 min
+/** The least time between two reads of the network's rules (forkrules.ts) in one worker. */
+export const RULES_GAP_MS = 10 * 60_000;
 
 // The frozen signing context captured before a flow's first await (A1, Plans/68): the account
 // slot, its address, its key, and the history key entries must file under. Immutable snapshot:
@@ -149,7 +160,30 @@ export class Wallet {
   // keep re-prompting for the password. null ⇒ in-memory-only (the old behaviour).
   private hist: TxHistory;
   private claims: SealedClaims;
+  /** H and K (forkrules.ts); a test replaces it before init to name a release pair. */
+  forkRules: ForkRules;
+  /** The rules reads syncSpv starts, one after another; reset waits for the one in flight, and a test for any. */
+  forkRulesRun: Promise<void> = Promise.resolve();
+  // The rules read's gate (RULES_READ_KEY in chrome.storage.session, in memory without one): whether this unlock read
+  // the rules and when the last read began, so that "at most once per unlock and at most once every RULES_GAP_MS" holds
+  // across worker restarts; the end of an unlocked session clears `ran` (clearSession), a server setting the user changes
+  // and reset clear both (rulesOpen).
+  private rulesMem: RulesRead | null = null;
+  // The signal of the reads syncSpv starts (the rules read, rule H's comparison): aborted and replaced with no await by
+  // lock and rulesOpen, so a read they overtake starts no request and writes nothing after it.
+  private syncStop = new AbortController();
+  private stopSyncReads(): void { this.syncStop.abort(); this.syncStop = new AbortController(); }
+  private async rulesGate(): Promise<RulesRead | null> { return this.session ? rulesReadOf(await this.session.get(RULES_READ_KEY)) : this.rulesMem; }
+  private async setRulesGate(r: RulesRead | null): Promise<void> {
+    if (!this.session) { this.rulesMem = r; return; }
+    if (r) await this.session.set(RULES_READ_KEY, r); else await this.session.del(RULES_READ_KEY);
+  }
+  private async rulesOpen(): Promise<void> {
+    this.stopSyncReads();
+    try { await this.setRulesGate(null); } catch (e) { console.warn("[wallet] the rules read's gate not opened:", e); }
+  }
   constructor(private store: Store, private session: Store | null = null) {
+    this.forkRules = new ForkRules(store);
     this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
@@ -200,13 +234,20 @@ export class Wallet {
     const saved = parseSaved(await this.store.get(USER_SERVER_KEY));
     if (saved && saved.vault === this.vaultIdNow) { this.server = saved; this.applyServer(); }
     else if (saved) await this.writeServer();
+    if (await this.forkRules.load()) this.endpointChanged();
     await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
   }
   /** The current vault's identifier (see vaultIdNow), read with no await; null with no vault. */
   vaultId(): string | null { return this.vaultIdNow; }
   // The SPV source reads block bodies from `rpc` and headers from `api`, so a changed endpoint drops it, and the
   // hint-set cache, whose header hashes came from it.
-  async setRpc(u: string) { if (!rpcAllowed(u)) throw new Error(RPC_LOCAL_ERR); if (u !== this.rpc) this.endpointChanged(); this.rpc = u; await this.store.set("rpc", u); }
+  async setRpc(u: string) {
+    if (!rpcAllowed(u)) throw new Error(RPC_LOCAL_ERR);
+    const changed = u !== this.rpc;
+    this.rpc = u;
+    if (changed) { this.endpointChanged(); await this.rulesOpen(); }
+    await this.store.set("rpc", u);
+  }
   async setApi(u: string) { if (!fixedHostAllowed(u)) throw new Error("API " + API_LOCAL_ERR); if (u !== this.api) this.endpointChanged(); this.api = u; await this.store.set("api", u); }
   // The dropped source is stopped: it requests and writes nothing more (namespv LiveSpvOpts.signal).
   private endpointChanged(): void { this.spvStop?.abort(); this.spvStop = null; this._spvSrc = null; this._spvLive = null; this.spvGen++; this.nameHints.clear(); this.servedNames.clear(); this.liftWatches.clear(); }
@@ -240,6 +281,7 @@ export class Wallet {
     this.server = savedOf(given, this.vaultIdNow);
     this.applyServer();
     this.endpointChanged();
+    await this.rulesOpen();
     await this.writeServer();
   }
   /** Puts the saved server first (only [X20]'s confirm passes true) or back after Cairn's servers (anything else);
@@ -249,6 +291,7 @@ export class Wallet {
     this.server = { ...this.server, first: on === true };
     this.applyServer();
     this.endpointChanged();
+    await this.rulesOpen();
     await this.writeServer();
   }
   /** Forgets the saved server; no request issued after it returns reaches it. */
@@ -256,6 +299,7 @@ export class Wallet {
     this.server = null;
     this.applyServer();
     this.endpointChanged();
+    await this.rulesOpen();
     await this.writeServer();
   }
   // User-added custom RPC URLs (for the header RPC switcher). Plain config, no secrets.
@@ -486,7 +530,7 @@ export class Wallet {
     if (this.accts || !this.session) return false;
     let s: any, ts: number | null;
     try { s = await this.session.get("session"); ts = await this.session.get("sessionTs"); } catch { return false; }
-    if (!s?.keyRaw) return false;
+    if (!s?.keyRaw) { await this.clearSession(); return false; }   // also a teardown a stopped worker cut short
     if (Date.now() - Number(ts ?? 0) > this.idleMs) { await this.clearSession(); return false; }
     const v: Vault | null = await this.store.get("vault");
     if (!v) { await this.clearSession(); return false; }
@@ -501,10 +545,16 @@ export class Wallet {
     } catch { await this.lock(); return false; }       // bad/forged session → stay locked + clear (await: wipe the key before returning)
   }
 
+  // The end of an unlocked session (lock, and a worker's start that finds no session key, an expired one or one without
+  // its vault): the next unlock compares the hosts (rule H) and may read the rules again.
   private async clearSession(): Promise<void> {
     await this.hist.clearOtherClocks();   // another host's clocks kept for the reconcile (history.ts OTHER_CLOCKS_KEY)
-    if (!this.session) return;
-    try { await this.session.del("session"); await this.session.del("sessionTs"); } catch { /* best-effort */ }
+    if (this.session) {
+      try { await this.session.del("session"); await this.session.del("sessionTs"); } catch { /* best-effort */ }
+      await patchRuleH(this.ruleHSlot(this.session), (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null));
+    }
+    try { const g = await this.rulesGate(); if (g?.ran) await this.setRulesGate({ ...g, ran: false }); }
+    catch (e) { console.warn("[wallet] the rules read's gate not cleared:", e); }
   }
 
   private async migrateLegacy(addr: string) {
@@ -516,6 +566,7 @@ export class Wallet {
   }
 
   async lock(): Promise<void> {
+    this.stopSyncReads();
     this.accts = null; this.vaultKey = null; this.salt = ""; this.iter = 0; this.mnemonic = null; this.nextIndex = 0;
     this.servedNames.clear(); this.liftWatches.clear();
     // W4 (AW-SEAL-LOCK-1): lock() no longer wipes the parked arrays. `pendingSeals` holds a PAID commit's
@@ -527,7 +578,6 @@ export class Wallet {
     // service worker and die at SW idle kill regardless, so this buys survival across lock/unlock inside ONE
     // service-worker lifetime, and is not durability.
     await this.clearSession(); // wipe the in-RAM session key BEFORE returning, so "locked" can't race a still-persisted key (audit LOCK-ASYNC)
-    if (this.session) await patchRuleH(this.ruleHSlot(this.session), (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null)); // the next unlock compares the hosts again
   }
   /** chrome.storage.session `spvRuleH` (hostcheck.ts); a source writes it only while `mine` (its vault is current). */
   private ruleHSlot(session: Store, mine: () => boolean = () => true): RuleHSlot {
@@ -1065,7 +1115,23 @@ export class Wallet {
   // lookup after it finds the headers there. Locked, the build only (the install hook's prewarm).
   syncSpv(): void {
     if (!this.accts) return this.prewarmSpv();
-    this.ruleHRun = this.headerSource().then((s) => { s.background?.(); return s.compareHosts?.(); }).catch(() => { /* best-effort, as prewarmSpv */ });
+    // A lock, a reset or a server change after this call (stop aborted) ends both reads at their next step.
+    const stop = this.syncStop.signal;
+    const current = () => !stop.aborted && !!this.accts && !this.wiped;
+    this.ruleHRun = this.headerSource().then((s) => { if (!current()) return; s.background?.(); return s.compareHosts?.(stop); }).catch(() => { /* best-effort, as prewarmSpv */ });
+    // H and K beside it, behind the gate, at the verified tip of the built light client (its restored headers need no
+    // request); the gate is set only when the read goes ahead. A moved H, which refresh writes only while `stop` holds,
+    // drops the light client built on the old one, which the next use builds again.
+    const rpc = this.rpc, src = this.headerSource();
+    this.forkRulesRun = this.forkRulesRun.then(async () => {
+      const g = await this.rulesGate(), now = Date.now();
+      // a clock set back below the last read's start does not hold the gate shut
+      if (!current() || g?.ran || (g && now >= g.at && now - g.at < RULES_GAP_MS)) return;
+      const tip = await src.then((s) => s.heldTip?.() ?? null, () => null);
+      if (!current()) return;
+      await this.setRulesGate({ ran: true, at: Date.now() });
+      if (current() && (await this.forkRules.refresh(rpc, tip, stop))) this.endpointChanged();
+    }).catch((e: unknown) => console.warn("[wallet] H and K not refreshed:", e));
   }
   // The compare syncSpv last started (rule H), which hostsOff waits for; nothing else waits on it.
   private ruleHRun: Promise<void> = Promise.resolve();
@@ -1326,24 +1392,29 @@ export class Wallet {
   async reset(): Promise<void> {
     this.wiped = true;
     this.vaultIdNow = null;
-    // The header source, its hints, the session pin and the saved server belong to the wallet being reset.
+    // The header source, its hints, the session pin, the saved server and H and K belong to the wallet being reset.
     this.server = null;
     this.applyServer();
+    this.forkRules.clear();
     this.endpointChanged();
+    await this.rulesOpen();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
     try { await this.session?.del("spvRuleH"); } catch (e) { console.warn("[wallet] rule H record not cleared at reset:", e); }
     const wallets: PubAcct[] = (await this.store.get("wallets")) || [];
     await this.lock();
+    // A rules read in flight ends first: rulesOpen above aborted it, so it starts no request and writes nothing.
+    // Awaited here, not with the chains below: the refresh queues its write on forkRules.chain, which is replaced there.
+    await this.forkRulesRun;
     const wipe = () => this.doReset(wallets);
-    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain]).then(wipe);
+    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain]).then(wipe);
     const settled = run.then(() => {}, () => {});
-    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled;
+    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled;
     return run;
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
-    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY]) await this.store.del(k);
+    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY]) await this.store.del(k);
   }
 }

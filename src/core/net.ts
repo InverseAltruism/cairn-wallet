@@ -14,6 +14,10 @@ export const POST_TIMEOUT_MS = 20_000;
 /** A remote host's body is read to at most this many bytes, the vendored client's own cap. A node on this computer has
  *  no cap unless the caller names one: an unbounded local node's coin list can pass it (85,000 coins are 16.1 MiB). */
 export const CAP_BYTES = 16 * 1024 * 1024;
+/** A block body's cap, through netFetch and the vendored client alike: four times the largest block from H (8 MiB, the
+ *  node's MAX_BLOCK_BYTES_PQ), whose `/block` JSON writes each byte as two hex digits and adds the framing of every
+ *  transaction, input and output. */
+export const BLOCK_CAP_BYTES = 32 * 1024 * 1024;
 
 /** origin: refused before it left. transport: no response, a refused redirect included (the platform rejects it as it
  *  rejects a lost connection). timeout: no whole response within the timeout. redirect: declared for the host table;
@@ -31,7 +35,9 @@ export class NetError extends Error {
   }
 }
 
-export type NetInit = RequestInit & { timeoutMs?: number; capBytes?: number };
+/** `until`: a second signal the request also ends at, beside the caller's own (netFetchUntil); its reason is thrown as
+ *  the caller's is. */
+export type NetInit = RequestInit & { timeoutMs?: number; capBytes?: number; until?: AbortSignal };
 export type NetFetch = (url: string, init: NetInit) => Promise<Response>;
 
 /** A signal that aborts with the first of `signals` to abort, and its reason: AbortSignal.any, which not every engine
@@ -57,25 +63,28 @@ const NULL_BODY = new Set([204, 205, 304]);
 /**
  * One request, the only one in `src/`. Refuses an origin sources.ts does not allow before anything is sent; sends no
  * credentials and follows no redirect, whatever the caller asks; ends at `timeoutMs` (GET_TIMEOUT_MS, or
- * POST_TIMEOUT_MS for a POST) or at the caller's own signal, whose reason is thrown as it is; returns when the headers
- * arrive, with the status, headers, url, type and redirected of the answer and its body capped at `capBytes` (CAP_BYTES
- * for a remote host, none for a node on this computer, unless the caller names one): a body over it errors NetError
- * "cap" when read. An opaque response and a response without a body pass through untouched. A failure, before the
- * headers or while the body is read (json(), text(), arrayBuffer() or the body's reader), is a NetError carrying the
- * platform's error (the caller's own abort: its reason as it is); a body-phase TimeoutError or AbortError keeps its
- * name.
+ * POST_TIMEOUT_MS for a POST) or at the caller's own signal or `until`, whose reason is thrown as it is; returns when
+ * the headers arrive, with the status, headers, url, type and redirected of the answer and its body capped at
+ * `capBytes` (CAP_BYTES for a remote host, none for a node on this computer, unless the caller names one): a body over
+ * it errors NetError "cap" when read. An opaque response and a response without a body pass through untouched. A
+ * failure, before the headers or while the body is read (json(), text(), arrayBuffer() or the body's reader), is a
+ * NetError carrying the platform's error (the caller's own abort: its reason as it is); a body-phase TimeoutError or
+ * AbortError keeps its name.
  */
 export async function netFetch(url: string, init: NetInit): Promise<Response> {
   if (!originAllowed(url)) throw new NetError("origin", url, `${url}: not a host this wallet uses`);
-  const { timeoutMs, capBytes: asked, signal: own, ...rest } = init;
+  const { timeoutMs, capBytes: asked, signal, until, ...rest } = init;
+  const callers = [signal, until].filter((s): s is AbortSignal => !!s);
+  const ended = (): AbortSignal | undefined => callers.find((s) => s.aborted);
   const capBytes = asked ?? (isLoopbackUrl(url) ? Number.POSITIVE_INFINITY : CAP_BYTES);
   const ms = timeoutMs ?? (String(rest.method ?? "GET").toUpperCase() === "POST" ? POST_TIMEOUT_MS : GET_TIMEOUT_MS);
   // An unbounded call (timeoutMs Infinity) has no timer, as the call sites that had none.
   const timer = Number.isFinite(ms) ? AbortSignal.timeout(ms) : undefined;
-  const call = following([own, timer].filter((s): s is AbortSignal => s !== undefined));
+  const call = following(timer ? [...callers, timer] : callers);
   const fail = (e: unknown): never => {
     call.done();
-    if (own?.aborted) throw own.reason ?? e;
+    const by = ended();
+    if (by) throw by.reason ?? e;
     // The platform's message is kept: a refusal's text shows it as before.
     const said = (e as Error)?.message || String(e);
     if (timer?.aborted || (e as Error)?.name === "TimeoutError") throw new NetError("timeout", url, said, e);
@@ -139,7 +148,8 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
   // platform's error (timeout when the timer fired or it is a TimeoutError, else transport), named as the platform
   // named it when that is TimeoutError or AbortError (namespv.ts lanePage tests the name).
   const bodyError = (e: unknown): unknown => {
-    if (own?.aborted) return own.reason ?? e;
+    const by = ended();
+    if (by) return by.reason ?? e;
     const pe = e as Error;
     const err = new NetError(timer?.aborted || pe?.name === "TimeoutError" ? "timeout" : "transport", url, pe?.message || String(e), e);
     if (pe?.name === "TimeoutError" || pe?.name === "AbortError") err.name = pe.name;
@@ -183,9 +193,13 @@ export class StatusError extends Error {
   }
 }
 
+/** netFetch whose requests also end at `stop`, and still at the caller's own signal. */
+export const netFetchUntil = (stop: AbortSignal): NetFetch => (url, init) => netFetch(url, { ...init, until: stop });
+
 type CsdClientOpts = ConstructorParameters<typeof CsdClient>[0];
 /** The one way to build the vendored node client: its requests go through `via` (netFetch, or a counted wrapper of it),
- *  never through the client's own default, the global fetch, and end at the client's `timeoutMs`. */
+ *  never through the client's own default, the global fetch, and end at the client's `timeoutMs`. Its
+ *  `maxResponseBytes`, when named, is netFetch's cap too, so a body the client would take is not cut short below it. */
 export function csdClient(opts: Omit<CsdClientOpts, "fetch">, via: NetFetch = netFetch): CsdClient {
-  return new CsdClient({ ...opts, fetch: (input: RequestInfo | URL, init?: RequestInit) => via(String(input), { ...init, timeoutMs: opts.timeoutMs }) });
+  return new CsdClient({ ...opts, fetch: (input: RequestInfo | URL, init?: RequestInit) => via(String(input), { ...init, timeoutMs: opts.timeoutMs, capBytes: opts.maxResponseBytes }) });
 }

@@ -1,7 +1,7 @@
 // The server a user saves in Settings: the stored key `userServer` and the check a save runs. The check reads fixed
 // routes only (the tip, the header at this release's newest table height, the name-history of the public name
 // `cairn`), so it sends nothing of the user's: no address, name or transaction (test/user-server.test.mjs).
-import { netFetch, type NetFetch } from "./net.js";
+import { BLOCK_CAP_BYTES, netFetch, type NetFetch } from "./net.js";
 import { FAMILIES, RPC_PATH, allowProbe, serverAddress, serverOrigin, type AddressProblem, type Family, type Layout } from "./sources.js";
 import { SPV_ANCHORS } from "./spvanchors.js";
 import { SPV_NEWEST_HEIGHT } from "./spvnewest.js";
@@ -62,8 +62,8 @@ export async function checkServer(input: string, fetchImpl: NetFetch = netFetch)
   const none: ServerCheck = { ok: false, why: "noAnswer", origin };
   const end = allowProbe(origin);
   try {
-    const get = async (path: string): Promise<{ status: number; body: unknown }> => {
-      const r = await fetchImpl(origin + path, {});
+    const get = async (path: string, capBytes?: number): Promise<{ status: number; body: unknown }> => {
+      const r = await fetchImpl(origin + path, capBytes === undefined ? {} : { capBytes });
       let body: unknown = null;
       try { body = await r.json(); } catch { body = null; }
       return { status: r.status, body };
@@ -76,7 +76,7 @@ export async function checkServer(input: string, fetchImpl: NetFetch = netFetch)
     if (tip === null) return none;
     if (tip < SPV_NEWEST_HEIGHT) return { ok: false, why: "behind", origin };
     const at = layout === "cairn" ? (await get(`/api/headers/${SPV_NEWEST_HEIGHT}/1`)).body as { headers?: { hash?: unknown }[] } | null : null;
-    const hash = layout === "cairn" ? at?.headers?.[0]?.hash : ((await get(`/block/height/${SPV_NEWEST_HEIGHT}`)).body as { hash?: unknown } | null)?.hash;
+    const hash = layout === "cairn" ? at?.headers?.[0]?.hash : ((await get(`/block/height/${SPV_NEWEST_HEIGHT}`, BLOCK_CAP_BYTES)).body as { hash?: unknown } | null)?.hash;
     if (typeof hash !== "string" || !/^(0x)?[0-9a-fA-F]{64}$/.test(hash)) return none;
     if (hex(hash) !== hex(SPV_ANCHORS[SPV_ANCHORS.length - 1])) return { ok: false, why: "otherNetwork", origin };
     if (layout === "node") return { ok: true, origin, layout, provides: ["rpc"] };

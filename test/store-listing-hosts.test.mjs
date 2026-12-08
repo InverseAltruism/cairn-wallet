@@ -41,4 +41,10 @@ check("the listing no longer says the only outbound traffic is a transaction or 
 const policy = read("store/PRIVACY-POLICY.md");
 check("the privacy policy names a post's off-chain content and where it goes", /off-chain content \(title, body, links\)/.test(policy) && /cairn-substrate\.com\/api\/content/.test(policy));
 check("the privacy policy explains the content script", /\*\*Content script\*\*/.test(policy));
+// The rules read's lines are the owner's signed wording (2026-12-07), each in the bullet of the host it is about.
+const bullet = (start) => policy.split(/\n- /).map((b) => b.replace(/\s+/g, " ")).find((b) => b.startsWith(start)) ?? "";
+const RULES_CLARVIS = "Each time you unlock, at most one request for the network's rules, and while the browser stays open no more than one every 10 minutes (one more when you change a server setting or reset the wallet). It carries nothing of yours.";
+const RULES_USER = "If one of Cairn's two servers is not working, or always if you chose to use your server first, the wallet also asks your server for the network's rules, as often as it asks Cairn's (nothing of yours is sent). The wallet takes the fork heights only when two servers give the same answer. Your server can be one of the two, never the only one. If its answer differs, the wallet stops offering new keys until the answers match.";
+check("the policy's line on the rules read, for clarvis, is the signed wording", bullet("To `clarvis.cairn-substrate.com`").includes(RULES_CLARVIS));
+check("the policy's line on the rules read, for a server the user adds, is the signed wording", bullet("To a server you add in Settings").includes(RULES_USER));
 done("store-listing-hosts");

@@ -326,7 +326,7 @@ function requeueFront(id: string, p: Pending): void {
 function showQueueBadge(): void {
   try { chrome.action?.setBadgeText?.({ text: pending.size ? String(pending.size) : "" }); } catch { /* no badge API */ }
 }
-type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed" };
+type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; reason?: string; feeCap?: number; status?: number; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed" };
 async function resolvePending(id: string, approve: boolean, displayedSigner?: string, displayedTokenQuote?: { ticker?: string; amount?: string; fee?: string; total?: string }, ack?: unknown): Promise<ResolveOutcome> {
   const p = pending.get(id);
   if (!p) return { done: false };
@@ -341,14 +341,17 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
   // POPUP-OUTCOME-1: resolve the dApp promise (UNCHANGED) AND report the TRUE action outcome back to the
   // approval popup, so it shows "sent ✓" / "failed: …" instead of a blanket "approved" when the signed action
   // actually failed (locked, account-switch, a network/guard reject, or a soft {ok:false} builder result).
-  // `secondSource` is read from the wallet's result before pageResult strips it, and goes to the window only.
+  // `secondSource` is read from the wallet's result before pageResult strips it, and goes to the window only. A refusal's
+  // `reason` and `feeCap` go to the window as its code does: its outcome line is chosen by them (sentences.ts sentenceKeyOf);
+  // `status`, a content server's HTTP status, goes under a refused reveal's Details.
   const finish = (out: { ok: boolean; result?: any; error?: string; code?: string }, secondSource?: unknown): ResolveOutcome => {
     p.resolve(out);
     if (approve) recordApproved(p.origin, approvedUnder);   // after the page's answer; never awaited
     const actionOk = out.ok && (out.result?.ok !== false);
     const soft = out.result?.ok === false;
     const notice: Pick<ResolveOutcome, "secondSource"> = actionOk && (secondSource === "pending" || secondSource === "failed") ? { secondSource } : {};
-    return { done: true, ok: actionOk, error: out.error ?? (soft ? out.result?.error : undefined), code: out.code ?? (soft ? out.result?.code : undefined), txid: out.result?.txid, ...notice };
+    const why: Pick<ResolveOutcome, "reason" | "feeCap" | "status"> = soft ? { reason: out.result?.reason, feeCap: out.result?.feeCap, status: out.result?.status } : {};
+    return { done: true, ok: actionOk, error: out.error ?? (soft ? out.result?.error : undefined), code: out.code ?? (soft ? out.result?.code : undefined), ...why, txid: out.result?.txid, ...notice };
   };
   if (!approve) return finish({ ok: false, code: "USER_REJECTED", error: "rejected by user" });
   try {

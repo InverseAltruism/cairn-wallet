@@ -18,6 +18,9 @@
 //       body; url, redirected and type kept.
 //   (8) a healthy body of many chunks, a UTF-8 character split across two: json(), text() and arrayBuffer() as the
 //       platform reads the same bytes.
+//   (9) netFetchUntil(stop): the request ends at the caller's own signal, before the headers and mid-body, as at
+//       `stop`, each with its own reason; neither signal holds a listener once the body has ended. RED-FIRST: let
+//       netFetchUntil replace the caller's signal with `stop` and the two rows of the caller's abort fail.
 // Mutations (each in a copy, each red): drop the originAllowed check (1, 6); drop the cap (4); cap loopback too (4);
 // drop credentials (2); drop the opaque guard or the null-body status guard (5).
 // The refused redirect: test/net-redirect.test.mjs.
@@ -25,7 +28,7 @@
 // routes the second host itself
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { netFetch, csdClient, NetError, StatusError, CAP_BYTES, GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "../src/core/net.ts";
+import { netFetch, netFetchUntil, csdClient, NetError, StatusError, CAP_BYTES, GET_TIMEOUT_MS, POST_TIMEOUT_MS } from "../src/core/net.ts";
 import { originAllowed, DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
 import { balance, tipAt } from "../src/core/node.ts";
 import { checker } from "./helpers/check.mjs";
@@ -260,6 +263,41 @@ clearInterval(alive);
   check(`(8) ${cuts.length - 1} chunks, a character split: json() as the platform's (${JSON.stringify(oj).slice(0, 60)})`, JSON.stringify(oj) === JSON.stringify(pj) && oj?.name === "caf\u00e9 \u2603 \u{1F600}");
   check(`(8) text() as the platform's (${String(ot?.length ?? JSON.stringify(ot))} of ${pt.length} characters)`, ot === pt && ot === doc);
   check(`(8) arrayBuffer() as the platform's, byte for byte (${ob.length} of ${pb.length} bytes)`, ob.length === pb.length && ob.every((x, i) => x === pb[i]) && ob.length === bytes.length);
+}
+
+// (9) netFetchUntil: the caller's own signal and `stop` both end the request
+{
+  const { getEventListeners } = await import("node:events");
+  const held = (sig) => getEventListeners(sig, "abort").length;
+  const alive9 = setInterval(() => undefined, 1_000);
+  const hang = (_u, init) => new Promise((_r, rej) => init.signal.addEventListener("abort", () => rej(init.signal.reason), { once: true }));
+  const attempt = async (init, stop, abort) => {
+    answer = hang;
+    const p = netFetchUntil(stop.signal)(`${DEFAULT_RPC}/tip`, { timeoutMs: 2_000, ...init }).then(() => undefined, (x) => x);
+    abort();
+    return p;
+  };
+  const mine = new AbortController(), stop = new AbortController(), why = new Error("the caller's");
+  let e = await attempt({ signal: mine.signal }, stop, () => setTimeout(() => mine.abort(why), 10));
+  check(`(9) the caller's own abort before the headers: its reason (${e?.message ?? e})`, e === why);
+  const stop2 = new AbortController(), halt = new Error("stopped");
+  e = await attempt({ signal: new AbortController().signal }, stop2, () => setTimeout(() => stop2.abort(halt), 10));
+  check(`(9) paired: stop before the headers: its reason (${e?.message ?? e})`, e === halt);
+  const mid = new AbortController(), stop3 = new AbortController(), whyMid = new Error("mid-body");
+  answer = (_u, init) => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array([123])); init.signal.addEventListener("abort", () => c.error(init.signal.reason), { once: true }); } }), { status: 200 });
+  const rr = await netFetchUntil(stop3.signal)(`${DEFAULT_RPC}/tip`, { timeoutMs: 2_000, signal: mid.signal });
+  const pending = rr.text().catch((x) => x);
+  mid.abort(whyMid);
+  e = await pending;
+  check(`(9) the caller's own abort mid-body: its reason (${e?.message ?? e})`, e === whyMid);
+  const own = new AbortController(), stop4 = new AbortController();
+  answer = () => new Response("{}", { status: 200 });
+  const ok = await netFetchUntil(stop4.signal)(`${DEFAULT_RPC}/tip`, { signal: own.signal });
+  const during = [held(own.signal), held(stop4.signal)];
+  await ok.json();
+  check(`(9) paired: an honest answer is read whole, and neither signal holds a listener after it (${during} then ${held(own.signal)},${held(stop4.signal)})`,
+    during.join() === "1,1" && held(own.signal) === 0 && held(stop4.signal) === 0);
+  clearInterval(alive9);
 }
 
 done("net-fetch");

@@ -92,6 +92,10 @@ test/readonly-no-touch.test.mjs).
   waits for nothing, so its answer carries no wallet state.
 - `spentTxids` and `inputs` on a submit result are internal: `resolvePending` strips both before a page receives the
   result.
+- The approval window's answer from `resolvePending` carries a refusal's `code`, `reason` and `feeCap`, the fields its
+  outcome line is chosen by (`sentences.ts` `sentenceKeyOf`), so a page's payment refused for its fee, a busy network,
+  a server's own price or the fee cap reads there as in the popup, and `status`, the content server's HTTP status a
+  refused reveal names under Details (test/resolve-outcome-reason.test.mjs).
 - `approvedOrigins` (storage key): `{ vault, origins: { [origin]: ms } }`, the origins the user has approved a request
   from and when they last did, at most `APPROVED_CAP` = 500, the newest by that time (the oldest is dropped and reads as
   new again). A list belongs to one vault: `vault` is `Wallet.vaultId()`, the vault's PBKDF2 salt (16 random bytes made
@@ -157,6 +161,37 @@ test/provider-discovery.test.mjs pins the discovery part.
   `first()`) and `removeServer` (popup-only) change the server in memory, call `endpointChanged`, then
   write the key on one chain that stores the server as it is when the write runs, so a removed or replaced server
   never returns from the store (test/user-server-writes.test.mjs); `reset` waits for that chain and deletes the key.
+- `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
+  the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
+  the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, null in this release; csd-codec's `PQ_HEIGHT` and
+  `KEY_RECORDS_FROM` are their source once a vendored bundle carries them), which no server answer replaces and which
+  replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
+  never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
+  unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
+  gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts, `ran` cleared at the end of
+  an unlocked session (`clearSession`: lock, or a worker's start that finds no session key, an expired one or one
+  without its vault), and at once after a server setting is changed or a reset; a clock set back below the last
+  read's start does not hold it shut; the gate is set once the read goes ahead, after the tip; the reads run one after
+  another; lock and every change that opens the gate abort the signal the read (and rule H's comparison) carries
+  (`Wallet.syncStop`), so a read they overtake starts no request, to B or the saved server either, and writes nothing,
+  and reset waits only for it to settle; the built light client's verified tip, `heldTip`, handed on) reads `/rules` from the hosts of the RPC in an order of its own: the main host
+  and clarvis at once, B only when clarvis is not working (no response, a timeout, a 5xx; a 404 or a body that is not
+  the route's comes from the node B serves too), the saved server (whose save check proves mainnet) only when Cairn's
+  answers come from fewer than two machines and one of them is not working, or at once when the user put it first. It
+  takes a pair only when two machines answered (A2 and B are one) and none differs: compared are H, K,
+  `block_rules_from_switch_on`'s header version, time bound, block spacing, signature and coinbase fields and
+  `key_record`; `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
+  exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer; a null or
+  another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
+  block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
+  else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
+  reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement), and `signingH`
+  returns it. Before that an H the hosts moved, also while the wallet was closed, is taken, and a disagreement leaves
+  signing's H unknown unless the verified tip has reached the kept H (a transaction in the wrong form is refused by
+  the node, nothing moves). A saved server that is asked counts as a machine: with one Cairn machine it writes the
+  record, and its differing answer is a disagreement. A learned or moved H calls `endpointChanged`. `reset` clears it
+  in memory, waits for its write chain and deletes the key. The light client's author rule takes the release's H only
+  (`spvbind.ts`); a server's H reaches it once csd-crypto checks an old-form input 0 at every height.
 - `silence.ts`: the main screen's notice. One stored span, `defaultsFailingSince` { start, last }: askHosts reports how
   each read ended for Cairn's servers (hosts.ts `FOR_NOTICE`); a read every default failed while `navigator.onLine` is
   true extends the span, or starts it when there is none or its last failed read is `SPAN_GAP_MS` (3 days) old; a
@@ -172,13 +207,17 @@ test/provider-discovery.test.mjs pins the discovery part.
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
   read, 20 s for a POST, unless the caller names one; Infinity sets none, as for `/api/domains`), the answer returned
   with its headers as `fetch` returns it, its body a stream that errors `NetError` cap past 16 MiB from a remote host (a
-  node on this computer has no cap unless the caller names one) and that the timer and the caller's signal cover until
+  node on this computer has no cap unless the caller names one; a block body is named `BLOCK_CAP_BYTES`, 32 MiB, which
+  holds the node's JSON of an 8 MiB block from H) and that the timer and the caller's signal cover until
   it ends (a declared length over the cap returns the status too, the body erroring on its first read; a failure while
   the body is read is a `NetError` carrying the platform's error, a TimeoutError or AbortError keeping its name; the
   answer's own `json()`, `text()` and `arrayBuffer()` read the body through its reader, because Chrome's would report
   any such error as "Failed to fetch", and `blob()`, `formData()`, `bytes()` and `clone()` throw), `NetError` with its
-  class (origin, transport, timeout, cap; redirect is declared and this build produces none); `csdClient`, the one way
-  to build the vendored node client, whose requests end at its `timeoutMs`.
+  class (origin, transport, timeout, cap; redirect is declared and this build produces none); `netFetchUntil(stop)`,
+  netFetch whose requests also end at `stop` (NetInit `until`) and still at the caller's own signal, each abort thrown
+  with its own reason (test/net-fetch.test.mjs (9)); `csdClient`, the one way
+  to build the vendored node client, whose requests end at its `timeoutMs` and whose `maxResponseBytes`, when named,
+  is netFetch's cap too (the light source's block reads name `BLOCK_CAP_BYTES`, test/block-cap.test.mjs).
 - `endpoints.ts`: the rules for endpoints a user sets. `rpcAllowed` accepts only the Cairn proxy or a loopback node
   (`http://127.0.0.1:<port>`, `http://localhost:<port>`); a saved remote RPC is moved to the proxy once with a notice.
   The Cairn and CairnX API are no longer fields in Settings; `setApi` and `setTradeApi` take what
@@ -468,7 +507,10 @@ Beside it:
     again); a page's ingest and the rebase's re-ingest yield every 128 headers (`ingestSliced`). After a refused
     background reseed the source's background runs wait 2 minutes, doubling up to 32; an adoption ends the wait.
   - Rule H (`restoreSpvSource`, `hostcheck.ts`): once per unlock (`compareHosts`, started by `syncSpv` after the
-    prewarm's background run, never awaited) each default host's header at the held tip minus 6, one request each,
+    prewarm's background run, never awaited; neither starts after a lock that came during the restore, and a lock, a
+    reset or a server change ends the comparison with no further request and no host written; `unlockRan` is set as
+    its requests go out, so one stopped while it waits for the background run is run by the next call) each default
+    host's header at the held tip minus 6, one request each,
     and for a host with no header there one tip read and its header at min(held tip, its tip) minus 6 (`compareAt`);
     `checkHosts` is the name verdicts' call. Each check is kept per `Host.origin` in `chrome.storage.session`
     `spvRuleH` and read `on`, `off` or unknown against the held chain (`checkState`, memory only); a default host
@@ -490,7 +532,7 @@ Beside it:
   as a body mismatch (its `txid` field absent or not the id the body hashes to, a hash, address or script not `0x`
   and lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
   repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over csd-crypto `recordAuthor` with the block's
-  height and H, `PQ_HEIGHT`, null while no height is named: the owner of the coin input 0 spends, below H only when
+  height and H, the release's (`forkrules.ts` `RELEASE_PAIR`), null while no height is named: the owner of the coin input 0 spends, below H only when
   input 0 is that owner's signature, test/namespv-fillspv-parity.test.mjs, and from H whatever the signature area
   holds, test/spv-author-from-h.test.mjs; the source's `prevoutTx` returns the spent coin's source transaction, whose
   txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the event
@@ -600,13 +642,14 @@ entry.
 
 ## Runtime footprint
 
-- Every request: `netFetch` (`net.ts`), no credentials, no redirect followed, a default host's body read to at most 16 MiB, to the default
+- Every request: `netFetch` (`net.ts`), no credentials, no redirect followed, a default host's body read to at most 16 MiB (a block body 32 MiB), to the default
   hosts, a loopback node or the server the user saved only.
 - Node RPC: the Cairn proxy https://cairn-substrate.com/api/rpc or a loopback node only. GET 12 s, POST 20 s. Every
   outer timeout sits above its server-side worst case; do not lower one without re-deriving the inner chain. The
   default RPC's second host, https://clarvis.cairn-substrate.com/api/rpc (`hosts.ts`): a read goes there 1.5 s
   (`HEDGE_MS`) after the main host if it has not answered, or at once when it failed; after a main failure or a read
   the second host answered first, the second host is asked first for 60 s (`BACKUP_FIRST_MS`). With both healthy it gets no reads, except
+  `/rules` while unlocked, at most once per unlock and every 10 minutes counted for the browser session, and at once after a server setting is changed or a reset (`forkrules.ts`, beside the main host's, and B's only when it is not working),
   `/proposal` after the main host's "no such proposal" (a post or a seal not mined yet, a score-0 attest's target the main host does not know), a
   review gate's balance after a main answer that falls short (the send and token send reviews, the approval window,
   the merge sheet), and a spend selection the main host refused when the main host's mined set (`/utxos-all`, also
@@ -630,8 +673,8 @@ entry.
   `/block/height/<h>` is never cached. The merkle bind checks the body either way (test/block-by-hash.test.mjs).
 - Storage: `unlimitedStorage` because the namespv header store (IndexedDB, 84 bytes per header, about 60 KB per
   chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
-  the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`) and
-  the block it rests on (`spvNodeTipFloorRest`, one height and one hash).
+  the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`), the
+  block it rests on (`spvNodeTipFloorRest`, one height and one hash) and H and K (`forkRules`).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.

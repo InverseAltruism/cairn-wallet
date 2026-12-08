@@ -254,19 +254,23 @@ console.log("5e. a cut page in the middle of a wide window ends that window; the
 console.log("6. every wallet request in src/core and the worker goes through the gate:");
 {
   const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
-  // net.ts is where a request leaves (scripts/check-net.mjs keeps every other way out of src/); here, every call of it
-  // that is not counted by the gate: netFetch itself, and a node client built on it.
+  // net.ts is where a request leaves (scripts/check-net.mjs keeps every other way out of src/); here, every use of it
+  // that is not counted by the gate: each reference to netFetch or netFetchUntil outside an import line, a call or a
+  // value passed on (a default fetch, a client's via), and a node client built on either. NetFetch, the type, is not one.
+  // RED-FIRST: a direct netFetchUntil(stop)(url, init) call in src/core passed the scan that counted netFetch( and
+  // csdClient( alone; netFetch passed as a value (`const via: NetFetch = netFetch`) passed the scan that counted calls.
   const files = ["src/background.ts", ...readdirSync(new URL("../src/core/", import.meta.url)).filter((f) => f.endsWith(".ts") && f !== "net.ts").map((f) => `src/core/${f}`)];
   const bare = [];
   for (const f of files) {
-    const code = strip(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"));
-    for (const m of code.matchAll(/(?<![\w.])netFetch\(|(?<![\w.])csdClient\((?![^\n]*foregroundFetch)/g)) bare.push(`${f}: ${code.slice(m.index, code.indexOf("\n", m.index)).slice(0, 70)}`);
+    const code = strip(readFileSync(new URL(`../${f}`, import.meta.url), "utf8")).replace(/^\s*import\b[^;]*;/gm, "");
+    for (const m of code.matchAll(/(?<![\w.$])netFetch(Until)?(?![\w$])|(?<![\w.])csdClient\((?![^\n]*foregroundFetch)/g)) bare.push(`${f}: ${code.slice(m.index, code.indexOf("\n", m.index)).slice(0, 70)}`);
   }
   // The gate's own call, the background run's page requests (they give way in runPage) and tip read, and the USD line,
-  // which the popup reads in its own context.
-  const allowed = [/^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{base\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOpts, netFetch\),/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
+  // which the popup reads in its own context; the rules read (forkrules.ts, a background read beside the header sync);
+  // the save check of a server the user adds (userserver.ts, run once per check the user starts in Settings).
+  const allowed = [/^src\/core\/forkrules\.ts: netFetch;/, /^src\/core\/userserver\.ts: netFetch\): Promise<ServerCheck>/, /^src\/core\/namespv\.ts: netFetch\);/, /^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{base\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOptsAt\(baseUrl\), stop \? netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/namespv\.ts: netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
   const stray = bare.filter((b) => !allowed.some((a) => a.test(b)));
-  check(`no request bypasses the gate (${stray.length ? stray.join(" | ") : "none"}; ${bare.length} bare fetch calls, each allowed)`, stray.length === 0 && bare.length === allowed.length);
+  check(`no request bypasses the gate (${stray.length ? stray.join(" | ") : "none"}; ${bare.length} uses outside the gate, each allowed)`, stray.length === 0 && bare.length === allowed.length);
 }
 
 console.log("7. a listener or a waker that throws does not change a submit's outcome:");
