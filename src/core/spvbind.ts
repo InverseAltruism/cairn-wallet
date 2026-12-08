@@ -47,14 +47,15 @@ export interface PrevoutReader {
 }
 
 /** Whether a record mined at `height` on `src`'s chain can take its author from the coin alone: at or above H, and
- *  then only when its input 0 is in the new form (coinAlone). */
+ *  then only when its input 0 is in the new form (csd-codec isNewSigArea, newFormIn0 below). */
 export function coinAloneAt(src: Pick<PrevoutReader, "pqHeight">, height: number): boolean {
   const h = src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight;
   return h !== null && height >= h;
 }
 
 /** "no-prevout": the spent coin could not be read or bound to input 0 (missing evidence, not a mismatch);
- *  "not-owner": below H, the coin was read and the signature is not its owner's. */
+ *  "not-owner": the coin was read and input 0's signature, not the new form from H, is not its owner's (at every
+ *  height). */
 export type SignerBind = { ok: true; signer: string } | { ok: false; kind: "unsigned" | "no-input" | "no-prevout" | "not-owner" };
 
 /** Whether input 0's signature area has the new form's shape (csd-codec isNewSigArea); false for one that is not hex. */
@@ -77,7 +78,8 @@ function newFormIn0(tx: Tx): boolean {
 export async function bindSigner(tx: Tx, src: PrevoutReader, height: number): Promise<SignerBind> {
   const at = { height, pqHeight: src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight };
   const fromH = coinAloneAt(src, height) && newFormIn0(tx); // MUTATE_NEW_FORM_ONLY
-  // Below H, a key that signed sighash(tx), not yet bound to the coin; recordAuthor replaces it with the owner or null.
+  // Unless input 0 is in the new form from H, a key that signed sighash(tx), not yet bound to the coin; recordAuthor
+  // replaces it with the owner or null.
   let signer = fromH ? null : recoverSigner(tx);
   if (!fromH && !signer) return { ok: false, kind: "unsigned" };
   const in0 = tx.inputs?.[0];

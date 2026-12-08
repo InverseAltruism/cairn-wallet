@@ -562,18 +562,20 @@ Beside it:
   `lowestChainHeight` (the stored floor or that height); a leaf, so the approval window uses it without the table
   (test/chainbound.test.mjs, test/height-integer.test.mjs).
 - `spvbind.ts`: the SPV primitives `namespv.ts` and `fillspv.ts` share: the block bind (`bindBlock` over csd-light
-  `bindBlockBody`: exact parse of the served `/block` text, a transaction not written as the node writes it refused
-  as a body mismatch (its `txid` field absent or not the id the body hashes to, a hash, address or script not `0x`
-  and lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
-  repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over csd-crypto `recordAuthor` with the block's
-  height and H, the release's (`forkrules.ts` `RELEASE_PAIR`), null while no height is named: the owner of the coin input 0 spends, below H only when
-  input 0 is that owner's signature, test/namespv-fillspv-parity.test.mjs, and from H whatever the signature area
-  holds, test/spv-author-from-h.test.mjs; the source's `prevoutTx` returns the spent coin's source transaction, whose
-  txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the event
-  mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
+  `bindBlockBody`: exact parse of the served `/block` text, a transaction not written as the node writes it refused as
+  a body mismatch (its `txid` field absent or not the id the body hashes to, a hash, address or script not `0x` and
+  lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
+  repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over
+  csd-crypto `recordAuthor` with the block's height and H, the release's (`forkrules.ts` `RELEASE_PAIR`), null while
+  no height is named: the owner of the coin input 0 spends: from H by the coin alone only when input 0 is exactly the
+  new form (tag 01, 7,889 bytes; test/spv-author-from-h.test.mjs), and otherwise, at every height, only when input 0
+  is that owner's signature (test/namespv-fillspv-parity.test.mjs); the source's `prevoutTx` returns the spent coin's
+  source transaction, whose txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the
+  event mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
   test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks; the two forms where
-  they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
-  and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
+  they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their
+  refusal; a body that does not decode throws. namespv turns a refusal into a reason and fillspv into a throw
+  (`BodyMismatchError` for a body mismatch of either kind) or a null.
 
 SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 
