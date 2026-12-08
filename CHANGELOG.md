@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `npm run lint` now fails on an empty block (`noEmptyBlockStatements` is an error, where it was a warning with 97 findings
+  in `src/` and `test/`); the settle callbacks in `src/` are written `() => undefined`. No behaviour change.
 - The README now matches the shipped wallet: the name check reads Cairn's three default hosts and a server you saved, reads
   are hedged at 1.5 seconds and fail over to the other hosts, and Settings saves a remote server and has no Cairn API or
   CairnX API fields. No code change.

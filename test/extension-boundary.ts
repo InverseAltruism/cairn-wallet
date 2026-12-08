@@ -26,9 +26,9 @@ Date.now = () => NOW;
 
 // ── mock chrome (storage-backed, captures the message listener + window opens + alarm handler) ──
 const mem = new Map<string, any>();
-let listener: (m: any, s: any, r: (v: any) => void) => any = () => {};
-let alarmHandler: (a: any) => any = () => {};
-let connectListener: (port: any) => any = () => {}; // L2: capture the onConnect handler (event ports)
+let listener: (m: any, s: any, r: (v: any) => void) => any = () => undefined;
+let alarmHandler: (a: any) => any = () => undefined;
+let connectListener: (port: any) => any = () => undefined; // L2: capture the onConnect handler (event ports)
 let windowsOpened = 0;
 (globalThis as any).chrome = {
   runtime: {
@@ -43,8 +43,8 @@ let windowsOpened = 0;
     set: async (o: any) => { for (const k of Object.keys(o)) mem.set(k, o[k]); },
     remove: async (k: string) => { mem.delete(k); },
   } },
-  alarms: { create: () => {}, onAlarm: { addListener: (fn: any) => { alarmHandler = fn; } } },
-  action: { setBadgeText: () => {} },
+  alarms: { create: () => undefined, onAlarm: { addListener: (fn: any) => { alarmHandler = fn; } } },
+  action: { setBadgeText: () => undefined },
   windows: { create: () => { windowsOpened++; } },
 };
 void realNow;
@@ -531,7 +531,7 @@ async function main() {
   await tick();
   // event-port registration: a 'null' (opaque) port must NOT be registered; a real-origin port IS. We probe
   // registration via disconnectSite(origin), which emits accountsChanged+disconnect to that origin's ports.
-  const mkPort = (origin: string) => { const msgs: any[] = []; return { name: "cairn-events", sender: { origin }, postMessage: (m: any) => msgs.push(m), onDisconnect: { addListener: () => {} }, msgs }; };
+  const mkPort = (origin: string) => { const msgs: any[] = []; return { name: "cairn-events", sender: { origin }, postMessage: (m: any) => msgs.push(m), onDisconnect: { addListener: () => undefined }, msgs }; };
   const realPort = mkPort("https://reg.test");
   const nullPort = mkPort("null");
   connectListener(realPort);

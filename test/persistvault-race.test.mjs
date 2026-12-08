@@ -19,7 +19,7 @@ const RAW = "0x" + "5c".repeat(32); // a raw imported key: NOT derivable from th
 // test can force that (stale) write to complete LAST.
 function gatedStore() {
   const inner = memoryStore();
-  let armed = false, releaseGate = () => {}, gateHit = () => {};
+  let armed = false, releaseGate = () => undefined, gateHit = () => undefined;
   let gate = Promise.resolve();
   const hit = new Promise((res) => { gateHit = res; });
   return {
@@ -93,7 +93,7 @@ console.log("reset() must not race a persist and RESURRECT the wiped vault (RESE
   const p2 = w.reset();         // lock() nulls accts; the wipe is routed through the same persist chain
   await new Promise((r) => setTimeout(r, 0)); // let reset() reach its chained wipe
   g.release();                  // p1's parked [A,B] write lands; then (post-fix) the chained wipe deletes it
-  await Promise.all([p1.catch(() => {}), p2]);
+  await Promise.all([p1.catch(() => undefined), p2]);
 
   const vault = await g.store.get("vault");
   const wallets = await g.store.get("wallets");

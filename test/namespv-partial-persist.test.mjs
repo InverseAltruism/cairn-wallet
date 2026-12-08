@@ -132,7 +132,7 @@ console.log("\nrestore re-verification and persistence (behavioral, real headers
 const opts = (store) => ({
   rpcBase: "http://127.0.0.1:2/api/rpc", headersBase: "http://127.0.0.1:2", anchors: FIX_ANCHORS,
   store: async () => store, legacy: legacyOf(new Map()),
-  floor: { get: async () => null, set: async () => {} },
+  floor: { get: async () => null, set: async () => undefined },
 });
 const cloneStore = (from) => {
   const s = memStore();

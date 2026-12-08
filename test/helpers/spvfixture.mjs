@@ -153,7 +153,7 @@ export function memStore({ failWrite = () => false } = {}) {
       if (w.replaced) st.replaced = structuredClone(w.replaced);
       else if (w.replaced === null) st.replaced = null;
     },
-    close() {},
+    close: () => undefined,
     /** A byte image of the store, to compare before and after. */
     image() { return JSON.stringify({ head: st.head, seals: st.seals, replaced: st.replaced, chunks: [...chunks].sort((a, b) => a[0] - b[0]).map(([k, v]) => [k, hex(createHash("sha256").update(v).digest()), v.length]) }); },
   };

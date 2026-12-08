@@ -29,18 +29,18 @@ const chrome = {
     id: "cairnwallettestid", lastError: undefined,
     getURL: (p) => "chrome-extension://x/" + p,
     onMessage: { addListener: (fn) => { chrome.listener = fn; } },
-    onConnect: { addListener: () => {} },
+    onConnect: { addListener: () => undefined },
   },
   storage: { local: {
     get: async (k) => ({ [k]: structuredClone(mem.get(k)) }),
     set: async (o) => { for (const k of Object.keys(o)) mem.set(k, structuredClone(o[k])); },
     remove: async (k) => { mem.delete(k); },
   } },
-  alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
+  alarms: { create: () => undefined, onAlarm: { addListener: () => undefined } },
   action: { setBadgeText: ({ text }) => { badges.push(text); } },
   windows: {
     create: (opts, cb) => { created.push(opts); cb?.({ id: WIN }); },
-    update: () => {},
+    update: () => undefined,
     onRemoved: { addListener: (fn) => { onRemoved = fn; } },
   },
 };

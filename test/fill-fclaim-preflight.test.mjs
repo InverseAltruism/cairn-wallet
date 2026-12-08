@@ -73,7 +73,7 @@ function makeIo(events, tip, me, fillFclaimHeight) {
   // payment recipients are bound by verifyFillSpv's sums option, not by a field of the io.
   const offerEv = events.find((e) => idOf(e) === OID.toLowerCase());
   let orec = {};
-  try { orec = JSON.parse(offerEv.uri); } catch {}
+  try { orec = JSON.parse(offerEv.uri); } catch { /* no offer record: orec stays {} */ }
   return {
     myLiveHoldsAtGrant: holdCountAt(events, OID, me, fillFclaimHeight),
     provenTerms: termsFor({ ...orec, height: Number(offerEv?.height) }),   // B7e: full shape (give legs + wantType), single-sourced through termsFor so the flipped give/wantType binds see the honest proven give

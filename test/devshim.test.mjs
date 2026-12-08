@@ -4,7 +4,7 @@ let pass = 0, fail = 0;
 const ok = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
 
 const prev = globalThis.chrome;
-globalThis.chrome = { runtime: { sendMessage: () => {} } };
+globalThis.chrome = { runtime: { sendMessage: () => undefined } };
 let threw = false, msg = "";
 try {
   await import(`../src/popup/devshim.ts?throw=${Date.now()}`);

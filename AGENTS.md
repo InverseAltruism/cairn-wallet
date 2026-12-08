@@ -65,8 +65,8 @@ part that binds a contributor here:
   absolute. No em dashes in any doc (`grep -cP '\x{2014}' <file>` prints 0; `npm run check:dashes-paths` checks every
   tracked .md outside docs/archive/); no AI-slop phrasing.
 
-Known deviations (files over 800 lines, five copies kept in step by hand, empty blocks that lint only warns about,
-comment essays in `src/`): `docs/ARCHITECTURE.md`, "Deviations from the cross-repo standard".
+Known deviations (files over 800 lines, five copies kept in step by hand, comment essays in `src/`):
+`docs/ARCHITECTURE.md`, "Deviations from the cross-repo standard".
 
 ## Invariants and red lines
 

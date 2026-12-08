@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { checker } from "./helpers/check.mjs";
 import { checker as legacyChecker } from "./_check.ts";
 
-const quiet = (fn) => { const log = console.log; console.log = () => {}; try { return fn(); } finally { console.log = log; } };
+const quiet = (fn) => { const log = console.log; console.log = () => undefined; try { return fn(); } finally { console.log = log; } };
 
 // (1) a function, including one that would evaluate to false
 {

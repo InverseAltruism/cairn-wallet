@@ -192,7 +192,7 @@ const noProto = (u: string) => u.replace(/^https?:\/\//, "");
 
 // A saved remote RPC was moved to the Cairn proxy at load (wallet.init); say so once, then clear the flag.
 export function showRpcMoved(from: string) {
-  msgAction(`Your saved node RPC (${from.replace(/^https?:\/\//, "")}) is a remote server, which this wallet no longer supports. It now uses the Cairn proxy. A node on this computer can still be chosen in Settings › Network.`, "OK", () => {}, "info");
+  msgAction(`Your saved node RPC (${from.replace(/^https?:\/\//, "")}) is a remote server, which this wallet no longer supports. It now uses the Cairn proxy. A node on this computer can still be chosen in Settings › Network.`, "OK", () => undefined, "info");
   void call("dismissRpcNotice").catch(() => { /* the notice shows again on the next open */ });
 }
 // ── RPC dropdown (header); preset + user-added nodes, switch with one click ──

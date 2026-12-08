@@ -37,7 +37,7 @@ function memStore(init = {}, { failWrite = false, failRead = false } = {}) {
       for (const k of w.del ?? []) m.delete(k);
       for (const p of w.put ?? []) m.set(p.k, p.records);
     },
-    close() {},
+    close: () => undefined,
   };
   return st;
 }

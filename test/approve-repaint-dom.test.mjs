@@ -253,7 +253,7 @@ let resolveArgs = null;
 handlers.resolve = (...a) => { resolveArgs = a; return { ok: true, txid: "0x" + "ee".repeat(32) }; };
 const TQ = { ok: true, ticker: "PAY", amount: "7", fee: "1", total: "8", giveTicker: "AAA", giveAmount: "10" };
 let quoteReady = false;
-handlers.tokenFillQuote = () => (quoteReady ? TQ : new Promise(() => {}));   // pending until released
+handlers.tokenFillQuote = () => (quoteReady ? TQ : new Promise(() => undefined));   // pending until released
 const tokenReq = (id) => ({ id, method: "attest", origin: "https://dapp.example", params: { proposalId: "0x" + "aa".repeat(32), score: 100, confidence: 1_000_000 } });
 state.pending = [tokenReq("t1")];
 await tick(); await flush(); await settle();

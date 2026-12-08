@@ -36,14 +36,14 @@ const CONSENT_KEY = "connectedOrigins";
 const mem = new Map();
 const held = [];          // held consent-map reads, each { release }
 let holdConsentReads = false;
-let listener = () => {};
+let listener = () => undefined;
 globalThis.chrome = {
   runtime: {
     id: "cairnwallettestid",
     lastError: undefined,
     getURL: (p) => "chrome-extension://x/" + p,
     onMessage: { addListener: (fn) => { listener = fn; } },
-    onConnect: { addListener: () => {} },
+    onConnect: { addListener: () => undefined },
   },
   storage: { local: {
     get: async (k) => {
@@ -55,9 +55,9 @@ globalThis.chrome = {
     set: async (o) => { for (const k of Object.keys(o)) mem.set(k, structuredClone(o[k])); },
     remove: async (k) => { mem.delete(k); },
   } },
-  alarms: { create: () => {}, onAlarm: { addListener: () => {} } },
-  action: { setBadgeText: () => {} },
-  windows: { create: () => {} },
+  alarms: { create: () => undefined, onAlarm: { addListener: () => undefined } },
+  action: { setBadgeText: () => undefined },
+  windows: { create: () => undefined },
 };
 globalThis.fetch = async (url) => {
   const u = String(url);

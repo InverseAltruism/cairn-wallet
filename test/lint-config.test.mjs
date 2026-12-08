@@ -1,6 +1,5 @@
-// biome.json enables exactly four rules: unused imports, focused tests and ts-ignore directives are errors, so
-// `npm run lint` fails on them; empty blocks are a warning until the existing ones are fixed (`npm run lint` lists
-// them). Every other rule and the formatter are off. Runs the real Biome binary on a throwaway git sandbox holding one
+// biome.json enables exactly four rules: unused imports, focused tests, ts-ignore directives and empty blocks are
+// errors, so `npm run lint` fails on them. Every other rule and the formatter are off. Runs the real Biome binary on a throwaway git sandbox holding one
 // violation of each rule plus code that the recommended preset would flag.
 // Run: npx tsx test/lint-config.test.mjs   (offline)
 import { spawnSync } from "node:child_process";
@@ -35,7 +34,7 @@ try {
   const found = report.diagnostics.filter((d) => d.category?.startsWith("lint/")).map((d) => `${d.location.path}|${d.category}|${d.severity}`).sort();
   t.check(`the four rules fire on the sandbox with the configured severities (${found.join(", ")})`, JSON.stringify(found) === JSON.stringify([
     "violations.ts|lint/correctness/noUnusedImports|error",
-    "violations.ts|lint/suspicious/noEmptyBlockStatements|warning",
+    "violations.ts|lint/suspicious/noEmptyBlockStatements|error",
     "violations.ts|lint/suspicious/noFocusedTests|error",
     "violations.ts|lint/suspicious/noTsIgnore|error",
   ]));

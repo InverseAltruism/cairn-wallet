@@ -21,7 +21,7 @@ function slot(initial = null) {
 function opts(store, pin) {
   const kv = new Map();
   return { rpcBase: `${API}/api/rpc`, headersBase: API, anchors: FIX_ANCHORS, store: async () => store, legacy: legacyOf(kv),
-    floor: { get: async () => 0, set: async () => {} }, ...(pin ? { pin } : {}) };
+    floor: { get: async () => 0, set: async () => undefined }, ...(pin ? { pin } : {}) };
 }
 async function workAt(tip) {
   const pages = async (from, count) => { const out = []; for (let h = from; h < from + count; h++) out.push({ header: headerOf(h), hash: hashOf(h) }); return out; };

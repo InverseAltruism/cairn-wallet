@@ -75,7 +75,7 @@ console.log("E. registerContent timeout");
   globalThis.fetch = (url, init) => { seen = init; return new Promise((_, rej) => init?.signal?.addEventListener("abort", () => rej(init.signal.reason))); };
   const p0 = registerContent("http://127.0.0.1:7", { v: 1 }, PID);
   check("E1 the production call passes an abort signal to fetch", seen?.signal instanceof AbortSignal && seen.signal.aborted === false);
-  p0.catch(() => {});
+  p0.catch(() => undefined);
   const r = await Promise.race([registerContent("http://127.0.0.1:7", { v: 1 }, PID, 50), new Promise((res) => setTimeout(() => res("hung"), 2000))]);
   check("E2 a hung POST resolves {ok:false} once the timeout fires", r !== "hung" && r?.ok === false);
   let posted = null;

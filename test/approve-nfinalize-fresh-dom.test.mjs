@@ -55,7 +55,7 @@ const handlers = {
   sealedClaims: () => [],
   tokenFillQuote: () => null,
   tokenDisplayMeta: () => ({}),
-  tip: () => { tipCalls++; if (tipRefuse) throw new Error("rpc down"); if (tipDefer) return new Promise((res) => tipDefer.push(res)); return tipHang ? new Promise(() => {}) : tipNow; },
+  tip: () => { tipCalls++; if (tipRefuse) throw new Error("rpc down"); if (tipDefer) return new Promise((res) => tipDefer.push(res)); return tipHang ? new Promise(() => undefined) : tipNow; },
   tipVia: () => ({ tip: tipNow, via: null }),   // the window's paint reads the tip with its host
   epoch: () => Math.floor(tipNow / 30),
   tipFloor: () => 0,
