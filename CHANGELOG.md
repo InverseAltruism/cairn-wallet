@@ -25,7 +25,7 @@
   gives its tip and the wallet's last checked height is below the upgrade, a payment first shows a caution ("Could not
   read the network's height. If it has passed the upgrade, this payment may be refused.") with "Send anyway" and
   "Cancel"; nothing is signed until "Send anyway", which signs by that height. The same holds while Cairn's servers
-  disagree on H: the height the wallet kept counts, and a server's tip decides the form. From H a block reward is spent
+  disagree on H: the H the wallet kept counts, and a server's tip decides the form. From H a block reward is spent
   only after 100 confirmations, as the network then requires, and the merge's preview and Max count it so. The key
   record that binds an address comes in a later step; until then no address is bound.
 
