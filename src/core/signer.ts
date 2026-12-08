@@ -48,7 +48,7 @@ export interface SpenderHost {
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
 // A caution, not a final refusal: the user's "Send anyway" signs by the held tip (SpendOptions.acceptHeld).
-export const HELD_BELOW_H: SignRefusal = { code: "HEIGHT_UNCONFIRMED", error: "couldn't read the network's height, and the height this wallet holds is below the upgrade height; nothing was signed. Send anyway signs by the held height, and the network refuses the payment if it has passed the upgrade" };
+export const HELD_BELOW_H: SignRefusal = { code: "HEIGHT_UNCONFIRMED", error: "couldn't read the network's height, and the height this wallet holds is below the upgrade height; nothing was signed. Send anyway signs by the held height; the payment may be refused, and if it is, nothing moves" };
 export const HEIGHT_UNKNOWN: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "HEIGHT", error: "couldn't read the chain's height, which decides how this payment is signed; nothing was signed, try again in a moment" };
 export const NO_PHRASE: SignRefusal = { code: "KEY_NOT_FOUND", reason: "NO_PHRASE", error: "this wallet holds no recovery phrase to make this address's new key from; nothing was signed" };
 export const LOCKED: SignRefusal = { code: "WALLET_LOCKED", error: "the wallet locked before this payment was signed; nothing was signed" };

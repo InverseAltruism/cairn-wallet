@@ -6,7 +6,7 @@
 // Run: node --import tsx test/sentences-copy.test.mjs   (offline)
 import { SENTENCES, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
-import { KEY_NOT_FOUND, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN } from "../src/core/signer.ts";
+import { KEY_NOT_FOUND, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== the wallet's sentences against the copy rule ===");
@@ -97,6 +97,7 @@ for (const [name, r, key] of SIGNER) for (const flow of ["send", "fill", "other"
 }
 check("(8) KEY_NOT_FOUND says what the wallet knows and asks for no retry", SENTENCES.SIGN_KEY.text === "This wallet could not find this address's new key, so nothing was sent." && !/try again/i.test(SENTENCES.SIGN_KEY.text));
 check("(8) a vault with no phrase: the same line, Details that name no phrase", SENTENCES.SIGN_KEY_NO_PHRASE.text === SENTENCES.SIGN_KEY.text && /no recovery phrase/.test(SENTENCES.SIGN_KEY_NO_PHRASE.details) && !/phrase makes/.test(SENTENCES.SIGN_KEY_NO_PHRASE.details));
+check("(8) the held height's caution says the payment may be refused, never that it is (an address with no key record goes through)", /may be refused, and if it is, nothing moves/.test(SENTENCES.SIGN_HELD.details) && !/payment is refused|refuses the payment/.test(SENTENCES.SIGN_HELD.details + HELD_BELOW_H.error) && /may be refused/.test(HELD_BELOW_H.error));
 check("(8) the held height's caution is [SIGN_HELD] in every flow, amber", ["send", "fill", "other"].every((f) => sentenceKeyOf({ ok: false, code: "HEIGHT_UNCONFIRMED" }, f) === "SIGN_HELD") && SENTENCES.SIGN_HELD.tone === "amber");
 check("(8) Max refused for the height: the height's own line", maxRefusedText({ ok: false, ...HEIGHT_UNKNOWN }) === SENTENCES.SIGN_HEIGHT.text);
 check("(8) honest: Max refused for anything else keeps its engine words", maxRefusedText({ ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch your coins" }) === "Max is not available: couldn't fetch your coins");
