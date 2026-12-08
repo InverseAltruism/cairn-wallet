@@ -123,6 +123,7 @@ export function spenderOf(priv: string, host?: SpenderHost): Spender {
 /** Whether `areas` are what a new-form spend of `commitment` must carry over `digest`: input 0 in the new form, its key
  *  committing to `commitment` and its signature verifying, every later input in the same form. */
 function newFormHolds(digest: string, areas: readonly string[], commitment: string): boolean {
+  if (areas.length === 0) return false;
   const first = parseSigArea(hexToBytes(areas[0]!.slice(2)));
   if (first?.form !== "new" || commitmentOf(first.pub) !== commitment) return false;
   if (!verifyTxDigest(hexToBytes(digest.slice(2)), first.sig, first.pub)) return false; // MUTATE_NEW_FORM_CHECK

@@ -3,7 +3,8 @@
 // verifyTx refuses for the matching rule. The wallet keeps its four-line check until it holds the coins' heights and
 // reward flags verifyTx needs (W9); this file turns red when the two part.
 // Mutations (each red, run by hand): the commitment comparison dropped from newFormHolds (the other key's case); the
-// later areas unchecked (the two later-input cases).
+// later areas unchecked (the two later-input cases); newFormHolds without its empty-areas guard (the no-input case
+// throws).
 // Run: npx tsx test/sign-check-parity.test.mjs   (offline)
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
@@ -50,5 +51,11 @@ for (const [name, inputs, make, refusal] of CASES) {
   const want = refusal === null ? "accepted" : refusal;
   const got = node.ok ? "accepted" : node.code;
   check(`${name}: the wallet ${wallet === null ? "signs" : wallet.code}, verifyTx ${got}`, (wallet === null) === (refusal === null) && (wallet === null || wallet.code === "SIGN_FAILED") && got === want);
+}
+// a transaction with no input and a commitment, its signer giving no area: refused, never a throw
+{
+  let threw = null, r;
+  try { r = signTx(txOf(0), { signer: { addr: A, signInputs: () => [] }, commitment: c0 }); } catch (e) { threw = e; }
+  check(`no input and a commitment: the wallet ${threw ? `throws ${threw.message}` : r?.code ?? "signs"}`, threw === null && r?.code === "SIGN_FAILED");
 }
 done();
