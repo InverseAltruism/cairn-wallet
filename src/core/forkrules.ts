@@ -142,16 +142,6 @@ export class ForkRules {
     return v.k;
   }
 
-  /** H for signing at a verified tip of `verifiedTip` (null: unknown): the kept H once it is fixed (refresh) or the tip
-   *  has reached it; before that, a disagreement leaves H unknown, and a transaction in the wrong form is refused by
-   *  the node with nothing moved. */
-  signingH(rpc: string, verifiedTip: number | null): number | null {
-    const v = this.view(rpc);
-    if (v.from !== "kept" || v.h === null) return v.h;
-    if (this.kept?.fixed || (verifiedTip !== null && verifiedTip >= v.h)) return v.h;
-    return v.status.kind === "differs" ? null : v.h;
-  }
-
   /** Reads the kept record; a release pair that differs from it replaces it. True when that changed H (the caller then
    *  rebuilds the light client). */
   async load(): Promise<boolean> {

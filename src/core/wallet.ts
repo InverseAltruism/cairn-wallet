@@ -4,11 +4,12 @@
 // isolated transaction history and sealed-claim list (keyed by address) so switching
 // never leaks one account's activity or secrets into another's view.
 // Storage-injected so it runs in the service worker, a dev page, or a test.
-import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic, type Account } from "./account.js";
+import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic, seedOf, type Account } from "./account.js";
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
+import { spendContext, spenderOf, type Binding, type Spender, type SpenderHost } from "./signer.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
 import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
@@ -79,10 +80,9 @@ export const AUTO_LOCK_MS = 15 * 60 * 1000; // 15 min
 /** The least time between two reads of the network's rules (forkrules.ts) in one worker. */
 export const RULES_GAP_MS = 10 * 60_000;
 
-// The frozen signing context captured before a flow's first await (A1, Plans/68): the account
-// slot, its address, its key, and the history key entries must file under. Immutable snapshot:
-// a later switchAccount cannot retro-change what was captured.
-interface SignerCtx { active: number; addr: string; priv: string; histKey: string }
+// The frozen signing context captured before a flow's first await: the account slot, its address, its spender and the
+// history key entries must file under. A later switchAccount cannot change what was captured.
+interface SignerCtx { active: number; addr: string; spender: Spender; histKey: string }
 // Shared refusal for a signer mismatch detected at the sign tick (mirrors the background's
 // pre-dispatch M5 guard copy; same machine code, WALLET-ERROR-CODES.md).
 // The name a popup send resolved its recipient from, for its history row: a plain .csd name, lower-cased, else nothing.
@@ -109,6 +109,10 @@ const CONTENT_MAX_DELAY_MS = 60 * 60_000; // ...and the longest wait between lat
 // UI stamps so a fill against a token-want offer is distinguishable from a board-support attest (70/80). W4
 // (B5d) routes on it. B7e: SINGLE-SOURCED from the vendored cairnx-core (imported above) instead of a local
 // literal, so the wallet, the clearsign/approve popup formatters and the resolver all read the same value.
+
+/** The popup's spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other
+ *  method is refused that way. */
+export const HELD_SPENDS: ReadonlySet<string> = new Set(["send", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);
 
 export class Wallet {
   // Unlocked state (memory only): the decrypted accounts, the active index, and the
@@ -163,6 +167,21 @@ export class Wallet {
   private claims: SealedClaims;
   /** H and K (forkrules.ts); a test replaces it before init to name a release pair. */
   forkRules: ForkRules;
+  /** An address's key record (signer.ts Binding); W4's key state answers it, and until then no address is bound. */
+  keyBinding: (addr: string) => Binding | null = () => null;
+  private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h,
+    heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts, binding: (a) => this.keyBinding(a) };
+  // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
+  // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
+  private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost, { acceptHeld: true }) };
+  // The user's "Send anyway" after HEIGHT_UNCONFIRMED, set only while spendByHeldHeight starts one spend.
+  private heldAck = false;
+  /** Starts `run`, a spend method (HELD_SPENDS), with the user's "Send anyway" after HEIGHT_UNCONFIRMED: a spend
+   *  captures its signer before its first await (captureSigner), so the choice reaches that one spend and no other. */
+  spendByHeldHeight<T>(run: () => Promise<T>): Promise<T> {
+    this.heldAck = true;
+    try { return run(); } finally { this.heldAck = false; }
+  }
   /** The rules reads syncSpv starts, one after another; reset waits for the one in flight, and a test for any. */
   forkRulesRun: Promise<void> = Promise.resolve();
   // The rules read's gate (RULES_READ_KEY in chrome.storage.session, in memory without one): whether this unlock read
@@ -696,7 +715,7 @@ export class Wallet {
   // signerUnchanged re-asserts it at the sign tick. Refusal-only: it can never widen what signs.
   private captureSigner(): SignerCtx {
     const a = this.must();
-    return { active: this.active, addr: a.addr, priv: a.privkey, histKey: histKey(a.addr) };
+    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.spendHost, { acceptHeld: this.heldAck }), histKey: histKey(a.addr) };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     const a = this.accts?.[ctx.active];
@@ -767,8 +786,10 @@ export class Wallet {
   // lowest chain height; null when neither the served tip nor the floor is usable (the sites refuse then).
   private async pricingTip(): Promise<number | null> { return (await this.pricingTipVia()).tip; }
   // pricingTip with the served tip's `via` (tipVia): the renew review names the user's server when it gave the tip.
+  // A served tip that is no height (every host answering one: node.ts NotAHeight) counts as none, as feePricingTip reads
+  // a 0, so the floor prices or the sites refuse with their own sentence; a failed read still throws.
   private async pricingTipVia(): Promise<{ tip: number | null; via: string | null }> {
-    const raw = await node.tipRead(this.rpc);
+    const raw = await node.tipRead(this.rpc).catch((e: unknown) => { if (e instanceof node.NotAHeight) return { height: null, by: undefined }; throw e; });
     const floor = await this.tipFloor();
     return { tip: feePricingTip(raw.height, floor, lowestChainHeight(floor)), via: raw.by?.role === "user" ? raw.by.origin : null };
   }
@@ -777,7 +798,7 @@ export class Wallet {
     // clear-sign screen displayed (was: the build ERRORED BadFee AFTER the user approved a screen that
     // showed a 0.01 CSD the node would have rejected anyway). An explicit sub-floor fee still refuses.
     const f = proposeFields(p);
-    const hk = this.histKeyNow(); const r = await node.propose(this.rpc, f, this.must().privkey); await this.hist.maybeRecord(hk, r, { type: "propose", domain: f.domain, fee: f.fee }); return r;
+    const hk = this.histKeyNow(); const r = await node.propose(this.rpc, f, this.captureSigner().spender); await this.hist.maybeRecord(hk, r, { type: "propose", domain: f.domain, fee: f.fee }); return r;
   }
   async attest(p: { proposalId: string; score: number; confidence: number; fee?: number; expectSigner?: string; tokenQuote?: TokenFillQuote }) {
     // W4 (B5d): a token-fill-confidence attest is BYTE-IDENTICAL on-chain to a token fillOffer (the same
@@ -801,7 +822,7 @@ export class Wallet {
     // B9: an omitted fee signs defaultFeeFor("attest"); the node-enforced MIN_FEE_ATTEST floor the
     // clear-sign screen displayed (was: the build ERRORED BadFee AFTER approval of a self-contradictory
     // screen: fee row "0 CSD", cost row "0.05 CSD"). fillOffer has always defaulted the same floor.
-    const hk = this.histKeyNow(); const r = await node.attest(this.rpc, { proposalId: a.proposalId, score: a.score, confidence: a.confidence, fee: a.fee }, this.must().privkey); await this.hist.maybeRecord(hk, r, { type: "support", target: p.proposalId, fee: a.fee }); return r;
+    const hk = this.histKeyNow(); const r = await node.attest(this.rpc, { proposalId: a.proposalId, score: a.score, confidence: a.confidence, fee: a.fee }, this.captureSigner().spender); await this.hist.maybeRecord(hk, r, { type: "support", target: p.proposalId, fee: a.fee }); return r;
   }
   // Offer fill (Attest + payment in ONE tx; CairnX applies the delivery). fee default 0.05 CSD (attest floor).
   // A1 (Plans/68 FILL-RACE-1): the ONLY signing method with awaits between validation and the key read.
@@ -831,7 +852,7 @@ export class Wallet {
     if (refusal) return refusal;
     if (!this.signerUnchanged(ctx)) return ACCOUNT_CHANGED_REFUSAL();
     const rep = notes.repeat;
-    const r = await node.fillOffer(this.rpc, q, ctx.priv, rep ? (txid) => repeatedFillRefusal(rep.unseen, rep.copy, txid) : undefined);
+    const r = await node.fillOffer(this.rpc, q, ctx.spender, rep ? (txid) => repeatedFillRefusal(rep.unseen, rep.copy, txid) : undefined);
     const { total, to } = this.summarizeOutputs(Array.isArray(q.outputs) ? q.outputs : []);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "fillOffer", target: q.proposalId, to, amount: total, fee: q.fee });
     return r.ok && notes.secondSource ? { ...r, secondSource: notes.secondSource } : r;
@@ -913,7 +934,7 @@ export class Wallet {
     const ctx = this.captureSigner();
     const early = this.expectSignerRefusal(expectSigner, ctx.addr);
     if (early) return early;
-    const r = await node.send(this.rpc, { to, amount, fee: f }, ctx.priv);
+    const r = await node.send(this.rpc, { to, amount, fee: f }, ctx.spender);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount, fee: f, ...namedRow(name) });
     return r;
   }
@@ -925,15 +946,15 @@ export class Wallet {
   // explanation). The txid is the locally computed consensus txid (Plans/66 B4).
   async consolidate(fee = 1_000_000) {
     const hk = this.histKeyNow();
-    const r = await node.consolidate(this.rpc, { fee }, this.must().privkey);
+    const r = await node.consolidate(this.rpc, { fee }, this.captureSigner().spender);
     // maybeRecord is the single chokepoint for ok / maybe-inflight / duplicate recording (0.2.56);
     // the explicit maybe:true block that used to live here moved into it.
     await this.hist.maybeRecord(hk, r, { type: "consolidate", merged: r.merged, amount: r.total, fee });
     return r;
   }
-  consolidatePreview(fee = 1_000_000, forMerge = false) { return node.consolidatePreview(this.rpc, this.addr(), fee, forMerge); }
+  consolidatePreview(fee = 1_000_000, forMerge = false) { return node.consolidatePreview(this.rpc, this.addr(), fee, forMerge, node.spendAtOf(this.rpc, this.spendHeight)); }
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
-  maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee)); }
+  maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee), node.spendAtOf(this.rpc, this.spendHeight)); }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
   // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host,
@@ -957,7 +978,7 @@ export class Wallet {
     const ctx = this.captureSigner();
     const early = this.expectSignerRefusal(p.expectSigner, ctx.addr);
     if (early) return early;
-    const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.priv);
+    const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender);
     const { total, to } = this.summarizeOutputs(p.outputs);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee });
     return r;
@@ -975,12 +996,11 @@ export class Wallet {
   async cairnPost(p: { domain: string; title: string; body?: string; links?: string[]; fee: number }) {
     const refused = this.keyRecordRefused(p.domain);
     if (refused) return refused;
-    const priv = this.must().privkey;
-    const hk = this.histKeyNow(); // captured with the signer (F5): the tip fetch below is an await
+    const { spender, histKey: hk } = this.captureSigner(); // captured with the signer (F5): the tip fetch below is an await
     const content = { v: 1, domain: p.domain, title: p.title, body: p.body ?? "", links: p.links ?? [] };
     const ph = cairnPayloadHash(content);
     const expiresEpoch = Math.floor((await node.tip(this.rpc)) / EPOCH_LEN) + PROPOSE_EXPIRY_EPOCHS;
-    const r = await node.propose(this.rpc, { domain: p.domain, payloadHash: ph, uri: "cairn:v1:" + ph.slice(2, 14), expiresEpoch, fee: p.fee }, priv);
+    const r = await node.propose(this.rpc, { domain: p.domain, payloadHash: ph, uri: "cairn:v1:" + ph.slice(2, 14), expiresEpoch, fee: p.fee }, spender);
     // Queue the off-chain content on the ambiguous path too (0.2.56, review F13): a maybe-inflight
     // propose that MINES would otherwise lose its body forever; the user paid, the content never
     // lands, no error. flushPending already handles a never-mined txid safely (polls getProposal,
@@ -1042,7 +1062,7 @@ export class Wallet {
     const nm = String(name ?? "").toLowerCase().replace(/\.csd$/, "");
     const w = this.liftWatches.get(nm);
     const lift = w?.landed === "lifted" || w?.landed === "disagree" ? w.landed : w !== undefined && w.landed === undefined && w.until !== undefined && Date.now() < w.until ? "pending" : null;
-    return { served: this.servedNames.get(nm)?.served ?? null, progress: (this.nameSpvForTest ?? this._spvLive)?.syncProgress?.() ?? null, lift };
+    return { served: this.servedNames.get(nm)?.served ?? null, progress: this.spvBuilt()?.syncProgress?.() ?? null, lift };
   }
   resolveName(name: string): Promise<NameResolution> { return resolveName(this.nameIo, name); }
   verifyName(name: string, served?: () => readonly Served[]): Promise<NameVerification & { name: string }> { return verifyName(this.nameIo, name, served); }
@@ -1085,10 +1105,13 @@ export class Wallet {
   // Lazily built SPV source (singleton per wallet), restored from the header store. Rebuilt on failure and after
   // setRpc/setApi change an endpoint; a failed build clears only itself, never a newer one.
   private _spvSrc: Promise<SpvSource> | null = null;
-  private _spvLive: SpvSource | null = null;   // the built source, for nameCheck's progress read
+  private _spvLive: SpvSource | null = null;   // the built source, for the reads that never build one
   private spvVault: string | null = null;      // the vault the source was built under
   private spvStop: AbortController | null = null;   // aborted when the source is dropped
   // A lookup's source: it releases a source parked on the unlock signal.
+  // The source already built, or null: for a read that must not wait for a build (a spend's held tip, nameCheck's
+  // progress, hostsOff).
+  private spvBuilt(): SpvSource | null { return this.nameSpvForTest ?? this._spvLive; }
   private spvSource(): Promise<SpvSource> {
     this.releaseHeaders();
     return this.headerSource();
@@ -1140,7 +1163,7 @@ export class Wallet {
   // namespv.ts checkState). Popup-only and in READ_ONLY_METHODS; no request: it waits for the compare syncSpv started.
   async hostsOff(): Promise<boolean> {
     await this.ruleHRun;
-    const s = this.nameSpvForTest ?? this._spvLive;
+    const s = this.spvBuilt();
     return !!s?.checkState && DEFAULT_HOSTS.some((h) => { const st = s.checkState!(h); return !!st && "off" in st; });
   }
   // v1.8: the height-gated renewal fee priced at the CURRENT tip; for the popup's pre-spend estimate, so
@@ -1164,8 +1187,7 @@ export class Wallet {
   // Renew a .csd lease (+1 year); built on-device, pays the registration fee to the treasury. `ackOtherOwner` is the
   // popup's acknowledgement of the warning that another address holds the live lease (thrown as CONFIRM_OTHER_OWNER).
   async cairnxNameRenew(name: string, reviewedFee?: number, expectSigner?: string, ackOtherOwner?: boolean) {
-    const priv = this.must().privkey;
-    const hk = this.histKeyNow(); // captured with the signer (F5)
+    const { spender, histKey: hk } = this.captureSigner(); // captured with the signer (F5)
     // A1 backstop: this method throws on refusal (FEE_CHANGED precedent), so the mismatch throws too.
     this.throwOnSignerChange(expectSigner);
     const me = this.addr();
@@ -1188,14 +1210,13 @@ export class Wallet {
     const verdict = nameActSignVerdict("nrenew", await nameRead, me, ackOtherOwner === true);
     if (verdict) throw new Error("refuse" in verdict ? verdict.refuse : CONFIRM_OTHER_OWNER + verdict.confirm);
     const expiresEpoch = Math.floor(tip / EPOCH_LEN) + NAME_RENEW_EXPIRY_EPOCHS;
-    const r = await node.propose(this.rpc, { domain: CAIRNX_DOMAIN, payloadHash: built.payloadHash, uri: built.uri, expiresEpoch, fee: CAIRNX_PROPOSE_FEE, outputs: [{ to: TREASURY_ADDR, value: Number(fee) }] }, priv);
+    const r = await node.propose(this.rpc, { domain: CAIRNX_DOMAIN, payloadHash: built.payloadHash, uri: built.uri, expiresEpoch, fee: CAIRNX_PROPOSE_FEE, outputs: [{ to: TREASURY_ADDR, value: Number(fee) }] }, spender);
     await this.hist.maybeRecord(hk, r, { type: "propose", domain: CAIRNX_DOMAIN, fee: CAIRNX_PROPOSE_FEE, title: `renew ${name}.csd` });
     return r;
   }
   // Set a name you own as your PRIMARY identity = point it at your own address (nset → self).
   async cairnxSetPrimary(name: string, expectSigner?: string) {
-    const priv = this.must().privkey;
-    const hk = this.histKeyNow(); // captured with the signer (F5)
+    const { spender, histKey: hk } = this.captureSigner(); // captured with the signer (F5)
     this.throwOnSignerChange(expectSigner);
     const me = this.addr();
     const nameRead = this.readNameForAct(name);   // in flight beside the tip read below
@@ -1203,7 +1224,7 @@ export class Wallet {
     const expiresEpoch = Math.floor((await node.tip(this.rpc)) / EPOCH_LEN) + SET_PRIMARY_EXPIRY_EPOCHS;
     const verdict = nameActSignVerdict("nset", await nameRead, me);
     if (verdict) throw new Error("refuse" in verdict ? verdict.refuse : verdict.confirm);
-    const r = await node.propose(this.rpc, { domain: CAIRNX_DOMAIN, payloadHash: built.payloadHash, uri: built.uri, expiresEpoch, fee: CAIRNX_PROPOSE_FEE }, priv);
+    const r = await node.propose(this.rpc, { domain: CAIRNX_DOMAIN, payloadHash: built.payloadHash, uri: built.uri, expiresEpoch, fee: CAIRNX_PROPOSE_FEE }, spender);
     await this.hist.maybeRecord(hk, r, { type: "propose", domain: CAIRNX_DOMAIN, fee: CAIRNX_PROPOSE_FEE, title: `set ${name}.csd primary` });
     return r;
   }
@@ -1212,15 +1233,14 @@ export class Wallet {
   // payload_hash = sha256(uri), fee 0.25 CSD, NO value outputs. The record is built
   // LOCALLY (core/cairnx.ts) and validated before signing; `amount` is base units.
   async cairnxTransfer(p: { ticker: string; amount: string; to: string; decimals?: number; fee?: number; expectSigner?: string; name?: unknown }) {
-    const priv = this.must().privkey;
-    const hk = this.histKeyNow(); // captured with the signer (F5)
+    const { spender, histKey: hk } = this.captureSigner(); // captured with the signer (F5)
     const early = this.expectSignerRefusal(p.expectSigner, this.addr());
     if (early) return early;
     const built = buildTransfer({ ticker: p.ticker, amount: p.amount, to: p.to }); // throws on invalid
     const expiresEpoch = Math.floor((await node.tip(this.rpc)) / EPOCH_LEN) + PROPOSE_EXPIRY_EPOCHS;
     const fee = p.fee ?? CAIRNX_PROPOSE_FEE;
     if (fee < CAIRNX_PROPOSE_FEE) throw new Error("cairnx anchor fee must be ≥ 0.25 CSD");
-    const r = await node.propose(this.rpc, { domain: CAIRNX_DOMAIN, payloadHash: built.payloadHash, uri: built.uri, expiresEpoch, fee }, priv);
+    const r = await node.propose(this.rpc, { domain: CAIRNX_DOMAIN, payloadHash: built.payloadHash, uri: built.uri, expiresEpoch, fee }, spender);
     await this.hist.maybeRecord(hk, r, {
       type: "tokenSend", ticker: p.ticker, to: String(p.to).toLowerCase(), amount: p.amount,
       human: typeof p.decimals === "number" ? formatUnits(p.amount, p.decimals) : p.amount, fee, ...namedRow(p.name),
@@ -1239,8 +1259,7 @@ export class Wallet {
     if (sf.refused) throw new Error(sf.refused);
     const refused = this.keyRecordRefused(sf.domain);
     if (refused) return refused;
-    const priv = this.must().privkey;
-    const hk = this.histKeyNow(), sk = sealKey(this.addr()); // captured with the signer (F5)
+    const { spender, histKey: hk } = this.captureSigner(), sk = sealKey(this.addr()); // captured with the signer (F5)
     const domain = sf.domain;
     const nonce = bytesToHex(randomBytes(32));
     // The reveal preimage is encrypted BEFORE the commit is broadcast (no await since must() above, so the
@@ -1250,7 +1269,7 @@ export class Wallet {
     const ph = cairnPayloadHash(content);
     const expiresEpoch = Math.floor((await node.tip(this.rpc)) / EPOCH_LEN) + PROPOSE_EXPIRY_EPOCHS;
     const fee = sf.fee;
-    const r = await node.propose(this.rpc, { domain, payloadHash: ph, uri: "cairn:seal:v1:" + ph.slice(2, 14), expiresEpoch, fee }, priv);
+    const r = await node.propose(this.rpc, { domain, payloadHash: ph, uri: "cairn:seal:v1:" + ph.slice(2, 14), expiresEpoch, fee }, spender);
     // A maybe-inflight seal may still MINE: persist the reveal preimage (claim+nonce) on the
     // ambiguous path too, or a landed commit becomes forever unrevealable (0.2.56, same class as
     // the cairnPost content fix). Saving locally is harmless when the tx never landed.

@@ -14,8 +14,8 @@ cairn-substrate.com, and audience-bound Sign in with CSD (SIWC).
 
 - Distribution: the Chrome Web Store (primary; extension id nnjiejlalkcfckfojhihbbcpfhimfemd) and reproducible GitHub
   release zips. The version is in `package.json` and the git tags. Public repo InverseAltruism/cairn-wallet, MIT.
-- Security posture: non-custodial, no hand-rolled crypto (every primitive comes from the four exact-pinned @noble and
-  @scure libraries). The threat model and what the wallet does and does not trust are public in `SECURITY.md`; read it
+- Security posture: non-custodial, no hand-rolled crypto (every primitive comes from the exact-pinned @noble and @scure
+  libraries; the SLH-DSA signer, @noble/post-quantum, through the vendored csd-slh bundle). The threat model and what the wallet does and does not trust are public in `SECURITY.md`; read it
   before touching a money path. The ranked hardening roadmap is maintained privately with the other audit docs.
 
 ## Check
@@ -282,7 +282,7 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
 - `src/background.ts`: the MV3 service worker (the unlocked key, the dApp approval queue, per-origin consent, the
   method allowlist, auto-lock). `src/content.ts`, `src/inpage.ts`: the frozen `window.cairn` provider and its relay.
 - `src/core/`: keys (`keystore.ts`, `account.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
-  `coinverify.ts` and `txvalidate.ts`), the `Wallet` class and its sign flows (`wallet.ts`), the signed fields per
+  `coinverify.ts`, `txvalidate.ts` and the signer `signer.ts`), the `Wallet` class and its sign flows (`wallet.ts`), the signed fields per
   request (`signfields.ts`), offer fills (`fillpreflight.ts`, `fillspv.ts`), name verification and SPV (`names.ts`,
   `namespv.ts`, `spvbind.ts`, the header store and the anchor table), history and sealed claims (`history.ts`,
   `claims.ts`), CairnX record builders (`cairnx.ts`), endpoints and sign-in rules.

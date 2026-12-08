@@ -5,7 +5,8 @@
 //   (2) bindSigner: a record whose input 0 carries a 7,889-byte new-form area and spends A's coin is A's from H; below
 //       H, with H null and on a production source, the same record has no author and is an altered body.
 //   (3) an old-form input 0 is checked at every height (csd-crypto recordAuthor): a body re-signed by another key is
-//       not-owner, an altered body, from H as below it; only a new-form area takes the coin alone.
+//       not-owner, an altered body, from H as below it; only a new-form area takes the coin alone, and from H the
+//       single byte 01 and a tag-02 area of the new form's length name nobody.
 //   (4) a source transaction that is not input 0's gives no author on both sides of H.
 //   (5) a name replay over records in the new form verifies from H and stops at their signature below it.
 //   (6) the honest path on the production call shape: the real CSD offer at 30,332 through liveSpvSource, its spent
@@ -69,6 +70,11 @@ for (const [label, r, at] of [["below H", reader(H), H - 1], ["H null", reader(n
   const from = await bindSigner(resigned, reader(H), H), below = await bindSigner(resigned, reader(H), H - 1);
   check(`(3) from H a body re-signed by B is not-owner, an altered body, never B's (${JSON.stringify(from)})`, !from.ok && from.kind === "not-owner" && bodyAltered(resigned, from));
   check(`(3) below H the re-signed body is not-owner, an altered body (${JSON.stringify(below)})`, !below.ok && below.kind === "not-owner" && bodyAltered(resigned, below));
+  // near misses of the new form name nobody from H: only its exact shape (tag 01, 7,889 bytes) takes the coin alone
+  for (const [label, area] of [["the single byte 01", "0x01"], ["tag 02 at the new form's 7,889 bytes", "0x02" + NEW_FORM.slice(4)]]) {
+    const near = withSig(honest, area), b = await bindSigner(near, reader(H), H);
+    check(`(3) from H ${label} names nobody, an altered body (${JSON.stringify(b)})`, !b.ok && b.kind === "unsigned" && bodyAltered(near, b));
+  }
 }
 
 // (4)

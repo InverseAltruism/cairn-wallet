@@ -69,7 +69,6 @@ export function signSighash(sighashHex: string, priv: string): { sig64: string; 
   return { sig64: "0x" + bytesToHex(sig.toCompactRawBytes()), pub33: pubFromPriv(priv) };
 }
 export function buildScriptSig(sig64: string, pub33: string): string { return "0x40" + strip(sig64) + "21" + strip(pub33); }
-export function bytesArr(hex: string): number[] { return Array.from(hb(hex)); }
 
 // Cairn off-chain content commitment (matches the board/server item.ts): sorted-key
 // compact JSON, single sha256. Lets the wallet post to Cairn with the right hash.

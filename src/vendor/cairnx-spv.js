@@ -502,6 +502,7 @@ var SCRIPTSIG_NEW_TAG = 1;
 var SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES;
 var isNewSigArea = (area) => isBytesOf(area, SCRIPTSIG_NEW_BYTES) && area[0] === SCRIPTSIG_NEW_TAG;
 var KEY_RECORD_DOMAIN = "csd.key";
+var KEY_COMMIT_TAG = "CSD/key/v1";
 var HEADER_VERSION_PQ = 2;
 var MAX_FUTURE_DRIFT_SECS_PQ = 10 * 60;
 var MIN_OUTPUT_VALUE = 1e4;
@@ -3727,6 +3728,13 @@ function recordAuthor(tx, sourceTx, at) {
   return authorOf(tx, spk);
 }
 var PUB32 = new RegExp(`^0x[0-9a-f]{${2 * SLH_PUB_BYTES}}$`);
+var taggedPub = (pub32) => {
+  if (typeof pub32 !== "string" || !PUB32.test(pub32)) throw new Error(`an SLH-DSA public key is 0x and ${2 * SLH_PUB_BYTES} lower-case hex digits`);
+  return concatBytes(Uint8Array.of(SCRIPTSIG_NEW_TAG), hb(pub32));
+};
+function keyCommitment(pub32) {
+  return hx(taggedHash(KEY_COMMIT_TAG, taggedPub(pub32)));
+}
 
 // node_modules/@inversealtruism/csd-tx/dist/index.js
 var LEAST_CHANGE = DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE;
@@ -3777,6 +3785,33 @@ function spendable(utxos, exclude, pq) {
     seen.add(key);
     return true;
   });
+}
+var bytesArr = (hex2) => Array.from(hb(hex2));
+function u64Json(v, field) {
+  if (typeof v === "number" && !Number.isInteger(v)) throw new Error(`${field} must be an integer, got ${v}`);
+  const n = typeof v === "bigint" ? v : BigInt(v);
+  if (n < 0n) throw new Error(`${field} must be non-negative, got ${v}`);
+  if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`${field}=${v} exceeds JSON-safe u64 range (2^53-1); cannot submit without value corruption`);
+  return Number(n);
+}
+function appToJson(app) {
+  if (app.type === "None") return "None";
+  if (app.type === "Propose") return { Propose: { domain: app.domain, payload_hash: bytesArr(app.payloadHash), uri: app.uri, expires_epoch: u64Json(app.expiresEpoch, "expires_epoch") } };
+  return { Attest: { proposal_id: bytesArr(app.proposalId), score: app.score, confidence: app.confidence } };
+}
+function txToNodeJson(tx) {
+  return {
+    version: tx.version,
+    locktime: tx.locktime,
+    app: appToJson(tx.app),
+    inputs: tx.inputs.map((i) => ({ prevout: { txid: bytesArr(i.prevTxid), vout: i.vout }, script_sig: bytesArr(i.scriptSig) })),
+    outputs: tx.outputs.map((o) => ({ value: u64Json(o.value, "output.value"), script_pubkey: bytesArr(o.scriptPubkey) }))
+  };
+}
+var MAX_FEE_BACKSTOP = 1e8;
+var MAX_FEE_INPUT_FRACTION = 0.1;
+function feeCap(inTotal) {
+  return Math.max(MAX_FEE_BACKSTOP, Math.floor(inTotal * MAX_FEE_INPUT_FRACTION));
 }
 var DRY_DIGEST = `0x${"00".repeat(32)}`;
 
@@ -6752,6 +6787,7 @@ export {
   fclaimEpochFor,
   fclaimHoldEnd,
   feeBpsAt,
+  feeCap,
   fillEndorsement,
   fillIsSafe,
   fillOutputPlan,
@@ -6766,6 +6802,7 @@ export {
   isOpenClaimLane,
   isTokenWant,
   isWellFormedUtf16,
+  keyCommitment,
   makerRebate,
   merkleRoot,
   mint,
@@ -6812,6 +6849,7 @@ export {
   tokenMeta,
   tradeFee,
   transfer,
+  txToNodeJson,
   txid,
   unsafeMintProvenOfferTerms,
   verifyDigest,

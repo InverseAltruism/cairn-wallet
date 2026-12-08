@@ -1,9 +1,9 @@
 // build.mjs keeps the signer's code (the vendored csd-slh bundle, the csd-slh package, @noble/post-quantum) out of
 // dist/popup.js, dist/approve.js and every output they load, following esbuild's metafile from each page through
 // its static and dynamic imports. Each case builds a copy of the tree with one planted import:
-//   refused: the approval window or the popup importing src/vendor/csd-slh.js; the popup and wallet.ts both doing
-//   so (esbuild hoists it into dist/chunk.js, which the popup shares with the dev shim); the popup importing it with
-//   a dynamic import() (its own chunk); the approval window importing @inversealtruism/csd-slh (once for an export
+//   refused: the approval window or the popup importing src/vendor/csd-slh.js (the popup's import hoisted into
+//   dist/chunk.js, which the popup shares with the dev shim, since wallet.ts imports it through signer.ts); the popup
+//   and wallet.ts both doing so; the popup importing it with a dynamic import() (chunk names hashed); the approval window importing @inversealtruism/csd-slh (once for an export
 //   that reaches @noble/post-quantum, once for parseSigArea, which does not), the popup @noble/post-quantum;
 //   refused, the dev shim edge: a second module importing the dev shim; the Wallet loaded without the dev shim (its
 //   output missing); popup-bridge.ts importing the shim statically only (no output of its own, the bridge its one importer); popup-bridge.ts moved into a shared chunk (the dev shim importing it, chunk names hashed), so
@@ -65,9 +65,8 @@ const said = (r) => `exit ${r.code}${r.code ? `: ${r.out.split("\n").find((l) =>
 
 const cases = [
   ["the approval window importing the vendored bundle", [["src/popup/approve.ts", plant("src/popup/approve.ts")]], "src/vendor/csd-slh\\.js", "dist/approve.js", "dist/approve.js"],
-  ["the popup importing the vendored bundle", [["src/popup/popup.ts", plant("src/popup/popup.ts")]], "src/vendor/csd-slh\\.js", "dist/popup.js", "dist/popup.js"],
+  ["the popup importing the vendored bundle, which wallet.ts imports through signer.ts, hoisted into the chunk the popup shares with the dev shim", [["src/popup/popup.ts", plant("src/popup/popup.ts")]], "src/vendor/csd-slh\\.js", "dist/chunk.js", "dist/popup.js"],
   ["the popup and wallet.ts both importing it, hoisted into the chunk the popup shares with the dev shim", [["src/popup/popup.ts", plant("src/popup/popup.ts")], ["src/core/wallet.ts", plant("src/core/wallet.ts")]], "src/vendor/csd-slh\\.js", "dist/chunk.js", "dist/popup.js"],
-  ["the popup importing it with a dynamic import(), split into its own chunk", [["src/popup/popup.ts", plant("src/popup/popup.ts", { dynamic: true })]], "src/vendor/csd-slh\\.js", "dist/csd-slh.js", "dist/popup.js"],
   ["the approval window importing @inversealtruism/csd-slh by name", [["src/popup/approve.ts", plant("src/popup/approve.ts", { from: "@inversealtruism/csd-slh" })]], "node_modules/(@inversealtruism/csd-slh|@noble/post-quantum)/", "dist/approve.js", "dist/approve.js"],
   ["the approval window importing parseSigArea from @inversealtruism/csd-slh, which reaches no @noble/post-quantum", [["src/popup/approve.ts", plant("src/popup/approve.ts", { from: "@inversealtruism/csd-slh", name: "parseSigArea" })]], "node_modules/@inversealtruism/csd-slh/", "dist/approve.js", "dist/approve.js"],
   ["the popup importing @noble/post-quantum by name", [["src/popup/popup.ts", plant("src/popup/popup.ts", { from: "@noble/post-quantum/slh-dsa.js" })]], "node_modules/(@inversealtruism/csd-slh|@noble/post-quantum)/", "dist/popup.js", "dist/popup.js"],
@@ -85,6 +84,11 @@ check(`the Wallet imported without the dev shim, whose output is then missing: t
 const HASHED = [["build.mjs", 'chunkNames: "[name]"', 'chunkNames: "[name]-[hash]"']];
 const r4 = buildWith([["src/popup/popup-bridge.ts", '\nimport { runDevPopupMethod as __dev } from "./devshim.js";\n']], [...HASHED, ["src/popup/popup-bridge.ts", 'const { runDevPopupMethod } = await import("./devshim.js");', "const runDevPopupMethod = __dev;"]]);
 check(`popup-bridge.ts importing the dev shim statically only, which leaves it no output of its own: the build exits 1 (${said(r4)})`, r4.code === 1 && r4.out.includes("(output none; imported by src/popup/popup-bridge.ts)"));
+// A dynamic import() of the bundle from the popup: under "[name]" esbuild refuses the layout (two chunks named chunk.js,
+// one the popup's, one the Wallet's, which holds the bundle through signer.ts), so the copy hashes chunk names and the walk
+// must find the bundle in the chunk the popup's import() loads.
+const rd = buildWith([["src/popup/popup.ts", plant("src/popup/popup.ts", { dynamic: true })]], HASHED);
+check(`the popup importing it with a dynamic import(): the build exits 1 naming the chunk the import loads (${said(rd)})`, rd.code === 1 && /✗ build aborted: src\/vendor\/csd-slh\.js is in dist\/\S+, which dist\/popup\.js loads through its imports/.test(rd.out));
 const r3 = buildWith([["src/core/wallet.ts", plant("src/core/wallet.ts")], ["src/popup/devshim.ts", '\nimport * as __bridge from "./popup-bridge.js";\n(globalThis as { __b?: unknown }).__b = __bridge;\n']], HASHED);
 check(`popup-bridge.ts hoisted into a shared chunk while wallet.ts imports the bundle: the edge no longer leaves popup.js and the walk refuses it (${said(r3)})`, r3.code === 1 && /✗ build aborted: src\/vendor\/csd-slh\.js is in dist\/\S+, which dist\/popup\.js loads through its imports/.test(r3.out));
 

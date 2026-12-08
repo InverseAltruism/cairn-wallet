@@ -769,6 +769,8 @@
   .msg-details summary { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; opacity: 0.85; }
   .msg-details small { display: block; margin-top: var(--ui-space-1); opacity: 0.8; overflow-wrap: anywhere; }
   .page-popup #msg .msg-details { pointer-events: auto; }
+  /* a caution's two buttons (popup-dom.ts msgChoice), under its text */
+  .page-popup #msg .msg-choice { display: flex; gap: var(--ui-space-2); margin-top: var(--ui-space-2); }
   /* The sent toast shows after its sheet has closed (popup-sendflow.ts sentOk), so it sits at the bottom, over the list,
      as in the approved design, and leaves the top clear for the balance that settles there; every other status keeps
      the top, clear of an open sheet's buttons. */

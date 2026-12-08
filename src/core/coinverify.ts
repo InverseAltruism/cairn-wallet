@@ -8,6 +8,13 @@ import { askHosts, replyOfError, type HostReply } from "./hosts.js";
 import { first as accountOrder, routeOf, DEFAULT_RPC, RPC_PATH } from "./sources.js";
 import { foregroundFetch } from "./netgate.js";
 import { TXID_RE } from "./txvalidate.js";
+import type { SignRefusal } from "./signer.js";
+
+/** Where a spend is built: `next`, the block it is built for, and `h`, H, the fork height (null while unknown; `next`
+ *  is then not read). From H a block reward needs csd-codec COINBASE_MATURITY confirmations to be selected (csd-tx
+ *  selectInputs), and the signer writes the new form (signer.ts). */
+export type SpendAt = { readonly next: number | null; readonly h: number | null };
+export const NO_H: SpendAt = { next: null, h: null };
 
 export type Balance = { confirmed: number; utxos: any[]; truncated: boolean };
 
@@ -316,14 +323,14 @@ function roundsExhausted(count: number, value: number): { error: string; code: s
 // `needOf` is what the spend must cover (amount plus fee), or for maxSendable a function of the utxo set and the coins
 // excluded so far, evaluated at the start of every round so the target follows the exclusions this loop makes. With a
 // number every round uses that number, exactly as a send passes it.
-export type NeedOf = (utxos: any[], exclude: ReadonlySet<string>, truncated: boolean, host: string) => number;
+export type NeedOf = (utxos: any[], exclude: ReadonlySet<string>, truncated: boolean, host: string, at: SpendAt) => number;
 // `verified` lets maxSendable's final pass reuse the verdicts its first pass fetched (a txid commits to its output
 // values, so a verified value cannot change); a send passes none and fetches every coin it selects.
 // `host`: the host whose selection this is (none when no coin list was read), so a caller that keeps per-host state
 // in `needOf` reads the one of the answer returned.
-export type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string }) & { host?: string };
+export type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string; reason?: SignRefusal["reason"] }) & { host?: string };
 
-export async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>, step?: SourceStep): Promise<Selected> {
+export async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>, step?: SourceStep, at: SpendAt = NO_H): Promise<Selected> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
   const reportedVal = new Map<string, number>(utxos.map((u: any) => [opKey(u.txid, u.vout), Number(u.value) || 0]));
@@ -342,8 +349,8 @@ export async function selectOnHost(host: string, { utxos, truncated, confirmed }
   let selExhausted = false;                 // loop left because selection failed (vs ghost-round budget spent)
   let need = typeof needOf === "number" ? needOf : 0;
   for (let round = 0; round < MAX_SELECT_ROUNDS; round++) {
-    if (typeof needOf === "function") need = needOf(utxos, exclude, truncated, host);
-    const sel = selectInputs(utxos, need, exclude);
+    if (typeof needOf === "function") need = needOf(utxos, exclude, truncated, host, at);
+    const sel = selectInputs(utxos, need, exclude, at.next ?? undefined, at.h);
     if (!sel) { selExhausted = true; break; } // remaining verifiable coins can't cover `need`, or can't within the input cap (diagnosed below)
     const ver = await verifyInputValues(host, sel.inputs, verified, step);
     if (ver.ok) {
@@ -387,7 +394,7 @@ export async function selectOnHost(host: string, { utxos, truncated, confirmed }
   // it reports covers `need`, the cap is the blocker too.
   if (selExhausted) {
     let spendable = 0;
-    const listed = spendableCoins(utxos, exclude);
+    const listed = spendableCoins(utxos, exclude, at);
     for (const c of listed) {
       spendable += c.value;
       if (!Number.isSafeInteger(spendable)) { spendable = 0; break; } // beyond-supply garbage: fall through to INSUFFICIENT
@@ -429,14 +436,14 @@ export interface SelectedInput { txid: string; vout: number; value: number }
 // The coins csd-tx selectInputs would accept, each once (opKey is its dedupe key), in the reported order:
 // selectInputs answering a one-coin pool is the spendability predicate, so the rule is csd-tx's own.
 // selectVerified uses it to tell TOO_MANY_INPUTS from a shortfall; consolidate sorts it smallest-first.
-export function spendableCoins(utxos: any[], exclude?: ReadonlySet<string>): SelectedInput[] {
+export function spendableCoins(utxos: any[], exclude?: ReadonlySet<string>, at: SpendAt = NO_H): SelectedInput[] {
   const seen = new Set<string>();
   const out: SelectedInput[] = [];
   for (const x of utxos ?? []) {
     if (x == null) continue;
     const key = opKey(x.txid, x.vout);
     if (seen.has(key)) continue;
-    const c = selectInputs([x], 1, exclude)?.inputs[0];
+    const c = selectInputs([x], 1, exclude, at.next ?? undefined, at.h)?.inputs[0];
     if (!c) continue;
     seen.add(key);
     out.push(c);
@@ -448,11 +455,11 @@ export function spendableCoins(utxos: any[], exclude?: ReadonlySet<string>): Sel
 // that host. Same ghost handling as selectVerified: known-unprovable outpoints are pre-excluded, fresh
 // ghosts exclude-and-retry within the same bounded round budget, and no coin is EVER spent
 // unverified. tamper/transient verdicts refuse exactly as a send would.
-export async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Map<string, number>, step?: SourceStep): Promise<{ pool: SelectedInput[]; total: number; remaining: number } | { error: string; code: string }> {
+export async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Map<string, number>, step?: SourceStep, at: SpendAt = NO_H): Promise<{ pool: SelectedInput[]; total: number; remaining: number } | { error: string; code: string }> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
   for (let round = 0; round < MAX_SELECT_ROUNDS; round++) {
-    const pool = spendableCoins(utxos, exclude).sort((a, b) => a.value - b.value).slice(0, MAX_TX_INPUTS);
+    const pool = spendableCoins(utxos, exclude, at).sort((a, b) => a.value - b.value).slice(0, MAX_TX_INPUTS);
     if (pool.length < 2) return { error: "nothing to consolidate: fewer than two spendable coins", code: "NOTHING_TO_CONSOLIDATE" };
     const ver = await verifyInputValues(host, pool, verified, step);
     if (!ver.ok) {
@@ -470,9 +477,9 @@ export async function mergeOnHost(host: string, utxos: any[], fee: number, verif
     }
     const outValue = ver.total - fee; // ver.total is CHAIN-VERIFIED and safe-integer-guarded by the fold
     if (!(outValue > 0)) return { error: "these coins are too small to cover the fee: nothing to gain by merging them", code: "INSUFFICIENT" };
-    return { pool, total: ver.total, remaining: spendableCoins(utxos, exclude).length - pool.length };
+    return { pool, total: ver.total, remaining: spendableCoins(utxos, exclude, at).length - pool.length };
   }
   let skipped = 0, skippedValue = 0;
-  for (const c of spendableCoins(utxos)) if (exclude.has(opKey(c.txid, c.vout))) { skipped++; skippedValue += c.value; }
+  for (const c of spendableCoins(utxos, undefined, at)) if (exclude.has(opKey(c.txid, c.vout))) { skipped++; skippedValue += c.value; }
   return roundsExhausted(skipped, skippedValue);
 }

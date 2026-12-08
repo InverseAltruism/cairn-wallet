@@ -193,9 +193,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
   block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
   else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
-  reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement), and `signingH`
-  returns it. Before that an H the hosts moved, also while the wallet was closed, is taken, and a disagreement leaves
-  signing's H unknown unless the verified tip has reached the kept H (a transaction in the wrong form is refused by
+  reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement).
+  Before that an H the hosts moved, also while the wallet was closed, is taken. A disagreement pauses binding offers
+  and leaves the kept H in the view: a spend measures its next block against it as against an agreed H (signer.ts), so a server's tip
+  decides the form, and with none a held tip below H - 1 asks first (a transaction in the wrong form is refused by
   the node, nothing moves). A saved server that is asked counts as a machine: with one Cairn machine it writes the
   record, and its differing answer is a disagreement. A learned or moved H calls `endpointChanged`. `reset` clears it
   in memory, waits for its write chain and deletes the key. The light client's author rule takes the release's H only
@@ -432,6 +433,31 @@ tx, in this order:
 
 Beside it:
 
+- `signer.ts` signs every value tx (`signTx`, through `signSubmit`, the tail `assembleValueTx` and `consolidate`
+  share). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
+  forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip`
+  (`tipAt` refuses an answer that is not a height, so the next host is asked) plus 1 (an answer that is not a height
+  or has no next height, chainbound.ts `nextHeightOf`, counts as none, a held tip likewise) and the held tip plus 1 of
+  a light client already built (a spend never builds or syncs one, so it waits on no header page), refused
+  `VERIFY_UNAVAILABLE` with nothing signed when neither is known; with no tip read the held tip decides from H - 1;
+  below it (a light client synced below it does not show how far the network has gone) the spend answers the caution
+  `HEIGHT_UNCONFIRMED`, nothing signed, and signs by the held tip only after the user's "Send anyway"
+  (`Wallet.spendByHeldHeight`, through the popup's `heldHeight` or the approval window's acknowledgement for that
+  request; the merge's preview and Max, which sign nothing, count by it at once); with H null nothing is read. The
+  same next block and H go to csd-tx's `selectInputs` (from H a block reward needs 100 confirmations); the merge, its
+  preview and Max select at that height too. Below H, while H is null, and from H for an address with no key record,
+  every input carries the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins seven
+  bodies). From H an address bound to a key record (`Wallet.keyBinding`, W4's key state, null for every address until
+  then) signs in the new form: the kind-2 key of its address from the vault phrase's seed (account.ts `seedOf`) whose
+  commitment matches, the generation that last matched tried first and then 0 to 19 (`KEY_NOT_FOUND` when none does),
+  one hedged csd-slh signature on input 0 and the 1-byte same form on every later input. The seed and the secret are
+  zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
+  form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every
+  later area is the same form (`SIGN_FAILED` otherwise), the rule of csd-slh `verifyTx`
+  (test/sign-check-parity.test.mjs). Sign-in stays on the curve key. Measured on the build host (2026-12-08, load
+  average 8, under nice 10): the seed 16 ms, one key 282 ms, one signature 2.1 s for one input and 2.0 s for ten
+  (csd-slh's own verify included), the wallet's check 2.9 ms and 2.5 ms; a binding no key of the first 20 generations
+  makes costs 20 keys, about 6 s, before `KEY_NOT_FOUND`.
 - `maxSendable()` is the send sheet's Max, two passes of `selectVerified`: the first with a target that each round is
   the reported total of the 512 largest coins still eligible, the second the send's own numeric call with that figure,
   from the session caches the first filled. Max answers only when the second succeeds, so the figure (minus the fee,
@@ -540,18 +566,20 @@ Beside it:
   `lowestChainHeight` (the stored floor or that height); a leaf, so the approval window uses it without the table
   (test/chainbound.test.mjs, test/height-integer.test.mjs).
 - `spvbind.ts`: the SPV primitives `namespv.ts` and `fillspv.ts` share: the block bind (`bindBlock` over csd-light
-  `bindBlockBody`: exact parse of the served `/block` text, a transaction not written as the node writes it refused
-  as a body mismatch (its `txid` field absent or not the id the body hashes to, a hash, address or script not `0x`
-  and lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
-  repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over csd-crypto `recordAuthor` with the block's
-  height and H, the release's (`forkrules.ts` `RELEASE_PAIR`), null while no height is named: the owner of the coin input 0 spends, below H only when
-  input 0 is that owner's signature, test/namespv-fillspv-parity.test.mjs, and from H whatever the signature area
-  holds, test/spv-author-from-h.test.mjs; the source's `prevoutTx` returns the spent coin's source transaction, whose
-  txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the event
-  mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
+  `bindBlockBody`: exact parse of the served `/block` text, a transaction not written as the node writes it refused as
+  a body mismatch (its `txid` field absent or not the id the body hashes to, a hash, address or script not `0x` and
+  lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
+  repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over
+  csd-crypto `recordAuthor` with the block's height and H, the release's (`forkrules.ts` `RELEASE_PAIR`), null while
+  no height is named: the owner of the coin input 0 spends: from H by the coin alone only when input 0 is exactly the
+  new form (tag 01, 7,889 bytes; test/spv-author-from-h.test.mjs), and otherwise, at every height, only when input 0
+  is that owner's signature (test/namespv-fillspv-parity.test.mjs); the source's `prevoutTx` returns the spent coin's
+  source transaction, whose txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the
+  event mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
   test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks; the two forms where
-  they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
-  and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
+  they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their
+  refusal; a body that does not decode throws. namespv turns a refusal into a reason and fillspv into a throw
+  (`BodyMismatchError` for a body mismatch of either kind) or a null.
 
 SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 
@@ -730,13 +758,15 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
   its local banner: `noUncheckedIndexedAccess` would need edits to upstream code). List them with
   `git ls-files src | grep -E '\.(ts|css|html)$' | grep -v '^src/vendor/' | xargs wc -l | awk '$1>800 && $2!="total"'`.
 - Copies kept in step by hand where the standard prefers an import:
-  - the fee cap in `src/core/txvalidate.ts` (`proportionalFeeCap`): the vendored bundle does not export csd-tx's
-    `feeCap`, and test/feecap-parity.test.mjs compares the two against the pinned csd-tx over the totals it prints;
-    adding `feeCap` to the export list of `scripts/build-spv-vendor.sh` at the next re-vendor retires it;
   - the field checks `src/core/siwc.ts` shares with csd-siwc (KEEP-IN-SYNC comment);
   - `src/core/csdtx.ts` calls itself the browser twin of the server codec and carries no marker; the golden vectors in
     `test/selftest.ts` pin it;
   - `toChainEvent` in `src/core/spvbind.ts` maps a bound tx to a resolver event beside the bundle's `eventOfTx`;
     test/spvbind-eventoftx-parity.test.mjs holds the two equal and test/namespv.test.mjs replays the events through
-    the vendored resolver.
+    the vendored resolver;
+  - `nodeTxToTx` and `bodyNumbersRepresentable` in `src/core/coinverify.ts` read a coin's source body on the send path
+    beside the bundle's `parseJsonExact` and `rpcTxToTx`, which name verification uses (`namespv.ts`): the send path
+    skips a coin whose source carries a number above 2^53 as unrepresentable (test/unrepresentable-coin.test.mjs),
+    where the name path proves it with a bigint. Kept until after 0.4.0 (decided 2026-12-08): one parse would make
+    such a coin spendable, a change to the verify chokepoint for a case no honest user has.
 - Comment essays and audit IDs in `src/` are trimmed per module, not as drive-by edits.

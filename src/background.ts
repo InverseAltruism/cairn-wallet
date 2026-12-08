@@ -2,7 +2,7 @@
 // Handles popup messages (full control) and dApp messages relayed by the content
 // script. dApp WRITE/identity requests require the wallet to be unlocked AND an
 // explicit user approval via the popup (pending-request queue).
-import { Wallet, AUTO_LOCK_MS } from "./core/wallet.js";
+import { Wallet, AUTO_LOCK_MS, HELD_SPENDS } from "./core/wallet.js";
 import { chromeStore, chromeSessionStore } from "./core/storage.js";
 import { PortRegistry } from "./core/events.js";
 import { APPROVE_REARM, APPROVE_WINDOW } from "./approve-window.js";
@@ -203,6 +203,12 @@ async function emitConnected(event: string, data: unknown): Promise<void> {
 
 async function runPopupMethod(method: string, args: any[]): Promise<any> {
   switch (method) {
+    // The user's "Send anyway" after HEIGHT_UNCONFIRMED (popup-bridge.ts call): the same spend, started with that choice.
+    case "heldHeight": {
+      const m = String(args[0]);
+      if (!HELD_SPENDS.has(m)) throw new Error(`not a spend: ${m}`);
+      return wallet.spendByHeldHeight(() => runPopupMethod(m, args.slice(1)));
+    }
     case "status": return wallet.status();
     case "create": return wallet.create(args[0]);
     case "restore": return wallet.restore(args[0], args[1]);
@@ -312,6 +318,12 @@ function revealAckFor(id: string, ack: unknown, txid: string): boolean {
   const a = ack as { requestId?: unknown; sealTxid?: unknown } | null;
   return !!a && typeof a === "object" && a.requestId === id && typeof a.sealTxid === "string" && a.sealTxid === txid;
 }
+// The approval window's "Send anyway" after HEIGHT_UNCONFIRMED: honoured only for this request id. Like the others it
+// arrives only as a `resolve` argument; a dApp's params do not carry it.
+function heldAckFor(id: string, ack: unknown): boolean {
+  const a = ack as { requestId?: unknown; heldHeight?: unknown } | null;
+  return !!a && typeof a === "object" && a.requestId === id && a.heldHeight === true;
+}
 // Put a request back at the head of the queue, where it was when the window approved it. It does not re-check the
 // queue caps: requests that arrived while it was in flight stay queued, so a site can sit one above its cap per
 // request in the confirm step, each of which took a user's approval (test/fill-reservation-confirm.test.mjs, 10).
@@ -344,6 +356,9 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
   // `secondSource` is read from the wallet's result before pageResult strips it, and goes to the window only. A refusal's
   // `reason` and `feeCap` go to the window as its code does: its outcome line is chosen by them (sentences.ts sentenceKeyOf);
   // `status`, a content server's HTTP status, goes under a refused reveal's Details.
+  // A spend started with the window's "Send anyway" when this click carries it (heldAckFor), else as it is.
+  const held = approve && heldAckFor(id, ack);
+  const spend = <T,>(run: () => Promise<T>): Promise<T> => (held ? wallet.spendByHeldHeight(run) : run());
   const finish = (out: { ok: boolean; result?: any; error?: string; code?: string }, secondSource?: unknown): ResolveOutcome => {
     p.resolve(out);
     if (approve) recordApproved(p.origin, approvedUnder);   // after the page's answer; never awaited
@@ -388,9 +403,9 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
     // Audience-bound SIWC for third parties: the wallet builds the message from the ATTESTED origin
     // (p.origin) and signs it; it never mints a session, so it is safe for any origin.
     else if (p.method === "signinWithCsd") result = await wallet.signInWithCsd(p.params, p.origin);
-    else if (p.method === "propose") result = await wallet.propose(p.params);
-    else if (p.method === "attest") result = await wallet.attest({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote }); // W4 (B5d): thread the reviewed signer so a token-fill-confidence attest gets the fill path's ACCOUNT_CHANGED cross-check; RT-W2: + the reviewed quote
-    else if (p.method === "sealClaim") result = await wallet.sealClaim(p.params, p.origin);
+    else if (p.method === "propose") result = await spend(() => wallet.propose(p.params));
+    else if (p.method === "attest") result = await spend(() => wallet.attest({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote })); // W4 (B5d): thread the reviewed signer so a token-fill-confidence attest gets the fill path's ACCOUNT_CHANGED cross-check; RT-W2: + the reviewed quote
+    else if (p.method === "sealClaim") result = await spend(() => wallet.sealClaim(p.params, p.origin));
     else if (p.method === "revealClaim") {
       const txid = revealFields(p.params).txid;
       result = await wallet.revealClaim(txid, revealAckFor(id, ack, txid));
@@ -414,16 +429,16 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       // displayedSigner LAST so a dApp-supplied expectSigner in params can never substitute it.
       const exp = typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined;
       const one = s.outputs[0];
-      result = s.many || !one
-        ? await wallet.sendMany({ outputs: s.outputs, fee: s.fee, expectSigner: exp })
-        : await wallet.send(one.to, one.value, s.fee, exp);
+      result = await spend(() => (s.many || !one
+        ? wallet.sendMany({ outputs: s.outputs, fee: s.fee, expectSigner: exp })
+        : wallet.send(one.to, one.value, s.fee, exp)));
     }
     // Offer fill (Attest + payment in one tx; CairnX applies the delivery). Same posture as send:
     // the user clear-signed the recipient(s)/amount/fee; inputs are selected internally
     // and change only ever returns to the wallet's own address.
     else if (p.method === "fillOffer") {
       // reservationAck is set last so a dApp's params cannot supply it (test/fill-reservation-confirm.test.mjs, 3).
-      result = await wallet.fillOffer({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote, reservationAck: reservationAckFor(id, ack) }); // MUTATE_ACK_CHANNEL
+      result = await spend(() => wallet.fillOffer({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote, reservationAck: reservationAckFor(id, ack) })); // MUTATE_ACK_CHANNEL
       // Nothing was signed: the request goes back to the window for its confirm step, unless the window has closed.
       if (result?.code === "RESERVATION_UNCONFIRMED") {
         if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
@@ -432,6 +447,12 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       }
     }
     else throw new Error("unsupported dApp method: " + p.method);
+    // Nothing was signed: the request goes back to the window for its "Send anyway", unless the window has closed.
+    if (result?.code === "HEIGHT_UNCONFIRMED") {
+      if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
+      requeueFront(id, p);
+      return { done: false, ok: false, code: result.code, error: result.error };
+    }
     return finish({ ok: true, result: pageResult(result) }, result?.secondSource);
   } catch (e: any) { return finish({ ok: false, code: thrownCode(e), error: e?.message ?? String(e) }); }
 }

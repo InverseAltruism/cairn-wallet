@@ -16,7 +16,11 @@ export const statusWrites = (): number => msgWrites;
 // `detail`, when given, is a second, smaller line under the text (the sent toast says what happens next).
 // `details`, when given, is the outcome's technical sentence behind a "Details" tap (popup-outcome.ts detailsHtml); an
 // opened Details keeps the line on screen until the next status.
+// The status line's one open question (msgChoice): any other write to the line answers it "no".
+let choice: ((yes: boolean) => void) | null = null;
+function endChoice(yes = false): void { const c = choice; choice = null; c?.(yes); }
 export function msg(text: string, cls = "info", detail?: string, details?: string) {
+  endChoice();
   if (text) msgWrites++;
   const m = $("msg");
   clearTimeout(msgTimer); clearTimeout(msgFadeTimer);
@@ -37,6 +41,7 @@ export function msg(text: string, cls = "info", detail?: string, details?: strin
 // settings breadcrumb and faded in 8s). Any later msg()/busy() replaces it, so it never overstays
 // a flow change. textContent + createElement only: r.error strings never touch innerHTML.
 export function msgAction(text: string, label: string, fn: () => void, cls = "err", details?: string) {
+  endChoice();
   msgWrites++;
   const m = $("msg");
   clearTimeout(msgTimer); clearTimeout(msgFadeTimer);
@@ -50,6 +55,31 @@ export function msgAction(text: string, label: string, fn: () => void, cls = "er
   b.addEventListener("click", () => { msg(""); fn(); });
   m.appendChild(b);
 }
+/** A caution with two buttons, held until one is clicked: true for `labels.confirm`, false for `labels.back` or for any
+ *  later write to the status line (the flow moved on). No fade. */
+export function msgChoice(text: string, details: string, labels: { readonly confirm: string; readonly back: string }): Promise<boolean> {
+  endChoice();
+  msgWrites++;
+  const m = $("msg");
+  clearTimeout(msgTimer); clearTimeout(msgFadeTimer);
+  m.classList.remove("fade");
+  m.innerHTML = `<span class="msg-body">${escapeHtml(text)}${detailsHtml(details)}</span>`;
+  m.className = "msg err";
+  holdWhileOpen(m);
+  const answer = new Promise<boolean>((resolve) => { choice = resolve; });
+  // the two buttons under the text, in the line's column, so the text keeps the toast's width
+  const row = document.createElement("span");
+  row.className = "msg-choice";
+  (m.querySelector(".msg-body") ?? m).appendChild(row);
+  for (const [label, yes] of [[labels.confirm, true], [labels.back, false]] as const) {
+    const b = document.createElement("button");
+    b.className = "mini";
+    b.textContent = label;
+    b.addEventListener("click", () => { if (choice) { m.textContent = ""; m.className = "msg"; endChoice(yes); } });
+    row.appendChild(b);
+  }
+  return answer;
+}
 /** An outcome of the sentence module (popup-outcome.ts): its line, with its Details. */
 export function msgOutcome(o: Outcome) { msg(o.text, o.cls, undefined, o.details); }
 function holdWhileOpen(m: HTMLElement) {
@@ -62,6 +92,7 @@ function holdWhileOpen(m: HTMLElement) {
 // In-progress status with an animated spinner (for async actions). Never auto-fades: it is
 // always replaced by the outcome message of the action that showed it.
 export function busy(text: string) {
+  endChoice();
   msgWrites++;
   const m = $("msg");
   clearTimeout(msgTimer); clearTimeout(msgFadeTimer);

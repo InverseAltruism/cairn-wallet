@@ -10,11 +10,6 @@ import type { SubmitResult } from "./node.js";
 // chokepoint every value tx routes through, so a compromised UI can't steer a user PAST the visible warning
 // into burning a huge fee. 100 CSD is ~100× any real fee; no legitimate flow approaches it.
 export const MAX_FEE = 100 * 1e8; // base units (100 CSD)
-// The proportional fee bound on a spend's chain-verified input total, max(1 CSD, 10% of it). assembleValueTx,
-// consolidate and maxSendable apply it. csd-tx's feeCap is the same rule, but the vendored bundle does not export it, so
-// this copy stays until a re-vendor adds it to scripts/build-spv-vendor.sh; test/feecap-parity.test.mjs pins the two
-// equal against the csd-tx version package.json pins.
-export const proportionalFeeCap = (verifiedTotal: number): number => Math.max(100_000_000, Math.floor(verifiedTotal * 0.10));
 
 // Per-output validation shared by buildSignSubmit / sendMany / fillOffer. D7 (register §3,
 // 2026-09-12): the per-site prose table is COLLAPSED; 16 hand-written strings across three call

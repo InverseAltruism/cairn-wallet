@@ -2,15 +2,37 @@
 
 ## Unreleased
 
+- A server's `/tip` answer that is not a height (no height, 0, a string, a negative or a fraction) counts as a failed
+  read at every height, so the wallet asks Cairn's next server for the tip, as when a server does not answer; before,
+  the first answer was taken as height 0 or as no number. With no server giving a height, a post or a seal is not
+  signed (it took its expiry from height 0 before), and a name renewal is priced at the wallet's stored height or
+  refused with its own sentence, as before.
 - `npm run lint` now fails on an empty block (`noEmptyBlockStatements` is an error, where it was a warning with 97 findings
   in `src/` and `test/`); the settle callbacks in `src/` are written `() => undefined`. No behaviour change.
 - The README now matches the shipped wallet: the name check reads Cairn's three default hosts and a server you saved, reads
   are hedged at 1.5 seconds and fail over to the other hosts, and Settings saves a remote server and has no Cairn API or
   CairnX API fields. No code change.
+- The wallet can sign in the network's planned post-quantum form. Nothing changes while no fork height is named, as in
+  this release: every payment is signed with the same bytes as before and no request is added. Once a height H is named,
+  a payment reads the chain's height beside its coin list (one more request), and from H an address bound to a new key
+  made from the recovery phrase signs in the new form: one signature, which takes about two seconds, on its first input
+  and a one-byte marker on the others, checked by the wallet before it is sent. An address without a new key keeps
+  signing as today. Two refusals are new, both with nothing sent: `KEY_NOT_FOUND` ("This wallet could not find this
+  address's new key, so nothing was sent.") and `SIGN_FAILED` ("This payment could not be signed, so nothing was
+  sent."); a payment whose next block's height cannot be read (no server's tip, and no verified tip) is refused
+  `VERIFY_UNAVAILABLE` with the result's `reason` "HEIGHT" ("Could not read the network's height, so nothing was sent.
+  Try again in a moment."). Each shows as its own line in every flow, a page's send and fill included. When no server
+  gives its tip and the wallet's last checked height is below the upgrade, a payment first shows a caution ("Could not
+  read the network's height. If it has passed the upgrade, this payment may be refused.") with "Send anyway" and
+  "Cancel"; nothing is signed until "Send anyway", which signs by that height. The same holds while Cairn's servers
+  disagree on H: the H the wallet kept counts, and a server's tip decides the form. From H a block reward is spent
+  only after 100 confirmations, as the network then requires, and the merge's preview and Max count it so. The key
+  record that binds an address comes in a later step; until then no address is bound.
+
 - The vendored csd-sdk bundles are rebuilt on the published packages (csd-codec 0.1.22, csd-crypto 0.1.25, csd-light
   0.1.31, csd-client 0.1.24, csd-tx 0.1.28, cairnx-core 0.2.14, csd-slh 0.1.1); no package comes from a local pack.
   csd-slh's bundle names the package's whole surface, its transaction signer and the node's transaction rules
-  included; nothing imports it yet. With no fork height named nothing changes in what the wallet signs or accepts.
+  included; the signer above imports it. With no fork height named nothing changes in what the wallet signs or accepts.
   Where a height is named, a record whose first input carries the old signature form is checked against its coin
   owner's signature at every height, as csd-crypto now rules; only the new form takes its author from the coin alone.
 - The wallet reads the heights of the network's planned post-quantum rules (H, from which they apply, and K, the
