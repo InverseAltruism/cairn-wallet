@@ -48,10 +48,12 @@ async function post(base: string, path: string, body: unknown): Promise<any> {
 
 // Reads take `rpc`, the wallet's RPC, and go to its hosts through firstAnswer (hosts.ts); a function named `...At` or
 // documented as reading one host reads exactly the host it is given, for a step that must stay on one host.
-// An answer that is not a height (chainbound.ts heightOf) throws, so firstAnswer asks the next host.
+/** A `/tip` answer that is not a height (chainbound.ts heightOf). */
+export class NotAHeight extends Error {}
+// An answer that is not a height throws, so firstAnswer asks the next host.
 export async function tipAt(host: string): Promise<number> {
   const n = heightOf((await get(host, "/tip"))?.height);
-  if (n === 0) throw new Error(`${host}/tip: the answer is not a height`);
+  if (n === 0) throw new NotAHeight(`${host}/tip: the answer is not a height`);
   return n;
 }
 // The account reads (this tip, proposals, the balance, a spend's coin list) ask in the account order (sources.ts first()).

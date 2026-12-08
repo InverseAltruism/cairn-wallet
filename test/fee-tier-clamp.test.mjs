@@ -146,12 +146,14 @@ check("a negative tip is not a height -> null", feePricingTip(-1, 0) === null);
     if (t) return t;
     return { ok: false, status: 404, json: async () => ({}) };
   };
-  let threwFee = false;
-  try { await w.cairnxNameRenewQuote(NAME); } catch { threwFee = true; }
-  check("build: cairnxNameRenewQuote REFUSES to quote a fee with no usable tip (pre-fix it quoted the cheapest tier)", threwFee);
-  let threwRenew = false;
-  try { await w.cairnxNameRenew(NAME); } catch { threwRenew = true; }
-  check("build: cairnxNameRenew REFUSES to sign with no usable tip (pre-fix it BUILT an underpaid record)", threwRenew);
+  // the refusal is the sites' own sentence, not the tip read's (node.ts tipAt throws NotAHeight on a 0)
+  const PRICE = /^cannot price this renewal: no usable chain tip/;
+  let threwFee = "";
+  try { await w.cairnxNameRenewQuote(NAME); } catch (e) { threwFee = String(e?.message ?? e); }
+  check(`build: cairnxNameRenewQuote REFUSES to quote a fee with no usable tip, in its own words (pre-fix it quoted the cheapest tier) (${threwFee.slice(0, 50)})`, PRICE.test(threwFee));
+  let threwRenew = "";
+  try { await w.cairnxNameRenew(NAME); } catch (e) { threwRenew = String(e?.message ?? e); }
+  check(`build: cairnxNameRenew REFUSES to sign with no usable tip, in its own words (pre-fix it BUILT an underpaid record) (${threwRenew.slice(0, 50)})`, PRICE.test(threwRenew));
   check("build: ...and nothing was broadcast, so no fee was burned", submits.length === 0);
 }
 

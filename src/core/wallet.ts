@@ -786,8 +786,10 @@ export class Wallet {
   // lowest chain height; null when neither the served tip nor the floor is usable (the sites refuse then).
   private async pricingTip(): Promise<number | null> { return (await this.pricingTipVia()).tip; }
   // pricingTip with the served tip's `via` (tipVia): the renew review names the user's server when it gave the tip.
+  // A served tip that is no height (every host answering one: node.ts NotAHeight) counts as none, as feePricingTip reads
+  // a 0, so the floor prices or the sites refuse with their own sentence; a failed read still throws.
   private async pricingTipVia(): Promise<{ tip: number | null; via: string | null }> {
-    const raw = await node.tipRead(this.rpc);
+    const raw = await node.tipRead(this.rpc).catch((e: unknown) => { if (e instanceof node.NotAHeight) return { height: null, by: undefined }; throw e; });
     const floor = await this.tipFloor();
     return { tip: feePricingTip(raw.height, floor, lowestChainHeight(floor)), via: raw.by?.role === "user" ? raw.by.origin : null };
   }
