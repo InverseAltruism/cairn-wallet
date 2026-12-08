@@ -16,8 +16,8 @@
 //       server answer moves it.
 //   (8) K: a new K is taken only while the next block is below the kept K; after that another K pauses binding offers
 //       and changes nothing else. A moved H with the same K is taken and reported.
-//   (9) signing: once the verified tip has reached the kept H it keeps it when the hosts disagree later; before that a
-//       disagreement leaves it unknown.
+//   (9) a later disagreement pauses binding offers and leaves the kept H in the view (a spend measures its next block
+//       against it, in dispute or not: test/sign-form.test.mjs (10)); one host answering alone is no disagreement.
 //  (10) the Wallet: the rules read at most once per unlock and once every 10 minutes, across worker restarts too (the
 //       gate in the session store; the gate, setter and reset checks run in memory and in the session store), none
 //       while locked, at once after a server change (setRpc, setServer, setServerFirst, removeServer) and after a
@@ -53,7 +53,7 @@
 // after the abort, ask going on to B or the saved server, read not passing the signal; setRpc setting the RPC after
 // its await; the keyless start not clearing; the light client kept after a lock (10); a pause that does not lift (8); fixed before the answers are examined, or without two
 // machines naming the kept pair; fixed only past H, not at it; fixed in the read that learns or moves a pair; the
-// hosts of a fixed record's disagreement dropped; the fixed H or K ignored, not read back, not used by signingH (11); heldTip off by one (12).
+// hosts of a fixed record's disagreement dropped; the fixed H or K ignored, not read back (11); heldTip off by one (12).
 // Run: npx tsx test/forkrules.test.mjs   (offline)
 // routes the second host itself
 import { ForkRules, FORK_RULES_KEY, RELEASE_H, RELEASE_K, RELEASE_PAIR, agreement, releasePairOf, rulesAnswer } from "../src/core/forkrules.ts";
@@ -120,7 +120,7 @@ const NAMED = { h: 180_000, k: 175_000 };
   check(`(1) written as { v: 1, h, k } (${JSON.stringify(stored)})`, JSON.stringify(stored) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }));
   const again = new ForkRules(store);
   check("(1) a new reader on the store (a worker restart) has the pair before any read", (await again.load()) === false && again.view(DEFAULT_RPC).h === 180_000 && again.view(DEFAULT_RPC).k === 175_000 && again.view(DEFAULT_RPC).status.kind === "unread");
-  check(`(1) offer K and signing H follow it (${again.offerK(DEFAULT_RPC)}, ${again.signingH(DEFAULT_RPC, 100)})`, again.offerK(DEFAULT_RPC) === 175_000 && again.signingH(DEFAULT_RPC, 100) === 180_000);
+  check(`(1) offer K follows it (${again.offerK(DEFAULT_RPC)})`, again.offerK(DEFAULT_RPC) === 175_000);
   check(`(1) this release names no pair (H ${RELEASE_H}, K ${RELEASE_K})`, RELEASE_H === null && RELEASE_K === null && again.view(DEFAULT_RPC).from === "kept");
   const throws = (h, k) => { try { releasePairOf(h, k); return false; } catch { return true; } };
   check("(1) a release naming H without K, K without H or K above H stops at load; a pair passes", RELEASE_PAIR === null && throws(180_000, null) && throws(null, 1) && throws(10, 11) && releasePairOf(180_000, 175_000)?.h === 180_000);
@@ -245,7 +245,7 @@ const NAMED = { h: 180_000, k: 175_000 };
   const moved = await fr.refresh(LOCAL);
   const v = fr.view(LOCAL);
   check(`(6) asked alone, at its root (${asked.join(", ")})`, asked.length === 1 && asked[0] === `${LOCAL}/rules`);
-  check(`(6) its answer is used for it: H ${v.h}, K ${v.k}, from ${v.from}; reported as moved (${moved})`, v.h === 40 && v.k === 20 && v.from === "loopback" && moved === true && fr.offerK(LOCAL) === 20 && fr.signingH(LOCAL, 0) === 40);
+  check(`(6) its answer is used for it: H ${v.h}, K ${v.k}, from ${v.from}; reported as moved (${moved})`, v.h === 40 && v.k === 20 && v.from === "loopback" && moved === true && fr.offerK(LOCAL) === 20);
   check(`(6) the kept record is left as it was, in the store (${JSON.stringify(await store.get(FORK_RULES_KEY))}) and for the default RPC (H ${fr.view(DEFAULT_RPC).h})`, JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }) && fr.view(DEFAULT_RPC).h === 180_000 && fr.view(DEFAULT_RPC).from === "kept");
   const { fr: down } = reader(store, { [LOCAL]: () => { throw new TypeError("fetch failed"); } });
   await down.load();
@@ -293,8 +293,8 @@ const NAMED = { h: 180_000, k: 175_000 };
     await fr.load();
     const moved = await fr.refresh(DEFAULT_RPC);
     const v = fr.view(DEFAULT_RPC);
-    check(`(8) next block ${next} (one host's), at or above the kept K: another K pauses offers (offer K ${fr.offerK(DEFAULT_RPC)}, paused ${v.kPaused}) and changes nothing else (H ${v.h}, K ${v.k}, signing H ${fr.signingH(DEFAULT_RPC, null)}, moved ${moved}, stored ${JSON.stringify(await store.get(FORK_RULES_KEY))})`,
-      fr.offerK(DEFAULT_RPC) === null && v.kPaused && v.h === 180_000 && v.k === 175_000 && fr.signingH(DEFAULT_RPC, null) === 180_000 && moved === false && JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }));
+    check(`(8) next block ${next} (one host's), at or above the kept K: another K pauses offers (offer K ${fr.offerK(DEFAULT_RPC)}, paused ${v.kPaused}) and changes nothing else (H ${v.h}, K ${v.k}, moved ${moved}, stored ${JSON.stringify(await store.get(FORK_RULES_KEY))})`,
+      fr.offerK(DEFAULT_RPC) === null && v.kPaused && v.h === 180_000 && v.k === 175_000 && moved === false && JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }));
   }
   {
     const store = await kept();
@@ -326,7 +326,7 @@ const NAMED = { h: 180_000, k: 175_000 };
   }
 }
 
-// (9) signing keeps H once the verified tip has reached it
+// (9) a later disagreement: offers paused, the kept H stays in the view
 {
   const store = memoryStore();
   await store.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
@@ -334,12 +334,11 @@ const NAMED = { h: 180_000, k: 175_000 };
   await fr.load();
   await fr.refresh(DEFAULT_RPC);
   check(`(9) the hosts now disagree (${JSON.stringify(fr.view(DEFAULT_RPC).status)}): offers paused (${fr.offerK(DEFAULT_RPC)})`, fr.view(DEFAULT_RPC).status.kind === "differs" && fr.offerK(DEFAULT_RPC) === null);
-  check(`(9) verified tip 180,000 (at the kept H): signing keeps it (${fr.signingH(DEFAULT_RPC, 180_000)}), and at 181,000 (${fr.signingH(DEFAULT_RPC, 181_000)})`, fr.signingH(DEFAULT_RPC, 180_000) === 180_000 && fr.signingH(DEFAULT_RPC, 181_000) === 180_000);
-  check(`(9) verified tip 179,999 or unknown: H is unknown for signing (${fr.signingH(DEFAULT_RPC, 179_999)}, ${fr.signingH(DEFAULT_RPC, null)})`, fr.signingH(DEFAULT_RPC, 179_999) === null && fr.signingH(DEFAULT_RPC, null) === null);
+  check(`(9) the kept H stays in the view while in dispute (${fr.view(DEFAULT_RPC).h}, from ${fr.view(DEFAULT_RPC).from})`, fr.view(DEFAULT_RPC).h === 180_000 && fr.view(DEFAULT_RPC).from === "kept");
   const { fr: one } = reader(store, { [A1.origin]: ok(rules()) });
   await one.load();
   await one.refresh(DEFAULT_RPC);
-  check(`(9) only the main host answering: the kept H for signing at any tip (${one.signingH(DEFAULT_RPC, 100)}, ${one.signingH(DEFAULT_RPC, 180_500)}), offers stand`, one.view(DEFAULT_RPC).status.kind === "short" && one.signingH(DEFAULT_RPC, 100) === 180_000 && one.signingH(DEFAULT_RPC, 180_500) === 180_000 && one.offerK(DEFAULT_RPC) === 175_000);
+  check(`(9) only the main host answering: the kept H (${one.view(DEFAULT_RPC).h}), offers stand`, one.view(DEFAULT_RPC).status.kind === "short" && one.view(DEFAULT_RPC).h === 180_000 && one.offerK(DEFAULT_RPC) === 175_000);
 }
 
 // agreement() as a function: the first answer in host order is the reference
@@ -362,7 +361,7 @@ const NAMED = { h: 180_000, k: 175_000 };
   const w2 = reader(store, both(rules({ h: 190_000, next: 181_001 }))).fr;
   await w2.load();
   const m2 = await w2.refresh(DEFAULT_RPC, null);
-  check(`(11) worker 2, no verified tip yet: both machines naming H 190,000 move nothing (H ${w2.view(DEFAULT_RPC).h}, moved ${m2}, signing H ${w2.signingH(DEFAULT_RPC, null)}, ${JSON.stringify(w2.view(DEFAULT_RPC).status)})`, w2.view(DEFAULT_RPC).h === 180_000 && m2 === false && w2.signingH(DEFAULT_RPC, null) === 180_000 && w2.view(DEFAULT_RPC).status.kind === "differs" && w2.view(DEFAULT_RPC).status.hosts.length === 2);
+  check(`(11) worker 2, no verified tip yet: both machines naming H 190,000 move nothing (H ${w2.view(DEFAULT_RPC).h}, moved ${m2}, ${JSON.stringify(w2.view(DEFAULT_RPC).status)})`, w2.view(DEFAULT_RPC).h === 180_000 && m2 === false && w2.view(DEFAULT_RPC).status.kind === "differs" && w2.view(DEFAULT_RPC).status.hosts.length === 2);
   const w3 = reader(store, both(rules({ h: 190_001, next: 181_001 }))).fr;
   await w3.load();
   await w3.refresh(DEFAULT_RPC, 181_000);

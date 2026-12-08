@@ -169,7 +169,7 @@ export class Wallet {
   forkRules: ForkRules;
   /** An address's key record (signer.ts Binding); W4's key state answers it, and until then no address is bound. */
   keyBinding: (addr: string) => Binding | null = () => null;
-  private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h, signingH: (held) => this.forkRules.signingH(this.rpc, held),
+  private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h,
     heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts, binding: (a) => this.keyBinding(a) };
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).

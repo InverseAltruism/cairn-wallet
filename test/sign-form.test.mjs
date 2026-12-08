@@ -19,12 +19,14 @@
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
 //   (8) the seed is zeroed once the key is found and the secret once the signature is made.
-//   (9) with H named but signingH null no tip is read.
+//   (9) with H null no tip is read, with H named one.
+//  (10) the kept H in dispute between the hosts is measured like an agreed one: a server's tip decides the form, and
+//       with none a held tip below H - 1 asks first.
 // Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the lower of the two heights
 // taken (`Math.min`) (2); the later areas left in the old form (1, 4 honest); the cached generation taken without its
 // commitment check (3); the verify line dropped (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H,
 // the merge's selection, its preview or Max given none (5); the `/tip` answer taken without heightOf (6); the held tip
-// read through headerSource(), which builds the light client (7); either zeroing's `finally` removed (8); the tip read started before signingH (9).
+// read through headerSource(), which builds the light client (7); either zeroing's `finally` removed (8); the tip read started with H null (9); a disputed H read as no H (10).
 // Run: npx tsx test/sign-form.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -33,7 +35,7 @@ import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { ForkRules } from "../src/core/forkrules.ts";
+import { ForkRules, FORK_RULES_KEY } from "../src/core/forkrules.ts";
 import { seedOf, deriveAccount } from "../src/core/account.ts";
 import { spenderOf, signTx } from "../src/core/signer.ts";
 import { sighash } from "../src/core/csdtx.ts";
@@ -264,20 +266,56 @@ try {
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(7) the same with no /tip answer: refused with nothing signed and no header page asked (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && s.submits.length === 0 && !s.log.some((u) => u.includes("/headers")));
   }
-  // (9) H named but not usable for signing (forkrules.ts signingH null, the hosts disagree below H): no tip is read
+  // (9) H null: no tip read; H named: one tip read, and the next block from it
   {
     const reads = { n: 0 };
     const tip = async () => { reads.n++; return H + 1; };
-    const host = (h) => ({ namedH: () => H, heldTip: () => null, signingH: () => h, seed: () => null, binding: () => null });
+    const host = (h) => ({ namedH: () => h, heldTip: () => null, seed: () => null, locked: () => false, binding: () => null });
     const off = await spenderOf(deriveAccount(PHRASE, 0).privkey, host(null)).context(tip);
-    check(`(9) signingH null: the old form's context, no tip read (${reads.n} reads)`, off.next === null && off.h === null && reads.n === 0);
+    check(`(9) H null: the old form's context, no tip read (${reads.n} reads)`, off.next === null && off.h === null && reads.n === 0);
     const on = await spenderOf(deriveAccount(PHRASE, 0).privkey, host(H)).context(tip);
-    check(`(9) honest: signingH named: one tip read, the next block from it (${reads.n} read, next H + ${on.next - H})`, on.next === H + 2 && on.h === H && reads.n === 1);
+    check(`(9) H named: one tip read, the next block from it (${reads.n} read, next H + ${on.next - H})`, on.next === H + 2 && on.h === H && reads.n === 1);
+  }
+  // (10) the kept H in dispute between the hosts (forkrules status "differs", not fixed) is measured like an agreed one:
+  // a server's tip decides the form; with none, a held tip below H - 1 asks first
+  {
+    const disputed = async ({ tipHeight, held, status = { kind: "differs", hosts: ["https://x"] } }) => {
+      const r = await walletAt({ h: null, coins: two(), tipHeight, held, bound: () => binding });
+      const store = memoryStore();
+      await store.set(FORK_RULES_KEY, { v: 1, h: H, k: K });
+      r.w.forkRules = new ForkRules(store, { release: null });
+      await r.w.forkRules.load();
+      r.w.forkRules.status = status;
+      return r;
+    };
+    const tipReads = (s) => s.log.filter((u) => /\/tip$/.test(u)).length;
+    for (const held of [H - 100, null]) {
+      const { w, s } = await disputed({ tipHeight: H + 5, held });
+      const r = await w.send(RCPT, 5e8, 1e6);
+      check(`(10) H in dispute, the light client ${held === null ? "not built" : "at H - 100"}, a server at H + 5: the new form from that tip (${r.ok ? "ok" : r.code}, ${tipReads(s)} tip read)`, r.ok === true && areasOf(s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889 && tipReads(s) === 1);
+    }
+    {
+      const { w, s } = await disputed({ tipHeight: null, held: H - 100 });
+      const r = await w.send(RCPT, 5e8, 1e6);
+      check(`(10) H in dispute, no server's tip, the light client at H - 100: the caution, nothing signed (${r.code})`, r.ok === false && r.code === "HEIGHT_UNCONFIRMED" && s.submits.length === 0);
+      const a = await w.spendByHeldHeight(() => w.send(RCPT, 5e8, 1e6));
+      check(`(10) ... and "Send anyway" signs by the held tip, the old form (${a.ok ? "ok" : a.code})`, a.ok === true && s.submits[0] === oldBody);
+    }
+    {
+      const { w, s } = await disputed({ tipHeight: H - 10, held: H - 100 });
+      const r = await w.send(RCPT, 5e8, 1e6);
+      check(`(10) H in dispute, a server at H - 10: the old form at once, no caution (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits[0] === oldBody);
+    }
+    {
+      const { w, s } = await disputed({ tipHeight: H + 5, held: H - 100, status: { kind: "agreed" } });
+      const r = await w.send(RCPT, 5e8, 1e6);
+      check(`(10) honest: H agreed, a server at H + 5: the new form at once (${r.ok ? "ok" : r.code})`, r.ok === true && areasOf(s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
+    }
   }
   // (8) the seed is zeroed once the key is found, the secret once the signature is made: the same signing signs once
   {
     const seeds = [];
-    const host = { namedH: () => H, heldTip: () => null, signingH: () => H, seed: () => { const sd = seedOf(PHRASE); seeds.push(sd); return sd; }, binding: () => ({ commitment: c0 }) };
+    const host = { namedH: () => H, heldTip: () => null, seed: () => { const sd = seedOf(PHRASE); seeds.push(sd); return sd; }, binding: () => ({ commitment: c0 }) };
     const signing = spenderOf(deriveAccount(PHRASE, 0).privkey, host).signing({ next: H, h: H });
     check(`(8) the seed the key was found from is zeroed (${seeds.length} read)`, seeds.length === 1 && seeds[0].length === 64 && seeds[0].every((b) => b === 0));
     const txAt = (vout) => ({ version: 1, locktime: 0, app: { type: "None" }, inputs: [{ prevTxid: "0x" + "77".repeat(32), vout, scriptSig: "0x" }], outputs: [{ value: 1e8, scriptPubkey: RCPT }] });

@@ -193,9 +193,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
   block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
   else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
-  reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement), and `signingH`
-  returns it. Before that an H the hosts moved, also while the wallet was closed, is taken, and a disagreement leaves
-  signing's H unknown unless the verified tip has reached the kept H (a transaction in the wrong form is refused by
+  reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement).
+  Before that an H the hosts moved, also while the wallet was closed, is taken. A disagreement pauses binding offers
+  and leaves the kept H in the view: a spend measures its next block against it as against an agreed H (signer.ts), so a server's tip
+  decides the form, and with none a held tip below H - 1 asks first (a transaction in the wrong form is refused by
   the node, nothing moves). A saved server that is asked counts as a machine: with one Cairn machine it writes the
   record, and its differing answer is a disagreement. A learned or moved H calls `endpointChanged`. `reset` clears it
   in memory, waits for its write chain and deletes the key. The light client's author rule takes the release's H only

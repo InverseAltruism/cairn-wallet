@@ -37,8 +37,6 @@ export interface SpenderHost {
   /** The verified tip of a light client already built, null when none is or it holds none. It never builds or syncs
    *  one, so it costs no request and no wait. */
   heldTip(): number | null;
-  /** H for signing at a verified tip (forkrules.ts signingH). */
-  signingH(heldTip: number | null): number | null;
   /** The 64-byte BIP-39 seed of the vault's phrase, a fresh copy the caller zeroes; null for a vault with no phrase and
    *  while the wallet is locked. */
   seed(): Uint8Array | null;
@@ -99,10 +97,11 @@ export type SpendOptions = { readonly acceptHeld?: boolean };
  *  without a spender. No host: the old form's context, no height read. */
 export function spendContext(host?: SpenderHost, opts: SpendOptions = {}): Spender["context"] {
   return async (tip) => {
-    if (!host || host.namedH() === null) return NO_H;
+    // H as named, kept in dispute between the hosts or not: the next block is measured against it either way, and a form
+    // the heights cannot decide asks first (HELD_BELOW_H).
+    const h = host?.namedH() ?? null;
+    if (!host || h === null) return NO_H;
     const held = host.heldTip();
-    const h = host.signingH(held);
-    if (h === null) return NO_H;
     const fromHeld = nextHeightOf(held) || null;
     const read = await tip().then((t) => nextHeightOf(t) || null, () => null);
     if (read !== null) return { next: Math.max(read, fromHeld ?? read), h };
