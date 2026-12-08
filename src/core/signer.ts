@@ -89,11 +89,11 @@ export function spenderOf(priv: string, host?: SpenderHost): Spender {
     addr,
     async context(tip) {
       if (!host || host.namedH() === null) return NO_H;
-      const fromTip = tip().then((t) => { const n = heightOf(t); return n > 0 ? n + 1 : null; }, () => null);
       const held = host.heldTip();
       const h = host.signingH(held);
       if (h === null) return NO_H;
-      const fromHeld = held === null ? null : held + 1, read = await fromTip;
+      const fromHeld = held === null ? null : held + 1;
+      const read = await tip().then((t) => { const n = heightOf(t); return n > 0 ? n + 1 : null; }, () => null);
       if (read !== null) return { next: Math.max(read, fromHeld ?? read), h };
       // With no tip read, the held tip decides only from H: a light client synced below it does not show how far the
       // network has gone since.

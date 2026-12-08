@@ -16,11 +16,12 @@
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
 //   (8) the seed is zeroed once the key is found and the secret once the signature is made.
+//   (9) with H named but signingH null no tip is read.
 // Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the lower of the two heights
 // taken (`Math.min`) (2); the later areas left in the old form (1, 4 honest); the cached generation taken without its
 // commitment check (3); the verify line dropped (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H,
 // the merge's selection, its preview or Max given none (5); the `/tip` answer taken without heightOf (6); the held tip
-// read through headerSource(), which builds the light client (7); either zeroing's `finally` removed (8).
+// read through headerSource(), which builds the light client (7); either zeroing's `finally` removed (8); the tip read started before signingH (9).
 // Run: npx tsx test/sign-form.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -215,6 +216,16 @@ try {
     const { w, s } = await walletAt({ h: H, coins: two(), spv: false, headers: "hang", bound: () => binding });
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(7) the same with no /tip answer: refused with nothing signed and no header page asked (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && s.submits.length === 0 && !s.log.some((u) => u.includes("/headers")));
+  }
+  // (9) H named but not usable for signing (forkrules.ts signingH null, the hosts disagree below H): no tip is read
+  {
+    const reads = { n: 0 };
+    const tip = async () => { reads.n++; return H + 1; };
+    const host = (h) => ({ namedH: () => H, heldTip: () => null, signingH: () => h, seed: () => null, binding: () => null });
+    const off = await spenderOf(deriveAccount(PHRASE, 0).privkey, host(null)).context(tip);
+    check(`(9) signingH null: the old form's context, no tip read (${reads.n} reads)`, off.next === null && off.h === null && reads.n === 0);
+    const on = await spenderOf(deriveAccount(PHRASE, 0).privkey, host(H)).context(tip);
+    check(`(9) honest: signingH named: one tip read, the next block from it (${reads.n} read, next H + ${on.next - H})`, on.next === H + 2 && on.h === H && reads.n === 1);
   }
   // (8) the seed is zeroed once the key is found, the secret once the signature is made: the same signing signs once
   {
