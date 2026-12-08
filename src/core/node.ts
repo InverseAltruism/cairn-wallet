@@ -15,6 +15,7 @@ import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
 import { ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
 import { signTx, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
 import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
+import { heightOf } from "./chainbound.js";
 
 // Every request here ends at netFetch's timeout (net.ts: 12 s for a read, 20 s for a submit) unless the call names its
 // own, so a node that accepts the connection and never answers reaches the fail-closed paths: get() throws to its
@@ -47,7 +48,12 @@ async function post(base: string, path: string, body: unknown): Promise<any> {
 
 // Reads take `rpc`, the wallet's RPC, and go to its hosts through firstAnswer (hosts.ts); a function named `...At` or
 // documented as reading one host reads exactly the host it is given, for a step that must stay on one host.
-export async function tipAt(host: string): Promise<number> { return Number((await get(host, "/tip")).height ?? 0); }
+// An answer that is not a height (chainbound.ts heightOf) throws, so firstAnswer asks the next host.
+export async function tipAt(host: string): Promise<number> {
+  const n = heightOf((await get(host, "/tip"))?.height);
+  if (n === 0) throw new Error(`${host}/tip: the answer is not a height`);
+  return n;
+}
 // The account reads (this tip, proposals, the balance, a spend's coin list) ask in the account order (sources.ts first()).
 // tipRead's `by` is the host that gave the height (none for a node on this computer).
 export async function tipRead(rpc: string): Promise<{ height: number; by?: Host }> {

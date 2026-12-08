@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A server's `/tip` answer that is not a height (no height, a string, a negative or a fraction) counts as a failed
+  read, so the wallet asks Cairn's next server for the tip, as when a server does not answer; before, the first answer
+  was taken as height 0 or as no number.
 - `npm run lint` now fails on an empty block (`noEmptyBlockStatements` is an error, where it was a warning with 97 findings
   in `src/` and `test/`); the settle callbacks in `src/` are written `() => undefined`. No behaviour change.
 - The README now matches the shipped wallet: the name check reads Cairn's three default hosts and a server you saved, reads
