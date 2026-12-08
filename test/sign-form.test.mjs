@@ -33,7 +33,7 @@ import { seedOf } from "../src/core/account.ts";
 import { sighash } from "../src/core/csdtx.ts";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
-import { deriveKey, slhTxSigner, parseSigArea, verifyTxDigest, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
+import { deriveKey, slhTxSigner, parseSigArea, verifyTxDigest, verifyTx, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("the signature form follows the next block:");
@@ -94,6 +94,9 @@ try {
     check("(1) its signature verifies over the transaction's sighash", first?.form === "new" && verifyTxDigest(dg, first.sig, first.pub));
     check("(1) the later input is the 1-byte same form", areas.length === 2 && areas[1].length === 1 && parseSigArea(areas[1])?.form === "same");
     check("(1) the height was read from /tip", s.log.some((u) => /\/tip$/.test(u)));
+    const coins = [0, 1].map(() => ({ address: A, value: 3n * 10n ** 8n, coinbase: false, height: 1 }));
+    const node = body ? verifyTx(txOf(JSON.parse(body).tx), { height: H, pqHeight: H, coins, keys: new Map([[A, c0]]) }) : { ok: false, code: "none sent" };
+    check(`(1) csd-slh verifyTx, the node's rules, accepts it at H (${node.ok ? "ok" : node.code})`, node.ok === true);
   }
   // (2)
   {
