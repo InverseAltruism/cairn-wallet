@@ -446,8 +446,9 @@ Beside it:
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the
   new form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and
   every later area is the same form (`SIGN_FAILED` otherwise). Sign-in stays on the curve key. Measured on the
-  build host (2026-12-08, under load): the seed 27 ms, one key 325 ms, one signature 2.5 s, the wallet's check
-  2 to 3 ms (test/sign-form.test.mjs).
+  build host (2026-12-08, load average 8, under nice 10): the seed 16 ms, one key 282 ms, one signature 2.1 s for one
+  input and 2.0 s for ten (csd-slh's own verify included), the wallet's check 2.9 ms and 2.5 ms; a binding no key of
+  the first 20 generations makes costs 20 keys, about 6 s, before `KEY_NOT_FOUND`.
 - `maxSendable()` is the send sheet's Max, two passes of `selectVerified`: the first with a target that each round is
   the reported total of the 512 largest coins still eligible, the second the send's own numeric call with that figure,
   from the session caches the first filled. Max answers only when the second succeeds, so the figure (minus the fee,

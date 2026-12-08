@@ -10,7 +10,7 @@
 - The wallet can sign in the network's planned post-quantum form. Nothing changes while no fork height is named, as
   in this release: every payment is signed with the same bytes as before and no request is added. Once a height H is
   named, a payment reads the chain's height beside its coin list (one more request), and from H an address bound to a
-  new key made from the recovery phrase signs in the new form: one signature, which takes about two and a half
+  new key made from the recovery phrase signs in the new form: one signature, which takes about two
   seconds, on its first input and a one-byte marker on the others, checked by the wallet before it is sent. An
   address without a new key keeps signing as today. Two refusals are new, both with nothing sent: `KEY_NOT_FOUND`
   ("This address's new key is not in this wallet. Nothing was sent.") and `SIGN_FAILED` ("This payment could not be
