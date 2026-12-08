@@ -89,6 +89,11 @@ export const SENTENCES = {
   SERVER_NOT_SAVED: { text: "Couldn't save this change, so it may not last.", tone: "amber", details: "Your browser didn't store it, so the wallet may go back to the earlier setting. Try again." },
   API_LOCAL: { text: "Using {host} on this computer instead of Cairn's server.", tone: "grey", details: "A Cairn API or CairnX API on this computer, saved in Settings by an earlier version." },
   MR_OTHER: { text: "Cairn's server refused this payment. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused and the backup server had not answered in 4 s." },
+  // The signer's refusals (core/signer.ts), none of them reachable while no fork height is named. Not in the sheet:
+  // drafts for the owner's signature.
+  SIGN_KEY: { text: "This wallet could not find this address's new key, so nothing was sent.", tone: "red", details: "KEY_NOT_FOUND: the address is bound to a new key, and none of the first 20 keys this wallet's recovery phrase makes for it matches." },
+  SIGN_FAILED: { text: "This payment could not be signed, so nothing was sent.", tone: "red", details: "SIGN_FAILED: the signer stopped, or the wallet's own check of the new signature did not pass." },
+  SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
   M13: { text: "Cairn's servers are unreachable. Using {host}.", tone: "grey", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, the last one included; your server answered the balance." },
   M13_DOWN: { text: "Cairn's servers and {host} are unreachable.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, and your server did not answer the balance either." },
@@ -124,7 +129,7 @@ export const TONE_CLASS = { grey: "callout", amber: "callout caution", red: "cal
 const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
-  SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5",
+  SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
@@ -142,6 +147,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
   const code = typeof r?.code === "string" ? r.code : "", reason = typeof r?.reason === "string" ? r.reason : "";
   if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? "R4_PRICE" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
+  if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;
   // S12 names the cap, so a FEE_CAP without one (none reaches a send) reads as R1

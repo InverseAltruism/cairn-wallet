@@ -13,8 +13,10 @@
   new key made from the recovery phrase signs in the new form: one signature, which takes about two
   seconds, on its first input and a one-byte marker on the others, checked by the wallet before it is sent. An
   address without a new key keeps signing as today. Two refusals are new, both with nothing sent: `KEY_NOT_FOUND`
-  ("This address's new key is not in this wallet. Nothing was sent.") and `SIGN_FAILED` ("This payment could not be
-  signed. Nothing was sent."); a payment whose next block's height cannot be read is refused `VERIFY_UNAVAILABLE`.
+  ("This wallet could not find this address's new key, so nothing was sent.") and `SIGN_FAILED` ("This payment could
+  not be signed, so nothing was sent."); a payment whose next block's height cannot be read is refused
+  `VERIFY_UNAVAILABLE` with the result's `reason` "HEIGHT" ("Could not read the network's height, so nothing was sent.
+  Try again in a moment."). Each shows as its own line in every flow, a page's send and fill included.
   From H a block reward is spent only after 100 confirmations, as the network then requires. The key record that binds
   an address comes in a later step; until then no address is bound.
 

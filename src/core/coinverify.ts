@@ -8,6 +8,7 @@ import { askHosts, replyOfError, type HostReply } from "./hosts.js";
 import { first as accountOrder, routeOf, DEFAULT_RPC, RPC_PATH } from "./sources.js";
 import { foregroundFetch } from "./netgate.js";
 import { TXID_RE } from "./txvalidate.js";
+import type { SignRefusal } from "./signer.js";
 
 /** Where a spend is built: `next`, the block it is built for, and `h`, H, the fork height (null while unknown; `next`
  *  is then not read). From H a block reward needs csd-codec COINBASE_MATURITY confirmations to be selected (csd-tx
@@ -327,7 +328,7 @@ export type NeedOf = (utxos: any[], exclude: ReadonlySet<string>, truncated: boo
 // values, so a verified value cannot change); a send passes none and fetches every coin it selects.
 // `host`: the host whose selection this is (none when no coin list was read), so a caller that keeps per-host state
 // in `needOf` reads the one of the answer returned.
-export type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string }) & { host?: string };
+export type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string; reason?: SignRefusal["reason"] }) & { host?: string };
 
 export async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>, step?: SourceStep, at: SpendAt = NO_H): Promise<Selected> {
   const now = Date.now();

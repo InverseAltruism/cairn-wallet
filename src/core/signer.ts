@@ -13,7 +13,9 @@ import { heightOf } from "./chainbound.js";
 export type Binding = { readonly commitment: string };
 /** How one transaction is signed: its signer, and the commitment a new-form area must carry (null for the old form). */
 export type Signing = { readonly signer: TxSigner; readonly commitment: string | null };
-export type SignRefusal = { code: string; error: string };
+/** A refusal before anything is signed. `reason` "HEIGHT" marks the VERIFY_UNAVAILABLE of an unread next block, so the
+ *  popup words it apart from the coin reads that code also covers (sentences.ts sentenceKeyOf). */
+export type SignRefusal = { code: string; error: string; reason?: "HEIGHT" };
 
 /** What a spend captures before its first await: the address whose coins it spends and where its change goes. */
 export interface Spender {
@@ -45,9 +47,9 @@ export interface SpenderHost {
   binding(addr: string): Binding | null;
 }
 
-export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "This address's new key is not in this wallet. Nothing was sent." };
-export const HEIGHT_UNKNOWN: SignRefusal = { code: "VERIFY_UNAVAILABLE", error: "couldn't read the chain's height, which decides how this payment is signed; nothing was signed, try again in a moment" };
-export const SIGN_FAILED: SignRefusal = { code: "SIGN_FAILED", error: "This payment could not be signed. Nothing was sent." };
+export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
+export const HEIGHT_UNKNOWN: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "HEIGHT", error: "couldn't read the chain's height, which decides how this payment is signed; nothing was signed, try again in a moment" };
+export const SIGN_FAILED: SignRefusal = { code: "SIGN_FAILED", error: "this payment could not be signed; nothing was sent" };
 /** The generations of an address's kind-2 key searched for a binding's commitment. */
 export const KEY_GENERATIONS = 20;
 

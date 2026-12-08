@@ -171,7 +171,7 @@ try {
   {
     const { w, s } = await walletAt({ h: H, coins: two(), bound: () => binding });
     const r = await w.send(RCPT, 5e8, 1e6);
-    check(`(6) H named, no height readable: refused with nothing signed (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && /height/.test(r.error ?? "") && s.submits.length === 0);
+    check(`(6) H named, no height readable: refused with nothing signed (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && r.reason === "HEIGHT" && /height/.test(r.error ?? "") && s.submits.length === 0);
     for (const body of [{ height: "abc" }, {}]) {
       const none = await walletAt({ h: H, coins: two(), tipHeight: body, bound: () => binding });
       const rn = await none.w.send(RCPT, 5e8, 1e6);
