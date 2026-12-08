@@ -17,7 +17,8 @@
   not be signed, so nothing was sent."); a payment whose next block's height cannot be read is refused
   `VERIFY_UNAVAILABLE` with the result's `reason` "HEIGHT" ("Could not read the network's height, so nothing was sent.
   Try again in a moment."). Each shows as its own line in every flow, a page's send and fill included.
-  From H a block reward is spent only after 100 confirmations, as the network then requires. The key record that binds
+  From H a block reward is spent only after 100 confirmations, as the network then requires, and the merge's preview
+  and Max count it so. The key record that binds
   an address comes in a later step; until then no address is bound.
 
 - The vendored csd-sdk bundles are rebuilt on the published packages (csd-codec 0.1.22, csd-crypto 0.1.25, csd-light

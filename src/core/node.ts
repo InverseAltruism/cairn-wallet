@@ -455,19 +455,22 @@ export async function consolidate(rpc: string, p: { fee: number }, key: string |
 // HEDGE_MS of it, as the balance gates are (node.ts balance). Settings' coin count asks for no spend, so one coin or
 // dust is a normal state there and its read is firstAnswer's (test/hosts-short-answer.test.mjs 5).
 type MergePreview = { ok: boolean; coins?: number; truncated?: boolean; merge?: number; total?: number; out?: number; error?: string };
-function mergePreviewOf({ utxos, truncated }: Balance, fee: number): MergePreview {
-  const pool = spendableCoins(utxos).sort((a, b) => a.value - b.value);
+function mergePreviewOf({ utxos, truncated }: Balance, fee: number, at: SpendAt): MergePreview {
+  const pool = spendableCoins(utxos, undefined, at).sort((a, b) => a.value - b.value);
   const merge = Math.min(pool.length, MAX_TX_INPUTS);
   let total = 0;
   for (const c of pool.slice(0, merge)) { total += c.value; if (!Number.isSafeInteger(total)) return { ok: false, error: "coin values out of range" }; }
   return { ok: true, coins: pool.length, truncated, merge, total, out: Math.max(0, total - Number(fee)) };
 }
-export async function consolidatePreview(rpc: string, addr: string, fee: number, forMerge = false): Promise<MergePreview> {
+// `at` (spendAtOf): the coins are counted at the merge's height, as the merge selects them, the context read beside
+// each list; a height the merge could not read counts as none here, display only, and the merge then refuses it.
+export async function consolidatePreview(rpc: string, addr: string, fee: number, forMerge = false, at: Promise<SpendAt | SignRefusal> = Promise.resolve(NO_H)): Promise<MergePreview> {
+  const spendAt = at.then((a) => ("code" in a ? NO_H : a));
   try {
-    const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
-    if (!forMerge) return mergePreviewOf((await firstAnswer(rpc, read, accountOrder())).value, fee);
-    const merges = (b: Balance) => { const m = mergePreviewOf(b, fee); return m.ok && Number(m.coins) >= 2 && Number(m.out) > 0; };
-    return mergePreviewOf((await firstAnswerUnless(rpc, read, merges, HEDGE_MS, accountOrder(), (f, stop) => othersMayServe(rpc, addr, f, stop))).value, fee);
+    const read = async (h: string, stop?: AbortSignal) => { const [b, a] = await Promise.all([balanceAt(h, addr, stop), spendAt]); return { b, preview: mergePreviewOf(b, fee, a) }; };
+    if (!forMerge) return (await firstAnswer(rpc, read, accountOrder())).value.preview;
+    const merges = ({ preview: m }: { preview: MergePreview }) => m.ok && Number(m.coins) >= 2 && Number(m.out) > 0;
+    return (await firstAnswerUnless(rpc, read, merges, HEDGE_MS, accountOrder(), (f, stop) => othersMayServe(rpc, addr, { host: f.host, value: f.value.b }, stop))).value.preview;
   } catch { return { ok: false, error: "node unreachable" }; }
 }
 

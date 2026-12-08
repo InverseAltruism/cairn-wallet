@@ -10,7 +10,7 @@
 //       another key, or whose later input is not the same form refuses SIGN_FAILED with nothing submitted; the honest
 //       signer's areas pass on the same call.
 //   (5) selection by height: from H a block reward with 99 confirmations is not spent and one with 100 is; below H and
-//       with H null one with 99 is; the merge and Max leave it out from H and count it below H.
+//       with H null one with 99 is; the merge, its preview and Max leave it out from H and count it below H.
 //   (6) with H named and no height readable (the tip read fails or answers no height, the light client holds none)
 //       nothing is signed; a `/tip` answer that is not a height does not hide the held tip.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
@@ -19,8 +19,8 @@
 // Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the lower of the two heights
 // taken (`Math.min`) (2); the later areas left in the old form (1, 4 honest); the cached generation taken without its
 // commitment check (3); the verify line dropped (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H,
-// the merge's selection or Max given none (5); the `/tip` answer taken without heightOf (6); the held tip read through
-// headerSource(), which builds the light client (7); either zeroing's `finally` removed (8).
+// the merge's selection, its preview or Max given none (5); the `/tip` answer taken without heightOf (6); the held tip
+// read through headerSource(), which builds the light client (7); either zeroing's `finally` removed (8).
 // Run: npx tsx test/sign-form.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -175,6 +175,8 @@ try {
     const mixed = (vout) => [mkCoin(5e8, vout, { coinbase: true, confirmations: 99 }), mkCoin(3e8, vout + 1), mkCoin(2e8, vout + 2)];
     for (const [label, tipHeight, merged, max] of [["from H", H + 10, 2, 5e8 - 1e6], ["below H", H - 10, 3, 10e8 - 1e6]]) {
       const merge = await walletAt({ h: H, coins: mixed(20), tipHeight });
+      const pv = await merge.w.consolidatePreview(1e6, true), count = await merge.w.consolidatePreview(1e6);
+      check(`(5) ${label} the merge's preview and the coin count show ${merged} coins (${pv.ok ? pv.coins : pv.error}, ${count.ok ? count.coins : count.error})`, pv.ok === true && pv.coins === merged && count.ok === true && count.coins === merged);
       const rm = await merge.w.consolidate(1e6);
       check(`(5) ${label} the merge takes ${merged} coins (${rm.ok ? `ok, ${rm.merged}` : rm.code})`, rm.ok === true && rm.merged === merged);
       const sheet = await walletAt({ h: H, coins: mixed(30), tipHeight });

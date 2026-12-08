@@ -932,7 +932,7 @@ export class Wallet {
     await this.hist.maybeRecord(hk, r, { type: "consolidate", merged: r.merged, amount: r.total, fee });
     return r;
   }
-  consolidatePreview(fee = 1_000_000, forMerge = false) { return node.consolidatePreview(this.rpc, this.addr(), fee, forMerge); }
+  consolidatePreview(fee = 1_000_000, forMerge = false) { const { spender } = this.captureSigner(); return node.consolidatePreview(this.rpc, spender.addr, fee, forMerge, node.spendAtOf(this.rpc, spender)); }
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
   maxSendable(fee: number) { const { spender } = this.captureSigner(); return node.maxSendable(this.rpc, spender.addr, Number(fee), node.spendAtOf(this.rpc, spender)); }
 
