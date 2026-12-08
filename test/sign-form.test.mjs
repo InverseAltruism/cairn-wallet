@@ -2,7 +2,8 @@
 //   (1) from H a bound address signs in the new form: input 0 a 7,889-byte area whose key commits to the binding and
 //       whose signature verifies over the transaction's sighash, every later input the 1-byte same form; the height is
 //       read from `/tip` while H is named.
-//   (2) one block below H, and from H for an unbound address, the same send submits the bytes of the send with H null.
+//   (2) one block below H, and from H for an unbound address, the same send submits the bytes of the send with H null;
+//       the next block is the higher of the `/tip` answer and the held tip, plus 1, whichever source is higher.
 //   (3) a stale key cache: after the binding moves to generation 1 the next send finds it and signs with it; a binding
 //       no key of the phrase's first 20 generations makes refuses KEY_NOT_FOUND with nothing submitted.
 //   (4) the wallet's own check before a submit: a new-form area whose signature does not verify, whose key commits to
@@ -14,9 +15,11 @@
 //       nothing is signed; a `/tip` answer that is not a height does not hide the held tip.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
-// Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the later areas left in the old
+// Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the lower of the two heights
+// taken (`Math.min`) (2); the later areas left in the old
 // form (1, 4 honest); the cached generation taken without its commitment check (3); the verify line dropped
-// (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H (5).
+// (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H (5); the `/tip` answer taken without
+// heightOf (6); the held tip read through headerSource(), which builds the light client (7).
 // Run: npx tsx test/sign-form.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -103,6 +106,12 @@ try {
     const heldOnly = await walletAt({ h: H, coins: two(), held: H - 1, bound: () => binding });
     const rh = await heldOnly.w.send(RCPT, 5e8, 1e6);
     check(`(2) the tip read failing, the held tip at H - 1: the next block is H, the new form (${rh.ok ? "ok" : rh.code})`, rh.ok === true && areasOf(heldOnly.s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
+    // the next block is the higher of the two heights plus 1, whichever of them is higher
+    for (const [tipHeight, held] of [[H - 2, H - 1], [H - 1, H - 5]]) {
+      const both = await walletAt({ h: H, coins: two(), tipHeight, held, bound: () => binding });
+      const r = await both.w.send(RCPT, 5e8, 1e6);
+      check(`(2) /tip at H - ${H - tipHeight}, the held tip at H - ${H - held}: the next block is H, the new form (${r.ok ? "ok" : r.code})`, r.ok === true && areasOf(both.s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
+    }
   }
   // (3)
   {
