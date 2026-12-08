@@ -112,7 +112,7 @@ const CONTENT_MAX_DELAY_MS = 60 * 60_000; // ...and the longest wait between lat
 
 /** The popup's spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other
  *  method is refused that way. */
-export const HELD_SPENDS: ReadonlySet<string> = new Set(["send", "sendMany", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);
+export const HELD_SPENDS: ReadonlySet<string> = new Set(["send", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);
 
 export class Wallet {
   // Unlocked state (memory only): the decrypted accounts, the active index, and the

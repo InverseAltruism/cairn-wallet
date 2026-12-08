@@ -16,6 +16,7 @@ import { mkCoin, txReply } from "./_coin.js";
 import { DEFAULT_RPC } from "../src/core/sources.js";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { memoryStore } from "../src/core/storage.ts";
+import { HELD_SPENDS } from "../src/core/wallet.ts";
 
 const { check, done } = checker("a spend by a held height below the upgrade waits for \"Send anyway\":");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -81,6 +82,10 @@ const RCPT = "0x" + "11".repeat(20);
   check(`(2) the next send asks again (${again.code})`, again.code === "HEIGHT_UNCONFIRMED" && submits === before + 1);
   const notSpend = await popup("heldHeight", "exportKey", "pw-held-height");
   check(`(2) heldHeight starts only a spend method (${notSpend.error})`, notSpend.ok === false && /not a spend/.test(String(notSpend.error)));
+  // every method heldHeight takes is one the popup channel routes (called with no arguments: each refuses in its own way)
+  const unrouted = [];
+  for (const m of HELD_SPENDS) { const a = await popup("heldHeight", m); if (a.ok === false && /unknown method/.test(String(a.error))) unrouted.push(m); }
+  check(`(2) every spend heldHeight takes is routed by the popup channel (${HELD_SPENDS.size} methods, unrouted: ${unrouted.join(", ") || "none"})`, unrouted.length === 0 && submits === before + 1);
 }
 // (3)
 {
