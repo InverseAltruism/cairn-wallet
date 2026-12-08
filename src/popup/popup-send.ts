@@ -8,6 +8,7 @@ import { openPanel } from "./popup-panels.js";
 import { resolveRecipient, setNameRow, recipientChecks, repaintOnLift, type Recipient } from "./popup-recipient.js";
 import { CSD_FLOW, teardownReview, armReview, reviewButtons, composeSendWarning, setWarn, runConfirm, watchUncheckedReview, reviewUntouched } from "./popup-sendflow.js";
 import { CSD_CHECK_UI, type NameCheck } from "./popup-namecheck.js";
+import { maxRefusedText } from "./sentences.js";
 
 $("btn-send-t").addEventListener("click", () => { openPanel("send-form"); resetMax(); updateSendEstimate(); });
 
@@ -34,7 +35,7 @@ $("s-max").addEventListener("click", async () => {
   if (seq !== maxSeq || who !== curAddr || ($("send-form") as HTMLElement).hidden) return;
   btn.disabled = false;
   if (amt.disabled) return maxNote(null);
-  if (!r?.ok) return maxNote(`Max is not available: ${String(r?.error ?? "the coins could not be read")}`);
+  if (!r?.ok) return maxNote(maxRefusedText(r));
   if (!(r.amount > 0)) return maxNote(`Nothing to send: the confirmed coins do not cover the ${fmtCsd(SEND_FEE)} fee.`);
   amt.value = formatUnits(String(r.amount), 8);
   updateSendEstimate();

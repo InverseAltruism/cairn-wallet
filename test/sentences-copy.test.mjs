@@ -4,9 +4,9 @@
 // tone outside the three levels fails (1); a submit code or RefusalReason without a key fails (2); a send's refusal
 // without a line fails (4); a signer refusal without its own line fails (8).
 // Run: node --import tsx test/sentences-copy.test.mjs   (offline)
-import { SENTENCES, sentenceKeyOf, sentenceOf, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
+import { SENTENCES, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
-import { KEY_NOT_FOUND, SIGN_FAILED, HEIGHT_UNKNOWN } from "../src/core/signer.ts";
+import { KEY_NOT_FOUND, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN } from "../src/core/signer.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== the wallet's sentences against the copy rule ===");
@@ -90,13 +90,16 @@ check(`(7) [A18] names no age: "${SENTENCES.A18.text}"`, SENTENCES.A18.text === 
 // sends, a page's send in the approval window), a fill, and any other (a merge, a post, a seal, a name action, a page's
 // proposal or attest), each said once; the height's VERIFY_UNAVAILABLE ([SIGN_HEIGHT], by its reason) apart from the
 // coin reads' ([S9], and a fill's engine text, unchanged).
-const SIGNER = [["KEY_NOT_FOUND", { ok: false, sighashMatch: false, ...KEY_NOT_FOUND }, "SIGN_KEY"], ["SIGN_FAILED", { ok: false, sighashMatch: false, ...SIGN_FAILED }, "SIGN_FAILED"], ["the height", { ok: false, sighashMatch: false, ...HEIGHT_UNKNOWN }, "SIGN_HEIGHT"]];
+const SIGNER = [["KEY_NOT_FOUND", { ok: false, sighashMatch: false, ...KEY_NOT_FOUND }, "SIGN_KEY"], ["KEY_NOT_FOUND with no phrase", { ok: false, sighashMatch: false, ...NO_PHRASE }, "SIGN_KEY_NO_PHRASE"], ["SIGN_FAILED", { ok: false, sighashMatch: false, ...SIGN_FAILED }, "SIGN_FAILED"], ["the height", { ok: false, sighashMatch: false, ...HEIGHT_UNKNOWN }, "SIGN_HEIGHT"]];
 for (const [name, r, key] of SIGNER) for (const flow of ["send", "fill", "other"]) {
   const o = refusedCopy(r, "transaction", flow);
   check(`(8) ${name} in ${flow === "other" ? "another flow" : `a ${flow}`}: "${o.text}"`, o.key === key && o.text === SENTENCES[key].text && (o.text.match(/nothing was sent/gi) ?? []).length === 1 && !/Try again, or see Details/.test(o.text));
 }
 check("(8) KEY_NOT_FOUND says what the wallet knows and asks for no retry", SENTENCES.SIGN_KEY.text === "This wallet could not find this address's new key, so nothing was sent." && !/try again/i.test(SENTENCES.SIGN_KEY.text));
-check("(8) the engine's texts are clauses, as every other engine text", [KEY_NOT_FOUND, SIGN_FAILED, HEIGHT_UNKNOWN].every((x) => /^[a-z]/.test(x.error) && !/\.$/.test(x.error)));
+check("(8) a vault with no phrase: the same line, Details that name no phrase", SENTENCES.SIGN_KEY_NO_PHRASE.text === SENTENCES.SIGN_KEY.text && /no recovery phrase/.test(SENTENCES.SIGN_KEY_NO_PHRASE.details) && !/phrase makes/.test(SENTENCES.SIGN_KEY_NO_PHRASE.details));
+check("(8) Max refused for the height: the height's own line", maxRefusedText({ ok: false, ...HEIGHT_UNKNOWN }) === SENTENCES.SIGN_HEIGHT.text);
+check("(8) honest: Max refused for anything else keeps its engine words", maxRefusedText({ ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch your coins" }) === "Max is not available: couldn't fetch your coins");
+check("(8) the engine's texts are clauses, as every other engine text", [KEY_NOT_FOUND, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN].every((x) => /^[a-z]/.test(x.error) && !/\.$/.test(x.error)));
 // paired: the coin reads' VERIFY_UNAVAILABLE keeps [S9] outside a fill and the engine's text in one
 const coins = { ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment" };
 check("(8) honest: VERIFY_UNAVAILABLE without the height's reason is [S9] in a send and elsewhere, the engine's text in a fill", refusedCopy(coins, "transaction", "send").key === "S9" && refusedCopy(coins, "merge").key === "S9" && refusedCopy(coins, "transaction", "fill").key === undefined);

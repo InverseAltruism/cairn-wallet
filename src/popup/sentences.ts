@@ -92,6 +92,8 @@ export const SENTENCES = {
   // The signer's refusals (core/signer.ts), none of them reachable while no fork height is named. Not in the sheet:
   // drafts for the owner's signature.
   SIGN_KEY: { text: "This wallet could not find this address's new key, so nothing was sent.", tone: "red", details: "KEY_NOT_FOUND: the address is bound to a new key, and none of the first 20 keys this wallet's recovery phrase makes for it matches." },
+  // [SIGN_KEY] for a vault with no recovery phrase (its keys imported): the same line, its own Details.
+  SIGN_KEY_NO_PHRASE: { text: "This wallet could not find this address's new key, so nothing was sent.", tone: "red", details: "KEY_NOT_FOUND: the address is bound to a new key, and this wallet holds no recovery phrase to make it from (its keys were imported)." },
   SIGN_FAILED: { text: "This payment could not be signed, so nothing was sent.", tone: "red", details: "SIGN_FAILED: the signer stopped, or the wallet's own check of the new signature did not pass." },
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
@@ -148,6 +150,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
   if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? "R4_PRICE" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
+  if (code === "KEY_NOT_FOUND" && reason === "NO_PHRASE") return "SIGN_KEY_NO_PHRASE";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;
   // S12 names the cap, so a FEE_CAP without one (none reaches a send) reads as R1
@@ -163,6 +166,13 @@ export function sentenceOf(key: SentenceKey, code?: unknown, vars: Vars = {}): S
   return { ...s, text: fill(s.text), details: typeof code === "string" && CODE_SHAPE.test(code) ? `${details} (${code})` : details };
 }
 const CODE_SHAPE = /^[A-Z][A-Z0-9_]{0,47}$/;
+
+/** The send sheet's note when Max is refused: the height refusal's own line ([SIGN_HEIGHT]), else the engine's words
+ *  after "Max is not available: ". */
+export function maxRefusedText(r: { code?: unknown; reason?: unknown; error?: unknown } | null | undefined): string {
+  if (sentenceKeyOf(r) === "SIGN_HEIGHT") return SENTENCES.SIGN_HEIGHT.text;
+  return `Max is not available: ${String(r?.error ?? "the coins could not be read")}`;
+}
 
 /** A send review's name line, by the copy sheet's tags. A11_SOLE (one server's own records alone proved the address) and
  *  A13_LOW (fewer than NAME_SAFE_DEPTH confirmations) keep their own texts of today until the sheet's words are signed. */

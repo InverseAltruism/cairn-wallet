@@ -507,7 +507,7 @@ function allSkippedText(by: { ghost: number; horizon: number; unrep: number }, s
   return `none of your coins can be checked against the chain: ${parts.join("; ")}. Nothing was signed`;
 }
 // `truncated`: the node listed only its largest coins, so `eligible` counts those and the address holds more.
-export type MaxSend = { ok: true; amount: number; fee: number; inputs: number; eligible: number; skipped: number; capped: boolean; truncated: boolean } | { ok: false; error: string; code: string };
+export type MaxSend = { ok: true; amount: number; fee: number; inputs: number; eligible: number; skipped: number; capped: boolean; truncated: boolean } | { ok: false; error: string; code: string; reason?: SignRefusal["reason"] };
 // `addr` is the account's address, never a key; `at` the spend's next block and H (spendAtOf), as the send reads them.
 export async function maxSendable(rpc: string, addr: string, fee: number, at: Promise<SpendAt | SignRefusal> = Promise.resolve(NO_H)): Promise<MaxSend> {
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", code: "BAD_FEE" };
@@ -532,7 +532,7 @@ export async function maxSendable(rpc: string, addr: string, fee: number, at: Pr
     if (eligible === 0 && skipped === 0 && found.code === "INSUFFICIENT") return { ok: true, amount: 0, fee, inputs: 0, eligible: 0, skipped: 0, capped: false, truncated };
     if (eligible === 0 && skipped > 0) return { ok: false, error: allSkippedText(skippedBy, skipped), code: found.code };
     if (found.code === "INSUFFICIENT") return { ok: false, error: "your coins are worth less on the chain than the node reports, so no amount can be worked out. Nothing was signed", code: "INSUFFICIENT" };
-    return { ok: false, error: found.error, code: found.code };
+    return { ok: false, error: found.error, code: found.code, ...(found.reason ? { reason: found.reason } : {}) };
   }
   if (target <= fee) return { ok: true, amount: 0, fee, inputs: 0, eligible, skipped, capped: false, truncated };
   const sv = await selectVerified(rpc, addr, target, verified, at);

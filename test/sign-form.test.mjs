@@ -149,7 +149,7 @@ try {
     kw.keyBinding = () => binding;
     await kw.importKey(deriveAccount(PHRASE, 0).privkey, "super-secret-pw");
     const rk = await kw.send(RCPT, 5e8, 1e6);
-    check(`(3) honest: an unlocked vault with no phrase: KEY_NOT_FOUND, nothing submitted (${rk.code})`, rk.ok === false && rk.code === "KEY_NOT_FOUND" && k.submits.length === 0);
+    check(`(3) honest: an unlocked vault with no phrase: KEY_NOT_FOUND, its reason NO_PHRASE, nothing submitted (${rk.code}, ${rk.reason})`, rk.ok === false && rk.code === "KEY_NOT_FOUND" && rk.reason === "NO_PHRASE" && k.submits.length === 0);
   }
   // (4) the engine's own call shape with a spender whose signer the test controls
   {
@@ -222,7 +222,7 @@ try {
       const rh = await huge.w.send(RCPT, 5e8, 1e6);
       check(`(6) /tip at ${top}: refused with nothing signed (${rh.code})`, rh.ok === false && rh.code === "VERIFY_UNAVAILABLE" && rh.reason === "HEIGHT" && huge.s.submits.length === 0);
       const mx = await huge.w.maxSendable(1e6);
-      check(`(6) /tip at ${top}: Max refuses with the height refusal (${mx.code})`, mx.ok === false && mx.code === "VERIFY_UNAVAILABLE");
+      check(`(6) /tip at ${top}: Max refuses with the height refusal (${mx.code}, ${mx.reason})`, mx.ok === false && mx.code === "VERIFY_UNAVAILABLE" && mx.reason === "HEIGHT");
       const heldTop = await walletAt({ h: H, coins: two(), held: top, bound: () => binding });
       const rt = await heldTop.w.send(RCPT, 5e8, 1e6);
       check(`(6) no tip read, the held tip at ${top}: refused with nothing signed (${rt.code})`, rt.ok === false && rt.code === "VERIFY_UNAVAILABLE" && heldTop.s.submits.length === 0);

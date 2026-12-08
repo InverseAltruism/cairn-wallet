@@ -14,8 +14,9 @@ export type Binding = { readonly commitment: string };
 /** How one transaction is signed: its signer, and the commitment a new-form area must carry (null for the old form). */
 export type Signing = { readonly signer: TxSigner; readonly commitment: string | null };
 /** A refusal before anything is signed. `reason` "HEIGHT" marks the VERIFY_UNAVAILABLE of an unread next block, so the
- *  popup words it apart from the coin reads that code also covers (sentences.ts sentenceKeyOf). */
-export type SignRefusal = { code: string; error: string; reason?: "HEIGHT" };
+ *  popup words it apart from the coin reads that code also covers; "NO_PHRASE" a KEY_NOT_FOUND of a vault with no
+ *  recovery phrase, whose Details differ (sentences.ts sentenceKeyOf). */
+export type SignRefusal = { code: string; error: string; reason?: "HEIGHT" | "NO_PHRASE" };
 
 /** What a spend captures before its first await: the address whose coins it spends and where its change goes. */
 export interface Spender {
@@ -48,6 +49,7 @@ export interface SpenderHost {
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
 export const HEIGHT_UNKNOWN: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "HEIGHT", error: "couldn't read the chain's height, which decides how this payment is signed; nothing was signed, try again in a moment" };
+export const NO_PHRASE: SignRefusal = { code: "KEY_NOT_FOUND", reason: "NO_PHRASE", error: "this wallet holds no recovery phrase to make this address's new key from; nothing was signed" };
 export const LOCKED: SignRefusal = { code: "WALLET_LOCKED", error: "the wallet locked before this payment was signed; nothing was signed" };
 export const SIGN_FAILED: SignRefusal = { code: "SIGN_FAILED", error: "this payment could not be signed; nothing was sent" };
 /** The generations of an address's kind-2 key searched for a binding's commitment. */
@@ -107,7 +109,7 @@ export function spenderOf(priv: string, host?: SpenderHost): Spender {
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
       if (!bound) return { signer: curveSigner(priv), commitment: null };
       const seed = host?.seed() ?? null;
-      if (!seed) return host?.locked() ? LOCKED : KEY_NOT_FOUND;
+      if (!seed) return host?.locked() ? LOCKED : NO_PHRASE;
       let key: SlhKeyPair | null;
       try { key = keyFor(seed, addr, bound.commitment); } finally { seed.fill(0); }
       if (!key) return KEY_NOT_FOUND;
