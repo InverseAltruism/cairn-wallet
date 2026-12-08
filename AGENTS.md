@@ -281,11 +281,11 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
   renderer and its chain check, icons.
 - `src/background.ts`: the MV3 service worker (the unlocked key, the dApp approval queue, per-origin consent, the
   method allowlist, auto-lock). `src/content.ts`, `src/inpage.ts`: the frozen `window.cairn` provider and its relay.
-- `src/core/`: keys (`keystore.ts`, `account.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`), the
-  `Wallet` class and its sign flows (`wallet.ts`), the signed fields per request (`signfields.ts`), offer fills
-  (`fillpreflight.ts`, `fillspv.ts`), name verification and SPV (`names.ts`, `namespv.ts`, `spvbind.ts`, the header
-  store and the anchor table), history and sealed claims (`history.ts`, `claims.ts`), CairnX record builders
-  (`cairnx.ts`), endpoints and sign-in rules.
+- `src/core/`: keys (`keystore.ts`, `account.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
+  `coinverify.ts` and `txvalidate.ts`), the `Wallet` class and its sign flows (`wallet.ts`), the signed fields per
+  request (`signfields.ts`), offer fills (`fillpreflight.ts`, `fillspv.ts`), name verification and SPV (`names.ts`,
+  `namespv.ts`, `spvbind.ts`, the header store and the anchor table), history and sealed claims (`history.ts`,
+  `claims.ts`), CairnX record builders (`cairnx.ts`), endpoints and sign-in rules.
 - `src/popup/`: `popup.ts` and one `popup-*.ts` module per view, `approve.ts` (the clear-signing window),
   `clearsign.ts` (pure formatters). `tiles.ts` draws the Cairn mark only for the pinned CAIRN deploy.
 - `src/vendor/`: the csd-sdk bundle, and cairn-ui (avatar, theme, fonts, logos; the mark's one home is `mark.svg`)

@@ -657,15 +657,15 @@ the fast-path guard in `background.ts` + the positive whitelist in `resolvePendi
 parameters the wallet would refuse at signing (a nonce that is not 8 or more letters and digits, a domain or URI of
 another site, an over-long or multi-line field) is answered `BAD_REQUEST` before it is queued, so no window asks the
 user to approve something that cannot be signed (test/siwc-prequeue.test.mjs). A proposal or a seal is checked the
-same way, by the function the signer refuses it with (`node.ts` `proposeRefusal`, `signfields.ts` `sealFields`): a
+same way, by the function the signer refuses it with (`txvalidate.ts` `proposeRefusal`, `signfields.ts` `sealFields`): a
 malformed payload hash or expiry, a domain or URI that is not a string, has an unpaired surrogate or is past the
 network's byte cap, a fee that is not an integer from the network's 0.25 CSD proposal minimum to the 100 CSD cap,
 outputs the signer refuses (the zero address included), a seal claim or domain of the wrong type. A send and a fill
-are checked by the checks their signer runs before it selects a coin (`node.ts` `sendRefusal`, `fillpreflight.ts`
+are checked by the checks their signer runs before it selects a coin (`txvalidate.ts` `sendRefusal`, `fillpreflight.ts`
 `fillRefusal`): an output that is not an object, more outputs than the signer takes (500 on a send, 100 on a fill), an
 address or amount it refuses (a decimal-string `amount` included), the zero address, a fee that is not an integer
 number above zero and at most 100 CSD, a fill target that is not a txid. An attest is checked by the same engine checks
-(`node.ts` `attestRefusal`: a proposalId that is not a txid, a fee outside those bounds), or as a fill at the token-fill
+(`txvalidate.ts` `attestRefusal`: a proposalId that is not a txid, a fee outside those bounds), or as a fill at the token-fill
 confidence, and a reveal's txid must be a string. Across these methods an id or address must be a string and a score
 or confidence must not be an object or a list (`signfields.ts`): JSON objects and lists made `String()` and
 `Number()` throw or read a list as its one element, in the window and in the codec. Such a request is answered
@@ -758,7 +758,7 @@ One domain is refused outright: `csd.key`, the topic of the network's planned ke
 change, from its switch-on height an address with a key record is spent only with the key the record commits to and
 its old key signs nothing for it, and before that height the first valid key record an address makes is the one that
 counts, so a later one cannot undo it. A site that got the wallet to sign a proposal there committing to the site's
-key would own the address, and everything it holds, from that height. The signer (`node.ts` `keyRecordRefusal`, which
+key would own the address, and everything it holds, from that height. The signer (`txvalidate.ts` `keyRecordRefusal`, which
 `proposeRefusal` runs first) refuses every proposal in that domain, whatever its text, hash or expiry, from a page and
 from the popup's post and seal; the popup's post and seal refuse it before any request. A seal's domain is trimmed
 before it is signed (`signfields.ts` `sealFields`), so a seal whose domain is `csd.key` once trimmed is a proposal in

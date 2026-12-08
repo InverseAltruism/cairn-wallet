@@ -2,6 +2,7 @@
 // reads it back; nothing here signs.
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
+import { opKey } from "./coinverify.js";
 import { firstAnswer, mainBase } from "./hosts.js";
 import { TIP_HIGH_KEY, DIP_START_KEY, dipStartOf, tipHighClass, beforeOf, tipHighTransition, type Allowed, type Before, type DipStart, type StoredHigh } from "./tiphigh.js";
 import { DEFAULT_RPC } from "./sources.js";
@@ -509,7 +510,7 @@ export class TxHistory {
     if (![...states.values()].some((st) => st.state === "unknown")) return { tip: t, states, mined: null, from, proven, before: { kind: "read" }, origin: host };
     const list = await node.confirmedUtxos(host, addr);
     const live = (list?.utxos || []).filter((u) => u && u.txid != null);
-    const mined = list ? { ops: new Set(live.map((u) => node.opKey(u.txid, u.vout))), txids: new Set(live.map((u) => String(u.txid).toLowerCase())), complete: list.complete } : null;
+    const mined = list ? { ops: new Set(live.map((u) => opKey(u.txid, u.vout))), txids: new Set(live.map((u) => String(u.txid).toLowerCase())), complete: list.complete } : null;
     return { tip: t, states, mined, from, proven, before: { kind: "read" }, origin: host };
   }
   // The dip start kept outside local storage (DIP_START_KEY); `undefined` until this worker has read it once.

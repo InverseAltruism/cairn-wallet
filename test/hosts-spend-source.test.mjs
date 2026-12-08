@@ -2,7 +2,7 @@
 // asked for every selected coin's source, and its selection, then the whole-spend retry on the other default where the
 // pending-spend guard allows it, run exactly as before. Only where that would refuse on a source H answered with a
 // horizon (503 SCAN_HORIZON) or a transient (VERIFY_HORIZON, VERIFY_UNAVAILABLE) is H's selection made again with those
-// coins asked of the other hosts in the account order (node.ts lastResort, verifyInputValues, askHosts "proven"); a body
+// coins asked of the other hosts in the account order (coinverify.ts lastResort, verifyInputValues, askHosts "proven"); a body
 // counts only when it recomputes to the outpoint's txid. H's known replies are handed to askHosts as busy (no window
 // moves); a host that fails a source read by not working is asked for no further source in that spend.
 //   RED-FIRST on 178b87fd: (4) A1 holds a pending spend, one source a horizon: sent; (4t) the same with a 502, then a

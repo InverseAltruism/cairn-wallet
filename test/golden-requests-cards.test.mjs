@@ -46,7 +46,7 @@ const digest = createHash("sha256").update(JSON.stringify(acted)).digest("hex");
 check(`what the window and the signer act on is unchanged (digest ${digest})`, digest === "ce7804fcf84555bfb1bc2da7b36a1f59b03d26f3b022a54cfb417af06131366a");
 
 // Through the real background's queue: every call, sent from the wallet's own origin, is queued and opens the window
-// (none is refused before queueing by the checks the signer shares, src/core/node.ts proposeRefusal and signfields.ts
+// (none is refused before queueing by the checks the signer shares, src/core/txvalidate.ts proposeRefusal and signfields.ts
 // sealFields), then rejected so the next one fits under the queue caps.
 //   RED-FIRST: lower proposeRefusal's output cap to 0 and every golden proposal with a treasury output is refused here.
 {

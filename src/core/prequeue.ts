@@ -1,6 +1,6 @@
 // The checks a page's request passes before background.ts queues it and opens the approval window.
 import { attestRequestRefusal, fillRefusal } from "./fillpreflight.js";
-import { keyRecordRefusal, proposeFeeRefusal, proposeRefusal, sendRefusal } from "./node.js";
+import { keyRecordRefusal, proposeFeeRefusal, proposeRefusal, sendRefusal } from "./txvalidate.js";
 import { attestFields, fillFields, proposeFields, revealFields, sealFields, sendFields } from "./signfields.js";
 import { siwcParamsRefusal } from "./siwcparams.js";
 

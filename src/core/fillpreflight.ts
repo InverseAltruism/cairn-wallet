@@ -1,7 +1,8 @@
 // The fill preflight: what the wallet checks before it signs an offer fill (fillOffer, and an attest at the
 // token-fill confidence). It reads the offer and the chain through the wallet (FillPreflightIo) and returns a
 // refusal, or null to sign. Nothing here signs or records.
-import { attestRefusal, fillTxRefusal, type SubmitResult } from "./node.js";
+import type { SubmitResult } from "./node.js";
+import { attestRefusal, fillTxRefusal } from "./txvalidate.js";
 import { cairnxTradeFee, fillIsSafe, isTicker, hasLiveClaim, requiredFillOutputs, verifyFillSpv, bindOfferTerms, fmtCsd, FEE_BPS, FEE_BPS_V16, V16_HEIGHT, TREASURY_ADDR } from "./cairnx.js";
 import { fclaimHoldEnd, offerExpiryHeightOf, offerFillTooLate, LEGACY_HOLD_SUNSET_HEIGHT, type OfferState, type FillSpvIo, type FillVerdict } from "../vendor/cairnx-spv.js";
 import { BodyMismatchError } from "./spvbind.js";
@@ -109,7 +110,7 @@ function outputValueRefusal(outputs: readonly unknown[]): FillRefusal | null {
 }
 /** Why the signer refuses a page's fill on its parameters alone (`f` is signfields.ts fillFields), or null: a score or
  *  confidence that is not a scalar (wallet.ts fillOffer), the preflight's checks that read nothing, then the engine's
- *  (node.ts fillTxRefusal). background.ts asks it before it queues a fillOffer or an attest signed as a fill, so the
+ *  (txvalidate.ts fillTxRefusal). background.ts asks it before it queues a fillOffer or an attest signed as a fill, so the
  *  window does not open for a fill the signer refuses on its parameters alone (test/send-fill-prequeue.test.mjs). */
 export function fillRefusal(f: { proposalId: unknown; outputs: readonly unknown[]; fee: unknown; shape?: string }): { code: string; error: string } | null {
   if (f.shape) return { code: "BAD_REQUEST", error: f.shape };
@@ -118,7 +119,7 @@ export function fillRefusal(f: { proposalId: unknown; outputs: readonly unknown[
 }
 /** Why the signer refuses a page's attest on its parameters alone, or null: as a fill (fillRefusal) at the token-fill
  *  confidence, else a score or confidence that is not a scalar (wallet.ts attest), then the engine's checks
- *  (node.ts attestRefusal). background.ts asks it before it queues an attest. */
+ *  (txvalidate.ts attestRefusal). background.ts asks it before it queues an attest. */
 export function attestRequestRefusal(a: AttestFields): { code: string; error: string } | null {
   if (a.route === "fill") return fillRefusal(a.fill);
   return a.shape ? { code: "BAD_REQUEST", error: a.shape } : attestRefusal(a);

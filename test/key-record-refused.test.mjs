@@ -21,7 +21,7 @@
 //      spelling) do not get the key code.
 //   RED-FIRST: on 73e4913 (before the check) every topic row of sections 1 and 2 fails: the request queues or signs,
 //   or is refused with another code (BAD_REQUEST for a malformed hash, the fee's code for a seal with fee 0). The seal
-//   with an empty claim and the list-domain rows pass there too, as do sections 3 and 4. Make node.ts keyRecordRefusal return null and those rows fail again; drop its
+//   with an empty claim and the list-domain rows pass there too, as do sections 3 and 4. Make txvalidate.ts keyRecordRefusal return null and those rows fail again; drop its
 //   call from prequeue.ts's sealClaim case and the page's seal rows fail; check the fee there before the topic and the
 //   fee-0 seal rows fail; compare with == and the list-domain row fails; drop the early check from Wallet.sealClaim or
 //   Wallet.cairnPost and its offline row fails.

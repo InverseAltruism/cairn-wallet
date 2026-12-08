@@ -28,6 +28,7 @@ import { checker } from "./helpers/check.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
 import { PRIV } from "./helpers/fillworld.mjs";
 import * as node from "../src/core/node.ts";
+import * as txvalidate from "../src/core/txvalidate.ts";
 import { sendFields, fillFields } from "../src/core/signfields.ts";
 import * as fillpreflight from "../src/core/fillpreflight.ts";
 
@@ -180,7 +181,7 @@ for (const [label, method, params, want, via] of TABLE) {
   const locked = await answers();
   check(`3. refused with no fetch and no storage read (${JSON.stringify(unlocked.map((a) => [a.fetched, a.read]))})`, unlocked.every((a) => a.reply?.code === "BAD_REQUEST" && a.fetched === 0 && a.read === 0));
   check("3. a locked wallet gets the same answers as an unlocked one", JSON.stringify(locked.map((a) => a.reply)) === JSON.stringify(unlocked.map((a) => a.reply)) && locked.every((a) => a.fetched === 0 && a.read === 0));
-  const sr = node.sendRefusal?.(sendFields({ outputs: [null] })), fr = fillpreflight.fillRefusal?.(fillFields({ proposalId: ID, outputs: [null] }));
+  const sr = txvalidate.sendRefusal?.(sendFields({ outputs: [null] })), fr = fillpreflight.fillRefusal?.(fillFields({ proposalId: ID, outputs: [null] }));
   check(`3. the checks are synchronous functions of the parameters (${JSON.stringify([sr?.code, fr?.code])})`, typeof sr?.then === "undefined" && sr?.code === "BAD_OUTPUTS" && typeof fr?.then === "undefined" && fr?.code === "BAD_OUTPUTS");
   await popup("unlock", "pw-send-fill-prequeue"); await settle();
   for (const p of await pending()) await popup("resolve", p.id, false);   // nothing is queued here unless a check regressed
