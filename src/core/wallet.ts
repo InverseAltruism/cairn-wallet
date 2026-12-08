@@ -9,7 +9,7 @@ import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
-import { spenderOf, type Binding, type Spender, type SpenderHost } from "./signer.js";
+import { spendContext, spenderOf, type Binding, type Spender, type SpenderHost } from "./signer.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
 import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
@@ -167,6 +167,8 @@ export class Wallet {
   keyBinding: (addr: string) => Binding | null = () => null;
   private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h, signingH: (held) => this.forkRules.signingH(this.rpc, held),
     heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts, binding: (a) => this.keyBinding(a) };
+  // The height context alone, with no key: the merge's preview and Max read the spend height through it.
+  private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost) };
   /** The rules reads syncSpv starts, one after another; reset waits for the one in flight, and a test for any. */
   forkRulesRun: Promise<void> = Promise.resolve();
   // The rules read's gate (RULES_READ_KEY in chrome.storage.session, in memory without one): whether this unlock read
@@ -935,9 +937,9 @@ export class Wallet {
     await this.hist.maybeRecord(hk, r, { type: "consolidate", merged: r.merged, amount: r.total, fee });
     return r;
   }
-  consolidatePreview(fee = 1_000_000, forMerge = false) { const { spender } = this.captureSigner(); return node.consolidatePreview(this.rpc, spender.addr, fee, forMerge, node.spendAtOf(this.rpc, spender)); }
+  consolidatePreview(fee = 1_000_000, forMerge = false) { return node.consolidatePreview(this.rpc, this.addr(), fee, forMerge, node.spendAtOf(this.rpc, this.spendHeight)); }
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
-  maxSendable(fee: number) { const { spender } = this.captureSigner(); return node.maxSendable(this.rpc, spender.addr, Number(fee), node.spendAtOf(this.rpc, spender)); }
+  maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee), node.spendAtOf(this.rpc, this.spendHeight)); }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
   // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host,

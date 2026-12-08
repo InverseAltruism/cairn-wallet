@@ -88,23 +88,29 @@ function keyFor(seed: Uint8Array, addr: string, commitment: string): SlhKeyPair 
   return null;
 }
 
+/** A spend's height context (Spender.context) from `host`, which holds no key: what the merge's preview and Max read
+ *  without a spender. No host: the old form's context, no height read. */
+export function spendContext(host?: SpenderHost): Spender["context"] {
+  return async (tip) => {
+    if (!host || host.namedH() === null) return NO_H;
+    const held = host.heldTip();
+    const h = host.signingH(held);
+    if (h === null) return NO_H;
+    const fromHeld = nextHeightOf(held) || null;
+    const read = await tip().then((t) => nextHeightOf(t) || null, () => null);
+    if (read !== null) return { next: Math.max(read, fromHeld ?? read), h };
+    // With no tip read, the held tip decides only from H: a light client synced below it does not show how far the
+    // network has gone since.
+    return fromHeld !== null && fromHeld >= h ? { next: fromHeld, h } : HEIGHT_UNKNOWN;
+  };
+}
+
 /** The spender of a wallet account. A key alone (`host` absent) signs the old form and reads no height. */
 export function spenderOf(priv: string, host?: SpenderHost): Spender {
   const addr = addrFromPriv(priv);
   return {
     addr,
-    async context(tip) {
-      if (!host || host.namedH() === null) return NO_H;
-      const held = host.heldTip();
-      const h = host.signingH(held);
-      if (h === null) return NO_H;
-      const fromHeld = nextHeightOf(held) || null;
-      const read = await tip().then((t) => nextHeightOf(t) || null, () => null);
-      if (read !== null) return { next: Math.max(read, fromHeld ?? read), h };
-      // With no tip read, the held tip decides only from H: a light client synced below it does not show how far the
-      // network has gone since.
-      return fromHeld !== null && fromHeld >= h ? { next: fromHeld, h } : HEIGHT_UNKNOWN;
-    },
+    context: spendContext(host),
     signing(at) {
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
       if (!bound) return { signer: curveSigner(priv), commitment: null };
