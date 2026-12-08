@@ -37,14 +37,18 @@ export interface SpenderHost {
   heldTip(): number | null;
   /** H for signing at a verified tip (forkrules.ts signingH). */
   signingH(heldTip: number | null): number | null;
-  /** The 64-byte BIP-39 seed of the vault's phrase, a fresh copy the caller zeroes; null for a vault with no phrase. */
+  /** The 64-byte BIP-39 seed of the vault's phrase, a fresh copy the caller zeroes; null for a vault with no phrase and
+   *  while the wallet is locked. */
   seed(): Uint8Array | null;
+  /** Whether the wallet is locked now (a lock after the spend began drops the seed). */
+  locked(): boolean;
   /** The address's binding, or null when it has none. */
   binding(addr: string): Binding | null;
 }
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
 export const HEIGHT_UNKNOWN: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "HEIGHT", error: "couldn't read the chain's height, which decides how this payment is signed; nothing was signed, try again in a moment" };
+export const LOCKED: SignRefusal = { code: "WALLET_LOCKED", error: "the wallet locked before this payment was signed; nothing was signed" };
 export const SIGN_FAILED: SignRefusal = { code: "SIGN_FAILED", error: "this payment could not be signed; nothing was sent" };
 /** The generations of an address's kind-2 key searched for a binding's commitment. */
 export const KEY_GENERATIONS = 20;
@@ -103,7 +107,7 @@ export function spenderOf(priv: string, host?: SpenderHost): Spender {
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
       if (!bound) return { signer: curveSigner(priv), commitment: null };
       const seed = host?.seed() ?? null;
-      if (!seed) return KEY_NOT_FOUND;
+      if (!seed) return host?.locked() ? LOCKED : KEY_NOT_FOUND;
       let key: SlhKeyPair | null;
       try { key = keyFor(seed, addr, bound.commitment); } finally { seed.fill(0); }
       if (!key) return KEY_NOT_FOUND;

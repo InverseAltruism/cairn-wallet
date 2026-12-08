@@ -166,7 +166,7 @@ export class Wallet {
   /** An address's key record (signer.ts Binding); W4's key state answers it, and until then no address is bound. */
   keyBinding: (addr: string) => Binding | null = () => null;
   private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h, signingH: (held) => this.forkRules.signingH(this.rpc, held),
-    heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), binding: (a) => this.keyBinding(a) };
+    heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts, binding: (a) => this.keyBinding(a) };
   /** The rules reads syncSpv starts, one after another; reset waits for the one in flight, and a test for any. */
   forkRulesRun: Promise<void> = Promise.resolve();
   // The rules read's gate (RULES_READ_KEY in chrome.storage.session, in memory without one): whether this unlock read

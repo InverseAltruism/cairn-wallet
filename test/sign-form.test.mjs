@@ -5,7 +5,8 @@
 //   (2) one block below H, and from H for an unbound address, the same send submits the bytes of the send with H null;
 //       the next block is the higher of the `/tip` answer and the held tip, plus 1, whichever source is higher.
 //   (3) a stale key cache: after the binding moves to generation 1 the next send finds it and signs with it; a binding
-//       no key of the phrase's first 20 generations makes refuses KEY_NOT_FOUND with nothing submitted.
+//       no key of the phrase's first 20 generations makes refuses KEY_NOT_FOUND with nothing submitted, and so does a
+//       vault with no phrase; a lock during the spend refuses WALLET_LOCKED.
 //   (4) the wallet's own check before a submit: a new-form area whose signature does not verify, whose key commits to
 //       another key, or whose later input is not the same form refuses SIGN_FAILED with nothing submitted; the honest
 //       signer's areas pass on the same call.
@@ -132,6 +133,23 @@ try {
     const r2 = await w.send(RCPT, 1e8, 1e6);
     check(`(3) a binding no key of the phrase makes: KEY_NOT_FOUND, nothing submitted (${r2.code}, ${Date.now() - t0} ms)`, r2.ok === false && r2.code === "KEY_NOT_FOUND" && s.submits.length === 1);
     binding = { commitment: c0 };
+  }
+  // (3) a lock while the spend reads its coins: WALLET_LOCKED, not KEY_NOT_FOUND; a vault with no phrase: KEY_NOT_FOUND
+  {
+    const { w, s } = await walletAt({ h: H, coins: two(), tipHeight: H, bound: () => binding });
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { if (String(url).includes("/utxos/")) void w.lock(); return inner(url, init); };
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(3) the wallet locked during the coin read: WALLET_LOCKED, nothing submitted (${r.code})`, r.ok === false && r.code === "WALLET_LOCKED" && s.submits.length === 0);
+    const k = stub(two(), H);
+    globalThis.fetch = k.fetch;
+    const store = memoryStore(), kw = new Wallet(store);
+    kw.forkRules = new ForkRules(store, { release: { h: H, k: K } });
+    kw.nameSpvForTest = { heldTip: () => null };
+    kw.keyBinding = () => binding;
+    await kw.importKey(deriveAccount(PHRASE, 0).privkey, "super-secret-pw");
+    const rk = await kw.send(RCPT, 5e8, 1e6);
+    check(`(3) honest: an unlocked vault with no phrase: KEY_NOT_FOUND, nothing submitted (${rk.code})`, rk.ok === false && rk.code === "KEY_NOT_FOUND" && k.submits.length === 0);
   }
   // (4) the engine's own call shape with a spender whose signer the test controls
   {
