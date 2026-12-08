@@ -10,7 +10,8 @@
 //       signer's areas pass on the same call.
 //   (5) selection by height: from H a block reward with 99 confirmations is not spent and one with 100 is; below H and
 //       with H null one with 99 is.
-//   (6) with H named and no height readable (the tip read fails, the light client holds none) nothing is signed.
+//   (6) with H named and no height readable (the tip read fails or answers no height, the light client holds none)
+//       nothing is signed; a `/tip` answer that is not a height does not hide the held tip.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
 // Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the later areas left in the old
@@ -162,6 +163,14 @@ try {
     const { w, s } = await walletAt({ h: H, coins: two(), bound: () => binding });
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(6) H named, no height readable: refused with nothing signed (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && /height/.test(r.error ?? "") && s.submits.length === 0);
+    for (const body of [{ height: "abc" }, {}]) {
+      const none = await walletAt({ h: H, coins: two(), tipHeight: body, bound: () => binding });
+      const rn = await none.w.send(RCPT, 5e8, 1e6);
+      check(`(6) /tip answers ${JSON.stringify(body)}, no held tip: refused with nothing signed (${rn.code})`, rn.ok === false && rn.code === "VERIFY_UNAVAILABLE" && none.s.submits.length === 0);
+      const held = await walletAt({ h: H, coins: two(), tipHeight: body, held: H + 5, bound: () => binding });
+      const rh = await held.w.send(RCPT, 5e8, 1e6);
+      check(`(6) /tip answers ${JSON.stringify(body)}, the held tip at H + 5: the new form on the held tip (${rh.ok ? "ok" : rh.code})`, rh.ok === true && areasOf(held.s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
+    }
   }
   // (7)
   for (const headers of ["503", "hang"]) {

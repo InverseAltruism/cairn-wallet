@@ -7,6 +7,7 @@ import { addrFromPriv, buildScriptSig, signSighash, sighash as codecSighash, typ
 import { deriveKey, parseSigArea, slhTxSigner, verifyTxDigest, KIND_ADDRESS, type SlhKeyPair } from "../vendor/csd-slh.js";
 import { keyCommitment, type TxSigner } from "../vendor/cairnx-spv.js";
 import { NO_H, type SpendAt } from "./coinverify.js";
+import { heightOf } from "./chainbound.js";
 
 /** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state). */
 export type Binding = { readonly commitment: string };
@@ -18,7 +19,8 @@ export type SignRefusal = { code: string; error: string };
 export interface Spender {
   readonly addr: string;
   /** The next block and H for this spend, or HEIGHT_UNKNOWN when H is named and no height could be read. `tip` reads
-   *  the RPC's tip; it is asked only while H is named. */
+   *  the RPC's tip; it is asked only while H is named, and an answer that is not a height (chainbound.ts heightOf)
+   *  counts as none. */
   context(tip: () => Promise<number>): Promise<SpendAt | SignRefusal>;
   /** The signing of a transaction built at `at`, or why it cannot be signed. */
   signing(at: SpendAt): Signing | SignRefusal;
@@ -89,7 +91,7 @@ export function spenderOf(priv: string, host?: SpenderHost): Spender {
     addr,
     async context(tip) {
       if (!host || host.namedH() === null) return NO_H;
-      const fromTip = tip().then((t) => t + 1, () => null);
+      const fromTip = tip().then((t) => { const n = heightOf(t); return n > 0 ? n + 1 : null; }, () => null);
       const held = host.heldTip();
       const h = host.signingH(held);
       if (h === null) return NO_H;
