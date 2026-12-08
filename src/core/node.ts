@@ -406,8 +406,9 @@ export async function sendMany(rpc: string, p: { outputs: { to: string; value: n
 // cannot redirect it), signed locally via the shared signAndSubmit. Selection is SMALLEST-FIRST:
 // the deliberate opposite of send's largest-first cover-`need`; because the point is to retire
 // fragments; up to MAX_TX_INPUTS coins per run, callers re-run to merge the rest (`remaining`).
-// CSD has NO coinbase-maturity rule (verified against consensus params 2026-07-09), so any
-// ≥1-confirmation coin is mergeable. Popup-only (NOT in DAPP_METHODS; a dApp has no business
+// Below H CSD has no coinbase-maturity rule (verified against consensus params 2026-07-09), so any
+// ≥1-confirmation coin is mergeable; from H a block reward needs 100 confirmations (selectInputs at the merge's
+// height, mergeOnHost). Popup-only (NOT in DAPP_METHODS; a dApp has no business
 // restructuring the user's coins; there is nothing to clear-sign that the preview doesn't show).
 // `truncated`: the node cut the coin list, so `remaining` counts the listed coins left and the address holds more.
 export async function consolidate(rpc: string, p: { fee: number }, key: string | Spender): Promise<SubmitResult & { merged?: number; remaining?: number; truncated?: boolean; total?: number }> {
