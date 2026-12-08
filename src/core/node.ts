@@ -3,7 +3,7 @@
 // utxos, assemble the whole tx and compute OUR OWN codec sighash locally, sign it, then POST /tx/submit.
 // We never sign a signing_hash the node handed us, so a malicious/MITM'd RPC cannot steer a signature
 // onto a different transaction. The private key only ever lives in the wallet; nothing here sends it away.
-import { signSighash, buildScriptSig, addrFromPriv, sighash as codecSighash, txid as codecTxid, loginDigest, bytesArr, type App, type Tx } from "./csdtx.js";
+import { signSighash, txid as codecTxid, loginDigest, bytesArr, type App, type Tx } from "./csdtx.js";
 import { fmtCsd } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
@@ -12,7 +12,8 @@ import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
-import { ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, type Balance, type NeedOf, type Selected } from "./coinverify.js";
+import { ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
+import { signTx, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
 import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proportionalFeeCap, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
 
 // Every request here ends at netFetch's timeout (net.ts: 12 s for a read, 20 s for a submit) unless the call names its
@@ -165,7 +166,8 @@ function txToNodeJson(tx: Tx): any {
 // serve; every coin spent is one the selection's host listed, its value verified against its txid. Then the last
 // resort (lastResort); every host still refusing returns the first host's refusal. A spend the first host serves
 // makes firstAnswer's requests exactly.
-async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf, verified: Map<string, number> = new Map()): Promise<Selected> {
+// `at`: the spend's next block and H (Spender.context), read beside the coin list; a refusal there is the selection's.
+async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf, verified: Map<string, number> = new Map(), at: Promise<SpendAt | SignRefusal> = Promise.resolve(NO_H)): Promise<Selected> {
   // The utxo read itself can fail (node down / timeout). Catch it HERE so the failure surfaces as
   // the retryable structured VERIFY_UNAVAILABLE every caller already handles, instead of throwing
   // out of assembleValueTx and landing in the popup's ambiguous "may be in flight" catch branch:
@@ -173,18 +175,20 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
   let first: Awaited<ReturnType<typeof firstAnswer<Balance>>>;
   try { first = await firstAnswer(rpc, (h) => balanceAt(h, addr), accountOrder()); }
   catch { return { error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" }; }
+  const spendAt = await at;
+  if ("code" in spendAt) return spendAt;
   const step = sourceStep(rpc);
-  const refused = await selectOnHost(first.host, first.value, needOf, verified, step);
+  const refused = await selectOnHost(first.host, first.value, needOf, verified, step, spendAt);
   if (!("error" in refused)) return { ...refused, host: first.host };
   if (first.more && await othersMayServe(rpc, addr, first)) for (const { host, answer } of first.later()) {
     let list: Balance;
     try { list = await answer; } catch { continue; }
-    const again = await selectOnHost(host, list, needOf, verified, step);
+    const again = await selectOnHost(host, list, needOf, verified, step, spendAt);
     if (!("error" in again)) return { ...again, host };
   }
   // The last resort, where the base refuses: the first host's selection again with the second step on.
   if (lastResort(step, first.host, refused, first.value.utxos)) {
-    const done = await selectOnHost(first.host, first.value, needOf, verified, step);
+    const done = await selectOnHost(first.host, first.value, needOf, verified, step, spendAt);
     if (!("error" in done)) return { ...done, host: first.host };
   }
   return { ...refused, host: first.host };
@@ -227,17 +231,11 @@ function submitResult(o: SubmitOutcome, localTxid: string): Omit<SubmitResult, "
   return { ok: false, txid: undefined, error, sighashMatch: true, code: "SUBMIT_REJECTED", reason: o.reason };
 }
 
-// Build the FULL tx locally (we set the app ourselves), sign OUR OWN codec sighash,
-// and submit. We never sign a hash a server handed us; so a malicious or MITM'd RPC
-// cannot trick the wallet into signing a different transaction; the node re-derives
-// the same sighash and would reject any tampering anyway.
-// Sign every input with the one whole-tx sighash and submit. All inputs are blanked
-// in the sighash and all belong to this account's single key, so one signature is
-// reused across them. Returns sighashMatch:true because WE computed the sighash.
-async function signAndSubmit(rpc: string, tx: Tx, priv: string): Promise<SubmitResult> {
-  const { sig64, pub33 } = signSighash(codecSighash(tx), priv);
-  const scriptSig = buildScriptSig(sig64, pub33);
-  for (const i of tx.inputs) i.scriptSig = scriptSig;
+// Sign every input over OUR OWN codec sighash of the whole tx (signer.ts signTx), never a hash a server handed us, and
+// submit. Returns sighashMatch:true because WE computed the sighash.
+async function signAndSubmit(rpc: string, tx: Tx, signing: Signing): Promise<SubmitResult> {
+  const refused = signTx(tx, signing);
+  if (refused) return { ok: false, ...refused, sighashMatch: false };
   // The txid leaves out the scriptSig (sha256d over the stripped tx), so it is known before submit and is the
   // answer, not a fallback: a host's echo is only a cross-check of the codec copy, logged and never used (a constant
   // echo would otherwise dedupe later sends out of history and point the explorer link at another transaction).
@@ -307,7 +305,7 @@ async function assembleValueTx(
   outputs: { value: number; scriptPubkey: string }[],
   fee: number,
   app: App,
-  priv: string,
+  key: string | Spender,
   emptyError = "tx would have no outputs",
   beforeSign?: (txid: string) => SubmitResult | null,
 ): Promise<SubmitResult> {
@@ -323,9 +321,10 @@ async function assembleValueTx(
   // node accepts a zero-address output, so this MUST be caught client-side. Change is always to self.
   const early = feeBoundsRefusal(fee) ?? zeroAddrRefusal(outputs);
   if (early) return { ok: false, ...early, sighashMatch: false };
-  const addr = addrFromPriv(priv);
+  const spender = typeof key === "string" ? spenderOf(key) : key, addr = spender.addr;
   const need = outputs.reduce((s, o) => s + o.value, 0) + fee;
-  const sv = await selectVerified(rpc, addr, need);
+  const at = spender.context(() => tip(rpc));
+  const sv = await selectVerified(rpc, addr, need, undefined, at);
   if ("error" in sv) return { ok: false, error: sv.error, sighashMatch: false, code: sv.code };
   // Proportional fee bound on the CHAIN-VERIFIED selected total, KEEP-IN-SYNC with csd-tx feeCap
   // (packages/tx/src/index.ts: max(1 CSD, 10% of inputs)). Combined with the flat MAX_FEE pre-check
@@ -340,49 +339,56 @@ async function assembleValueTx(
   const change = sv.total - need; // CHAIN-VERIFIED input total, not the RPC's report
   if (change > 0) outs.push({ value: change, scriptPubkey: addr }); // change back to self
   if (outs.length === 0) return { ok: false, error: emptyError, sighashMatch: false, code: "NO_OUTPUTS" };
-  const tx: Tx = { version: 1, locktime: 0, app, inputs: sv.inputs.map((i) => ({ prevTxid: i.txid, vout: i.vout, scriptSig: "0x" })), outputs: outs };
+  return signSubmit(rpc, spender, await at, sv.inputs, outs, app, beforeSign);
+}
+// The tail of every value tx after its fee caps: the transaction over the verified `inputs`, `beforeSign` on its txid,
+// its signing at `at` (signer.ts), the submit, and the spent outpoints (and once sent their txids) on the result.
+async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefusal, inputs: SelectedInput[], outputs: Tx["outputs"], app: App, beforeSign?: (txid: string) => SubmitResult | null): Promise<SubmitResult> {
+  const tx: Tx = { version: 1, locktime: 0, app, inputs: inputs.map((i) => ({ prevTxid: i.txid, vout: i.vout, scriptSig: "0x" })), outputs };
   // The txid leaves out the scriptSig, so this is the txid of the transaction signAndSubmit signs.
   const held = beforeSign?.(codecTxid(tx));
   if (held) return held;
-  const r = await signAndSubmit(rpc, tx, priv);
+  const signing = "code" in at ? at : spender.signing(at);
+  if ("code" in signing) return { ok: false, ...signing, sighashMatch: false };
+  const r = await signAndSubmit(rpc, tx, signing);
   if (!r.txid) return r;
-  return { ...r, inputs: sv.inputs.map((i) => opKey(i.txid, i.vout)), ...(r.ok ? { spentTxids: [...new Set(sv.inputs.map((i) => i.txid.toLowerCase()))] } : {}) };
+  return { ...r, inputs: inputs.map((i) => opKey(i.txid, i.vout)), ...(r.ok ? { spentTxids: [...new Set(inputs.map((i) => i.txid.toLowerCase()))] } : {}) };
 }
 
 // `payouts` are optional value outputs carried in the SAME tx as the app payload (e.g. a
 // CairnX protocol fee to the treasury on a deploy / name registration). Same posture as
 // send/fillOffer: each recipient validated, sums safe-integer-guarded, inputs selected
 // internally, change ONLY to the wallet's own address; a dApp can't pick UTXOs or redirect change.
-async function buildSignSubmit(rpc: string, app: App, fee: number, priv: string, payouts: { to: string; value: number }[] = []): Promise<SubmitResult> {
+async function buildSignSubmit(rpc: string, app: App, fee: number, key: string | Spender, payouts: { to: string; value: number }[] = []): Promise<SubmitResult> {
   const badFee = feeTypeRefusal(fee);
   if (badFee) return { ok: false, ...badFee, sighashMatch: false };
   // Cap the value outputs a Propose may carry (normally one protocol-fee output). Prevents a
   // hostile dApp from flooding the clear-signing window with hundreds of disguised payments.
   const chk = validateOutputs(payouts, { max: 8, minOne: false });
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, fee, app, priv);
+  return assembleValueTx(rpc, chk.outputs, fee, app, key);
 }
 
-export function propose(rpc: string, p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: number; outputs?: { to: string; value: number }[] }, priv: string): Promise<SubmitResult> {
+export function propose(rpc: string, p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: number; outputs?: { to: string; value: number }[] }, key: string | Spender): Promise<SubmitResult> {
   const outputs = Array.isArray(p.outputs) ? p.outputs : [];
   const bad = proposeRefusal({ ...p, outputs });
   if (bad) return Promise.resolve({ ok: false, error: bad.error, sighashMatch: false, code: bad.code });
-  return buildSignSubmit(rpc, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, p.fee, priv, outputs);
+  return buildSignSubmit(rpc, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, p.fee, key, outputs);
 }
-export function attest(rpc: string, p: { proposalId: unknown; score: number; confidence: number; fee: number }, priv: string): Promise<SubmitResult> {
+export function attest(rpc: string, p: { proposalId: unknown; score: number; confidence: number; fee: number }, key: string | Spender): Promise<SubmitResult> {
   const bad = attestRefusal(p);
   if (bad) return Promise.resolve({ ok: false, error: bad.error, sighashMatch: false, code: bad.code });
   // Clamp to u32 here (parity with fillOffer) so the signed bytes equal the displayed score/confidence.
-  return buildSignSubmit(rpc, { type: "Attest", proposalId: p.proposalId as string, score: p.score >>> 0, confidence: p.confidence >>> 0 }, p.fee, priv);
+  return buildSignSubmit(rpc, { type: "Attest", proposalId: p.proposalId as string, score: p.score >>> 0, confidence: p.confidence >>> 0 }, p.fee, key);
 }
 
 // Plain CSD transfer (app:None). Built + signed entirely client-side; sighash via
 // our golden-vector-validated codec, so no node template is needed; /tx/submit
 // validates the signature against the node's own (identical) sighash.
-export async function send(rpc: string, p: { to: string; amount: number; fee: number }, priv: string): Promise<SubmitResult> {
+export async function send(rpc: string, p: { to: string; amount: number; fee: number }, key: string | Spender): Promise<SubmitResult> {
   const chk = sendChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, priv);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key);
 }
 
 // Multi-output transfer (app:None). Same single-key / single-signature model as
@@ -390,10 +396,10 @@ export async function send(rpc: string, p: { to: string; amount: number; fee: nu
 // guarded, inputs are selected INTERNALLY (never supplied by a caller/dApp), and the
 // change always returns to this account's own address. Used by the Console's send card
 // for 1→many payments; send() above is the single-recipient convenience wrapper.
-export async function sendMany(rpc: string, p: { outputs: { to: string; value: number }[]; fee: number }, priv: string): Promise<SubmitResult> {
+export async function sendMany(rpc: string, p: { outputs: { to: string; value: number }[]; fee: number }, key: string | Spender): Promise<SubmitResult> {
   const chk = sendManyChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, priv);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key);
 }
 
 // Merge many small coins into ONE output back to the wallet's own address, so a later large send
@@ -408,30 +414,33 @@ export async function sendMany(rpc: string, p: { outputs: { to: string; value: n
 // ≥1-confirmation coin is mergeable. Popup-only (NOT in DAPP_METHODS; a dApp has no business
 // restructuring the user's coins; there is nothing to clear-sign that the preview doesn't show).
 // `truncated`: the node cut the coin list, so `remaining` counts the listed coins left and the address holds more.
-export async function consolidate(rpc: string, p: { fee: number }, priv: string): Promise<SubmitResult & { merged?: number; remaining?: number; truncated?: boolean; total?: number }> {
+export async function consolidate(rpc: string, p: { fee: number }, key: string | Spender): Promise<SubmitResult & { merged?: number; remaining?: number; truncated?: boolean; total?: number }> {
   const fee = Number(p?.fee);
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", sighashMatch: false, code: "BAD_FEE" };
   if (fee > MAX_FEE) return { ok: false, error: `fee exceeds the ${fmtCsd(MAX_FEE)} safety cap; refusing`, sighashMatch: false, code: "FEE_CAP" };
-  const addr = addrFromPriv(priv);
+  const spender = typeof key === "string" ? spenderOf(key) : key, addr = spender.addr;
+  const atRead = spender.context(() => tip(rpc));
   let first: Awaited<ReturnType<typeof firstAnswer<Balance>>>;
   try { first = await firstAnswer(rpc, (h) => balanceAt(h, addr), accountOrder()); }
   catch { return { ok: false, error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", sighashMatch: false, code: "VERIFY_UNAVAILABLE" }; }
+  const at = await atRead;
+  if ("code" in at) return { ok: false, ...at, sighashMatch: false };
   // The selection is made again whole from the other host before a refusal, as selectVerified does; the merge is
   // signed once, from the host whose selection passed.
   const verified = new Map<string, number>(), step = sourceStep(rpc);
-  const picked = await mergeOnHost(first.host, first.value.utxos, fee, verified, step);
+  const picked = await mergeOnHost(first.host, first.value.utxos, fee, verified, step, at);
   let chosen = picked, truncated = first.value.truncated;
   if (!("pool" in picked) && first.more && await othersMayServe(rpc, addr, first)) {
     for (const { host, answer } of first.later()) {
       let list: Balance;
       try { list = await answer; } catch { continue; }
-      const again = await mergeOnHost(host, list.utxos, fee, verified, step);
+      const again = await mergeOnHost(host, list.utxos, fee, verified, step, at);
       if ("pool" in again) { chosen = again; truncated = list.truncated; break; }
     }
   }
   // The last resort, as selectVerified's.
   if (!("pool" in chosen) && !("pool" in picked) && lastResort(step, first.host, picked, first.value.utxos)) {
-    const done = await mergeOnHost(first.host, first.value.utxos, fee, verified, step);
+    const done = await mergeOnHost(first.host, first.value.utxos, fee, verified, step, at);
     if ("pool" in done) chosen = done;
   }
   if (!("pool" in chosen)) return { ok: false, error: chosen.error, sighashMatch: false, code: chosen.code };
@@ -443,9 +452,8 @@ export async function consolidate(rpc: string, p: { fee: number }, priv: string)
   // preview shows. No honest merge approaches it (the popup hardcodes 0.01 CSD).
   const propCap = proportionalFeeCap(total);
   if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
-  const tx: Tx = { version: 1, locktime: 0, app: { type: "None" }, inputs: pool.map((i) => ({ prevTxid: i.txid, vout: i.vout, scriptSig: "0x" })), outputs: [{ value: total - fee, scriptPubkey: addr }] };
-  const r = await signAndSubmit(rpc, tx, priv);
-  return { ...r, merged: pool.length, remaining, truncated, total, ...(r.txid ? { inputs: pool.map((i) => opKey(i.txid, i.vout)) } : {}), ...(r.ok ? { spentTxids: [...new Set(pool.map((i) => i.txid.toLowerCase()))] } : {}) };
+  const r = await signSubmit(rpc, spender, at, pool, [{ value: total - fee, scriptPubkey: addr }], { type: "None" });
+  return { ...r, merged: pool.length, remaining, truncated, total };
 }
 
 // Read-only preview for the consolidate confirmation card: how many coins are spendable, how many
@@ -501,7 +509,7 @@ function allSkippedText(by: { ghost: number; horizon: number; unrep: number }, s
 }
 // `truncated`: the node listed only its largest coins, so `eligible` counts those and the address holds more.
 export type MaxSend = { ok: true; amount: number; fee: number; inputs: number; eligible: number; skipped: number; capped: boolean; truncated: boolean } | { ok: false; error: string; code: string };
-export async function maxSendable(rpc: string, addr: string, fee: number): Promise<MaxSend> {
+export async function maxSendable(rpc: string, who: string | Spender, fee: number): Promise<MaxSend> {
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", code: "BAD_FEE" };
   if (fee > MAX_FEE) return { ok: false, error: `fee exceeds the ${fmtCsd(MAX_FEE)} safety cap; refusing`, code: "FEE_CAP" };
   // Each host's selection keeps its own counts (the selection can run on both hosts); the ones read below are those
@@ -509,15 +517,17 @@ export async function maxSendable(rpc: string, addr: string, fee: number): Promi
   type Counts = { eligible: number; skipped: number; target: number; truncated: boolean; skippedBy: { ghost: number; horizon: number; unrep: number } };
   const counts = new Map<string, Counts>();
   const verified = new Map<string, number>();
-  const found = await selectVerified(rpc, addr, (utxos, exclude, cut, host) => {
-    const coins = spendableCoins(utxos, exclude).sort((a, b) => b.value - a.value);
-    const left = spendableCoins(utxos).filter((c) => exclude.has(opKey(c.txid, c.vout)));
+  const addr = typeof who === "string" ? who : who.addr;
+  const at = typeof who === "string" ? Promise.resolve(NO_H) : who.context(() => tip(rpc));
+  const found = await selectVerified(rpc, addr, (utxos, exclude, cut, host, spendAt) => {
+    const coins = spendableCoins(utxos, exclude, spendAt).sort((a, b) => b.value - a.value);
+    const left = spendableCoins(utxos, undefined, spendAt).filter((c) => exclude.has(opKey(c.txid, c.vout)));
     const of = (m: Map<string, number>) => left.filter((c) => m.has(skipKey(host, opKey(c.txid, c.vout)))).length;
     const c: Counts = { eligible: coins.length, skipped: left.length, target: coins.slice(0, MAX_TX_INPUTS).reduce((s, x) => s + x.value, 0), truncated: cut, skippedBy: { ghost: of(ghostSeen), horizon: of(horizonSeen), unrep: of(unrepSeen) } };
     counts.set(host, c);
     // nothing eligible: a positive target makes the selection fail cleanly (INSUFFICIENT, or the skip reason)
     return c.target > 0 ? c.target : 1;
-  }, verified);
+  }, verified, at);
   const { eligible, skipped, target, truncated, skippedBy } = counts.get(found.host ?? "") ?? { eligible: 0, skipped: 0, target: 0, truncated: false, skippedBy: { ghost: 0, horizon: 0, unrep: 0 } };
   // Max's own words: the engine's copy for a failed round names the round's internal target as "this spend"
   if ("error" in found) {
@@ -527,7 +537,7 @@ export async function maxSendable(rpc: string, addr: string, fee: number): Promi
     return { ok: false, error: found.error, code: found.code };
   }
   if (target <= fee) return { ok: true, amount: 0, fee, inputs: 0, eligible, skipped, capped: false, truncated };
-  const sv = await selectVerified(rpc, addr, target, verified);
+  const sv = await selectVerified(rpc, addr, target, verified, at);
   if ("error" in sv) {
     if (sv.code === "VERIFY_TAMPER") return { ok: false, error: sv.error, code: sv.code };
     const next = sv.code === "VERIFY_UNAVAILABLE" ? "try again shortly" : "press Max again to work it out from your coins as they are now";
@@ -546,12 +556,12 @@ export async function maxSendable(rpc: string, addr: string, fee: number): Promi
 export async function fillOffer(
   rpc: string,
   p: { proposalId: string; score: number; confidence: number; outputs: { to: string; value: number }[]; fee: number },
-  priv: string,
+  key: string | Spender,
   beforeSign?: (txid: string) => SubmitResult | null,
 ): Promise<SubmitResult> {
   const chk = fillChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score >>> 0, confidence: p.confidence >>> 0 }, priv, "tx would have no outputs: add a payment or leave change", beforeSign);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "Attest", proposalId: p.proposalId, score: p.score >>> 0, confidence: p.confidence >>> 0 }, key, "tx would have no outputs: add a payment or leave change", beforeSign);
 }
 
 // Register a Cairn item's off-chain content (hash-verified by the server). Bounded like every other POST:

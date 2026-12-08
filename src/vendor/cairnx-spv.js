@@ -502,6 +502,7 @@ var SCRIPTSIG_NEW_TAG = 1;
 var SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES;
 var isNewSigArea = (area) => isBytesOf(area, SCRIPTSIG_NEW_BYTES) && area[0] === SCRIPTSIG_NEW_TAG;
 var KEY_RECORD_DOMAIN = "csd.key";
+var KEY_COMMIT_TAG = "CSD/key/v1";
 var HEADER_VERSION_PQ = 2;
 var MAX_FUTURE_DRIFT_SECS_PQ = 10 * 60;
 var MIN_OUTPUT_VALUE = 1e4;
@@ -3727,6 +3728,13 @@ function recordAuthor(tx, sourceTx, at) {
   return authorOf(tx, spk);
 }
 var PUB32 = new RegExp(`^0x[0-9a-f]{${2 * SLH_PUB_BYTES}}$`);
+var taggedPub = (pub32) => {
+  if (typeof pub32 !== "string" || !PUB32.test(pub32)) throw new Error(`an SLH-DSA public key is 0x and ${2 * SLH_PUB_BYTES} lower-case hex digits`);
+  return concatBytes(Uint8Array.of(SCRIPTSIG_NEW_TAG), hb(pub32));
+};
+function keyCommitment(pub32) {
+  return hx(taggedHash(KEY_COMMIT_TAG, taggedPub(pub32)));
+}
 
 // node_modules/@inversealtruism/csd-tx/dist/index.js
 var LEAST_CHANGE = DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE;
@@ -6766,6 +6774,7 @@ export {
   isOpenClaimLane,
   isTokenWant,
   isWellFormedUtf16,
+  keyCommitment,
   makerRebate,
   merkleRoot,
   mint,

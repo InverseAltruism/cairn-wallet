@@ -5,7 +5,7 @@ export { rpcTxToTx, parseJsonExact, DEFAULT_MAX_RESPONSE_BYTES } from "@inversea
 export type { RpcTxJson } from "@inversealtruism/csd-client";
 export { txid, sighash, merkleRoot, verifyMerkleProof, serializeHeader, deserializeHeader, HEADER_BYTES, LWMA_WINDOW, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, isWellFormedUtf16, isNewSigArea, PQ_HEIGHT, KEY_RECORDS_FROM, KEY_RECORD_DOMAIN } from "@inversealtruism/csd-codec";
 export type { Tx, BlockHeader } from "@inversealtruism/csd-codec";
-export { addrFromPub, verifyDigest, recoverSigner, recordAuthor, addrFromScriptPubkey } from "@inversealtruism/csd-crypto";
+export { addrFromPub, verifyDigest, recoverSigner, recordAuthor, addrFromScriptPubkey, keyCommitment } from "@inversealtruism/csd-crypto";
 export { selectInputs } from "@inversealtruism/csd-tx";
-export type { Selection, Utxo } from "@inversealtruism/csd-tx";
+export type { Selection, Utxo, TxSigner } from "@inversealtruism/csd-tx";
 export * from "@inversealtruism/cairnx-core";

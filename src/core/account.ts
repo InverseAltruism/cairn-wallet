@@ -36,12 +36,15 @@ export function newMnemonic(): string { return generateMnemonic(wordlist, 128); 
 export function normalizeMnemonic(m: string): string { return m.trim().replace(/\s+/g, " ").toLowerCase(); }
 export function isValidMnemonic(m: string): boolean { return validateMnemonic(normalizeMnemonic(m), wordlist); }
 
+/** The 64-byte BIP-39 seed of a phrase (no passphrase): the root of the HD accounts and of the new keys (signer.ts). */
+export function seedOf(mnemonic: string): Uint8Array { return mnemonicToSeedSync(normalizeMnemonic(mnemonic)); }
+
 // Derive the account at `index` along Cairn's HD path from a seed phrase. Pure +
 // deterministic: same phrase + index → same key/address, every time.
 export function deriveAccount(mnemonic: string, index: number): Account {
   const norm = normalizeMnemonic(mnemonic);
   if (!validateMnemonic(norm, wordlist)) throw new Error("invalid recovery phrase");
-  const seed = mnemonicToSeedSync(norm);
+  const seed = seedOf(norm);
   const node = HDKey.fromMasterSeed(seed).derive(hdPath(index));
   if (!node.privateKey) throw new Error("HD derivation produced no key");
   return fromPriv("0x" + bytesToHex(node.privateKey));

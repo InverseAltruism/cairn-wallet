@@ -42,9 +42,9 @@ export { rpcTxToTx, parseJsonExact, DEFAULT_MAX_RESPONSE_BYTES } from "@inversea
 export type { RpcTxJson } from "@inversealtruism/csd-client";
 export { txid, sighash, merkleRoot, verifyMerkleProof, serializeHeader, deserializeHeader, HEADER_BYTES, LWMA_WINDOW, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, isWellFormedUtf16, isNewSigArea, PQ_HEIGHT, KEY_RECORDS_FROM, KEY_RECORD_DOMAIN } from "@inversealtruism/csd-codec";
 export type { Tx, BlockHeader } from "@inversealtruism/csd-codec";
-export { addrFromPub, verifyDigest, recoverSigner, recordAuthor, addrFromScriptPubkey } from "@inversealtruism/csd-crypto";
+export { addrFromPub, verifyDigest, recoverSigner, recordAuthor, addrFromScriptPubkey, keyCommitment } from "@inversealtruism/csd-crypto";
 export { selectInputs } from "@inversealtruism/csd-tx";
-export type { Selection, Utxo } from "@inversealtruism/csd-tx";
+export type { Selection, Utxo, TxSigner } from "@inversealtruism/csd-tx";
 export * from "@inversealtruism/cairnx-core";
 '
 
@@ -79,5 +79,5 @@ exports() {
 
 bundle cairnx-spv "$SPV_ENTRY"
 bundle csd-slh "$SLH_ENTRY"
-exports "$OUT_DIR/cairnx-spv.js" selectInputs strip0x MAX_TX_INPUTS MAX_DOMAIN_BYTES MAX_URI_BYTES isWellFormedUtf16 isNewSigArea PQ_HEIGHT KEY_RECORDS_FROM KEY_RECORD_DOMAIN DEFAULT_MAX_RESPONSE_BYTES LightClient CsdClient verifyLinkedRecords bindBlockBody parseJsonExact serializeHeader deserializeHeader HEADER_BYTES LWMA_WINDOW rpcTxToTx txid sighash merkleRoot addrFromPub verifyDigest recoverSigner recordAuthor resolve canonicalState parseRecord canonicalJson payloadHash tradeFee makerRebate nameRegFee previewFill fillIsSafe finalizeWinnerCheck isOpenClaimLane hasLiveClaim verifyFillSpv bindOfferTerms feeBpsAt provenOfferTerms provenOfferRefusal countOtherHoldsAtGrant bindProvenOffer replayLiveHold fclaimHoldEnd FILL_TIP_MARGIN MAX_ACTIVE_CLAIMS GAP_NEEDED MAX_SCAN V28_HEIGHT NAME_RE PKEY RESERVED_NAMES OFFER_KEYS BID_KEYS NAME_KEYS FEE_BPS FEE_BPS_V16 REBATE_BPS REBATE_FLAT V16_HEIGHT V18_HEIGHT MAX_AMOUNT MAX_RECORD_BYTES PROFILE_MAX_KEYS PROFILE_MAX_VALUE_BYTES TREASURY_ADDR TICKER_RE ADDR_RE AMOUNT_RE HASH_RE
+exports "$OUT_DIR/cairnx-spv.js" selectInputs strip0x MAX_TX_INPUTS MAX_DOMAIN_BYTES MAX_URI_BYTES isWellFormedUtf16 isNewSigArea PQ_HEIGHT KEY_RECORDS_FROM KEY_RECORD_DOMAIN DEFAULT_MAX_RESPONSE_BYTES LightClient CsdClient verifyLinkedRecords bindBlockBody parseJsonExact serializeHeader deserializeHeader HEADER_BYTES LWMA_WINDOW rpcTxToTx txid sighash merkleRoot addrFromPub verifyDigest recoverSigner recordAuthor keyCommitment resolve canonicalState parseRecord canonicalJson payloadHash tradeFee makerRebate nameRegFee previewFill fillIsSafe finalizeWinnerCheck isOpenClaimLane hasLiveClaim verifyFillSpv bindOfferTerms feeBpsAt provenOfferTerms provenOfferRefusal countOtherHoldsAtGrant bindProvenOffer replayLiveHold fclaimHoldEnd FILL_TIP_MARGIN MAX_ACTIVE_CLAIMS GAP_NEEDED MAX_SCAN V28_HEIGHT NAME_RE PKEY RESERVED_NAMES OFFER_KEYS BID_KEYS NAME_KEYS FEE_BPS FEE_BPS_V16 REBATE_BPS REBATE_FLAT V16_HEIGHT V18_HEIGHT MAX_AMOUNT MAX_RECORD_BYTES PROFILE_MAX_KEYS PROFILE_MAX_VALUE_BYTES TREASURY_ADDR TICKER_RE ADDR_RE AMOUNT_RE HASH_RE
 exports "$OUT_DIR/csd-slh.js" slhKeygen signTxDigest verifyTxDigest signSignInDigest verifySignInDigest SLH_SEED_BYTES SLH_SECRET_BYTES newSigArea parseSigArea sameSigArea deriveKey deriveSecret signingSeed KIND_ADDRESS KIND_NEW_ADDRESS slhTxSigner verifyTx TX_REFUSALS

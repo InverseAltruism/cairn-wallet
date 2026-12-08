@@ -1,0 +1,166 @@
+// The signature form by the next block (src/core/signer.ts), through the real Wallet and node.ts on the main host's stub:
+//   (1) from H a bound address signs in the new form: input 0 a 7,889-byte area whose key commits to the binding and
+//       whose signature verifies over the transaction's sighash, every later input the 1-byte same form; the height is
+//       read from `/tip` while H is named.
+//   (2) one block below H, and from H for an unbound address, the same send submits the bytes of the send with H null.
+//   (3) a stale key cache: after the binding moves to generation 1 the next send finds it and signs with it; a binding
+//       no key of the phrase's first 20 generations makes refuses KEY_NOT_FOUND with nothing submitted.
+//   (4) the wallet's own check before a submit: a new-form area whose signature does not verify, whose key commits to
+//       another key, or whose later input is not the same form refuses SIGN_FAILED with nothing submitted; the honest
+//       signer's areas pass on the same call.
+//   (5) selection by height: from H a block reward with 99 confirmations is not spent and one with 100 is; below H and
+//       with H null one with 99 is.
+//   (6) with H named and no height readable (the tip read fails, the light client holds none) nothing is signed.
+// Mutations (each red, run by hand): the form rule off by one (`at.next > at.h`) (1, 2); the later areas left in the old
+// form (1, 4 honest); the cached generation taken without its commitment check (3); the verify line dropped
+// (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H (5).
+// Run: npx tsx test/sign-form.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
+import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
+import { checker } from "./helpers/check.mjs";
+import { PHRASE, stub } from "./helpers/signrig.mjs";
+import { mkCoin } from "./_coin.ts";
+import { Wallet } from "../src/core/wallet.ts";
+import { memoryStore } from "../src/core/storage.ts";
+import { ForkRules } from "../src/core/forkrules.ts";
+import { seedOf } from "../src/core/account.ts";
+import { sighash } from "../src/core/csdtx.ts";
+import * as node from "../src/core/node.ts";
+import { DEFAULT_RPC } from "../src/core/sources.ts";
+import { deriveKey, slhTxSigner, parseSigArea, verifyTxDigest, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
+import { keyCommitment } from "../src/vendor/cairnx-spv.js";
+
+const { check, done } = checker("the signature form follows the next block:");
+
+const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20);
+const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
+const keyOf = (addr, generation) => deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation });
+const commitmentOf = (key) => keyCommitment(hex(key.publicKey)).toLowerCase();
+// The codec Tx of a submitted node-JSON body, for its sighash.
+const txOf = (j) => ({
+  version: j.version, locktime: j.locktime, app: { type: "None" },
+  inputs: j.inputs.map((i) => ({ prevTxid: hex(i.prevout.txid), vout: i.prevout.vout, scriptSig: hex(i.script_sig) })),
+  outputs: j.outputs.map((o) => ({ value: o.value, scriptPubkey: hex(o.script_pubkey) })),
+});
+
+/** A wallet of PHRASE whose rules name `h` (null: none) and whose light client holds `held`, on a stub at `tipHeight`. */
+async function walletAt({ h, coins, tipHeight = null, held = null, bound = () => null }) {
+  const s = stub(coins, tipHeight);
+  globalThis.fetch = s.fetch;
+  const store = memoryStore();
+  const w = new Wallet(store);
+  w.forkRules = new ForkRules(store, { release: h === null ? null : { h, k: K } });
+  w.nameSpvForTest = { heldTip: () => held };
+  w.keyBinding = bound;
+  const { addr } = await w.restore(PHRASE, "super-secret-pw");
+  return { w, s, addr };
+}
+const two = () => [mkCoin(3e8, 7), mkCoin(3e8, 8)];
+const areasOf = (body) => JSON.parse(body).tx.inputs.map((i) => Uint8Array.from(i.script_sig));
+
+const origFetch = globalThis.fetch;
+try {
+  // The address and its keys.
+  const probe = await walletAt({ h: null, coins: two() });
+  const A = probe.addr.toLowerCase();
+  const gen0 = keyOf(A, 0), gen1 = keyOf(A, 1);
+  const c0 = commitmentOf(gen0), c1 = commitmentOf(gen1);
+  let binding = { commitment: c0 };
+
+  // The send with H null: the bytes every old-form case below must submit.
+  const plain = await walletAt({ h: null, coins: two() });
+  const r0 = await plain.w.send(RCPT, 5e8, 1e6);
+  const oldBody = plain.s.submits[0];
+  check(`H null: the send is signed in the old form (${r0.ok ? "ok" : r0.code})`, r0.ok === true && areasOf(oldBody).every((a) => a.length === 99));
+  check("H null: no height read", !plain.s.log.some((u) => /\/tip$/.test(u)));
+
+  // (1)
+  {
+    const { w, s } = await walletAt({ h: H, coins: two(), tipHeight: H - 1, bound: () => binding });
+    const r = await w.send(RCPT, 5e8, 1e6);
+    const body = s.submits[0], areas = body ? areasOf(body) : [];
+    const first = areas[0] ? parseSigArea(areas[0]) : null;
+    const dg = body ? hexToBytes(sighash(txOf(JSON.parse(body).tx)).slice(2)) : new Uint8Array(32);
+    check(`(1) next block H: sent (${r.ok ? "ok" : `${r.code} ${r.error}`})`, r.ok === true && s.submits.length === 1);
+    check("(1) input 0 is a 7,889-byte new-form area", areas[0]?.length === 7889 && first?.form === "new");
+    check("(1) its key commits to the binding", first?.form === "new" && commitmentOf({ publicKey: first.pub }) === c0);
+    check("(1) its signature verifies over the transaction's sighash", first?.form === "new" && verifyTxDigest(dg, first.sig, first.pub));
+    check("(1) the later input is the 1-byte same form", areas.length === 2 && areas[1].length === 1 && parseSigArea(areas[1])?.form === "same");
+    check("(1) the height was read from /tip", s.log.some((u) => /\/tip$/.test(u)));
+  }
+  // (2)
+  {
+    const below = await walletAt({ h: H, coins: two(), tipHeight: H - 2, bound: () => binding });
+    const rb = await below.w.send(RCPT, 5e8, 1e6);
+    check(`(2) one block below H: the bytes of the send with H null (${rb.ok ? "ok" : rb.code})`, rb.ok === true && below.s.submits[0] === oldBody);
+    const unbound = await walletAt({ h: H, coins: two(), tipHeight: H + 5 });
+    const ru = await unbound.w.send(RCPT, 5e8, 1e6);
+    check(`(2) from H, an unbound address: the bytes of the send with H null (${ru.ok ? "ok" : ru.code})`, ru.ok === true && unbound.s.submits[0] === oldBody);
+    const heldOnly = await walletAt({ h: H, coins: two(), held: H - 1, bound: () => binding });
+    const rh = await heldOnly.w.send(RCPT, 5e8, 1e6);
+    check(`(2) the tip read failing, the held tip at H - 1: the next block is H, the new form (${rh.ok ? "ok" : rh.code})`, rh.ok === true && areasOf(heldOnly.s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
+  }
+  // (3)
+  {
+    const { w, s } = await walletAt({ h: H, coins: [mkCoin(3e8, 9), mkCoin(3e8, 10), mkCoin(3e8, 11)], tipHeight: H, bound: () => binding });
+    binding = { commitment: c1 };
+    const r = await w.send(RCPT, 1e8, 1e6);
+    const first = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
+    check(`(3) the binding moved to generation 1: sent with that key (${r.ok ? "ok" : r.code})`, r.ok === true && first?.form === "new" && commitmentOf({ publicKey: first.pub }) === c1);
+    binding = { commitment: "0x" + "ee".repeat(32) };
+    const t0 = Date.now();
+    const r2 = await w.send(RCPT, 1e8, 1e6);
+    check(`(3) a binding no key of the phrase makes: KEY_NOT_FOUND, nothing submitted (${r2.code}, ${Date.now() - t0} ms)`, r2.ok === false && r2.code === "KEY_NOT_FOUND" && s.submits.length === 1);
+    binding = { commitment: c0 };
+  }
+  // (4) the engine's own call shape with a spender whose signer the test controls
+  {
+    const honest = slhTxSigner(gen0, A);
+    const spender = (signInputs, commitment = c0) => ({
+      addr: A,
+      context: async () => ({ next: H, h: H }),
+      signing: () => ({ signer: { addr: A, signInputs }, commitment }),
+    });
+    const flip = (a) => a.slice(0, a.length - 2) + (a.endsWith("00") ? "01" : "00");
+    const cases = [
+      ["a signature that does not verify", (d, n) => { const a = honest.signInputs(d, n); return [flip(a[0]), ...a.slice(1)]; }],
+      ["a key that commits to another key", (d, n) => slhTxSigner(gen1, A).signInputs(d, n)],
+      ["a later input in the old form", (d, n) => { const a = honest.signInputs(d, n); return [a[0], "0x" + "40".repeat(99)]; }],
+    ];
+    for (const [name, signInputs] of cases) {
+      const s = stub(two(), H);
+      globalThis.fetch = s.fetch;
+      const r = await node.send(DEFAULT_RPC, { to: RCPT, amount: 5e8, fee: 1e6 }, spender(signInputs));
+      check(`(4) ${name}: SIGN_FAILED, nothing submitted (${r.code})`, r.ok === false && r.code === "SIGN_FAILED" && s.submits.length === 0);
+    }
+    const s = stub(two(), H);
+    globalThis.fetch = s.fetch;
+    const r = await node.send(DEFAULT_RPC, { to: RCPT, amount: 5e8, fee: 1e6 }, spender((d, n) => honest.signInputs(d, n)));
+    check(`(4) honest: the same call with the signer's own areas is sent (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits.length === 1);
+  }
+  // (5)
+  {
+    const reward = (confirmations, vout) => [mkCoin(5e8, vout, { coinbase: true, confirmations })];
+    const from99 = await walletAt({ h: H, coins: reward(99, 12), tipHeight: H + 10 });
+    const r99 = await from99.w.send(RCPT, 1e8, 1e6);
+    check(`(5) from H a block reward with 99 confirmations is not spent (${r99.code})`, r99.ok === false && from99.s.submits.length === 0);
+    const from100 = await walletAt({ h: H, coins: reward(100, 13), tipHeight: H + 10 });
+    const r100 = await from100.w.send(RCPT, 1e8, 1e6);
+    check(`(5) from H one with 100 is (${r100.ok ? "ok" : r100.code})`, r100.ok === true && from100.s.submits.length === 1);
+    const below = await walletAt({ h: H, coins: reward(99, 14), tipHeight: H - 10 });
+    const rb = await below.w.send(RCPT, 1e8, 1e6);
+    check(`(5) below H one with 99 is (${rb.ok ? "ok" : rb.code})`, rb.ok === true);
+    const none = await walletAt({ h: null, coins: reward(99, 15) });
+    const rn = await none.w.send(RCPT, 1e8, 1e6);
+    check(`(5) with H null one with 99 is (${rn.ok ? "ok" : rn.code})`, rn.ok === true);
+  }
+  // (6)
+  {
+    const { w, s } = await walletAt({ h: H, coins: two(), bound: () => binding });
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(6) H named, no height readable: refused with nothing signed (${r.code})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && /height/.test(r.error ?? "") && s.submits.length === 0);
+  }
+} finally {
+  globalThis.fetch = origFetch;
+}
+done();

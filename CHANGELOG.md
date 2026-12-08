@@ -7,6 +7,17 @@
 - The README now matches the shipped wallet: the name check reads Cairn's three default hosts and a server you saved, reads
   are hedged at 1.5 seconds and fail over to the other hosts, and Settings saves a remote server and has no Cairn API or
   CairnX API fields. No code change.
+- The wallet can sign in the network's planned post-quantum form. Nothing changes while no fork height is named, as
+  in this release: every payment is signed with the same bytes as before and no request is added. Once a height H is
+  named, a payment reads the chain's height beside its coin list (one more request), and from H an address bound to a
+  new key made from the recovery phrase signs in the new form: one signature, which takes about two and a half
+  seconds, on its first input and a one-byte marker on the others, checked by the wallet before it is sent. An
+  address without a new key keeps signing as today. Two refusals are new, both with nothing sent: `KEY_NOT_FOUND`
+  ("This address's new key is not in this wallet. Nothing was sent.") and `SIGN_FAILED` ("This payment could not be
+  signed. Nothing was sent."); a payment whose next block's height cannot be read is refused `VERIFY_UNAVAILABLE`.
+  From H a block reward is spent only after 100 confirmations, as the network then requires. The key record that binds
+  an address comes in a later step; until then no address is bound.
+
 - The vendored csd-sdk bundles are rebuilt on the published packages (csd-codec 0.1.22, csd-crypto 0.1.25, csd-light
   0.1.31, csd-client 0.1.24, csd-tx 0.1.28, cairnx-core 0.2.14, csd-slh 0.1.1); no package comes from a local pack.
   csd-slh's bundle names the package's whole surface, its transaction signer and the node's transaction rules
