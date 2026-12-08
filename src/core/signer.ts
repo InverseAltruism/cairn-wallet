@@ -7,7 +7,7 @@ import { addrFromPriv, buildScriptSig, signSighash, sighash as codecSighash, typ
 import { deriveKey, parseSigArea, slhTxSigner, verifyTxDigest, KIND_ADDRESS, type SlhKeyPair } from "../vendor/csd-slh.js";
 import { keyCommitment, type TxSigner } from "../vendor/cairnx-spv.js";
 import { NO_H, type SpendAt } from "./coinverify.js";
-import { heightOf } from "./chainbound.js";
+import { nextHeightOf } from "./chainbound.js";
 
 /** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state). */
 export type Binding = { readonly commitment: string };
@@ -22,7 +22,7 @@ export interface Spender {
   readonly addr: string;
   /** The next block and H for this spend, or HEIGHT_UNKNOWN when H is named and no height could be read: no tip read
    *  and no held tip at or past H - 1. `tip` reads the RPC's tip; it is asked only while H is named, and an answer that
-   *  is not a height (chainbound.ts heightOf) counts as none. */
+   *  is not a height, or has no next height (chainbound.ts nextHeightOf), counts as none; a held tip likewise. */
   context(tip: () => Promise<number>): Promise<SpendAt | SignRefusal>;
   /** The signing of a transaction built at `at`, or why it cannot be signed. */
   signing(at: SpendAt): Signing | SignRefusal;
@@ -92,8 +92,8 @@ export function spenderOf(priv: string, host?: SpenderHost): Spender {
       const held = host.heldTip();
       const h = host.signingH(held);
       if (h === null) return NO_H;
-      const fromHeld = held === null ? null : held + 1;
-      const read = await tip().then((t) => { const n = heightOf(t); return n > 0 ? n + 1 : null; }, () => null);
+      const fromHeld = nextHeightOf(held) || null;
+      const read = await tip().then((t) => nextHeightOf(t) || null, () => null);
       if (read !== null) return { next: Math.max(read, fromHeld ?? read), h };
       // With no tip read, the held tip decides only from H: a light client synced below it does not show how far the
       // network has gone since.

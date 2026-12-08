@@ -12,7 +12,8 @@
 //   (5) selection by height: from H a block reward with 99 confirmations is not spent and one with 100 is; below H and
 //       with H null one with 99 is; the merge, its preview and Max leave it out from H and count it below H.
 //   (6) with H named and no height readable (the tip read fails or answers no height, the light client holds none or
-//       one below H - 1) nothing is signed; a `/tip` answer that is not a height does not hide a held tip from H - 1.
+//       one below H - 1, or a tip at Number.MAX_SAFE_INTEGER) nothing is signed; a `/tip` answer that is not a height
+//       does not hide a held tip from H - 1.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
 //   (8) the seed is zeroed once the key is found and the secret once the signature is made.
@@ -196,6 +197,21 @@ try {
       const rs = await stale.w.send(RCPT, 5e8, 1e6);
       check(`(6) /tip ${label}, the held tip at H - 100: refused with nothing signed (${rs.code})`, rs.ok === false && rs.code === "VERIFY_UNAVAILABLE" && rs.reason === "HEIGHT" && stale.s.submits.length === 0);
     }
+    // a tip at the largest safe integer has no next block: no height, the height refusal, never a throw
+    {
+      const top = Number.MAX_SAFE_INTEGER;
+      const huge = await walletAt({ h: H, coins: two(), tipHeight: top, bound: () => binding });
+      const rh = await huge.w.send(RCPT, 5e8, 1e6);
+      check(`(6) /tip at ${top}: refused with nothing signed (${rh.code})`, rh.ok === false && rh.code === "VERIFY_UNAVAILABLE" && rh.reason === "HEIGHT" && huge.s.submits.length === 0);
+      const mx = await huge.w.maxSendable(1e6);
+      check(`(6) /tip at ${top}: Max refuses with the height refusal (${mx.code})`, mx.ok === false && mx.code === "VERIFY_UNAVAILABLE");
+      const heldTop = await walletAt({ h: H, coins: two(), held: top, bound: () => binding });
+      const rt = await heldTop.w.send(RCPT, 5e8, 1e6);
+      check(`(6) no tip read, the held tip at ${top}: refused with nothing signed (${rt.code})`, rt.ok === false && rt.code === "VERIFY_UNAVAILABLE" && heldTop.s.submits.length === 0);
+      const near = await walletAt({ h: H, coins: two(), tipHeight: top - 1, bound: () => binding });
+      const rn = await near.w.send(RCPT, 5e8, 1e6);
+      check(`(6) honest bound: /tip at ${top - 1}, whose next block is still a height: the new form (${rn.ok ? "ok" : rn.code})`, rn.ok === true && areasOf(near.s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
+    }
     for (const body of [{ height: "abc" }, {}]) {
       const none = await walletAt({ h: H, coins: two(), tipHeight: body, bound: () => binding });
       const rn = await none.w.send(RCPT, 5e8, 1e6);
@@ -237,7 +253,7 @@ try {
     const first = "code" in signing ? signing : signTx(txAt(0), signing);
     check(`(8) honest: the first signature is made and checks (${first?.code ?? "signed"})`, first === null);
     const again = "code" in signing ? signing : signTx(txAt(1), signing);
-    check(`(8) the same signing again: its secret is zeroed, so the wallet's check refuses (${again?.code ?? "signed"})`, again?.code === "SIGN_FAILED");
+    check(`(8) the same signing again: its secret is zeroed, so it signs nothing (${again?.code ?? "signed"})`, again?.code === "SIGN_FAILED");
   }
 } finally {
   globalThis.fetch = origFetch;

@@ -11,6 +11,13 @@ export function heightOf(v: unknown): number {
   return typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : 0;
 }
 
+/** The height after a served or held tip `v`: heightOf(v) plus 1 while that sum is a safe integer, else 0 (no height),
+ *  so a tip at Number.MAX_SAFE_INTEGER reads as none instead of a next block no rule can take. */
+export function nextHeightOf(v: unknown): number {
+  const n = heightOf(v);
+  return n > 0 && n < Number.MAX_SAFE_INTEGER ? n + 1 : 0;
+}
+
 /** The stored floor (namespv.ts floorAdvance) or the release's newest anchor, whichever is higher. Every chain this
  *  release accepts contains the anchor, a light-client checkpoint, so no served value can put the chain below it. A
  *  floor that is not a height (heightOf) counts as 0. The offer-id fill checks, fee pricing and the approval window's
