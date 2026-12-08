@@ -6,7 +6,7 @@
 import { signSighash, buildScriptSig, addrFromPriv, sighash as codecSighash, txid as codecTxid, loginDigest, bytesArr, type App, type Tx } from "./csdtx.js";
 import { fmtCsd, csdBase } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
-import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
+import { selectInputs, strip0x, MAX_TX_INPUTS, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
 import { askHosts, firstAnswer, firstAnswerUnless, mainBase, replyOfError, submitEach, HEDGE_MS, type HostAnswer, type HostReply, type SubmitVector } from "./hosts.js";
 import { first as accountOrder, routeOf, DEFAULT_RPC, RPC_PATH, type Host } from "./sources.js";
@@ -912,12 +912,10 @@ export function proposeFeeRefusal(fee: unknown): Refusal | null {
   if (bad) return bad;
   return (fee as number) < MIN_FEE_PROPOSE ? { code: "FEE_TOO_LOW", error: `a proposal's fee must be at least ${fmtCsd(MIN_FEE_PROPOSE)}, the minimum the network takes` } : null;
 }
-// The planned key-record topic of the post-quantum rule change, matched as the node will match it: the domain's bytes
-// equal to these, nothing looser. A record there can hand the address to another key at the switch-on height, the
-// first valid record counts, and no honest record in it is anything a page or a post needs, so the engine
-// signs none (the wallet's own key record will be a function of its own). A consensus constant csd-sdk does not export
-// yet: replace this with its constant once it does, and re-declare nothing else of the rule here.
-const KEY_RECORD_DOMAIN = "csd.key";
+// The key-record topic of the post-quantum rule change (csd-codec KEY_RECORD_DOMAIN), matched as the node matches it:
+// the domain's bytes equal to these, nothing looser. A record there can hand the address to another key at the
+// switch-on height, the first valid record counts, and no honest record in it is anything a page or a post needs, so
+// the engine signs none (the wallet's own key record will be a function of its own).
 /** The refusal of a proposal in that topic, given the domain as it is signed (a seal's after sealFields trims it).
  *  proposeRefusal runs it first, and prequeue.ts runs it on a page's seal, so both paths refuse the same requests. */
 export function keyRecordRefusal(domain: unknown): Refusal | null {

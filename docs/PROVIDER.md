@@ -291,8 +291,8 @@ the defaults and the limits are not part of the contract; a change to a default 
   `src/core/node.ts`; the checks made before the window, `proposeRefusal` and `sendRefusal` there and
   `src/core/fillpreflight.ts` `fillRefusal` for a fill. The 128 and 512 byte caps on
   a proposal's domain and uri: the vendored `MAX_DOMAIN_BYTES` and `MAX_URI_BYTES`. 100,000,000 base units to one
-  CSD: `src/core/cairnx.ts` `CSD_DECIMALS`. The refused key-record domain `csd.key`: `src/core/node.ts`
-  `KEY_RECORD_DOMAIN`.
+  CSD: `src/core/cairnx.ts` `CSD_DECIMALS`. The refused key-record domain `csd.key`: the vendored csd-codec
+  `KEY_RECORD_DOMAIN`, read by `src/core/node.ts` `keyRecordRefusal`.
 - Fee defaults: `src/core/cairnx.ts` `defaultFeeFor`; 0.25 and 0.05 CSD are the vendored `MIN_FEE_PROPOSE` and
   `MIN_FEE_ATTEST` (`src/vendor/cairnx-spv.js`).
 - Score 100, confidence 1,000,000: the vendored `SCORE_FILL` and `CONF_TOKEN_FILL`, used by `src/core/signfields.ts`.

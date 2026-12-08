@@ -171,8 +171,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   never returns from the store (test/user-server-writes.test.mjs); `reset` waits for that chain and deletes the key.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
-  the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, null in this release; csd-codec's `PQ_HEIGHT` and
-  `KEY_RECORDS_FROM` are their source once a vendored bundle carries them), which no server answer replaces and which
+  the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
+  `KEY_RECORDS_FROM`, null in this release), which no server answer replaces and which
   replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
   unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
@@ -215,8 +215,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
   read, 20 s for a POST, unless the caller names one; Infinity sets none, as for `/api/domains`), the answer returned
   with its headers as `fetch` returns it, its body a stream that errors `NetError` cap past 16 MiB from a remote host (a
-  node on this computer has no cap unless the caller names one; a block body is named `BLOCK_CAP_BYTES`, 32 MiB, which
-  holds the node's JSON of an 8 MiB block from H) and that the timer and the caller's signal cover until
+  node on this computer has no cap unless the caller names one; a block body is named `BLOCK_CAP_BYTES`, csd-client's
+  `DEFAULT_MAX_RESPONSE_BYTES`, 32 MiB, which holds the node's JSON of an 8 MiB block from H) and that the timer and the caller's signal cover until
   it ends (a declared length over the cap returns the status too, the body erroring on its first read; a failure while
   the body is read is a `NetError` carrying the platform's error, a TimeoutError or AbortError keeping its name; the
   answer's own `json()`, `text()` and `arrayBuffer()` read the body through its reader, because Chrome's would report
@@ -734,8 +734,5 @@ Not exhaustive. Counts are left to the commands, so this list does not go stale 
     `test/selftest.ts` pin it;
   - `toChainEvent` in `src/core/spvbind.ts` maps a bound tx to a resolver event beside the bundle's `eventOfTx`;
     test/spvbind-eventoftx-parity.test.mjs holds the two equal and test/namespv.test.mjs replays the events through
-    the vendored resolver;
-  - `KEY_RECORD_DOMAIN` in `src/core/node.ts`, the planned key-record topic `csd.key` the engine refuses: csd-sdk does
-    not export it yet, and test/key-record-refused.test.mjs pins the exact bytes; csd-sdk exporting the constant, read
-    through the vendored bundle, retires it.
+    the vendored resolver.
 - Comment essays and audit IDs in `src/` are trimmed per module, not as drive-by edits.
