@@ -310,7 +310,7 @@ async function assembleValueTx(
   if (early) return { ok: false, ...early, sighashMatch: false };
   const spender = typeof key === "string" ? spenderOf(key) : key, addr = spender.addr;
   const need = outputs.reduce((s, o) => s + o.value, 0) + fee;
-  const at = spender.context(() => tip(rpc));
+  const at = spendAtOf(rpc, spender);
   const sv = await selectVerified(rpc, addr, need, undefined, at);
   if ("error" in sv) return { ok: false, error: sv.error, sighashMatch: false, code: sv.code, ...(sv.reason ? { reason: sv.reason } : {}) };
   // Proportional fee bound on the CHAIN-VERIFIED selected total, csd-tx feeCap (max(1 CSD, 10% of
@@ -328,6 +328,9 @@ async function assembleValueTx(
   if (outs.length === 0) return { ok: false, error: emptyError, sighashMatch: false, code: "NO_OUTPUTS" };
   return signSubmit(rpc, spender, await at, sv.inputs, outs, app, beforeSign);
 }
+/** The spend's next block and H (Spender.context) with the RPC's tip, for a spend, the merge, Max and the merge's
+ *  preview. */
+export function spendAtOf(rpc: string, spender: Spender): Promise<SpendAt | SignRefusal> { return spender.context(() => tip(rpc)); }
 // The tail of every value tx after its fee caps: the transaction over the verified `inputs`, `beforeSign` on its txid,
 // its signing at `at` (signer.ts), the submit, and the spent outpoints (and once sent their txids) on the result.
 async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefusal, inputs: SelectedInput[], outputs: Tx["outputs"], app: App, beforeSign?: (txid: string) => SubmitResult | null): Promise<SubmitResult> {
@@ -406,7 +409,7 @@ export async function consolidate(rpc: string, p: { fee: number }, key: string |
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", sighashMatch: false, code: "BAD_FEE" };
   if (fee > MAX_FEE) return { ok: false, error: `fee exceeds the ${fmtCsd(MAX_FEE)} safety cap; refusing`, sighashMatch: false, code: "FEE_CAP" };
   const spender = typeof key === "string" ? spenderOf(key) : key, addr = spender.addr;
-  const atRead = spender.context(() => tip(rpc));
+  const atRead = spendAtOf(rpc, spender);
   let first: Awaited<ReturnType<typeof firstAnswer<Balance>>>;
   try { first = await firstAnswer(rpc, (h) => balanceAt(h, addr), accountOrder()); }
   catch { return { ok: false, error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment", sighashMatch: false, code: "VERIFY_UNAVAILABLE" }; }
@@ -496,7 +499,8 @@ function allSkippedText(by: { ghost: number; horizon: number; unrep: number }, s
 }
 // `truncated`: the node listed only its largest coins, so `eligible` counts those and the address holds more.
 export type MaxSend = { ok: true; amount: number; fee: number; inputs: number; eligible: number; skipped: number; capped: boolean; truncated: boolean } | { ok: false; error: string; code: string };
-export async function maxSendable(rpc: string, who: string | Spender, fee: number): Promise<MaxSend> {
+// `addr` is the account's address, never a key; `at` the spend's next block and H (spendAtOf), as the send reads them.
+export async function maxSendable(rpc: string, addr: string, fee: number, at: Promise<SpendAt | SignRefusal> = Promise.resolve(NO_H)): Promise<MaxSend> {
   if (!Number.isSafeInteger(fee) || !(fee > 0)) return { ok: false, error: "fee must be a positive integer", code: "BAD_FEE" };
   if (fee > MAX_FEE) return { ok: false, error: `fee exceeds the ${fmtCsd(MAX_FEE)} safety cap; refusing`, code: "FEE_CAP" };
   // Each host's selection keeps its own counts (the selection can run on both hosts); the ones read below are those
@@ -504,8 +508,6 @@ export async function maxSendable(rpc: string, who: string | Spender, fee: numbe
   type Counts = { eligible: number; skipped: number; target: number; truncated: boolean; skippedBy: { ghost: number; horizon: number; unrep: number } };
   const counts = new Map<string, Counts>();
   const verified = new Map<string, number>();
-  const addr = typeof who === "string" ? who : who.addr;
-  const at = typeof who === "string" ? Promise.resolve(NO_H) : who.context(() => tip(rpc));
   const found = await selectVerified(rpc, addr, (utxos, exclude, cut, host, spendAt) => {
     const coins = spendableCoins(utxos, exclude, spendAt).sort((a, b) => b.value - a.value);
     const left = spendableCoins(utxos, undefined, spendAt).filter((c) => exclude.has(opKey(c.txid, c.vout)));

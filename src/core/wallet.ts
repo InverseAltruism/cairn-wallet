@@ -934,7 +934,7 @@ export class Wallet {
   }
   consolidatePreview(fee = 1_000_000, forMerge = false) { return node.consolidatePreview(this.rpc, this.addr(), fee, forMerge); }
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
-  maxSendable(fee: number) { return node.maxSendable(this.rpc, this.captureSigner().spender, Number(fee)); }
+  maxSendable(fee: number) { const { spender } = this.captureSigner(); return node.maxSendable(this.rpc, spender.addr, Number(fee), node.spendAtOf(this.rpc, spender)); }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
   // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host,
