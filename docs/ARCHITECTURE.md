@@ -169,6 +169,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   `first()`) and `removeServer` (popup-only) change the server in memory, call `endpointChanged`, then
   write the key on one chain that stores the server as it is when the write runs, so a removed or replaced server
   never returns from the store (test/user-server-writes.test.mjs); `reset` waits for that chain and deletes the key.
+- `machines.ts`: the reads that compare server machines (`/rules` in `forkrules.ts`) ask
+  each machine once (`askMachines`): one default per machine at once, the next default of that machine (B after
+  clarvis) only when the one before is not working (no response, a timeout, a 5xx), the saved server when the
+  caller's rule asks for more and a default is not working, or at once when the user put it first; `readJson`
+  classifies a host's reply as its answer, "absent" (a working host without the route) or "down".
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
