@@ -195,6 +195,23 @@ test/provider-discovery.test.mjs pins the discovery part.
   read with no answer that counts changes nothing; reset deletes it. The Wallet reads the active account's after each
   rules read on popup open (`syncSpv`) and at every spend from H (not awaited); a state never read signs as unbound,
   with the curve key.
+- `binding.ts`: the account's own key record, popup-only (`bindingView`, `keyRecordCheck`, `keyRecord` in
+  background.ts, none in `DAPP_METHODS`). Every existing address binds the kind-2 key of its address, generation 0,
+  from the vault's phrase; an imported account or a vault with no phrase is not offered one here. Offered from a
+  verified tip (the light client's held tip) at K, with K from `forkrules.ts` `offerK` (the release's, the agreed
+  kept one, or a loopback node's; none while the hosts disagree or another K is paused), up to the block before H.
+  The flow: look first (a fresh key state read: none read asks a second click, a dispute refuses, a key already set
+  refuses, this wallet's own record waiting refuses, another record waiting asks a second click), make the key
+  (`makeKey`: the pinned derivation vector of `keyrecord.ts`, the key derived twice alike, a test digest signed and
+  verified), check the vault decrypted again with the held key (`Wallet.vaultAgrees`), then `node.ts` `keyRecord`
+  with the expiry `keyrecord.ts` `keyRecordExpiry` of the next block (its epoch plus 24) and the fee 0.25 CSD,
+  coins for the fee plus 1. One run per address at a time (`BINDING_IN_PROGRESS`). A sent record is kept
+  (`keyBindings`: K, the commitment, the txid, the expiry, the inputs) and read back on popup opens from the key
+  state: set at 6 deep, expired when not mined and the next block's epoch is past its expiry. An expired record is
+  made again with a fresh expiry on the same inputs while each is still listed as unspent (or the list cannot be
+  read), on a fresh selection once one is spent; the old one is never sent again. Reset deletes the kept records.
+- `keyrecord.ts`: the record's shape the signer checks, its expiry and the pinned derivation vector. Its text and
+  expiry constants are csd-codec's and csd-tx's, not in this bundle's exports: they go at the window 6 re-vendor.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
@@ -465,7 +482,11 @@ Beside it:
 - `signer.ts` signs every value tx (`signTx`, through `signSubmit`, the tail `assembleValueTx` and `consolidate`
   share). Every transaction it signs carries locktime 0 (`signableLocktime`, checked in `signSubmit` before the
   spender derives a key and again in `signTx`; another refuses `SIGN_FAILED`, test/sign-locktime.test.mjs); the one
-  exception to come, the wallet's own key record with K, opens in that function. A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
+  exception, opened in that function alone, is the wallet's own key record with K: `node.ts` `keyRecord` passes the
+  record `binding.ts` made (`OwnKeyRecord`: K and the commitment), and the transaction must be exactly that record
+  (`keyrecord.ts` `isOwnKeyRecord`: K in the locktime, a Propose in `csd.key` with the record's text, the
+  commitment as its payload, a 32-bit expiry). No other caller passes one. The node's refusal of an old-key spend
+  (`old_key`) reads as the reason `OLD_KEY` and starts a key state read at once (`Spender.keyRefused`). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip`
   (`tipAt` refuses an answer that is not a height, so the next host is asked) plus 1 (an answer that is not a height
   or has no next height, chainbound.ts `nextHeightOf`, counts as none, a held tip likewise) and the held tip plus 1 of

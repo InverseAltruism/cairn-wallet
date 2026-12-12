@@ -8,6 +8,7 @@ import { deriveKey, parseSigArea, slhTxSigner, verifyTxDigest, KIND_ADDRESS, typ
 import { keyCommitment, type TxSigner } from "../vendor/cairnx-spv.js";
 import { NO_H, type SpendAt } from "./coinverify.js";
 import { nextHeightOf } from "./chainbound.js";
+import { isOwnKeyRecord, type OwnKeyRecord } from "./keyrecord.js";
 
 /** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state). */
 export type Binding = { readonly commitment: string };
@@ -28,6 +29,8 @@ export interface Spender {
   context(tip: () => Promise<number>): Promise<SpendAt | SignRefusal>;
   /** The signing of a transaction built at `at`, or why it cannot be signed. */
   signing(at: SpendAt): Signing | SignRefusal;
+  /** The network refused the spend because the address has a new key and it was signed with the old one. */
+  keyRefused?(): void;
 }
 
 /** What a wallet's spender reads from its wallet. */
@@ -45,6 +48,8 @@ export interface SpenderHost {
   /** The address's binding, null when it has none, "unknown" when no key state read gave either (keystate.ts; the host
    *  starts one). It is asked only from H. */
   binding(addr: string): Binding | null | "unknown";
+  /** The network refused a spend of `addr` signed with its old key (Spender.keyRefused): the host reads its key state. */
+  keyRefused?(addr: string): void;
 }
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
@@ -119,6 +124,7 @@ export function spenderOf(priv: string, host?: SpenderHost, opts: SpendOptions =
   return {
     addr,
     context: spendContext(host, opts),
+    keyRefused: () => host?.keyRefused?.(addr),
     signing(at) {
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
       // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
@@ -146,17 +152,18 @@ function newFormHolds(digest: string, areas: readonly string[], commitment: stri
   return areas.slice(1).every((a) => parseSigArea(hexToBytes(a.slice(2)))?.form === "same");
 }
 
-/** Whether this wallet may sign `tx` for its locktime: every transaction it builds carries 0. The one exception to come
- *  is the wallet's own key record, whose locktime is K; it is opened here, in this function, and nowhere else. */
-export function signableLocktime(tx: Pick<Tx, "locktime">): boolean {
-  return tx.locktime === 0;
+/** Whether this wallet may sign `tx` for its locktime: every transaction it builds carries 0, but its own key record,
+ *  which carries K. That one exception is opened here, in this function, and nowhere else: `own` is what the binding
+ *  flow made (binding.ts), and the transaction must be exactly that record (keyrecord.ts isOwnKeyRecord). */
+export function signableLocktime(tx: Pick<Tx, "locktime" | "app">, own?: OwnKeyRecord): boolean {
+  return tx.locktime === 0 || (own !== undefined && isOwnKeyRecord(tx, own));
 }
 
 const AREA_RE = /^0x(?:[0-9a-f]{2})+$/i;
 /** Signs `tx` in place: every input's area from `signing`, checked first; null when signed, else why nothing was. A
- *  locktime signableLocktime refuses is SIGN_FAILED before the signer is asked. */
-export function signTx(tx: Tx, signing: Signing): SignRefusal | null {
-  if (!signableLocktime(tx)) return SIGN_FAILED;
+ *  locktime signableLocktime refuses (with `own`, the binding's record) is SIGN_FAILED before the signer is asked. */
+export function signTx(tx: Tx, signing: Signing, own?: OwnKeyRecord): SignRefusal | null {
+  if (!signableLocktime(tx, own)) return SIGN_FAILED;
   const digest = codecSighash(tx);
   let areas: readonly string[];
   try { areas = signing.signer.signInputs(digest, tx.inputs.length); }

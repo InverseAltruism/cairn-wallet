@@ -11,9 +11,11 @@
 //       KEY_NOT_FOUND, nothing submitted; the wallet says what it found, it does not sign with the curve key.
 //   (4) a read that gives no answer that counts (the node under another K) keeps what the last read gave; reset
 //       forgets it.
+//   (5) the node's refusal of an old-key spend (its code `old_key`) is its own reason, OLD_KEY, and starts another
+//       key state read at once: with the spend's own read unanswered, the next send signs with the key it gives.
 // Mutations (each red, run by hand): "unknown" refused, or signed as bound with no commitment, in signer.ts (1); the
 // spend's read not started, or started only for an unread state (1);
-// syncSpv not reading the key state (2); reset keeping the stored key (4).
+// syncSpv not reading the key state (2); reset keeping the stored key (4); the keyRefused hook not called (5).
 // Run: npx tsx test/sign-keystate.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -141,6 +143,26 @@ try {
     check(`(4) the stored key state holds the address as unbound (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, (await store.get(KEY_STATES_KEY))?.[addr]?.c === null);
     await w.reset();
     check(`(4) reset deletes the stored key state (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, (await store.get(KEY_STATES_KEY)) == null);
+  }
+  // (5)
+  {
+    let mine = null, down = true;
+    const { w, s, addr, keyReads } = await walletAt({ tip: H - 1, key: () => mine });
+    mine = commitmentOf(addr, 0);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.includes("/api/rpc/key/") && down) { keyReads.push(u); return new Response("{}", { status: 503 }); }
+      const areas = u.includes("/tx/submit") ? JSON.parse(String(init?.body)).tx.inputs.map((i) => i.script_sig.length) : [];
+      if (areas.length && areas.every((n) => n === 99)) { down = false; return new Response(JSON.stringify({ ok: false, code: "old_key", err: "this address has a key record: its old key signs nothing for it" }), { status: 200 }); }
+      return inner(url, init);
+    };
+    const r = await w.send(RCPT, 5e8, 1e6);
+    await w.keyStateRun;
+    check(`(5) old_key: SUBMIT_REJECTED with reason OLD_KEY (${r.code} ${r.reason}), a key read after the refusal (${keyReads.length} reads)`, r.code === "SUBMIT_REJECTED" && r.reason === "OLD_KEY" && keyReads.length === 2);
+    const again = await w.send(RCPT, 5e8, 1e6);
+    const area = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
+    check(`(5) the next send signs with the new key that read gave (${again.ok ? "ok" : again.code})`, again.ok === true && area?.form === "new" && keyCommitment(hex(area.pub)).toLowerCase() === mine);
   }
 } finally {
   globalThis.fetch = origFetch;

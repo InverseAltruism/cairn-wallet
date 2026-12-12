@@ -33,7 +33,8 @@ import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } fr
 import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, isLoopbackUrl, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
-import { KeyStates, KEY_STATES_KEY } from "./keystate.js";
+import { KeyStates, KEY_STATES_KEY, type KeyState } from "./keystate.js";
+import { Bindings, BINDINGS_KEY, type BindAck, type BindingView } from "./binding.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
 const RULES_READ_KEY = "rulesRead";
@@ -170,13 +171,17 @@ export class Wallet {
   forkRules: ForkRules;
   /** The key each address was last read with (keystate.ts): the signer's binding, read on popup open (syncSpv). */
   readonly keyStates: KeyStates;
+  /** The wallet's own key records (binding.ts): the binding flow and the records it sent. */
+  readonly bindings: Bindings;
   /** An address's key record (signer.ts Binding) under the K in use, from keyStates; a test replaces it. */
   keyBinding: (addr: string) => Binding | null | "unknown" = (a) => this.keyStates.binding(a, this.forkRules.view(this.rpc).k, this.rpc);
   // Every spend from H (the only time the signer asks) starts a key state read, not awaited: a state never read or gone
   // stale is corrected for the next attempt (test/sign-keystate.test.mjs (1)).
   private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h,
     heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts,
-    binding: (a) => { const b = this.keyBinding(a); this.readKeyState(a); return b; } };
+    binding: (a) => { const b = this.keyBinding(a); this.readKeyState(a); return b; },
+    // The network refused a spend for the address's new key: its key state is read again at once.
+    keyRefused: (a) => this.readKeyState(a) };
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
   private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost, { acceptHeld: true }) };
@@ -211,6 +216,13 @@ export class Wallet {
   constructor(private store: Store, private session: Store | null = null) {
     this.forkRules = new ForkRules(store);
     this.keyStates = new KeyStates(store);
+    this.bindings = new Bindings({
+      store, rpc: () => this.rpc,
+      fork: () => ({ view: this.forkRules.view(this.rpc), offerK: this.forkRules.offerK(this.rpc) }),
+      verifiedTip: () => this.spvSource().then((src) => src.heldTip?.() ?? null, () => null),
+      keyState: (a, fresh) => this.keyStateOf(a, fresh), seed: () => this.spendHost.seed(),
+      vaultAgrees: (a) => this.vaultAgrees(a), record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
+    });
     this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.content = new ContentQueue(store, { rpc: () => this.rpc, api: () => this.api, hist: () => this.hist });
     this.claims = new SealedClaims(store, {
@@ -264,6 +276,7 @@ export class Wallet {
     else if (saved) await this.writeServer();
     if (await this.forkRules.load()) this.endpointChanged();
     await this.keyStates.load();
+    await this.bindings.load();
     await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
   }
   /** The current vault's identifier (see vaultIdNow), read with no await; null with no vault. */
@@ -743,6 +756,33 @@ export class Wallet {
     if (expectSigner && expectSigner.toLowerCase() !== this.addr().toLowerCase()) throw new Error(ACCOUNT_CHANGED_REFUSAL().error);
   }
 
+  // ── the binding (binding.ts): the account's own key record, popup-only ──
+  /** What the popup shows for the open account's new key. */
+  bindingView(): Promise<BindingView> {
+    const a = this.must();
+    return this.bindings.view({ addr: a.addr, imported: a.imported === true || a.index == null });
+  }
+  /** [Continue] (`send` false: the checks, the commitment and the fee) and [Add key] (`send` true) for the account the
+   *  popup shows (`expectSigner`); `ack`: the user's second clicks (binding.ts BindAck). */
+  async keyRecord(expectSigner: unknown, ack: unknown, send: boolean) {
+    const a = this.must(), ctx = this.captureSigner();
+    if (typeof expectSigner !== "string" || expectSigner.toLowerCase() !== ctx.addr.toLowerCase()) return ACCOUNT_CHANGED_REFUSAL();
+    const k = ack !== null && typeof ack === "object" ? (ack as Record<string, unknown>) : {};
+    const acks: BindAck = { lookup: k.lookup === true, other: k.other === true };
+    return this.bindings.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey, imported: a.imported === true || a.index == null }, acks, send === true);
+  }
+  /** The vault decrypted again with the held key holds the phrase in memory and, under it, the HD account `addr`. */
+  private async vaultAgrees(addr: string): Promise<boolean> {
+    const v: Vault | null = await this.store.get("vault"), key = this.vaultKey, mine = this.mnemonic;
+    if (!v || !key || !mine) return false;
+    let doc: VaultDoc;
+    try { doc = JSON.parse(await openWith(v, key)); }
+    catch (e) { console.warn("[wallet] the vault did not open again:", e); return false; }
+    const phrase = typeof doc?.mnemonic === "string" ? doc.mnemonic : null;
+    if (!phrase || normalizeMnemonic(phrase) !== normalizeMnemonic(mine) || !Array.isArray(doc.accounts)) return false;
+    return doc.accounts.some((x) => !x.imported && Number.isSafeInteger(x.index) && deriveAccount(phrase, x.index as number).addr.toLowerCase() === addr.toLowerCase());
+  }
+
   // Timed GET against the CairnX read API. RETURNS the Response and NEVER throws on a non-2xx; every caller
   // discriminates status / parses / catches itself, so each keeps its own fail-soft (display reads) vs
   // fail-closed (fillOffer/resolveName money paths) posture exactly. A network error / timeout abort throws
@@ -1183,8 +1223,25 @@ export class Wallet {
     const rpc = this.rpc, stop = this.syncStop.signal, v = this.forkRules.view(rpc);
     const pair: Pair | null = v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null;
     this.keyStateRun = this.keyStateRun.then(() => this.keyStates.read(a, pair, rpc, stop))
-      .then(() => undefined, (e: unknown) => console.warn("[wallet] key state not read:", e))
+      .then((s) => { if (!stop.aborted) this.keyStateNow.set(a, s); }, (e: unknown) => console.warn("[wallet] key state not read:", e))
       .finally(() => this.keyReading.delete(a));
+  }
+  // The last key state each address was read with in this worker, for the binding's view.
+  private readonly keyStateNow = new Map<string, KeyState>();
+  /** `addr`'s key state under the pair in use: read now (`fresh`), else the last read once the popup's reads in
+   *  flight have ended; null when none was read under that K. */
+  private async keyStateOf(addr: string, fresh: boolean): Promise<KeyState | null> {
+    const a = addr.toLowerCase(), rpc = this.rpc, v = this.forkRules.view(rpc);
+    if (v.h === null || v.k === null) return null;
+    if (fresh) {
+      const s = await this.keyStates.read(a, { h: v.h, k: v.k }, rpc, this.syncStop.signal);
+      this.keyStateNow.set(a, s);
+      return s;
+    }
+    await this.forkRulesRun;
+    await this.keyStateRun;
+    const s = this.keyStateNow.get(a);
+    return s && s.k === v.k ? s : null;
   }
   // The compare syncSpv last started (rule H), which hostsOff waits for; nothing else waits on it.
   private ruleHRun: Promise<void> = Promise.resolve();
@@ -1388,6 +1445,8 @@ export class Wallet {
     this.applyServer();
     this.forkRules.clear();
     this.keyStates.clear();
+    this.keyStateNow.clear();
+    this.bindings.clear();
     this.endpointChanged();
     await this.rulesOpen();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
@@ -1399,15 +1458,15 @@ export class Wallet {
     await this.forkRulesRun;
     await this.keyStateRun;
     const wipe = () => this.doReset(wallets);
-    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain]).then(wipe);
+    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain, this.bindings.chain]).then(wipe);
     const settled = run.then(() => undefined, () => undefined);
-    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled; this.keyStates.chain = settled;
+    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled; this.keyStates.chain = settled; this.bindings.chain = settled;
     return run;
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
-    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY]) await this.store.del(k);
+    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY, BINDINGS_KEY]) await this.store.del(k);
   }
 }

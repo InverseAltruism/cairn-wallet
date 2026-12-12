@@ -58,6 +58,9 @@ function dispatch(w: Wallet, held: ReadonlySet<string>, method: string, args: an
     case "defaultsNotice": return null;
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
+    case "bindingView": return w.bindingView();
+    case "keyRecordCheck": return w.keyRecord(args[0], args[1], false);
+    case "keyRecord": return w.keyRecord(args[0], args[1], true);
     case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);
     case "maxSendable": return w.maxSendable(args[0]);
     case "pendingMerge": return w.pendingMerge(args[0], args[1], args[2]);

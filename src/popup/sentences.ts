@@ -5,10 +5,11 @@
 
 export type Tone = "grey" | "amber" | "red";
 export type Sentence = { text: string; tone: Tone; details: string };
-/** The variable parts a line or its Details names, already formatted by the caller: `{amount}` and `{cap}` are
- *  "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{host}` a server's host
- *  name in full ("node.example.org"), `{day}` noticeDay's. */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string };
+/** The variable parts a line or its Details names, already formatted by the caller: `{amount}`, `{cap}`, `{fee}` and
+ *  `{least}` are "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{height}`
+ *  a height as "180,000", `{host}` a server's host name in full ("node.example.org"), `{day}` noticeDay's, `{key}` a
+ *  new key's commitment shortened ("0x1a2b...9f0e"). */
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
@@ -102,6 +103,32 @@ export const SENTENCES = {
   M13: { text: "Cairn's servers are unreachable. Using {host}.", tone: "grey", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, the last one included; your server answered the balance." },
   M13_DOWN: { text: "Cairn's servers and {host} are unreachable.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, and your server did not answer the balance either." },
   M14: { text: "Cairn's servers are unreachable since {day}. Add a server to keep using the wallet.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, the last one included. A pause of 3 days without a read starts the count again." },
+  // The node's refusal of a payment signed with the old key of an account that has a new key (SUBMIT_REJECTED, reason
+  // OLD_KEY). A draft for the owner's signature.
+  KEY_OLD: { text: "This account has a new key and this payment used the old one. Nothing was sent; try again in a moment.", tone: "red", details: "SUBMIT_REJECTED, classed as OLD_KEY: the network holds a key record for this address, so its old key signs nothing for it. The wallet reads the account's new key again at once." },
+  // The account's new key (core/binding.ts, popup-binding.ts): the design's section 2 lines with "height" for its
+  // "block", split to the rule's two sentences, and the lines it did not word. Drafts for the owner's signature.
+  BIND_CLOSED: { text: "New key: not available yet. It opens when the fork height is announced.", tone: "grey", details: "No height that new keys count from is named yet, so nothing is offered and nothing changes." },
+  BIND_BELOW_K: { text: "New key: available from height {height}.", tone: "grey", details: "New keys count from height {height}. The wallet offers one once the headers it has checked reach that height." },
+  BIND_PAUSED: { text: "Cairn's servers do not agree on the fork height ({host} differs), so new keys are paused.", tone: "amber", details: "The wallet compares the heights each server names and adds no new key while they differ." },
+  BIND_PAUSED_K: { text: "Cairn's servers now name another height for new keys, so new keys are paused.", tone: "amber", details: "The height new keys count from moved after the wallet had kept it, so it adds no new key until this is settled." },
+  BIND_OFFER: { text: "Protect this account for the fork.", tone: "grey", details: "From the fork height this account can only be spent with a new key made from your recovery phrase." },
+  BIND_EXPLAIN: { text: "From height {height}, this account can only be spent with a new key made from your recovery phrase. It costs {fee}.", tone: "grey", details: "The key is made from your recovery phrase and this account's address. A key record on the network names it." },
+  BIND_EXPLAIN_LOCK: { text: "The first key you add counts and can't be changed before height {height}. Without your recovery phrase, this account is locked from then.", tone: "amber", details: "Keep your recovery phrase: from height {height} only the key made from it can spend this account." },
+  BIND_LOOKUP: { text: "Could not check whether this account already has a new key. If it does, a second one costs {fee} and changes nothing.", tone: "amber", details: "BINDING_LOOKUP: no server answered for this account's new key. Continue anyway adds one." },
+  BIND_DISPUTED: { text: "Could not check whether this account already has a new key. Try again in a moment.", tone: "amber", details: "BINDING_LOOKUP: Cairn's servers name different keys for this account, so the wallet adds none." },
+  BIND_CHECKING: { text: "Making the key. Checking it.", tone: "grey", details: "The wallet makes the key twice from your recovery phrase, signs a test message with it and checks it against a known example." },
+  BIND_CONFIRM: { text: "New key {key}. Fee {fee}.", tone: "grey", details: "Add key signs a key record that names this key for this account, paid from this account." },
+  BIND_SENT: { text: "Your new key is sent and waiting to be mined.", tone: "grey", details: "The wallet reads it back once it is 6 deep." },
+  BIND_WAITING: { text: "A new key for this account is waiting to be mined. Adding another would cost {fee} and change nothing.", tone: "grey", details: "BINDING_WAITING: this wallet's key record for the account is sent and not yet 6 deep." },
+  BIND_DONE: { text: "Your new key is set. From height {height} this wallet signs with it.", tone: "grey", details: "This wallet's key record for the account is 6 deep." },
+  BIND_EXPIRED: { text: "Your new key was not added in time, so nothing was spent.", tone: "amber", details: "The key record was not mined before its expiry. Add it again signs a new one on the same coins while they are unspent." },
+  BIND_LOW: { text: "A new key costs {fee} and leaves at least {least} in the account; this account has {amount}.", tone: "amber", details: "The fee and the least change a key record leaves come from this account." },
+  BIND_OTHER_WAITING: { text: "Another new key for this account is waiting to be mined. If it is mined first, it counts and yours does not.", tone: "amber", details: "BINDING_OTHER_WAITING: a server shows a key record for this account that this wallet did not make." },
+  BIND_SET: { text: "This account already has a new key. Nothing was sent.", tone: "grey", details: "BINDING_SET: the network names a key for this account." },
+  BIND_IN_PROGRESS: { text: "A new key for this account is already being added.", tone: "grey", details: "BINDING_IN_PROGRESS: one key record per account at a time." },
+  BIND_CHECK_FAILED: { text: "The new key did not pass this wallet's checks, so nothing was sent.", tone: "red", details: "BINDING_CHECK_FAILED: the key made twice, the test message, the known example or the vault read again did not agree." },
+  BIND_NOT_NOW: { text: "A new key can't be added for this account right now. Nothing was sent.", tone: "grey", details: "BINDING_CLOSED: no height is named, the servers disagree, the checked headers are below it, the fork height is reached, or this account was not made from the recovery phrase." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;
 /** [A19]'s two buttons in a send review: the review's Confirm and Back, relabelled while the line is shown. */
@@ -123,6 +150,8 @@ export const hostOf = (origin: string): string => { try { return new URL(origin)
 export const SERVER_FIELD = { label: "Custom server", hint: "https://node.example.org", save: "Save" } as const;
 export const SERVER_BUTTONS = { retry: "Try again", first: "Use this server first", confirm: "Confirm", use: "Use this server", cancel: "Cancel", remove: "Remove", useCairn: "Use Cairn's server" } as const;
 export type ReviewButtons = { readonly confirm: string; readonly back: string };
+/** The buttons of the new key's lines and sheet (popup-binding.ts). */
+export const BIND_BUTTONS = { setup: "Set up", later: "Later", go: "Continue", cancel: "Cancel", add: "Add key", retry: "Try again", anyway: "Continue anyway", again: "Add it again", mine: "Add mine anyway" } as const;
 /** [M14]'s two buttons. */
 export const NOTICE_BUTTONS = { add: "Add a server", help: "What is this?" } as const;
 /** {day} of [M14]: the UTC day in one English form ("12 March 2027") whatever the browser's language. */
@@ -136,6 +165,8 @@ const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
   SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
+  BINDING_LOOKUP: "BIND_LOOKUP", BINDING_WAITING: "BIND_WAITING", BINDING_OTHER_WAITING: "BIND_OTHER_WAITING", BINDING_SET: "BIND_SET",
+  BINDING_IN_PROGRESS: "BIND_IN_PROGRESS", BINDING_CHECK_FAILED: "BIND_CHECK_FAILED", BINDING_CLOSED: "BIND_NOT_NOW",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
@@ -151,10 +182,11 @@ export type Flow = "send" | "fill" | "other";
 const own = (t: Record<string, SentenceKey>, code: string): SentenceKey | null => Object.hasOwn(t, code) ? t[code]! : null;
 export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknown; feeCap?: unknown } | null | undefined, flow: Flow = "other"): SentenceKey | null {
   const code = typeof r?.code === "string" ? r.code : "", reason = typeof r?.reason === "string" ? r.reason : "";
-  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? "R4_PRICE" : "R6";
+  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? "R4_PRICE" : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
   if (code === "KEY_NOT_FOUND" && reason === "NO_PHRASE") return "SIGN_KEY_NO_PHRASE";
+  if (code === "BINDING_LOOKUP" && reason === "DISPUTED") return "BIND_DISPUTED";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;
   // S12 names the cap, so a FEE_CAP without one (none reaches a send) reads as R1
@@ -165,7 +197,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
  *  machine code's shape, never a server's text. */
 export function sentenceOf(key: SentenceKey, code?: unknown, vars: Vars = {}): Sentence {
   const s: Sentence = SENTENCES[key];
-  const fill = (t: string) => t.replace(/\{(amount|cap|name|pct|blocks|host|day)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
+  const fill = (t: string) => t.replace(/\{(amount|cap|name|pct|blocks|host|day|height|fee|least|key)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
   const details = fill(s.details);
   return { ...s, text: fill(s.text), details: typeof code === "string" && CODE_SHAPE.test(code) ? `${details} (${code})` : details };
 }

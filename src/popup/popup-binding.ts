@@ -1,0 +1,141 @@
+// The account's new key (core/binding.ts): the offer under the balance, the line in Settings, and the sheet that
+// explains, checks and adds it. The background decides; this view shows its answer (bindingView) and sends the account
+// it shows with each step, so a switch in between is refused (ACCOUNT_CHANGED).
+import { fmtCsd } from "./clearsign.js";
+import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
+import { $, msg } from "./popup-dom.js";
+import { sentenceHtml } from "./popup-outcome.js";
+import { closeAllPanels, openPanel, syncNav } from "./popup-panels.js";
+import { balanceState, curAddr } from "./popup-state.js";
+import { refreshBalance } from "./popup-balance.js";
+import { BIND_BUTTONS, sentenceKeyOf, sentenceOf, TONE_CLASS, type SentenceKey, type Vars } from "./sentences.js";
+
+type View =
+  | { state: "closed"; why: "k-unknown" | "paused" | "paused-k" | "below-k"; k: number | null; host: string | null }
+  | { state: "none" }
+  | { state: "offer" | "waiting" | "expired"; h: number; k: number; fee: number; least: number }
+  | { state: "set"; h: number };
+type Ack = { lookup?: boolean; other?: boolean };
+
+const height = (n: number) => n.toLocaleString("en-US");
+const hostName = (origin: string | null) => { try { return origin ? new URL(origin).host : "?"; } catch { return String(origin); } };
+const varsOf = (v: View): Vars => ("fee" in v ? { height: height(v.h), fee: fmtCsd(v.fee), least: fmtCsd(v.least) } : "h" in v ? { height: height(v.h) } : {});
+
+/** One line with its Details, in its tone, and its buttons. */
+function line(el: HTMLElement, key: SentenceKey, vars: Vars, buttons: [string, () => void][] = []) {
+  const s = sentenceOf(key, undefined, vars);
+  el.className = TONE_CLASS[s.tone];
+  el.dataset.line = key;
+  el.innerHTML = sentenceHtml(s);
+  if (!buttons.length) return;
+  const row = document.createElement("div");
+  row.className = "row";
+  for (const [label, fn] of buttons) {
+    const b = document.createElement("button");
+    b.className = "mini";
+    b.textContent = label;
+    b.addEventListener("click", fn);
+    row.appendChild(b);
+  }
+  el.appendChild(row);
+}
+
+let later = "";   // the account whose offer [Later] hid in this popup
+let seq = 0;
+/** Paints the offer under the balance and the Settings line for the open account. */
+export async function paintBinding() {
+  const mine = ++seq, addr = curAddr;
+  let v: View;
+  try { v = await call("bindingView"); } catch (e) { console.warn("[popup] the new key's state was not read:", e); return; }
+  if (mine !== seq || addr !== curAddr) return;
+  const offer = $("bind-offer") as HTMLElement, box = $("bind-box") as HTMLElement;
+  offer.hidden = true;
+  ($("bind-group") as HTMLElement).hidden = v.state === "none";
+  const vars = varsOf(v);
+  const setUp = (): [string, () => void] => [v.state === "expired" ? BIND_BUTTONS.again : BIND_BUTTONS.setup, () => openBinding(v)];
+  const low = "fee" in v && balanceState.last !== null && balanceState.last < v.fee + v.least;
+  if (v.state === "closed") {
+    const key: SentenceKey = v.why === "k-unknown" ? "BIND_CLOSED" : v.why === "below-k" ? "BIND_BELOW_K" : v.why === "paused-k" ? "BIND_PAUSED_K" : "BIND_PAUSED";
+    line(box, key, { height: v.k === null ? "?" : height(v.k), host: hostName(v.host) });
+  } else if (v.state === "offer" || v.state === "expired") {
+    const key: SentenceKey = low ? "BIND_LOW" : v.state === "offer" ? "BIND_OFFER" : "BIND_EXPIRED";
+    const lowVars = { ...vars, amount: fmtCsd(balanceState.last ?? 0) };
+    line(box, key, lowVars, low ? [] : [setUp()]);
+    if (later !== addr) {
+      line(offer, key, lowVars, low ? [] : [setUp(), [BIND_BUTTONS.later, () => { later = addr; offer.hidden = true; }]]);
+      offer.hidden = false;
+    }
+  } else if (v.state === "waiting") line(box, "BIND_WAITING", vars);
+  else if (v.state === "set") line(box, "BIND_DONE", vars);
+}
+
+// The sheet: Explain, then the checks and the key with its fee, then [Add key].
+let flow: { addr: string; view: Extract<View, { fee: number }>; ack: Ack; step: "explain" | "confirm" | "done" } | null = null;
+let running = false;
+function openBinding(v: View) {
+  if (!("fee" in v)) return;
+  flow = { addr: curAddr, view: v, ack: {}, step: "explain" };
+  if (!openPanel("bind-form")) ($("bind-form") as HTMLElement).hidden = false;   // a click on an open sheet keeps it open
+  const vars = varsOf(v);
+  $("bind-text").innerHTML = "";
+  for (const key of ["BIND_EXPLAIN", "BIND_EXPLAIN_LOCK"] as const) {
+    const p = document.createElement("div");
+    line(p, key, vars);
+    $("bind-text").appendChild(p);
+  }
+  note(null);
+  go(BIND_BUTTONS.go, false);
+}
+function go(label: string, disabled: boolean, hidden = false) {
+  const b = $("btn-bind-go") as HTMLButtonElement;
+  b.textContent = label; b.disabled = disabled; b.hidden = hidden;
+}
+function note(key: SentenceKey | null, vars: Vars = {}, buttons: [string, () => void][] = []) {
+  const el = $("bind-note") as HTMLElement;
+  el.hidden = key === null;
+  if (key) line(el, key, vars, buttons);
+}
+
+/** One step for the account the sheet opened for: the checks ([Continue]) or the record ([Add key]). */
+async function step(send: boolean) {
+  const f = flow;
+  if (!f || running) return;
+  running = true;
+  go(send ? BIND_BUTTONS.add : BIND_BUTTONS.go, true);
+  note("BIND_CHECKING");
+  const vars = varsOf(f.view);
+  try {
+    const r = await call(send ? "keyRecord" : "keyRecordCheck", f.addr, f.ack);
+    if (flow !== f) return;
+    if (r?.ok) {
+      if (send) { f.step = "done"; note("BIND_SENT"); go(BIND_BUTTONS.add, true, true); refreshBalance(); void paintBinding(); return; }
+      f.step = "confirm";
+      note("BIND_CONFIRM", { ...vars, key: `${String(r.commitment).slice(0, 6)}...${String(r.commitment).slice(-4)}`, fee: fmtCsd(r.fee) });
+      go(BIND_BUTTONS.add, false);
+      return;
+    }
+    refused(f, r, send, vars);
+  } catch (e) {
+    const o = thrownCopy(e, "new key");
+    msg(o.text, o.cls, undefined, o.details);
+    note(null);
+    go(send ? BIND_BUTTONS.add : BIND_BUTTONS.go, false);
+  } finally { running = false; }
+}
+/** A refusal: the second clicks it offers ([Continue anyway], [Add mine anyway]) and [Try again]; else its line. */
+function refused(f: NonNullable<typeof flow>, r: any, send: boolean, vars: Vars) {
+  const key = sentenceKeyOf(r);
+  const retry: [string, () => void] = [BIND_BUTTONS.retry, () => void step(send)];
+  go(send ? BIND_BUTTONS.add : BIND_BUTTONS.go, true, true);
+  if (key === "BIND_LOOKUP") return note(key, vars, [retry, [BIND_BUTTONS.anyway, () => { f.ack.lookup = true; void step(send); }]]);
+  if (key === "BIND_OTHER_WAITING") return note(key, vars, [[BIND_BUTTONS.mine, () => { f.ack.other = true; void step(send); }], [BIND_BUTTONS.cancel, () => $("btn-bind-cancel").click()]]);
+  if (key === "BIND_DISPUTED") return note(key, vars, [retry]);
+  if (key === "BIND_WAITING" || key === "BIND_SET" || key === "BIND_NOT_NOW" || key === "BIND_IN_PROGRESS") { note(key, vars); void paintBinding(); return; }
+  note(null);
+  const o = refusedCopy(r, "new key");
+  msg(o.text, o.cls, undefined, o.details);
+  go(send ? BIND_BUTTONS.add : BIND_BUTTONS.go, false);
+}
+
+$("btn-bind-go").addEventListener("click", () => { if (flow) void step(flow.step === "confirm"); });
+$("btn-bind-cancel").addEventListener("click", () => { flow = null; closeAllPanels(); syncNav(); });

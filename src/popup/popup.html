@@ -103,6 +103,8 @@
         <div id="silence" hidden><p id="silence-text"></p><div id="silence-actions" class="row"><button id="silence-add" class="mini"></button><a id="silence-help" class="mini" href="help-server.html" target="_blank" rel="noopener noreferrer"></a></div></div>
         <!-- [M16]: a Cairn server's block header differs from the chain the wallet holds (popup-balance.ts paintHostsNote) -->
         <div id="hosts-note" class="callout caution hosts-note" role="status" hidden></div>
+        <!-- the account's new key: the offer, a low balance or an expired key (popup-binding.ts) -->
+        <div id="bind-offer" class="callout" role="status" hidden></div>
       </div>
 
       <div class="actions">
@@ -266,6 +268,16 @@
         </div>
       </div>
 
+      <div id="bind-form" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="bind-form-title" hidden>
+        <div class="panel-head"><span class="panel-title" id="bind-form-title">New key</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
+        <div id="bind-text" class="stack"></div>
+        <div id="bind-note" role="status" hidden></div>
+        <div class="row sheet-actions">
+          <button id="btn-bind-cancel">Cancel</button>
+          <button id="btn-bind-go" class="primary">Continue</button>
+        </div>
+      </div>
+
       <div id="name-action-form" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="name-action-form-title" hidden>
         <div class="panel-head"><span class="panel-title" id="name-action-form-title">Confirm name action</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
         <div class="confirm-box">
@@ -349,6 +361,10 @@
           </div>
           <div id="api-local" class="stack" hidden></div>
           <div id="server-box" class="stack"></div>
+        </div>
+        <div id="bind-group" class="group" hidden>
+          <h2 class="group-title">New key</h2>
+          <div id="bind-box"></div>
         </div>
         <div class="group">
           <h2 class="group-title">Coins</h2>

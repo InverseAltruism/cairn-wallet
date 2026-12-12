@@ -28,7 +28,7 @@ export function dropStaleView() { closeAllPanels(); syncNav(); }
 // ── accordion: at most ONE action panel open at a time ──────────────────────
 // All the collapsible panels under the main view. Opening one closes the rest;
 // clicking the same trigger again closes it. Secret panels are wiped on every switch.
-const PANELS = ["accts-panel", "receive-panel", "send-form", "tsend-form", "consolidate-form", "name-action-form", "name-detail", "post-form", "seal-form", "activity", "names-tab", "reveal-panel", "phrase-panel", "settings"];
+const PANELS = ["accts-panel", "receive-panel", "send-form", "tsend-form", "consolidate-form", "bind-form", "name-action-form", "name-detail", "post-form", "seal-form", "activity", "names-tab", "reveal-panel", "phrase-panel", "settings"];
 
 // Close every panel + confirm sub-panel, drop primed value-moving snapshots, wipe revealed
 // secrets. Statement order of the original openPanel body preserved (the two snapshot-null
