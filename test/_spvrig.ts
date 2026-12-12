@@ -10,6 +10,8 @@
 import { TREASURY_ADDR } from "../src/core/cairnx.js";
 import { signSighash, buildScriptSig, addrFromPriv } from "../src/core/csdtx.js";
 import { txid as ctxid, sighash as vSighash, merkleRoot, rpcTxToTx, countOtherHoldsAtGrant, parseRecord, type RpcTxJson, type Tx } from "../src/vendor/cairnx-spv.js";
+import { sigTreeRoot, u64 } from "@inversealtruism/csd-codec";
+import { bytesToHex } from "@noble/hashes/utils";
 
 // Re-export the building blocks so a test imports its whole rig surface from here (one import line).
 export { buildNameClaim, buildNameSet, buildNameXfer, buildNameProfile, TREASURY_ADDR } from "../src/core/cairnx.js";
@@ -81,6 +83,21 @@ export function nodeTxOfSubmitted(sub: any): RpcTxJson {
   });
 }
 
+// A block's coinbase from H (csd-codec: COINBASE_FIXED_BYTES_PQ): its signature area is the height (u64, as the codec
+// writes it), the coinbase version byte 1 and the signature root of `txs`, the transactions after it in block order.
+// Place it first; a block at or above H that the bind checks under H carries one and a version 2 header.
+export function pqCoinbase(height: number, txs: readonly RpcTxJson[]): RpcTxJson {
+  const root = sigTreeRoot([{} as Tx, ...txs.map((t) => rpcTxToTx(t.app ? t : ({ ...t, app: { type: "None" } } as RpcTxJson)))]);
+  const area = "0x" + bytesToHex(u64(height)) + "01" + root.replace(/^0x/, "");
+  return nodeTx({ version: 1, locktime: 0, inputs: [{ prev_txid: "0x" + "00".repeat(32), vout: 0xffffffff, script_sig: area }], outputs: [{ value: 1, script_pubkey: "0x" + "c0".repeat(20) }], app: { type: "None" } });
+}
+
+// `w` (world()) with a coinbase from H (pqCoinbase) first in every block at or above `h`, its hints' positions moved.
+export function withPqCoinbase(w: { blocks: Map<number, RpcTxJson[]>; hints: Hint[] }, h: number): { blocks: Map<number, RpcTxJson[]>; hints: Hint[] } {
+  const blocks = new Map([...w.blocks].map(([height, txs]) => [height, height >= h ? [pqCoinbase(height, txs), ...txs] : txs] as const));
+  return { blocks, hints: w.hints.map((x) => (x.height >= h ? { ...x, pos: x.pos + 1 } : x)) };
+}
+
 // A padding tx with no `app` field beside the records under test (a hostile node may serve one; the bind rebuilds it
 // as app None and the merkle compare decides).
 export const FILLER = nodeTx({ version: 1, locktime: 0, inputs: [{ prev_txid: "0x" + "00".repeat(32), vout: 1, script_sig: "0x" }], outputs: [{ value: 1, script_pubkey: "0x" + "77".repeat(20) }] });
@@ -149,15 +166,16 @@ export function world(placements: Placement[]): { blocks: Map<number, RpcTxJson[
 export function source(
   blocks: Map<number, RpcTxJson[]>,
   tip: number,
-  opts: { tamperMerkle?: number | null; verifiedTip?: number; nodeTip?: number; floorTip?: number } = {},
+  opts: { tamperMerkle?: number | null; verifiedTip?: number; nodeTip?: number; floorTip?: number; v2From?: number } = {},
 ): {
   prepare(): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number }>;
-  blockAt(height: number): Promise<{ merkle: string; body: string }>;
+  blockAt(height: number): Promise<{ merkle: string; version: number; body: string }>;
   prevoutTx(prevTxid: string): Promise<Tx | null>;
 } {
   // floorTip (WALLET-LAPSE-TIP-1): the persisted, trusted-across-sessions tip high-water used ONLY to
   // corroborate a lease-lapse verdict. Omitted ⇒ uncorroborated (a single-source lapse degrades to caution).
-  const { tamperMerkle = null, verifiedTip = tip, nodeTip = tip, floorTip } = opts;
+  // v2From: the height from which the verified headers carry version 2 (none by default).
+  const { tamperMerkle = null, verifiedTip = tip, nodeTip = tip, floorTip, v2From = Infinity } = opts;
   return {
     async prepare() { return { verifiedTip, nodeTip, ...(floorTip !== undefined ? { floorTip } : {}) }; },
     async blockAt(height: number) {
@@ -165,7 +183,7 @@ export function source(
       if (!txs) throw new Error(`no verified header at ${height}`);
       let merkle = merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t))));
       if (tamperMerkle === height) merkle = "0x" + "ff".repeat(32);
-      return { merkle, body: nodeBlockBody(txs) };
+      return { merkle, version: height >= v2From ? 2 : 1, body: nodeBlockBody(txs) };
     },
     async prevoutTx(prevTxid: string) { return prevoutFor(prevTxid); }, // the prevout-ownership oracle
   };

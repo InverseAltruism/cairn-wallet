@@ -14,8 +14,9 @@ const hex = (b) => "0x" + Buffer.from(b).toString("hex");
 /** Heights fork+1..tip; `placed` maps a height to its block's transactions (one filler otherwise); `spacing` the seconds
  *  between blocks, or a function of the height (60, the least the time rules admit, raises the difficulty block by
  *  block, so a long run of it overflows the 128-bit work a seal carries; above 120 a lighter chain). `parent`, a chain
- *  this function made, is the chain below the fork in place of the real headers. */
-export async function genChain(C, { fork, tip, placed = new Map(), spacing = 119, parent = null }) {
+ *  this function made, is the chain below the fork in place of the real headers. From `pqHeight` (H) the headers carry
+ *  version 2, as a node writes them from H. */
+export async function genChain(C, { fork, tip, placed = new Map(), spacing = 119, parent = null, pqHeight = Infinity }) {
   globalThis.__testPowOk ??= new Set();
   const below = parent ? (lo, hi) => parent.recordsTo(lo, hi) : records;
   const belowRow = parent ? (h) => parent.rowOn(h) : (h) => (has(h) ? row(h) : null);
@@ -28,7 +29,7 @@ export async function genChain(C, { fork, tip, placed = new Map(), spacing = 119
   for (let h = fork + 1; h <= tip; h++) {
     time += typeof spacing === "function" ? spacing(h) : spacing;
     const txs = placed.get(h) ?? [FILLER];
-    const base = { version: 1, prev, merkle: placed.has(h) ? merkleOf(txs) : fillerMerkle, time, nonce: h };
+    const base = { version: h >= pqHeight ? 2 : 1, prev, merkle: placed.has(h) ? merkleOf(txs) : fillerMerkle, time, nonce: h };
     let bits = null;
     try { client.ingest(h, { ...base, bits: 1 }); }
     catch (e) { const m = /LWMA ([0-9a-f]+)$/.exec(String(e?.message)); if (!m) throw e; bits = parseInt(m[1], 16); }

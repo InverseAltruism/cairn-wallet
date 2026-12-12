@@ -10,11 +10,12 @@
 //   (4) a source transaction that is not input 0's gives no author on both sides of H.
 //   (5) a name replay over records in the new form verifies from H and stops at their signature below it.
 //   (6) the honest path on the production call shape: the real CSD offer at 30,332 through liveSpvSource, its spent
-//       coin's source fetched from the node, proves its seller with H null, below H and from H, and with its scriptSig
-//       replaced by a new-form area from H only.
-// Mutations (each red): the signature check not skipped from H (2, 5, 6); a refusal from H reported as not-owner
-// (4, the from-H side); the coin read skipped (bindSigner returning the recovered key) (3); the coin alone taken from
-// H for any area, not only a new-form one (MUTATE_NEW_FORM_ONLY) (3, the from-H side).
+//       coin's source fetched from the node, proves its seller with H null and below H; from H its real block, version 1
+//       with no coinbase of H's form, proves nothing, with or without a new-form area (the same offer in a block as a
+//       node writes it from H: test/spv-light-by-height.test.mjs (4)).
+// Mutations (each red): the signature check not skipped from H (2, 5); the block bind given no H (6); a refusal from
+// H reported as not-owner (4, the from-H side); the coin read skipped (bindSigner returning the recovered key) (3);
+// the coin alone taken from H for any area, not only a new-form one (MUTATE_NEW_FORM_ONLY) (3, the from-H side).
 // Run: npx tsx test/spv-author-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -27,7 +28,7 @@ import { offer } from "../src/vendor/cairnx-spv.js";
 import { serveFixture, serveOffer, OFFER, FIX_ANCHORS, FIX_TOP, heightOfHash } from "./helpers/spvfixture.mjs";
 import {
   proposeTx, buildNameClaim, buildNameSet, addrFromPriv, signSighash, buildScriptSig, vSighash, rpcTxToTx, prevoutFor, newCoin,
-  world, source, feeOut, pick, mkFetch,
+  world, withPqCoinbase, source, feeOut, pick, mkFetch,
 } from "./_spvrig.ts";
 
 const { check, done } = checker("a record's author from H is the owner of the coin input 0 spends:");
@@ -97,10 +98,11 @@ for (const [label, r, at] of [["below H", reader(H), H - 1], ["H null", reader(n
   const asNew = (t) => ({ ...t, inputs: t.inputs.map((i, n) => (n === 0 ? { ...i, script_sig: NEW_FORM } : i)) });
   const claim = asNew(proposeTx({ ...pick(buildNameClaim({ name: NAME })), priv: keyA, outputs: feeOut() }));
   const nset = asNew(proposeTx({ ...pick(buildNameSet({ name: NAME, addr: TARGET })), priv: keyA }));
-  const { blocks, hints } = world([{ height: 33_700, tx: claim }, { height: 33_710, tx: nset }]);
+  // From 33,700 the blocks are as a node writes them from H: a version 2 header and a coinbase carrying the signature root.
+  const { blocks, hints } = withPqCoinbase(world([{ height: 33_700, tx: claim }, { height: 33_710, tx: nset }]), 33_700);
   const PRIM = "https://cairn-substrate.com/trade/api";
   const fetchHistory = mkFetch({ [PRIM]: { ok: true, events: hints, resolve: { addr: TARGET, owner: A, via: "nset" }, scopedReplaySufficient: true } });
-  const replay = (pqHeight) => verifyNameUnion(NAME, [{ label: "primary", base: PRIM }], { ...source(blocks, 33_800), ...(pqHeight === undefined ? {} : { pqHeight }) }, fetchHistory);
+  const replay = (pqHeight) => verifyNameUnion(NAME, [{ label: "primary", base: PRIM }], { ...source(blocks, 33_800, { v2From: 33_700 }), ...(pqHeight === undefined ? {} : { pqHeight }) }, fetchHistory);
   const from = await replay(33_700);
   check(`(5) from H a name claimed and pointed in the new form verifies to its owner's address (${from.verified}, ${from.addr}; ${from.reason ?? ""})`, from.verified === true && from.addr === TARGET && from.owner === A);
   for (const [label, pq] of [["below H", 33_701], ["H null", null], ["a production source", undefined]]) {
@@ -130,16 +132,18 @@ for (const [label, r, at] of [["below H", reader(H), H - 1], ["H null", reader(n
   try {
     const live = await liveSpvSource({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, anchors: FIX_ANCHORS });
     const lane = (pqHeight) => provenOfferPayto({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, offerId: OFFER.offerId, offerHeight: OFFER.height, spvSource: pqHeight === undefined ? live : { ...live, pqHeight } });
-    for (const [label, h] of [["the production source (H null)", undefined], ["below H", OFFER.height + 1], ["from H", OFFER.height]]) {
+    for (const [label, h] of [["the production source (H null)", undefined], ["below H", OFFER.height + 1]]) {
       txReads.length = 0;
       const r = await lane(h);
       check(`(6) ${label}: the real offer's seller is proven through the node's source tx (${r?.seller}; ${txReads.length} source read)`,
         r?.seller === OFFER.seller && txReads.some((u) => u.endsWith(OFFER.prevout.txid)));
     }
+    // The real block's header is version 1 and its first transaction is no coinbase of H's form: from H it is no block of
+    // the chain, so the lane has no seller (the honest block from H: test/spv-light-by-height.test.mjs (4)).
+    const v1 = await lane(OFFER.height);
+    check(`(6) from H the real version 1 block proves no seller (${JSON.stringify(v1)})`, v1 === null);
     serveNew = true;
-    const from = await lane(OFFER.height);
-    check(`(6) the offer with a new-form area, from H: its seller is the coin's owner (${from?.seller})`, from?.seller === OFFER.seller);
-    for (const [label, h] of [["the production source (H null)", undefined], ["below H", OFFER.height + 1]]) {
+    for (const [label, h] of [["the production source (H null)", undefined], ["below H", OFFER.height + 1], ["from H, on a version 1 block", OFFER.height]]) {
       const r = await lane(h);
       check(`(6) the offer with a new-form area, ${label}: no seller, the lane's could-not-read answer (${JSON.stringify(r)})`, r === null);
     }
