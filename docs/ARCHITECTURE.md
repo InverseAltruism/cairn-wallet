@@ -177,21 +177,24 @@ test/provider-discovery.test.mjs pins the discovery part.
   caller's rule asks for more and a default is not working, or at once when the user put it first; `readJson`
   classifies a host's reply as its answer, "absent" (a working host without the route) or "down".
 - `keystate.ts`: an address's key state under the H and K `forkrules.ts` gives. `readKeyState` asks nothing while
-  K is unknown; otherwise the nodes' `/key` (`/api/rpc/key/<a>`, cairn's route that adds the other backend's waiting
-  record) from the RPC's hosts one per machine (a loopback RPC alone), and the indexer's `/key/:a` through the explorer
-  proxy of the main host and clarvis (`sources.ts` `INDEXER_HOSTS`, `/explorer/api`), at once. `keyStateOf` (pure): a
-  node's answer counts only with K as its `key_records_from`, the indexer's only with K and H as its
-  `key_records_from` and `pq_height`; a record counts only when it was mined from K and its transaction's locktime is
-  K exactly, so the
-  indexer's key is taken only when it gives every record's locktime and the record that set it carries K (csd-indexer
-  gives no locktime today: its records are history, its key is not taken). The key is the one named at the highest tip
-  among the answers that count (bound, unbound, or unavailable: K unknown, no answer that counts, or a dispute at that
-  tip naming the hosts); waiting records come from the nodes alone, less any the chain holds; the history is the
-  indexer's at its tip, marked missing up to the highest tip. `KeyStates` keeps per address the K and the commitment
-  the signer takes (in a dispute the first node's), in `chrome.storage.local` (`keyStates`) for Cairn's hosts and the
-  saved server and in memory for a loopback node; a read with no answer that counts changes nothing; reset deletes it.
-  The Wallet reads the active account's after each rules read on popup open (`syncSpv`), and a spend from H that finds
-  none starts one (not awaited) and signs as unbound, with the curve key.
+  K is unknown. With a node on this computer as the RPC it asks that node's `/key` alone and no explorer, and the
+  state stands on that node (the history waits). Otherwise it asks the nodes' `/key` (`/api/rpc/key/<a>`, cairn's
+  route that adds the other backend's waiting record) from the RPC's hosts one per machine, and the indexer's
+  `/key/:a` through the explorer proxy of the main host and clarvis (`sources.ts` `INDEXER_HOSTS`, `/explorer/api`),
+  at once. `keyStateOf` (pure): a node's answer counts only with K as its `key_records_from`, the indexer's only with
+  K and H as its `key_records_from` and `pq_height`; a record counts only when it was mined from K and its
+  transaction's locktime is K exactly. The indexer's key is taken only when it read every row of the address
+  (`records_unreadable` 0), gives every record's locktime and the record that set it carries K; an index with
+  unreadable rows knows no key (its empty list and null key are not "unbound") and gives no history; a missing or
+  null locktime is one not given (csd-indexer gives none before its 0.3.24: its records are history, its key is not
+  taken). The key is the one named at the highest tip among the answers that count (bound, unbound, or unavailable: K
+  unknown, no answer that counts, or a dispute at that tip naming the hosts); waiting records come from the nodes
+  alone, less any the chain holds; the history is the readable indexer's at its tip, marked missing up to the highest
+  tip. `KeyStates` keeps per address the K and the commitment the signer takes (in a dispute the first node's), in
+  `chrome.storage.local` (`keyStates`) for Cairn's hosts and the saved server and in memory for a loopback node; a
+  read with no answer that counts changes nothing; reset deletes it. The Wallet reads the active account's after each
+  rules read on popup open (`syncSpv`) and at every spend from H (not awaited); a state never read signs as unbound,
+  with the curve key.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
@@ -199,7 +202,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
   unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
-  gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts, `ran` cleared at the end of
+  gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts, except for a node on this
+  computer while the worker holds none of its answers, which live in memory only; `ran` cleared at the end of
   an unlocked session (`clearSession`: lock, or a worker's start that finds no session key, an expired one or one
   without its vault), and at once after a server setting is changed or a reset; a clock set back below the last
   read's start does not hold it shut; the gate is set once the read goes ahead, after the tip; the reads run one after
@@ -474,10 +478,10 @@ Beside it:
   preview and Max select at that height too. Below H, while H is null, and from H for an address with no key record,
   every input carries the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins seven
   bodies). From H an address bound to a key record (`Wallet.keyBinding`, the key state `KeyStates` kept, keystate.ts)
-  signs in the new form; an address whose key state no read gave signs as an unbound one, with its curve key, and
-  starts a read: a send does not wait on `/key`, and for a bound address the node refuses the old key (`old_key`, a
-  `SUBMIT_REJECTED` with the node's text) with nothing moved, the next send signing with the key the read gave
-  (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from the vault phrase's
+  signs in the new form; an address whose key state no read gave signs as an unbound one, with its curve key. Every
+  spend from H starts a key state read it does not wait on: for a bound address signed as unbound (never read, or a
+  kept state gone stale) the node refuses the old key (`old_key`, a `SUBMIT_REJECTED` with the node's text) with
+  nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from the vault phrase's
   seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then 0 to 19
   (`KEY_NOT_FOUND` when none does), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
   input. The seed and the secret are
@@ -759,8 +763,8 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
 - CairnX read API /trade/api (12 s); clarvis /trade/api (name-history union always, resolve fallback, 12 s).
 - Key state (`keystate.ts`), only once K is named: on each popup open, after the rules read, the open account's
   `/api/rpc/key/<a>` on the main host and clarvis (B when clarvis is not working, the saved server by `machines.ts`'s
-  rule, a loopback RPC alone) and `/explorer/api/key/<a>` on both, at once (GET 12 s; a background read, like the
-  rules read, outside the foreground gate); and one such read when a spend from H finds none kept.
+  rule) and `/explorer/api/key/<a>` on both, at once, or a loopback RPC's `/key` alone (GET 12 s; a background read,
+  like the rules read, outside the foreground gate); and one such read at every spend from H.
 - Rate limits: the front door rate-limits per IP; the wallet's fan-out is bounded (send-path input verify at 8
   concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget.
 - Block bodies (name proofs, fill scans) are read by the verified header's hash, `/block/<hash>` (`namespv.ts`

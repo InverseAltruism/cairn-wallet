@@ -6,7 +6,8 @@
 //   (2) each method that signs a transaction from the page's fields (send, its many-output form, propose, attest,
 //       sealClaim), asked with a whole transaction, a locktime, inputs, a change address and a sighash among its params
 //       and approved, submits the wallet's own transaction: locktime 0, the wallet's coin as its one input, the change
-//       to the wallet's address. A key record's transaction carries K in its locktime, so no page reaches one.
+//       to the wallet's address. A key record's transaction carries K in its locktime; the wallet signs only
+//       locktime 0.
 // The rest, by their own tests: signin and signinWithCsd sign a digest the wallet derives (test/poc-signin-oracle.ts,
 // test/siwc.ts); revealClaim builds from the wallet's own sealed record and fillOffer from the offer's served terms,
 // both through node.ts signSubmit, the one place a transaction is made, as (2)'s methods are.
@@ -62,7 +63,7 @@ const me = (await popup("status")).result.addr.toLowerCase();
 
 // (2) a page's transaction, locktime, inputs and change among the params of every method that signs one
 const TO = "0x" + "31".repeat(20), ID = "0x" + "c1".repeat(32), HASH = "0x" + "ab".repeat(32), THEIRS = "0x" + "66".repeat(20);
-const PAGE_TX = { version: 1, locktime: 700, inputs: [{ prevTxid: "0x" + "99".repeat(32), vout: 3, scriptSig: "0x" }], outputs: [{ value: 1, scriptPubkey: THEIRS }], app: { type: "Propose", domain: "csd.key", payloadHash: HASH, uri: "slh-dsa-sha2-128s", expiresEpoch: 4_294_967_295 } };
+const PAGE_TX = { version: 1, locktime: 700, inputs: [{ prevTxid: "0x" + "99".repeat(32), vout: 3, scriptSig: "0x" }], outputs: [{ value: 1, scriptPubkey: THEIRS }], app: { type: "Propose", domain: "other:v1", payloadHash: HASH, uri: "data:,theirs", expiresEpoch: 4_294_967_295 } };
 const POISON = { tx: PAGE_TX, rawTx: "0x0100", locktime: 700, lockTime: 700, inputs: [{ txid: "0x" + "99".repeat(32), vout: 3 }], utxos: [{ txid: "0x" + "99".repeat(32), vout: 3 }], change: THEIRS, changeAddress: THEIRS, sighash: HASH, version: 2 };
 const CASES = [
   ["send", { to: TO, amount: 1e8, fee: 1e6 }],
@@ -81,7 +82,7 @@ for (const [method, honest] of CASES) {
   const tx = submits[s0];
   const outs = (tx?.outputs ?? []).map((o) => hexOf(o.script_pubkey));
   const own = tx && tx.locktime === 0 && tx.version === 1 && tx.inputs.length === 1 && hexOf(tx.inputs[0].prevout.txid) === coin.coin.txid.toLowerCase()
-    && outs.at(-1) === me && !outs.includes(THEIRS.toLowerCase()) === !honest.outputs && !JSON.stringify(tx.app ?? {}).includes("csd.key");
+    && outs.at(-1) === me && !outs.includes(THEIRS.toLowerCase()) === !honest.outputs && !JSON.stringify(tx.app ?? {}).includes("other:v1");
   check(`(2) ${method}${honest.outputs ? " (many outputs)" : ""} with a page's transaction among its params: signed (${out?.ok === true ? "ok" : out?.code}), locktime ${tx?.locktime}, ${tx?.inputs?.length} input, the wallet's own`, out?.ok === true && submits.length === s0 + 1 && own);
 }
 done("dapp-page-tx");

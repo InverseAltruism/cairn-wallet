@@ -3,7 +3,8 @@
 //   (1) from H with no key state read for the address: the spend signs as an unbound address does (the curve key, the
 //       old form) and starts a read of `/api/rpc/key/<a>`, not awaited. For a bound address the node refuses that
 //       spend (its code `old_key`): SUBMIT_REJECTED with the node's text, nothing moved, and the next send signs in the
-//       new form with the key the read gave. Paired: an unbound address's send goes through on the curve key.
+//       new form with the key the read gave. Every spend from H starts a read, so a kept "unbound" gone stale is
+//       corrected the same way. Paired: an unbound address's send goes through on the curve key.
 //   (2) honest paths after the popup's read: a binding to this phrase's key signs in the new form with its commitment;
 //       an unbound answer signs in the old form; below H the binding is not asked and nothing is read for it.
 //   (3) an address restored here whose key was bound by another wallet (a commitment no key of this phrase makes):
@@ -11,7 +12,7 @@
 //   (4) a read that gives no answer that counts (the node under another K) keeps what the last read gave; reset
 //       forgets it.
 // Mutations (each red, run by hand): "unknown" refused, or signed as bound with no commitment, in signer.ts (1); the
-// spend's read not started (1);
+// spend's read not started, or started only for an unread state (1);
 // syncSpv not reading the key state (2); reset keeping the stored key (4).
 // Run: npx tsx test/sign-keystate.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -81,6 +82,23 @@ try {
     const again = await w.send(RCPT, 5e8, 1e6);
     const first = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
     check(`(1) the next send signs in the new form with the key the read gave (${again.ok ? "ok" : again.code})`, again.ok === true && first?.form === "new" && keyCommitment(hex(first.pub)).toLowerCase() === mine);
+    // A kept "unbound" gone stale (the account bound since the last read): the first send is refused by the node, the
+    // spend's read corrects the state, and the second goes through in the new form.
+    let now = null;
+    const st = await walletAt({ tip: H - 1, key: () => now });
+    st.w.syncSpv(); await st.w.forkRulesRun; await st.w.keyStateRun;
+    now = commitmentOf(st.addr, 0);
+    const inner2 = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const areas = String(url).includes("/tx/submit") ? JSON.parse(String(init?.body)).tx.inputs.map((i) => i.script_sig.length) : [];
+      if (areas.length && areas.every((n) => n === 99)) return new Response(JSON.stringify({ ok: false, code: "old_key", err: "this address has a key record: its old key signs nothing for it" }), { status: 200 });
+      return inner2(url, init);
+    };
+    const r1 = await st.w.send(RCPT, 5e8, 1e6);
+    await st.w.keyStateRun;
+    const r2 = await st.w.send(RCPT, 5e8, 1e6);
+    const f2 = st.s.submits[0] ? parseSigArea(areasOf(st.s.submits[0])[0]) : null;
+    check(`(1) a kept unbound gone stale: the first send refused (${r1.code}), the second in the new form (${r2.ok ? "ok" : r2.code}), ${st.keyReads.length} key reads`, r1.code === "SUBMIT_REJECTED" && r2.ok === true && f2?.form === "new" && keyCommitment(hex(f2.pub)).toLowerCase() === now && st.keyReads.length >= 2);
     refuseOld = false;
     const open = await walletAt({ tip: H - 1, key: () => null });
     const ro = await open.w.send(RCPT, 5e8, 1e6);
@@ -114,13 +132,13 @@ try {
   // (4)
   {
     let otherK = false;
-    const { w, s, store } = await walletAt({ tip: H - 1, key: () => null, k: () => (otherK ? K + 1 : K) });
+    const { w, s, store, addr } = await walletAt({ tip: H - 1, key: () => null, k: () => (otherK ? K + 1 : K) });
     w.syncSpv(); await w.forkRulesRun; await w.keyStateRun;
     otherK = true;
     w.syncSpv(); await w.forkRulesRun; await w.keyStateRun;
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(4) a later read under another K keeps the last answer: the send goes in the old form (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits.length === 1);
-    check("(4) the stored key state holds the address", (await store.get(KEY_STATES_KEY)) !== undefined);
+    check(`(4) the stored key state holds the address as unbound (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, (await store.get(KEY_STATES_KEY))?.[addr]?.c === null);
     await w.reset();
     check(`(4) reset deletes the stored key state (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, (await store.get(KEY_STATES_KEY)) == null);
   }

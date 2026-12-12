@@ -13,17 +13,20 @@
 //       already in the chain.
 //   (7) with no indexer route (a 404) or no indexer answer, the key from the nodes alone and the history waiting.
 //   (8) a record counts only with K exactly in its transaction's locktime and only when mined from K: 0, K - 1 and
-//       K + 1 count for nothing, as does one mined below K, whatever the indexer folded; an indexer key set by such a record, or by records whose locktime the indexer
-//       does not give, is not taken.
+//       K + 1 count for nothing, as does one mined below K, whatever the indexer folded; an indexer key set by such a
+//       record, or by records whose locktime the indexer does not give, is not taken; an index that could not read
+//       the address's rows knows no key and gives no history; a null locktime is one not given.
 //   (9) K unknown: no request, the key unavailable.
-//  (10) a node on this computer set as the RPC is asked alone; the saved server only when a machine is not working.
+//  (10) a node on this computer set as the RPC is asked alone, no explorer of Cairn's, and its state stands on that node
+//       alone (the history waits); the saved server only when a machine is not working.
 //  (11) KeyStates, the signer's source: "unknown" before a read; bound and unbound kept, in the store and after a
 //       worker restart; a read with no answer that counts keeps what was read; another K reads as unknown; a node on
 //       this computer in memory only; clear() and an aborted read keep nothing.
 // Mutations (each in a copy, each red): the indexer's K or H check dropped (2); the node's K check dropped (3); the
 // lowest tip taken (4); the dispute check dropped (5); the waiting records of the first node
 // only, the K filter on them dropped, the mined filter dropped (6); a missing indexer read as an empty history (7);
-// `>= k` for `=== k`, the height below K not checked, the binds override dropped, indexerKeyCounts dropped (8); a read with no answer kept as unbound,
+// `>= k` for `=== k`, the height below K not checked, the unreadable rows not read, the locktime check of every
+// record or the missing record of an uncut list dropped (indexerKeyCounts), the binds override dropped, indexerKeyCounts dropped (8); a read with no answer kept as unbound,
 // the K of an entry not compared, a loopback read written (11).
 // Run: npx tsx test/keystate.test.mjs   (offline)
 // routes the second host itself
@@ -167,13 +170,28 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   check(`(8) locktime 0, K - 1 and K + 1 count for nothing whatever the indexer folded (${r.map((x) => `${x.counts}/${x.binds}`).join(" ")})`, r.length === 4 && r.slice(0, 3).every((x) => x.counts === false && x.binds === false));
   check("(8) honest path: the record with K in its locktime counts and binds as folded", r[3]?.counts === true && r[3]?.binds === true && s.key.kind === "bound" && s.key.commitment === C1);
   const foreign = idxBody({ tip: TIP + 5, key: keyAt(C2, T2, 175_100), records: [rec(C2, T2, 175_100, true, 0)] });
-  const { s: page } = await read(both(nodeBody(), foreign));
-  check(`(8) an indexer ahead whose key a locktime-0 record set: not taken, the nodes' unbound stands (${page.key.kind})`, page.key.kind === "unbound" && page.signWith === null && page.tip === TIP);
+  const { s: zero } = await read(both(nodeBody(), foreign));
+  check(`(8) an indexer ahead whose key a locktime-0 record set: not taken, the nodes' unbound stands (${zero.key.kind})`, zero.key.kind === "unbound" && zero.signWith === null && zero.tip === TIP);
   const noLock = idxBody({ tip: TIP + 5, key: keyAt(C2, T2, 175_100), records: [rec(C2, T2, 175_100, true, false)] });
   const { s: old } = await read(both(nodeBody(), noLock));
   const o = old.history.kind === "read" ? old.history.records : [];
   check(`(8) an indexer that gives no locktime: its key not taken (${old.key.kind}), its records history with counts unknown (${o.map((x) => x.counts).join(",")})`, old.key.kind === "unbound" && o.length === 1 && o[0].counts === null);
   check("(8) a locktime past 32 bits or a fraction is no answer", indexerKeyOf(idxBody({ records: [rec(C1, T1, 1, true, 2 ** 32)] }), ADDR) === null && indexerKeyOf(idxBody({ records: [rec(C1, T1, 1, true, 1.5)] }), ADDR) === null);
+  const unread = { ...idxBody({ tip: TIP + 5 }), records_unreadable: 1 };
+  const { s: ur } = await read(both(nodeBody({ key: keyAt(C1, T1, 175_500) }), unread));
+  check(`(8) an index that could not read the address's rows, ahead of bound nodes: the nodes' key (${ur.key.kind}), no history (${JSON.stringify(ur.history)})`, ur.key.kind === "bound" && ur.key.commitment === C1 && ur.tip === TIP && ur.history.kind === "waiting" && ur.history.why === "unreadable");
+  const { s: urAlone } = await read({ [`${A1.origin} idx`]: ok(unread), [`${A2.origin} idx`]: ok(unread) });
+  check(`(8) the same index alone: unknown to the signer, never unbound (${JSON.stringify(urAlone.key)}, ${JSON.stringify(urAlone.signWith)})`, urAlone.key.kind === "unavailable" && urAlone.signWith === "unknown");
+  const nul = idxBody({ records: [rec(C2, id("a7"), K - 3, true, null), rec(C1, T1, 175_400, true, K)], key: keyAt(C1, T1, 175_400) });
+  const { s: ns } = await read(both(nodeBody({ key: keyAt(C1, T1, 175_400) }), nul));
+  const nr = ns.history.kind === "read" ? ns.history.records : [];
+  check(`(8) a record whose locktime is null (unknown, below K) is history, the answer kept (${nr.map((x) => `${x.counts}/${x.binds}`).join(" ")})`, nr.length === 2 && nr[0].counts === false && nr[1].counts === true);
+  const partly = idxBody({ tip: TIP + 5, key: keyAt(C2, id("a8"), 175_950), records: [rec(C2, id("a2"), 175_100, false, false)], cut: true });
+  const { s: pl } = await read(both(nodeBody(), partly));
+  check(`(8) an index ahead that gives no locktime for a listed record, its key's record beyond the cut list: its key not taken (${pl.key.kind})`, pl.key.kind === "unbound" && pl.tip === TIP);
+  const uncut = idxBody({ tip: TIP + 5, key: keyAt(C2, id("a8"), 175_950), records: [rec(C1, T1, 175_400, false, K)] });
+  const { s: uc } = await read(both(nodeBody(), uncut));
+  check(`(8) an index ahead whose key's record is missing from a list that was not cut: its key not taken (${uc.key.kind})`, uc.key.kind === "unbound" && uc.tip === TIP);
   const cut = idxBody({ tip: TIP + 5, key: keyAt(C2, id("a9"), 175_900), records: [rec(C1, T1, 175_400, true, K)], cut: true });
   const { s: beyond } = await read(both(nodeBody(), cut));
   check("(8) honest path: a cut list whose key's record lies beyond it, every listed locktime given: the key taken", beyond.key.kind === "bound" && beyond.key.commitment === C2 && beyond.history.kind === "read" && beyond.history.cut === true);
@@ -187,8 +205,9 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
 
 // (10) who is asked
 {
-  const { s, asked } = await read({ [`${new URL(LOCAL).origin} rpc`]: ok(nodeBody({ key: keyAt(C1, T1, 175_500) })) }, { rpc: LOCAL });
-  check(`(10) a node on this computer is asked alone for /key (${asked.filter((u) => !u.includes("/explorer/")).join(", ")})`, asked.filter((u) => !u.includes("/explorer/")).join() === `${LOCAL}/key/${ADDR}` && s.key.kind === "bound");
+  const { s, asked } = await read({ [`${new URL(LOCAL).origin} rpc`]: ok(nodeBody({ key: keyAt(C1, T1, 175_500) })), ...both(nodeBody(), idxBody({ tip: TIP + 100 })) }, { rpc: LOCAL });
+  check(`(10) a node on this computer is asked alone, no explorer of Cairn's (${asked.join(", ")})`, asked.join() === `${LOCAL}/key/${ADDR}`);
+  check(`(10) its state stands on it alone: its key (${s.key.kind}), the history waiting (${JSON.stringify(s.history)})`, s.key.kind === "bound" && s.key.commitment === C1 && s.history.kind === "waiting" && s.history.why === "unread");
   const { asked: late } = await read({ [`${A1.origin} rpc`]: ok(nodeBody()), [`${U} rpc`]: ok(nodeBody()) }, { hosts: [A1, A2, B, USER] });
   check(`(10) clarvis and B not working: the saved server is asked (${late.filter((u) => u.startsWith(U)).length})`, late.includes(`${U}/api/rpc/key/${ADDR}`));
   const { asked: firstU } = await read(both(nodeBody()), { hosts: [A1, A2, B, USER], first: "user" });

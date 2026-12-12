@@ -6,9 +6,11 @@
   the fork height H, from the nodes of Cairn's main server and clarvis (`/api/rpc/key/<address>`) and from their
   block explorer's index (`/explorer/api/key/<address>`), each counted only under the heights the wallet agreed on. A
   key record counts only when its transaction's locktime is K and it was mined from K. The wallet reads the open
-  account's when the main screen opens, after the rules read. From H a payment signs with the key that read gave;
-  with none read yet it signs with the old key, as for an account with no new key, and starts the read: if the
-  account has a new key the network refuses that payment and nothing moves, and the next one signs with the new key.
+  account's when the main screen opens, after the rules read, and at every payment from H without waiting for it.
+  From H a payment signs with the key the last read gave; with none read yet it signs with the old key, as for an
+  account with no new key: if the account has a new key the network refuses that payment and nothing moves, and the
+  next one signs with the new key. An index that could not read the account's records counts for nothing. With a
+  node on this computer as the RPC the key state is that node's alone, and Cairn's servers are asked nothing for it.
   No height is named yet, so nothing is read and nothing changes today. A reset deletes the kept key states.
 - The wallet signs only a transaction whose locktime is 0, which every transaction it builds carries; another is
   refused `SIGN_FAILED` before any key is derived. No transaction the wallet makes today changes. A test sends every
@@ -18,8 +20,9 @@
   a server that names another, or none where another names one, is a disagreement that pauses new keys.
 - A read of the network's rules that no server answers (a failed read, a 404, a 503) no longer changes what an earlier
   read gave: a node on this computer keeps the heights it last named, where the wallet fell back to the kept heights,
-  and a disagreement between Cairn's servers keeps new keys paused until they agree again. No height is named yet, so
-  nothing changes today.
+  and a disagreement between Cairn's servers stays as it was (a later read that a server answers decides again). A
+  node on this computer is read again after the wallet's background process restarts, where its heights were lost
+  until the next unlock. No height is named yet, so nothing changes today.
 - A server's `/tip` answer that is not a height (no height, 0, a string, a negative or a fraction) counts as a failed
   read at every height, so the wallet asks Cairn's next server for the tip, as when a server does not answer; before,
   the first answer was taken as height 0 or as no number. With no server giving a height, a post or a seal is not

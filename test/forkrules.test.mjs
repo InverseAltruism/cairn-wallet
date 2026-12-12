@@ -29,7 +29,8 @@
 //       or while it asks, starts no request (not B, not the saved server) and writes nothing (not the gate, the record,
 //       the status or `fixed`), and reset waits only for it to settle; setRpc's new RPC is the one a load asks; a lock
 //       while a moved H is written still drops the light client, and a clear (reset) while it is written reports no
-//       move; its own RPC handed on (a node on this computer asked alone);
+//       move; its own RPC handed on (a node on this computer asked alone, and asked again by a restarted worker in the
+//       same unlock, its answer held in memory only);
 //       the built light client's verified tip handed on; reset deletes the record, also with its write held or its read in flight; init with a release pair
 //       that differs from the kept H, and a refresh that learns or moves H, drop the light client; one that changes
 //       nothing keeps it.
@@ -47,8 +48,8 @@
 // offers not paused, a read with no answer setting the status (9); reset keeping the key, not clearing, not waiting for the chain, both generation checks
 // dropped (a read in flight); a moved H not dropping the light client; init not loading; the read gate dropped, its
 // unlock or its 10-minute bound dropped, the unlock count not bumped; a refresh while locked; the Wallet handing on the
-// default RPC; setRpc, setServer, setServerFirst, removeServer or reset not opening the gate; the gate kept in
-// memory only; lock not clearing it; the reads not run one after another; the Wallet handing on no verified tip, or
+// default RPC; the gate holding a restarted worker shut for a node on this computer; setRpc, setServer,
+// setServerFirst, removeServer or reset not opening the gate; the gate kept in memory only; lock not clearing it; the reads not run one after another; the Wallet handing on no verified tip, or
 // the live client's; the gate or unlockRan cleared at lock only, `at` dropped at the clear or in the session store,
 // rulesOpen ignoring the session store; the backward-clock check dropped; lock or rulesOpen not aborting the reads,
 // the wiped check dropped, a check of the run dropped, the gate set before the tip, reset not waiting; refresh writing
@@ -587,6 +588,29 @@ const NAMED = { h: 180_000, k: 175_000 };
       await sync(next);
     }
     check(`(10) one unlock and four worker restarts (each restored unlocked: ${unlocked} of 4): one read (${asked.length - n1} asked)`, unlocked === 4 && asked.length - n1 === 2);
+  }
+
+  // a node on this computer: its answer lives in the worker, so a restarted worker reads it again in the same unlock
+  {
+    const st = memoryStore(), se = memoryStore();
+    setUserHost(null);
+    const build = async () => ({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined });
+    const first = new Wallet(st, se);
+    await first.init();
+    await first.create(PW);
+    await first.setRpc(LOCAL);
+    first.spvBuildForTest = build;
+    await sync(first);
+    const n2 = asked.length;
+    await sync(first);
+    check(`(10) a node on this computer: read once, its answer held, the gate holds in that worker (${asked.length - n2} asked, H ${first.forkRules.view(LOCAL).h})`, asked.length === n2 && first.forkRules.view(LOCAL).h === 40 && first.forkRules.view(LOCAL).from === "loopback");
+    setUserHost(null);
+    const next = new Wallet(st, se);
+    await next.init();
+    next.spvBuildForTest = build;
+    const restored = (await next.status()).unlocked;
+    await sync(next);
+    check(`(10) a worker restart in the same unlock reads the node again (${asked.length - n2} asked: ${asked.slice(n2).join(", ")}), its H back (${next.forkRules.view(LOCAL).h}, from ${next.forkRules.view(LOCAL).from})`, restored && asked.slice(n2).join() === `${LOCAL}/rules` && next.forkRules.view(LOCAL).h === 40 && next.forkRules.view(LOCAL).from === "loopback");
   }
 
   // three loads at once in a new wallet: one read; a plain open in a new worker takes the built light client's tip

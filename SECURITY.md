@@ -309,7 +309,8 @@ verified tip has reached the kept H, leaves signing's H unknown. It cannot name 
 name the same one. It is asked an account's key state (`/key`, `src/core/keystate.ts`) on the same rule, once a K is
 named; its answer counts only with that K, and a key it names against a Cairn machine at the same tip is a dispute
 whose key the signer does not take from it (the first node's, Cairn's main host's, is tried, and a wrong one is
-refused by the node with nothing moved).
+refused by the node with nothing moved); at a higher tip than Cairn's nodes its key is taken, as any host's is (see
+"Which form a payment is signed in" below).
 
 The kept heights and when they are fixed (`src/core/forkrules.ts`). The pair two machines agree on is kept in
 `chrome.storage.local`. Until it is fixed, a later agreement of two machines on another pair replaces it, so a height
@@ -778,7 +779,16 @@ is named (by the release, or by the `/rules` record two machines agree on, `src/
 that next block as the higher of the first server's `/tip` plus 1 and the light client's verified tip plus 1 (that tip
 alone from H - 1, and below it only after the user's "Send anyway" on a caution that the payment may be refused), and
 from H an address with a key record signs with its new key (`src/core/signer.ts`). A server can make that height
-wrong, never the key or the payee: a wrong form is refused by the network with nothing moved. One case is accepted:
+wrong, never the payee: a wrong form is refused by the network with nothing moved. A server can also make the key
+wrong, within this wallet's own keys: the key state (`src/core/keystate.ts`) takes the key named at the highest tip
+among the answers that count, so one host it asks (a Cairn node, the saved server when asked, an index whose key
+counts) can make an address read as unbound or bound to another commitment by naming a higher tip. The signer then
+signs with the curve key or with a key of this wallet's own phrase whose commitment matches, checked before anything
+is sent; a key it does not make is `KEY_NOT_FOUND`, after a search of 20 keys (about 6 s). Each case ends in a
+refusal with nothing moved, for as long as that host's answer stands; every spend from H reads the key state again.
+A host that names a commitment one of this wallet's own keys makes (seen in a waiting record or one that does not
+count) gets a new-form payment the network refuses now and may take once the address is bound to that key: the
+height case above, accepted the same way. One case is accepted:
 before H, a server that answers a tip at or above H - 1 makes an address with a key record sign in the new form;
 honest servers refuse it, the transaction pays the recipient the user chose, and it becomes valid from H, so that
 server holds a payment it can submit then.

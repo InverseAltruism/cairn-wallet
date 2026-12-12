@@ -30,7 +30,7 @@ import { readNameRecordChecked, otherDefaultTrade, nameActSignVerdict, CONFIRM_O
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
-import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, setUserHost, userServerHost } from "./sources.js";
+import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, isLoopbackUrl, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY } from "./keystate.js";
@@ -172,10 +172,11 @@ export class Wallet {
   readonly keyStates: KeyStates;
   /** An address's key record (signer.ts Binding) under the K in use, from keyStates; a test replaces it. */
   keyBinding: (addr: string) => Binding | null | "unknown" = (a) => this.keyStates.binding(a, this.forkRules.view(this.rpc).k, this.rpc);
-  // A spend from H that finds no key state starts a read (not awaited), so that a retry finds one.
+  // Every spend from H (the only time the signer asks) starts a key state read, not awaited: a state never read or gone
+  // stale is corrected for the next attempt (test/sign-keystate.test.mjs (1)).
   private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h,
     heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts,
-    binding: (a) => { const b = this.keyBinding(a); if (b === "unknown") this.readKeyState(a); return b; } };
+    binding: (a) => { const b = this.keyBinding(a); this.readKeyState(a); return b; } };
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
   private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost, { acceptHeld: true }) };
@@ -1157,8 +1158,10 @@ export class Wallet {
     const rpc = this.rpc, src = this.headerSource();
     this.forkRulesRun = this.forkRulesRun.then(async () => {
       const g = await this.rulesGate(), now = Date.now();
+      // A node on this computer's answer lives in this worker's memory only: while it holds none, the gate is open.
+      const localUnread = isLoopbackUrl(rpc) && rpc !== DEFAULT_RPC && !["loopback", "release"].includes(this.forkRules.view(rpc).from);
       // a clock set back below the last read's start does not hold the gate shut
-      if (!current() || g?.ran || (g && now >= g.at && now - g.at < RULES_GAP_MS)) return;
+      if (!current() || (!localUnread && (g?.ran || (g && now >= g.at && now - g.at < RULES_GAP_MS)))) return;
       const tip = await src.then((s) => s.heldTip?.() ?? null, () => null);
       if (!current()) return;
       await this.setRulesGate({ ran: true, at: Date.now() });

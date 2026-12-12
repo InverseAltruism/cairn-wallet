@@ -15,9 +15,9 @@ export type KeyRef = { commitment: string; txid: string; height: number };
 export type NodeKey = { tip: number; k: number | null; key: KeyRef | null; pending: { commitment: string; txid: string } | null };
 /** An indexer record: `binds` as the indexer folded it, and its transaction's locktime when the indexer gives it. */
 export type IndexerRecord = KeyRef & { binds: boolean; locktime: number | null };
-/** The indexer's `/key/:a`: its tip, its K and H, the key it folded, the address's records in chain order, and
- *  whether the list was cut. */
-export type IndexerKey = { tip: number; k: number | null; h: number | null; key: KeyRef | null; records: IndexerRecord[]; cut: boolean };
+/** The indexer's `/key/:a`: its tip, its K and H, the key it folded, the address's records in chain order, whether
+ *  the list was cut, and how many of the address's rows it could not read (above 0 its key is unknown). */
+export type IndexerKey = { tip: number; k: number | null; h: number | null; key: KeyRef | null; records: IndexerRecord[]; cut: boolean; unreadable: number };
 
 /** The key that spends the address from H: bound to a commitment, unbound, or unavailable (K unknown, no answer that
  *  counts, or answers that differ at the highest tip, each such host named). */
@@ -35,7 +35,7 @@ export type HistoryRecord = KeyRef & { binds: boolean; counts: boolean | null };
  *  (`missing`) and whether its list was cut; or why there is none. */
 export type History =
   | { kind: "read"; records: HistoryRecord[]; through: number; missing: { from: number; to: number } | null; cut: boolean }
-  | { kind: "waiting"; why: "k-unknown" | "unread" | "other-rules" };
+  | { kind: "waiting"; why: "k-unknown" | "unread" | "other-rules" | "unreadable" };
 /** What a lookup gives. `signWith`: what the signer takes from it (signer.ts Binding, null for unbound, "unknown");
  *  in a dispute the key the first node in host order names, which the node refuses if it is wrong, with nothing moved. */
 export type KeyState = { k: number | null; tip: number | null; key: KeyNow; signWith: Binding | null | "unknown"; waiting: Waiting[]; history: History };
@@ -71,22 +71,24 @@ export function nodeKeyOf(body: unknown, addr: string): NodeKey | null {
 export function indexerKeyOf(body: unknown, addr: string): IndexerKey | null {
   const b = obj(body);
   if (b?.ok !== true || typeof b.address !== "string" || b.address.toLowerCase() !== addr.toLowerCase() || !height(b.tip_height) || !Array.isArray(b.records)) return null;
-  const k = heightOrNull(b.key_records_from), h = heightOrNull(b.pq_height), key = refOf(b.key);
-  if (k === "bad" || h === "bad" || key === "bad") return null;
+  const k = heightOrNull(b.key_records_from), h = heightOrNull(b.pq_height), key = refOf(b.key), unreadable = heightOrNull(b.records_unreadable);
+  if (k === "bad" || h === "bad" || key === "bad" || unreadable === "bad") return null;
   const records: IndexerRecord[] = [];
   for (const x of b.records) {
     const r = obj(x), ref = refOf(x), lt = r?.locktime;
     if (!r || !ref || ref === "bad" || typeof r.binds !== "boolean") return null;
-    if (lt !== undefined && !(Number.isSafeInteger(lt) && (lt as number) >= 0 && (lt as number) < U32)) return null;
-    records.push({ ...ref, binds: r.binds, locktime: lt === undefined ? null : (lt as number) });
+    // A locktime missing or null is one the indexer does not know.
+    if (lt != null && !(Number.isSafeInteger(lt) && (lt as number) >= 0 && (lt as number) < U32)) return null;
+    records.push({ ...ref, binds: r.binds, locktime: lt == null ? null : (lt as number) });
   }
-  return { tip: b.tip_height, k, h, key, records, cut: b.records_cut === true };
+  return { tip: b.tip_height, k, h, key, records, cut: b.records_cut === true, unreadable: unreadable ?? 0 };
 }
 
-// The indexer's key counts only when it gives every record's locktime and the record that set its key carries K: a
-// record counts only when its transaction's locktime is K exactly, whatever the indexer folded.
+// The indexer's key counts only when it read every row of the address, gives every record's locktime and the record
+// that set its key carries K: a record counts only when its transaction's locktime is K exactly, whatever the indexer
+// folded. An index with unreadable rows does not know the key (its null key is no "unbound").
 function indexerKeyCounts(x: IndexerKey, k: number): boolean {
-  if (x.records.some((r) => r.locktime === null)) return false;
+  if (x.unreadable > 0 || x.records.some((r) => r.locktime === null)) return false;
   if (x.key === null) return true;
   const own = x.records.find((r) => r.txid === x.key!.txid);
   return own ? own.locktime === k : x.cut;
@@ -129,9 +131,11 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
       signWith = bindingOf(ref.key);
     }
   }
-  const best = idx.reduce<IndexerKey | null>((a, i) => (a && a.tip >= i.reply.tip ? a : i.reply), null);
+  // An index with unreadable rows gives no history: its list would read as the address's whole record.
+  const readable = idx.filter((i) => i.reply.unreadable === 0);
+  const best = readable.reduce<IndexerKey | null>((a, i) => (a && a.tip >= i.reply.tip ? a : i.reply), null);
   const history: History = !best
-    ? { kind: "waiting", why: indexers.length ? "other-rules" : "unread" }
+    ? { kind: "waiting", why: idx.length ? "unreadable" : indexers.length ? "other-rules" : "unread" }
     : {
       kind: "read", through: best.tip, cut: best.cut,
       missing: tip !== null && tip > best.tip ? { from: best.tip + 1, to: tip } : null,
@@ -161,23 +165,28 @@ export type KeyReadOpts = {
 
 /**
  * Reads the key state of `addr` under `pair` for `rpc`: no request while K is unknown; the nodes' `/key` from a node on
- * this computer alone when it is the RPC, otherwise from the RPC's hosts one per machine (machines.ts, the saved server
- * when fewer than two machines answered and a default is not working, or first when the user put it first); the
- * indexer's `/key/:a` from Cairn's explorer hosts (sources.ts INDEXER_HOSTS) at the same time.
+ * this computer alone when it is the RPC, and then no indexer (its history waits); otherwise from the RPC's hosts one
+ * per machine (machines.ts, the saved server when fewer than two machines answered and a default is not working, or
+ * first when the user put it first), and the indexer's `/key/:a` from Cairn's explorer hosts (sources.ts
+ * INDEXER_HOSTS) at the same time.
  */
 export async function readKeyState(addr: string, pair: Pair | null, rpc: string, opts: KeyReadOpts = {}, signal?: AbortSignal): Promise<KeyState> {
   if (!pair) return keyStateOf(null, [], []);
   const a = addr.toLowerCase(), fetchImpl = opts.fetchImpl ?? netFetch;
   const nodeAt = (base: string): Promise<Got<NodeKey>> => readJson(fetchImpl, `${base}/key/${a}`, (b) => nodeKeyOf(b, a), "keystate", signal);
   const machines = (got: Answered<unknown>) => new Set(got.map((g) => g.host.machine)).size < 2;
-  const nodes: Promise<Answered<NodeKey>> = rpc !== DEFAULT_RPC && isLoopbackUrl(rpc)
-    ? nodeAt(rpc).then((g) => (typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : []))
-    : askMachines(serving("rpc", (opts.hosts ?? hostList)()), (opts.first ?? first)(), (host) => nodeAt(routeOf(host, RPC_PATH)), machines, signal);
+  if (isLocal(rpc)) {
+    const g = await nodeAt(rpc);
+    return keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
+  }
+  const nodes = askMachines(serving("rpc", (opts.hosts ?? hostList)()), (opts.first ?? first)(), (host) => nodeAt(routeOf(host, RPC_PATH)), machines, signal);
   const indexers = askMachines(opts.indexerHosts ?? INDEXER_HOSTS, "defaults", (host) =>
     readJson(fetchImpl, `${host.origin}${EXPLORER_PATH}/key/${a}`, (b) => indexerKeyOf(b, a), "keystate", signal), () => false, signal);
   return keyStateOf(pair, await nodes, await indexers);
 }
 
+/** A node on this computer set as the RPC: its key state stands on that node alone. */
+const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
 const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone: "local", machine: "local", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] });
 
 /** The stored key: per address, the K it was read under and the commitment the signer takes (null: unbound). */
@@ -244,4 +253,3 @@ export class KeyStates {
   }
 }
 
-const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
