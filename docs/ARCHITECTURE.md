@@ -181,12 +181,15 @@ test/provider-discovery.test.mjs pins the discovery part.
   state stands on that node (the history waits). Otherwise it asks the nodes' `/key` (`/api/rpc/key/<a>`, cairn's
   route that adds the other backend's waiting record) from the RPC's hosts one per machine, and the indexer's
   `/key/:a` through the explorer proxy of the main host and clarvis (`sources.ts` `INDEXER_HOSTS`, `/explorer/api`),
-  at once. `keyStateOf` (pure): a node's answer counts only with K as its `key_records_from`, the indexer's only with
-  K and H as its `key_records_from` and `pq_height`; a record counts only when it was mined from K and its
-  transaction's locktime is K exactly. The indexer's key is taken only when it read every row of the address
-  (`records_unreadable` 0), gives every record's locktime and the record that set it carries K; an index with
-  unreadable rows knows no key (its empty list and null key are not "unbound") and gives no history; a missing or
-  null locktime is one not given (csd-indexer gives none before its 0.3.24: its records are history, its key is not
+  at once. A route's answer without its `key` field is no answer; only an explicit null is "unbound". `keyStateOf`
+  (pure): a node's answer counts only with K as its `key_records_from` and a key mined from K at or below its tip, the
+  indexer's only with K and H as its `key_records_from` and `pq_height`; a record counts only when it was mined from K
+  and its transaction's locktime is K exactly. The indexer's key is taken only when it read every row of the address
+  (`records_unreadable` 0), gives every record's locktime, and its list carries the record that set the key (the same
+  commitment, txid and height, marked binding, mined from K at or below the index's tip with K in its locktime, no
+  later record marked binding); a null key only with no record marked binding; a cut list without that record is no
+  evidence. An index with unreadable rows knows no key (its empty list and null key are not "unbound") and gives no
+  history; a missing or null locktime is one not given (csd-indexer gives none before its 0.3.24: its records are history, its key is not
   taken). The key is the one named at the highest tip among the answers that count (bound, unbound, or unavailable: K
   unknown, no answer that counts, or a dispute at that tip naming the hosts); waiting records come from the nodes
   alone, less any the chain holds; the history is the readable indexer's at its tip, marked missing up to the highest
@@ -194,7 +197,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   `chrome.storage.local` (`keyStates`) for Cairn's hosts and the saved server and in memory for a loopback node; a
   read with no answer that counts changes nothing; reset deletes it. The Wallet reads the active account's after each
   rules read on popup open (`syncSpv`) and at every spend from H (not awaited); a state never read signs as unbound,
-  with the curve key.
+  with the curve key. A read asked while one for the address runs is folded into one more read after it, on the RPC of
+  that moment. A spend's key lookup and read stay on the RPC it was built with (`captureSigner`); from H a spend whose
+  RPC changed before it signs refuses `SIGN_FAILED` with nothing signed.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and

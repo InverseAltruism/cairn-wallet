@@ -3,17 +3,22 @@
 //   (1) from H with no key state read for the address: the spend signs as an unbound address does (the curve key, the
 //       old form) and starts a read of `/api/rpc/key/<a>`, not awaited. For a bound address the node refuses that
 //       spend (its code `old_key`): SUBMIT_REJECTED with the node's text, nothing moved, and the next send signs in the
-//       new form with the key the read gave. Every spend from H starts a read, so a kept "unbound" gone stale is
-//       corrected the same way. Paired: an unbound address's send goes through on the curve key.
+//       new form with the key the read gave. Every spend from H starts its own read, so a kept "unbound" or a kept
+//       binding gone stale (a change of key) is corrected the same way. Paired: an unbound address's send goes
+//       through on the curve key.
 //   (2) honest paths after the popup's read: a binding to this phrase's key signs in the new form with its commitment;
 //       an unbound answer signs in the old form; below H the binding is not asked and nothing is read for it.
 //   (3) an address restored here whose key was bound by another wallet (a commitment no key of this phrase makes):
 //       KEY_NOT_FOUND, nothing submitted; the wallet says what it found, it does not sign with the curve key.
 //   (4) a read that gives no answer that counts (the node under another K) keeps what the last read gave; reset
 //       forgets it.
+//   (5) a spend keeps the RPC it was built with: overtaken by a change of RPC it signs nothing (SIGN_FAILED) and asks
+//       Cairn's hosts for no key; with the RPC unchanged a node on this computer's binding signs, read on that node.
+//   (6) a read asked while one for the address runs is folded into one more read after it, never dropped.
 // Mutations (each red, run by hand): "unknown" refused, or signed as bound with no commitment, in signer.ts (1); the
-// spend's read not started, or started only for an unread state (1);
-// syncSpv not reading the key state (2); reset keeping the stored key (4).
+// spend's read not started, or started only for an unread or unbound state (1); syncSpv not reading the key state
+// (2); reset keeping the stored key (4); the spend's key lookup on the wallet's current RPC, the change of RPC not
+// refused (5); a read asked during another dropped (6).
 // Run: npx tsx test/sign-keystate.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -25,7 +30,7 @@ import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { KEY_STATES_KEY } from "../src/core/keystate.ts";
 import { seedOf } from "../src/core/account.ts";
-import { A1 } from "../src/core/sources.ts";
+import { A1, DEFAULT_RPC } from "../src/core/sources.ts";
 import { deriveKey, parseSigArea, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment } from "../src/vendor/cairnx-spv.js";
 
@@ -37,16 +42,17 @@ const areasOf = (body) => JSON.parse(body).tx.inputs.map((i) => Uint8Array.from(
 
 /** A wallet of PHRASE whose release names H and K, on the main host's stub at `tip`, whose node answers `/key` with
  *  `key()` (a commitment, null, or a Response) and whose explorer route is a 404. */
-async function walletAt({ tip, key, k = () => K }) {
+async function walletAt({ tip, key, k = () => K, hold = () => null }) {
   const s = stub(two(), tip);
   const keyReads = [];
   globalThis.fetch = async (url, init) => {
     const u = String(url);
-    if (u.startsWith(`${A1.origin}/api/rpc/key/`)) {
+    if (u.startsWith(`${A1.origin}/api/rpc/key/`) || u.startsWith(`${LOCAL}/key/`)) {
       keyReads.push(u);
       const c = key();
       const addr = u.slice(u.lastIndexOf("/") + 1);
       const body = { ok: true, address: addr, tip: "0x" + "7a".repeat(32), tip_height: tip, key_records_from: k(), key: c ? { commitment: c, txid: "0x" + "a1".repeat(32), height: K + 1 } : null, pending: null };
+      await hold();
       return new Response(JSON.stringify(body), { status: 200 });
     }
     if (u.includes("/explorer/api/")) return new Response("{}", { status: 404 });
@@ -59,6 +65,18 @@ async function walletAt({ tip, key, k = () => K }) {
   const { addr } = await w.restore(PHRASE, "super-secret-pw");
   return { w, s, addr: addr.toLowerCase(), keyReads, store };
 }
+const LOCAL = "http://127.0.0.1:8789";
+const OLD_KEY = { ok: false, code: "old_key", err: "this address has a key record: its old key signs nothing for it" };
+/** A node that refuses an old-form spend of a bound address and a new-form one whose key commits to another key than
+ *  `bound()`; every other submit goes on to `inner`. */
+const nodeOf = (bound, inner) => async (url, init) => {
+  if (!String(url).includes("/tx/submit")) return inner(url, init);
+  const areas = JSON.parse(String(init?.body)).tx.inputs.map((i) => Uint8Array.from(i.script_sig));
+  const first = parseSigArea(areas[0]);
+  if (bound() && first?.form !== "new") return new Response(JSON.stringify(OLD_KEY), { status: 200 });
+  if (first?.form === "new" && keyCommitment(hex(first.pub)).toLowerCase() !== bound()) return new Response(JSON.stringify({ ok: false, err: "the key does not match the address's key record" }), { status: 200 });
+  return inner(url, init);
+};
 const commitmentOf = (addr, generation) => keyCommitment(hex(deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation }).publicKey)).toLowerCase();
 
 const origFetch = globalThis.fetch;
@@ -82,23 +100,27 @@ try {
     const again = await w.send(RCPT, 5e8, 1e6);
     const first = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
     check(`(1) the next send signs in the new form with the key the read gave (${again.ok ? "ok" : again.code})`, again.ok === true && first?.form === "new" && keyCommitment(hex(first.pub)).toLowerCase() === mine);
-    // A kept "unbound" gone stale (the account bound since the last read): the first send is refused by the node, the
-    // spend's read corrects the state, and the second goes through in the new form.
+    // A kept "unbound" gone stale (the account bound since the last read): the first send is refused by the node and
+    // its read corrects the state; the second goes through in the new form and starts its own read; after a change of
+    // key the kept binding is refused once, and the read the refused spend started gives the next send the new key.
     let now = null;
     const st = await walletAt({ tip: H - 1, key: () => now });
     st.w.syncSpv(); await st.w.forkRulesRun; await st.w.keyStateRun;
     now = commitmentOf(st.addr, 0);
-    const inner2 = globalThis.fetch;
-    globalThis.fetch = async (url, init) => {
-      const areas = String(url).includes("/tx/submit") ? JSON.parse(String(init?.body)).tx.inputs.map((i) => i.script_sig.length) : [];
-      if (areas.length && areas.every((n) => n === 99)) return new Response(JSON.stringify({ ok: false, code: "old_key", err: "this address has a key record: its old key signs nothing for it" }), { status: 200 });
-      return inner2(url, init);
-    };
+    globalThis.fetch = nodeOf(() => now, globalThis.fetch);
     const r1 = await st.w.send(RCPT, 5e8, 1e6);
     await st.w.keyStateRun;
+    const before2 = st.keyReads.length;
     const r2 = await st.w.send(RCPT, 5e8, 1e6);
+    await st.w.keyStateRun;
     const f2 = st.s.submits[0] ? parseSigArea(areasOf(st.s.submits[0])[0]) : null;
-    check(`(1) a kept unbound gone stale: the first send refused (${r1.code}), the second in the new form (${r2.ok ? "ok" : r2.code}), ${st.keyReads.length} key reads`, r1.code === "SUBMIT_REJECTED" && r2.ok === true && f2?.form === "new" && keyCommitment(hex(f2.pub)).toLowerCase() === now && st.keyReads.length >= 2);
+    check(`(1) a kept unbound gone stale: the first send refused (${r1.code}), the second in the new form (${r2.ok ? "ok" : r2.code}) and its own read (${st.keyReads.length - before2})`, r1.code === "SUBMIT_REJECTED" && r2.ok === true && f2?.form === "new" && keyCommitment(hex(f2.pub)).toLowerCase() === now && st.keyReads.length - before2 === 1);
+    now = commitmentOf(st.addr, 1);
+    const r3 = await st.w.send(RCPT, 5e8, 1e6);
+    await st.w.keyStateRun;
+    const r4 = await st.w.send(RCPT, 5e8, 1e6);
+    const f4 = st.s.submits[1] ? parseSigArea(areasOf(st.s.submits[1])[0]) : null;
+    check(`(1) a kept binding gone stale (a change of key): refused once (${r3.code}), then the new key (${r4.ok ? "ok" : r4.code})`, r3.code === "SUBMIT_REJECTED" && r4.ok === true && f4?.form === "new" && keyCommitment(hex(f4.pub)).toLowerCase() === now);
     refuseOld = false;
     const open = await walletAt({ tip: H - 1, key: () => null });
     const ro = await open.w.send(RCPT, 5e8, 1e6);
@@ -141,6 +163,52 @@ try {
     check(`(4) the stored key state holds the address as unbound (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, (await store.get(KEY_STATES_KEY))?.[addr]?.c === null);
     await w.reset();
     check(`(4) reset deletes the stored key state (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, (await store.get(KEY_STATES_KEY)) == null);
+  }
+  // (5) a spend overtaken by a change of RPC: a bound account on a node on this computer, its coin read held while the
+  // RPC moves to Cairn's: nothing is signed, nothing submitted, and no key request goes to Cairn's hosts.
+  for (const move of [true, false]) {
+    const mine = { c: null };
+    const { w, s, addr, keyReads } = await walletAt({ tip: H - 1, key: () => mine.c });
+    mine.c = commitmentOf(addr, 0);
+    await w.setRpc(LOCAL);
+    w.syncSpv(); await w.forkRulesRun; await w.keyStateRun;
+    const n0 = keyReads.length;
+    let release = null;
+    const held = new Promise((r) => { release = r; });
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { if (String(url).includes("/utxos/")) await held; return inner(url, init); };
+    const spend = w.send(RCPT, 5e8, 1e6);
+    await new Promise((r) => setTimeout(r, 20));
+    if (move) await w.setRpc(DEFAULT_RPC);
+    release();
+    const r = await spend;
+    await w.keyStateRun;
+    const cairn = keyReads.slice(n0).filter((u) => !u.startsWith(LOCAL));
+    if (move) check(`(5) the RPC moved while the coins were read: SIGN_FAILED (${r.code}), nothing submitted (${s.submits.length}), no key request to Cairn's hosts (${cairn.length})`, r.code === "SIGN_FAILED" && s.submits.length === 0 && cairn.length === 0);
+    else {
+      const f = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
+      check(`(5) honest path: the RPC unchanged, the local node's binding signs in the new form (${r.ok ? "ok" : r.code}), key reads on that node only (${keyReads.slice(n0).join(", ")})`, r.ok === true && f?.form === "new" && keyCommitment(hex(f.pub)).toLowerCase() === mine.c && cairn.length === 0 && keyReads.slice(n0).every((u) => u === `${LOCAL}/key/${addr}`));
+    }
+  }
+  // (6) a read asked while one runs is not dropped: the popup's read in flight saw no key, the account is bound, and the
+  // spend's read runs after it, so the next send has the key.
+  {
+    let gate = null, mine = null;
+    const { w, addr, s, keyReads } = await walletAt({ tip: H - 1, key: () => mine, hold: () => gate });
+    let open = null;
+    gate = new Promise((r) => { open = r; });
+    w.syncSpv(); await w.forkRulesRun;
+    await new Promise((r) => setTimeout(r, 20));
+    gate = null;
+    mine = commitmentOf(addr, 0);
+    globalThis.fetch = nodeOf(() => mine, globalThis.fetch);
+    const r1 = await w.send(RCPT, 5e8, 1e6);
+    open();
+    await w.keyStateRun;
+    const folded = keyReads.length;
+    const r2 = await w.send(RCPT, 5e8, 1e6);
+    const f = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
+    check(`(6) the popup's read in flight saw no key; the spend's read after it (${folded} reads): the first send refused (${r1.code}), the next in the new form (${r2.ok ? "ok" : r2.code})`, r1.code === "SUBMIT_REJECTED" && folded === 2 && r2.ok === true && f?.form === "new");
   }
 } finally {
   globalThis.fetch = origFetch;

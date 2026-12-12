@@ -45,6 +45,8 @@ export interface SpenderHost {
   /** The address's binding, null when it has none, "unknown" when no key state read gave either (keystate.ts; the host
    *  starts one). It is asked only from H. */
   binding(addr: string): Binding | null | "unknown";
+  /** Whether the wallet still uses the RPC the spend was built with; asked from H before the binding. Absent: true. */
+  current?(): boolean;
 }
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
@@ -120,6 +122,8 @@ export function spenderOf(priv: string, host?: SpenderHost, opts: SpendOptions =
     addr,
     context: spendContext(host, opts),
     signing(at) {
+      // From H a spend overtaken by a change of RPC signs nothing: its key state is that of the RPC it was built with.
+      if (host && newFormAt(at) && host.current?.() === false) return SIGN_FAILED;
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
       // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
       // the curve key with nothing moved (test/sign-keystate.test.mjs (1)).

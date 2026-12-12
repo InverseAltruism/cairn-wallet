@@ -307,10 +307,11 @@ as a machine in the agreement on H and K: with one Cairn machine naming the same
 writes the kept record, and an answer that differs is a disagreement, which pauses binding offers and, before the
 verified tip has reached the kept H, leaves signing's H unknown. It cannot name a pair alone: a Cairn machine has to
 name the same one. It is asked an account's key state (`/key`, `src/core/keystate.ts`) on the same rule, once a K is
-named; its answer counts only with that K, and a key it names against a Cairn machine at the same tip is a dispute
-whose key the signer does not take from it (the first node's, Cairn's main host's, is tried, and a wrong one is
-refused by the node with nothing moved); at a higher tip than Cairn's nodes its key is taken, as any host's is (see
-"Which form a payment is signed in" below).
+named; its answer counts only with that K. Answers that name different keys at the highest tip are a dispute: binding
+offers pause, and the signer tries the key of the first node in host order at that tip, which is the saved server's
+when no Cairn node stands there (a Cairn index's key at that tip does not override it). A wrong key is refused by the
+network with nothing moved. At a higher tip than every other answer its key is taken, as any host's is (see "Which form
+a payment is signed in" below).
 
 The kept heights and when they are fixed (`src/core/forkrules.ts`). The pair two machines agree on is kept in
 `chrome.storage.local`. Until it is fixed, a later agreement of two machines on another pair replaces it, so a height

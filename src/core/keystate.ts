@@ -52,10 +52,11 @@ function refOf(x: unknown): KeyRef | null | "bad" {
   return r && commitment && txid && height(r.height) ? { commitment, txid, height: r.height } : "bad";
 }
 
-/** A node's `/key` body for `addr`, or null when it is not the route's answer for that address. */
+/** A node's `/key` body for `addr`, or null when it is not the route's answer for that address. Its `key` must be
+ *  there: only an explicit null is "unbound". */
 export function nodeKeyOf(body: unknown, addr: string): NodeKey | null {
   const b = obj(body);
-  if (b?.ok !== true || typeof b.address !== "string" || b.address.toLowerCase() !== addr.toLowerCase() || !height(b.tip_height)) return null;
+  if (b?.ok !== true || typeof b.address !== "string" || b.address.toLowerCase() !== addr.toLowerCase() || !height(b.tip_height) || !Object.hasOwn(b, "key")) return null;
   const k = heightOrNull(b.key_records_from), key = refOf(b.key);
   if (k === "bad" || key === "bad") return null;
   let pending: NodeKey["pending"] = null;
@@ -67,10 +68,11 @@ export function nodeKeyOf(body: unknown, addr: string): NodeKey | null {
   return { tip: b.tip_height, k, key, pending };
 }
 
-/** The indexer's `/key/:a` body for `addr`, or null when it is not the route's answer for that address. */
+/** The indexer's `/key/:a` body for `addr`, or null when it is not the route's answer for that address. Its `key`
+ *  must be there: only an explicit null is "unbound". */
 export function indexerKeyOf(body: unknown, addr: string): IndexerKey | null {
   const b = obj(body);
-  if (b?.ok !== true || typeof b.address !== "string" || b.address.toLowerCase() !== addr.toLowerCase() || !height(b.tip_height) || !Array.isArray(b.records)) return null;
+  if (b?.ok !== true || typeof b.address !== "string" || b.address.toLowerCase() !== addr.toLowerCase() || !height(b.tip_height) || !Array.isArray(b.records) || !Object.hasOwn(b, "key")) return null;
   const k = heightOrNull(b.key_records_from), h = heightOrNull(b.pq_height), key = refOf(b.key), unreadable = heightOrNull(b.records_unreadable);
   if (k === "bad" || h === "bad" || key === "bad" || unreadable === "bad") return null;
   const records: IndexerRecord[] = [];
@@ -84,14 +86,19 @@ export function indexerKeyOf(body: unknown, addr: string): IndexerKey | null {
   return { tip: b.tip_height, k, h, key, records, cut: b.records_cut === true, unreadable: unreadable ?? 0 };
 }
 
-// The indexer's key counts only when it read every row of the address, gives every record's locktime and the record
-// that set its key carries K: a record counts only when its transaction's locktime is K exactly, whatever the indexer
-// folded. An index with unreadable rows does not know the key (its null key is no "unbound").
+// A binding the signer may take: mined from K and at or below the tip of the answer that names it (null: unbound).
+const keyFits = (key: KeyRef | null, k: number, tip: number) => key === null || (key.height >= k && key.height <= tip);
+
+// The indexer's key counts for signing only when the index read every row of the address, gives every record's
+// locktime, and its list carries the record that set the key: the same commitment, txid and height, marked binding,
+// mined from K with K exactly in its locktime, and no later record marked binding. A null key counts only with no record
+// marked binding. A cut list without that record is no evidence. An index with unreadable rows does not know the key
+// (its null key is no "unbound").
 function indexerKeyCounts(x: IndexerKey, k: number): boolean {
-  if (x.unreadable > 0 || x.records.some((r) => r.locktime === null)) return false;
-  if (x.key === null) return true;
-  const own = x.records.find((r) => r.txid === x.key!.txid);
-  return own ? own.locktime === k : x.cut;
+  if (x.unreadable > 0 || x.records.some((r) => r.locktime === null) || !keyFits(x.key, k, x.tip)) return false;
+  const last = x.records.filter((r) => r.binds).at(-1);
+  if (x.key === null) return last === undefined;
+  return last !== undefined && last.txid === x.key.txid && last.commitment === x.key.commitment && last.height === x.key.height && last.locktime === k && last.height >= k;
 }
 
 const sameKey = (a: KeyRef | null, b: KeyRef | null) => (a?.commitment ?? null) === (b?.commitment ?? null) && (a?.txid ?? null) === (b?.txid ?? null);
@@ -99,8 +106,9 @@ const bindingOf = (r: KeyRef | null): Binding | null => (r ? { commitment: r.com
 
 /**
  * The key state of one address under `pair` (null: K unknown) from the answers of the nodes and of the indexer, each
- * list in host order. A node's answer counts only with K as its `key_records_from`; the indexer's only with K and H as
- * its `key_records_from` and `pq_height`, and its key only as indexerKeyCounts says. The key is the one named at the
+ * list in host order. A node's answer counts only with K as its `key_records_from` and a key mined from K at or below
+ * its tip; the indexer's only with K and H as its `key_records_from` and `pq_height`, and its key only as
+ * indexerKeyCounts says. The key is the one named at the
  * highest tip among the answers that count; two that differ there are a dispute. Waiting records come from the nodes
  * alone, less any the chain already holds. The history is the indexer's at the highest tip it reached, with the blocks
  * up to the highest tip of any answer that counts marked missing.
@@ -108,7 +116,7 @@ const bindingOf = (r: KeyRef | null): Binding | null => (r ? { commitment: r.com
 export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers: Answered<IndexerKey>): KeyState {
   if (!pair) return { k: null, tip: null, key: { kind: "unavailable", why: "k-unknown", hosts: [] }, signWith: "unknown", waiting: [], history: { kind: "waiting", why: "k-unknown" } };
   const { h, k } = pair;
-  const counted = nodes.filter((n) => n.reply.k === k);
+  const counted = nodes.filter((n) => n.reply.k === k && keyFits(n.reply.key, k, n.reply.tip));
   const idx = indexers.filter((i) => i.reply.k === k && i.reply.h === h);
   const parties = [
     ...counted.map((n) => ({ host: n.host, tip: n.reply.tip, key: n.reply.key, node: true })),

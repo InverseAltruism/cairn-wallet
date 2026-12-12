@@ -11,7 +11,8 @@
 //   (6) waiting records from the nodes only: one that only clarvis's node shows (the main host's routed backend shows
 //       none), one the main host's answer carries from its second backend, none from a node under another K, none
 //       already in the chain.
-//   (7) with no indexer route (a 404) or no indexer answer, the key from the nodes alone and the history waiting.
+//   (7) with no indexer route (a 404) or no indexer answer, the key from the nodes alone and the history waiting;
+//       with clarvis down (a 503, a timeout) B is asked for the node route and never for the explorer.
 //   (8) a record counts only with K exactly in its transaction's locktime and only when mined from K: 0, K - 1 and
 //       K + 1 count for nothing, as does one mined below K, whatever the indexer folded; an indexer key set by such a
 //       record, or by records whose locktime the indexer does not give, is not taken; an index that could not read
@@ -21,13 +22,19 @@
 //       alone (the history waits); the saved server only when a machine is not working.
 //  (11) KeyStates, the signer's source: "unknown" before a read; bound and unbound kept, in the store and after a
 //       worker restart; a read with no answer that counts keeps what was read; another K reads as unknown; a node on
-//       this computer in memory only; clear() and an aborted read keep nothing.
+//       this computer in memory only; clear() and an aborted read keep nothing; an address found in either case.
+//  (12) what the signer may take: a binding mined from K at or below its answer's tip, on both routes; the index's key
+//       only with its consistent binding record (commitment, txid, height, the binding mark, K in the locktime, no
+//       later binding record), a null index key only with no binding record; a route's answer without its key field is
+//       no answer and does not overwrite a kept binding.
 // Mutations (each in a copy, each red): the indexer's K or H check dropped (2); the node's K check dropped (3); the
-// lowest tip taken (4); the dispute check dropped (5); the waiting records of the first node
-// only, the K filter on them dropped, the mined filter dropped (6); a missing indexer read as an empty history (7);
-// `>= k` for `=== k`, the height below K not checked, the unreadable rows not read, the locktime check of every
-// record or the missing record of an uncut list dropped (indexerKeyCounts), the binds override dropped, indexerKeyCounts dropped (8); a read with no answer kept as unbound,
-// the K of an entry not compared, a loopback read written (11).
+// lowest tip taken (4); the dispute check dropped (5); the waiting records of the first node only, the K filter on them
+// dropped, the mined filter dropped (6); a missing indexer read as an empty history, B among the explorer hosts (7);
+// `>= k` for `=== k`, the height below K not checked, the unreadable rows not read, the locktime check of every record
+// or the missing record of an uncut list dropped, the binds override dropped, indexerKeyCounts dropped (8); a read
+// with no answer kept as unbound, the K of an entry not compared, a loopback read written, the stored lookup not
+// lower-cased (11); the binding height not checked on either route, the index key taken on its txid alone, a null key
+// beside a binding record taken, the key field not required on either route (12).
 // Run: npx tsx test/keystate.test.mjs   (offline)
 // routes the second host itself
 import { KeyStates, KEY_STATES_KEY, indexerKeyOf, keyStateOf, nodeKeyOf, readKeyState } from "../src/core/keystate.ts";
@@ -157,6 +164,11 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   check(`(7) B is not asked for the explorer route (${asked.filter((u) => u.includes("/explorer/")).join(", ")})`, !asked.some((u) => u.startsWith(B.origin) && u.includes("/explorer/")));
   const { s: down } = await read({ [`${A1.origin} rpc`]: ok(nodeBody()), [`${A2.origin} rpc`]: ok(nodeBody()), [`${A1.origin} idx`]: () => json({}, 503) });
   check("(7) explorer down: node-only state, history waiting", down.key.kind === "unbound" && down.history.kind === "waiting");
+  // clarvis not working: B (its machine) takes the node route in its place, never the explorer route
+  for (const [name, fail] of [["a 503", () => json({}, 503)], ["a timeout", () => { throw new DOMException("timed out", "TimeoutError"); }]]) {
+    const { asked: a2 } = await read({ [`${A1.origin} rpc`]: ok(nodeBody()), [`${A2.origin} rpc`]: fail, [`${B.origin} rpc`]: ok(nodeBody()), [`${A1.origin} idx`]: ok(idxBody()), [`${A2.origin} idx`]: fail, [`${B.origin} idx`]: ok(idxBody()) });
+    check(`(7) clarvis down (${name}): B is asked for the node route and not for the explorer (${a2.filter((u) => u.startsWith(B.origin)).join(", ")})`, a2.includes(`${B.origin}/api/rpc/key/${ADDR}`) && !a2.some((u) => u.startsWith(B.origin) && u.includes("/explorer/")));
+  }
 }
 
 // (8) the locktime
@@ -194,7 +206,57 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   check(`(8) an index ahead whose key's record is missing from a list that was not cut: its key not taken (${uc.key.kind})`, uc.key.kind === "unbound" && uc.tip === TIP);
   const cut = idxBody({ tip: TIP + 5, key: keyAt(C2, id("a9"), 175_900), records: [rec(C1, T1, 175_400, true, K)], cut: true });
   const { s: beyond } = await read(both(nodeBody(), cut));
-  check("(8) honest path: a cut list whose key's record lies beyond it, every listed locktime given: the key taken", beyond.key.kind === "bound" && beyond.key.commitment === C2 && beyond.history.kind === "read" && beyond.history.cut === true);
+  check(`(8) a cut list without its key's record is no evidence: the key not taken (${beyond.key.kind}), the history kept`, beyond.key.kind === "unbound" && beyond.tip === TIP && beyond.history.kind === "read" && beyond.history.cut === true);
+  const within = idxBody({ tip: TIP + 5, key: keyAt(C2, id("a9"), 175_900), records: [rec(C1, T1, 175_400, false, K), rec(C2, id("a9"), 175_900, true, K)], cut: true });
+  const { s: inside } = await read(both(nodeBody(), within));
+  check(`(8) honest path: a cut list carrying its key's binding record: the key taken (${inside.key.kind} ${inside.key.commitment})`, inside.key.kind === "bound" && inside.key.commitment === C2);
+}
+
+// (12) what the signer may take: a binding mined from K at or below the tip of its answer; the indexer's only with the
+// record that set it; a route's key field there (only an explicit null is unbound)
+{
+  const nodesOnly = (b) => ({ [`${A1.origin} rpc`]: ok(b), [`${A2.origin} rpc`]: ok(b) });
+  for (const [name, h] of [["below K", K - 1], ["above the answer's tip", TIP + 1]]) {
+    const { s } = await read(nodesOnly(nodeBody({ key: keyAt(C1, T1, h) })));
+    check(`(12) nodes naming a binding mined ${name}: their answer does not count (${JSON.stringify(s.key)}, ${JSON.stringify(s.signWith)})`, s.key.kind === "unavailable" && s.signWith === "unknown");
+    const { s: ix } = await read({ [`${A1.origin} idx`]: ok(idxBody({ key: keyAt(C1, T1, h), records: [rec(C1, T1, h, true, K)] })) });
+    check(`(12) an index naming a binding mined ${name}: not taken (${JSON.stringify(ix.signWith)}), its record history (${ix.history.kind === "read" ? ix.history.records.map((r) => `${r.counts}`).join() : ix.history.kind})`, ix.signWith === "unknown" && ix.history.kind === "read");
+  }
+  const { s: atK } = await read(nodesOnly(nodeBody({ key: keyAt(C1, T1, K) })));
+  check(`(12) honest path: a binding mined at K, below the tip, is taken (${atK.key.kind})`, atK.key.kind === "bound" && atK.signWith?.commitment === C1);
+  const { s: atTip } = await read(nodesOnly(nodeBody({ key: keyAt(C1, T1, TIP) })));
+  check(`(12) honest path: a binding mined at the answer's tip is taken (${atTip.key.kind})`, atTip.key.kind === "bound");
+  const ixOnly = (body) => read({ [`${A1.origin} idx`]: ok(body) });
+  const { s: otherC } = await ixOnly(idxBody({ key: keyAt(C2, T1, 175_400), records: [rec(C1, T1, 175_400, true, K)] }));
+  check(`(12) an index key whose listed record has another commitment: unknown for signing (${JSON.stringify(otherC.signWith)})`, otherC.signWith === "unknown");
+  const { s: otherH } = await ixOnly(idxBody({ key: keyAt(C1, T1, 175_401), records: [rec(C1, T1, 175_400, true, K)] }));
+  check(`(12) an index key whose listed record is at another height: unknown (${JSON.stringify(otherH.signWith)})`, otherH.signWith === "unknown");
+  const { s: notB } = await ixOnly(idxBody({ key: keyAt(C1, T1, 175_400), records: [rec(C1, T1, 175_400, false, K)] }));
+  check(`(12) an index key whose record is not marked binding: unknown (${JSON.stringify(notB.signWith)})`, notB.signWith === "unknown");
+  const { s: later } = await ixOnly(idxBody({ key: keyAt(C1, T1, 175_400), records: [rec(C1, T1, 175_400, true, K), rec(C2, T2, 175_500, true, K)] }));
+  check(`(12) an index key that a later binding record replaced: unknown (${JSON.stringify(later.signWith)})`, later.signWith === "unknown");
+  const { s: nullB } = await ixOnly(idxBody({ key: null, records: [rec(C1, T1, 175_400, true, K)] }));
+  check(`(12) a null index key next to a record marked binding: unknown, not unbound (${JSON.stringify(nullB.signWith)}), history kept`, nullB.signWith === "unknown" && nullB.history.kind === "read");
+  const { s: good } = await ixOnly(idxBody({ key: keyAt(C1, T1, 175_400), records: [rec(C2, T2, 175_100, false, 0), rec(C1, T1, 175_400, true, K)] }));
+  check(`(12) honest path: an index key with its binding record, after a record that counts for nothing: taken (${good.key.kind})`, good.key.kind === "bound" && good.signWith?.commitment === C1);
+  const { s: none } = await ixOnly(idxBody({ key: null, records: [rec(C2, T2, 175_100, false, 0)] }));
+  check(`(12) honest path: a null index key with no record marked binding: unbound (${none.key.kind})`, none.key.kind === "unbound" && none.signWith === null);
+  const noKey = nodeBody({ key: keyAt(C1, T1, 175_500) });
+  delete noKey.key;
+  check("(12) a node answer without its key field is no answer; with an explicit null it is unbound", nodeKeyOf(noKey, ADDR) === null && nodeKeyOf(nodeBody(), ADDR)?.key === null);
+  const noIdxKey = idxBody();
+  delete noIdxKey.key;
+  check("(12) an index answer without its key field is no answer; with an explicit null it is unbound", indexerKeyOf(noIdxKey, ADDR) === null && indexerKeyOf(idxBody(), ADDR)?.key === null);
+  // a kept binding is not overwritten by answers without the key field
+  const store = memoryStore();
+  let by2 = both(nodeBody({ key: keyAt(C1, T1, 175_500) }), idxBody({ key: keyAt(C1, T1, 175_500), records: [rec(C1, T1, 175_500, true, K)] }));
+  const ks = new KeyStates(store, { hosts: () => [A1, A2, B], fetchImpl: (u, i) => net(by2).f(u, i) });
+  await ks.read(ADDR, PAIR, DEFAULT_RPC);
+  const bare = idxBody({ tip: TIP + 5 });
+  delete bare.key;
+  by2 = both(noKey, bare);
+  await ks.read(ADDR, PAIR, DEFAULT_RPC);
+  check(`(12) a kept binding, then answers without the key field: the binding stays (${JSON.stringify(ks.binding(ADDR, K, DEFAULT_RPC))})`, ks.binding(ADDR, K, DEFAULT_RPC)?.commitment === C1);
 }
 
 // (9) K unknown
@@ -233,7 +295,11 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   check("(11) unbound is kept as null", ks.binding(ADDR, K, DEFAULT_RPC) === null);
   const again = new KeyStates(store);
   await again.load();
-  check("(11) a worker restart reads it back", again.binding(ADDR, K, DEFAULT_RPC) === null && again.binding(ADDR.toUpperCase().replace("0X", "0x"), K, DEFAULT_RPC) === null);
+  check("(11) a worker restart reads it back", again.binding(ADDR, K, DEFAULT_RPC) === null);
+  const HEXL = "0x" + "ab".repeat(20), HEXU = "0x" + "AB".repeat(20);
+  const kx = new KeyStates(memoryStore(), { hosts: () => [A1, A2, B], fetchImpl: net({ [`${A1.origin} rpc`]: ok(nodeBody({ address: HEXL, key: keyAt(C1, T1, 175_500) })) }).f });
+  await kx.read(HEXL, PAIR, DEFAULT_RPC);
+  check(`(11) an address read in lower case is found in upper case (${HEXU !== HEXL}, ${JSON.stringify(kx.binding(HEXU, K, DEFAULT_RPC))})`, HEXU !== HEXL && kx.binding(HEXU, K, DEFAULT_RPC)?.commitment === C1);
   by = { [`${new URL(LOCAL).origin} rpc`]: ok(nodeBody({ key: keyAt(C2, T2, 175_500) })) };
   await ks.read(ADDR, PAIR, LOCAL);
   check("(11) a node on this computer: used for it, not written", ks.binding(ADDR, K, LOCAL)?.commitment === C2 && ks.binding(ADDR, K, DEFAULT_RPC) === null && (await store.get(KEY_STATES_KEY))?.[ADDR]?.c === null);

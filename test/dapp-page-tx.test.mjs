@@ -81,7 +81,7 @@ for (const [method, honest] of CASES) {
   await settle();
   const tx = submits[s0];
   const outs = (tx?.outputs ?? []).map((o) => hexOf(o.script_pubkey));
-  const own = tx && tx.locktime === 0 && tx.version === 1 && tx.inputs.length === 1 && hexOf(tx.inputs[0].prevout.txid) === coin.coin.txid.toLowerCase()
+  const own = tx && tx.locktime === 0 && tx.version === 1 && tx.inputs.length === 1 && hexOf(tx.inputs[0].prevout.txid) === coin.coin.txid.toLowerCase() && tx.inputs[0].prevout.vout === coin.coin.vout
     && outs.at(-1) === me && !outs.includes(THEIRS.toLowerCase()) === !honest.outputs && !JSON.stringify(tx.app ?? {}).includes("other:v1");
   check(`(2) ${method}${honest.outputs ? " (many outputs)" : ""} with a page's transaction among its params: signed (${out?.ok === true ? "ok" : out?.code}), locktime ${tx?.locktime}, ${tx?.inputs?.length} input, the wallet's own`, out?.ok === true && submits.length === s0 + 1 && own);
 }

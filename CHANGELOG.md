@@ -9,8 +9,11 @@
   account's when the main screen opens, after the rules read, and at every payment from H without waiting for it.
   From H a payment signs with the key the last read gave; with none read yet it signs with the old key, as for an
   account with no new key: if the account has a new key the network refuses that payment and nothing moves, and the
-  next one signs with the new key. An index that could not read the account's records counts for nothing. With a
-  node on this computer as the RPC the key state is that node's alone, and Cairn's servers are asked nothing for it.
+  next one signs with the new key. An index that could not read the account's records counts for nothing, and so
+  does an answer that leaves its key out, names a key mined below K or above its own tip, or (an index) names a key
+  its list does not show recorded. With a node on this computer as the RPC the key state is that node's alone, and
+  Cairn's servers are asked nothing for it. A payment from H whose server setting changed while it was being prepared
+  is not signed ("This payment could not be signed, so nothing was sent.").
   No height is named yet, so nothing is read and nothing changes today. A reset deletes the kept key states.
 - The wallet signs only a transaction whose locktime is 0, which every transaction it builds carries; another is
   refused `SIGN_FAILED` before any key is derived. No transaction the wallet makes today changes. A test sends every

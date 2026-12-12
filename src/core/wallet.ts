@@ -170,16 +170,23 @@ export class Wallet {
   forkRules: ForkRules;
   /** The key each address was last read with (keystate.ts): the signer's binding, read on popup open (syncSpv). */
   readonly keyStates: KeyStates;
-  /** An address's key record (signer.ts Binding) under the K in use, from keyStates; a test replaces it. */
-  keyBinding: (addr: string) => Binding | null | "unknown" = (a) => this.keyStates.binding(a, this.forkRules.view(this.rpc).k, this.rpc);
-  // Every spend from H (the only time the signer asks) starts a key state read, not awaited: a state never read or gone
-  // stale is corrected for the next attempt (test/sign-keystate.test.mjs (1)).
-  private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h,
-    heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts,
-    binding: (a) => { const b = this.keyBinding(a); this.readKeyState(a); return b; } };
+  /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
+  keyBinding: (addr: string, rpc: string) => Binding | null | "unknown" = (a, rpc) => this.keyStates.binding(a, this.forkRules.view(rpc).k, rpc);
+  /** The spend host for the RPC `rpc()` gives: a spend's is the RPC it was built with (captureSigner), so its H, its
+   *  key lookup and its key read stay on that RPC, and the key path refuses once the wallet's RPC has changed
+   *  (`current`). Every spend from H (the only time the signer asks) starts a key state read, not awaited: a state never
+   *  read or gone stale is corrected for the next attempt (test/sign-keystate.test.mjs (1)). */
+  private hostFor(rpc: () => string): SpenderHost {
+    return {
+      namedH: () => this.forkRules.view(rpc()).h,
+      heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts,
+      binding: (a) => { const at = rpc(), b = this.keyBinding(a, at); this.readKeyState(a, at); return b; },
+      current: () => this.rpc === rpc(),
+    };
+  }
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
-  private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost, { acceptHeld: true }) };
+  private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.hostFor(() => this.rpc), { acceptHeld: true }) };
   // The user's "Send anyway" after HEIGHT_UNCONFIRMED, set only while spendByHeldHeight starts one spend.
   private heldAck = false;
   /** Starts `run`, a spend method (HELD_SPENDS), with the user's "Send anyway" after HEIGHT_UNCONFIRMED: a spend
@@ -723,8 +730,8 @@ export class Wallet {
   // open-CSD lane). captureSigner freezes the reviewed signer BEFORE the first await;
   // signerUnchanged re-asserts it at the sign tick. Refusal-only: it can never widen what signs.
   private captureSigner(): SignerCtx {
-    const a = this.must();
-    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.spendHost, { acceptHeld: this.heldAck }), histKey: histKey(a.addr) };
+    const a = this.must(), rpc = this.rpc;
+    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(a.addr) };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     const a = this.accts?.[ctx.active];
@@ -1173,18 +1180,29 @@ export class Wallet {
   }
   /** The key state reads, one after another; reset waits for the one in flight, and a test for any. */
   keyStateRun: Promise<void> = Promise.resolve();
-  private readonly keyReading = new Set<string>();
-  /** Reads `addr`'s key state for the signer under the pair in use (keystate.ts), not while locked, one read per
-   *  address at a time; a lock, a reset or a server change (syncStop) ends it with nothing kept. */
-  private readKeyState(addr: string): void {
+  // Per address with a read under way: whether another was asked meanwhile (it then runs once after, never dropped).
+  private readonly keyReading = new Map<string, boolean>();
+  /** Reads `addr`'s key state for the signer on `rpc` under its pair (keystate.ts), not while locked. A read asked while
+   *  one for the address runs is folded into one more read after it, on the wallet's RPC and signal of that moment; a
+   *  lock, a reset or a server change (syncStop) ends a read with nothing kept. */
+  private readKeyState(addr: string, rpc = this.rpc): void {
     const a = addr.toLowerCase();
-    if (!this.accts || this.keyReading.has(a)) return;
-    this.keyReading.add(a);
-    const rpc = this.rpc, stop = this.syncStop.signal, v = this.forkRules.view(rpc);
-    const pair: Pair | null = v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null;
-    this.keyStateRun = this.keyStateRun.then(() => this.keyStates.read(a, pair, rpc, stop))
-      .then(() => undefined, (e: unknown) => console.warn("[wallet] key state not read:", e))
-      .finally(() => this.keyReading.delete(a));
+    if (!this.accts) return;
+    if (this.keyReading.has(a)) { this.keyReading.set(a, true); return; }
+    this.keyReading.set(a, false);
+    const once = (at: string, stop: AbortSignal) => {
+      const v = this.forkRules.view(at);
+      const pair: Pair | null = v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null;
+      return this.keyStates.read(a, pair, at, stop).then(() => undefined, (e: unknown) => console.warn("[wallet] key state not read:", e));
+    };
+    const first = this.syncStop.signal;
+    this.keyStateRun = this.keyStateRun.then(async () => {
+      await once(rpc, first);
+      while (this.keyReading.get(a) && this.accts && !this.wiped) {
+        this.keyReading.set(a, false);
+        await once(this.rpc, this.syncStop.signal);
+      }
+    }).finally(() => this.keyReading.delete(a));
   }
   // The compare syncSpv last started (rule H), which hostsOff waits for; nothing else waits on it.
   private ruleHRun: Promise<void> = Promise.resolve();
