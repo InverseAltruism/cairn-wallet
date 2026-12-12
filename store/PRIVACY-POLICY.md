@@ -60,11 +60,11 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
   you choose to use it first, and sends it a copy of each payment. If one of Cairn's two servers is not working, or
   always if you chose to use your server first, the wallet also asks your server for the network's rules, as often
-  as it asks Cairn's (nothing of yours is sent), and on the same rule, once the height new keys count from is
-  named, for the open account's new key (its address is sent). The wallet takes the fork heights only when two
-  servers give the same answer. Your server can be one of the two, never the only one. If its answer differs, the
-  wallet stops offering new keys until the answers match. When Cairn's servers are slow (no answer within 4.5
-  seconds) it may also
+  as it asks Cairn's (nothing of yours is sent). The wallet takes the fork heights only when two servers give the
+  same answer. Your server can be one of the two, never the only one. If its answer differs, the wallet stops
+  offering new keys until the answers match. Once the height new keys count from is named, it is asked for the open
+  account's new key on the same rule, and that request carries the account's address. When Cairn's servers are slow
+  (no answer within 4.5 seconds) it may also
   be asked for a block or transaction the wallet is checking; the wallet checks that answer, so the
   server learns which one was read but cannot change it. It sees the address of your connection, when the wallet is
   open, and the accounts and payments it is asked about; it never receives your key, and it could hold a payment that
