@@ -74,6 +74,17 @@
   or a reset changes them. A node on this computer set as the RPC is asked alone, and its answer is used but not kept.
   No height is named yet, so nothing changes today; later steps of this release use the heights for key records, the
   new signature form and the light client's rules. A reset deletes them.
+- The light client follows the fork height H the wallet holds (the release's, a node on this computer's, or the one two
+  machines agreed on). From H it takes a block header only in version 2, a block only when its coinbase carries the
+  signature root of its transactions, and a header it meets fresh only up to 10 minutes ahead of this computer's clock
+  (or stamped exactly a minute after the one before it); headers it stored keep the 2-hour bound. The clock message
+  names the bound that applied ("more than 10 minutes" from H, "more than 2 hours" below it). A record in the new
+  signature form is its coin owner's from H; one in the old form still needs its owner's signature at every height, so
+  a height named too low by servers credits no forged old-form record. Seals and the session pin now carry H: once a
+  height is named they are written in a new version naming it, and a seal or pin made under no height or another one
+  is ignored, so the first restore after the wallet learns or moves H verifies from the built-in hashes and seals
+  again. Wallets 0.3.6 and 0.3.7 ignore the new version the same way. With no height named, as in this release,
+  nothing changes: the same checks, the same stored bytes and the same messages.
 - The comparison of Cairn's servers' block headers runs again at the first unlock after the 15-minute auto-lock also
   when that lock came while the wallet's background process was stopped (Chrome stops it when it is idle). Until now
   only the Lock button and an auto-lock in a running process reset it, so after the other kind the next unlock
