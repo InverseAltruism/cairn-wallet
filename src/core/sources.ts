@@ -116,6 +116,11 @@ export function allowProbe(origin: string): () => void {
 
 export const RPC_PATH = "/api/rpc";
 export const TRADE_PATH = "/trade/api";
+/** Cairn's proxy of the indexer's read API (its `/key/:a` among the routes it passes on). */
+export const EXPLORER_PATH = "/explorer/api";
+/** The hosts whose explorer proxy the key state reads: the main host and clarvis, each its machine's indexer. B serves
+ *  no explorer reads, and a saved server is asked for none. */
+export const INDEXER_HOSTS: readonly Host[] = [A1, A2];
 
 export const DEFAULT_RPC = A1.origin + RPC_PATH;
 export const DEFAULT_API = A1.origin;

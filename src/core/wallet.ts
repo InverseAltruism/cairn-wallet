@@ -32,7 +32,8 @@ import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
 import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
-import { ForkRules, FORK_RULES_KEY } from "./forkrules.js";
+import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
+import { KeyStates, KEY_STATES_KEY } from "./keystate.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
 const RULES_READ_KEY = "rulesRead";
@@ -167,10 +168,14 @@ export class Wallet {
   private readonly content: ContentQueue;
   /** H and K (forkrules.ts); a test replaces it before init to name a release pair. */
   forkRules: ForkRules;
-  /** An address's key record (signer.ts Binding); W4's key state answers it, and until then no address is bound. */
-  keyBinding: (addr: string) => Binding | null = () => null;
+  /** The key each address was last read with (keystate.ts): the signer's binding, read on popup open (syncSpv). */
+  readonly keyStates: KeyStates;
+  /** An address's key record (signer.ts Binding) under the K in use, from keyStates; a test replaces it. */
+  keyBinding: (addr: string) => Binding | null | "unknown" = (a) => this.keyStates.binding(a, this.forkRules.view(this.rpc).k, this.rpc);
+  // A spend from H that finds no key state starts a read (not awaited), so that a retry finds one.
   private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h,
-    heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts, binding: (a) => this.keyBinding(a) };
+    heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts,
+    binding: (a) => { const b = this.keyBinding(a); if (b === "unknown") this.readKeyState(a); return b; } };
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
   private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost, { acceptHeld: true }) };
@@ -204,6 +209,7 @@ export class Wallet {
   }
   constructor(private store: Store, private session: Store | null = null) {
     this.forkRules = new ForkRules(store);
+    this.keyStates = new KeyStates(store);
     this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.content = new ContentQueue(store, { rpc: () => this.rpc, api: () => this.api, hist: () => this.hist });
     this.claims = new SealedClaims(store, {
@@ -256,6 +262,7 @@ export class Wallet {
     if (saved && saved.vault === this.vaultIdNow) { this.server = saved; this.applyServer(); }
     else if (saved) await this.writeServer();
     if (await this.forkRules.load()) this.endpointChanged();
+    await this.keyStates.load();
     await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
   }
   /** The current vault's identifier (see vaultIdNow), read with no await; null with no vault. */
@@ -1157,6 +1164,24 @@ export class Wallet {
       await this.setRulesGate({ ran: true, at: Date.now() });
       if (current() && (await this.forkRules.refresh(rpc, tip, stop))) this.endpointChanged();
     }).catch((e: unknown) => console.warn("[wallet] H and K not refreshed:", e));
+    // The active account's key state, after the rules read, under the pair it leaves.
+    const addr = this.addr();
+    void this.forkRulesRun.then(() => { if (current()) this.readKeyState(addr); });
+  }
+  /** The key state reads, one after another; reset waits for the one in flight, and a test for any. */
+  keyStateRun: Promise<void> = Promise.resolve();
+  private readonly keyReading = new Set<string>();
+  /** Reads `addr`'s key state for the signer under the pair in use (keystate.ts), not while locked, one read per
+   *  address at a time; a lock, a reset or a server change (syncStop) ends it with nothing kept. */
+  private readKeyState(addr: string): void {
+    const a = addr.toLowerCase();
+    if (!this.accts || this.keyReading.has(a)) return;
+    this.keyReading.add(a);
+    const rpc = this.rpc, stop = this.syncStop.signal, v = this.forkRules.view(rpc);
+    const pair: Pair | null = v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null;
+    this.keyStateRun = this.keyStateRun.then(() => this.keyStates.read(a, pair, rpc, stop))
+      .then(() => undefined, (e: unknown) => console.warn("[wallet] key state not read:", e))
+      .finally(() => this.keyReading.delete(a));
   }
   // The compare syncSpv last started (rule H), which hostsOff waits for; nothing else waits on it.
   private ruleHRun: Promise<void> = Promise.resolve();
@@ -1359,6 +1384,7 @@ export class Wallet {
     this.server = null;
     this.applyServer();
     this.forkRules.clear();
+    this.keyStates.clear();
     this.endpointChanged();
     await this.rulesOpen();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
@@ -1368,16 +1394,17 @@ export class Wallet {
     // A rules read in flight ends first: rulesOpen above aborted it, so it starts no request and writes nothing.
     // Awaited here, not with the chains below: the refresh queues its write on forkRules.chain, which is replaced there.
     await this.forkRulesRun;
+    await this.keyStateRun;
     const wipe = () => this.doReset(wallets);
-    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain]).then(wipe);
+    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain]).then(wipe);
     const settled = run.then(() => undefined, () => undefined);
-    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled;
+    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled; this.keyStates.chain = settled;
     return run;
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
-    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY]) await this.store.del(k);
+    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY]) await this.store.del(k);
   }
 }

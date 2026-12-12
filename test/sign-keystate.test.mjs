@@ -1,0 +1,115 @@
+// The signer's key state through the real Wallet, as production builds it (no keyBinding replaced): keystate.ts
+// KeyStates read on popup open (syncSpv) and at a spend that finds none.
+//   (1) from H with no key state read for the address: the spend refuses VERIFY_UNAVAILABLE, its reason "KEY", nothing
+//       submitted, and a read of `/api/rpc/key/<a>` starts, so that the retry signs; never the old form as if unbound.
+//   (2) honest paths after the popup's read: a binding to this phrase's key signs in the new form with its commitment;
+//       an unbound answer signs in the old form; below H the binding is not asked and nothing is read for it.
+//   (3) an address restored here whose key was bound by another wallet (a commitment no key of this phrase makes):
+//       KEY_NOT_FOUND, nothing submitted; the wallet says what it found, it does not sign with the curve key.
+//   (4) a read that gives no answer that counts (the node under another K) keeps what the last read gave; reset
+//       forgets it.
+// Mutations (each red, run by hand): "unknown" read as unbound in signer.ts (1); the spend's read not started (1);
+// syncSpv not reading the key state (2); reset keeping the stored key (4).
+// Run: npx tsx test/sign-keystate.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
+import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
+import { checker } from "./helpers/check.mjs";
+import { PHRASE, stub } from "./helpers/signrig.mjs";
+import { mkCoin } from "./_coin.ts";
+import { Wallet } from "../src/core/wallet.ts";
+import { memoryStore } from "../src/core/storage.ts";
+import { ForkRules } from "../src/core/forkrules.ts";
+import { KEY_STATES_KEY } from "../src/core/keystate.ts";
+import { seedOf } from "../src/core/account.ts";
+import { A1 } from "../src/core/sources.ts";
+import { deriveKey, parseSigArea, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
+import { keyCommitment } from "../src/vendor/cairnx-spv.js";
+
+const { check, done } = checker("the signer takes the key state it read, and never reads none as unbound:");
+const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20);
+const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
+const two = () => [mkCoin(3e8, 7), mkCoin(3e8, 8)];
+const areasOf = (body) => JSON.parse(body).tx.inputs.map((i) => Uint8Array.from(i.script_sig));
+
+/** A wallet of PHRASE whose release names H and K, on the main host's stub at `tip`, whose node answers `/key` with
+ *  `key()` (a commitment, null, or a Response) and whose explorer route is a 404. */
+async function walletAt({ tip, key, k = () => K }) {
+  const s = stub(two(), tip);
+  const keyReads = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.startsWith(`${A1.origin}/api/rpc/key/`)) {
+      keyReads.push(u);
+      const c = key();
+      const addr = u.slice(u.lastIndexOf("/") + 1);
+      const body = { ok: true, address: addr, tip: "0x" + "7a".repeat(32), tip_height: tip, key_records_from: k(), key: c ? { commitment: c, txid: "0x" + "a1".repeat(32), height: K + 1 } : null, pending: null };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }
+    if (u.includes("/explorer/api/")) return new Response("{}", { status: 404 });
+    return s.fetch(url, init);
+  };
+  const store = memoryStore();
+  const w = new Wallet(store);
+  w.forkRules = new ForkRules(store, { release: { h: H, k: K } });
+  w.nameSpvForTest = { heldTip: () => null };
+  const { addr } = await w.restore(PHRASE, "super-secret-pw");
+  return { w, s, addr: addr.toLowerCase(), keyReads, store };
+}
+const commitmentOf = (addr, generation) => keyCommitment(hex(deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation }).publicKey)).toLowerCase();
+
+const origFetch = globalThis.fetch;
+try {
+  // (1)
+  {
+    let mine = null;
+    const { w, s, addr, keyReads } = await walletAt({ tip: H - 1, key: () => mine });
+    mine = commitmentOf(addr, 0);
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(1) no key state read: VERIFY_UNAVAILABLE, reason KEY, nothing submitted (${r.code}, ${r.reason})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && r.reason === "KEY" && s.submits.length === 0);
+    await w.keyStateRun;
+    check(`(1) the spend started a key state read (${keyReads.length})`, keyReads.length === 1 && keyReads[0] === `${A1.origin}/api/rpc/key/${addr}`);
+    const again = await w.send(RCPT, 5e8, 1e6);
+    const first = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
+    check(`(1) the retry signs in the new form with the key the read gave (${again.ok ? "ok" : again.code})`, again.ok === true && first?.form === "new" && keyCommitment(hex(first.pub)).toLowerCase() === mine);
+  }
+  // (2)
+  {
+    const { w, s, addr, keyReads } = await walletAt({ tip: H - 1, key: () => null });
+    w.syncSpv();
+    await w.forkRulesRun;
+    await w.keyStateRun;
+    check(`(2) the popup's read (syncSpv) reads the active account's key state (${keyReads.join(", ")})`, keyReads.length === 1 && keyReads[0].endsWith(addr));
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(2) honest: an unbound answer signs in the old form (${r.ok ? "ok" : r.code})`, r.ok === true && areasOf(s.submits[0]).every((a) => a.length === 99));
+    const below = await walletAt({ tip: H - 10, key: () => null });
+    const rb = await below.w.send(RCPT, 5e8, 1e6);
+    await below.w.keyStateRun;
+    check(`(2) honest: below H nothing is asked of the key state and the send goes (${rb.ok ? "ok" : rb.code}, ${below.keyReads.length} reads)`, rb.ok === true && below.keyReads.length === 0);
+  }
+  // (3)
+  {
+    const elsewhere = "0x" + "e7".repeat(32);
+    const { w, s } = await walletAt({ tip: H - 1, key: () => elsewhere });
+    w.syncSpv();
+    await w.forkRulesRun;
+    await w.keyStateRun;
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(3) bound by another wallet: KEY_NOT_FOUND, nothing submitted (${r.code})`, r.ok === false && r.code === "KEY_NOT_FOUND" && s.submits.length === 0);
+  }
+  // (4)
+  {
+    let otherK = false;
+    const { w, s, store } = await walletAt({ tip: H - 1, key: () => null, k: () => (otherK ? K + 1 : K) });
+    w.syncSpv(); await w.forkRulesRun; await w.keyStateRun;
+    otherK = true;
+    w.syncSpv(); await w.forkRulesRun; await w.keyStateRun;
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(4) a later read under another K keeps the last answer: the send goes in the old form (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits.length === 1);
+    check("(4) the stored key state holds the address", (await store.get(KEY_STATES_KEY)) !== undefined);
+    await w.reset();
+    check(`(4) reset deletes the stored key state (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, (await store.get(KEY_STATES_KEY)) == null);
+  }
+} finally {
+  globalThis.fetch = origFetch;
+}
+done("sign-keystate");

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The wallet reads an account's key state, once a key-record height K is named: which new key spends the account from
+  the fork height H, from the nodes of Cairn's main server and clarvis (`/api/rpc/key/<address>`) and from their
+  block explorer's index (`/explorer/api/key/<address>`), each counted only under the heights the wallet agreed on. A
+  key record counts only when its transaction's locktime is K and it was mined from K. The wallet reads the open
+  account's when the main screen opens, after the rules read. From H a payment signs with the key that read gave; with none read yet it refuses
+  `VERIFY_UNAVAILABLE` with the reason `"KEY"` ("Could not check this account's new key, so nothing was sent. Try
+  again in a moment.") and starts the read, where it would before have signed with the old key as if no new key
+  existed. No height is named yet, so nothing is read and nothing changes today. A reset deletes the kept key states.
 - The wallet signs only a transaction whose locktime is 0, which every transaction it builds carries; another is
   refused `SIGN_FAILED` before any key is derived. No transaction the wallet makes today changes. A test sends every
   page method that signs a transaction a whole transaction, a locktime, inputs and a change address among its fields,

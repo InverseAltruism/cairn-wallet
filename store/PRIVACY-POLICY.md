@@ -43,6 +43,8 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   checked with another; and each signed transaction you approve, so one server being down does not stop a payment.
   Each time you unlock, at most one request for the network's rules, and while the browser stays open no more than
   one every 10 minutes (one more when you change a server setting or reset the wallet). It carries nothing of yours.
+  Once the network names the height new keys count from, each time the main screen opens, the open account's address
+  in two requests for its new key (to its node and to its block explorer), as `cairn-substrate.com` gets them too.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
   the same operator under another domain; its requests reach another host of the same operator first, which ends the
   encrypted connection and passes them on. It gets the names you look up, as the other two servers do; each time you
