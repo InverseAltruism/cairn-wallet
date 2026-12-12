@@ -98,6 +98,14 @@ export const SENTENCES = {
   // The caution before signing by a held height below the upgrade: "Send anyway" (HELD_BUTTONS) signs, nothing else does.
   SIGN_HELD: { text: "Could not read the network's height. If it has passed the upgrade, this payment may be refused.", tone: "amber", details: "HEIGHT_UNCONFIRMED: no server gave its tip, and the height this wallet last checked is below the upgrade height. Send anyway signs by that height, in the form used before the upgrade; the payment may be refused, and if it is, nothing moves." },
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
+  // A payment signed in the form before the upgrade and not mined before it (core/node.ts signAgain); [AGAIN] is the
+  // design's "Not mined before H", [AGAIN_UNBOUND] its form for an account with no new key. Drafts for the owner.
+  AGAIN: { text: "This payment was not mined before the fork. Sign the same payment again with your new key?", tone: "amber", details: "The copy spends the same coins, so at most one of the two can ever be mined." },
+  AGAIN_UNBOUND: { text: "This payment was not mined before the fork. Sign the same payment again?", tone: "amber", details: "The copy spends the same coins, so at most one of the two can ever be mined. Change too small to keep is added to the fee shown." },
+  AGAIN_COINS: { text: "This payment's coins are spent or pending, so nothing was signed.", tone: "red", details: "SIGN_AGAIN_REFUSED: a coin the payment spent is no longer listed as it was." },
+  AGAIN_HEIGHT: { text: "The fork has not started yet, so nothing was signed. Try again in a few minutes.", tone: "grey", details: "SIGN_AGAIN_REFUSED: the copy is signed in the new rules, which apply from the upgrade height." },
+  // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
+  FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
   M13: { text: "Cairn's servers are unreachable. Using {host}.", tone: "grey", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, the last one included; your server answered the balance." },
   M13_DOWN: { text: "Cairn's servers and {host} are unreachable.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, and your server did not answer the balance either." },
@@ -116,6 +124,8 @@ export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as con
 export const REVEAL_ANYWAY = "Reveal anyway";
 /** [A16]'s button, shown from D12's 10 s while the check runs and the name service has answered. */
 export const SKIP_CHECK = "Send without check";
+/** [AGAIN]'s button. */
+export const AGAIN_BUTTON = "Sign again";
 /** [X14], the server field, and the buttons of the server lines in Settings. */
 /** A server's host for {host}, from its origin: its name and its port when it has one (a server on another port is
  *  another server). */
@@ -155,6 +165,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
   if (code === "KEY_NOT_FOUND" && reason === "NO_PHRASE") return "SIGN_KEY_NO_PHRASE";
+  if (code === "SIGN_AGAIN_REFUSED") return reason === "COINS" ? "AGAIN_COINS" : reason === "HEIGHT" ? "AGAIN_HEIGHT" : "R1";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;
   // S12 names the cap, so a FEE_CAP without one (none reaches a send) reads as R1

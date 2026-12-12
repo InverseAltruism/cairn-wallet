@@ -151,10 +151,12 @@ export class TxHistory {
   // removeAccount: the reset discipline is exactly "clear the array".
   pendingHist: { k: string; entry: Record<string, unknown> }[] = [];
 
-  async maybeRecord(k: string, r: { ok?: boolean; txid?: string; code?: string; spentTxids?: string[]; inputs?: string[]; mainHolds?: boolean }, meta: Record<string, unknown>) {
+  async maybeRecord(k: string, r: { ok?: boolean; txid?: string; code?: string; spentTxids?: string[]; inputs?: string[]; mainHolds?: boolean; fee?: number; again?: node.Again }, meta: Record<string, unknown>) {
     // PCD-2: every branch below is non-rejecting (chained + guarded), so an awaiting flow can never report a succeeded broadcast as a failure.
     // Rows pendingMerge may settle keep a few input outpoints for its "gone" verdict.
     const inputs = Array.isArray(r?.inputs) && r.inputs.length ? { inputs: r.inputs.slice(0, INCLUSION_INPUTS_KEPT) } : {};
+    // The fee signed where it is not the fee asked, and a payment kept to be signed again from H (node.ts SubmitResult).
+    meta = { ...meta, ...(Number.isSafeInteger(r?.fee) ? { fee: r.fee } : {}), ...(r?.again ? { again: r.again } : {}) };
     // Only the main host holding it clears or spares the maybe mark (node.ts mainHolds: its own "accepted" or "already
     // present", at the result or later). Sent while it does not (only the second host took it): recorded maybe, so the
     // reconcile tracks it and an unmined row says to check before sending again; the main host's later answer clears

@@ -15,6 +15,11 @@ import type { SignRefusal } from "./signer.js";
  *  selectInputs), and the signer writes the new form (signer.ts). */
 export type SpendAt = { readonly next: number | null; readonly h: number | null };
 export const NO_H: SpendAt = { next: null, h: null };
+/** Whether the rules from H bind a transaction built at `at`: H named and its next block at or above H (csd-tx rulesAt). */
+export const fromH = (at: SpendAt): boolean => at.h !== null && at.next !== null && at.next >= at.h;
+/** `at` as csd-tx's BuildAt, for its rules by height (settleChange, soleOutputFloor). */
+export const buildAtOf = (at: SpendAt): { height?: number; pqHeight: number | null } =>
+  (at.next === null ? { pqHeight: at.h } : { height: at.next, pqHeight: at.h });
 
 export type Balance = { confirmed: number; utxos: any[]; truncated: boolean };
 

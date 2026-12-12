@@ -60,6 +60,8 @@ function dispatch(w: Wallet, held: ReadonlySet<string>, method: string, args: an
     case "consolidate": return w.consolidate(args[0]);
     case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);
     case "maxSendable": return w.maxSendable(args[0]);
+    case "notMinedBeforeH": return w.notMinedBeforeH();
+    case "signAgain": return w.signAgain(args[0]);
     case "pendingMerge": return w.pendingMerge(args[0], args[1], args[2]);
     case "cairnPost": return w.cairnPost(args[0]);
     case "cairnxAssets": return w.cairnxAssets();

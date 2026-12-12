@@ -124,6 +124,8 @@
       <!-- Pending dApp approvals stay outside the #home/#layer swap and above an open sheet: a hostile request must
            come into view even while a form is open. -->
       <div id="pending" class="pending" hidden></div>
+      <!-- A payment not mined before the upgrade, offered to be signed again (popup-again.ts). -->
+      <div id="again" class="pending" hidden></div>
 
       <nav id="tabs" class="tabs" role="tablist" aria-label="Wallet lists">
         <button id="nav-home" class="tab active" role="tab" aria-selected="true" aria-controls="home">Assets</button>
@@ -214,6 +216,7 @@
             <div class="crow" id="c-name-row" hidden><span class="label">Name</span><span id="c-name" class="dim"></span></div>
             <div class="crow"><span class="label">To</span><code id="c-to" class="addr"></code></div>
             <div class="crow"><span class="label">Network fee</span><span id="c-fee"></span></div>
+            <div class="crow dim" id="c-fold" hidden></div>
             <div class="crow"><span class="label">Balance after</span><span id="c-after" class="dim"></span></div>
             <div id="c-warn" class="warn" hidden></div>
           </div>
@@ -273,6 +276,7 @@
           <div class="crow"><span class="label">Action</span><b id="nc-action"></b></div>
           <div class="crow"><span class="label">Name</span><span id="nc-name" class="dim"></span></div>
           <div class="crow" id="nc-fee-row" hidden><span class="label">Renewal fee</span><span id="nc-fee"></span></div>
+          <div class="crow dim" id="nc-fold" hidden></div>
           <div class="crow"><span class="label">Anchor fee</span><span id="nc-anchor"></span></div>
           <div class="crow"><span class="label">Balance after</span><span id="nc-after" class="dim"></span></div>
           <div id="nc-note" class="note"></div>
