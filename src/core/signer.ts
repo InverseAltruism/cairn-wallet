@@ -42,8 +42,11 @@ export interface SpenderHost {
   seed(): Uint8Array | null;
   /** Whether the wallet is locked now (a lock after the spend began drops the seed). */
   locked(): boolean;
-  /** The address's binding, or null when it has none. */
-  binding(addr: string): Binding | null;
+  /** The address's binding, null when it has none, "unknown" when no key state read gave either (keystate.ts; the host
+   *  starts one). It is asked only from H. */
+  binding(addr: string): Binding | null | "unknown";
+  /** Whether the wallet still uses the RPC the spend was built with; asked from H before the binding. Absent: true. */
+  current?(): boolean;
 }
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
@@ -119,8 +122,12 @@ export function spenderOf(priv: string, host?: SpenderHost, opts: SpendOptions =
     addr,
     context: spendContext(host, opts),
     signing(at) {
+      // From H a spend overtaken by a change of RPC signs nothing: its key state is that of the RPC it was built with.
+      if (host && newFormAt(at) && host.current?.() === false) return SIGN_FAILED;
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
-      if (!bound) return { signer: curveSigner(priv), commitment: null };
+      // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
+      // the curve key with nothing moved (test/sign-keystate.test.mjs (1)).
+      if (!bound || bound === "unknown") return { signer: curveSigner(priv), commitment: null };
       const seed = host?.seed() ?? null;
       if (!seed) return host?.locked() ? LOCKED : NO_PHRASE;
       let key: SlhKeyPair | null;
@@ -143,9 +150,17 @@ function newFormHolds(digest: string, areas: readonly string[], commitment: stri
   return areas.slice(1).every((a) => parseSigArea(hexToBytes(a.slice(2)))?.form === "same");
 }
 
+/** Whether this wallet may sign `tx` for its locktime: every transaction it builds carries 0. The one exception to come
+ *  is the wallet's own key record, whose locktime is K; it is opened here, in this function, and nowhere else. */
+export function signableLocktime(tx: Pick<Tx, "locktime">): boolean {
+  return tx.locktime === 0;
+}
+
 const AREA_RE = /^0x(?:[0-9a-f]{2})+$/i;
-/** Signs `tx` in place: every input's area from `signing`, checked first; null when signed, else why nothing was. */
+/** Signs `tx` in place: every input's area from `signing`, checked first; null when signed, else why nothing was. A
+ *  locktime signableLocktime refuses is SIGN_FAILED before the signer is asked. */
 export function signTx(tx: Tx, signing: Signing): SignRefusal | null {
+  if (!signableLocktime(tx)) return SIGN_FAILED;
   const digest = codecSighash(tx);
   let areas: readonly string[];
   try { areas = signing.signer.signInputs(digest, tx.inputs.length); }

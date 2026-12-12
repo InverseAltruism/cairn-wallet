@@ -153,6 +153,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   set-primary, sealClaim, SIWC), SPV wiring and its test seams. The modules below hold the rest; each reads the wallet
   through a small IO object or host the class builds from closures, called when the code runs. Every flow captures its
   histKey before its first await so entries file under the account that signed.
+- `contentqueue.ts`: the queue of post bodies registered with the Cairn API once their Propose is mined
+  (`ContentQueue`; the `Wallet` delegates `flushPending` and `hasPending` to it).
 - `sources.ts`: the default hosts in their order (the main host A1, clarvis A2, and B, `wallet.cairn-pool.com`, under
   its own registrable domain and served by A2's machine; each with its zone, machine, role, `clearsMarks`, layout and
   route families), the user's server once saved (`setUserHost`; `userServerHost` gives its zone, a default's when
@@ -169,6 +171,35 @@ test/provider-discovery.test.mjs pins the discovery part.
   `first()`) and `removeServer` (popup-only) change the server in memory, call `endpointChanged`, then
   write the key on one chain that stores the server as it is when the write runs, so a removed or replaced server
   never returns from the store (test/user-server-writes.test.mjs); `reset` waits for that chain and deletes the key.
+- `machines.ts`: the reads that compare server machines (`/rules` in `forkrules.ts`, `/key` in `keystate.ts`) ask
+  each machine once (`askMachines`): one default per machine at once, the next default of that machine (B after
+  clarvis) only when the one before is not working (no response, a timeout, a 5xx), the saved server when the
+  caller's rule asks for more and a default is not working, or at once when the user put it first; `readJson`
+  classifies a host's reply as its answer, "absent" (a working host without the route) or "down".
+- `keystate.ts`: an address's key state under the H and K `forkrules.ts` gives. `readKeyState` asks nothing while
+  K is unknown. With a node on this computer as the RPC it asks that node's `/key` alone and no explorer, and the
+  state stands on that node (the history waits). Otherwise it asks the nodes' `/key` (`/api/rpc/key/<a>`, cairn's
+  route that adds the other backend's waiting record) from the RPC's hosts one per machine, and the indexer's
+  `/key/:a` through the explorer proxy of the main host and clarvis (`sources.ts` `INDEXER_HOSTS`, `/explorer/api`),
+  at once. A route's answer without its `key` field is no answer; only an explicit null is "unbound". `keyStateOf`
+  (pure): a node's answer counts only with K as its `key_records_from` and a key mined from K at or below its tip, the
+  indexer's only with K and H as its `key_records_from` and `pq_height`; a record counts only when it was mined from K
+  and its transaction's locktime is K exactly. The indexer's key is taken only when it read every row of the address
+  (`records_unreadable` 0), gives every record's locktime, and its list carries the record that set the key (the same
+  commitment, txid and height, marked binding, mined from K at or below the index's tip with K in its locktime, no
+  later record marked binding); a null key only with no record marked binding; a cut list without that record is no
+  evidence. An index with unreadable rows knows no key (its empty list and null key are not "unbound") and gives no
+  history; a missing or null locktime is one not given (csd-indexer gives none before its 0.3.24: its records are history, its key is not
+  taken). The key is the one named at the highest tip among the answers that count (bound, unbound, or unavailable: K
+  unknown, no answer that counts, or a dispute at that tip naming the hosts); waiting records come from the nodes
+  alone, less any the chain holds; the history is the readable indexer's at its tip, marked missing up to the highest
+  tip. `KeyStates` keeps per address the K and the commitment the signer takes (in a dispute the first node's), in
+  `chrome.storage.local` (`keyStates`) for Cairn's hosts and the saved server and in memory for a loopback node; a
+  read with no answer that counts changes nothing; reset deletes it. The Wallet reads the active account's after each
+  rules read on popup open (`syncSpv`) and at every spend from H (not awaited); a state never read signs as unbound,
+  with the curve key. A read asked while one for the address runs is folded into one more read after it, on the RPC of
+  that moment. A spend's key lookup and read stay on the RPC it was built with (`captureSigner`); from H a spend whose
+  RPC changed before it signs refuses `SIGN_FAILED` with nothing signed.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
@@ -176,7 +207,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
   unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
-  gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts, `ran` cleared at the end of
+  gate `rulesRead` in `chrome.storage.session` so that it holds across worker restarts, except for a node on this
+  computer while the worker holds none of its answers, which live in memory only; `ran` cleared at the end of
   an unlocked session (`clearSession`: lock, or a worker's start that finds no session key, an expired one or one
   without its vault), and at once after a server setting is changed or a reset; a clock set back below the last
   read's start does not hold it shut; the gate is set once the read goes ahead, after the tip; the reads run one after
@@ -188,8 +220,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   answers come from fewer than two machines and one of them is not working, or at once when the user put it first. It
   takes a pair only when two machines answered (A2 and B are one) and none differs: compared are H, K,
   `block_rules_from_switch_on`'s header version, time bound, block spacing, signature and coinbase fields and
-  `key_record`; `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
-  exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer; a null or
+  `key_record` (topic, text and the locktime a key record's transaction carries, an older node's missing one as null); `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
+  exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer, and a read
+  with no answer changes nothing read before (a loopback node's last answer, the last read's disagreement); a null or
   another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
   block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
   else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
@@ -434,7 +467,9 @@ tx, in this order:
 Beside it:
 
 - `signer.ts` signs every value tx (`signTx`, through `signSubmit`, the tail `assembleValueTx` and `consolidate`
-  share). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
+  share). Every transaction it signs carries locktime 0 (`signableLocktime`, checked in `signSubmit` before the
+  spender derives a key and again in `signTx`; another refuses `SIGN_FAILED`, test/sign-locktime.test.mjs); the one
+  exception to come, the wallet's own key record with K, opens in that function. A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip`
   (`tipAt` refuses an answer that is not a height, so the next host is asked) plus 1 (an answer that is not a height
   or has no next height, chainbound.ts `nextHeightOf`, counts as none, a held tip likewise) and the held tip plus 1 of
@@ -447,10 +482,14 @@ Beside it:
   same next block and H go to csd-tx's `selectInputs` (from H a block reward needs 100 confirmations); the merge, its
   preview and Max select at that height too. Below H, while H is null, and from H for an address with no key record,
   every input carries the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins seven
-  bodies). From H an address bound to a key record (`Wallet.keyBinding`, W4's key state, null for every address until
-  then) signs in the new form: the kind-2 key of its address from the vault phrase's seed (account.ts `seedOf`) whose
-  commitment matches, the generation that last matched tried first and then 0 to 19 (`KEY_NOT_FOUND` when none does),
-  one hedged csd-slh signature on input 0 and the 1-byte same form on every later input. The seed and the secret are
+  bodies). From H an address bound to a key record (`Wallet.keyBinding`, the key state `KeyStates` kept, keystate.ts)
+  signs in the new form; an address whose key state no read gave signs as an unbound one, with its curve key. Every
+  spend from H starts a key state read it does not wait on: for a bound address signed as unbound (never read, or a
+  kept state gone stale) the node refuses the old key (`old_key`, a `SUBMIT_REJECTED` with the node's text) with
+  nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from the vault phrase's
+  seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then 0 to 19
+  (`KEY_NOT_FOUND` when none does), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
+  input. The seed and the secret are
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every
   later area is the same form (`SIGN_FAILED` otherwise), the rule of csd-slh `verifyTx`
@@ -727,6 +766,10 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   none for 2 to 32 minutes after a refused background reseed (`RESEED_BACKOFF_MS`, `RESEED_BACKOFF_MAX_MS`), and no
   background page while a foreground request is in flight or within 250 ms of one (`QUIET_MS`, `netgate.ts`).
 - CairnX read API /trade/api (12 s); clarvis /trade/api (name-history union always, resolve fallback, 12 s).
+- Key state (`keystate.ts`), only once K is named: on each popup open, after the rules read, the open account's
+  `/api/rpc/key/<a>` on the main host and clarvis (B when clarvis is not working, the saved server by `machines.ts`'s
+  rule) and `/explorer/api/key/<a>` on both, at once, or a loopback RPC's `/key` alone (GET 12 s; a background read,
+  like the rules read, outside the foreground gate); and one such read at every spend from H.
 - Rate limits: the front door rate-limits per IP; the wallet's fan-out is bounded (send-path input verify at 8
   concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget.
 - Block bodies (name proofs, fill scans) are read by the verified header's hash, `/block/<hash>` (`namespv.ts`
@@ -735,7 +778,8 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
 - Storage: `unlimitedStorage` because the namespv header store (IndexedDB, 84 bytes per header, about 60 KB per
   chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
   the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`), the
-  block it rests on (`spvNodeTipFloorRest`, one height and one hash) and H and K (`forkRules`).
+  block it rests on (`spvNodeTipFloorRest`, one height and one hash), H and K (`forkRules`) and each address's last
+  key state (`keyStates`: its K and commitment, null for unbound).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.

@@ -30,9 +30,10 @@ import { readNameRecordChecked, otherDefaultTrade, nameActSignVerdict, CONFIRM_O
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
-import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, setUserHost, userServerHost } from "./sources.js";
+import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, isLoopbackUrl, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
-import { ForkRules, FORK_RULES_KEY } from "./forkrules.js";
+import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
+import { KeyStates, KEY_STATES_KEY } from "./keystate.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
 const RULES_READ_KEY = "rulesRead";
@@ -44,6 +45,7 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
+import { ContentQueue } from "./contentqueue.js";
 import { resolveName, verifyName, confirmName, type LiftWatch, type NameIo, type NameResolution, type ServedName } from "./names.js";
 import { cairnxAssets, cairnxTokens, tokenFillQuote, fillOfferView, tokenDisplayMeta, attestTargetView, type CairnxViewIo } from "./cairnxview.js";
 import { csdMarket } from "./market.js";
@@ -100,8 +102,6 @@ const SCORE_FILL_REFUSAL = (): node.SubmitResult => refuse("FILL_UNSAFE", "refus
 const PROPOSE_EXPIRY_EPOCHS = 720;        // content post / token transfer / sealed claim; ample window to mine
 const NAME_RENEW_EXPIRY_EPOCHS = 1000;    // .csd lease renewal propose
 const SET_PRIMARY_EXPIRY_EPOCHS = 100000; // set-primary nset; a long-lived identity record
-const CONTENT_FAST_TRIES = 15;            // queued post body: attempts on every alarm before backing off
-const CONTENT_MAX_DELAY_MS = 60 * 60_000; // ...and the longest wait between later attempts
 // Attest fee floor (0.05 CSD): the default fee for an offer fill (Attest + payment in one tx).
 // B9: single-sourced into core/cairnx.ts defaultFeeFor("attest"); the same table the clear-sign
 // display reads, so the screen and the signer can never disagree again (the local literal was the twin).
@@ -165,15 +165,28 @@ export class Wallet {
   // keep re-prompting for the password. null ⇒ in-memory-only (the old behaviour).
   private hist: TxHistory;
   private claims: SealedClaims;
+  private readonly content: ContentQueue;
   /** H and K (forkrules.ts); a test replaces it before init to name a release pair. */
   forkRules: ForkRules;
-  /** An address's key record (signer.ts Binding); W4's key state answers it, and until then no address is bound. */
-  keyBinding: (addr: string) => Binding | null = () => null;
-  private readonly spendHost: SpenderHost = { namedH: () => this.forkRules.view(this.rpc).h,
-    heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts, binding: (a) => this.keyBinding(a) };
+  /** The key each address was last read with (keystate.ts): the signer's binding, read on popup open (syncSpv). */
+  readonly keyStates: KeyStates;
+  /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
+  keyBinding: (addr: string, rpc: string) => Binding | null | "unknown" = (a, rpc) => this.keyStates.binding(a, this.forkRules.view(rpc).k, rpc);
+  /** The spend host for the RPC `rpc()` gives: a spend's is the RPC it was built with (captureSigner), so its H, its
+   *  key lookup and its key read stay on that RPC, and the key path refuses once the wallet's RPC has changed
+   *  (`current`). Every spend from H (the only time the signer asks) starts a key state read, not awaited: a state never
+   *  read or gone stale is corrected for the next attempt (test/sign-keystate.test.mjs (1)). */
+  private hostFor(rpc: () => string): SpenderHost {
+    return {
+      namedH: () => this.forkRules.view(rpc()).h,
+      heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => (this.mnemonic ? seedOf(this.mnemonic) : null), locked: () => !this.accts,
+      binding: (a) => { const at = rpc(), b = this.keyBinding(a, at); this.readKeyState(a, at); return b; },
+      current: () => this.rpc === rpc(),
+    };
+  }
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
-  private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.spendHost, { acceptHeld: true }) };
+  private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.hostFor(() => this.rpc), { acceptHeld: true }) };
   // The user's "Send anyway" after HEIGHT_UNCONFIRMED, set only while spendByHeldHeight starts one spend.
   private heldAck = false;
   /** Starts `run`, a spend method (HELD_SPENDS), with the user's "Send anyway" after HEIGHT_UNCONFIRMED: a spend
@@ -204,7 +217,9 @@ export class Wallet {
   }
   constructor(private store: Store, private session: Store | null = null) {
     this.forkRules = new ForkRules(store);
+    this.keyStates = new KeyStates(store);
     this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
+    this.content = new ContentQueue(store, { rpc: () => this.rpc, api: () => this.api, hist: () => this.hist });
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
       api: () => this.api, vaultKey: () => this.vaultKey, salt: () => this.salt, iter: () => this.iter,
@@ -255,6 +270,7 @@ export class Wallet {
     if (saved && saved.vault === this.vaultIdNow) { this.server = saved; this.applyServer(); }
     else if (saved) await this.writeServer();
     if (await this.forkRules.load()) this.endpointChanged();
+    await this.keyStates.load();
     await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
   }
   /** The current vault's identifier (see vaultIdNow), read with no await; null with no vault. */
@@ -714,8 +730,8 @@ export class Wallet {
   // open-CSD lane). captureSigner freezes the reviewed signer BEFORE the first await;
   // signerUnchanged re-asserts it at the sign tick. Refusal-only: it can never widen what signs.
   private captureSigner(): SignerCtx {
-    const a = this.must();
-    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.spendHost, { acceptHeld: this.heldAck }), histKey: histKey(a.addr) };
+    const a = this.must(), rpc = this.rpc;
+    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(a.addr) };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     const a = this.accts?.[ctx.active];
@@ -1149,13 +1165,44 @@ export class Wallet {
     const rpc = this.rpc, src = this.headerSource();
     this.forkRulesRun = this.forkRulesRun.then(async () => {
       const g = await this.rulesGate(), now = Date.now();
+      // A node on this computer's answer lives in this worker's memory only: while it holds none, the gate is open.
+      const localUnread = isLoopbackUrl(rpc) && rpc !== DEFAULT_RPC && !["loopback", "release"].includes(this.forkRules.view(rpc).from);
       // a clock set back below the last read's start does not hold the gate shut
-      if (!current() || g?.ran || (g && now >= g.at && now - g.at < RULES_GAP_MS)) return;
+      if (!current() || (!localUnread && (g?.ran || (g && now >= g.at && now - g.at < RULES_GAP_MS)))) return;
       const tip = await src.then((s) => s.heldTip?.() ?? null, () => null);
       if (!current()) return;
       await this.setRulesGate({ ran: true, at: Date.now() });
       if (current() && (await this.forkRules.refresh(rpc, tip, stop))) this.endpointChanged();
     }).catch((e: unknown) => console.warn("[wallet] H and K not refreshed:", e));
+    // The active account's key state, after the rules read, under the pair it leaves.
+    const addr = this.addr();
+    void this.forkRulesRun.then(() => { if (current()) this.readKeyState(addr); });
+  }
+  /** The key state reads, one after another; reset waits for the one in flight, and a test for any. */
+  keyStateRun: Promise<void> = Promise.resolve();
+  // Per address with a read under way: whether another was asked meanwhile (it then runs once after, never dropped).
+  private readonly keyReading = new Map<string, boolean>();
+  /** Reads `addr`'s key state for the signer on `rpc` under its pair (keystate.ts), not while locked. A read asked while
+   *  one for the address runs is folded into one more read after it, on the wallet's RPC and signal of that moment; a
+   *  lock, a reset or a server change (syncStop) ends a read with nothing kept. */
+  private readKeyState(addr: string, rpc = this.rpc): void {
+    const a = addr.toLowerCase();
+    if (!this.accts) return;
+    if (this.keyReading.has(a)) { this.keyReading.set(a, true); return; }
+    this.keyReading.set(a, false);
+    const once = (at: string, stop: AbortSignal) => {
+      const v = this.forkRules.view(at);
+      const pair: Pair | null = v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null;
+      return this.keyStates.read(a, pair, at, stop).then(() => undefined, (e: unknown) => console.warn("[wallet] key state not read:", e));
+    };
+    const first = this.syncStop.signal;
+    this.keyStateRun = this.keyStateRun.then(async () => {
+      await once(rpc, first);
+      while (this.keyReading.get(a) && this.accts && !this.wiped) {
+        this.keyReading.set(a, false);
+        await once(this.rpc, this.syncStop.signal);
+      }
+    }).finally(() => this.keyReading.delete(a));
   }
   // The compare syncSpv last started (rule H), which hostsOff waits for; nothing else waits on it.
   private ruleHRun: Promise<void> = Promise.resolve();
@@ -1316,68 +1363,10 @@ export class Wallet {
     if (this.accts && Date.now() - this.lastActive > maxIdleMs) await this.lock(); // await: the idle-lock race LOCK-ASYNC targets
   }
 
-  // ── durable off-chain content registration (account-agnostic) ──────────────
-  // `hk`: the history the post's row is in, so a body the server refuses for good can be marked there.
-  private async addPending(content: unknown, txid: string, hk?: string) {
-    const list: any[] = (await this.store.get("pendingContent")) || [];
-    if (!list.find((x) => x.txid === txid)) list.push({ content, txid, ts: Date.now(), ...(hk ? { hk } : {}) });
-    await this.store.set("pendingContent", list);
-  }
-  // F-QUEUE-2 (Plans/68 A3): flushPending is a read-modify-write over pendingContent with awaits in
-  // between, and it fires from THREE triggers (startup, the 1-minute alarm, cairnPost's un-awaited
-  // kick); two overlapping flushes, or a flush racing addPending, could clobber a just-queued entry
-  // with a stale list. The in-flight latch collapses overlaps; the final RE-READ + union-by-txid
-  // merge keeps any entry added while this flush was running.
-  private flushInFlight = false;
-  // A queued body is tried on every alarm (1 min) for its first CONTENT_FAST_TRIES attempts, which covers a normal
-  // mine and a short outage; after that the wait doubles from 2 min to at most an hour, so an entry the server keeps
-  // refusing costs 186 attempts over its 7 days instead of one a minute (test/flushpending.test.mjs).
-  static contentRetryDelayMs(fails: number): number {
-    if (fails < CONTENT_FAST_TRIES) return 0;
-    return Math.min(CONTENT_MAX_DELAY_MS, 2 * 60_000 * 2 ** Math.min(20, fails - CONTENT_FAST_TRIES));
-  }
-  async flushPending(): Promise<void> {
-    if (this.flushInFlight) return;
-    this.flushInFlight = true;
-    try {
-      const list: any[] = (await this.store.get("pendingContent")) || [];
-      if (!list.length) return;
-      const keep: any[] = [];
-      const processed = new Set<string>();
-      for (const x of list) {
-        processed.add(String(x.txid).toLowerCase());
-        // 7 days, not 24h: content registration follows a PAID Propose/name tx, and the old 24h
-        // window silently dropped the content of anyone offline a day; user paid, body never
-        // landed, no error (Plans/66 B8). Content is self-certifying and re-POSTable, so a long
-        // retry window costs nothing; expiry still bounds the queue.
-        if (Date.now() - (x.ts || 0) > 7 * 86400000) continue;
-        if (Number(x.nextAt) > Date.now()) { keep.push(x); continue; }   // backing off (contentRetryDelayMs)
-        const later = () => { const fails = (Number(x.fails) || 0) + 1; keep.push({ ...x, fails, nextAt: Date.now() + Wallet.contentRetryDelayMs(fails) }); };
-        try {
-          const p = await node.getProposal(this.rpc, x.txid);
-          if (!(p && p.payload_hash)) { later(); continue; }  // not mined yet → retry later
-          // F-QUEUE-1 (Plans/68 A3): registerContent NEVER throws; it resolves {ok:false} on any
-          // refusal/outage (node.ts). Dropping the entry on that path silently lost the body of a
-          // tx the user PAID to anchor. Registration is idempotent and self-certifying, so a
-          // failed register keeps the entry, except on the server's lasting refusal, which a retry cannot change.
-          const rr: { ok?: unknown; status?: unknown; error?: unknown } | null = await node.registerContent(this.api, x.content, x.txid);
-          if (rr && rr.ok) continue;
-          if (node.contentRefusedForGood(rr)) {
-            // Its history row says the post was not published (popup-history.ts); a queue entry from before 0.3.3 has no hk.
-            console.warn(`[content] the server refused the body of ${x.txid} (HTTP ${rr?.status}); it is not retried`);
-            if (typeof x.hk === "string") await this.hist.annotate(x.hk, x.txid, { bodyRefused: Number(rr?.status) });
-            continue;
-          }
-          later();
-        } catch { later(); }                                  // transient/network error → retry later
-      }
-      // re-read + merge (union by txid): entries queued DURING this flush survive the write-back.
-      const now: any[] = (await this.store.get("pendingContent")) || [];
-      const merged = [...keep, ...now.filter((x) => !processed.has(String(x.txid).toLowerCase()))];
-      await this.store.set("pendingContent", merged);
-    } finally { this.flushInFlight = false; }
-  }
-  hasPending(): Promise<boolean> { return this.store.get("pendingContent").then((l: any[]) => !!(l && l.length)); }
+  // ── durable off-chain content registration (account-agnostic): contentqueue.ts ──
+  private addPending(content: unknown, txid: string, hk?: string): Promise<void> { return this.content.addPending(content, txid, hk); }
+  flushPending(): Promise<void> { return this.content.flushPending(); }
+  hasPending(): Promise<boolean> { return this.content.hasPending(); }
 
   // Reveal the ACTIVE account's private key; requires re-entering the password.
   async exportKey(password: string): Promise<string> {
@@ -1416,6 +1405,7 @@ export class Wallet {
     this.server = null;
     this.applyServer();
     this.forkRules.clear();
+    this.keyStates.clear();
     this.endpointChanged();
     await this.rulesOpen();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
@@ -1425,16 +1415,17 @@ export class Wallet {
     // A rules read in flight ends first: rulesOpen above aborted it, so it starts no request and writes nothing.
     // Awaited here, not with the chains below: the refresh queues its write on forkRules.chain, which is replaced there.
     await this.forkRulesRun;
+    await this.keyStateRun;
     const wipe = () => this.doReset(wallets);
-    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain]).then(wipe);
+    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain]).then(wipe);
     const settled = run.then(() => undefined, () => undefined);
-    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled;
+    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled; this.keyStates.chain = settled;
     return run;
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
-    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY]) await this.store.del(k);
+    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY]) await this.store.del(k);
   }
 }

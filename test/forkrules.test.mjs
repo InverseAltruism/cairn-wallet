@@ -5,19 +5,21 @@
 //   (2) two machines: A2 and B are one machine and do not agree alone; the main host alone does not; the main host and
 //       the saved server do. Asked as the other reads ask: B only when clarvis is not working, the saved server only
 //       when Cairn's hosts gave fewer than two machines with one not working, or at once when the user put it first.
-//   (3) compared: H, K and the named fields; `max_block_bytes`, `next_height`, `new_rules`, the prices and an unknown key
+//   (3) compared: H, K and the named fields (key_record's locktime among them, an older node's missing one read as null); `max_block_bytes`, `next_height`, `new_rules`, the prices and an unknown key
 //       are not. A difference names the host.
 //   (4) exact safe integers, 0 < K <= H: anything else from a host that answers is a disagreement naming it.
 //   (5) a 404, a failed read or a body that is not the route's is no answer, and only a host that is not working (no
 //       response, a 5xx) sends the read on to B or the saved server; a null H from a host that answers while
 //       another names one is a disagreement.
-//   (6) a node on this computer: asked alone, its answer used in memory, the kept record left as it was.
+//   (6) a node on this computer: asked alone, its answer used in memory, the kept record left as it was; a later read
+//       with no answer (a failed read, a 404, a 503, a body that is not the route's) leaves its last answer standing.
 //   (7) the release's pair wins: a kept H that differs is replaced at load (the caller rebuilds the light client), and no
 //       server answer moves it.
 //   (8) K: a new K is taken only while the next block is below the kept K; after that another K pauses binding offers
 //       and changes nothing else. A moved H with the same K is taken and reported.
 //   (9) a later disagreement pauses binding offers and leaves the kept H in the view (a spend measures its next block
-//       against it, in dispute or not: test/sign-form.test.mjs (10)); one host answering alone is no disagreement.
+//       against it, in dispute or not: test/sign-form.test.mjs (10)); one host answering alone is no disagreement; a
+//       read no host answers leaves the disagreement standing.
 //  (10) the Wallet: the rules read at most once per unlock and once every 10 minutes, across worker restarts too (the
 //       gate in the session store; the gate, setter and reset checks run in memory and in the session store), none
 //       while locked, at once after a server change (setRpc, setServer, setServerFirst, removeServer) and after a
@@ -27,7 +29,8 @@
 //       or while it asks, starts no request (not B, not the saved server) and writes nothing (not the gate, the record,
 //       the status or `fixed`), and reset waits only for it to settle; setRpc's new RPC is the one a load asks; a lock
 //       while a moved H is written still drops the light client, and a clear (reset) while it is written reports no
-//       move; its own RPC handed on (a node on this computer asked alone);
+//       move; its own RPC handed on (a node on this computer asked alone, and asked again by a restarted worker in the
+//       same unlock, its answer held in memory only);
 //       the built light client's verified tip handed on; reset deletes the record, also with its write held or its read in flight; init with a release pair
 //       that differs from the kept H, and a refresh that learns or moves H, drop the light client; one that changes
 //       nothing keeps it.
@@ -40,13 +43,13 @@
 // clarvis fails, B or the saved server asked after a host that works without the route, the saved server never or
 // always asked, its first place ignored (1, 2, 5); the named fields not compared
 // (3); the K bounds or the safe-integer test dropped (4); the status check dropped, a null pair read as no answer (5);
-// the node on this computer's answer written (6); the release pair not winning in refresh, load or view (7); the K
+// the node on this computer's answer written, or dropped on a read with no answer (6); the release pair not winning in refresh, load or view (7); the K
 // rule dropped, or a next block not named read as below K (8); the sticky H dropped, a disagreement not clearing H,
-// offers not paused (9); reset keeping the key, not clearing, not waiting for the chain, both generation checks
+// offers not paused, a read with no answer setting the status (9); reset keeping the key, not clearing, not waiting for the chain, both generation checks
 // dropped (a read in flight); a moved H not dropping the light client; init not loading; the read gate dropped, its
 // unlock or its 10-minute bound dropped, the unlock count not bumped; a refresh while locked; the Wallet handing on the
-// default RPC; setRpc, setServer, setServerFirst, removeServer or reset not opening the gate; the gate kept in
-// memory only; lock not clearing it; the reads not run one after another; the Wallet handing on no verified tip, or
+// default RPC; the gate holding a restarted worker shut for a node on this computer; setRpc, setServer,
+// setServerFirst, removeServer or reset not opening the gate; the gate kept in memory only; lock not clearing it; the reads not run one after another; the Wallet handing on no verified tip, or
 // the live client's; the gate or unlockRan cleared at lock only, `at` dropped at the clear or in the session store,
 // rulesOpen ignoring the session store; the backward-clock check dropped; lock or rulesOpen not aborting the reads,
 // the wiped check dropped, a check of the run dropped, the gate set before the tip, reset not waiting; refresh writing
@@ -78,7 +81,7 @@ const rules = ({ h = 180_000, k = 175_000, next = 172_500 } = {}) => ({
     max_block_txs: 2_000, tx_version: 1, reward_wait_blocks: 100, min_fee: { per_tx: 10_000, per_byte: 1 }, min_output: 10_000,
     node_min_fee: { per_tx: 10_000, per_byte: 1 },
   },
-  key_record: { topic: "csd.key", text: "slh-dsa-sha2-128s" },
+  key_record: { topic: "csd.key", text: "slh-dsa-sha2-128s", locktime: k },
   key_records_from: k,
   from_switch_on: h === null ? null : { min_fee: { per_tx: 10_000, per_byte: 1 }, node_min_fee: { per_tx: 10_000, per_byte: 1 }, min_output: 10_000, max_block_bytes: 8_388_608, max_block_bytes_without_signatures: 2_097_152, reward_wait_blocks: 100 },
 });
@@ -182,6 +185,8 @@ const NAMED = { h: 180_000, k: 175_000 };
     ["coinbase.fixed_bytes", (b) => { b.block_rules_from_switch_on.coinbase.fixed_bytes = 40; }],
     ["key_record.topic", (b) => { b.key_record.topic = "csd.keys"; }],
     ["key_record.text", (b) => { b.key_record.text = "x"; }],
+    ["key_record.locktime", (b) => { b.key_record.locktime = 0; }],
+    ["key_record.locktime missing (an older node)", (b) => { delete b.key_record.locktime; }],
     ["a named field missing", (b) => { delete b.block_rules_from_switch_on.signature; }],
   ];
   for (const [name, f] of compared) {
@@ -203,6 +208,12 @@ const NAMED = { h: 180_000, k: 175_000 };
     await fr.refresh(DEFAULT_RPC);
     const v = fr.view(DEFAULT_RPC);
     check(`(4) ${name} from both: a disagreement naming both (${JSON.stringify(v.status)}), nothing taken`, v.status.kind === "differs" && v.status.hosts.length === 2 && v.h === null && (await store.get(FORK_RULES_KEY)) === null);
+  }
+  {
+    const older = (b) => { delete b.key_record.locktime; return b; };
+    const { fr } = reader(memoryStore(), { [A1.origin]: ok(older(rules({ h: null, k: null }))), [A2.origin]: ok(rules({ h: null, k: null })) });
+    await fr.refresh(DEFAULT_RPC);
+    check(`(3) honest path: with no height named, an older node without key_record.locktime and a node giving it null agree (${fr.view(DEFAULT_RPC).status.kind})`, fr.view(DEFAULT_RPC).status.kind === "agreed");
   }
   check("(4) honest path: K equal to H is a pair", JSON.stringify(rulesAnswer({ ...rules(), key_records_from: 180_000 })?.pair) === JSON.stringify({ h: 180_000, k: 180_000 }));
 }
@@ -254,6 +265,20 @@ const NAMED = { h: 180_000, k: 175_000 };
   const fresh = new ForkRules(store);
   await fresh.load();
   check("(6) after a worker restart the node's answer is gone and the kept record stands", fresh.view(LOCAL).from === "kept" && fresh.view(LOCAL).h === 180_000);
+  // A read with no answer changes nothing read before: the node's last answer stands, it is not read as "no height".
+  for (const [name, reply] of [["a failed read", () => { throw new TypeError("fetch failed"); }], ["a 404", () => json({ ok: false }, 404)], ["a 503", () => json({}, 503)], ["a body that is not the route's", () => new Response("<html></html>", { status: 200 })]]) {
+    let answer = ok(rules({ h: 40, k: 20, next: 30 }));
+    const { fr: later } = reader(store, { [LOCAL]: (u) => answer(u) });
+    await later.load();
+    await later.refresh(LOCAL);
+    answer = reply;
+    const moved = await later.refresh(LOCAL);
+    const lv = later.view(LOCAL);
+    check(`(6) ${name} after an answer: the node's answer stands (${lv.from}, H ${lv.h}, K ${lv.k}; moved ${moved})`, lv.from === "loopback" && lv.h === 40 && lv.k === 20 && moved === false && later.offerK(LOCAL) === 20);
+    answer = ok(rules({ h: null, k: null, next: 30 }));
+    const gone = await later.refresh(LOCAL);
+    check(`(6) honest path: the node saying it names no height is taken (H ${later.view(LOCAL).h}, from ${later.view(LOCAL).from}; moved ${gone})`, later.view(LOCAL).from === "loopback" && later.view(LOCAL).h === null && gone === true);
+  }
 }
 
 // (7) the release's pair
@@ -339,6 +364,18 @@ const NAMED = { h: 180_000, k: 175_000 };
   await one.load();
   await one.refresh(DEFAULT_RPC);
   check(`(9) only the main host answering: the kept H (${one.view(DEFAULT_RPC).h}), offers stand`, one.view(DEFAULT_RPC).status.kind === "short" && one.view(DEFAULT_RPC).h === 180_000 && one.offerK(DEFAULT_RPC) === 175_000);
+  // A read no host answers changes nothing read before: the disagreement stands, offers stay paused.
+  let replies = { [A1.origin]: ok(rules({ h: 185_000 })), [A2.origin]: ok(rules()) };
+  const n = net({});
+  const same = new ForkRules(store, { hosts: () => [A1, A2, B], fetchImpl: (u, i) => { const fn = replies[new URL(String(u)).origin]; return fn ? fn(String(u)) : n.f(u, i); } });
+  await same.load();
+  await same.refresh(DEFAULT_RPC);
+  replies = { [A1.origin]: () => json({}, 503), [A2.origin]: () => { throw new TypeError("fetch failed"); }, [B.origin]: () => json({ ok: false }, 404) };
+  await same.refresh(DEFAULT_RPC);
+  check(`(9) no host answering after a disagreement: it stands (${JSON.stringify(same.view(DEFAULT_RPC).status)}), offers paused (${same.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).status.kind === "differs" && same.offerK(DEFAULT_RPC) === null && same.view(DEFAULT_RPC).h === 180_000);
+  replies = { [A1.origin]: ok(rules()), [A2.origin]: ok(rules()) };
+  await same.refresh(DEFAULT_RPC);
+  check(`(9) honest path: the hosts agreeing again lift the pause (${same.view(DEFAULT_RPC).status.kind}, offer K ${same.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).status.kind === "agreed" && same.offerK(DEFAULT_RPC) === 175_000);
 }
 
 // agreement() as a function: the first answer in host order is the reference
@@ -551,6 +588,29 @@ const NAMED = { h: 180_000, k: 175_000 };
       await sync(next);
     }
     check(`(10) one unlock and four worker restarts (each restored unlocked: ${unlocked} of 4): one read (${asked.length - n1} asked)`, unlocked === 4 && asked.length - n1 === 2);
+  }
+
+  // a node on this computer: its answer lives in the worker, so a restarted worker reads it again in the same unlock
+  {
+    const st = memoryStore(), se = memoryStore();
+    setUserHost(null);
+    const build = async () => ({ prepare: async () => ({ verifiedTip: 0, nodeTip: 0 }), background: () => undefined });
+    const first = new Wallet(st, se);
+    await first.init();
+    await first.create(PW);
+    await first.setRpc(LOCAL);
+    first.spvBuildForTest = build;
+    await sync(first);
+    const n2 = asked.length;
+    await sync(first);
+    check(`(10) a node on this computer: read once, its answer held, the gate holds in that worker (${asked.length - n2} asked, H ${first.forkRules.view(LOCAL).h})`, asked.length === n2 && first.forkRules.view(LOCAL).h === 40 && first.forkRules.view(LOCAL).from === "loopback");
+    setUserHost(null);
+    const next = new Wallet(st, se);
+    await next.init();
+    next.spvBuildForTest = build;
+    const restored = (await next.status()).unlocked;
+    await sync(next);
+    check(`(10) a worker restart in the same unlock reads the node again (${asked.length - n2} asked: ${asked.slice(n2).join(", ")}), its H back (${next.forkRules.view(LOCAL).h}, from ${next.forkRules.view(LOCAL).from})`, restored && asked.slice(n2).join() === `${LOCAL}/rules` && next.forkRules.view(LOCAL).h === 40 && next.forkRules.view(LOCAL).from === "loopback");
   }
 
   // three loads at once in a new wallet: one read; a plain open in a new worker takes the built light client's tip

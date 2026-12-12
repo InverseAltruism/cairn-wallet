@@ -4,7 +4,8 @@
 // only; then the record kept in storage, which two machines among Cairn's hosts and the saved server agreeing on
 // `/rules` writes. Every other module asks this one (cairn docs/Plans/94 section 4.1).
 import type { Store } from "./storage.js";
-import { NetError, netFetch, type NetFetch } from "./net.js";
+import { netFetch, type NetFetch } from "./net.js";
+import { askMachines, readJson, type Got } from "./machines.js";
 import { DEFAULT_RPC, RPC_PATH, first, hostList, isLoopbackUrl, routeOf, serving, type Host } from "./sources.js";
 import { KEY_RECORDS_FROM, PQ_HEIGHT } from "../vendor/cairnx-spv.js";
 
@@ -48,7 +49,8 @@ export const RELEASE_PAIR: Pair | null = releasePairOf(RELEASE_H, RELEASE_K);
  * A `/rules` body as the wallet compares it, or null when it is no answer of the route (not an object with `ok` true).
  * Compared: H (`switch_on_height`), K (`key_records_from`) and the fields that say which rule set a node holds from H:
  * `block_rules_from_switch_on`'s `header_version`, `max_time_ahead_secs`, `min_block_spacing_secs`, `signature`'s
- * scheme, context, bytes and key bytes and `coinbase`'s version and fixed bytes, and the top level's `key_record`.
+ * scheme, context, bytes and key bytes and `coinbase`'s version and fixed bytes, and the top level's `key_record`
+ * (topic, text, and the locktime a key record's transaction carries; an older node gives none, read as null).
  * Not compared: `max_block_bytes` (the reference test may still lower it), `next_height`, `new_rules`, the prices and
  * any key not named here.
  */
@@ -58,7 +60,7 @@ export function rulesAnswer(body: unknown): Reply | null {
   const pair = pairOf(b.switch_on_height ?? null, b.key_records_from ?? null);
   if (pair === "bad") return "bad";
   const from = obj(b.block_rules_from_switch_on), sig = obj(from.signature), cb = obj(from.coinbase), kr = obj(b.key_record);
-  const named = JSON.stringify([from.header_version, from.max_time_ahead_secs, from.min_block_spacing_secs, sig.scheme, sig.context, sig.bytes, sig.key_bytes, cb.version, cb.fixed_bytes, kr.topic, kr.text].map((x) => x ?? null));
+  const named = JSON.stringify([from.header_version, from.max_time_ahead_secs, from.min_block_spacing_secs, sig.scheme, sig.context, sig.bytes, sig.key_bytes, cb.version, cb.fixed_bytes, kr.topic, kr.text, kr.locktime].map((x) => x ?? null));
   const next = isInt(b.next_height) && b.next_height > 0 ? b.next_height : null;
   return { pair, named, next };
 }
@@ -158,13 +160,14 @@ export class ForkRules {
   /**
    * Reads `/rules` for `rpc`: a node on this computer alone, its answer held in memory and never written
    * (test/forkrules.test.mjs (6)); otherwise the hosts of the RPC, Cairn's and the saved server (ask()), whose agreement
-   * updates the kept record. A 404, a failed read or a body that is not the route's is no answer. A new K is taken only while the next block is below
-   * the kept K; after that another K pauses binding offers and changes nothing else. The kept pair is fixed (`fixed` in
-   * the record) in a read where two machines name it at a `verifiedTip` (the light client's, null when unknown) that
-   * has reached its H; from then an agreement naming another H or K is a disagreement and moves nothing. An H moved
-   * before that is taken as before. True when the H in use for `rpc` changed (the caller then rebuilds the light
-   * client). Once `signal` is aborted (the caller's lock, reset or server change) the read starts no request and
-   * writes nothing (test/forkrules.test.mjs (10)).
+   * updates the kept record. A 404, a failed read or a body that is not the route's is no answer, and a read with no
+   * answer changes nothing read before. A new K is taken only while the next block is below the kept K; after that
+   * another K pauses binding offers and changes nothing else. The kept pair is fixed (`fixed` in the record) in a read
+   * where two machines name it at a `verifiedTip` (the light client's, null when unknown) that has reached its H; from
+   * then an agreement naming another H or K is a disagreement and moves nothing. An H moved before that is taken as
+   * before. True when the H in use for `rpc` changed (the caller then rebuilds the light client). Once `signal` is
+   * aborted (the caller's lock, reset or server change) the read starts no request and writes nothing
+   * (test/forkrules.test.mjs (10)).
    */
   async refresh(rpc: string, verifiedTip: number | null = null, signal?: AbortSignal): Promise<boolean> {
     if (this.release) return false;
@@ -174,11 +177,14 @@ export class ForkRules {
       const reply = await this.read(rpc, signal);
       if (!live()) return false;
       const before = this.view(rpc).h;
-      this.loopback = typeof reply === "object" ? { rpc, pair: reply.pair } : null;
+      // No answer (a 404, a failed read) changes nothing: the node's last answer stands (test/forkrules.test.mjs (6)).
+      if (reply !== "absent" && reply !== "down") this.loopback = reply === "bad" ? null : { rpc, pair: reply.pair };
       return this.view(rpc).h !== before;
     }
-    const a = agreement(await this.ask(signal));
-    if (!live()) return false;
+    const replies = await this.ask(signal);
+    // No host answered: the status and the kept pair stay as the last read left them (test/forkrules.test.mjs (9)).
+    if (!live() || !replies.length) return false;
+    const a = agreement(replies);
     const run = this.chain.then(async () => {
       if (!live()) return false;
       const before = this.view(rpc).h;
@@ -222,49 +228,15 @@ export class ForkRules {
     if (gen === this.gen) this.kept = rec;
   }
 
-  /**
-   * The answers of the RPC's hosts, in an order of their own (askHosts' kinds go to the next host after HEDGE_MS; this
-   * read waits for a host's failure): one default per machine at once, and the next default of that machine (B after
-   * clarvis) only when the one before is not working; the saved server only when
-   * the defaults' answers come from fewer than two machines, none differs and a default is not working, or at once when
-   * the user put it first. A working host without the route (a 404, a body that is not the route's) is asked again on
-   * no other host of its machine: they serve the same node.
-   */
-  private async ask(signal?: AbortSignal): Promise<{ host: Host; reply: Reply }[]> {
-    const hosts = serving("rpc", this.hosts());
-    const defaults = hosts.filter((h) => h.role === "default"), user = hosts.find((h) => h.role === "user");
-    const one = async (host: Host) => ({ host, got: await this.read(routeOf(host, RPC_PATH), signal) });
-    const userFirst = user && this.first() === "user" ? one(user) : null;
-    let down = false;
-    const byMachine = await Promise.all([...new Set(defaults.map((h) => h.machine))].map(async (m) => {
-      for (const h of defaults.filter((d) => d.machine === m)) {
-        if (signal?.aborted) return null;
-        const r = await one(h);
-        if (r.got !== "down") return r;
-        down = true;
-      }
-      return null;
-    }));
-    const answered = (r: { host: Host; got: Reply | "absent" | "down" } | null): r is { host: Host; got: Reply } => r !== null && r.got !== "absent" && r.got !== "down";
-    const got = byMachine.filter(answered).map((r) => ({ host: r.host, reply: r.got }));
-    const late = user && !userFirst && down && !signal?.aborted && agreement(got).kind === "short" ? one(user) : null;
-    const u = await (userFirst ?? late);
-    return answered(u) ? [...got, { host: u.host, reply: u.got }] : got;
+  /** The answers of the RPC's hosts, one per machine (machines.ts askMachines): the saved server joins when Cairn's
+   *  answers come from fewer than two machines, none differs and a default is not working, or at once when the user
+   *  put it first. */
+  private ask(signal?: AbortSignal): Promise<{ host: Host; reply: Reply }[]> {
+    return askMachines(serving("rpc", this.hosts()), this.first(), (h) => this.read(routeOf(h, RPC_PATH), signal), (got) => agreement(got).kind === "short", signal);
   }
 
-  /** A host's `/rules`: its answer; "absent" when it works and gives none (a status below 500, a body that is not the
-   *  route's); "down" when it is not working (no response, a timeout, a 5xx) or `signal` ended the read. */
-  private async read(base: string, signal?: AbortSignal): Promise<Reply | "absent" | "down"> {
-    let r: Response;
-    try { r = await this.fetchImpl(base + "/rules", signal ? { signal } : {}); }
-    catch (e) { if (!signal?.aborted) console.warn(`[forkrules] ${base}/rules not read:`, (e as Error)?.message ?? e); return "down"; }
-    if (r.status >= 500) return "down";
-    if (r.status !== 200) return "absent";
-    try { return rulesAnswer(await r.json()) ?? "absent"; }
-    catch (e) {
-      if (signal?.aborted) return "down";
-      console.warn(`[forkrules] ${base}/rules not read:`, (e as Error)?.message ?? e);
-      return e instanceof NetError && e.cls !== "cap" ? "down" : "absent";
-    }
+  /** A host's `/rules` (machines.ts readJson). */
+  private read(base: string, signal?: AbortSignal): Promise<Got<Reply>> {
+    return readJson(this.fetchImpl, base + "/rules", rulesAnswer, "forkrules", signal);
   }
 }

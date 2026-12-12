@@ -43,21 +43,28 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   checked with another; and each signed transaction you approve, so one server being down does not stop a payment.
   Each time you unlock, at most one request for the network's rules, and while the browser stays open no more than
   one every 10 minutes (one more when you change a server setting or reset the wallet). It carries nothing of yours.
+  Once the network names the height new keys count from: each time the wallet's main screen is shown, and with each
+  payment from the fork height on, the open account's address in two requests for its new key (to its node and to
+  its block explorer), as `cairn-substrate.com` gets them too. With a node on your computer as the RPC, neither
+  server gets these requests; only your node does.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
   the same operator under another domain; its requests reach another host of the same operator first, which ends the
   encrypted connection and passes them on. It gets the names you look up, as the other two servers do; each time you
   unlock, one block-header request (and, when its chain is shorter than the wallet's, one tip request and one more
   header); for a name registered after this release's newest built-in block, one block-header request when you look
   it up; the same public chain-data requests when the other two servers do not answer or when the main server's
-  answer is checked with another; and a signed transaction you approve only when neither of the other two servers
-  answered it.
+  answer is checked with another; a signed transaction you approve only when neither of the other two servers
+  answered it; and, once the height new keys count from is named, the open account's address in the request for its
+  new key when `clarvis.cairn-substrate.com` is not working.
 - To a server you add in Settings, if you add one: the wallet asks it for your balance, the tip, your coins and the
   names you look up only when Cairn's servers are not working or have not answered within 4.5 seconds, or always if
   you choose to use it first, and sends it a copy of each payment. If one of Cairn's two servers is not working, or
   always if you chose to use your server first, the wallet also asks your server for the network's rules, as often
   as it asks Cairn's (nothing of yours is sent). The wallet takes the fork heights only when two servers give the
   same answer. Your server can be one of the two, never the only one. If its answer differs, the wallet stops
-  offering new keys until the answers match. When Cairn's servers are slow (no answer within 4.5 seconds) it may also
+  offering new keys until the answers match. Once the height new keys count from is named, it is asked for the open
+  account's new key on the same rule, and that request carries the account's address. When Cairn's servers are slow
+  (no answer within 4.5 seconds) it may also
   be asked for a block or transaction the wallet is checking; the wallet checks that answer, so the
   server learns which one was read but cannot change it. It sees the address of your connection, when the wallet is
   open, and the accounts and payments it is asked about; it never receives your key, and it could hold a payment that

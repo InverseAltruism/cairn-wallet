@@ -13,7 +13,7 @@ import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalRea
 import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
 import { ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
-import { signTx, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
+import { SIGN_FAILED, signTx, signableLocktime, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
 import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
 import { heightOf } from "./chainbound.js";
 
@@ -346,6 +346,8 @@ async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefus
   // The txid leaves out the scriptSig, so this is the txid of the transaction signAndSubmit signs.
   const held = beforeSign?.(codecTxid(tx));
   if (held) return held;
+  // Before the spender derives any key (signer.ts signableLocktime; signTx checks it again).
+  if (!signableLocktime(tx)) return { ok: false, ...SIGN_FAILED, sighashMatch: false };
   const signing = "code" in at ? at : spender.signing(at);
   if ("code" in signing) return { ok: false, ...signing, sighashMatch: false };
   const r = await signAndSubmit(rpc, tx, signing);

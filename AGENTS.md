@@ -76,7 +76,9 @@ The mechanism behind each is in `docs/ARCHITECTURE.md` and the design notes; the
 Signing and funds:
 
 - Local signing only. The wallet never signs a digest a server handed it. Inputs are always wallet-selected; change
-  only returns to the wallet's own address. A dApp can pass outputs, never UTXOs or a change address.
+  only returns to the wallet's own address. A dApp can pass outputs, never UTXOs, a change address or a transaction
+  (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 (`signer.ts`
+  `signableLocktime`, test/sign-locktime.test.mjs).
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,
   never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs). With Cairn's two
