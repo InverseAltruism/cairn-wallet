@@ -439,7 +439,8 @@ seeding; the restore, the sealed reads and the writes are in `liveSpvSource`. De
   write the list (its store code touches only `head` in `meta`) and the restore must judge its writes anyway. Once
   per source, when the key is there, the catch-up writes the list for every sealable chunk in the store when it
   differs from what the stored record proves, and rebases a client seeded below the highest sealed top onto it (the
-  records above are re-ingested with every check, 4,096 to 8,191 of them; a client seeded at the session pin above
+  records above are re-ingested with every check, 4,096 to 8,191 of them, and when that meets the clock bound from H
+  after the clock was set back, they are re-verified as stored records, as a restore does; a client seeded at the session pin above
   it stays as it is, and with the list current no pass runs over the walked run). The base never moves above the
   persisted tip. A client longer than 16 chunks is rebased after a persist, which bounds a long first sync's memory.
 - Rollback: the database stays at version 1 (a bump makes 0.3.4 delete and recreate it), the seals live in `meta`,

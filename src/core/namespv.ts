@@ -1276,11 +1276,18 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     const e = list[list.length - 1];
     const top = e ? chunkTop(e.k) : 0;
     if (!e || top - SEED + 1 <= LC.baseHeight) return;
-    const next = await seededClient(lcRecords(top - SEED + 1, top), top, e.top, e.work, lcOpts);
+    let next = await seededClient(lcRecords(top - SEED + 1, top), top, e.top, e.work, lcOpts);
     if (next.failed) { console.warn("[namespv] rebase skipped: the held records did not re-verify", next.failed); return; }
     const held = LC;
     try { await ingestSliced(next.client, top + 1, tipOf(held) - top, (h) => held.chain[h - held.baseHeight]!); }
-    catch (err) { console.warn("[namespv] rebase skipped: the held records did not re-verify", err); return; }
+    catch (err) {
+      // From H a header met fresh is held to 10 minutes of the clock. The held ones passed that when fresh, so after a
+      // clock set back since, they are re-verified as stored (seededClient), as a restore does
+      // (test/spv-light-by-height.test.mjs 3).
+      if (!CLOCK_FAULT.test(messageOf(err))) { console.warn("[namespv] rebase skipped: the held records did not re-verify", err); return; }
+      next = await seededClient(lcRecords(top - SEED + 1, tipOf(held)), top, e.top, e.work, lcOpts); // MUTATE_REBASE_STORED
+      if (next.failed) { console.warn("[namespv] rebase skipped: the held records did not re-verify", next.failed); return; }
+    }
     tops = list;
     LC = next.client;
     workBase = next.workBase;

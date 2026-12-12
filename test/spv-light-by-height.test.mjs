@@ -6,24 +6,28 @@
 //       new-form one are.
 //   (2) seals and the session pin: version 1 with no H, as before; version 2 naming H once one is named. A seal list or
 //       pin made under no H, or another H, is absent, and the restore verifies from the table and writes them again
-//       under the H in use (a seal made before H was learned is ignored after); the MAC holds H.
+//       under the H in use (a seal made before H was learned is ignored after); the MAC holds H, and an empty list,
+//       which has no MAC, reads only under its own H too.
 //   (3) the pin lemma, on a generated chain whose blocks from H carry version 2: X is stamped 119 s after its parent
 //       and the blocks above it 60 s after theirs, so they pass the clock rule whatever the clock. With the clock set
 //       so that X is more than 2 hours ahead, the full restore stops below X, and so does a restart with the pin. With
-//       X inside the bound the restart takes the pin; with only the blocks above X ahead both reach the tip. A clock 30
-//       minutes behind a stored header from H does not stop the restore (the stored bound).
+//       X inside the bound the restart takes the pin; with only the blocks above X ahead both reach the tip, the restart
+//       through the full restore. A clock 30 minutes behind a stored header from H stops neither the restore nor the
+//       seal catch-up's rebase (the stored bound).
 //   (4) gate 10: a version 2 block at H with the coinbase of H's form binds through liveSpvSource given H (a txid
 //       proof, a name registered in the new form from H, and the offer-id lane's seller of an offer in each form),
 //       also after a worker restart that takes the pin, when those headers come from the stored records; the same
-//       block's record served with another signature area does not bind.
+//       block's record served with another signature area does not bind, nor does a block at H with that coinbase
+//       under a version 1 header, and the light client keeps no version 1 header served at H.
 //   (5) the clock message names the bound the light client applied: 10 minutes for a fresh header from H, 2 hours
 //       below it.
 // Mutations (each red): Wallet.spvOpts without H (MUTATE_WALLET_H) -> 1; the seal table without H in namespv.ts -> 2;
-// the seal message without H -> 2 (the relabelled list); readPin without H -> 2; latestTimeHolds under the record's
-// own H rules (MUTATE_PIN_LEMMA) -> 3; seededClient without `stored` (MUTATE_STORED_BOUND) -> 3; bindBlock without
-// the header's version (MUTATE_BIND_VERSION) -> 4; chunkHeader's version fixed at 1 -> 4 (the restart); bindBlockBody
-// without H -> 4; the light client without H (MUTATE_LC_H) -> 5; the clock copy fixed at 2 hours (MUTATE_CLOCK_COPY)
-// -> 5.
+// the seal message without H -> 2 (the relabelled list); checkSeals without its H compare (MUTATE_SEAL_H) -> 2 (the
+// empty list); readPin without H -> 2; latestTimeHolds under the record's own H rules (MUTATE_PIN_LEMMA) -> 3;
+// seededClient without `stored` (MUTATE_STORED_BOUND) -> 3; the rebase without its re-verification as stored after
+// a clock fault (MUTATE_REBASE_STORED) -> 3; bindBlock without the header's version or with it fixed at 2 (MUTATE_BIND_VERSION)
+// -> 4; chunkHeader's version fixed at 1 -> 4 (the restart); bindBlockBody without H -> 4; the light client without H
+// (MUTATE_LC_H) -> 4 (the version 1 header) and 5; the clock copy fixed at 2 hours (MUTATE_CLOCK_COPY) -> 5.
 // Run: npx tsx test/spv-light-by-height.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -33,6 +37,7 @@ import { serveFixture, memStore, records, hashOf, row, FIX_TOP, FIX_ANCHORS, SEA
 import { liveSpvSource, flushSpvStoreWrites, verifyNameUnion } from "../src/core/namespv.ts";
 import { checkSeals, sealKeyGetter, sealRecord, noSeals } from "../src/core/spvseal.ts";
 import { parsePin, pinOf } from "../src/core/spvpin.ts";
+import { bindBlock } from "../src/core/spvbind.ts";
 import { importKeyRaw } from "../src/core/keystore.ts";
 import { FORK_RULES_KEY } from "../src/core/forkrules.ts";
 import { Wallet } from "../src/core/wallet.ts";
@@ -97,6 +102,9 @@ console.log("(2) seals and the session pin are kept per H:");
   check(`no H: a version 1 record (${v1.v}), its message as before (the same record with the table carrying no H field)`, v1.v === 1 && !("h" in v1) && JSON.stringify(v1) === JSON.stringify(sealRecord(K, T0, chunks)));
   check(`H named: a version 2 record naming it (${v2.v}, ${v2.h})`, v2.v === 2 && v2.h === 1_000_000 && JSON.stringify(noSeals(T(7))) === JSON.stringify({ v: 2, newest: SEAL_NEWEST, h: 7, list: [] }));
   check("each reads under its own H only", !!checkSeals(K, v1, T(null)) && !!checkSeals(K, v2, T(1_000_000)) && checkSeals(K, v1, T(1_000_000)) === null && checkSeals(K, v2, T(null)) === null && checkSeals(K, v2, T(2_000_000)) === null);
+  check("an empty list (noSeals, no MAC) reads only under its own H too",
+    checkSeals(K, noSeals(T(1_000_000)), T(2_000_000)) === null && checkSeals(K, noSeals(T(null)), T(1_000_000)) === null
+    && checkSeals(K, noSeals(T(1_000_000)), T(null)) === null && JSON.stringify(checkSeals(K, noSeals(T(1_000_000)), T(1_000_000))) === "[]");
   check("a version 2 list relabelled with another H does not verify (the MAC holds H)", checkSeals(K, { ...v2, h: 2_000_000 }, T(2_000_000)) === null);
   const p1 = pinOf({ newest: 5, tip: 9, hash: "0x" + "11".repeat(32), work: "7" }, null), p2 = pinOf({ newest: 5, tip: 9, hash: "0x" + "11".repeat(32), work: "7" }, 900);
   check(`pins: version 1 with no H, version 2 naming H, each read under its own H only (${p1.v}, ${p2.v})`,
@@ -105,6 +113,8 @@ console.log("(2) seals and the session pin are kept per H:");
   // Through liveSpvSource on real headers to 146,829 (the table cut at 131,071; chunks 32 and 33 sealable).
   const net = { tip: SEAL_TOP };
   serveFixture(net);
+  // Every source of this section is dropped at its end, so none works on under a later section's clock.
+  const drop = new AbortController();
   const API = "http://127.0.0.1:1";
   const sealKey = async () => K;
   const honestStore = () => {
@@ -114,7 +124,7 @@ console.log("(2) seals and the session pin are kept per H:");
     return st;
   };
   const tops = [32, 33].map((k) => ({ k, top: hashOf(k * 4096 + 4095) }));
-  const opts = (st, h) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, anchors: SEAL_ANCHORS, store: async () => st, sealKey, unlocked: () => Promise.resolve(), ...(h === undefined ? {} : { pqHeight: h }) });
+  const opts = (st, h) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, anchors: SEAL_ANCHORS, store: async () => st, sealKey, unlocked: () => Promise.resolve(), signal: drop.signal, ...(h === undefined ? {} : { pqHeight: h }) });
   const seedOf = async (st, h) => {
     const src = await liveSpvSource(opts(st, h));
     await src.prepare(SEAL_TOP - 12);
@@ -142,7 +152,7 @@ console.log("(2) seals and the session pin are kept per H:");
   // The session pin on the fixture to 115,199: written under no H, then a restart that has learned H.
   net.tip = FIX_TOP;
   const slot = { value: null, get: async () => slot.value, set: async (p) => { slot.value = p; } };
-  const pinOpts = (store, h) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, anchors: FIX_ANCHORS, store: async () => store, pin: slot, floor: { get: async () => 0, set: async () => undefined }, ...(h === undefined ? {} : { pqHeight: h }) });
+  const pinOpts = (store, h) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, anchors: FIX_ANCHORS, store: async () => store, pin: slot, floor: { get: async () => 0, set: async () => undefined }, signal: drop.signal, ...(h === undefined ? {} : { pqHeight: h }) });
   const pst = memStore();
   await (await liveSpvSource(pinOpts(pst, null))).prepare(FIX_TOP - 12);
   await flushSpvStoreWrites();
@@ -164,6 +174,7 @@ console.log("(2) seals and the session pin are kept per H:");
   check(`  and the pin is written again in version 2 naming H (${learnedPin.pin?.v}, ${learnedPin.pin?.h})`, learnedPin.pin?.v === 2 && learnedPin.pin.h === 1_000_000);
   const again = await pathOf(1_000_000);
   check(`  under the same H the next restart takes it (${again.path})`, again.path === "pin" && again.held === FIX_TOP);
+  drop.abort();
 }
 
 // (3) to (5): the cut-table bundle on a generated chain above the real header at F, whose blocks from H are version 2.
@@ -190,17 +201,19 @@ const chain = await genChain(C, { fork: F, tip: TOP, placed, pqHeight: H, spacin
 const timeOf = (h) => Number(chain.rowOn(h).header.time);
 const fillerHashes = new Set([...chain.rows.values()].map((r) => r.hash));
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-const live = { swapClaim: false };
+// `v1`: a chain of version 1 headers served in place of `chain` (section 4), with its tip.
+const live = { swapClaim: false, v1: null };
 globalThis.fetch = async (url) => {
   const u = String(url);
+  const served = live.v1?.chain ?? chain, top = live.v1?.top ?? TOP;
   const m = /\/api\/headers\/(\d+)\/(\d+)$/.exec(u);
   if (m) {
     const from = Number(m[1]), n = Number(m[2]);
-    if (from + n - 1 > TOP) return json({ ok: false }, 502);
-    const rows = []; for (let h = from; h < from + n; h++) rows.push(h <= F ? row(h) : chain.rowOn(h));
+    if (from + n - 1 > top) return json({ ok: false }, 502);
+    const rows = []; for (let h = from; h < from + n; h++) rows.push(h <= F ? row(h) : served.rowOn(h));
     return json({ ok: true, from, count: n, headers: rows });
   }
-  if (u.endsWith("/tip")) return json({ height: TOP, hash: chain.rows.get(TOP).hash });
+  if (u.endsWith("/tip")) return json({ height: top, hash: served.rows.get(top).hash });
   const blk = /\/block\/(0x[0-9a-f]{64})$/.exec(u);
   if (blk && chain.bodyByHash.has(blk[1])) {
     const { height, txs } = chain.bodyByHash.get(blk[1]);
@@ -226,12 +239,16 @@ console.log("(3) the pin lemma and the stored bound:");
   await (await C.liveSpvSource(lopts(st, { pin }))).prepare(TOP - 12);
   await C.flushSpvStoreWrites();
   check(`a first session under H syncs to the tip and writes a version 2 pin naming H (${pin.value?.v}, ${pin.value?.h}, tip ${pin.value?.tip})`, pin.value?.v === 2 && pin.value.h === H && pin.value.tip === TOP);
-  // Which restore ran: a client seeded at the pin's tip is the pin path.
+  // Which restore ran: a client seeded at the pin's tip is the pin path. Each restart with a pin gets its own copy of
+  // the first session's pin at the tip, since a full restore writes the slot again.
+  const topPin = structuredClone(pin.value);
   const restart = async (withPin) => {
     const orig = C.LightClient.fromRecords, calls = [];
     C.LightClient.fromRecords = function (recs, a, ...rest) { calls.push(a.anchorHeight); return orig.call(this, recs, a, ...rest); };
     try {
-      const src = await C.liveSpvSource(lopts(st, withPin ? { pin } : {}));
+      const own = pinSlot();
+      own.value = structuredClone(topPin);
+      const src = await C.liveSpvSource(lopts(st, withPin ? { pin: own } : {}));
       return { held: src.heldTip(), path: calls.includes(TOP) ? "pin" : "full" };
     } finally { C.LightClient.fromRecords = orig; }
   };
@@ -244,10 +261,23 @@ console.log("(3) the pin lemma and the stored bound:");
   check(`  and the restart with the pin holds the same (${pinned.held}, ${pinned.path}): the latest-stamped block, which passes only by its spacing, vouches for none`, pinned.held === full.held && pinned.path === "full");
   at(timeOf(X) - 7_199);   // X inside the bound, the blocks above it ahead but stamped at the spacing
   const full2 = await restart(false), pinned2 = await restart(true);
-  check(`only the blocks above X ahead: both reach the tip (${full2.held}, ${pinned2.held})`, full2.held === TOP && pinned2.held === TOP);
+  check(`only the blocks above X ahead: both reach the tip (${full2.held}, ${pinned2.held}), the restart with the pin through the full restore (${pinned2.path})`,
+    full2.held === TOP && pinned2.held === TOP && pinned2.path === "full");
   at(timeOf(X) - 1_800);   // the clock 30 minutes behind the stored headers from H
   const back = await restart(false);
   check(`a clock 30 minutes behind: the full restore of the stored headers from H reaches the tip (${back.held})`, back.held === TOP);
+  // The seal catch-up's rebase re-verifies the held headers above the highest sealable top (139,263) as stored records,
+  // so the same clock does not stop it. Read from this bundle's light clients only: the catch-up runs after the build,
+  // and the wait ends when the re-verification of the held records ends (at most 20 s).
+  const orig = C.LightClient.fromRecords, seeds = [];
+  C.LightClient.fromRecords = async function (recs, a, ...rest) { const r = await orig.call(this, recs, a, ...rest); seeds.push({ anchor: a.anchorHeight, n: recs.length / 84, failed: r.failed?.reason ?? null }); return r; };
+  try {
+    const sealKey = async () => new Uint8Array(32).fill(7);
+    await C.liveSpvSource(lopts(chain.storeTo(TOP), { sealKey, unlocked: () => Promise.resolve() }));
+    for (let i = 0; i < 2000 && !seeds.some((x) => x.anchor === 139_263 && x.n > 46); i++) await new Promise((r) => setTimeout(r, 10));
+  } finally { C.LightClient.fromRecords = orig; }
+  const rebased = seeds.find((x) => x.anchor === 139_263 && x.n > 46);
+  check(`and the rebase onto 139,263 re-verifies the ${rebased?.n} held records with that clock (${rebased ? rebased.failed ?? "held" : "none"})`, !!rebased && rebased.failed === null);
 }
 
 console.log("(4) gate 10: a version 2 block at H binds:");
@@ -278,6 +308,18 @@ console.log("(4) gate 10: a version 2 block at H binds:");
   const swapped = await C.txidInBlock(src, claimId, H);
   live.swapClaim = false;
   check("the block at H served with the claim's signature area changed is no proof (its coinbase commits the areas)", swapped === false);
+  // A block at H with the coinbase of H's form under a version 1 verified header: the bind refuses it; its twin under
+  // a version 2 header binds.
+  const w = withPqCoinbase(world([{ height: H, tx: commitN }]), H);
+  const bindAt = (v2From) => bindBlock({ ...source(w.blocks, TOP, { v2From }), pqHeight: H }, H, [claimId]).then((b) => (b.ok ? "bound" : b.kind), (e) => String(e?.message ?? e));
+  const [v1Bind, v2Bind] = [await bindAt(H + 1), await bindAt(H)];
+  check(`the bind refuses a version 1 header at H whatever its coinbase (${v1Bind.slice(0, 80)}), and binds the version 2 twin (${v2Bind})`, /header version 1/.test(v1Bind) && v2Bind === "bound");
+  // A chain of version 1 headers served from H: the light client keeps none at or above H.
+  live.v1 = { chain: await genChain(C, { fork: F, tip: H + 20, spacing: 119 }), top: H + 20 };
+  const v1src = await C.liveSpvSource(lopts(chain.storeTo(F)));
+  const v1Refusal = await v1src.prepare(H + 10).then(() => null, (e) => String(e?.message ?? e));
+  live.v1 = null;
+  check(`a version 1 header served at H is refused (${v1Refusal?.slice(0, 90)}; held ${v1src.heldTip()})`, v1Refusal !== null && v1src.heldTip() === H - 1);
 }
 
 console.log("(5) the clock message names the bound applied:");
