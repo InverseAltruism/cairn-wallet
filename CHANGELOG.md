@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The wallet signs only a transaction whose locktime is 0, which every transaction it builds carries; another is
+  refused `SIGN_FAILED` before any key is derived. No transaction the wallet makes today changes. A test sends every
+  page method that signs a transaction a whole transaction, a locktime, inputs and a change address among its fields,
+  and checks that the wallet signs its own transaction (locktime 0, its coins, its change).
 - The rules read also compares the locktime a key record's transaction carries (`key_record.locktime` in `/rules`), so
   a server that names another, or none where another names one, is a disagreement that pauses new keys.
 - A read of the network's rules that no server answers (a failed read, a 404, a 503) no longer changes what an earlier

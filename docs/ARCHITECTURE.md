@@ -442,7 +442,9 @@ tx, in this order:
 Beside it:
 
 - `signer.ts` signs every value tx (`signTx`, through `signSubmit`, the tail `assembleValueTx` and `consolidate`
-  share). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
+  share). Every transaction it signs carries locktime 0 (`signableLocktime`, checked in `signSubmit` before the
+  spender derives a key and again in `signTx`; another refuses `SIGN_FAILED`, test/sign-locktime.test.mjs); the one
+  exception to come, the wallet's own key record with K, opens in that function. A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip`
   (`tipAt` refuses an answer that is not a height, so the next host is asked) plus 1 (an answer that is not a height
   or has no next height, chainbound.ts `nextHeightOf`, counts as none, a held tip likewise) and the held tip plus 1 of

@@ -143,9 +143,17 @@ function newFormHolds(digest: string, areas: readonly string[], commitment: stri
   return areas.slice(1).every((a) => parseSigArea(hexToBytes(a.slice(2)))?.form === "same");
 }
 
+/** Whether this wallet may sign `tx` for its locktime: every transaction it builds carries 0. The one exception to come
+ *  is the wallet's own key record, whose locktime is K; it is opened here, in this function, and nowhere else. */
+export function signableLocktime(tx: Pick<Tx, "locktime">): boolean {
+  return tx.locktime === 0;
+}
+
 const AREA_RE = /^0x(?:[0-9a-f]{2})+$/i;
-/** Signs `tx` in place: every input's area from `signing`, checked first; null when signed, else why nothing was. */
+/** Signs `tx` in place: every input's area from `signing`, checked first; null when signed, else why nothing was. A
+ *  locktime signableLocktime refuses is SIGN_FAILED before the signer is asked. */
 export function signTx(tx: Tx, signing: Signing): SignRefusal | null {
+  if (!signableLocktime(tx)) return SIGN_FAILED;
   const digest = codecSighash(tx);
   let areas: readonly string[];
   try { areas = signing.signer.signInputs(digest, tx.inputs.length); }
