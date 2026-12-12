@@ -1,13 +1,24 @@
 // The band that offers to sign again, from the upgrade height, a payment signed before it and not mined before it
 // (Wallet.notMinedBeforeH, Wallet.signAgain). Popup-only; nothing is signed without the click.
 import { fmtCsd } from "../core/cairnx.js";
-import { escapeHtml } from "./clearsign.js";
+import { escapeHtml, groupedAddr } from "./clearsign.js";
 import { call } from "./popup-bridge.js";
 import { $, msg, msgOutcome } from "./popup-dom.js";
 import { refusedCopy, thrownCopy } from "./popup-outcome.js";
 import { AGAIN_BUTTON, sentenceOf } from "./sentences.js";
 
-type Offer = { txid: string; to: string; amount: number; fee: number; bound: boolean };
+type Offer = { txid: string; outputs: { to: string; value: number }[]; fee: number; bound: boolean };
+
+/** The band's markup: each offer's line, every recipient in full with its amount (as every other signing review of the
+ *  wallet shows them), the fee the copy signs, and its button. */
+export function againHtml(offers: readonly Offer[]): string {
+  return offers.map((o) => {
+    const s = sentenceOf(o.bound ? "AGAIN" : "AGAIN_UNBOUND");
+    const pays = (Array.isArray(o.outputs) ? o.outputs : []).map((p) => `<div class="again-out">${escapeHtml(fmtCsd(p.value))} to <code class="addr">${groupedAddr(String(p.to))}</code></div>`).join("");
+    return `<div class="req">${escapeHtml(s.text)}</div>${pays}<div class="again-out dim">Fee ${escapeHtml(fmtCsd(o.fee))}</div>`
+      + `<div class="row"><button class="primary" data-again="${escapeHtml(o.txid)}">${escapeHtml(AGAIN_BUTTON)}</button></div>`;
+  }).join("");
+}
 
 export async function renderAgain(): Promise<void> {
   const el = $("again") as HTMLElement;
@@ -15,11 +26,7 @@ export async function renderAgain(): Promise<void> {
   try { offers = await call("notMinedBeforeH"); } catch (e) { console.warn("[again] the offers were not read:", e); }
   if (!Array.isArray(offers) || !offers.length) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
-  el.innerHTML = offers.map((o) => {
-    const s = sentenceOf(o.bound ? "AGAIN" : "AGAIN_UNBOUND");
-    return `<div class="req">${escapeHtml(s.text)} <span class="dim">${escapeHtml(fmtCsd(o.amount))} to ${escapeHtml(String(o.to).slice(0, 12))}…, fee ${escapeHtml(fmtCsd(o.fee))}</span></div>`
-      + `<div class="row"><button class="primary" data-again="${escapeHtml(o.txid)}">${escapeHtml(AGAIN_BUTTON)}</button></div>`;
-  }).join("");
+  el.innerHTML = againHtml(offers);
   el.querySelectorAll<HTMLButtonElement>("[data-again]").forEach((b) => { b.onclick = () => signAgain(b); });
 }
 

@@ -1,21 +1,23 @@
 // The popup's offer to sign again a payment not mined before the upgrade (popup-again.ts) and the reviews' line on
 // change added to the fee (clearsign.ts foldNote), on the real popup.ts against a fake DOM and a scripted background:
-//   (1) an offer shows [AGAIN] with the amount and the fee the copy signs, and nothing is signed until "Sign again",
+//   (1) an offer shows [AGAIN] with every recipient in full and its amount, and the fee the copy signs, and nothing is
+//       signed until "Sign again",
 //       which asks signAgain for that txid; the band goes once no offer is left. An account with no new key reads
 //       [AGAIN_UNBOUND]; a refused copy reads its own line ([AGAIN_COINS]).
 //   (2) the send review shows [FEE_FOLD] while the wallet names a fork height and not without one; the approval
 //       window's cost block does the same for a request that pays CSD out and not for one that pays nothing out.
-// RED-FIRST: renderAgain not called from render() (1); foldNote ignoring the height (2).
+// RED-FIRST: renderAgain not called from render() (1); the band showing the first recipient cut and the sum (1);
+// foldNote ignoring the height (2).
 // Run: npx tsx test/sign-again-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
 import { SENTENCES } from "../src/popup/sentences.ts";
-import { costBlock } from "../src/popup/clearsign.ts";
+import { costBlock, groupedAddr } from "../src/popup/clearsign.ts";
 
 const { check, done } = checker("the popup offers to sign again, and the reviews say where small change goes:");
 const { byId } = installFakeDom({ autoCreate: true });
-const ME = "0x" + "ab".repeat(20), RCPT = "0x" + "31".repeat(20), TXID = "0x" + "7e".repeat(32), H = 50_000;
-let offers = [{ txid: TXID, to: RCPT, amount: 400_000_000, fee: 1_005_000, bound: true }];
+const ME = "0x" + "ab".repeat(20), RCPT = "0x" + "31".repeat(20), RCPT2 = "0x" + "4c".repeat(20), TXID = "0x" + "7e".repeat(32), H = 50_000;
+let offers = [{ txid: TXID, outputs: [{ to: RCPT, value: 400_000_000 }, { to: RCPT2, value: 150_000_000 }], fee: 1_005_000, bound: true }];
 let pqHeight = H;
 const asked = [];
 let answer = { ok: true, txid: TXID, sighashMatch: true };
@@ -41,7 +43,9 @@ await flush();
 
 // (1)
 const band = byId("again");
-check(`(1) the offer shows [AGAIN] with the amount and the fee (${band.innerHTML.slice(0, 160)})`, band.hidden === false && band.innerHTML.includes(SENTENCES.AGAIN.text) && band.innerHTML.includes("4 CSD") && band.innerHTML.includes("0.01005 CSD"));
+check(`(1) the offer shows [AGAIN] and the fee (${band.innerHTML.slice(0, 120)})`, band.hidden === false && band.innerHTML.includes(SENTENCES.AGAIN.text) && band.innerHTML.includes("0.01005 CSD"));
+const shown = (to, amount) => band.innerHTML.includes(`${amount} to <code class="addr">${groupedAddr(to)}</code>`);
+check("(1) every recipient in full with its own amount", shown(RCPT, "4 CSD") && shown(RCPT2, "1.5 CSD") && !band.innerHTML.includes("5.5 CSD"));
 check("(1) nothing signed before the click", !calls.includes("signAgain") && asked.length === 0);
 const btn = band.querySelectorAll("[data-again]")[0];
 check("(1) the button carries the txid", btn?.dataset.again === TXID);
@@ -49,13 +53,13 @@ await btn?.onclick?.(); await flush();
 check(`(1) "Sign again" asks signAgain for that txid (${asked.join(",")})`, asked.length === 1 && asked[0] === TXID);
 check("(1) the band goes once no offer is left", band.hidden === true && band.innerHTML === "");
 
-offers = [{ txid: TXID, to: RCPT, amount: 1e8, fee: 1e6, bound: false }];
+offers = [{ txid: TXID, outputs: [{ to: RCPT, value: 1e8 }], fee: 1e6, bound: false }];
 answer = { ok: false, code: "SIGN_AGAIN_REFUSED", reason: "COINS", error: "coins", sighashMatch: false };
 const { renderAgain } = await import("../src/popup/popup-again.ts");
 await renderAgain(); await flush();
 check("(1) an account with no new key reads [AGAIN_UNBOUND]", band.innerHTML.includes(SENTENCES.AGAIN_UNBOUND.text) && !band.innerHTML.includes(SENTENCES.AGAIN.text));
 const b2 = band.querySelectorAll("[data-again]")[0];
-offers = [{ txid: TXID, to: RCPT, amount: 1e8, fee: 1e6, bound: false }];
+offers = [{ txid: TXID, outputs: [{ to: RCPT, value: 1e8 }], fee: 1e6, bound: false }];
 await b2?.onclick?.(); await flush();
 const m = String(byId("msg").textContent || "") + String(byId("msg").innerHTML || "");
 check(`(1) a refused copy reads [AGAIN_COINS] (${m.slice(0, 120)})`, m.includes(SENTENCES.AGAIN_COINS.text));

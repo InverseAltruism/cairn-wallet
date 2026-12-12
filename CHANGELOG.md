@@ -33,11 +33,15 @@
   refused (`INSUFFICIENT`). The send review and the approval window say "From the upgrade, change under 0.0011 CSD is
   added to the fee." once a height is named, and the history row records the fee signed. Below H every transaction is
   built as before.
-- A payment signed in the form before H while H is named, which the network has not mined when it reaches H, is
-  offered on the main screen: "This payment was not mined before the fork. Sign the same payment again with your new
-  key?" ("Sign the same payment again?" for an account with no new key) with its amount and fee, and "Sign again". The
-  copy spends exactly the same coins, so at most one of the two can be mined; with no change moved it is the same
-  transaction in the new form. A new code, `SIGN_AGAIN_REFUSED`, refuses it before H or once a coin is spent. Popup-only.
+- A payment signed in the form before H for one of the last 30 blocks below it, which the network has not mined when
+  it reaches H, is offered on the main screen for about a day (720 blocks): "This payment was not mined before the
+  upgrade. Sign the same payment again with your new key?" ("Sign the same payment again?" for an account with no new
+  key) with every recipient in full, each amount and the fee, and "Sign again". The copy spends exactly the same
+  coins, so at most one of the two can be mined; with no change moved it is the same transaction in the new form. A
+  new code, `SIGN_AGAIN_REFUSED`, refuses it when the network's height is below the upgrade or cannot be read, or once
+  a coin is spent. The offer ends once the copy is sent, once a refusal comes from the payment itself (its coins,
+  outputs or fee), and once a later payment pays its recipient the same amount. Popup-only. The offer is a record in
+  the wallet's own storage; `SECURITY.md` states what that allows and what limits it.
 - The vendored csd-sdk bundle takes csd-tx 0.1.29 and with it the change and output-floor rules from H
   (`LEAST_CHANGE`, `settleChange`, `soleOutputFloor`) and csd-codec's `MIN_OUTPUT_VALUE` and `rulesFeeFloor`. Nothing
   else in the bundle changes; with no fork height named nothing changes in what the wallet signs.

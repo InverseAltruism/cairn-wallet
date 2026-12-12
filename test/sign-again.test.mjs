@@ -4,22 +4,31 @@
 //   (1) a wallet behind a lagging tip (the server's tip at H - 2, the next block in fact H) signs the old form; the
 //       node's rules refuse that transaction from H for an address with a key record. The row keeps the payment: every
 //       coin, the outputs and the fee.
-//   (2) the offer: none while the tip is below H; at H, with the main host not holding it, one offer naming the
-//       amount, the recipient, the fee the copy signs and that the account has a new key; none for a mined row (which
-//       stops being kept) or a pending one.
+//   (2) the offer: none while the tip is below H; at H, with the main host not holding it, one offer naming every
+//       recipient with its amount, the fee the copy signs and that the account has a new key; none for a mined row
+//       (which stops being kept) or a pending one.
 //   (3) Sign again, with a larger coin now listed too: the copy spends exactly the kept coins, has the same outputs
 //       and, with no change moved, the same txid; it is signed in the new form and the node's rules take it at H. The
 //       offer is gone after it.
 //   (4) refusals with nothing submitted: the next block below H (SIGN_AGAIN_REFUSED, HEIGHT), no tip read and a held
-//       tip below H - 1 (HEIGHT, not the caution that asks "Send anyway"), a kept coin no longer listed (COINS), a txid
-//       not kept.
+//       tip below H - 1 (HEIGHT, not the caution that asks "Send anyway"), a txid not kept; a refusal by height keeps
+//       the offer.
 //   (5) an address with no key record and a change of 5,000: the old copy is refused from H for its output; the copy
 //       adds the change to the fee (shown in the offer), spends the same coin, takes its own row, and the old row names
 //       it; the node's rules take it.
 //   (6) nothing is kept with H null, nor for a payment signed from H.
+//   (7) a refusal of the payment itself ends the offer: a kept coin no longer listed (COINS), a payment under the
+//       output floor (BAD_OUTPUTS); nothing submitted, and the next read offers nothing.
+//   (8) the payment made again by hand from H with another coin: no longer offered, and "Sign again" signs nothing; a
+//       payment to another recipient keeps the offer.
+//   (9) a payment is kept only when signed for a block from H - AGAIN_KEEP_BLOCKS (30) to H - 1.
+//  (10) it is offered while the tip is below H + AGAIN_OFFER_BLOCKS (720) and dropped from there.
+//  (11) only a plain payment is kept: a record with a payout signed for H - 1 is not.
 // Mutations (each red, run by hand): nothing kept (`keep` false) (1, 2); the offer from the tip at H - 1 (2); the
 // selection not held to the kept coins (`only` ignored) (3); that and the same-coins check removed (3); the height
-// check of signAgain removed (4); the held-height caution passed through (4).
+// check of signAgain removed (4); the held-height caution passed through (4); againEnds false (7); sentAgainAfter
+// false (8); the keep window removed, or `>` for `>=` (9); the offer window removed (10); the `app.type` check removed
+// (11).
 // Run: npx tsx test/sign-again.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -32,11 +41,12 @@ import { ForkRules } from "../src/core/forkrules.ts";
 import { seedOf } from "../src/core/account.ts";
 import { txid as codecTxid } from "../src/core/csdtx.ts";
 import { deriveKey, parseSigArea, verifyTx, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
-import { keyCommitment } from "../src/vendor/cairnx-spv.js";
+import { keyCommitment, MIN_OUTPUT_VALUE } from "../src/vendor/cairnx-spv.js";
+import { AGAIN_KEEP_BLOCKS, AGAIN_OFFER_BLOCKS } from "../src/core/coinverify.ts";
 
 const { check, done } = checker("a payment not mined before H, signed again:");
 
-const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20), FEE = 1_000_000;
+const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20), OTHER = "0x" + "22".repeat(20), FEE = 1_000_000;
 const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
 const txOf = (j) => ({
   version: j.version, locktime: j.locktime, app: { type: "None" },
@@ -102,7 +112,7 @@ try {
     check("(2) no offer while the tip is below H", (await w.notMinedBeforeH()).length === 0);
     st.tip = H;
     const offers = await w.notMinedBeforeH();
-    check(`(2) at H, not held: one offer (${JSON.stringify(offers)})`, offers.length === 1 && offers[0].txid === sent.txid && offers[0].amount === 400_000_000 && offers[0].to === RCPT && offers[0].fee === FEE && offers[0].bound === true);
+    check(`(2) at H, not held: one offer (${JSON.stringify(offers)})`, offers.length === 1 && offers[0].txid === sent.txid && offers[0].outputs.length === 1 && offers[0].outputs[0].to === RCPT && offers[0].outputs[0].value === 400_000_000 && offers[0].fee === FEE && offers[0].bound === true);
     st.status.set(sent.txid.toLowerCase(), { ok: true, state: "pending" });
     check("(2) a pending row: no offer", (await w.notMinedBeforeH()).length === 0);
 
@@ -117,9 +127,7 @@ try {
     check(`(4) no tip read and a held tip below H - 1: refused HEIGHT, not the held-height caution (${held.code} ${held.reason})`, held.code === "SIGN_AGAIN_REFUSED" && held.reason === "HEIGHT" && r.submits.length === 1);
     w.nameSpvForTest = { heldTip: () => null };
     st.tip = H;
-    st.coins = [a];
-    const gone = await w.signAgain(sent.txid);
-    check(`(4) a kept coin no longer listed: refused COINS, nothing submitted (${gone.code} ${gone.reason})`, gone.code === "SIGN_AGAIN_REFUSED" && gone.reason === "COINS" && r.submits.length === 1);
+    check("(4) a refusal by height keeps the offer", (await w.notMinedBeforeH()).length === 1);
     const none = await w.signAgain("0x" + "77".repeat(32));
     check(`(4) a txid not kept: refused, nothing submitted (${none.code})`, none.code === "SIGN_AGAIN_REFUSED" && r.submits.length === 1);
 
@@ -168,6 +176,75 @@ try {
     const rows = await w.history();
     const old = rows.find((x) => x.txid === sent.txid), fresh = rows.find((x) => x.txid === again.txid);
     check("(5) the copy has its own row with the fee it signed; the old row names it and is no longer kept", again.txid !== sent.txid && fresh?.fee === FEE + 5_000 && old?.signedAgain === again.txid && !old?.again);
+  }
+
+  // (7) a refusal of the payment itself ends the offer.
+  {
+    const a = mkCoin(300_000_000, 7);
+    const st = { tip: H - 2, coins: [a], all: [a], status: new Map() };
+    const { w, r } = await walletOn(st);
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    st.tip = H; st.status.set(sent.txid.toLowerCase(), unknown);
+    st.coins = [];
+    const gone = await w.signAgain(sent.txid);
+    const after = await w.notMinedBeforeH();
+    check(`(7) the kept coin spent: COINS, nothing submitted, and the next read offers nothing (${gone.code} ${gone.reason}; ${after.length})`, gone.code === "SIGN_AGAIN_REFUSED" && gone.reason === "COINS" && r.submits.length === 1 && after.length === 0 && !(await w.history())[0]?.again);
+    const b = mkCoin(300_000_000, 8);
+    const sb = { tip: H - 2, coins: [b], all: [b], status: new Map() };
+    const wb = await walletOn(sb);
+    const small = await wb.w.send(RCPT, MIN_OUTPUT_VALUE - 1, FEE);
+    sb.tip = H; sb.status.set(small.txid.toLowerCase(), unknown);
+    const offered = await wb.w.notMinedBeforeH();
+    const bad = await wb.w.signAgain(small.txid);
+    const then = await wb.w.notMinedBeforeH();
+    check(`(7) a payment under the output floor: offered, refused BAD_OUTPUTS, then offered no more (${offered.length}; ${bad.code}; ${then.length})`, offered.length === 1 && bad.code === "BAD_OUTPUTS" && then.length === 0 && wb.r.submits.length === 1);
+  }
+
+  // (8) the payment made again by hand with another coin, from H: no longer offered, and "Sign again" signs nothing.
+  {
+    const a = mkCoin(300_000_000, 9), big = mkCoin(900_000_000, 10);
+    const st = { tip: H - 2, coins: [a], all: [a, big], status: new Map() };
+    const { w, r } = await walletOn(st);
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    st.tip = H; st.status.set(sent.txid.toLowerCase(), unknown);
+    st.coins = [big, a];
+    const other = await w.send(OTHER, 100_000_000, FEE);
+    check(`(8) a payment to another recipient keeps the offer (${other.ok ? "ok" : other.code})`, other.ok === true && (await w.notMinedBeforeH()).length === 1);
+    const byHand = await w.send(RCPT, 100_000_000, FEE);
+    st.coins = [a];
+    const offers = await w.notMinedBeforeH();
+    const again = await w.signAgain(sent.txid);
+    check(`(8) paid again by hand: no offer, and "Sign again" signs nothing (${byHand.ok ? "ok" : byHand.code}; ${offers.length}; ${again.code}; ${r.submits.length} submits)`, byHand.ok === true && offers.length === 0 && again.ok === false && r.submits.length === 3);
+  }
+
+  // (9) only a payment signed for a block from H - AGAIN_KEEP_BLOCKS to H - 1 is kept.
+  for (const [next, keep] of [[H - AGAIN_KEEP_BLOCKS - 1, false], [H - AGAIN_KEEP_BLOCKS, true]]) {
+    const a = mkCoin(300_000_000, 11);
+    const { w } = await walletOn({ tip: next - 1, coins: [a], all: [a], status: new Map() });
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    check(`(9) signed for block H - ${H - next}: ${keep ? "kept" : "not kept"} (${sent.ok ? "ok" : sent.code})`, sent.ok === true && !!(await w.history())[0]?.again === keep);
+  }
+
+  // (10) offered while the tip is below H + AGAIN_OFFER_BLOCKS; from there the kept payment is dropped.
+  {
+    const a = mkCoin(300_000_000, 12);
+    const st = { tip: H - 2, coins: [a], all: [a], status: new Map() };
+    const { w } = await walletOn(st);
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    st.status.set(sent.txid.toLowerCase(), unknown);
+    st.tip = H + AGAIN_OFFER_BLOCKS - 1;
+    check("(10) at H + 719: offered", (await w.notMinedBeforeH()).length === 1);
+    st.tip = H + AGAIN_OFFER_BLOCKS;
+    const late = await w.notMinedBeforeH();
+    check(`(10) at H + 720: not offered, and no longer kept (${late.length})`, late.length === 0 && !(await w.history())[0]?.again);
+  }
+
+  // (11) only a plain payment is kept: a record with a payout, signed for H - 1, is not.
+  {
+    const a = mkCoin(300_000_000, 13);
+    const { w } = await walletOn({ tip: H - 2, coins: [a], all: [a], status: new Map() });
+    const rec = await w.propose({ domain: "cairnx:v1", payloadHash: "0x" + "cd".repeat(32), uri: "cx:nrenew:abc", expiresEpoch: 9100, fee: 25_000_000, outputs: [{ to: RCPT, value: 100_000_000 }] });
+    check(`(11) a record with a payout below H: not kept (${rec.ok ? "ok" : rec.code})`, rec.ok === true && !(await w.history())[0]?.again);
   }
 
   // (6) nothing kept with H null or from H.

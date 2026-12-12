@@ -43,7 +43,8 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
   return r && typeof r === "object" && typeof r.ran === "boolean" && typeof r.at === "number" && Number.isFinite(r.at) ? { ran: r.ran, at: r.at } : null;
 };
 import type { HintSetEntry } from "./namecache.js";
-import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
+import { TxHistory, histKey, sentAgainAfter, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
+import { AGAIN_OFFER_BLOCKS } from "./coinverify.js";
 import { INCLUSION_READS_MAX } from "./inclusion.js";
 import { mainBase } from "./hosts.js";
 import { SealedClaims, sealKey } from "./claims.js";
@@ -62,6 +63,8 @@ export interface PubAcct { addr: string; label: string; imported?: boolean }
 export const MAX_LABEL = 40;
 /** The saved server as Settings shows it: its origin, what it serves, and whether the user put it first. */
 export type ServerStatus = { origin: string; layout: SavedServer["layout"]; provides: readonly string[]; first: boolean };
+/** A payment notMinedBeforeH offers to sign again: every recipient with its amount, and the fee the copy signs. */
+export type AgainOffer = { txid: string; outputs: { to: string; value: number }[]; fee: number; bound: boolean };
 export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null; pqHeight: number | null }
 
 // An in-memory account: its key + label, plus how it was created; `index` is its
@@ -975,43 +978,56 @@ export class Wallet {
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee), node.spendAtOf(this.rpc, this.spendHeight)); }
 
   // The active account's payments signed in the form before H (node.ts Again) that the main host does not hold once the
-  // tip has reached H, which the popup offers to sign again (signAgain). One tip read and at most INCLUSION_READS_MAX
-  // status reads, newest first; a row found mined is no longer kept. `fee`: the fee the copy signs (node.ts againFee).
-  // `bound`: the account has a key record, so the copy is signed with its new key. Popup-only (not in DAPP_METHODS).
-  async notMinedBeforeH(): Promise<{ txid: string; to: string; amount: number; fee: number; bound: boolean }[]> {
+  // tip has reached H, which the popup offers to sign again (signAgain), until the tip reaches H + AGAIN_OFFER_BLOCKS,
+  // where every kept payment is dropped. One tip read and at most INCLUSION_READS_MAX status reads, newest first; a row
+  // found mined, or paid again by hand (history.ts sentAgainAfter), is no longer kept. `outputs`: every recipient with
+  // its amount; `fee`: the fee the copy signs (node.ts againFee); `bound`: the account has a key record, so the copy is
+  // signed with its new key. Popup-only (not in DAPP_METHODS).
+  async notMinedBeforeH(): Promise<AgainOffer[]> {
     const rpc = this.rpc, addr = this.addr(), k = histKey(addr), h = this.forkRules.view(rpc).h;
     if (h === null) return [];
-    const rows = (await this.hist.history()).filter((r) => r?.again && typeof r.txid === "string").slice(0, INCLUSION_READS_MAX);
-    if (!rows.length) return [];
+    const all = await this.hist.history();
+    const kept = all.filter((r) => r?.again && typeof r.txid === "string");
+    if (!kept.length) return [];
     let t: number;
     try { t = await node.tip(rpc); } catch { return []; } // no tip: no offer this time, the popup asks again on its next open
     if (t < h) return [];
+    const drop = (r: any) => this.hist.annotate(k, r.txid, { again: null });
+    if (t >= h + AGAIN_OFFER_BLOCKS) { for (const r of kept) await drop(r); return []; }
+    const rows: any[] = [];
+    for (const r of kept) if (sentAgainAfter(all, r)) await drop(r); else rows.push(r);
+    const read = rows.slice(0, INCLUSION_READS_MAX);
     const main = mainBase(rpc), binding = this.keyBinding(addr, rpc), bound = typeof binding === "object" && binding !== null;
-    const states = await Promise.all(rows.map((r) => node.txInclusion(main, r.txid)));
-    const offers: { txid: string; to: string; amount: number; fee: number; bound: boolean }[] = [];
-    for (const [i, r] of rows.entries()) {
+    const states = await Promise.all(read.map((r) => node.txInclusion(main, r.txid)));
+    const offers: AgainOffer[] = [];
+    for (const [i, r] of read.entries()) {
       const st = states[i];
-      if (st?.state === "mined") await this.hist.annotate(k, r.txid, { again: null });
+      if (st?.state === "mined") await drop(r);
       else if (st?.state === "unknown" && st.definite === true) {
-        const outs: { to: string; value: number }[] = Array.isArray(r.again.outputs) ? r.again.outputs : [];
+        const outputs = (Array.isArray(r.again.outputs) ? r.again.outputs : []).map((o: any) => ({ to: String(o?.to), value: Number(o?.value) }));
         const fee = node.againFee(r.again);
-        if (fee !== null) offers.push({ txid: r.txid, to: String(outs[0]?.to ?? ""), amount: outs.reduce((s, o) => s + Number(o?.value), 0), fee, bound });
+        if (fee !== null) offers.push({ txid: r.txid, outputs, fee, bound });
       }
     }
     return offers;
   }
   // Signs again, from H, a payment notMinedBeforeH offered: the same coins and outputs (node.ts signAgain). Once a copy
-  // may have reached a host the row is no longer kept; a copy with another txid (its change added to the fee) gets its
-  // own row and the old row names it. Popup-only (not in DAPP_METHODS).
+  // may have reached a host, or a refusal comes from the payment itself (node.ts againEnds), or it was paid again by
+  // hand, the row is no longer kept; a copy with another txid (its change added to the fee) gets its own row and the old
+  // row names it. Popup-only (not in DAPP_METHODS).
   async signAgain(txid: unknown) {
     const ctx = this.captureSigner();
     const id = String(txid).toLowerCase();
-    const row = (await this.hist.history()).find((r) => String(r?.txid).toLowerCase() === id && r?.again);
-    if (!row) return { ok: false, error: "this payment is not kept to be signed again; nothing was signed", sighashMatch: false, code: "SIGN_AGAIN_REFUSED" };
+    const all = await this.hist.history();
+    const row = all.find((r) => String(r?.txid).toLowerCase() === id && r?.again);
+    const notKept = { ok: false, error: "this payment is not kept to be signed again; nothing was signed", sighashMatch: false, code: "SIGN_AGAIN_REFUSED" };
+    if (!row) return notKept;
+    if (sentAgainAfter(all, row)) { await this.hist.annotate(ctx.histKey, row.txid, { again: null }); return notKept; }
     const r = await node.signAgain(this.rpc, row.again, ctx.spender);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to: row.to, amount: row.amount, fee: row.again.fee });
     if (r.txid && r.code !== "SUBMIT_DUPLICATE")
       await this.hist.annotate(ctx.histKey, row.txid, { again: null, ...(r.txid.toLowerCase() !== id ? { signedAgain: r.txid } : {}) });
+    else if (node.againEnds(r)) await this.hist.annotate(ctx.histKey, row.txid, { again: null });
     return r;
   }
 

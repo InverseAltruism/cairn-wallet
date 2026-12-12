@@ -12,7 +12,7 @@ import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
-import { buildAtOf, fromH, ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
+import { buildAtOf, fromH, AGAIN_KEEP_BLOCKS, ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
 import { SIGN_FAILED, signTx, signableLocktime, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
 import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
 import { heightOf } from "./chainbound.js";
@@ -366,9 +366,10 @@ async function assembleValueTx(
   if (outs.length === 0) return { ok: false, error: opts.emptyError ?? "tx would have no outputs", sighashMatch: false, code: "NO_OUTPUTS" };
   const r = await signSubmit(rpc, spender, spendAt, sv.inputs, outs, app, opts.beforeSign, pq ? settled.fee : undefined);
   const paid = settled.fee !== fee && r.txid ? { fee: settled.fee } : {};
-  // Signed in the form before H while H is named: the payment is kept so that it can be signed again from H with the
-  // same coins if it is not mined before H (signAgain). Only a plain payment: a record's validity depends on its height.
-  const keep = !pq && spendAt.h !== null && app.type === "None" && outputs.length > 0 && r.txid;
+  // Signed in the form before H, its next block within AGAIN_KEEP_BLOCKS below H: the payment is kept so that it can be
+  // signed again from H with the same coins if it is not mined before H (signAgain). Only a plain payment: a record's
+  // validity depends on its height, and signAgain signs a payment alone.
+  const keep = !pq && spendAt.h !== null && spendAt.next !== null && spendAt.next >= spendAt.h - AGAIN_KEEP_BLOCKS && app.type === "None" && outputs.length > 0 && r.txid;
   const kept: { again?: Again } = keep && spendAt.h !== null
     ? { again: { h: spendAt.h, inputs: sv.inputs.map((i) => opKey(i.txid, i.vout)), total: sv.total, outputs: outputs.map((o) => ({ to: o.scriptPubkey, value: o.value })), fee } }
     : {};
@@ -378,7 +379,15 @@ async function assembleValueTx(
 const sameCoins = (sv: { inputs: SelectedInput[]; total: number }, again: { inputs: ReadonlySet<string>; total: number }): boolean =>
   sv.total === again.total && sv.inputs.length === again.inputs.size && sv.inputs.every((i) => again.inputs.has(opKey(i.txid, i.vout)));
 const AGAIN_COINS = { code: "SIGN_AGAIN_REFUSED", reason: "COINS" as const, error: "this payment's coins are spent or no longer listed as they were, so it cannot be signed again; nothing was signed" };
-const AGAIN_HEIGHT = { code: "SIGN_AGAIN_REFUSED", reason: "HEIGHT" as const, error: "the network has not passed the upgrade height yet, so this payment is not signed again; nothing was signed" };
+const AGAIN_HEIGHT = { code: "SIGN_AGAIN_REFUSED", reason: "HEIGHT" as const, error: "the network's height read now is below the upgrade height or could not be read, so this payment is not signed again; nothing was signed" };
+// The refusals of signAgain that come from the kept payment itself (its coins, outputs or fee), which no later attempt
+// changes; any other (a read that failed, the height, the key, a lock, a server's answer) may pass later.
+const OF_THE_PAYMENT: ReadonlySet<string> = new Set(["BAD_OUTPUTS", "BAD_FEE", "FEE_TOO_LOW", "FEE_CAP", "ZERO_ADDR_REFUSED", "NO_OUTPUTS", "INSUFFICIENT"]);
+/** Whether `r`, an answer of signAgain, is a refusal a later attempt would meet again (test/sign-again.test.mjs (7)). */
+export function againEnds(r: SubmitResult): boolean {
+  if (r.ok || r.txid) return false;
+  return (r.code === "SIGN_AGAIN_REFUSED" && r.reason === "COINS") || OF_THE_PAYMENT.has(String(r.code));
+}
 
 /** The fee signAgain signs for `again` with the next block at or above H: the fee asked, with change under csd-tx
  *  LEAST_CHANGE added to it (settleChange); null where the kept numbers do not make a payment it would sign. */

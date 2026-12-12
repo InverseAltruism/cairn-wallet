@@ -15,6 +15,13 @@ export const histKey = (addr: string) => "txHistory:" + addr;
 // mined; past this an unlisted fill no longer refuses the next one, so a fill that never landed cannot block the offer
 // for good.
 export const OWN_FILL_INDEX_WAIT_MS = 30 * 60_000;
+/** Whether a send listed before the kept row `kept` in `rows` (a history, newest first; `kept` one of its rows; node.ts
+ *  Again) pays its first recipient its amount: the payment was made again by hand, so the kept one is no longer offered
+ *  to be signed again (Wallet.notMinedBeforeH). */
+export function sentAgainAfter(rows: readonly any[], kept: any): boolean {
+  const to = String(kept?.to ?? "").toLowerCase(), i = rows.indexOf(kept);
+  return rows.slice(0, Math.max(0, i)).some((x) => x?.type === "send" && x.txid !== kept?.txid && String(x.to ?? "").toLowerCase() === to && Number(x.amount) === Number(kept?.amount));
+}
 // When this wallet last submitted a row's transaction: its first record (`ts`) or a later submit of the same txid
 // (`resent`). Only recentFillsOf reads it; `ts` stays the first record's time.
 const lastSent = (x: any): number => Math.max(Number(x?.ts) || 0, Number(x?.resent) || 0);

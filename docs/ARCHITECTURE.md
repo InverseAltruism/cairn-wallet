@@ -456,10 +456,14 @@ tx, in this order:
    asked output selects for the fee plus `soleOutputFloor`, its change being its one output, and the merge refuses a
    merged coin under it; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the signed bytes before
    anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs). A plain payment
-   signed in the form before H while H is named keeps its coins, outputs and fee on its history row (`again`); once
-   the tip reaches H and the main host does not hold it, the popup offers to sign it again (`Wallet.notMinedBeforeH`,
-   `node.ts` `signAgain`), which spends exactly those coins and refuses `SIGN_AGAIN_REFUSED` otherwise, so the two
-   copies cannot both be mined (test/sign-again.test.mjs). Then `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
+   signed in the form before H for one of the last `AGAIN_KEEP_BLOCKS` (30) blocks below H keeps its coins, outputs
+   and fee on its history row (`again`); once the tip reaches H and the main host does not hold it, the popup offers
+   to sign it again (`Wallet.notMinedBeforeH`, `node.ts` `signAgain`, every recipient in full), which spends exactly
+   those coins and refuses `SIGN_AGAIN_REFUSED` otherwise, so the two copies cannot both be mined. The row stops
+   being kept when it is mined, when a copy may have reached a host, when a refusal comes from the payment itself
+   (`againEnds`: its coins, outputs or fee), when a later send pays its first recipient its amount
+   (`history.ts` `sentAgainAfter`), and for every kept row once the tip reaches H + `AGAIN_OFFER_BLOCKS` (720)
+   (test/sign-again.test.mjs). Then `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
    read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear; a node's `code`,
    `duplicate`, `conflict` or `node_price`, decides over its text, test/submit-node-code.test.mjs) and the outcome
    by `decideSubmit`: sent at the first acceptance, else once every host answered (after the main host's refusal the
