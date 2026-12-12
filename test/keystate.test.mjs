@@ -31,9 +31,9 @@
 // lowest tip taken (4); the dispute check dropped (5); the waiting records of the first node only, the K filter on them
 // dropped, the mined filter dropped (6); a missing indexer read as an empty history, B among the explorer hosts (7);
 // `>= k` for `=== k`, the height below K not checked, the unreadable rows not read, the locktime check of every record
-// or the missing record of an uncut list dropped, the binds override dropped, indexerKeyCounts dropped (8); a read
-// with no answer kept as unbound, the K of an entry not compared, a loopback read written, the stored lookup not
-// lower-cased (11); the binding height not checked on either route, the index key taken on its txid alone, a null key
+// dropped, a cut list with no binding record taken as evidence, the binds override dropped, indexerKeyCounts dropped
+// (8); a read with no answer kept as unbound, the K of an entry not compared, a loopback read written, the stored
+// lookup not lower-cased (11); the binding height not checked on either route, the index key taken on its txid alone, a null key
 // beside a binding record taken, the key field not required on either route (12).
 // Run: npx tsx test/keystate.test.mjs   (offline)
 // routes the second host itself
@@ -210,6 +210,14 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   const within = idxBody({ tip: TIP + 5, key: keyAt(C2, id("a9"), 175_900), records: [rec(C1, T1, 175_400, false, K), rec(C2, id("a9"), 175_900, true, K)], cut: true });
   const { s: inside } = await read(both(nodeBody(), within));
   check(`(8) honest path: a cut list carrying its key's binding record: the key taken (${inside.key.kind} ${inside.key.commitment})`, inside.key.kind === "bound" && inside.key.commitment === C2);
+  // Each rule of indexerKeyCounts alone: a list whose key's binding record is right but beside it a record with no
+  // locktime; and a cut list of records none of which binds, with a key.
+  const missingLock = idxBody({ tip: TIP + 5, key: keyAt(C2, id("a9"), 175_900), records: [rec(C1, T1, 175_100, false, false), rec(C2, id("a9"), 175_900, true, K)] });
+  const { s: nl } = await read(both(nodeBody(), missingLock));
+  check(`(8) an index ahead whose key's binding record carries K, beside a listed record with no locktime: its key not taken (${nl.key.kind})`, nl.key.kind === "unbound" && nl.tip === TIP);
+  const noBind = idxBody({ tip: TIP + 5, key: keyAt(C2, id("a9"), 175_900), records: [rec(C1, T1, 175_100, false, K)], cut: true });
+  const { s: nb } = await read(both(nodeBody(), noBind));
+  check(`(8) an index ahead with a key and a cut list in which no record binds: its key not taken (${nb.key.kind})`, nb.key.kind === "unbound" && nb.tip === TIP);
 }
 
 // (12) what the signer may take: a binding mined from K at or below the tip of its answer; the indexer's only with the

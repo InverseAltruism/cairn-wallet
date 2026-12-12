@@ -32,7 +32,7 @@
   next one signs with the new key. An index that could not read the account's records counts for nothing, and so
   does an answer that leaves its key out, names a key mined below K or above its own tip, or (an index) names a key
   its list does not show recorded. With a node on this computer as the RPC the key state is that node's alone, and
-  Cairn's servers are asked nothing for it. A payment from H whose server setting changed while it was being prepared
+  Cairn's servers are asked nothing for it. A payment from H whose RPC changed while it was being prepared
   is not signed ("This payment could not be signed, so nothing was sent.").
   No height is named yet, so nothing is read and nothing changes today. A reset deletes the kept key states.
 - The wallet signs only a transaction whose locktime is 0, which every transaction it builds carries; another is

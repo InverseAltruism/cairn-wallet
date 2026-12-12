@@ -13,14 +13,19 @@
 //   (4) a read that gives no answer that counts (the node under another K) keeps what the last read gave; reset
 //       forgets it.
 //   (5) a spend keeps the RPC it was built with: overtaken by a change of RPC it signs nothing (SIGN_FAILED) and asks
-//       Cairn's hosts for no key; with the RPC unchanged a node on this computer's binding signs, read on that node.
-//   (6) a read asked while one for the address runs is folded into one more read after it, never dropped.
+//       Cairn's hosts for no key; with the RPC unchanged a node on this computer's binding signs, read on that node;
+//       below H the same change of RPC refuses nothing (the refusal is from H only).
+//   (6) a read asked while one for the address runs is folded into one more read after it, never dropped; the
+//       folded read runs on the wallet's RPC of its moment (a change of RPC in between sends it to the new RPC), and
+//       not at all once the wallet locked (no request after the lock, nothing kept).
 //   (7) the node's refusal of an old-key spend (its code `old_key`) is its own reason, OLD_KEY, and starts another
 //       key state read at once: with the spend's own read unanswered, the next send signs with the key it gives.
 // Mutations (each red, run by hand): "unknown" refused, or signed as bound with no commitment, in signer.ts (1); the
 // spend's read not started, or started only for an unread or unbound state (1); syncSpv not reading the key state
-// (2); reset keeping the stored key (4); the spend's key lookup on the wallet's current RPC, the change of RPC not
-// refused (5); a read asked during another dropped (6); the keyRefused hook not called (7).
+// (2); reset keeping the stored key (4); the change of RPC not refused, and the refusal at every height (5) (the
+// spend's key lookup on the wallet's current RPC passes alone and is red only with the refusal dropped as well); a read
+// asked during another dropped, the folded read on the first read's RPC and signal, the folded read although locked
+// (6); the keyRefused hook not called (7).
 // Run: npx tsx test/sign-keystate.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -192,6 +197,52 @@ try {
       const f = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
       check(`(5) honest path: the RPC unchanged, the local node's binding signs in the new form (${r.ok ? "ok" : r.code}), key reads on that node only (${keyReads.slice(n0).join(", ")})`, r.ok === true && f?.form === "new" && keyCommitment(hex(f.pub)).toLowerCase() === mine.c && cairn.length === 0 && keyReads.slice(n0).every((u) => u === `${LOCAL}/key/${addr}`));
     }
+  }
+  // (5) below H: the same move of the RPC during the coin read refuses nothing; the spend signs in the old form.
+  {
+    const { w, s, addr } = await walletAt({ tip: H - 10, key: () => null });
+    await w.setRpc(LOCAL);
+    let release = null;
+    const held = new Promise((r) => { release = r; });
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { if (String(url).includes("/utxos/")) await held; return inner(url, init); };
+    const spend = w.send(RCPT, 5e8, 1e6);
+    await new Promise((r) => setTimeout(r, 20));
+    await w.setRpc(DEFAULT_RPC);
+    release();
+    const r = await spend;
+    check(`(5) honest path below H: the RPC moved during the coin read and the spend goes (${r.ok ? "ok" : r.code}), old form, one submit (${s.submits.length})`, r.ok === true && s.submits.length === 1 && areasOf(s.submits[0]).every((a) => a.length === 99) && !!addr);
+  }
+  // (6) the folded read after a lock: the read in flight is held, another is folded behind it, the wallet locks; when
+  // the first read ends, no further request goes out and nothing is kept.
+  {
+    let gate = null, open = null;
+    const { w, addr, keyReads, store } = await walletAt({ tip: H - 1, key: () => null, hold: () => gate });
+    gate = new Promise((r) => { open = r; });
+    w.syncSpv(); await w.forkRulesRun;
+    await new Promise((r) => setTimeout(r, 20));
+    w.syncSpv(); await w.forkRulesRun;
+    await new Promise((r) => setTimeout(r, 20));
+    const before = keyReads.length;
+    await w.lock();
+    open(); gate = null;
+    await w.keyStateRun;
+    check(`(6) locked with a read folded: no request after the lock (${before} then ${keyReads.length}), nothing kept (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, before === 1 && keyReads.length === 1 && (await store.get(KEY_STATES_KEY))?.[addr] === undefined);
+  }
+  // (6) the folded read after a change of RPC: the read in flight is on Cairn's RPC, the RPC moves to a node on this
+  // computer, and the folded read goes there.
+  {
+    let gate = null, open = null;
+    const { w, addr, keyReads } = await walletAt({ tip: H - 1, key: () => null, hold: () => gate });
+    gate = new Promise((r) => { open = r; });
+    w.syncSpv(); await w.forkRulesRun;
+    await new Promise((r) => setTimeout(r, 20));
+    w.syncSpv(); await w.forkRulesRun;
+    await new Promise((r) => setTimeout(r, 20));
+    await w.setRpc(LOCAL);
+    open(); gate = null;
+    await w.keyStateRun;
+    check(`(6) the RPC moved with a read folded: the folded read goes to the new RPC (${keyReads.join(", ")})`, keyReads.length === 2 && keyReads[0] === `${A1.origin}/api/rpc/key/${addr}` && keyReads[1] === `${LOCAL}/key/${addr}`);
   }
   // (6) a read asked while one runs is not dropped: the popup's read in flight saw no key, the account is bound, and the
   // spend's read runs after it, so the next send has the key.

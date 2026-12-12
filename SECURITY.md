@@ -805,7 +805,7 @@ wrong, within this wallet's own keys: the key state (`src/core/keystate.ts`) tak
 among the answers that count, so one host it asks (a Cairn node, the saved server when asked, an index whose key
 counts) can make an address read as unbound or bound to another commitment by naming a higher tip. The signer then
 signs with the curve key or with a key of this wallet's own phrase whose commitment matches, checked before anything
-is sent; a key it does not make is `KEY_NOT_FOUND`, after a search of 20 keys (about 6 s). Each case ends in a
+is sent; a key it does not make is `KEY_NOT_FOUND`, after a search of 20 keys, which takes seconds. Each case ends in a
 refusal with nothing moved, for as long as that host's answer stands; every spend from H reads the key state again.
 A host that names a commitment one of this wallet's own keys makes (seen in a waiting record or one that does not
 count) gets a new-form payment the network refuses now and may take once the address is bound to that key: the
