@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- New key: a pause on new keys (Cairn's servers disagreeing on the heights, or naming another height for new keys
+  too late to take it) is kept with the stored heights, so it lasts across a restart of the wallet's background
+  process until the servers agree again; before, a new background process in the same unlock offered the key again.
+- New key: a record past its expiry reads "not added in time" only when a read of the account's key names none; with
+  no answer it stays waiting, and nothing more is signed for it. A record read back as set refuses another.
+- New key: a record whose sending was unclear can be added again at once with the same coins, so at most one of the
+  two is mined; if one of its coins is no longer listed it waits. New line [BIND_UNCLEAR].
+- Drafts for the owner's sign-off: the new key's offer and explain lines say that only an account with a new key is
+  spent with it from the fork height, and the privacy policy names the key reads when a key is added and after a
+  payment refused for the old key.
+
 - New key for an account (popup only, no page method): once the height key records count from (K) is named and the
   headers the wallet checked reach it, Settings and the main screen offer to add the account's new key, made from the
   recovery phrase for the account's address, until the fork height. The wallet first reads whether the account has

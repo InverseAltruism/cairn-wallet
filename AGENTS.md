@@ -80,7 +80,8 @@ Signing and funds:
   (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 but its own key record, which
   carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`binding.ts`) is
   popup-only, takes no commitment, topic or locktime from the popup, is offered only from a verified tip at K below
-  H, one per address at a time, and an expired one is made again on the same inputs, never sent again
+  H, one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
+  expired one is made again on the same inputs, never sent again
   (test/binding.test.mjs).
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,

@@ -7,8 +7,8 @@
 //   (4) a lookup no server answered: [BIND_LOOKUP] with [Try again] and [Continue anyway]; only the second click sends
 //       the acknowledgement; another key waiting: [BIND_OTHER_WAITING] and [Add mine anyway] likewise; servers naming
 //       different keys: [BIND_DISPUTED] with [Try again] alone.
-//   (5) waiting, set, expired and the servers' disagreement each show their line in Settings; expired offers [Add it
-//       again].
+//   (5) waiting, set, expired and the servers' disagreement each show their line in Settings; expired, and a record
+//       whose submit was unclear, offer [Add it again]; a record sent and waiting offers nothing.
 // Run: npx tsx test/binding-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -67,7 +67,7 @@ await again();
 made.length = 0;
 await again();
 await button("Set up").click(); await flush();
-check(`(3) [Set up] opens the sheet with the explain lines (${byId("bind-text").innerHTML.slice(0, 30)})`, byId("bind-form").hidden === false && byId("bind-text").innerHTML.includes("From height 180,000") && byId("bind-text").innerHTML.includes("The first key you add counts") && byId("btn-bind-go").textContent === "Continue");
+check(`(3) [Set up] opens the sheet with the explain lines (${byId("bind-text").innerHTML.slice(0, 30)})`, byId("bind-form").hidden === false && byId("bind-text").innerHTML.includes("Once added, from height 180,000") && byId("bind-text").innerHTML.includes("The first key you add counts") && byId("btn-bind-go").textContent === "Continue");
 await byId("btn-bind-go").click(); await flush();
 check(`(3) [Continue] asks the checks for the account shown (${JSON.stringify(asked.at(-1))}) and shows the key and the fee`, asked.at(-1)?.[0] === "check" && asked.at(-1)[1] === ME && line("bind-note") === "BIND_CONFIRM" && byId("bind-note").textContent.startsWith("New key 0x1a2b...9f0e. Fee 0.25 CSD.") && byId("btn-bind-go").textContent === "Add key");
 await byId("btn-bind-go").click(); await flush();
@@ -92,11 +92,12 @@ await button("Set up").click(); await flush();
 await byId("btn-bind-go").click(); await flush();
 check(`(4) servers naming different keys: [BIND_DISPUTED] (${line("bind-note")}), [Try again] and no [Continue anyway]`, line("bind-note") === "BIND_DISPUTED" && !!button("Try again") && !button("Continue anyway"));
 // (5)
-for (const [v, key] of [[{ ...OFFER, state: "waiting" }, "BIND_WAITING"], [{ state: "set", h: 180_000 }, "BIND_DONE"], [{ ...OFFER, state: "expired" }, "BIND_EXPIRED"], [{ state: "closed", why: "paused", k: 175_000, host: "https://clarvis.cairn-substrate.com" }, "BIND_PAUSED"], [{ state: "closed", why: "paused-k", k: 175_000, host: null }, "BIND_PAUSED_K"]]) {
+for (const [v, key] of [[{ ...OFFER, state: "waiting" }, "BIND_WAITING"], [{ ...OFFER, state: "waiting", unclear: true }, "BIND_UNCLEAR"], [{ state: "set", h: 180_000 }, "BIND_DONE"], [{ ...OFFER, state: "expired" }, "BIND_EXPIRED"], [{ state: "closed", why: "paused", k: 175_000, host: "https://clarvis.cairn-substrate.com" }, "BIND_PAUSED"], [{ state: "closed", why: "paused-k", k: 175_000, host: null }, "BIND_PAUSED_K"]]) {
   view = v; made.length = 0;
   await again();
   check(`(5) ${v.state}${v.why ? " " + v.why : ""}: Settings shows [${key}] (${line("bind-box")})`, line("bind-box") === key);
-  if (key === "BIND_EXPIRED") check("(5) expired offers [Add it again]", !!button("Add it again"));
+  if (key === "BIND_EXPIRED" || key === "BIND_UNCLEAR") check(`(5) ${key} offers [Add it again]`, !!button("Add it again"));
+  if (key === "BIND_WAITING") check("(5) a record sent and waiting offers no button", !button("Add it again") && !button("Set up"));
   if (key === "BIND_PAUSED") check(`(5) the servers' line names the host (${byId("bind-box").textContent.slice(0, 60)})`, byId("bind-box").textContent.includes("(clarvis.cairn-substrate.com differs)"));
 }
 view = { state: "none" };

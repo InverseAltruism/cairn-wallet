@@ -789,8 +789,9 @@ line that it cannot change CairnX names, tokens or offers.
 The one record in `csd.key` the wallet signs is its own, from the popup only (`src/core/binding.ts`; no page method
 reaches it): the kind-2 key of the account's address made from the vault's recovery phrase, its commitment made inside
 the background process and never taken from the popup or a server. A key record counts only when its transaction's
-locktime is K, the height key records count from, so this record carries K, the release's or the one Cairn's machines
-agree on, never one server's answer alone; it is the one transaction the signer signs with a locktime other than 0
+locktime is K, the height key records count from, so this record carries K: the release's, the one Cairn's machines
+agree on (never one of their servers' answer alone), or, with a node on this computer set as the RPC, that node's
+answer alone; it is the one transaction the signer signs with a locktime other than 0
 (`signer.ts` `signableLocktime`). It is offered from the light client's verified tip at K up to the block before the
 switch-on height, expires about a day after it is signed, and one that expires unmined is made again on the same coins
 while they are unspent, so that at most one of the two is mined.

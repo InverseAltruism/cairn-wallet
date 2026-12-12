@@ -20,7 +20,8 @@
 //   (9) a later disagreement pauses binding offers and leaves the kept H in the view (a spend measures its next block
 //       against it, in dispute or not: test/sign-form.test.mjs (10)); one host answering alone is no disagreement; a
 //       read no host answers, or one machine answers alone, leaves the disagreement standing; only an agreement
-//       lifts it.
+//       lifts it. The disagreement and the pause for another K are kept with the pair, so a new worker on the store
+//       keeps them (8), (9).
 //  (10) the Wallet: the rules read at most once per unlock and once every 10 minutes, across worker restarts too (the
 //       gate in the session store; the gate, setter and reset checks run in memory and in the session store), none
 //       while locked, at once after a server change (setRpc, setServer, setServerFirst, removeServer) and after a
@@ -320,7 +321,10 @@ const NAMED = { h: 180_000, k: 175_000 };
     const moved = await fr.refresh(DEFAULT_RPC);
     const v = fr.view(DEFAULT_RPC);
     check(`(8) next block ${next} (one host's), at or above the kept K: another K pauses offers (offer K ${fr.offerK(DEFAULT_RPC)}, paused ${v.kPaused}) and changes nothing else (H ${v.h}, K ${v.k}, moved ${moved}, stored ${JSON.stringify(await store.get(FORK_RULES_KEY))})`,
-      fr.offerK(DEFAULT_RPC) === null && v.kPaused && v.h === 180_000 && v.k === 175_000 && moved === false && JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }));
+      fr.offerK(DEFAULT_RPC) === null && v.kPaused && v.h === 180_000 && v.k === 175_000 && moved === false && JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000, kPaused: true }));
+    const next1 = new ForkRules(store, { hosts: () => [A1, A2, B] });
+    await next1.load();
+    check(`(8) a new worker on the store keeps the pause for another K (offer K ${next1.offerK(DEFAULT_RPC)}, paused ${next1.view(DEFAULT_RPC).kPaused})`, next1.offerK(DEFAULT_RPC) === null && next1.view(DEFAULT_RPC).kPaused === true);
   }
   {
     const store = await kept();
@@ -333,6 +337,9 @@ const NAMED = { h: 180_000, k: 175_000 };
     answer = ok(rules({ next: 175_500 }));
     await fr.refresh(DEFAULT_RPC);
     check(`(8) honest path: the hosts naming the kept K again lift the pause in the same worker (paused ${fr.view(DEFAULT_RPC).kPaused}, offer K ${fr.offerK(DEFAULT_RPC)})`, !fr.view(DEFAULT_RPC).kPaused && fr.offerK(DEFAULT_RPC) === 175_000);
+    const after = new ForkRules(store, { hosts: () => [A1, A2, B] });
+    await after.load();
+    check(`(8) honest path: once lifted, the stored record holds no pause and a new worker offers the kept K (${JSON.stringify(await store.get(FORK_RULES_KEY))}, offer K ${after.offerK(DEFAULT_RPC)})`, JSON.stringify(await store.get(FORK_RULES_KEY)) === JSON.stringify({ v: 1, h: 180_000, k: 175_000 }) && after.offerK(DEFAULT_RPC) === 175_000);
   }
   {
     const store = await kept();
@@ -364,7 +371,13 @@ const NAMED = { h: 180_000, k: 175_000 };
   const { fr: one } = reader(store, { [A1.origin]: ok(rules()) });
   await one.load();
   await one.refresh(DEFAULT_RPC);
-  check(`(9) only the main host answering: the kept H (${one.view(DEFAULT_RPC).h}), offers stand`, one.view(DEFAULT_RPC).status.kind === "short" && one.view(DEFAULT_RPC).h === 180_000 && one.offerK(DEFAULT_RPC) === 175_000);
+  check(`(9) a new worker on the store keeps the disagreement, before any read and after one where only the main host answers: the kept H (${one.view(DEFAULT_RPC).h}), offers paused (${one.offerK(DEFAULT_RPC)})`, one.view(DEFAULT_RPC).status.kind === "differs" && one.view(DEFAULT_RPC).h === 180_000 && one.offerK(DEFAULT_RPC) === null);
+  const calm = memoryStore();
+  await calm.set(FORK_RULES_KEY, { v: 1, h: 180_000, k: 175_000 });
+  const { fr: alone } = reader(calm, { [A1.origin]: ok(rules()) });
+  await alone.load();
+  await alone.refresh(DEFAULT_RPC);
+  check(`(9) honest path: with no disagreement kept, only the main host answering is no disagreement (${alone.view(DEFAULT_RPC).status.kind}), offers stand (${alone.offerK(DEFAULT_RPC)})`, alone.view(DEFAULT_RPC).status.kind === "short" && alone.offerK(DEFAULT_RPC) === 175_000);
   // A read no host answers changes nothing read before: the disagreement stands, offers stay paused.
   let replies = { [A1.origin]: ok(rules({ h: 185_000 })), [A2.origin]: ok(rules()) };
   const n = net({});

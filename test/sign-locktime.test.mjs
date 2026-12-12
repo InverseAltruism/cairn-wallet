@@ -12,7 +12,8 @@
 //       binding's; a transaction that is no key record with K; a record whose locktime is not the binding's K. Paired:
 //       the binding's own record with K signs, through signTx and through the engine (node.ts keyRecord), the spender
 //       asked once.
-// RED-FIRST: drop the check in signTx and (1) fails; drop the one in signSubmit and (2) fails (signTx still refuses, but
+//   (5) the key record's vector with K 700: 279 bytes, txid and sighash through the wallet's codec and signTx.
+// RED-FIRST: the record's text not checked in isOwnKeyRecord and (4) fails; drop the check in signTx and (1) fails; drop the one in signSubmit and (2) fails (signTx still refuses, but
 // after the spender derived its key); let signableLocktime take any locktime with a record, or any record with K, and
 // (4) fails.
 // Run: npx tsx test/sign-locktime.test.mjs   (offline)
@@ -24,7 +25,8 @@ import { mkCoin, txReply } from "./_coin.ts";
 import { PRIV } from "./helpers/fillworld.mjs";
 import { SIGN_FAILED, curveSigner, signTx, signableLocktime } from "../src/core/signer.ts";
 import { KEY_RECORD_TEXT } from "../src/core/keyrecord.ts";
-import { addrFromPriv } from "../src/core/csdtx.ts";
+import { addrFromPriv, serialize, sighash, txid } from "../src/core/csdtx.ts";
+import { bytesToHex } from "@noble/hashes/utils";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
 
@@ -82,6 +84,7 @@ const txAt = (locktime) => ({ version: 1, locktime, app: { type: "None" }, input
     ["a record with K and a commitment not the binding's", record(K, theirs), own],
     ["a transaction that is no key record, with K", { ...txAt(K) }, own],
     ["a Propose in another topic with K", record(K, mine, "cairn:v1"), own],
+    ["the binding's record with another text", { ...record(K), app: { ...record(K).app, uri: "slh-dsa-sha2-128f" } }, own],
     ["the binding's record with another locktime", record(K + 1), own],
   ];
   for (const [name, tx, o] of cases) {
@@ -105,5 +108,23 @@ const txAt = (locktime) => ({ version: 1, locktime, app: { type: "None" }, input
   const ok = await node.keyRecord(DEFAULT_RPC, { own, expiresEpoch: 1357, fee: 25_000_000 }, spender);
   const body = submits[0] ? JSON.parse(submits[0]).tx : null;
   check(`(4) honest: the engine signs the binding's record (${ok.ok ? "ok" : ok.code}) with locktime ${body?.locktime}, the spender asked once`, ok.ok === true && derived === 1 && body.locktime === K && body.app.Propose?.domain === "csd.key");
+}
+// (5) the key record's vector with K 700 (the design's binding transaction, shared with the node's own test): the
+// wallet's codec and signTx give its 279 bytes, txid and sighash, and it signs only with the binding's record.
+{
+  const WHOLE_TX_700 = "01000000010000000000000011111111111111111111111111111111111111111111111111111111111111110000000063000000000000004042c86fbc75f233f1ddc6c20ac16aa22df257f32a4b7a7ec1714b72579e972f73232f86e5002c99db8c2c8813818760c1c30d264eac1430a562d78b42e11381b6210279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980100000000000000c068780400000000751e76e8199196d454941c45d1b3a323f1433bd6bc0200000100000007000000000000006373642e6b65791dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda1100000000000000736c682d6473612d736861322d313238738096980000000000";
+  const priv = "0x" + "00".repeat(31) + "01", author = "0x751e76e8199196d454941c45d1b3a323f1433bd6";
+  const commitment = "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda";
+  const own = { k: 700, commitment };
+  const make = () => ({ version: 1, locktime: 700, app: { type: "Propose", domain: "csd.key", payloadHash: commitment, uri: KEY_RECORD_TEXT, expiresEpoch: 10_000_000 },
+    inputs: [{ prevTxid: "0x" + "11".repeat(32), vout: 0, scriptSig: "0x" }], outputs: [{ value: 75_000_000, scriptPubkey: author }] });
+  const tx = make();
+  check("(5) the vector's author is the key 1's address", addrFromPriv(priv) === author);
+  check(`(5) txid ${txid(tx).slice(0, 10)} and sighash ${sighash(tx).slice(0, 10)} of the vector`, txid(tx) === "0x9a69f45948192e780f331d0fb7d3c7264a0b3063c8befdd2ee70a279b688a80f" && sighash(tx) === "0xafcdf3fa7dadf0bcde1ce900e23e3d607da7346c3d42e59205e8cb4ae727110e");
+  const r = signTx(tx, { signer: curveSigner(priv), commitment: null }, own);
+  const bytes = bytesToHex(serialize(tx));
+  check(`(5) signed with the binding's record, ${bytes.length / 2} bytes byte for byte`, r === null && bytes === WHOLE_TX_700);
+  const bare = make();
+  check("(5) the same transaction with no record of the binding: SIGN_FAILED", signTx(bare, { signer: curveSigner(priv), commitment: null })?.code === SIGN_FAILED.code && bare.inputs[0].scriptSig === "0x");
 }
 done("sign-locktime");

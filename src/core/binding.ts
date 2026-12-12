@@ -23,16 +23,18 @@ export const BIND_FEE = MIN_FEE_PROPOSE;
 /** The least change a record leaves before H: its change is its one output. */
 export const BIND_LEAST = 1;
 
-/** A record this wallet sent: its K, commitment, txid (the transaction without its signatures), expiry and inputs. */
-type Kept = { v: 1; k: number; commitment: string; txid: string; expiresEpoch: number; inputs: string[]; done?: true };
+/** A record this wallet sent: its K, commitment, txid (the transaction without its signatures), expiry and inputs;
+ *  `unclear` when no server accepted it and one may hold it (SUBMIT_MAYBE_INFLIGHT). */
+type Kept = { v: 1; k: number; commitment: string; txid: string; expiresEpoch: number; inputs: string[]; done?: true; unclear?: true };
 
 /** What the popup shows for the open account. closed: nothing can be offered (`why`); none: nothing of this slice to
  *  show (an imported key or no phrase, from H, or a key this wallet did not send); offer; waiting: this wallet's record
- *  is sent and not yet 6 deep; expired: it was not mined in time; set: it is 6 deep. */
+ *  is sent and not yet 6 deep (`unclear`: no server accepted it, so it may be made again on the same inputs); expired:
+ *  it was not mined in time; set: it is 6 deep. */
 export type BindingView =
   | { state: "closed"; why: "k-unknown" | "paused" | "paused-k" | "below-k"; k: number | null; host: string | null }
   | { state: "none" }
-  | { state: "offer" | "waiting" | "expired"; h: number; k: number; fee: number; least: number }
+  | { state: "offer" | "waiting" | "expired"; h: number; k: number; fee: number; least: number; unclear?: true }
   | { state: "set"; h: number };
 
 /** The account a binding is for, captured before the flow's first await (wallet.ts captureSigner). */
@@ -59,13 +61,14 @@ export interface BindingIo {
 const refusal = (code: string, error: string, reason?: "DISPUTED"): BindRefusal => ({ ok: false, code, error, sighashMatch: false, ...(reason ? { reason } : {}) });
 const CLOSED = () => refusal("BINDING_CLOSED", "a new key cannot be added for this account now; nothing was signed");
 const CHECK_FAILED = () => refusal("BINDING_CHECK_FAILED", "the new key did not pass the wallet's checks; nothing was signed");
+const WAITING = () => refusal("BINDING_WAITING", "a new key for this account is waiting to be mined; nothing was signed");
 const HASH = /^0x[0-9a-f]{64}$/;
 const obj = (x: unknown): Record<string, unknown> | null => (x !== null && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
 const keptOf = (x: unknown): Kept | null => {
   const e = obj(x);
   if (!e || e.v !== 1 || !Number.isSafeInteger(e.k) || !Number.isSafeInteger(e.expiresEpoch) || typeof e.commitment !== "string" || !HASH.test(e.commitment)) return null;
   if (typeof e.txid !== "string" || !HASH.test(e.txid) || !Array.isArray(e.inputs) || !e.inputs.every((i) => typeof i === "string")) return null;
-  return { v: 1, k: e.k as number, commitment: e.commitment, txid: e.txid, expiresEpoch: e.expiresEpoch as number, inputs: e.inputs as string[], ...(e.done === true ? { done: true as const } : {}) };
+  return { v: 1, k: e.k as number, commitment: e.commitment, txid: e.txid, expiresEpoch: e.expiresEpoch as number, inputs: e.inputs as string[], ...(e.done === true ? { done: true as const } : {}), ...(e.unclear === true ? { unclear: true as const } : {}) };
 };
 
 /**
@@ -116,7 +119,7 @@ export class Bindings {
       const st = this.ownState(own, s, tip);
       if (st === "set") { if (!own.done) await this.put(addr, { ...own, done: true }); return { state: "set", h }; }
       if (st === "lost") return { state: "none" };
-      return { state: st, h, k, fee: BIND_FEE, least: BIND_LEAST };
+      return { state: st, h, k, fee: BIND_FEE, least: BIND_LEAST, ...(st === "waiting" && own.unclear ? { unclear: true as const } : {}) };
     }
     if (s?.key.kind === "bound") return { state: "none" };
     if (tip === null || tip < k) return { state: "closed", why: "below-k", k, host: null };
@@ -149,26 +152,37 @@ export class Bindings {
       if (s?.key.kind === "unavailable" && s.key.why === "disputed") return refusal("BINDING_LOOKUP", "Cairn's servers name different keys for this account; nothing was signed", "DISPUTED");
       if (!ack.lookup) return refusal("BINDING_LOOKUP", "could not check whether this account already has a new key; nothing was signed");
     }
-    if (s?.key.kind === "bound") return refusal("BINDING_SET", "this account already has a new key; nothing was signed");
     const own = this.ownOf(addr, k);
     const ownState = own ? this.ownState(own, s, tip) : null;
-    if (ownState === "waiting" || s?.waiting.some((w) => w.commitment === own?.commitment)) return refusal("BINDING_WAITING", "a new key for this account is waiting to be mined; nothing was signed");
+    if (s?.key.kind === "bound" || ownState === "set") return refusal("BINDING_SET", "this account already has a new key; nothing was signed");
+    // A record whose submit was unclear may be made again at once on the same inputs: the two spend the same coins, so
+    // at most one is mined. One that a server shows waiting, or that was sent, waits.
+    const retry = ownState === "waiting" && own?.unclear === true;
+    if ((ownState === "waiting" && !retry) || s?.waiting.some((w) => w.commitment === own?.commitment)) return WAITING();
     const seed = this.io.seed();
     if (!seed) return CLOSED();
     let commitment: string | null;
     try { commitment = makeKey(seed, addr); } finally { seed.fill(0); }
     if (!commitment) return CHECK_FAILED();
-    if (s?.waiting.some((w) => w.commitment === commitment)) return refusal("BINDING_WAITING", "a new key for this account is waiting to be mined; nothing was signed");
+    if (s?.waiting.some((w) => w.commitment === commitment)) return WAITING();
     if (s?.waiting.length && !ack.other) return refusal("BINDING_OTHER_WAITING", "another new key for this account is waiting to be mined; nothing was signed");
     if (!send) return { ok: true as const, commitment, fee: BIND_FEE };
     if (!(await this.io.vaultAgrees(addr))) return CHECK_FAILED();
     const rpc = this.io.rpc();
     const at = await node.spendAtOf(rpc, acct.spender);
     if ("code" in at) return { ok: false, ...at, sighashMatch: false };
-    if (at.next === null || at.next < k || at.next >= h) return CLOSED();
-    const expiresEpoch = keyRecordExpiry(at.next), only = ownState === "expired" && own ? await this.sameInputs(addr, own) : undefined;
+    // The spend's next block is the higher of the server's tip and the light client's tip, plus 1 (signer.ts
+    // spendContext); the light client read above may be gone by now (a server change or a lock drops it), leaving the
+    // server's tip alone, so both sides of the window are checked again on it.
+    if (at.next === null || at.next <= k || at.next >= h) return CLOSED();
+    let only: string[] | undefined;
+    if (own && (retry || ownState === "expired")) {
+      only = await this.sameInputs(addr, own);
+      if (retry && !only) return WAITING();   // an unclear record's coins are gone: it may be the one mined
+    }
+    const expiresEpoch = keyRecordExpiry(at.next);
     const r = await node.keyRecord(rpc, { own: { k, commitment } satisfies OwnKeyRecord, expiresEpoch, fee: BIND_FEE, only }, acct.spender);
-    if (r.txid && r.inputs) await this.put(addr, { v: 1, k, commitment, txid: r.txid.toLowerCase(), expiresEpoch, inputs: r.inputs });
+    if (r.txid && r.inputs) await this.put(addr, { v: 1, k, commitment, txid: r.txid.toLowerCase(), expiresEpoch, inputs: r.inputs, ...(r.code === "SUBMIT_MAYBE_INFLIGHT" ? { unclear: true as const } : {}) });
     await this.io.record(acct.histKey, r, { type: "propose", domain: KEY_RECORD_DOMAIN, fee: BIND_FEE, title: "new key" });
     return r.ok ? { ...r, commitment, fee: BIND_FEE } : r;
   }
@@ -186,12 +200,13 @@ export class Bindings {
   private ownOf(addr: string, k: number): Kept | null { const e = this.kept.get(addr); return e && e.k === k ? e : null; }
 
   /** This wallet's record against the key state: set once its key is the account's at 6 deep; lost when another key is;
-   *  expired when it is not mined and the next block's epoch is past its expiry; else waiting. */
+   *  expired when a read names no key for the account and the next block's epoch is past its expiry (with no read that
+   *  counts, nothing is known of it: waiting); else waiting. */
   private ownState(own: Kept, s: KeyState | null, tip: number | null): "set" | "lost" | "waiting" | "expired" {
     const top = Math.max(s?.tip ?? -1, tip ?? -1);
     if (s?.key.kind === "bound") return s.key.commitment !== own.commitment ? "lost" : top - s.key.height + 1 >= BIND_DEPTH ? "set" : "waiting";
     if (own.done) return "set";
-    return top >= 0 && epochOf(top + 1) > own.expiresEpoch ? "expired" : "waiting";
+    return s?.key.kind === "unbound" && top >= 0 && epochOf(top + 1) > own.expiresEpoch ? "expired" : "waiting";
   }
 
   /** The inputs an expired record is made again on: its own while each is still listed as unspent, or when the list

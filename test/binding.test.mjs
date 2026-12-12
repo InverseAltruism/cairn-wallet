@@ -19,9 +19,21 @@
 //   (8) the vault decrypted again must hold this phrase and account: another vault in storage refuses
 //       BINDING_CHECK_FAILED with nothing signed.
 //   (9) reset deletes the kept records.
+//   (10) the fork side of the window: a verified tip at H - 2 offers and signs, at H - 1 nothing is shown and [Add key]
+//       is refused, and a server tip naming H as the next block refuses too; a server tip below K with the verified tip
+//       at K signs with K in the locktime, and is refused when the light client is gone by the spend.
+//   (11) with /key not answering, a record past its expiry reads waiting, not expired, and nothing more is signed; a
+//       record set refuses [Add key] when a read names no key.
+//   (12) an unclear submit keeps the record, which is made again at once on its own inputs; once one is not listed it
+//       waits; a refused submit keeps nothing.
+//   (13) another key bound to the account is not shown as this wallet's.
+// The read back (3), (11) and (13) runs on the popup's call shape: syncSpv, then bindingView.
 // Mutations (each red, run by hand): the verified-tip check in binding.ts runNow (1); generation or kind changed in
 // makeKey (2); the record not kept (3); the in-flight set dropped (4); sameInputs returning none (6); the ack ignored
-// for a lookup (7); vaultAgrees answering true (8).
+// for a lookup (7); vaultAgrees answering true (8); the popup's key read not kept for the view (3); the fork side of
+// the window dropped in the view or in runNow, or the next block's H check dropped (10); expired from heights alone,
+// a set record not refused (11); the record kept only when accepted, the unclear retry refused, a fresh selection for
+// it (12); another key bound read as this wallet's (13).
 // Run: npx tsx test/binding.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -71,6 +83,14 @@ async function rig(st, { pair = { h: H, k: K }, store = memoryStore(), coins = [
   w.nameSpvForTest = { heldTip: () => st.verified };
   return { w, s, keyReads, store, coins };
 }
+/** What a popup open does before it draws the new key's lines (popup-render.ts): the prewarm (syncSpv, which reads the
+ *  open account's key state) and then bindingView. */
+async function popupOpen(w) { w.syncSpv(); await w.forkRulesRun; await new Promise((r) => setTimeout(r, 0)); await w.keyStateRun; }
+/** The main host's submit answering `answer()` (a Response) in place of the stub's acceptance. */
+function submits(answer) {
+  const inner = globalThis.fetch;
+  globalThis.fetch = async (url, init) => (String(url).includes("/tx/submit") && answer() ? answer() : inner(url, init));
+}
 async function restored(st, opts) {
   const r = await rig(st, opts);
   const { addr } = await r.w.restore(PHRASE, PW);
@@ -117,10 +137,10 @@ try {
     check(`(3) the view says waiting (${(await w.bindingView()).state})`, (await w.bindingView()).state === "waiting");
     st.key = () => ({ commitment: want, txid: r.txid, height: K + 12 });
     st.tip = K + 16; st.verified = K + 16;
-    await w.keyStateOf(addr, true);
+    await popupOpen(w);
     check(`(3) mined, 5 deep: still waiting (${(await w.bindingView()).state})`, (await w.bindingView()).state === "waiting");
     st.tip = K + 17; st.verified = K + 17;
-    await w.keyStateOf(addr, true);
+    await popupOpen(w);
     const set = await w.bindingView();
     check(`(3) 6 deep: set (${set.state}), kept as done (${(await store.get(BINDINGS_KEY))?.[addr]?.done})`, set.state === "set" && set.h === H && (await store.get(BINDINGS_KEY))?.[addr]?.done === true);
     const later = await rig(st, { store });
@@ -201,6 +221,101 @@ try {
     check(`(7) another key waiting: BINDING_OTHER_WAITING (${fr.code}), nothing signed`, fr.code === "BINDING_OTHER_WAITING" && fw.s.submits.length === 0);
     const fa = await fw.w.keyRecord(fw.addr, { other: true }, true);
     check(`(7) honest: the second click adds this wallet's own (${fa.ok ? "ok" : fa.code})`, fa.ok === true && fw.s.submits.length === 1);
+  }
+  // (10) the fork side of the window: a verified tip at H - 2 offers and signs; at H - 1 nothing is shown and [Add key]
+  // is refused; a verified tip at H - 2 while the server's tip says the next block is H is refused too.
+  {
+    const st = { tip: H - 2, verified: H - 2, key: () => null };
+    const { w, s, addr } = await restored(st);
+    const v = await w.bindingView();
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(10) a verified tip at H - 2: offered (${v.state}) and signed (${r.ok ? "ok" : r.code})`, v.state === "offer" && r.ok === true && s.submits.length === 1);
+    const late = await restored({ tip: H - 1, verified: H - 1, key: () => null });
+    const lv = await late.w.bindingView();
+    const lc = await late.w.keyRecord(late.addr, {}, false);
+    const lr = await late.w.keyRecord(late.addr, {}, true);
+    check(`(10) a verified tip at H - 1: nothing shown (${lv.state}), [Continue] refused (${lc.code}) before a fee is shown, [Add key] refused (${lr.code}), nothing signed`, lv.state === "none" && lc.code === "BINDING_CLOSED" && lr.code === "BINDING_CLOSED" && late.s.submits.length === 0);
+    const ahead = await restored({ tip: H - 1, verified: H - 2, key: () => null });
+    const ar = await ahead.w.keyRecord(ahead.addr, {}, true);
+    check(`(10) the verified tip at H - 2, the server's tip at H - 1 (next block H): refused (${ar.code}), nothing signed`, ar.code === "BINDING_CLOSED" && ahead.s.submits.length === 0);
+    // The next block is at least the verified tip plus 1 (signer.ts spendContext), so with the verified tip at K it is
+    // above K whatever the server's tip says: a server tip below K signs with K in the locktime.
+    const low = await restored({ tip: K - 5, verified: K, key: () => null });
+    const lo = await low.w.keyRecord(low.addr, {}, true);
+    const lt = low.s.submits[0] ? bodyOf(low.s.submits[0]) : null;
+    check(`(10) the server's tip below K, the verified tip at K: signed (${lo.ok ? "ok" : lo.code}) with locktime K (${lt?.locktime}), its expiry from the next block ${K + 1}`, lo.ok === true && lt.locktime === K && Number(lt.app.expires_epoch) === epochOf(K + 1) + 24);
+    // The light client gone between the window's check and the spend (the look-first read in between): the next block
+    // is then the server's tip alone, here K - 1: the next block K is refused, as csd-tx keyRecordTiming refuses it.
+    const gone = { tip: K - 1, verified: K, key: () => null };
+    const drop = await restored(gone);
+    const keyRead = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { const r = await keyRead(url, init); if (String(url).includes("/api/rpc/key/")) gone.verified = null; return r; };
+    const dr = await drop.w.keyRecord(drop.addr, {}, true);
+    check(`(10) the light client gone before the spend, the next block K from the server's tip: refused (${dr.code}), nothing signed`, dr.code === "BINDING_CLOSED" && drop.s.submits.length === 0);
+  }
+  // (11) a record not known to be lost or mined: with no server answering /key after its expiry it reads waiting, not
+  // expired, and [Add it again] signs nothing; a record set and a read that names no key: [Add key] refused.
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const { w, s, addr, store } = await restored(st);
+    const r = await w.keyRecord(addr, {}, true);
+    const kept = (await store.get(BINDINGS_KEY))[addr];
+    st.tip = (kept.expiresEpoch + 1) * 30 - 1; st.verified = st.tip; st.keyDown = true;
+    await popupOpen(w);
+    const v = await w.bindingView();
+    const again = await w.keyRecord(addr, { lookup: true }, true);
+    check(`(11) past its expiry with /key not answering: waiting (${v.state}), not expired; a second click signs nothing (${again.code}, ${s.submits.length} submit)`, r.ok === true && v.state === "waiting" && again.code === "BINDING_WAITING" && s.submits.length === 1);
+    st.keyDown = false;
+    await popupOpen(w);
+    check(`(11) honest path: the read answers with no key, so the view says expired (${(await w.bindingView()).state})`, (await w.bindingView()).state === "expired");
+    await store.set(BINDINGS_KEY, { [addr]: { ...kept, done: true } });
+    await w.bindings.load();
+    const set = await w.keyRecord(addr, { lookup: true, other: true }, true);
+    check(`(11) a record set (done) and a read naming no key: [Add key] refused BINDING_SET (${set.code}), nothing signed`, set.code === "BINDING_SET" && s.submits.length === 1);
+  }
+  // (12) an unclear submit keeps the record, which may be made again at once on the same inputs; once one of them is
+  // spent it waits; a refused submit keeps nothing.
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const coins = [mkCoin(1e7, 3), mkCoin(2e7, 4), mkCoin(5e6, 5)];
+    const { w, s, addr, store } = await restored(st, { coins });
+    let down = true;
+    submits(() => (down ? new Response("bad gateway", { status: 503 }) : null));
+    const first = await w.keyRecord(addr, {}, true);
+    const kept = (await store.get(BINDINGS_KEY))?.[addr];
+    const v = await w.bindingView();
+    check(`(12) an unclear submit (${first.code}) keeps the record as unclear (${kept?.unclear}); the view offers it again (${v.state}, unclear ${v.unclear})`, first.code === "SUBMIT_MAYBE_INFLIGHT" && kept?.unclear === true && v.state === "waiting" && v.unclear === true);
+    down = false;
+    coins.push(mkCoin(1e8, 9));   // a coin that came in since: a fresh selection would take it alone
+    const again = await w.keyRecord(addr, {}, true);
+    const t = s.submits[0] ? bodyOf(s.submits[0]) : null;
+    const ins = t ? t.inputs.map((i) => `${i.prev_txid}:${i.vout}`).sort().join() : "";
+    check(`(12) made again at once (${again.ok ? "ok" : again.code}) on its own ${kept.inputs.length} inputs`, again.ok === true && ins === [...kept.inputs].sort().join() && (await store.get(BINDINGS_KEY))[addr].unclear === undefined);
+    const other = await restored({ tip: K + 10, verified: K + 10, key: () => null }, { coins: [mkCoin(1e7, 3), mkCoin(2e7, 4)] });
+    let unclear = true;
+    submits(() => (unclear ? new Response("bad gateway", { status: 503 }) : null));
+    await other.w.keyRecord(other.addr, {}, true);
+    unclear = false;
+    const gone = (await other.store.get(BINDINGS_KEY))[other.addr].inputs[0];
+    other.coins.splice(other.coins.findIndex((c) => `${c.coin.txid}:${c.coin.vout}` === gone), 1);
+    other.coins.push(mkCoin(1e8, 9));
+    const waits = await other.w.keyRecord(other.addr, {}, true);
+    check(`(12) one of its inputs no longer listed: it waits (${waits.code}), nothing signed on other coins (${other.s.submits.length})`, waits.code === "BINDING_WAITING" && other.s.submits.length === 0);
+    const refused = await restored({ tip: K + 10, verified: K + 10, key: () => null });
+    submits(() => new Response(JSON.stringify({ ok: false, err: "missing utxo" }), { status: 200 }));
+    const rr = await refused.w.keyRecord(refused.addr, {}, true);
+    check(`(12) a refused submit (${rr.code}) keeps nothing (${JSON.stringify(await refused.store.get(BINDINGS_KEY))})`, rr.code === "SUBMIT_REJECTED" && (await refused.store.get(BINDINGS_KEY)) == null);
+  }
+  // (13) another key bound to the account after this wallet's record was sent is not this wallet's: nothing shown.
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const { w, addr } = await restored(st);
+    await w.keyRecord(addr, {}, true);
+    st.key = () => ({ commitment: "0x" + "e7".repeat(32), txid: "0x" + "a1".repeat(32), height: K + 11 });
+    st.tip = K + 20; st.verified = K + 20;
+    await popupOpen(w);
+    const v = await w.bindingView();
+    check(`(13) another key bound, 10 deep: not shown as this wallet's (${v.state})`, v.state === "none");
   }
   // (8)
   {

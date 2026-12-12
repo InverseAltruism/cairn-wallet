@@ -14,12 +14,14 @@ export const RELEASE_H: number | null = PQ_HEIGHT;
 /** K as this release names it: csd-codec's `KEY_RECORDS_FROM`, null with H. */
 export const RELEASE_K: number | null = KEY_RECORDS_FROM;
 
-/** The stored key: the pair two machines last agreed on, and `fixed` once two machines confirmed it at a verified tip
- *  that had reached its H (refresh). Reset deletes it (wallet.ts doReset). */
+/** The stored key: the pair two machines last agreed on, `fixed` once two machines confirmed it at a verified tip that
+ *  had reached its H (refresh), and the pause on new keys while it stands: `differs` (the hosts that named another
+ *  answer) and `kPaused` (two machines named another K too late to take it), so that a new worker keeps the pause until
+ *  an agreement lifts it. Reset deletes it (wallet.ts doReset). */
 export const FORK_RULES_KEY = "forkRules";
 
 export type Pair = { readonly h: number; readonly k: number };
-type Kept = { v: 1; h: number; k: number; fixed?: true };
+type Kept = { v: 1; h: number; k: number; fixed?: true; differs?: string[]; kPaused?: true };
 
 /** One host's `/rules` reduced to what is compared: the pair (null while none is named), the named fields as one string,
  *  and the height of the next block. `bad`: the host answered with a pair the wallet cannot take. */
@@ -94,7 +96,9 @@ export type ForkView = { h: number | null; k: number | null; from: Source; statu
 const keptOf = (raw: unknown): Kept | null => {
   const r = obj(raw);
   const p = r.v === 1 ? pairOf(r.h, r.k) : "bad";
-  return p && p !== "bad" ? { v: 1, h: p.h, k: p.k, ...(r.fixed === true ? { fixed: true as const } : {}) } : null;
+  if (!p || p === "bad") return null;
+  const differs = Array.isArray(r.differs) && r.differs.every((x) => typeof x === "string") ? (r.differs as string[]) : null;
+  return { v: 1, h: p.h, k: p.k, ...(r.fixed === true ? { fixed: true as const } : {}), ...(differs ? { differs } : {}), ...(r.kPaused === true ? { kPaused: true as const } : {}) };
 };
 
 export type ForkRulesOpts = {
@@ -151,6 +155,9 @@ export class ForkRules {
     const kept = keptOf(await this.store.get(FORK_RULES_KEY));
     if (gen !== this.gen) return false;
     this.kept = kept;
+    // The pause a worker before this one saw stands until an agreement lifts it.
+    if (kept?.differs) this.status = { kind: "differs", hosts: kept.differs };
+    this.kPaused = kept?.kPaused === true;
     const r = this.release;
     if (!r || (kept && kept.h === r.h && kept.k === r.k)) return false;
     await this.write({ v: 1, h: r.h, k: r.k }, gen);
@@ -187,24 +194,40 @@ export class ForkRules {
     const a = agreement(replies);
     const run = this.chain.then(async () => {
       if (!live()) return false;
-      const before = this.view(rpc).h;
-      // A disagreement's pause is lifted only by an agreement: one machine answering alone leaves it standing.
-      if (!(a.kind === "short" && this.status.kind === "differs")) this.status = a.kind === "differs" ? { kind: "differs", hosts: a.hosts } : { kind: a.kind };
-      if (a.kind !== "agreed" || !a.pair) return false;
-      const k = this.kept, p = a.pair;
-      if (k?.fixed && (p.h !== k.h || p.k !== k.k)) { this.status = { kind: "differs", hosts: a.hosts }; return false; }
-      if (k && p.k !== k.k && (a.next === null || a.next >= k.k)) { this.kPaused = true; return false; }
-      this.kPaused = false;
-      if (k && k.h === p.h && k.k === p.k) {
-        // Confirmed: two machines name the kept pair at a verified tip that has reached its H.
-        if (!k.fixed && verifiedTip !== null && verifiedTip >= k.h) await this.put({ ...k, fixed: true }, gen);
-        return false;
-      }
-      await this.put({ v: 1, h: p.h, k: p.k }, gen);
-      return gen === this.gen && this.view(rpc).h !== before;   // a clear() during the write kept nothing
+      const moved = await this.take(a, rpc, verifiedTip, gen);
+      await this.keepPause(gen);
+      return moved;
     });
     this.chain = run.catch(() => undefined);   // the chain goes on either way; the caller gets `run` and its rejection
     return run;
+  }
+
+  /** What an answered read changes: the status, the pause, the kept pair. True when the H in use for `rpc` changed. */
+  private async take(a: Agreement, rpc: string, verifiedTip: number | null, gen: number): Promise<boolean> {
+    const before = this.view(rpc).h;
+    // A disagreement's pause is lifted only by an agreement: one machine answering alone leaves it standing.
+    if (!(a.kind === "short" && this.status.kind === "differs")) this.status = a.kind === "differs" ? { kind: "differs", hosts: a.hosts } : { kind: a.kind };
+    if (a.kind !== "agreed" || !a.pair) return false;
+    const k = this.kept, p = a.pair;
+    if (k?.fixed && (p.h !== k.h || p.k !== k.k)) { this.status = { kind: "differs", hosts: a.hosts }; return false; }
+    if (k && p.k !== k.k && (a.next === null || a.next >= k.k)) { this.kPaused = true; return false; }
+    this.kPaused = false;
+    if (k && k.h === p.h && k.k === p.k) {
+      // Confirmed: two machines name the kept pair at a verified tip that has reached its H.
+      if (!k.fixed && verifiedTip !== null && verifiedTip >= k.h) await this.put({ ...k, fixed: true }, gen);
+      return false;
+    }
+    await this.put({ v: 1, h: p.h, k: p.k }, gen);
+    return gen === this.gen && this.view(rpc).h !== before;   // a clear() during the write kept nothing
+  }
+
+  /** Writes the pause as this worker holds it into the kept record, when the record says otherwise. */
+  private async keepPause(gen: number): Promise<void> {
+    const k = this.kept;
+    if (!k || gen !== this.gen) return;
+    const differs = this.status.kind === "differs" ? this.status.hosts : null;
+    const want: Kept = { v: 1, h: k.h, k: k.k, ...(k.fixed ? { fixed: true as const } : {}), ...(differs ? { differs } : {}), ...(this.kPaused ? { kPaused: true as const } : {}) };
+    if (JSON.stringify(want) !== JSON.stringify(k)) await this.put(want, gen);
   }
 
   /** Forgets this worker's reads and the kept record in memory, and stops every read and write begun before it; the

@@ -10,12 +10,7 @@ import { balanceState, curAddr } from "./popup-state.js";
 import { refreshBalance } from "./popup-balance.js";
 import { BIND_BUTTONS, sentenceKeyOf, sentenceOf, TONE_CLASS, type SentenceKey, type Vars } from "./sentences.js";
 
-type View =
-  | { state: "closed"; why: "k-unknown" | "paused" | "paused-k" | "below-k"; k: number | null; host: string | null }
-  | { state: "none" }
-  | { state: "offer" | "waiting" | "expired"; h: number; k: number; fee: number; least: number }
-  | { state: "set"; h: number };
-type Ack = { lookup?: boolean; other?: boolean };
+import type { BindingView as View, BindAck as Ack } from "../core/binding.js";
 
 const height = (n: number) => n.toLocaleString("en-US");
 const hostName = (origin: string | null) => { try { return origin ? new URL(origin).host : "?"; } catch { return String(origin); } };
@@ -65,7 +60,8 @@ export async function paintBinding() {
       line(offer, key, lowVars, low ? [] : [setUp(), [BIND_BUTTONS.later, () => { later = addr; offer.hidden = true; }]]);
       offer.hidden = false;
     }
-  } else if (v.state === "waiting") line(box, "BIND_WAITING", vars);
+  } else if (v.state === "waiting" && v.unclear) line(box, "BIND_UNCLEAR", vars, [[BIND_BUTTONS.again, () => openBinding(v)]]);
+  else if (v.state === "waiting") line(box, "BIND_WAITING", vars);
   else if (v.state === "set") line(box, "BIND_DONE", vars);
 }
 

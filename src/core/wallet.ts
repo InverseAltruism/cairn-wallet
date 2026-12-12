@@ -184,7 +184,8 @@ export class Wallet {
    *  key lookup and its key read stay on that RPC, and the key path refuses once the wallet's RPC has changed
    *  (`current`). Every spend from H (the only time the signer asks) starts a key state read, not awaited: a state never
    *  read or gone stale is corrected for the next attempt (test/sign-keystate.test.mjs (1)). The network's refusal of
-   *  the old key (`keyRefused`) reads the key state again at once, on that same RPC. */
+   *  the old key (`keyRefused`) asks for the key state again at once, on that RPC; a read asked while another for the
+   *  address runs is folded behind it and goes to the wallet's RPC of that moment. */
   private hostFor(rpc: () => string): SpenderHost {
     return {
       namedH: () => this.forkRules.view(rpc()).h,

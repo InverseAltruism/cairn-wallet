@@ -212,9 +212,15 @@ test/provider-discovery.test.mjs pins the discovery part.
   with the expiry `keyrecord.ts` `keyRecordExpiry` of the next block (its epoch plus 24) and the fee 0.25 CSD,
   coins for the fee plus 1. One run per address at a time (`BINDING_IN_PROGRESS`). A sent record is kept
   (`keyBindings`: K, the commitment, the txid, the expiry, the inputs) and read back on popup opens from the key
-  state: set at 6 deep, expired when not mined and the next block's epoch is past its expiry. An expired record is
-  made again with a fresh expiry on the same inputs while each is still listed as unspent (or the list cannot be
-  read), on a fresh selection once one is spent; the old one is never sent again. Reset deletes the kept records.
+  state: set at 6 deep (and [Add key] refused from then); expired when a read names no key for the account and the
+  next block's epoch is past its expiry (with no read that counts it stays waiting). An expired record is made again
+  with a fresh expiry on the same inputs while each is still listed as unspent (or the list cannot be read), on a
+  fresh selection once one is spent; the old one is never sent again. A record whose submit was unclear
+  (`SUBMIT_MAYBE_INFLIGHT`, kept `unclear`) may be made again at once, on its own inputs only (at most one of the two
+  is mined); once one of them is not listed it waits. The record's next block is the higher of the server's tip and
+  the light client's tip, plus 1 (`signer.ts` `spendContext`), and is checked again against both sides of the window:
+  the light client read for the window may be gone by the spend (a server change or a lock drops it), leaving the
+  server's tip alone. Reset deletes the kept records.
 - `keyrecord.ts`: the record's shape the signer checks, its expiry and the pinned derivation vector. Its text and
   expiry constants are csd-codec's and csd-tx's, not in this bundle's exports: they go at the window 6 re-vendor.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
@@ -241,7 +247,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer, and a read
   with no answer changes nothing read before (a loopback node's last answer, the last read's disagreement); a null or
   another value from a host that answers is a disagreement naming it, and only an agreement lifts it: one machine
-  answering alone leaves it standing. A new K is taken only while the highest next
+  answering alone leaves it standing. The disagreement (`differs`, its hosts) and the pause for another K (`kPaused`)
+  are kept in the stored record with the pair and restored by `load()`, so a new worker in the same unlock keeps them
+  until an agreement lifts them. A new K is taken only while the highest next
   block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
   else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
   reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement).
