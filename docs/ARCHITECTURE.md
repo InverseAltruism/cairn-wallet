@@ -191,7 +191,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   the signer takes (in a dispute the first node's), in `chrome.storage.local` (`keyStates`) for Cairn's hosts and the
   saved server and in memory for a loopback node; a read with no answer that counts changes nothing; reset deletes it.
   The Wallet reads the active account's after each rules read on popup open (`syncSpv`), and a spend from H that finds
-  none starts one (not awaited) and refuses `VERIFY_UNAVAILABLE` with the reason "KEY".
+  none starts one (not awaited) and signs as unbound, with the curve key.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
@@ -474,10 +474,13 @@ Beside it:
   preview and Max select at that height too. Below H, while H is null, and from H for an address with no key record,
   every input carries the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins seven
   bodies). From H an address bound to a key record (`Wallet.keyBinding`, the key state `KeyStates` kept, keystate.ts)
-  signs in the new form; an address whose key state no read gave refuses `VERIFY_UNAVAILABLE`, reason "KEY", and is
-  never signed as unbound (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from
-  the vault phrase's seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried
-  first and then 0 to 19 (`KEY_NOT_FOUND` when none does), one hedged csd-slh signature on input 0 and the 1-byte same form on every later input. The seed and the secret are
+  signs in the new form; an address whose key state no read gave signs as an unbound one, with its curve key, and
+  starts a read: a send does not wait on `/key`, and for a bound address the node refuses the old key (`old_key`, a
+  `SUBMIT_REJECTED` with the node's text) with nothing moved, the next send signing with the key the read gave
+  (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from the vault phrase's
+  seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then 0 to 19
+  (`KEY_NOT_FOUND` when none does), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
+  input. The seed and the secret are
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every
   later area is the same form (`SIGN_FAILED` otherwise), the rule of csd-slh `verifyTx`

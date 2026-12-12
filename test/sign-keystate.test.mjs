@@ -1,14 +1,17 @@
 // The signer's key state through the real Wallet, as production builds it (no keyBinding replaced): keystate.ts
 // KeyStates read on popup open (syncSpv) and at a spend that finds none.
-//   (1) from H with no key state read for the address: the spend refuses VERIFY_UNAVAILABLE, its reason "KEY", nothing
-//       submitted, and a read of `/api/rpc/key/<a>` starts, so that the retry signs; never the old form as if unbound.
+//   (1) from H with no key state read for the address: the spend signs as an unbound address does (the curve key, the
+//       old form) and starts a read of `/api/rpc/key/<a>`, not awaited. For a bound address the node refuses that
+//       spend (its code `old_key`): SUBMIT_REJECTED with the node's text, nothing moved, and the next send signs in the
+//       new form with the key the read gave. Paired: an unbound address's send goes through on the curve key.
 //   (2) honest paths after the popup's read: a binding to this phrase's key signs in the new form with its commitment;
 //       an unbound answer signs in the old form; below H the binding is not asked and nothing is read for it.
 //   (3) an address restored here whose key was bound by another wallet (a commitment no key of this phrase makes):
 //       KEY_NOT_FOUND, nothing submitted; the wallet says what it found, it does not sign with the curve key.
 //   (4) a read that gives no answer that counts (the node under another K) keeps what the last read gave; reset
 //       forgets it.
-// Mutations (each red, run by hand): "unknown" read as unbound in signer.ts (1); the spend's read not started (1);
+// Mutations (each red, run by hand): "unknown" refused, or signed as bound with no commitment, in signer.ts (1); the
+// spend's read not started (1);
 // syncSpv not reading the key state (2); reset keeping the stored key (4).
 // Run: npx tsx test/sign-keystate.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -25,7 +28,7 @@ import { A1 } from "../src/core/sources.ts";
 import { deriveKey, parseSigArea, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment } from "../src/vendor/cairnx-spv.js";
 
-const { check, done } = checker("the signer takes the key state it read, and never reads none as unbound:");
+const { check, done } = checker("the signer takes the key state it read, and signs an unread one as unbound while it reads it:");
 const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20);
 const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
 const two = () => [mkCoin(3e8, 7), mkCoin(3e8, 8)];
@@ -61,16 +64,28 @@ const origFetch = globalThis.fetch;
 try {
   // (1)
   {
-    let mine = null;
+    let mine = null, refuseOld = true;
     const { w, s, addr, keyReads } = await walletAt({ tip: H - 1, key: () => mine });
     mine = commitmentOf(addr, 0);
+    // The node of a bound address refuses its old key (upstream src/state/utxo.rs OldKeyOfABoundAddress).
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const areas = String(url).includes("/tx/submit") ? JSON.parse(String(init?.body)).tx.inputs.map((i) => i.script_sig.length) : [];
+      if (refuseOld && areas.length && areas.every((n) => n === 99)) return new Response(JSON.stringify({ ok: false, code: "old_key", err: "this address has a key record: its old key signs nothing for it" }), { status: 200 });
+      return inner(url, init);
+    };
     const r = await w.send(RCPT, 5e8, 1e6);
-    check(`(1) no key state read: VERIFY_UNAVAILABLE, reason KEY, nothing submitted (${r.code}, ${r.reason})`, r.ok === false && r.code === "VERIFY_UNAVAILABLE" && r.reason === "KEY" && s.submits.length === 0);
+    check(`(1) no key state read: signed with the curve key; the node's refusal is SUBMIT_REJECTED, nothing moved, its text in the hosts log (${r.code}, ${r.hosts?.[0]?.text})`, r.ok === false && r.code === "SUBMIT_REJECTED" && r.hosts?.[0]?.text === "this address has a key record: its old key signs nothing for it" && s.submits.length === 0);
     await w.keyStateRun;
     check(`(1) the spend started a key state read (${keyReads.length})`, keyReads.length === 1 && keyReads[0] === `${A1.origin}/api/rpc/key/${addr}`);
     const again = await w.send(RCPT, 5e8, 1e6);
     const first = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
-    check(`(1) the retry signs in the new form with the key the read gave (${again.ok ? "ok" : again.code})`, again.ok === true && first?.form === "new" && keyCommitment(hex(first.pub)).toLowerCase() === mine);
+    check(`(1) the next send signs in the new form with the key the read gave (${again.ok ? "ok" : again.code})`, again.ok === true && first?.form === "new" && keyCommitment(hex(first.pub)).toLowerCase() === mine);
+    refuseOld = false;
+    const open = await walletAt({ tip: H - 1, key: () => null });
+    const ro = await open.w.send(RCPT, 5e8, 1e6);
+    await open.w.keyStateRun;
+    check(`(1) honest: an unbound address with no key state read sends at once on the curve key (${ro.ok ? "ok" : ro.code}), a read started (${open.keyReads.length})`, ro.ok === true && areasOf(open.s.submits[0]).every((a) => a.length === 99) && open.keyReads.length === 1);
   }
   // (2)
   {

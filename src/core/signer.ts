@@ -13,10 +13,10 @@ import { nextHeightOf } from "./chainbound.js";
 export type Binding = { readonly commitment: string };
 /** How one transaction is signed: its signer, and the commitment a new-form area must carry (null for the old form). */
 export type Signing = { readonly signer: TxSigner; readonly commitment: string | null };
-/** A refusal before anything is signed. `reason` "HEIGHT" marks the VERIFY_UNAVAILABLE of an unread next block and
- *  "KEY" the one of an unread key state, so the popup words each apart from the coin reads that code also covers;
- *  "NO_PHRASE" a KEY_NOT_FOUND of a vault with no recovery phrase, whose Details differ (sentences.ts sentenceKeyOf). */
-export type SignRefusal = { code: string; error: string; reason?: "HEIGHT" | "KEY" | "NO_PHRASE" };
+/** A refusal before anything is signed. `reason` "HEIGHT" marks the VERIFY_UNAVAILABLE of an unread next block, so the
+ *  popup words it apart from the coin reads that code also covers; "NO_PHRASE" a KEY_NOT_FOUND of a vault with no
+ *  recovery phrase, whose Details differ (sentences.ts sentenceKeyOf). */
+export type SignRefusal = { code: string; error: string; reason?: "HEIGHT" | "NO_PHRASE" };
 
 /** What a spend captures before its first await: the address whose coins it spends and where its change goes. */
 export interface Spender {
@@ -42,8 +42,8 @@ export interface SpenderHost {
   seed(): Uint8Array | null;
   /** Whether the wallet is locked now (a lock after the spend began drops the seed). */
   locked(): boolean;
-  /** The address's binding, null when it has none, "unknown" when no key state read gave either (keystate.ts). It is
-   *  asked only from H. */
+  /** The address's binding, null when it has none, "unknown" when no key state read gave either (keystate.ts; the host
+   *  starts one). It is asked only from H. */
   binding(addr: string): Binding | null | "unknown";
 }
 
@@ -51,7 +51,6 @@ export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this 
 // A caution, not a final refusal: the user's "Send anyway" signs by the held tip (SpendOptions.acceptHeld).
 export const HELD_BELOW_H: SignRefusal = { code: "HEIGHT_UNCONFIRMED", error: "couldn't read the network's height, and the height this wallet holds is below the upgrade height; nothing was signed. Send anyway signs by the held height; the payment may be refused, and if it is, nothing moves" };
 export const HEIGHT_UNKNOWN: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "HEIGHT", error: "couldn't read the chain's height, which decides how this payment is signed; nothing was signed, try again in a moment" };
-export const KEY_UNCHECKED: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "KEY", error: "couldn't check this address's new key, which decides how this payment is signed; nothing was signed, try again in a moment" };
 export const NO_PHRASE: SignRefusal = { code: "KEY_NOT_FOUND", reason: "NO_PHRASE", error: "this wallet holds no recovery phrase to make this address's new key from; nothing was signed" };
 export const LOCKED: SignRefusal = { code: "WALLET_LOCKED", error: "the wallet locked before this payment was signed; nothing was signed" };
 export const SIGN_FAILED: SignRefusal = { code: "SIGN_FAILED", error: "this payment could not be signed; nothing was sent" };
@@ -122,9 +121,9 @@ export function spenderOf(priv: string, host?: SpenderHost, opts: SpendOptions =
     context: spendContext(host, opts),
     signing(at) {
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
-      // A key state that could not be read is not "unbound": the curve key of an address bound elsewhere is refused.
-      if (bound === "unknown") return KEY_UNCHECKED;
-      if (!bound) return { signer: curveSigner(priv), commitment: null };
+      // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
+      // the curve key with nothing moved (test/sign-keystate.test.mjs (1)).
+      if (!bound || bound === "unknown") return { signer: curveSigner(priv), commitment: null };
       const seed = host?.seed() ?? null;
       if (!seed) return host?.locked() ? LOCKED : NO_PHRASE;
       let key: SlhKeyPair | null;
