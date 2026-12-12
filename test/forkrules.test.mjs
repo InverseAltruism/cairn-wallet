@@ -11,13 +11,15 @@
 //   (5) a 404, a failed read or a body that is not the route's is no answer, and only a host that is not working (no
 //       response, a 5xx) sends the read on to B or the saved server; a null H from a host that answers while
 //       another names one is a disagreement.
-//   (6) a node on this computer: asked alone, its answer used in memory, the kept record left as it was.
+//   (6) a node on this computer: asked alone, its answer used in memory, the kept record left as it was; a later read
+//       with no answer (a failed read, a 404, a 503, a body that is not the route's) leaves its last answer standing.
 //   (7) the release's pair wins: a kept H that differs is replaced at load (the caller rebuilds the light client), and no
 //       server answer moves it.
 //   (8) K: a new K is taken only while the next block is below the kept K; after that another K pauses binding offers
 //       and changes nothing else. A moved H with the same K is taken and reported.
 //   (9) a later disagreement pauses binding offers and leaves the kept H in the view (a spend measures its next block
-//       against it, in dispute or not: test/sign-form.test.mjs (10)); one host answering alone is no disagreement.
+//       against it, in dispute or not: test/sign-form.test.mjs (10)); one host answering alone is no disagreement; a
+//       read no host answers leaves the disagreement standing.
 //  (10) the Wallet: the rules read at most once per unlock and once every 10 minutes, across worker restarts too (the
 //       gate in the session store; the gate, setter and reset checks run in memory and in the session store), none
 //       while locked, at once after a server change (setRpc, setServer, setServerFirst, removeServer) and after a
@@ -40,9 +42,9 @@
 // clarvis fails, B or the saved server asked after a host that works without the route, the saved server never or
 // always asked, its first place ignored (1, 2, 5); the named fields not compared
 // (3); the K bounds or the safe-integer test dropped (4); the status check dropped, a null pair read as no answer (5);
-// the node on this computer's answer written (6); the release pair not winning in refresh, load or view (7); the K
+// the node on this computer's answer written, or dropped on a read with no answer (6); the release pair not winning in refresh, load or view (7); the K
 // rule dropped, or a next block not named read as below K (8); the sticky H dropped, a disagreement not clearing H,
-// offers not paused (9); reset keeping the key, not clearing, not waiting for the chain, both generation checks
+// offers not paused, a read with no answer setting the status (9); reset keeping the key, not clearing, not waiting for the chain, both generation checks
 // dropped (a read in flight); a moved H not dropping the light client; init not loading; the read gate dropped, its
 // unlock or its 10-minute bound dropped, the unlock count not bumped; a refresh while locked; the Wallet handing on the
 // default RPC; setRpc, setServer, setServerFirst, removeServer or reset not opening the gate; the gate kept in
@@ -254,6 +256,20 @@ const NAMED = { h: 180_000, k: 175_000 };
   const fresh = new ForkRules(store);
   await fresh.load();
   check("(6) after a worker restart the node's answer is gone and the kept record stands", fresh.view(LOCAL).from === "kept" && fresh.view(LOCAL).h === 180_000);
+  // A read with no answer changes nothing read before: the node's last answer stands, it is not read as "no height".
+  for (const [name, reply] of [["a failed read", () => { throw new TypeError("fetch failed"); }], ["a 404", () => json({ ok: false }, 404)], ["a 503", () => json({}, 503)], ["a body that is not the route's", () => new Response("<html></html>", { status: 200 })]]) {
+    let answer = ok(rules({ h: 40, k: 20, next: 30 }));
+    const { fr: later } = reader(store, { [LOCAL]: (u) => answer(u) });
+    await later.load();
+    await later.refresh(LOCAL);
+    answer = reply;
+    const moved = await later.refresh(LOCAL);
+    const lv = later.view(LOCAL);
+    check(`(6) ${name} after an answer: the node's answer stands (${lv.from}, H ${lv.h}, K ${lv.k}; moved ${moved})`, lv.from === "loopback" && lv.h === 40 && lv.k === 20 && moved === false && later.offerK(LOCAL) === 20);
+    answer = ok(rules({ h: null, k: null, next: 30 }));
+    const gone = await later.refresh(LOCAL);
+    check(`(6) honest path: the node saying it names no height is taken (H ${later.view(LOCAL).h}, from ${later.view(LOCAL).from}; moved ${gone})`, later.view(LOCAL).from === "loopback" && later.view(LOCAL).h === null && gone === true);
+  }
 }
 
 // (7) the release's pair
@@ -339,6 +355,18 @@ const NAMED = { h: 180_000, k: 175_000 };
   await one.load();
   await one.refresh(DEFAULT_RPC);
   check(`(9) only the main host answering: the kept H (${one.view(DEFAULT_RPC).h}), offers stand`, one.view(DEFAULT_RPC).status.kind === "short" && one.view(DEFAULT_RPC).h === 180_000 && one.offerK(DEFAULT_RPC) === 175_000);
+  // A read no host answers changes nothing read before: the disagreement stands, offers stay paused.
+  let replies = { [A1.origin]: ok(rules({ h: 185_000 })), [A2.origin]: ok(rules()) };
+  const n = net({});
+  const same = new ForkRules(store, { hosts: () => [A1, A2, B], fetchImpl: (u, i) => { const fn = replies[new URL(String(u)).origin]; return fn ? fn(String(u)) : n.f(u, i); } });
+  await same.load();
+  await same.refresh(DEFAULT_RPC);
+  replies = { [A1.origin]: () => json({}, 503), [A2.origin]: () => { throw new TypeError("fetch failed"); }, [B.origin]: () => json({ ok: false }, 404) };
+  await same.refresh(DEFAULT_RPC);
+  check(`(9) no host answering after a disagreement: it stands (${JSON.stringify(same.view(DEFAULT_RPC).status)}), offers paused (${same.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).status.kind === "differs" && same.offerK(DEFAULT_RPC) === null && same.view(DEFAULT_RPC).h === 180_000);
+  replies = { [A1.origin]: ok(rules()), [A2.origin]: ok(rules()) };
+  await same.refresh(DEFAULT_RPC);
+  check(`(9) honest path: the hosts agreeing again lift the pause (${same.view(DEFAULT_RPC).status.kind}, offer K ${same.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).status.kind === "agreed" && same.offerK(DEFAULT_RPC) === 175_000);
 }
 
 // agreement() as a function: the first answer in host order is the reference

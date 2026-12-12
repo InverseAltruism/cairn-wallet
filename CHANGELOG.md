@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A read of the network's rules that no server answers (a failed read, a 404, a 503) no longer changes what an earlier
+  read gave: a node on this computer keeps the heights it last named, where the wallet fell back to the kept heights,
+  and a disagreement between Cairn's servers keeps new keys paused until they agree again. No height is named yet, so
+  nothing changes today.
 - A server's `/tip` answer that is not a height (no height, 0, a string, a negative or a fraction) counts as a failed
   read at every height, so the wallet asks Cairn's next server for the tip, as when a server does not answer; before,
   the first answer was taken as height 0 or as no number. With no server giving a height, a post or a seal is not

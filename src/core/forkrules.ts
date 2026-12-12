@@ -158,13 +158,14 @@ export class ForkRules {
   /**
    * Reads `/rules` for `rpc`: a node on this computer alone, its answer held in memory and never written
    * (test/forkrules.test.mjs (6)); otherwise the hosts of the RPC, Cairn's and the saved server (ask()), whose agreement
-   * updates the kept record. A 404, a failed read or a body that is not the route's is no answer. A new K is taken only while the next block is below
-   * the kept K; after that another K pauses binding offers and changes nothing else. The kept pair is fixed (`fixed` in
-   * the record) in a read where two machines name it at a `verifiedTip` (the light client's, null when unknown) that
-   * has reached its H; from then an agreement naming another H or K is a disagreement and moves nothing. An H moved
-   * before that is taken as before. True when the H in use for `rpc` changed (the caller then rebuilds the light
-   * client). Once `signal` is aborted (the caller's lock, reset or server change) the read starts no request and
-   * writes nothing (test/forkrules.test.mjs (10)).
+   * updates the kept record. A 404, a failed read or a body that is not the route's is no answer, and a read with no
+   * answer changes nothing read before. A new K is taken only while the next block is below the kept K; after that
+   * another K pauses binding offers and changes nothing else. The kept pair is fixed (`fixed` in the record) in a read
+   * where two machines name it at a `verifiedTip` (the light client's, null when unknown) that has reached its H; from
+   * then an agreement naming another H or K is a disagreement and moves nothing. An H moved before that is taken as
+   * before. True when the H in use for `rpc` changed (the caller then rebuilds the light client). Once `signal` is
+   * aborted (the caller's lock, reset or server change) the read starts no request and writes nothing
+   * (test/forkrules.test.mjs (10)).
    */
   async refresh(rpc: string, verifiedTip: number | null = null, signal?: AbortSignal): Promise<boolean> {
     if (this.release) return false;
@@ -174,11 +175,14 @@ export class ForkRules {
       const reply = await this.read(rpc, signal);
       if (!live()) return false;
       const before = this.view(rpc).h;
-      this.loopback = typeof reply === "object" ? { rpc, pair: reply.pair } : null;
+      // No answer (a 404, a failed read) changes nothing: the node's last answer stands (test/forkrules.test.mjs (6)).
+      if (reply !== "absent" && reply !== "down") this.loopback = reply === "bad" ? null : { rpc, pair: reply.pair };
       return this.view(rpc).h !== before;
     }
-    const a = agreement(await this.ask(signal));
-    if (!live()) return false;
+    const replies = await this.ask(signal);
+    // No host answered: the status and the kept pair stay as the last read left them (test/forkrules.test.mjs (9)).
+    if (!live() || !replies.length) return false;
+    const a = agreement(replies);
     const run = this.chain.then(async () => {
       if (!live()) return false;
       const before = this.view(rpc).h;

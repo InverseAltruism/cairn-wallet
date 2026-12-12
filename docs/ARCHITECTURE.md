@@ -189,7 +189,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   takes a pair only when two machines answered (A2 and B are one) and none differs: compared are H, K,
   `block_rules_from_switch_on`'s header version, time bound, block spacing, signature and coinbase fields and
   `key_record`; `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
-  exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer; a null or
+  exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer, and a read
+  with no answer changes nothing read before (a loopback node's last answer, the last read's disagreement); a null or
   another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
   block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
   else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
