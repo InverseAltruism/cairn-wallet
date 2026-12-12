@@ -53,9 +53,11 @@ export async function renderHistory() {
       : mark === "stuck" ? ` <span class="dim">· still not included after ${INCLUSION_NOTICE_BLOCKS} blocks; check the explorer before sending again</span>`
       : mark === "gone" ? ` <span class="dim">· not included: its coins were spent by another transaction; check the explorer before sending again</span>`
       : "";
+    // A payment not mined before the upgrade and signed again with a change added to its fee: the copy is its own row.
+    const againMark = typeof t.signedAgain === "string" ? ` <span class="dim">· not mined before the fork; signed again as ${escapeHtml(t.signedAgain.slice(0, 10))}…</span>` : "";
     const bodyMark = refusedBody ? ` <span class="dim">· the server refused its text (HTTP ${Number(t.bodyRefused)}), so it was not published; the fee was paid and the proposal is on chain without it</span>` : "";
     return `<div class="tx"><span class="ti"><svg class="i" aria-hidden="true"><use href="icons.svg#${TX_ICON[t.type] ?? "i-arrow-up-right"}"/></svg></span>
-      <span class="nm"><b class="tx-kind">${escapeHtml(kind)}</b><small><span class="dim">${detail}</span>${when ? ` · <span class="when">${when}</span>` : ""}${maybeMark}${bodyMark}</small></span>
+      <span class="nm"><b class="tx-kind">${escapeHtml(kind)}</b><small><span class="dim">${detail}</span>${when ? ` · <span class="when">${when}</span>` : ""}${maybeMark}${againMark}${bodyMark}</small></span>
       <span class="vl"><span class="tx-amt">${csd}</span><small><a href="${escapeHtml(explorerLink(currentExplorer, "tx", String(t.txid)))}" target="_blank" rel="noopener noreferrer">${escapeHtml(String(t.txid).slice(0, 10))}…${EXTERNAL_ICON}</a></small></span>
     </div>`;
   }).join("");

@@ -6,7 +6,7 @@ import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
 import { addrFromPriv, buildScriptSig, signSighash, sighash as codecSighash, type Tx } from "./csdtx.js";
 import { deriveKey, parseSigArea, slhTxSigner, verifyTxDigest, KIND_ADDRESS, type SlhKeyPair } from "../vendor/csd-slh.js";
 import { keyCommitment, type TxSigner } from "../vendor/cairnx-spv.js";
-import { NO_H, type SpendAt } from "./coinverify.js";
+import { NO_H, fromH, type SpendAt } from "./coinverify.js";
 import { nextHeightOf } from "./chainbound.js";
 
 /** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state). */
@@ -67,7 +67,7 @@ export function curveSigner(priv: string): TxSigner {
   };
 }
 
-const newFormAt = (at: SpendAt): boolean => at.h !== null && at.next !== null && at.next >= at.h;
+const newFormAt = fromH;
 const hex = (b: Uint8Array): string => `0x${bytesToHex(b)}`;
 const commitmentOf = (pub: Uint8Array): string => keyCommitment(hex(pub)).toLowerCase();
 

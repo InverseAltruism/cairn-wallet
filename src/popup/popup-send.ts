@@ -1,9 +1,9 @@
 // Sending CSD: recipient and amount, the review, the signature.
 import { formatUnits, parseUnits } from "../core/cairnx.js";
-import { nameCheck, escapeHtml, fmtCsd, fmtBalance, balanceShortNote, groupedAddr } from "./clearsign.js";
+import { nameCheck, escapeHtml, fmtCsd, fmtBalance, balanceShortNote, groupedAddr, foldNote } from "./clearsign.js";
 import { call } from "./popup-bridge.js";
-import { $, msg, val } from "./popup-dom.js";
-import { balanceState, beginReview, curAddr, reviewCurrent, reviewState } from "./popup-state.js";
+import { $, msg, showFold, val } from "./popup-dom.js";
+import { balanceState, beginReview, curAddr, namedH, reviewCurrent, reviewState } from "./popup-state.js";
 import { openPanel } from "./popup-panels.js";
 import { resolveRecipient, setNameRow, recipientChecks, repaintOnLift, type Recipient } from "./popup-recipient.js";
 import { CSD_FLOW, teardownReview, armReview, reviewButtons, composeSendWarning, setWarn, runConfirm, watchUncheckedReview, reviewUntouched } from "./popup-sendflow.js";
@@ -97,6 +97,7 @@ async function reviewSend(check: NameCheck | null) {
   $("c-to").innerHTML = groupedAddr(to);           // FULL address, not truncated
   $("c-amt").textContent = fmtCsd(amt);
   $("c-fee").textContent = fmtCsd(SEND_FEE);
+  showFold("c-fold", foldNote(namedH, true));
   $("c-after").textContent = after || "Unknown";
   // A .csd send ALWAYS carries the name-service-trust caution (XREPO-1), regardless of first-time /
   // look-alike status; verifying the resolved address is the whole defense the wallet can offer here.

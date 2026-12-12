@@ -51,7 +51,10 @@ Amounts and fees are integer base units of CSD (100,000,000 to one CSD); `fee` i
 address is a string; a `score` or `confidence` is a number (a digit string reads the same) and never an object or a
 list. A request with an object or a list in one of those fields is answered `BAD_REQUEST` before any window opens. The
 wallet picks the inputs from coins it verified against the chain and returns change to its own address; a site can
-name outputs, never inputs or a change address.
+name outputs, never inputs or a change address. From the fork height H, once one is named, the network's rules from H
+apply at signing, which the request alone cannot show: change under 110,000 base units is added to the fee, a CSD
+output under 10,000 base units is refused (nested `BAD_OUTPUTS`), and a fee under the network's least fee for the
+signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
 
 ## Methods
 

@@ -1,14 +1,14 @@
 // Pure clear-signing formatters for the approval window and the popup's review: no DOM and no chrome, so they are
 // unit-testable (the "what am I signing?" layer). approve.ts and popup.ts import these and own only the DOM glue.
 import { decodeCairnxRecord, type TokenDisplayMeta, isPinnedDeploy, displayDecimals, CAIRNX_DOMAIN, nameRegFee, buildFeeHeight, feePricingTip, formatUnits, isTokenDecimals, csdBase, fmtCsd, fmtBalance, TREASURY_ADDR, V25_HEIGHT, V28_HEIGHT, CLAIM_WINDOW_BLOCKS_V20, FEE_BPS_V16, CONF_TOKEN_FILL, SCORE_CANCEL, finalizeWinnerCheck } from "../core/cairnx.js";
-import { EPOCH_LEN, MAX_DOMAIN_BYTES, MAX_URI_BYTES, PROFILE_MAX_KEYS, offerFillTooLate, previewFill, type OfferState } from "../vendor/cairnx-spv.js";
+import { EPOCH_LEN, LEAST_CHANGE, MAX_DOMAIN_BYTES, MAX_URI_BYTES, PROFILE_MAX_KEYS, offerFillTooLate, previewFill, type OfferState } from "../vendor/cairnx-spv.js";
 import type { FillListing } from "../core/cairnxview.js";
 import { heightOf, lowestChainHeight } from "../core/chainbound.js";
 import type { NameFetchResult } from "../core/namegate.js";
 import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFields, sealFields, sendFields } from "../core/signfields.js";
 import { siwcFieldsFor, ANY_ACCOUNT } from "../core/siwcparams.js";
 import { opaqueOrigin } from "../core/origin.js";
-import { nameKeyOf, viaText } from "./sentences.js";
+import { nameKeyOf, sentenceOf, viaText } from "./sentences.js";
 // the v2.5 registration-window constants are vendored but not re-exported by core/cairnx.ts; take
 // them straight from the bundle (same reviewed bytes the resolver replays; typed in cairnx-spv.d.ts)
 
@@ -447,9 +447,10 @@ export function signedOutputs(r: any): { to: unknown; value: unknown }[] {
   if (r?.method === "propose") return proposeFields(p).outputs;
   return fillOf(r?.method, p)?.outputs ?? [];
 }
-export function describe(r: any): string {
+// `h`: the fork height the wallet names (status pqHeight), for the cost block's line on change.
+export function describe(r: any, h: number | null = null): string {
   const p = r.params || {};
-  const cost = costBlock(r);
+  const cost = costBlock(r, h);
   if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions") return title("Connect") + lede("Grant this site permission to see your address. No transaction, no funds move.") + cost;
   if (r.method === "signin") return title("Sign in with CSD") + lede("Prove your address. No transaction, no funds move.") + cost;
   // Audience-bound SIWC. The audience is the real requesting site (origin), bound into the signed message; shown
@@ -1061,7 +1062,12 @@ function costNote(r: any): string {
   if (r.method === "send") return "";
   return "The network fee is paid to miners, plus a tiny chain fee.";
 }
-export function costBlock(r: any): string {
+/** The review's line that from H change under csd-tx LEAST_CHANGE is added to the fee (core/node.ts assembleValueTx),
+ *  for a request that pays CSD out; empty while no fork height `h` is named or nothing is paid out. */
+export function foldNote(h: unknown, paysOut: boolean): string {
+  return paysOut && Number.isSafeInteger(h) ? sentenceOf("FEE_FOLD", undefined, { amount: fmtCsd(LEAST_CHANGE) }).text : "";
+}
+export function costBlock(r: any, h: number | null = null): string {
   const balance: Row = ["Balance after", `<span id="bal-after" class="dim">checking</span>`];
   if (NO_FUNDS.has(r.method)) return `<div id="cost" class="cost">${rows([["Cost", "None: no funds move"], balance])}<p class="ap-note">This only proves your address to the site.</p></div>`;
   // A reveal posts a stored preimage to the Cairn API: no transaction, no fee.
@@ -1075,6 +1081,6 @@ export function costBlock(r: any): string {
     ...(out > 0 ? [["Total", fmtCsd(debitOf(r))] as Row] : []),
     balance,
   ];
-  const note = costNote(r);
+  const note = [costNote(r), foldNote(h, out > 0)].filter(Boolean).join(" ");
   return `<div id="cost" class="cost">${rows(list)}${note ? `<p class="ap-note">${note}</p>` : ""}</div>`;
 }

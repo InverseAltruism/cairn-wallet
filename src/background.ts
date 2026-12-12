@@ -238,6 +238,8 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "consolidate": return wallet.consolidate(args[0]);
     case "consolidatePreview": return wallet.consolidatePreview(args[0], args[1] === true); // args[1]: the merge sheet's read (node.ts)
     case "maxSendable": return wallet.maxSendable(args[0]); // the send sheet's Max (popup-only; verifies coins, signs nothing)
+    case "notMinedBeforeH": return wallet.notMinedBeforeH(); // payments to sign again from H (popup-only; reads, signs nothing)
+    case "signAgain": return wallet.signAgain(args[0]); // popup-only: signs again, from H, a payment notMinedBeforeH offered
     case "pendingMerge": return wallet.pendingMerge(args[0], args[1], args[2]); // merge-in-flight probe (feeds the popup pending line); writes only its own bookkeeping latches; in READ_ONLY_METHODS because it must never extend the idle lock
     case "cairnPost": return wallet.cairnPost(args[0]);
     case "cairnxAssets": return wallet.cairnxAssets();
@@ -294,13 +296,13 @@ const thrownCode = (e: unknown): string => ((e as { message?: unknown })?.messag
 
 // RT-W2: `displayedTokenQuote` is the debit quote the approve window actually showed (threaded from
 // approve.ts); the token-fill preflight refuses unless it equals the chain-proven want.
-// spentTxids, inputs and mainHolds are the wallet's history bookkeeping and hosts its log of each host's submit answer
-// (node.ts SubmitResult), and secondSource is the approval window's notice for a fill (fillpreflight.ts FillNotes): kept off
+// spentTxids, inputs, mainHolds, again and fee are the wallet's history bookkeeping and hosts its log of each host's submit
+// answer (node.ts SubmitResult), and secondSource is the approval window's notice for a fill (fillpreflight.ts FillNotes): kept off
 // what a page receives.
 function pageResult(r: any): any {
   if (!r || typeof r !== "object" || Array.isArray(r)) return r;
   const out = { ...r };
-  delete out.spentTxids; delete out.inputs; delete out.secondSource; delete out.hosts; delete out.mainHolds;
+  delete out.spentTxids; delete out.inputs; delete out.secondSource; delete out.hosts; delete out.mainHolds; delete out.again; delete out.fee;
   return out;
 }
 // The approval window's "Sign anyway" acknowledgement after RESERVATION_UNCONFIRMED: honoured only for this
@@ -468,7 +470,7 @@ const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd"
 // defeating the 15-min idle lock (WL-1/R19). Genuine user actions (unlock/send/propose/…)
 // still touch(). The DENY-list is intentionally conservative; anything NOT listed here
 // (i.e. any write/sign/settings method) keeps extending the unlock as before.
-const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice"]);
+const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "notMinedBeforeH", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice"]);
 
 // dApp request → queue for approval and pop a MetaMask-style approval window.
 let approveWinId: number | null = null; // track the approval popup so we can raise it for queued requests

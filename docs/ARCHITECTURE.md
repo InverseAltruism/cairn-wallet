@@ -414,8 +414,17 @@ tx, in this order:
    tamper/transient fold; all three skip classes are remembered for the session (`ghostSeen`, `horizonSeen`,
    `unrepSeen`, 120 s, 2,048 each), keyed by host and outpoint, so a retry on the same host starts without the coins an
    attempt already skipped and another host checks them again;
-4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only,
-   and `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
+4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only.
+   From H (the next block at or above H, `coinverify.ts` `fromH`) the rules from H apply with csd-tx's pieces from the
+   bundle: a payment under csd-codec `MIN_OUTPUT_VALUE` refuses `BAD_OUTPUTS`; change under `LEAST_CHANGE` (110,000
+   base units) is added to the fee within the cap (`settleChange`, its stranded case `FEE_CAP`); a transaction with no
+   asked output selects for the fee plus `soleOutputFloor`, its change being its one output, and the merge refuses a
+   merged coin under it; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the signed bytes before
+   anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs). A plain payment
+   signed in the form before H while H is named keeps its coins, outputs and fee on its history row (`again`); once
+   the tip reaches H and the main host does not hold it, the popup offers to sign it again (`Wallet.notMinedBeforeH`,
+   `node.ts` `signAgain`), which spends exactly those coins and refuses `SIGN_AGAIN_REFUSED` otherwise, so the two
+   copies cannot both be mined (test/sign-again.test.mjs). Then `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
    read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear; a node's `code`,
    `duplicate`, `conflict` or `node_price`, decides over its text, test/submit-node-code.test.mjs) and the outcome
    by `decideSubmit`: sent at the first acceptance, else once every host answered (after the main host's refusal the

@@ -196,7 +196,7 @@ async function render() {
     balForId = warnForId = tokenSimForId = revealForId = fillViewForId = profileForId = null;
     rs(current.id).balShort = false;   // re-derived by the fillBalance below, which this rebuild re-runs
     $("ap-signer").innerHTML = `<span>Signing as</span>${acct ? `<b title="${escapeHtml(acct.label)}">${escapeHtml(acct.label)}</b>` : ""}<code class="addr">${groupedAddr(String(st.addr || ""))}</code>`;
-    $("req").innerHTML = `${prior}${queued}<div class="req">${describe(current)}</div>${connectNote}`;
+    $("req").innerHTML = `${prior}${queued}<div class="req">${describe(current, Number.isSafeInteger(st.pqHeight) ? st.pqHeight : null)}</div>${connectNote}`;
     unpaintableShown = null;   // a retry that paints is an ordinary paint: armButtons below arms Approve as usual
     paintUnconfirmed(current.id);
     // Every paint starts at the top: a scroll kept from the previous request (or from this one before the confirm

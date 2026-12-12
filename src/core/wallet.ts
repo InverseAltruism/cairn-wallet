@@ -43,6 +43,8 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
 };
 import type { HintSetEntry } from "./namecache.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
+import { INCLUSION_READS_MAX } from "./inclusion.js";
+import { mainBase } from "./hosts.js";
 import { SealedClaims, sealKey } from "./claims.js";
 import { resolveName, verifyName, confirmName, type LiftWatch, type NameIo, type NameResolution, type ServedName } from "./names.js";
 import { cairnxAssets, cairnxTokens, tokenFillQuote, fillOfferView, tokenDisplayMeta, attestTargetView, type CairnxViewIo } from "./cairnxview.js";
@@ -58,7 +60,7 @@ export interface PubAcct { addr: string; label: string; imported?: boolean }
 export const MAX_LABEL = 40;
 /** The saved server as Settings shows it: its origin, what it serves, and whether the user put it first. */
 export type ServerStatus = { origin: string; layout: SavedServer["layout"]; provides: readonly string[]; first: boolean };
-export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null }
+export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null; pqHeight: number | null }
 
 // An in-memory account: its key + label, plus how it was created; `index` is its
 // BIP-44 derivation index (HD accounts), `imported` marks a raw-key account that is
@@ -351,7 +353,7 @@ export class Wallet {
     const addr = this.accts ? (this.accts[this.active]?.addr ?? null) : (wallets[active]?.addr ?? null);
     const sv = this.server;
     const server = sv ? { origin: sv.origin, layout: sv.layout, provides: [...sv.provides], first: sv.first } : null;
-    return { hasVault, unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom, server };
+    return { hasVault, unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h };
   }
 
   // Persist the in-memory accounts: re-seal the vault (fresh IV, same salt+key, incl.
@@ -955,6 +957,47 @@ export class Wallet {
   consolidatePreview(fee = 1_000_000, forMerge = false) { return node.consolidatePreview(this.rpc, this.addr(), fee, forMerge, node.spendAtOf(this.rpc, this.spendHeight)); }
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee), node.spendAtOf(this.rpc, this.spendHeight)); }
+
+  // The active account's payments signed in the form before H (node.ts Again) that the main host does not hold once the
+  // tip has reached H, which the popup offers to sign again (signAgain). One tip read and at most INCLUSION_READS_MAX
+  // status reads, newest first; a row found mined is no longer kept. `fee`: the fee the copy signs (node.ts againFee).
+  // `bound`: the account has a key record, so the copy is signed with its new key. Popup-only (not in DAPP_METHODS).
+  async notMinedBeforeH(): Promise<{ txid: string; to: string; amount: number; fee: number; bound: boolean }[]> {
+    const addr = this.addr(), k = histKey(addr), h = this.forkRules.view(this.rpc).h;
+    if (h === null) return [];
+    const rows = (await this.hist.history()).filter((r) => r?.again && typeof r.txid === "string").slice(0, INCLUSION_READS_MAX);
+    if (!rows.length) return [];
+    let t: number;
+    try { t = await node.tip(this.rpc); } catch { return []; } // no tip: no offer this time, the popup asks again on its next open
+    if (t < h) return [];
+    const main = mainBase(this.rpc), binding = this.keyBinding(addr), bound = typeof binding === "object" && binding !== null;
+    const states = await Promise.all(rows.map((r) => node.txInclusion(main, r.txid)));
+    const offers: { txid: string; to: string; amount: number; fee: number; bound: boolean }[] = [];
+    for (const [i, r] of rows.entries()) {
+      const st = states[i];
+      if (st?.state === "mined") await this.hist.annotate(k, r.txid, { again: null });
+      else if (st?.state === "unknown" && st.definite === true) {
+        const outs: { to: string; value: number }[] = Array.isArray(r.again.outputs) ? r.again.outputs : [];
+        const fee = node.againFee(r.again);
+        if (fee !== null) offers.push({ txid: r.txid, to: String(outs[0]?.to ?? ""), amount: outs.reduce((s, o) => s + Number(o?.value), 0), fee, bound });
+      }
+    }
+    return offers;
+  }
+  // Signs again, from H, a payment notMinedBeforeH offered: the same coins and outputs (node.ts signAgain). Once a copy
+  // may have reached a host the row is no longer kept; a copy with another txid (its change added to the fee) gets its
+  // own row and the old row names it. Popup-only (not in DAPP_METHODS).
+  async signAgain(txid: unknown) {
+    const ctx = this.captureSigner();
+    const id = String(txid).toLowerCase();
+    const row = (await this.hist.history()).find((r) => String(r?.txid).toLowerCase() === id && r?.again);
+    if (!row) return { ok: false, error: "this payment is not kept to be signed again; nothing was signed", sighashMatch: false, code: "SIGN_AGAIN_REFUSED" };
+    const r = await node.signAgain(this.rpc, row.again, ctx.spender);
+    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to: row.to, amount: row.amount, fee: row.again.fee });
+    if (r.txid && r.code !== "SUBMIT_DUPLICATE")
+      await this.hist.annotate(ctx.histKey, row.txid, { again: null, ...(r.txid.toLowerCase() !== id ? { signedAgain: r.txid } : {}) });
+    return r;
+  }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
   // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host,

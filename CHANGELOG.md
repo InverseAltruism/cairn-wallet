@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- From the fork height H (none is named in this release, so nothing changes yet) the wallet's own assembly applies the
+  network's rules from H: change under 0.0011 CSD is added to the fee instead of kept, a payment under 0.0001 CSD is
+  refused (`BAD_OUTPUTS`), a fee under the network's least fee for the signed transaction is refused before it is sent
+  (`FEE_TOO_LOW`), and a post, a vote or a merge whose one output would fall under 0.0001 CSD needs more coins or is
+  refused (`INSUFFICIENT`). The send review and the approval window say "From the upgrade, change under 0.0011 CSD is
+  added to the fee." once a height is named, and the history row records the fee signed. Below H every transaction is
+  built as before.
+- A payment signed in the form before H while H is named, which the network has not mined when it reaches H, is
+  offered on the main screen: "This payment was not mined before the fork. Sign the same payment again with your new
+  key?" ("Sign the same payment again?" for an account with no new key) with its amount and fee, and "Sign again". The
+  copy spends exactly the same coins, so at most one of the two can be mined; with no change moved it is the same
+  transaction in the new form. A new code, `SIGN_AGAIN_REFUSED`, refuses it before H or once a coin is spent. Popup-only.
 - The vendored csd-sdk bundle takes csd-tx 0.1.29 and with it the change and output-floor rules from H
   (`LEAST_CHANGE`, `settleChange`, `soleOutputFloor`) and csd-codec's `MIN_OUTPUT_VALUE` and `rulesFeeFloor`. Nothing
   else in the bundle changes; with no fork height named nothing changes in what the wallet signs.
