@@ -13,17 +13,23 @@ declare const sealKeyBrand: unique symbol;
 /** The 32-byte seal key; only `sealKeyGetter` makes one. */
 export type SealKey = Uint8Array & { readonly [sealKeyBrand]: true };
 
-/** The release table's newest entry, which every message names and the first entry's prevTop is. */
-export interface SealTable { newest: number; newestHash: string }
+/** The release table's newest entry, which every message names and the first entry's prevTop is, and H, under whose
+ *  rules the chunks were verified (null, or absent, while none is named). */
+export interface SealTable { newest: number; newestHash: string; pqHeight?: number | null }
 /** Stored form: `top` 0x-hex, `work` decimal (chainwork at the top, from the light client's seed below `newest`), `mac` hex. */
 export interface SealEntry { k: number; top: string; work: string; mac: string }
-/** The `meta` record: entries contiguous from chunkOf(newest) + 1, ascending. */
-export interface SealRecord { v: 1; newest: number; list: SealEntry[] }
+/** The `meta` record: entries contiguous from chunkOf(newest) + 1, ascending. Version 1 while no H is named, version 2
+ *  with `h`, H, which every message of the list names, once one is: a list made under another H, or none, is absent
+ *  (checkSeals), and 0.3.7 reads a version 2 list as absent (its checkSeals takes version 1 only). */
+export type SealRecord = { v: 1; newest: number; list: SealEntry[] } | { v: 2; newest: number; h: number; list: SealEntry[] };
 /** A chunk to seal, or a sealed chunk whose MAC held. */
 export interface SealedChunk { k: number; top: string; work: bigint }
 
 const MSG_TAG = utf8ToBytes("cairn-wallet/spv-seal/v1");
 const MSG_BYTES = 145;
+const MSG_TAG_H = utf8ToBytes("cairn-wallet/spv-seal/v2");
+const MSG_BYTES_H = 153;
+const hOf = (table: SealTable): number | null => table.pqHeight ?? null;
 const WORK_MAX = (1n << 128n) - 1n;
 const HASH_RE = /^0x[0-9a-f]{64}$/;
 const WORK_RE = /^(0|[1-9][0-9]{0,38})$/;
@@ -60,18 +66,35 @@ const u128be = (w: bigint): Uint8Array => {
   return b;
 };
 
-/** The 145 signed bytes: tag || 0x00 || u32be k || prevTop || top || u128be work || u32be newest || newestHash. */
+const u64be = (n: number): Uint8Array => {
+  if (!Number.isSafeInteger(n) || n < 0) throw new RangeError(`seal message: ${n} is not a height`);
+  const b = new Uint8Array(8);
+  new DataView(b.buffer).setBigUint64(0, BigInt(n));
+  return b;
+};
+
+/** The signed bytes. With no H, 145: tag || 0x00 || u32be k || prevTop || top || u128be work || u32be newest ||
+ *  newestHash. With H, 153: the version 2 tag and the same fields, then u64be H. */
 export function sealMessage(k: number, prevTop: string, top: string, work: bigint, table: SealTable): Uint8Array {
-  const m = concatBytes(MSG_TAG, new Uint8Array([0]), u32be(k), hash32(prevTop), hash32(top), u128be(work), u32be(table.newest), hash32(table.newestHash));
-  if (m.length !== MSG_BYTES) throw new Error(`seal message is ${m.length} bytes, not ${MSG_BYTES}`);
+  const h = hOf(table);
+  const body = [new Uint8Array([0]), u32be(k), hash32(prevTop), hash32(top), u128be(work), u32be(table.newest), hash32(table.newestHash)];
+  const m = h === null ? concatBytes(MSG_TAG, ...body) : concatBytes(MSG_TAG_H, ...body, u64be(h));
+  const want = h === null ? MSG_BYTES : MSG_BYTES_H;
+  if (m.length !== want) throw new Error(`seal message is ${m.length} bytes, not ${want}`);
   return m;
 }
+
+/** A record of `table`'s version holding `list`. */
+const recordOf = (table: SealTable, list: SealEntry[]): SealRecord => {
+  const h = hOf(table);
+  return h === null ? { v: 1, newest: table.newest, list } : { v: 2, newest: table.newest, h, list };
+};
 
 const macHex = (key: SealKey, msg: Uint8Array): string => bytesToHex(hmac(sha256, key, msg));
 
 /** The record that seals nothing: an adoption's write when the adopted chain has no sealable chunk, so a replaced
  *  chain's list goes. It carries no MAC, so it needs no key. */
-export const noSeals = (table: SealTable): SealRecord => ({ v: 1, newest: table.newest, list: [] });
+export const noSeals = (table: SealTable): SealRecord => recordOf(table, []);
 
 /** The record sealing `chunks`, which must run contiguous and ascending from chunkOf(table.newest) + 1. */
 export function sealRecord(key: SealKey, table: SealTable, chunks: readonly SealedChunk[]): SealRecord {
@@ -82,20 +105,22 @@ export function sealRecord(key: SealKey, table: SealTable, chunks: readonly Seal
     prevTop = c.top;
     return { k: c.k, top: c.top, work: c.work.toString(), mac };
   });
-  return { v: 1, newest: table.newest, list };
+  return recordOf(table, list);
 }
 
 /**
- * The sealed chunks of a stored record, when it is well formed for `table` and every entry's MAC holds under `key`
- * with prevTop read from the entry below it (the table hash for the first). Else null: the caller ignores the whole
- * list and verifies as without seals. A stored value is validated before it reaches the message, so only a malformed
- * `table` throws.
+ * The sealed chunks of a stored record, when it is well formed for `table` (version 1 with no H, version 2 naming
+ * `table`'s H) and every entry's MAC holds under `key` with prevTop read from the entry below it (the table hash for
+ * the first). Else null: the caller ignores the whole list and verifies as without seals, so learning or moving H
+ * drops the seals (test/spv-light-by-height.test.mjs (2)). A stored value is validated before it reaches the message,
+ * so only a malformed `table` throws.
  */
 export function checkSeals(key: SealKey, raw: unknown, table: SealTable): SealedChunk[] | null {
   if (!raw || typeof raw !== "object") return null;
   // Every field is read once into a local, so the values checked are the values returned.
-  const { v, newest, list } = raw as Partial<SealRecord>;
-  if (v !== 1 || newest !== table.newest || !Array.isArray(list)) return null;
+  const { v, newest, list, h } = raw as { v?: unknown; newest?: unknown; list?: unknown; h?: unknown };
+  const want = hOf(table);
+  if ((want === null ? v !== 1 : v !== 2 || h !== want) || newest !== table.newest || !Array.isArray(list)) return null; // MUTATE_SEAL_H
   const first = chunkOf(table.newest) + 1, n = list.length;
   const out: SealedChunk[] = [];
   let prevTop = table.newestHash;

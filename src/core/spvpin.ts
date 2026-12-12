@@ -5,21 +5,32 @@
 import { LightClient, verifyLinkedRecords, deserializeHeader, HEADER_BYTES, LWMA_WINDOW } from "../vendor/cairnx-spv.js";
 import { SPV_CHUNK } from "./spvanchors.js";
 
-/** `work` is the decimal chainwork at `tip`, counted from the light client's seed below the anchor at `newest`. */
-export interface SpvPin { v: 1; newest: number; tip: number; hash: string; work: string }
+/** `work` is the decimal chainwork at `tip`, counted from the light client's seed below the anchor at `newest`. Version
+ *  1 while no H is named, version 2 with `h`, the H its headers were verified under, once one is; 0.3.7 reads a
+ *  version 2 pin as absent (its parsePin takes version 1 only). */
+export type SpvPin = { v: 1; newest: number; tip: number; hash: string; work: string } | { v: 2; newest: number; tip: number; hash: string; work: string; h: number };
 export interface PinSlot { get(): Promise<unknown>; set(pin: SpvPin): Promise<void> }
 
-export function parsePin(raw: unknown): SpvPin | null {
-  const p = raw as SpvPin | null;
-  if (!p || typeof p !== "object" || p.v !== 1) return null;
-  if (!Number.isSafeInteger(p.newest) || !Number.isSafeInteger(p.tip) || p.tip <= p.newest) return null;
-  if (typeof p.hash !== "string" || !/^0x[0-9a-f]{64}$/.test(p.hash) || typeof p.work !== "string" || !/^[0-9]{1,40}$/.test(p.work)) return null;
-  return { v: 1, newest: p.newest, tip: p.tip, hash: p.hash, work: p.work };
+/** The pin for headers verified under `pqHeight` (H, null while none is named). */
+export function pinOf(f: { newest: number; tip: number; hash: string; work: string }, pqHeight: number | null): SpvPin {
+  const base = { newest: f.newest, tip: f.tip, hash: f.hash, work: f.work };
+  return pqHeight === null ? { v: 1, ...base } : { v: 2, ...base, h: pqHeight };
 }
 
-/** The pin, or null when the slot is empty, unreadable or holds anything else. */
-export async function readPin(slot: PinSlot): Promise<SpvPin | null> {
-  try { return parsePin(await slot.get()); }
+/** The pin `raw` holds when it was written under `pqHeight` (absent: none named), else null: a pin made under another
+ *  H, or none, is absent, so learning or moving H drops it (test/spv-light-by-height.test.mjs (2)). */
+export function parsePin(raw: unknown, pqHeight: number | null = null): SpvPin | null {
+  const p = raw as { v?: unknown; newest?: unknown; tip?: unknown; hash?: unknown; work?: unknown; h?: unknown } | null;
+  if (!p || typeof p !== "object" || (pqHeight === null ? p.v !== 1 : p.v !== 2 || p.h !== pqHeight)) return null; // MUTATE_PIN_H
+  const { newest, tip, hash, work } = p;
+  if (typeof newest !== "number" || typeof tip !== "number" || !Number.isSafeInteger(newest) || !Number.isSafeInteger(tip) || tip <= newest) return null;
+  if (typeof hash !== "string" || !/^0x[0-9a-f]{64}$/.test(hash) || typeof work !== "string" || !/^[0-9]{1,40}$/.test(work)) return null;
+  return pinOf({ newest, tip, hash, work }, pqHeight);
+}
+
+/** The pin written under `pqHeight`, or null when the slot is empty, unreadable or holds anything else. */
+export async function readPin(slot: PinSlot, pqHeight: number | null = null): Promise<SpvPin | null> {
+  try { return parsePin(await slot.get(), pqHeight); }
   catch (e) { console.warn("[namespv] session pin unreadable; full restore:", e); return null; }
 }
 
@@ -55,8 +66,13 @@ export async function walkToPin(suffix: Uint8Array, newest: number, pin: SpvPin,
  * Restore parity for the one check the walk does not repeat, the time rules against today's clock (the future-drift
  * bound). `records` are heights firstHeight to firstHeight + LWMA_WINDOW + 1, hash-linked already; the vendored light
  * client seeds the first LWMA_WINDOW + 1 against the last one's prev and ingests the last with every check (verifyOne,
- * the drift bound included). The drift bound only falls with the timestamp, so the walked record with the latest
- * timestamp passes it exactly when every walked record does. False on any failure: the caller runs the full restore.
+ * the drift bound included). The full restore holds a stored record to one drift bound at every height (spvseed.ts
+ * seededClient), and from H also passes one stamped exactly its parent's time plus the minimum spacing whatever the
+ * clock (upstream chain/index.rs 206-209). The last record is checked here under the rules of no H (`pqHeight` null,
+ * not the release's), which has that bound and no such pass: so a record that passes only by it vouches for none
+ * (test/spv-light-by-height.test.mjs (3)), and since the bound only falls with the timestamp, the walked record with
+ * the latest timestamp passing it means every walked record passes the full restore. False on any failure: the caller
+ * runs the full restore, which also decides a latest record that passes only by the spacing.
  */
 export async function latestTimeHolds(records: Uint8Array, firstHeight: number, checkpoints: Readonly<Record<number, string>>): Promise<boolean> {
   const HB = HEADER_BYTES, seed = LWMA_WINDOW + 1;
@@ -64,7 +80,7 @@ export async function latestTimeHolds(records: Uint8Array, firstHeight: number, 
   const anchorHeight = firstHeight + seed - 1;
   const anchorHash = checkpoints[anchorHeight] ?? deserializeHeader(records.subarray(seed * HB)).prev;
   try {
-    const { failed } = await LightClient.fromRecords(records, { firstHeight, anchorHeight }, { checkpoints: { ...checkpoints, [anchorHeight]: anchorHash } });
+    const { failed } = await LightClient.fromRecords(records, { firstHeight, anchorHeight }, { checkpoints: { ...checkpoints, [anchorHeight]: anchorHash }, pqHeight: null }); // MUTATE_PIN_LEMMA
     if (failed) console.warn(`[namespv] a stored header fails the time rules now (${failed.reason}); full restore`);
     return !failed;
   } catch (e) { console.warn("[namespv] stored header time check failed; full restore:", e); return false; }

@@ -37,10 +37,10 @@ import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
 import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, replacedFact, REPLACED_DEPTH, REPLACED_SPAN, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
 import { heightOf } from "./chainbound.js";
-import { readPin, walkToPin, latestTimeHolds, type PinSlot, type SpvPin } from "./spvpin.js";
+import { readPin, walkToPin, latestTimeHolds, pinOf, type PinSlot } from "./spvpin.js";
 import { checkSeals, noSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
-import { bindBlock, bindSigner, bodyAltered, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
+import { bindBlock, bindSigner, bodyAltered, sourceH, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { BLOCK_CAP_BYTES, csdClient, following, netFetch, netFetchUntil, NetError, StatusError, type NetFetch } from "./net.js";
 import { askHosts, mainNotWorking, nameRouteNotFound, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
@@ -193,15 +193,16 @@ export interface SpvSource extends Partial<HostChecks> {
   // A source the wallet dropped rejects a call it has not answered whose height lies above its verified tip.
   // `tipHost`: the host whose answer gave `nodeTip`; absent when the tip is unknown or came from a node on this computer.
   prepare(maxEventHeight: number): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number; tipKnown?: boolean; servedTip?: number; tipHost?: Host }>;
-  // The PoW-VERIFIED merkle root for `height` + that block's /block response body as text. THROWS if it cannot verify.
-  blockAt(height: number): Promise<{ merkle: string; body: string }>;
+  // The PoW-VERIFIED merkle root and version for `height` + that block's /block response body as text. THROWS if it
+  // cannot verify.
+  blockAt(height: number): Promise<BlockRead>;
   /** The block read with the bind inside the host loop (spvbind.ts BlockReader); absent on a one-host source. */
   blockFromHosts?<T>(height: number, take: (got: BlockRead) => Promise<Taken<T>>): Promise<T>;
   // The transaction that created a record's spent coin, whose txid recomputes to `prevTxid` (the txid commits its
   // outputs), for the author bind (spvbind.ts bindSigner, which recomputes it again); null on any mismatch,
   // unavailable or malformed body, and the caller fails CLOSED.
   prevoutTx(prevTxid: string): Promise<Tx | null>;
-  /** H for this source's chain (spvbind.ts PrevoutReader); production sources leave it absent. */
+  /** H for this source's chain (spvbind.ts PrevoutReader): a live source's is LiveSpvOpts.pqHeight. */
   readonly pqHeight?: number | null;
   // 0.2.70: network-free reads of the already-verified header chain. Confirm-time hint-set
   // skip uses hashAt to refuse a skip when the local header at a hinted height has moved
@@ -634,6 +635,10 @@ export interface LiveSpvOpts {
   hosts?: readonly Host[];
   /** Rule H's browser-session record (hostcheck.ts SpvRuleH): the Wallet's chrome.storage.session `spvRuleH`. */
   ruleH?: RuleHSlot;
+  /** H, from which the light client checks headers, block bodies and record authors under the new rules (forkrules.ts
+   *  view; null while none is named; absent, the release's). Seals and the session pin are kept per H: one made under
+   *  another H, or none, is absent. */
+  pqHeight?: number | null;
 }
 
 // M9 (B5a): the lapse-floor advance rule, ONE pure function so the clamp and its use-site cannot drift.
@@ -739,7 +744,8 @@ export const SPV_CHECKPOINTS = RELEASE_TABLE.checkpoints;
 /** A legacy snapshot above this is absurd or hostile: it is deleted unread. */
 export const LEGACY_MAX_BYTES = 200 * 1024 * 1024;
 export const MIGRATE_MAX = 3;
-/** The light client's wall-clock future-drift refusal (time > now + 2 h), the one refusal the user's clock can cause. */
+/** The light client's wall-clock future-drift refusal (time > now + its bound: 2 h, from H 10 min for a header met
+ *  fresh), the one refusal the user's clock can cause. */
 const CLOCK_FAULT = /time too far in future/;
 
 const tipOf = (lc: { baseHeight: number; chain: { length: number } }) => lc.baseHeight + lc.chain.length - 1;
@@ -776,9 +782,15 @@ function verifyChunk(records: Uint8Array, spec: ChunkSpec): void {
 
 const pinRefusal = (height: number, e: unknown) =>
   new Error(`the wallet could not match the chain to its built-in checkpoints (height ${height}); update the wallet or try again later. ${(e as Error)?.message ?? e}`);
-// The header may also be forged (the time check runs before PoW), so the copy says what was seen, not who is wrong.
+// The header may also be forged (the time check runs before PoW), so the copy says what was seen, not who is wrong. The
+// bound named is the one the light client applied, as its reason states it ("now+<seconds>").
+const aheadBound = (detail: string): string => {
+  const secs = Number(/now\+(\d+)/.exec(detail)?.[1]);
+  if (!Number.isSafeInteger(secs) || secs <= 0) return "too far";
+  return secs % 3600 === 0 ? `more than ${secs / 3600} hour${secs === 3600 ? "" : "s"}` : `more than ${Math.ceil(secs / 60)} minutes`;
+};
 const clockRefusal = (detail: string) =>
-  new Error(`a block header is dated more than 2 hours ahead of this computer's clock. If the clock is behind, set it correctly and try again (${detail})`);
+  new Error(`a block header is dated ${aheadBound(detail)} ahead of this computer's clock. If the clock is behind, set it correctly and try again (${detail})`); // MUTATE_CLOCK_COPY
 // The light client's own reason ("invalid PoW at N") is logged, not shown.
 const headersRefusal = (headersBase: string, verified: number) =>
   new Error(`the wallet could not verify the block headers from ${headersBase} above height ${verified}: they do not pass the chain's checks. Try again later.`);
@@ -795,14 +807,17 @@ export function reseedAdopts(current: { chainwork: bigint }, fresh: { chainwork:
   return fresh.chainwork > current.chainwork;
 }
 
-/** The record at `h` of verified records, its hash (the next record's prev, or `lastHash` for the last) and merkle root. */
-function chunkHeader(records: Uint8Array, spec: Pick<ChunkSpec, "firstHeight" | "lastHash">, h: number): { hash: string; merkle: string } {
+/** The record at `h` of verified records: its hash (the next record's prev, or `lastHash` for the last), merkle root
+ *  and version. */
+function chunkHeader(records: Uint8Array, spec: Pick<ChunkSpec, "firstHeight" | "lastHash">, h: number): HeldHeader {
   const i = h - spec.firstHeight;
   const n = records.length / HB;
-  const merkle = deserializeHeader(records.subarray(i * HB, (i + 1) * HB)).merkle;
+  const { merkle, version } = deserializeHeader(records.subarray(i * HB, (i + 1) * HB));
   const hash = i + 1 < n ? deserializeHeader(records.subarray((i + 1) * HB, (i + 2) * HB)).prev : spec.lastHash;
-  return { hash: hash.toLowerCase(), merkle };
+  return { hash: hash.toLowerCase(), merkle, version };
 }
+/** A verified header as the bind and the hash reads use it. */
+type HeldHeader = { hash: string; merkle: string; version: number };
 
 interface LegacyRecords { base: number; top: number; records(from: number, to: number): Uint8Array }
 
@@ -869,6 +884,7 @@ export async function liveSpvSource(opts: LiveSpvOpts): Promise<SpvSource> {
 
 async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): Promise<SpvSource> {
   const { anchors, newestK, newest } = anchorTable(opts.anchors);
+  const pqHeight = sourceH(opts);
   // A source the wallet dropped (opts.signal aborted) requests no further header page and writes nothing; each request
   // and each write checks this at the moment it would go out (test/namespv-dropped-source.test.mjs).
   const live = () => !opts.signal?.aborted;
@@ -1019,7 +1035,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     if (a !== from && from + count === a + PAGE) return (await page(a, PAGE, cancel)).slice(from - a);
     return page(from, count, cancel);
   };
-  const lcOpts = { client, headersBatchProvider: pageBatch, checkpoints: SPV_CHECKPOINTS as Record<number, string> };
+  const lcOpts = { client, headersBatchProvider: pageBatch, checkpoints: SPV_CHECKPOINTS as Record<number, string>, pqHeight }; // MUTATE_LC_H
   // How many pages a sync of this source asks at once: two at first (two pages of 166 kB share a 50 kB/s link within
   // the timeout), one more after each page that answered well inside its timeout, one after a timeout, so a slow link
   // is not split six ways past the timeout.
@@ -1057,7 +1073,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // await `acquire` (it would wait on itself), which is why the anchor chunk is held below.
   const serializeSync = makeSerializer();
   const lru = new ChunkLru(8);
-  const table: SealTable = { newest, newestHash: anchors[anchors.length - 1]! };
+  const table: SealTable = { newest, newestHash: anchors[anchors.length - 1]!, pqHeight };
   // The tops of the chunks above the table this source has verified and no longer holds in its light client,
   // contiguous from newestK + 1: from a verified seal list, a rebase or a pass over walked records. A chunk read below
   // the client's base walks against them.
@@ -1153,7 +1169,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // A worker restart in a browser session that already verified the stored suffix walks it to the session pin,
   // re-runs the time rules on the walked record with the latest timestamp against today's clock, and seeds the light
   // client at the pin; anything stored above the pin is ingested with every check.
-  const pin = opts.pin && !fromLegacy.length ? await readPin(opts.pin) : null;
+  const pin = opts.pin && !fromLegacy.length ? await readPin(opts.pin, pqHeight) : null;
   const latest = pin && pin.tip - base.height >= SEED && pin.tip <= storedTip ? await walkToPin(storedSuffix, newest, pin, SPV_CHECKPOINTS, yieldTask, base) : null;
   // Heights base - SEED + 1 to base + n in one view: the base's seed records, then the stored suffix.
   const seedAndSuffix = (lo: number, hi: number) => {
@@ -1176,7 +1192,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   const writePin = (tip: number) => {
     const vh = LC.chain[tip - LC.baseHeight];
     if (!opts.pin || !vh || !live() || tip - newest < SEED || (pin && pin.tip === tip && pin.hash === String(vh.hash).toLowerCase())) return;
-    const next: SpvPin = { v: 1, newest, tip, hash: String(vh.hash).toLowerCase(), work: (vh.chainwork + workBase).toString() };
+    const next = pinOf({ newest, tip, hash: String(vh.hash).toLowerCase(), work: (vh.chainwork + workBase).toString() }, pqHeight);
     opts.pin.set(next).catch((e) => console.warn("[namespv] session pin not saved:", e));
   };
   // The highest height whose stored record equals the light client's. A record that failed for any reason
@@ -1239,10 +1255,10 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   };
   // The held header at `h` above the newest anchor, from memory: the light client at or above its base (null above its
   // tip), else the walked run below a pin-seeded client; undefined below both.
-  const heldHeader = (h: number): { hash: string; merkle: string } | null | undefined => {
+  const heldHeader = (h: number): HeldHeader | null | undefined => {
     if (h >= LC.baseHeight) {
       const vh = LC.chain[h - LC.baseHeight];
-      return vh ? { hash: String(vh.hash).toLowerCase(), merkle: String(vh.header.merkle) } : null;
+      return vh ? { hash: String(vh.hash).toLowerCase(), merkle: String(vh.header.merkle), version: Number(vh.header.version) } : null;
     }
     if (h >= walkFrom) return chunkHeader(walked, { firstHeight: walkFrom, lastHash: String(LC.chain[0]!.header.prev) }, h);
     return undefined;
@@ -1694,7 +1710,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // from the walked run below a pin-seeded client, or from a sealed chunk below that. A sealed-chunk read that waited
   // behind an adoption is decided again once, under the tops the adoption kept: the adopted client holds every height
   // above them (test/namespv-seal-restore.test.mjs 13).
-  const headerAt = async (h: number, again = true): Promise<{ hash: string; merkle: string } | null> => {
+  const headerAt = async (h: number, again = true): Promise<HeldHeader | null> => {
     if (!Number.isSafeInteger(h) || h < SPV_FLOOR.height) return null;
     if (h > newest) {
       const held = heldHeader(h);
@@ -1717,7 +1733,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // A block body as a proven read: each host's body is read by the verified hash (a finalized /block/<hash> answer is
   // edge-cached and the height route never is, and naming the hash means a height that moved serves no other block)
   // and handed to `take` (bindBlock: the bind and the records' signers) inside the loop, so a body that fails it is
-  // taken from the next host. The bind needs only the verified merkle root, whichever host served the header.
+  // taken from the next host. The bind needs only the verified merkle root and version, whichever host served the header.
   async function blockFromHosts<T>(height: number, take: (got: BlockRead) => Promise<Taken<T>>): Promise<T> {
     const vh = await headerAt(height);
     if (!vh) throw new Error(`no PoW-verified header at ${height}`);
@@ -1728,7 +1744,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       try { text = ((await clientsAt(base).bodyClient.blockByHash(vh.hash)) as unknown as { text: string }).text; }
       catch (e) { errors.set(base, e); return replyOfError(e); }
       try {
-        const t = await take({ merkle: vh.merkle, body: text, from: base });
+        const t = await take({ merkle: vh.merkle, version: vh.version, body: text, from: base });
         if (t.pass) return { answer: t.result };
         refused.set(base, t.result);
         return { wrong: "proof" };
@@ -1895,6 +1911,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
     blockFromHosts,
     bodySource: opts.rpcBase.replace(/\/$/, ""),
     headerSource: headersBase,
+    pqHeight,
     dropped: () => !live(),
     // The run's progress toward the highest height a lookup waits for, or the reseeding client's toward its aim while a
     // reseed runs; none while no lookup waits (a background run).

@@ -263,8 +263,9 @@ sync target and carries more cumulative work than the held chain (`reseedAdopts`
 target, the fresh client syncs on to the node tip and the comparison is made there, since a name's target can sit
 far below the tip). If the served headers still fail above the anchor, the refusal is "the
 wallet could not verify the block headers from <headers source> above height N: they do not pass the chain's checks.
-Try again later."; the light client's own reason is logged. A clock more than 2 hours behind a header stops with a
-reason that names the clock, and the store is kept. A table reseed costs the suffix's pages again (one request per
+Try again later."; the light client's own reason is logged. A clock more than 2 hours behind a header (from H, 10
+minutes behind a header met fresh) stops with a reason that names the clock and the bound the light client applied,
+and the store is kept. A table reseed costs the suffix's pages again (one request per
 512 headers above the anchor) and the fresh client's verification of them, and nothing below the anchor; a seal
 reseed costs the headers above the seal, at most 17 pages for the background's and up to the lookup's height (then
 the node tip, when the work is undecided there) for a lookup's; the held chain keeps serving proofs while either runs. The honest cases it covers (test/namespv-store-pins.test.mjs, case 2): a page
@@ -314,7 +315,9 @@ host's chain of its own (test/namespv-ruleh.test.mjs).
 Restoring the stored suffix with every check costs about 24 to 39 us per header in Node and 2.1 s for 64,359
 headers in an unthrottled extension page (`fromRecords`), and Chrome stops an idle service worker after about
 30 s, so a stale table was paid on every popup open after idle. After a restore or a sync, `liveSpvSource` writes
-the pin `{ v: 1, newest, tip, hash, work }` through `opts.pin` (the wallet passes `chrome.storage.session` key
+the pin `{ v: 1, newest, tip, hash, work }`, or `{ v: 2, ..., h }` once an H is named (`h` the H its headers were
+verified under; one of another H, or none, is absent, and 0.3.7 reads version 2 as absent), through `opts.pin` (the
+wallet passes `chrome.storage.session` key
 `spvPin`; `src/core/spvpin.ts`): the newest anchor the chain is seeded from, the verified tip that the store holds
 (or is being written to hold), its hash and its chainwork counted from the anchor seed. The next restore in the
 same browser session, when the pin's `newest` is this table's, the pin is at least 46 above the anchor and at or
@@ -325,7 +328,7 @@ below the stored tip, and no table entry lies between the anchor and the pin:
    one's prev, and the record at the pin hashes to the pin's hash; it also finds the walked record with the latest
    timestamp;
 2. re-runs the time rules on that record against today's clock (`latestTimeHolds`: the vendored light client seeds
-   the 46 records below it and ingests it with every check); a failure runs the full restore;
+   the 46 records below it and ingests it with every check, under the rules of no H); a failure runs the full restore;
 3. seeds the light client with the 46 records ending at the pin, the pin hash given as the checkpoint at its height
    (`fromRecords`, which runs `seedTrusted` on them: hash, prev link, PoW, every table entry, the last hash equal to
    the pin), and ingests any record stored above the pin with every check;
@@ -343,8 +346,13 @@ needs a sha256d second preimage. The pin is written only from the light client's
 passed every consensus check earlier in the session. The checks that depend only on the headers (prev link, time
 rules against earlier headers, LWMA bits, PoW, pins) give the same verdict now; the one that depends on today's
 clock, the future-drift bound (`checkTimeRules` 1137-1138: time at most `MAX_FUTURE_DRIFT_SECS` ahead of now), is
-re-run on the walked record with the latest timestamp by the vendored `ingest`. The bound falls only with the
-timestamp, so that record passes it exactly when every walked record does, which keeps restore parity after a
+re-run on the walked record with the latest timestamp by the vendored `ingest`. The full restore checks stored
+records as stored (`seededClient`), whose bound is 2 hours at every height, and from H it also passes a record stamped
+exactly its parent's time plus 60 s whatever the clock (upstream `chain/index.rs` 206-209). `latestTimeHolds` checks
+the latest record under the rules of no H, which have that bound and not that pass, so a record that passes only by
+its spacing vouches for none (test/spv-light-by-height.test.mjs 3); when it is the latest and ahead of the bound, the
+full restore runs and decides. The bound falls only with the timestamp, so that record passes it exactly when every
+walked record does, which keeps restore parity after a
 backward clock correction within the session (test/namespv-session-pin.test.mjs 1b: with the clock moved back, the
 pin restart falls back and accepts exactly the heights the full restore accepts). Table entries are not checked by
 the walk, so the pin is refused when one lies in the walked range (with the release table the newest entry is the
@@ -393,9 +401,11 @@ seeding; the restore, the sealed reads and the writes are in `liveSpvSource`. De
 - A seal is a MAC over 145 bytes: a tag, the chunk index, the previous chunk's top hash (the table hash for the first
   chunk above the anchor), the chunk's top hash, its chainwork as u128 and the table's newest entry and hash. The
   record is `meta` key `seals`, `{ v: 1, newest, list: [{ k, top, work, mac }] }`, contiguous from the chunk above the
-  anchor and rewritten whole by every suffix write while the key is there. A chunk is sealed once its top is at
-  least 4,096 below the tip. The work counts from the light client's seed below the table's newest entry, as the pin's
-  does; one helper (`seededClient`) seeds every client (the table, a seal, the pin, a rebase) and carries that base.
+  anchor. Once an H is named the message is 153 bytes, the version 2 tag, the same fields and H as u64, and the record
+  `{ v: 2, newest, h, list }`: a list made under no H or another one is absent, so learning or moving H makes the next
+  restore verify from the table and seal again (test/spv-light-by-height.test.mjs 2). The list is rewritten whole by
+  every suffix write while the key is there. A chunk is sealed once its top is at least 4,096 below the tip. The work
+  counts from the light client's seed below the table's newest entry, as the pin's does; one helper (`seededClient`) seeds every client (the table, a seal, the pin, a rebase) and carries that base.
 - Restore: with a list stored and no key, the restore waits for unlock before any request (the install hook and the
   popup's prewarm both build the source); after the unlock it resumes once the balance has answered or a lookup asks
   for it, so its requests follow the balance request. With the key, `checkSeals` proves the list (any failed MAC ignores all of
@@ -433,7 +443,8 @@ seeding; the restore, the sealed reads and the writes are in `liveSpvSource`. De
   it stays as it is, and with the list current no pass runs over the walked run). The base never moves above the
   persisted tip. A client longer than 16 chunks is rebased after a persist, which bounds a long first sync's memory.
 - Rollback: the database stays at version 1 (a bump makes 0.3.4 delete and recreate it), the seals live in `meta`,
-  which 0.3.4 reads only at `head`, and the vault is untouched. 0.3.4 walks chunks to the table and ingests the suffix
+  which 0.3.4 reads only at `head`, and the vault is untouched. 0.3.6 and 0.3.7 read a version 2 list or pin as absent
+  (their `checkSeals` and `parsePin` take version 1 only) and verify from the table. 0.3.4 walks chunks to the table and ingests the suffix
   with every check, so it trusts no header that only a seal vouched for.
 - Who can do what: a writer of the profile without the unlocked vault cannot make a seal; a holder of the unlocked
   vault can seal a chain of their choice that a later restore trusts, and can already spend.

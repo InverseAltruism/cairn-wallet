@@ -20,10 +20,13 @@ export const sealableK = (tip: number): number => Math.floor((tip - 2 * SPV_CHUN
  * over it) from `records`, the SEED records
  * ending at `top` followed by the records above it, which are ingested with every check. `work` is the chainwork at
  * `top` counted from the table seed, as seals and the session pin carry it; null when `top` is the table's newest
- * entry itself, whose own count is that base. The client's held work is `client.chainwork + workBase`.
+ * entry itself, whose own count is that base. The client's held work is `client.chainwork + workBase`. Every caller
+ * restores records this wallet verified when they were fresh, so they are checked as stored: from H their clock bound
+ * stays the one below H, and a clock set back after they were verified does not refuse them (`stored`, csd-light
+ * LightClient.fromRecords; test/spv-light-by-height.test.mjs (3)).
  */
 export async function seededClient(records: Uint8Array, top: number, topHash: string, work: bigint | null, opts: LcOpts): Promise<Seeded> {
-  const r = await LightClient.fromRecords(records, { firstHeight: top - SEED + 1, anchorHeight: top }, { ...opts, checkpoints: { [top]: topHash, ...opts.checkpoints } });
+  const r = await LightClient.fromRecords(records, { firstHeight: top - SEED + 1, anchorHeight: top, stored: true }, { ...opts, checkpoints: { [top]: topHash, ...opts.checkpoints } }); // MUTATE_STORED_BOUND
   const atTop = r.client.chain[SEED - 1]!.chainwork;
   return { client: r.client, ...(r.failed ? { failed: r.failed } : {}), workBase: work === null ? 0n : work - atTop };
 }

@@ -16,7 +16,7 @@ import {
   deploy, mint, offer, fclaim, resolve, verifyFillSpv, requiredFillOutputs, paidToFromOutputs, myProvenFillClosedOffer, countOtherHoldsAtGrant,
   V29_HEIGHT, MAX_ACTIVE_CLAIMS, SCORE_FILL, TREASURY_ADDR, DEPLOY_FEE, epochOf, feeBpsAt, tradeFee, fclaimHoldEnd,
 } from "../src/vendor/cairnx-spv.js";
-import { proposeTx, attestTx, addrFromPriv, ctxid, merkleRoot, rpcTxToTx, prevoutFor, pick, nodeBlockBody, holdCountAt, FILLER } from "./_spvrig.ts";
+import { proposeTx, attestTx, addrFromPriv, ctxid, merkleRoot, rpcTxToTx, prevoutFor, pick, nodeBlockBody, holdCountAt, pqCoinbase, FILLER } from "./_spvrig.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { serveFixture, serveOffer, splitSource, memStore, legacyOf, OFFER, FIX_ANCHORS } from "./helpers/spvfixture.mjs";
 import { liveSpvSource } from "../src/core/namespv.ts";
@@ -31,12 +31,17 @@ const H_BACK = 86_000, H_OFF = 87_000;               // backing and offers sit b
 const H_C = V29_HEIGHT + 30, H_F = V29_HEIGHT + 40, H_G = V29_HEIGHT + 50, TIP = V29_HEIGHT + 60;
 const eFor = (h) => epochOf(h) + 2;
 
-function fillSource(blocks, tip) {
+// `pqHeight` (H): from it a block is served as a node writes it then, a version 2 header and a coinbase carrying the
+// signature root of the transactions after it (read when the block is served, so a test may change a signature area).
+function fillSource(blocks, tip, pqHeight = null) {
   return {
+    pqHeight,
     async prepare() { return { verifiedTip: tip, nodeTip: tip }; },
     async blockAt(height) {
-      const txs = blocks.get(height) ?? [FILLER];
-      return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), body: nodeBlockBody(txs) };
+      const placed = blocks.get(height) ?? [FILLER];
+      const fromH = pqHeight !== null && height >= pqHeight;
+      const txs = fromH ? [pqCoinbase(height, placed), ...placed] : placed;
+      return { merkle: merkleRoot(txs.map((t) => ctxid(rpcTxToTx(t.app ? t : { ...t, app: { type: "None" } })))), version: fromH ? 2 : 1, body: nodeBlockBody(txs) };
     },
     async prevoutTx(prevTxid) { return prevoutFor(prevTxid); },
   };
@@ -216,7 +221,7 @@ await test("from H, this wallet's own fills in the new form close their offers: 
   newFormFills(s);
   assert.equal(resolverGranted(s), true, "fixture: the resolver grants the fourth claim");
   const io = await liveFillSpvSource({
-    rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: { ...fillSource(s.blocks, TIP), pqHeight: H_F },
+    rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: fillSource(s.blocks, TIP, H_F),
     hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF }, offerHeightOf: heightsOf(s),
   });
   assert.equal(io.myLiveHoldsAtGrant, 0);
@@ -232,7 +237,7 @@ await test("one block below H, the claim being filled in the new form is refused
     const s = fourBuys();
     for (const tx of s.blocks.get(H_G) ?? []) tx.inputs[0].script_sig = NEW_FORM;
     return liveFillSpvSource({
-      rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: { ...fillSource(s.blocks, TIP), pqHeight },
+      rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: fillSource(s.blocks, TIP, pqHeight),
       hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF }, offerHeightOf: heightsOf(s),
     });
   };
@@ -245,11 +250,11 @@ await test("from H, attests by someone else that name my claims cost one coin re
   newFormFills(s);
   const plantedPrevouts = new Set((s.blocks.get(H_F) ?? []).map((tx) => String(tx.inputs[0].prev_txid).toLowerCase()));
   assert.equal(plantedPrevouts.size, 3, "fixture: three planted attests");
-  const base = fillSource(s.blocks, TIP), read = [];
+  const base = fillSource(s.blocks, TIP, H_F), read = [];
   let lookups = 0;
   const io = await liveFillSpvSource({
     rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16",
-    spvSource: { ...base, pqHeight: H_F, prevoutTx: async (t) => { read.push(String(t).toLowerCase()); return base.prevoutTx(t); } },
+    spvSource: { ...base, prevoutTx: async (t) => { read.push(String(t).toLowerCase()); return base.prevoutTx(t); } },
     hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF },
     offerHeightOf: async (id) => { lookups++; return heightsOf(s)(id); },
   });

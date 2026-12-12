@@ -39,17 +39,23 @@ export function recoverSigner(tx: Tx): string | null {
 
 /** Reads the transaction that created a spent coin; null when no host served one whose txid recomputes to `prevTxid`.
  *  `pqHeight` is H for this reader's chain, from which a record whose input 0 is in the new form is the owner's of the
- *  coin it spends (csd-crypto recordAuthor); absent, the release's H applies (forkrules.ts RELEASE_PAIR). Production
- *  sources leave it absent until the light client takes a host's H (W10). */
+ *  coin it spends (csd-crypto recordAuthor); absent, the release's H applies (forkrules.ts RELEASE_PAIR). A production
+ *  source carries the H forkrules.ts gives (namespv.ts LiveSpvOpts.pqHeight), which may be a server's: an old-form
+ *  input 0 is checked against its signature at every height whatever H is, so an H named too low credits an author
+ *  without a signature only on a new-form area, which a block below the real H does not hold
+ *  (test/spv-light-by-height.test.mjs (1)). */
 export interface PrevoutReader {
   prevoutTx(prevTxid: string): Promise<Tx | null>;
   readonly pqHeight?: number | null;
 }
 
+/** H for `src`'s chain: its own, else the release's (forkrules.ts RELEASE_PAIR). */
+export const sourceH = (src: Pick<PrevoutReader, "pqHeight">): number | null => (src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight);
+
 /** Whether a record mined at `height` on `src`'s chain can take its author from the coin alone: at or above H, and
  *  then only when its input 0 is in the new form (csd-codec isNewSigArea, newFormIn0 below). */
 export function coinAloneAt(src: Pick<PrevoutReader, "pqHeight">, height: number): boolean {
-  const h = src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight;
+  const h = sourceH(src);
   return h !== null && height >= h;
 }
 
@@ -76,7 +82,7 @@ function newFormIn0(tx: Tx): boolean {
  * or missing input is refused before the coin read. Each caller maps the refusal to its own contract.
  */
 export async function bindSigner(tx: Tx, src: PrevoutReader, height: number): Promise<SignerBind> {
-  const at = { height, pqHeight: src.pqHeight === undefined ? (RELEASE_PAIR?.h ?? null) : src.pqHeight };
+  const at = { height, pqHeight: sourceH(src) };
   const fromH = coinAloneAt(src, height) && newFormIn0(tx); // MUTATE_NEW_FORM_ONLY
   // Unless input 0 is in the new form from H, a key that signed sighash(tx), not yet bound to the coin; recordAuthor
   // replaces it with the owner or null.
@@ -140,10 +146,10 @@ export class BodyMismatchError extends Error {
   }
 }
 
-/** One host's answer to a block read: the PoW-verified header's merkle root for the height, the node's `/block`
- *  response body as text (bindBlockBody parses it exactly) and, from a source with more than one host, the RPC base that
- *  served it. */
-export type BlockRead = { merkle: string; body: string; from?: string };
+/** One host's answer to a block read: the PoW-verified header's merkle root and version for the height, the node's
+ *  `/block` response body as text (bindBlockBody parses it exactly) and, from a source with more than one host, the RPC
+ *  base that served it. */
+export type BlockRead = { merkle: string; version: number; body: string; from?: string };
 /** What a host's body gave: `pass` false is a body that host could not prove (the next host is asked). */
 export type Taken<T> = { pass: boolean; result: T };
 
@@ -166,7 +172,9 @@ export type BlockBind =
  * required to be written as the node writes it (a `txid` field equal to the id the body hashes to, hashes, addresses
  * and scripts in `0x` lower-case hex, an app type of None, Propose or Attest; test/spv-node-form.test.mjs), a
  * repeated txid refused before the merkle compare (test/merkle-dup-txid.test.mjs), and the txids required to hash
- * to the verified root, so a lying node cannot omit, alter or add a committed body. The signer of each of `records`
+ * to the verified root, so a lying node cannot omit, alter or add a committed body. At or above the source's H the
+ * header's version must be 2 and the coinbase must carry the signature root of the served transactions, which commits
+ * their signature areas (test/spv-light-by-height.test.mjs (4)). The signer of each of `records`
  * the body holds is bound too, and a body that binds while one of them is `bodyAltered` is no proof either. Both run on
  * each host's body inside the source's host loop, so a body that fails them is taken from the next host. A failed
  * read or a body that does not decode throws; a body that fails the bind is returned as a refusal; one whose records
@@ -175,11 +183,12 @@ export type BlockBind =
 export async function bindBlock(src: BlockReader, height: number, records: readonly string[] = []): Promise<BlockBind> {
   // A spent coin's source is the same whichever host's body asks, so one bind reads each source once.
   const sources = new Map<string, Promise<Tx | null>>();
-  const reader: PrevoutReader = { pqHeight: src.pqHeight, prevoutTx: (t) => { const k = String(t).toLowerCase(); if (!sources.has(k)) sources.set(k, src.prevoutTx(t)); return sources.get(k)!; } };
-  const take = async ({ merkle, body, from }: BlockRead): Promise<Taken<BlockBind>> => {
-    // bindBlockBody reads `height` and `header.merkle` of the verified header (csd-light bind.ts, unchanged in
-    // 0.1.27); the header store keeps no chainwork, so the other fields are placeholders.
-    const b = bindBlockBody(body, { height, hash: "", header: { merkle } as BlockHeader, chainwork: 0n });
+  const pqHeight = sourceH(src);
+  const reader: PrevoutReader = { pqHeight, prevoutTx: (t) => { const k = String(t).toLowerCase(); if (!sources.has(k)) sources.set(k, src.prevoutTx(t)); return sources.get(k)!; } };
+  const take = async ({ merkle, version, body, from }: BlockRead): Promise<Taken<BlockBind>> => {
+    // bindBlockBody reads `height` and the verified header's `merkle` and, from H, its `version` and the coinbase's
+    // signature root (csd-light bind.ts); the header store keeps no chainwork, so the other fields are placeholders.
+    const b = bindBlockBody(body, { height, hash: "", header: { merkle, version } as BlockHeader, chainwork: 0n }, pqHeight); // MUTATE_BIND_VERSION
     if (!b.ok) {
       if (b.kind === "malformed") throw new Error(b.reason);
       return { pass: false, result: { ok: false, kind: b.kind, reason: b.kind === "body-mismatch" ? bodyMismatchReason(height, from ?? src.bodySource) : b.reason, from: from ?? src.bodySource } };

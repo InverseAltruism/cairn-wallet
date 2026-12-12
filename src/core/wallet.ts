@@ -1097,6 +1097,8 @@ export class Wallet {
     const session = this.session, vault = this.vaultIdNow;
     return {
       rpcBase: this.rpc, headersBase: this.api,
+      // H as forkrules.ts gives it for this RPC; a changed H drops the source (syncSpv, init), so a source keeps its own.
+      pqHeight: this.forkRules.view(this.rpc).h, // MUTATE_WALLET_H
       store: () => openHeaderStore(),
       legacy: {
         get: () => this.store.get("spvHeaderChain"),

@@ -232,8 +232,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   decides the form, and with none a held tip below H - 1 asks first (a transaction in the wrong form is refused by
   the node, nothing moves). A saved server that is asked counts as a machine: with one Cairn machine it writes the
   record, and its differing answer is a disagreement. A learned or moved H calls `endpointChanged`. `reset` clears it
-  in memory, waits for its write chain and deletes the key. The light client's author rule takes the release's H only
-  (`spvbind.ts`); a server's H reaches it once csd-crypto checks an old-form input 0 at every height.
+  in memory, waits for its write chain and deletes the key. The light client takes the H in use for the RPC
+  (`Wallet.spvOpts` passes it as `LiveSpvOpts.pqHeight`, so a source built before H moved is dropped with it): its
+  header rules, the block bind and the author rule (`spvbind.ts`). csd-crypto checks an old-form input 0 at every
+  height, so a server's H moves only where a new-form area takes its author from the coin (test/spv-light-by-height.test.mjs).
 - `silence.ts`: the main screen's notice. One stored span, `defaultsFailingSince` { start, last }: askHosts reports how
   each read ended for Cairn's servers (hosts.ts `FOR_NOTICE`); a read every default failed while `navigator.onLine` is
   true extends the span, or starts it when there is none or its last failed read is `SPAN_GAP_MS` (3 days) old; a
@@ -521,7 +523,11 @@ Beside it:
   - At or below the newest anchor a header is used only from a chunk whose records hash-link to two table hashes in
     the same session; above it, from the PoW light client seeded from the anchor chunk and synced forward with every
     consensus check, or, after a worker restart in a session that already verified it, by a hash walk to the session
-    pin (`src/core/spvpin.ts`, test/namespv-session-pin.test.mjs).
+    pin (`src/core/spvpin.ts`, test/namespv-session-pin.test.mjs). The light client checks headers by the source's H:
+    from H a header's version must be 2 and a header met fresh may be at most 10 minutes ahead of the clock, or
+    stamped exactly its parent's time plus 60 s; a stored header keeps the 2-hour bound (`spvseed.ts`). Seals and the
+    pin are kept per H (version 1 with none named, version 2 naming it), so one made under another H is absent
+    (test/spv-light-by-height.test.mjs).
   - Then: full-block merkle bind, signer auth and prevout-ownership bind, and the union over the name parties
     (`verifyNameUnion`: with the default trade API the hosts of `hostList()` through `askHosts` "names", every default
     at once and the user's server only when no default answered; the trade API on this computer and clarvis otherwise). A disagreeing source is a warning, not a refusal
@@ -608,9 +614,11 @@ Beside it:
   `bindBlockBody`: exact parse of the served `/block` text, a transaction not written as the node writes it refused as
   a body mismatch (its `txid` field absent or not the id the body hashes to, a hash, address or script not `0x` and
   lower-case hex, an app type other than `None`, `Propose` or `Attest`; test/spv-node-form.test.mjs), the
-  repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs), the author bind (`bindSigner` over
-  csd-crypto `recordAuthor` with the block's height and H, the release's (`forkrules.ts` `RELEASE_PAIR`), null while
-  no height is named: the owner of the coin input 0 spends: from H by the coin alone only when input 0 is exactly the
+  repeated-txid refusal before the merkle compare, test/merkle-dup-txid.test.mjs; at or above the source's H the
+  verified header's version 2 and the coinbase's signature root over the served transactions, so the block read
+  carries the header's version, test/spv-light-by-height.test.mjs (4)), the author bind (`bindSigner` over csd-crypto
+  `recordAuthor` with the block's height and the source's H, `LiveSpvOpts.pqHeight` from `forkrules.ts`, the
+  release's when a source names none (`sourceH`), null while no height is named: the owner of the coin input 0 spends: from H by the coin alone only when input 0 is exactly the
   new form (tag 01, 7,889 bytes; test/spv-author-from-h.test.mjs), and otherwise, at every height, only when input 0
   is that owner's signature (test/namespv-fillspv-parity.test.mjs); the source's `prevoutTx` returns the spent coin's
   source transaction, whose txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the
