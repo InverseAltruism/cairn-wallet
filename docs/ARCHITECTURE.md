@@ -153,6 +153,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   set-primary, sealClaim, SIWC), SPV wiring and its test seams. The modules below hold the rest; each reads the wallet
   through a small IO object or host the class builds from closures, called when the code runs. Every flow captures its
   histKey before its first await so entries file under the account that signed.
+- `contentqueue.ts`: the queue of post bodies registered with the Cairn API once their Propose is mined
+  (`ContentQueue`; the `Wallet` delegates `flushPending` and `hasPending` to it).
 - `sources.ts`: the default hosts in their order (the main host A1, clarvis A2, and B, `wallet.cairn-pool.com`, under
   its own registrable domain and served by A2's machine; each with its zone, machine, role, `clearsMarks`, layout and
   route families), the user's server once saved (`setUserHost`; `userServerHost` gives its zone, a default's when
