@@ -506,6 +506,9 @@ var KEY_COMMIT_TAG = "CSD/key/v1";
 var HEADER_VERSION_PQ = 2;
 var MAX_FUTURE_DRIFT_SECS_PQ = 10 * 60;
 var MIN_OUTPUT_VALUE = 1e4;
+var MIN_FEE_TX = 1e4;
+var MIN_FEE_PER_BYTE = 1;
+var rulesFeeFloor = (bytes) => Math.max(MIN_FEE_TX, bytes * MIN_FEE_PER_BYTE);
 var DEFAULT_MIN_FEE_TX = 1e5;
 var COINBASE_MATURITY = 100;
 var COINBASE_VERSION_PQ = 1;
@@ -3737,7 +3740,6 @@ function keyCommitment(pub32) {
 }
 
 // node_modules/@inversealtruism/csd-tx/dist/index.js
-var LEAST_CHANGE = DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE;
 function rulesAt(at) {
   const h = at.pqHeight === void 0 ? PQ_HEIGHT : at.pqHeight;
   if (!isPqHeight(h)) return { error: `pqHeight must be a height above 0 or null, not ${String(h)}` };
@@ -3746,6 +3748,29 @@ function rulesAt(at) {
   if (!isHeight(height))
     return { error: `the fork height ${h} is named, so height, the height of the block the transaction is built for, is required (not ${String(height)}): the rules differ on its two sides` };
   return { pq: height >= h };
+}
+var LEAST_CHANGE = DEFAULT_MIN_FEE_TX + MIN_OUTPUT_VALUE;
+var soleFloor = (pq) => pq ? MIN_OUTPUT_VALUE : 1;
+function settle(change, fee, cap, outputs, pq) {
+  if (!pq || outputs === 0 || change <= 0 || change >= LEAST_CHANGE) return { change, fee };
+  if (fee + change <= cap) return { change: 0, fee: fee + change };
+  return change < MIN_OUTPUT_VALUE ? null : { change, fee };
+}
+var amount = (name, v) => {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) throw new RangeError(`${name} must be a non-negative safe integer, not ${String(v)}`);
+  return v;
+};
+var pqAt = (fn, at) => {
+  const rules = rulesAt(at);
+  if ("error" in rules) throw new RangeError(`${fn}: ${rules.error}`);
+  return rules.pq;
+};
+function settleChange(p, at) {
+  const pq = pqAt("settleChange", at);
+  return settle(amount("change", p.change), amount("fee", p.fee), amount("cap", p.cap), amount("outputs", p.outputs), pq);
+}
+function soleOutputFloor(at) {
+  return soleFloor(pqAt("soleOutputFloor", at));
 }
 function selectInputs(utxos, need, exclude, height, pqHeight = PQ_HEIGHT) {
   const rules = rulesAt({ height, pqHeight });
@@ -3808,12 +3833,12 @@ function txToNodeJson(tx) {
     outputs: tx.outputs.map((o) => ({ value: u64Json(o.value, "output.value"), script_pubkey: bytesArr(o.scriptPubkey) }))
   };
 }
+var DRY_DIGEST = `0x${"00".repeat(32)}`;
 var MAX_FEE_BACKSTOP = 1e8;
 var MAX_FEE_INPUT_FRACTION = 0.1;
 function feeCap(inTotal) {
   return Math.max(MAX_FEE_BACKSTOP, Math.floor(inTotal * MAX_FEE_INPUT_FRACTION));
 }
-var DRY_DIGEST = `0x${"00".repeat(32)}`;
 
 // node_modules/@inversealtruism/cairnx-core/dist/index.js
 var DOMAIN = "cairnx:v1";
@@ -4191,7 +4216,7 @@ var fclaim = (r) => buildRecord({ v: 1, t: "fclaim", ...r });
 function ptAmt(v) {
   return typeof v === "string" && AMOUNT_RE.test(v) ? BigInt(v) : 0n;
 }
-var tokenMove = (leg, ticker, from, to, amount) => ({ leg, ticker, from, to, amount: amount.toString() });
+var tokenMove = (leg, ticker, from, to, amount2) => ({ leg, ticker, from, to, amount: amount2.toString() });
 var effExpiry = (e, height) => e.height >= V22_HEIGHT ? e.expiresEpoch : height >= V21_HEIGHT ? Math.min(e.expiresEpoch, epochOf(e.height) + MAX_OFFER_EPOCHS) : e.expiresEpoch;
 var claimGrace = (o) => o.claimUntilHeight !== void 0 ? claimGraceOf(o.claimUntilHeight, o.claimTxid) : 0;
 var claimHeld = (o, height) => o.claimedBy !== void 0 && o.claimUntilHeight !== void 0 && height < o.claimUntilHeight + claimGrace(o);
@@ -6682,6 +6707,7 @@ export {
   INITIAL_REWARD,
   KEY_RECORDS_FROM,
   KEY_RECORD_DOMAIN,
+  LEAST_CHANGE,
   LEGACY_HOLD_SUNSET_HEIGHT,
   LWMA_WINDOW,
   LightClient,
@@ -6698,6 +6724,7 @@ export {
   MINT_KEYS,
   MIN_FEE_ATTEST,
   MIN_FEE_PROPOSE,
+  MIN_OUTPUT_VALUE,
   NAME_FEE_LEN3_V24,
   NAME_FEE_LEN4_V24,
   NAME_FEE_LONG_V24,
@@ -6841,9 +6868,12 @@ export {
   resolve,
   resolveNameIn,
   rpcTxToTx,
+  rulesFeeFloor,
   selectInputs,
   serializeHeader,
+  settleChange,
   sighash,
+  soleOutputFloor,
   stateHash,
   strip0x,
   tokenMeta,

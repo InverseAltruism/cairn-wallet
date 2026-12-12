@@ -194,7 +194,7 @@ try {
   ]) {
     const dir = copy(`planted-${rel.split("/")[0].replace(/\W/g, "")}`);
     mkdirSync(join(dir, rel, ".."), { recursive: true });
-    writeFileSync(join(dir, rel), rel.endsWith("index.js") ? "export function selectInputs() { return { inputs: [], total: 0 }; }\nexport function feeCap() { return 0; }\nexport function txToNodeJson() { return {}; }\nexport const __PLANTED = 1;\n" : "export const __PLANTED = 1;\n");
+    writeFileSync(join(dir, rel), rel.endsWith("index.js") ? "export function selectInputs() { return { inputs: [], total: 0 }; }\nexport function feeCap() { return 0; }\nexport function txToNodeJson() { return {}; }\nexport const LEAST_CHANGE = 0;\nexport function settleChange() { return null; }\nexport function soleOutputFloor() { return 0; }\nexport const __PLANTED = 1;\n" : "export const __PLANTED = 1;\n");
     editEntry(dir, edit);
     const b = build(dir), w = gate(dir, true), g = gate(dir);
     const planted = b.code === 0 && readFileSync(join(dir, "src/vendor/cairnx-spv.js"), "utf8").includes(rel.split("/").at(-1) === "index.js" ? "local/node_modules/@inversealtruism/csd-tx" : "__PLANTED");

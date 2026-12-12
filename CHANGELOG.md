@@ -26,6 +26,9 @@
   and a disagreement between Cairn's servers stays as it was (a later read that a server answers decides again). A
   node on this computer is read again after the wallet's background process restarts, where its heights were lost
   until the next unlock. No height is named yet, so nothing changes today.
+- The vendored csd-sdk bundle takes csd-tx 0.1.29 and with it the change and output-floor rules from H
+  (`LEAST_CHANGE`, `settleChange`, `soleOutputFloor`) and csd-codec's `MIN_OUTPUT_VALUE` and `rulesFeeFloor`. Nothing
+  else in the bundle changes; with no fork height named nothing changes in what the wallet signs.
 - A server's `/tip` answer that is not a height (no height, 0, a string, a negative or a fraction) counts as a failed
   read at every height, so the wallet asks Cairn's next server for the tip, as when a server does not answer; before,
   the first answer was taken as height 0 or as no number. With no server giving a height, a post or a seal is not
