@@ -2,8 +2,26 @@
 
 ## Unreleased
 
+- New key for an account (popup only, no page method): once the height key records count from (K) is named and the
+  headers the wallet checked reach it, Settings and the main screen offer to add the account's new key, made from the
+  recovery phrase for the account's address, until the fork height. The wallet first reads whether the account has
+  one, makes the key twice and checks it (a known example, a test message signed and checked, the vault read again),
+  shows it with its fee (0.25 CSD) and on [Add key] signs a key record: a proposal in `csd.key` with the key's
+  commitment, its transaction's locktime K (a key record counts only when its transaction's locktime is K), its
+  expiry the next block's epoch plus 24 (about a day), its one output the change back to the account. The record is
+  kept and read back on later popup opens: set once it is 6 deep; when it was not mined before its expiry, the wallet
+  offers to add it again, signed anew on the same coins while they are unspent, never the old one sent again. One
+  record per account at a time. Imported keys and a wallet with no recovery phrase are not offered one yet. New
+  popup-only codes `BINDING_CLOSED`, `BINDING_LOOKUP`, `BINDING_WAITING`, `BINDING_OTHER_WAITING`, `BINDING_SET`,
+  `BINDING_IN_PROGRESS` and `BINDING_CHECK_FAILED`. No height is named yet, so nothing is offered today.
+- The signer signs a transaction whose locktime is not 0 only when it is exactly the wallet's own key record above,
+  with K; every other transaction still carries 0.
+- A node's refusal coded `old_key` (a payment signed with the old key of an address that has a new key) reads as its
+  own reason, `OLD_KEY`, with its own line, and the wallet reads the account's key state again at once, so the next
+  payment signs with the new key.
 - A disagreement between Cairn's servers on the network's heights is lifted only by an agreement: a read that one
   machine answers alone leaves it standing, and new keys stay paused.
+
 - The wallet reads an account's key state, once a key-record height K is named: which new key spends the account from
   the fork height H, from the nodes of Cairn's main server and clarvis (`/api/rpc/key/<address>`) and from their
   block explorer's index (`/explorer/api/key/<address>`), each counted only under the heights the wallet agreed on. A

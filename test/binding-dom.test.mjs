@@ -1,0 +1,105 @@
+// The popup's new-key screens (popup-binding.ts) on the real popup.ts against a fake DOM and a scripted background:
+//   (1) K unknown: Settings says so, no offer under the balance; below K: Settings names the height.
+//   (2) the offer under the balance with [Set up] and [Later]; [Later] hides it for this popup; a balance below the fee
+//       and the least change shows [BIND_LOW] with no button.
+//   (3) [Set up] opens the sheet with the two explain lines; [Continue] asks keyRecordCheck for the account shown and
+//       shows the key and the fee; [Add key] asks keyRecord for the same account and shows [BIND_SENT].
+//   (4) a lookup no server answered: [BIND_LOOKUP] with [Try again] and [Continue anyway]; only the second click sends
+//       the acknowledgement; another key waiting: [BIND_OTHER_WAITING] and [Add mine anyway] likewise; servers naming
+//       different keys: [BIND_DISPUTED] with [Try again] alone.
+//   (5) waiting, set, expired and the servers' disagreement each show their line in Settings; expired offers [Add it
+//       again].
+// Run: npx tsx test/binding-dom.test.mjs   (offline)
+import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
+import { checker } from "./helpers/check.mjs";
+import { sentenceOf } from "../src/popup/sentences.ts";
+
+const { check, done } = checker("the popup's new-key screens:");
+const { byId } = installFakeDom({ autoCreate: true });
+const made = [];
+const create = document.createElement;
+document.createElement = (...a) => { const el = create(...a); made.push(el); return el; };
+const button = (label) => made.filter((b) => b.textContent === label).at(-1);
+const ME = "0x" + "ab".repeat(20);
+const OFFER = { state: "offer", h: 180_000, k: 175_000, fee: 25_000_000, least: 1 };
+let view = { state: "closed", why: "k-unknown", k: null, host: null }, balance = 100e8;
+const asked = [];
+let answer = () => ({ ok: true, commitment: "0x1a2b" + "00".repeat(28) + "9f0e", fee: 25_000_000 });
+const h = {
+  status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
+  balance: () => ({ confirmed: balance, utxos: [] }),
+  pendingMerge: () => ({ pending: false, amount: 0, maybe: false }),
+  cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }),
+  cairnxTokens: () => ({ ok: true, tokens: [] }),
+  prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [], defaultsNotice: () => null, hostsOff: () => false,
+  connectedSites: () => [], consolidatePreview: () => ({ ok: true, coins: 1 }),
+  bindingView: () => view,
+  keyRecordCheck: (addr, ack) => { asked.push(["check", addr, { ...ack }]); return answer(); },
+  keyRecord: (addr, ack) => { asked.push(["add", addr, { ...ack }]); return { ok: true, txid: "0x" + "7e".repeat(32), commitment: "0x", fee: 25_000_000, sighashMatch: true }; },
+};
+installBridge(h);
+globalThis.setInterval = () => 0;
+const { render } = await import("../src/popup/popup-render.ts");
+await import("../src/popup/popup.ts");
+await flush();
+const line = (id) => byId(id).dataset.line;
+const text = (key, vars = {}) => sentenceOf(key, undefined, vars).text;
+const again = async () => { await render(); await flush(); };
+
+// (1)
+check(`(1) K unknown: Settings says [BIND_CLOSED] (${line("bind-box")}), no offer`, line("bind-box") === "BIND_CLOSED" && byId("bind-offer").hidden === true && !byId("bind-group").hidden);
+view = { state: "closed", why: "below-k", k: 175_000, host: null };
+await again();
+check(`(1) below K: [BIND_BELOW_K] naming 175,000 (${byId("bind-box").textContent.slice(0, 40)})`, line("bind-box") === "BIND_BELOW_K" && byId("bind-box").textContent.startsWith(text("BIND_BELOW_K", { height: "175,000" })) && byId("bind-offer").hidden === true);
+// (2)
+view = OFFER;
+await again();
+check(`(2) the offer under the balance (${line("bind-offer")}) and in Settings, each with [Set up]`, line("bind-offer") === "BIND_OFFER" && !byId("bind-offer").hidden && line("bind-box") === "BIND_OFFER" && !!button("Set up") && !!button("Later"));
+await button("Later").click();
+await again();
+check("(2) [Later] hides the offer for this popup; Settings keeps it", byId("bind-offer").hidden === true && line("bind-box") === "BIND_OFFER");
+balance = 25_000_000;
+await again();
+check(`(2) a balance of exactly the fee: [BIND_LOW] in Settings (${line("bind-box")}), no [Set up] made for it`, line("bind-box") === "BIND_LOW" && byId("bind-box").textContent.startsWith(text("BIND_LOW", { fee: "0.25 CSD", least: "0.00000001 CSD", amount: "0.25 CSD" })));
+balance = 100e8;
+await again();
+// (3)
+made.length = 0;
+await again();
+await button("Set up").click(); await flush();
+check(`(3) [Set up] opens the sheet with the explain lines (${byId("bind-text").innerHTML.slice(0, 30)})`, byId("bind-form").hidden === false && byId("bind-text").innerHTML.includes("From height 180,000") && byId("bind-text").innerHTML.includes("The first key you add counts") && byId("btn-bind-go").textContent === "Continue");
+await byId("btn-bind-go").click(); await flush();
+check(`(3) [Continue] asks the checks for the account shown (${JSON.stringify(asked.at(-1))}) and shows the key and the fee`, asked.at(-1)?.[0] === "check" && asked.at(-1)[1] === ME && line("bind-note") === "BIND_CONFIRM" && byId("bind-note").textContent.startsWith("New key 0x1a2b...9f0e. Fee 0.25 CSD.") && byId("btn-bind-go").textContent === "Add key");
+await byId("btn-bind-go").click(); await flush();
+check(`(3) [Add key] asks the record for the same account (${JSON.stringify(asked.at(-1))}): [BIND_SENT]`, asked.at(-1)?.[0] === "add" && asked.at(-1)[1] === ME && line("bind-note") === "BIND_SENT" && byId("btn-bind-go").hidden === true);
+// (4)
+for (const [code, reason, key, yes] of [["BINDING_LOOKUP", undefined, "BIND_LOOKUP", "Continue anyway"], ["BINDING_OTHER_WAITING", undefined, "BIND_OTHER_WAITING", "Add mine anyway"]]) {
+  answer = () => ({ ok: false, sighashMatch: false, code, error: "x", ...(reason ? { reason } : {}) });
+  asked.length = 0; made.length = 0;
+  await again();
+  await button("Set up").click(); await flush();
+  await byId("btn-bind-go").click(); await flush();
+  check(`(4) ${code}: [${key}] with [${yes}] (${line("bind-note")}), nothing acknowledged yet`, line("bind-note") === key && !!button(yes) && Object.values(asked[0][2]).every((v) => !v));
+  answer = () => ({ ok: true, commitment: "0x1a2b" + "00".repeat(28) + "9f0e", fee: 25_000_000 });
+  await button(yes).click(); await flush();
+  const ack = asked.at(-1)?.[2] ?? {};
+  check(`(4) [${yes}] asks again with its acknowledgement (${JSON.stringify(ack)})`, asked.length === 2 && (code === "BINDING_LOOKUP" ? ack.lookup === true : ack.other === true) && line("bind-note") === "BIND_CONFIRM");
+}
+answer = () => ({ ok: false, sighashMatch: false, code: "BINDING_LOOKUP", reason: "DISPUTED", error: "x" });
+made.length = 0;
+await again();
+await button("Set up").click(); await flush();
+await byId("btn-bind-go").click(); await flush();
+check(`(4) servers naming different keys: [BIND_DISPUTED] (${line("bind-note")}), [Try again] and no [Continue anyway]`, line("bind-note") === "BIND_DISPUTED" && !!button("Try again") && !button("Continue anyway"));
+// (5)
+for (const [v, key] of [[{ ...OFFER, state: "waiting" }, "BIND_WAITING"], [{ state: "set", h: 180_000 }, "BIND_DONE"], [{ ...OFFER, state: "expired" }, "BIND_EXPIRED"], [{ state: "closed", why: "paused", k: 175_000, host: "https://clarvis.cairn-substrate.com" }, "BIND_PAUSED"], [{ state: "closed", why: "paused-k", k: 175_000, host: null }, "BIND_PAUSED_K"]]) {
+  view = v; made.length = 0;
+  await again();
+  check(`(5) ${v.state}${v.why ? " " + v.why : ""}: Settings shows [${key}] (${line("bind-box")})`, line("bind-box") === key);
+  if (key === "BIND_EXPIRED") check("(5) expired offers [Add it again]", !!button("Add it again"));
+  if (key === "BIND_PAUSED") check(`(5) the servers' line names the host (${byId("bind-box").textContent.slice(0, 60)})`, byId("bind-box").textContent.includes("(clarvis.cairn-substrate.com differs)"));
+}
+view = { state: "none" };
+await again();
+check("(5) none: the New key group is hidden", byId("bind-group").hidden === true && byId("bind-offer").hidden === true);
+done("binding-dom");

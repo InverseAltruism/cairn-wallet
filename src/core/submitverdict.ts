@@ -7,8 +7,9 @@
 /** Why a host refused a submit. CONFLICT: a different pending transaction spends these coins. PROXY: the proxy refused
  *  the request before forwarding it (its 400 or 413 body cap). NODE_PRICE: the node's own price is above the fee, which
  *  pays the network's minimum; the node checked nothing else, so it is no verdict on the transaction and another node
- *  may take it. UNKNOWN: a refusal text this wallet does not know. */
-export type RefusalReason = "FEE" | "BUSY" | "SPENT" | "CONFLICT" | "PROXY" | "INVALID" | "NODE_PRICE" | "UNKNOWN";
+ *  may take it. OLD_KEY: the address has a new key and the transaction was signed with its old one. UNKNOWN: a refusal
+ *  text this wallet does not know. */
+export type RefusalReason = "FEE" | "BUSY" | "SPENT" | "CONFLICT" | "PROXY" | "INVALID" | "NODE_PRICE" | "OLD_KEY" | "UNKNOWN";
 
 /** One host's answer. `text` is the answer's own error text (a server's words, for the result's `error` and the log),
  *  or a transport label when there was none. `txid` is the txid the host echoed on an acceptance. */
@@ -47,12 +48,13 @@ export function refusalReason(text: string): RefusalReason {
 // The node's text when the check of a submit panicked: the admission may or may not have run.
 const NOT_FINISHED = /^submit validation did not finish/i;
 
-// The node's machine name for a refusal (its answer's `code`, upstream's TxSubmitResp), read before the text: these three
-// are all it sends. Any other value is not read, and an answer without one is read by its text alone.
+// The node's machine name for a refusal (its answer's `code`, upstream's TxSubmitResp), read before the text: these four
+// are the ones read. Any other value is not read, and an answer without one is read by its text alone.
 function byCode(code: string, err: string): HostVerdict | null {
   if (code === "duplicate") return { kind: "duplicate", text: err };
   if (code === "conflict") return { kind: "refused", reason: "CONFLICT", text: err };
   if (code === "node_price") return { kind: "refused", reason: "NODE_PRICE", text: err };
+  if (code === "old_key") return { kind: "refused", reason: "OLD_KEY", text: err };
   return null;
 }
 

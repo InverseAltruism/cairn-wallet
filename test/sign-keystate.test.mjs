@@ -15,10 +15,12 @@
 //   (5) a spend keeps the RPC it was built with: overtaken by a change of RPC it signs nothing (SIGN_FAILED) and asks
 //       Cairn's hosts for no key; with the RPC unchanged a node on this computer's binding signs, read on that node.
 //   (6) a read asked while one for the address runs is folded into one more read after it, never dropped.
+//   (7) the node's refusal of an old-key spend (its code `old_key`) is its own reason, OLD_KEY, and starts another
+//       key state read at once: with the spend's own read unanswered, the next send signs with the key it gives.
 // Mutations (each red, run by hand): "unknown" refused, or signed as bound with no commitment, in signer.ts (1); the
 // spend's read not started, or started only for an unread or unbound state (1); syncSpv not reading the key state
 // (2); reset keeping the stored key (4); the spend's key lookup on the wallet's current RPC, the change of RPC not
-// refused (5); a read asked during another dropped (6).
+// refused (5); a read asked during another dropped (6); the keyRefused hook not called (7).
 // Run: npx tsx test/sign-keystate.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -96,7 +98,8 @@ try {
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(1) no key state read: signed with the curve key; the node's refusal is SUBMIT_REJECTED, nothing moved, its text in the hosts log (${r.code}, ${r.hosts?.[0]?.text})`, r.ok === false && r.code === "SUBMIT_REJECTED" && r.hosts?.[0]?.text === "this address has a key record: its old key signs nothing for it" && s.submits.length === 0);
     await w.keyStateRun;
-    check(`(1) the spend started a key state read (${keyReads.length})`, keyReads.length === 1 && keyReads[0] === `${A1.origin}/api/rpc/key/${addr}`);
+    // Two reads: the one the spend starts, and the one the node's old_key refusal starts (folded after it when it runs).
+    check(`(1) the spend started a key state read, and the refusal another (${keyReads.length})`, keyReads.length === 2 && keyReads.every((u) => u === `${A1.origin}/api/rpc/key/${addr}`));
     const again = await w.send(RCPT, 5e8, 1e6);
     const first = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
     check(`(1) the next send signs in the new form with the key the read gave (${again.ok ? "ok" : again.code})`, again.ok === true && first?.form === "new" && keyCommitment(hex(first.pub)).toLowerCase() === mine);
@@ -209,6 +212,26 @@ try {
     const r2 = await w.send(RCPT, 5e8, 1e6);
     const f = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
     check(`(6) the popup's read in flight saw no key; the spend's read after it (${folded} reads): the first send refused (${r1.code}), the next in the new form (${r2.ok ? "ok" : r2.code})`, r1.code === "SUBMIT_REJECTED" && folded === 2 && r2.ok === true && f?.form === "new");
+  }
+  // (7)
+  {
+    let mine = null, down = true;
+    const { w, s, addr, keyReads } = await walletAt({ tip: H - 1, key: () => mine });
+    mine = commitmentOf(addr, 0);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.includes("/api/rpc/key/") && down) { keyReads.push(u); return new Response("{}", { status: 503 }); }
+      const areas = u.includes("/tx/submit") ? JSON.parse(String(init?.body)).tx.inputs.map((i) => i.script_sig.length) : [];
+      if (areas.length && areas.every((n) => n === 99)) { down = false; return new Response(JSON.stringify({ ok: false, code: "old_key", err: "this address has a key record: its old key signs nothing for it" }), { status: 200 }); }
+      return inner(url, init);
+    };
+    const r = await w.send(RCPT, 5e8, 1e6);
+    await w.keyStateRun;
+    check(`(7) old_key: SUBMIT_REJECTED with reason OLD_KEY (${r.code} ${r.reason}), a key read after the refusal (${keyReads.length} reads)`, r.code === "SUBMIT_REJECTED" && r.reason === "OLD_KEY" && keyReads.length === 2);
+    const again = await w.send(RCPT, 5e8, 1e6);
+    const area = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
+    check(`(7) the next send signs with the new key that read gave (${again.ok ? "ok" : again.code})`, again.ok === true && area?.form === "new" && keyCommitment(hex(area.pub)).toLowerCase() === mine);
   }
 } finally {
   globalThis.fetch = origFetch;
