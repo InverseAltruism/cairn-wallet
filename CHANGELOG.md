@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A disagreement between Cairn's servers on the network's heights is lifted only by an agreement: a read that one
+  machine answers alone leaves it standing, and new keys stay paused.
 - The wallet reads an account's key state, once a key-record height K is named: which new key spends the account from
   the fork height H, from the nodes of Cairn's main server and clarvis (`/api/rpc/key/<address>`) and from their
   block explorer's index (`/explorer/api/key/<address>`), each counted only under the heights the wallet agreed on. A

@@ -218,7 +218,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   `key_record` (topic, text and the locktime a key record's transaction carries, an older node's missing one as null); `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
   exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer, and a read
   with no answer changes nothing read before (a loopback node's last answer, the last read's disagreement); a null or
-  another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
+  another value from a host that answers is a disagreement naming it, and only an agreement lifts it: one machine
+  answering alone leaves it standing. A new K is taken only while the highest next
   block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
   else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
   reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement).

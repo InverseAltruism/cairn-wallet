@@ -188,7 +188,8 @@ export class ForkRules {
     const run = this.chain.then(async () => {
       if (!live()) return false;
       const before = this.view(rpc).h;
-      this.status = a.kind === "differs" ? { kind: "differs", hosts: a.hosts } : { kind: a.kind };
+      // A disagreement's pause is lifted only by an agreement: one machine answering alone leaves it standing.
+      if (!(a.kind === "short" && this.status.kind === "differs")) this.status = a.kind === "differs" ? { kind: "differs", hosts: a.hosts } : { kind: a.kind };
       if (a.kind !== "agreed" || !a.pair) return false;
       const k = this.kept, p = a.pair;
       if (k?.fixed && (p.h !== k.h || p.k !== k.k)) { this.status = { kind: "differs", hosts: a.hosts }; return false; }

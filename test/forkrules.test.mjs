@@ -19,7 +19,8 @@
 //       and changes nothing else. A moved H with the same K is taken and reported.
 //   (9) a later disagreement pauses binding offers and leaves the kept H in the view (a spend measures its next block
 //       against it, in dispute or not: test/sign-form.test.mjs (10)); one host answering alone is no disagreement; a
-//       read no host answers leaves the disagreement standing.
+//       read no host answers, or one machine answers alone, leaves the disagreement standing; only an agreement
+//       lifts it.
 //  (10) the Wallet: the rules read at most once per unlock and once every 10 minutes, across worker restarts too (the
 //       gate in the session store; the gate, setter and reset checks run in memory and in the session store), none
 //       while locked, at once after a server change (setRpc, setServer, setServerFirst, removeServer) and after a
@@ -373,6 +374,10 @@ const NAMED = { h: 180_000, k: 175_000 };
   replies = { [A1.origin]: () => json({}, 503), [A2.origin]: () => { throw new TypeError("fetch failed"); }, [B.origin]: () => json({ ok: false }, 404) };
   await same.refresh(DEFAULT_RPC);
   check(`(9) no host answering after a disagreement: it stands (${JSON.stringify(same.view(DEFAULT_RPC).status)}), offers paused (${same.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).status.kind === "differs" && same.offerK(DEFAULT_RPC) === null && same.view(DEFAULT_RPC).h === 180_000);
+  // One machine answering alone, as the kept pair names it: no agreement, so the disagreement stands.
+  replies = { [A1.origin]: ok(rules()), [A2.origin]: () => { throw new TypeError("fetch failed"); }, [B.origin]: () => { throw new TypeError("fetch failed"); } };
+  await same.refresh(DEFAULT_RPC);
+  check(`(9) one machine answering after a disagreement: it stands (${JSON.stringify(same.view(DEFAULT_RPC).status)}), offers paused (${same.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).status.kind === "differs" && same.offerK(DEFAULT_RPC) === null);
   replies = { [A1.origin]: ok(rules()), [A2.origin]: ok(rules()) };
   await same.refresh(DEFAULT_RPC);
   check(`(9) honest path: the hosts agreeing again lift the pause (${same.view(DEFAULT_RPC).status.kind}, offer K ${same.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).status.kind === "agreed" && same.offerK(DEFAULT_RPC) === 175_000);
