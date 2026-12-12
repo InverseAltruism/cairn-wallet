@@ -48,7 +48,8 @@ export const RELEASE_PAIR: Pair | null = releasePairOf(RELEASE_H, RELEASE_K);
  * A `/rules` body as the wallet compares it, or null when it is no answer of the route (not an object with `ok` true).
  * Compared: H (`switch_on_height`), K (`key_records_from`) and the fields that say which rule set a node holds from H:
  * `block_rules_from_switch_on`'s `header_version`, `max_time_ahead_secs`, `min_block_spacing_secs`, `signature`'s
- * scheme, context, bytes and key bytes and `coinbase`'s version and fixed bytes, and the top level's `key_record`.
+ * scheme, context, bytes and key bytes and `coinbase`'s version and fixed bytes, and the top level's `key_record`
+ * (topic, text, and the locktime a key record's transaction carries; an older node gives none, read as null).
  * Not compared: `max_block_bytes` (the reference test may still lower it), `next_height`, `new_rules`, the prices and
  * any key not named here.
  */
@@ -58,7 +59,7 @@ export function rulesAnswer(body: unknown): Reply | null {
   const pair = pairOf(b.switch_on_height ?? null, b.key_records_from ?? null);
   if (pair === "bad") return "bad";
   const from = obj(b.block_rules_from_switch_on), sig = obj(from.signature), cb = obj(from.coinbase), kr = obj(b.key_record);
-  const named = JSON.stringify([from.header_version, from.max_time_ahead_secs, from.min_block_spacing_secs, sig.scheme, sig.context, sig.bytes, sig.key_bytes, cb.version, cb.fixed_bytes, kr.topic, kr.text].map((x) => x ?? null));
+  const named = JSON.stringify([from.header_version, from.max_time_ahead_secs, from.min_block_spacing_secs, sig.scheme, sig.context, sig.bytes, sig.key_bytes, cb.version, cb.fixed_bytes, kr.topic, kr.text, kr.locktime].map((x) => x ?? null));
   const next = isInt(b.next_height) && b.next_height > 0 ? b.next_height : null;
   return { pair, named, next };
 }

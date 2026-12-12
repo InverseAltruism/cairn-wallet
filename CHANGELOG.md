@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The rules read also compares the locktime a key record's transaction carries (`key_record.locktime` in `/rules`), so
+  a server that names another, or none where another names one, is a disagreement that pauses new keys.
 - A read of the network's rules that no server answers (a failed read, a 404, a 503) no longer changes what an earlier
   read gave: a node on this computer keeps the heights it last named, where the wallet fell back to the kept heights,
   and a disagreement between Cairn's servers keeps new keys paused until they agree again. No height is named yet, so

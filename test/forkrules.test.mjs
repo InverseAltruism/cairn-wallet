@@ -5,7 +5,7 @@
 //   (2) two machines: A2 and B are one machine and do not agree alone; the main host alone does not; the main host and
 //       the saved server do. Asked as the other reads ask: B only when clarvis is not working, the saved server only
 //       when Cairn's hosts gave fewer than two machines with one not working, or at once when the user put it first.
-//   (3) compared: H, K and the named fields; `max_block_bytes`, `next_height`, `new_rules`, the prices and an unknown key
+//   (3) compared: H, K and the named fields (key_record's locktime among them, an older node's missing one read as null); `max_block_bytes`, `next_height`, `new_rules`, the prices and an unknown key
 //       are not. A difference names the host.
 //   (4) exact safe integers, 0 < K <= H: anything else from a host that answers is a disagreement naming it.
 //   (5) a 404, a failed read or a body that is not the route's is no answer, and only a host that is not working (no
@@ -80,7 +80,7 @@ const rules = ({ h = 180_000, k = 175_000, next = 172_500 } = {}) => ({
     max_block_txs: 2_000, tx_version: 1, reward_wait_blocks: 100, min_fee: { per_tx: 10_000, per_byte: 1 }, min_output: 10_000,
     node_min_fee: { per_tx: 10_000, per_byte: 1 },
   },
-  key_record: { topic: "csd.key", text: "slh-dsa-sha2-128s" },
+  key_record: { topic: "csd.key", text: "slh-dsa-sha2-128s", locktime: k },
   key_records_from: k,
   from_switch_on: h === null ? null : { min_fee: { per_tx: 10_000, per_byte: 1 }, node_min_fee: { per_tx: 10_000, per_byte: 1 }, min_output: 10_000, max_block_bytes: 8_388_608, max_block_bytes_without_signatures: 2_097_152, reward_wait_blocks: 100 },
 });
@@ -184,6 +184,8 @@ const NAMED = { h: 180_000, k: 175_000 };
     ["coinbase.fixed_bytes", (b) => { b.block_rules_from_switch_on.coinbase.fixed_bytes = 40; }],
     ["key_record.topic", (b) => { b.key_record.topic = "csd.keys"; }],
     ["key_record.text", (b) => { b.key_record.text = "x"; }],
+    ["key_record.locktime", (b) => { b.key_record.locktime = 0; }],
+    ["key_record.locktime missing (an older node)", (b) => { delete b.key_record.locktime; }],
     ["a named field missing", (b) => { delete b.block_rules_from_switch_on.signature; }],
   ];
   for (const [name, f] of compared) {
@@ -205,6 +207,12 @@ const NAMED = { h: 180_000, k: 175_000 };
     await fr.refresh(DEFAULT_RPC);
     const v = fr.view(DEFAULT_RPC);
     check(`(4) ${name} from both: a disagreement naming both (${JSON.stringify(v.status)}), nothing taken`, v.status.kind === "differs" && v.status.hosts.length === 2 && v.h === null && (await store.get(FORK_RULES_KEY)) === null);
+  }
+  {
+    const older = (b) => { delete b.key_record.locktime; return b; };
+    const { fr } = reader(memoryStore(), { [A1.origin]: ok(older(rules({ h: null, k: null }))), [A2.origin]: ok(rules({ h: null, k: null })) });
+    await fr.refresh(DEFAULT_RPC);
+    check(`(3) honest path: with no height named, an older node without key_record.locktime and a node giving it null agree (${fr.view(DEFAULT_RPC).status.kind})`, fr.view(DEFAULT_RPC).status.kind === "agreed");
   }
   check("(4) honest path: K equal to H is a pair", JSON.stringify(rulesAnswer({ ...rules(), key_records_from: 180_000 })?.pair) === JSON.stringify({ h: 180_000, k: 180_000 }));
 }

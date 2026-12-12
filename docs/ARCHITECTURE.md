@@ -188,7 +188,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   answers come from fewer than two machines and one of them is not working, or at once when the user put it first. It
   takes a pair only when two machines answered (A2 and B are one) and none differs: compared are H, K,
   `block_rules_from_switch_on`'s header version, time bound, block spacing, signature and coinbase fields and
-  `key_record`; `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
+  `key_record` (topic, text and the locktime a key record's transaction carries, an older node's missing one as null); `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
   exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer, and a read
   with no answer changes nothing read before (a loopback node's last answer, the last read's disagreement); a null or
   another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
