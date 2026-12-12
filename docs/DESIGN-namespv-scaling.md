@@ -345,7 +345,7 @@ needs a sha256d second preimage. The pin is written only from the light client's
 `seedTrusted` (1147-1166, reached through `fromRecords` at 1399) in this browser session, so the walked records
 passed every consensus check earlier in the session. The checks that depend only on the headers (prev link, time
 rules against earlier headers, LWMA bits, PoW, pins) give the same verdict now; the one that depends on today's
-clock, the future-drift bound (`checkTimeRules` 1137-1138: time at most `MAX_FUTURE_DRIFT_SECS` ahead of now), is
+clock, the future-drift bound (`checkTimeRules` 1331-1333: time at most `MAX_FUTURE_DRIFT_SECS` ahead of now), is
 re-run on the walked record with the latest timestamp by the vendored `ingest`. The full restore checks stored
 records as stored (`seededClient`), whose bound is 2 hours at every height, and from H it also passes a record stamped
 exactly its parent's time plus 60 s whatever the clock (upstream `chain/index.rs` 206-209). `latestTimeHolds` checks

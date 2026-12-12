@@ -42,7 +42,7 @@ export function recoverSigner(tx: Tx): string | null {
  *  coin it spends (csd-crypto recordAuthor); absent, the release's H applies (forkrules.ts RELEASE_PAIR). A production
  *  source carries the H forkrules.ts gives (namespv.ts LiveSpvOpts.pqHeight), which may be a server's: an old-form
  *  input 0 is checked against its signature at every height whatever H is, so an H named too low credits an author
- *  without a signature only on a new-form area, which a block below the real H does not hold
+ *  without a signature only on a new-form area, which no block the network accepts below the real H holds
  *  (test/spv-light-by-height.test.mjs (1)). */
 export interface PrevoutReader {
   prevoutTx(prevTxid: string): Promise<Tx | null>;
@@ -129,8 +129,9 @@ export function toChainEvent(tx: Tx, id: string, height: number, pos: number, si
 }
 
 /** The refusal text for a body-mismatch bind: a body whose transactions do not hash to the verified header's merkle
- *  root, or one that hashes to it but does not write a transaction as the node writes it (csd-light 0.1.27). The
- *  text names the merkle root in both cases. */
+ *  root, one that hashes to it but does not write a transaction as the node writes it (csd-light 0.1.27), or, from H,
+ *  one whose coinbase does not carry the signature root of the served transactions. The text names the merkle root in
+ *  every case. */
 export function bodyMismatchReason(height: number, bodySource: string | undefined): string {
   return bodySource
     ? `block ${height} from ${bodySource} does not match its verified merkle root: that RPC may be on another chain, or the read was altered`

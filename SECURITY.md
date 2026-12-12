@@ -321,7 +321,9 @@ is below the kept K). It becomes fixed in a read where two machines name the kep
 verified chain has reached its H (the verified tip is read from the headers already held, with no request). From then
 no answer from any number of servers moves it: another pair is a disagreement and changes nothing, and signing keeps
 that H. Only a release that names the heights, or a reset, changes a fixed pair. One server that differs at that
-read delays the mark and fixes nothing.
+read delays the mark and fixes nothing. A pair two machines named once stays after they name none, and from this
+release that kept H also sets the light client's rules (the paragraph on the light client below) until a release
+names the height or the wallet is reset.
 
 The user may put it first ("Use this server first" in Settings, set only after the question "Put node.example.org
 first? ..."; turning it off asks nothing; a new save or another origin is not first). Then the account reads (the tip,
@@ -801,9 +803,11 @@ the new form takes its author from the coin it spends. A record whose first inpu
 its coin's owner only on that owner's valid signature, at every height. So an H that two of Cairn's machines, or a
 node on this computer, name below the network's real H can credit an author without a signature only on a record in
 the new form, which below the real H exists only in a block every node refuses; using it needs such a block mined with
-real proof of work and served to the wallet as its chain by those machines. That is the attacker the light client
-already trusts for authorship from H, starting earlier, on new-form records only; it is accepted
-(test/spv-light-by-height.test.mjs).
+real proof of work and served to the wallet as its chain by those machines. Whoever controls both machines' answers
+can do that with a short run of version 2 blocks: named just above the wallet's verified tip, the H lets them extend
+the chain it holds; named lower, the headers it held from that H fail its rules, so it takes the served chain in their
+place without comparing their work. That is the attacker the light client already trusts for authorship from H,
+starting earlier, on new-form records only; it is accepted (test/spv-light-by-height.test.mjs).
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

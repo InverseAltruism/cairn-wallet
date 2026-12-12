@@ -13,15 +13,17 @@
 //       X inside the bound the restart takes the pin; with only the blocks above X ahead both reach the tip. A clock 30
 //       minutes behind a stored header from H does not stop the restore (the stored bound).
 //   (4) gate 10: a version 2 block at H with the coinbase of H's form binds through liveSpvSource given H (a txid
-//       proof, and a name registered in the new form from H); the same block's record served with another
-//       signature area does not.
+//       proof, a name registered in the new form from H, and the offer-id lane's seller of an offer in each form),
+//       also after a worker restart that takes the pin, when those headers come from the stored records; the same
+//       block's record served with another signature area does not bind.
 //   (5) the clock message names the bound the light client applied: 10 minutes for a fresh header from H, 2 hours
 //       below it.
 // Mutations (each red): Wallet.spvOpts without H (MUTATE_WALLET_H) -> 1; the seal table without H in namespv.ts -> 2;
 // the seal message without H -> 2 (the relabelled list); readPin without H -> 2; latestTimeHolds under the record's
 // own H rules (MUTATE_PIN_LEMMA) -> 3; seededClient without `stored` (MUTATE_STORED_BOUND) -> 3; bindBlock without
-// the header's version (MUTATE_BIND_VERSION) -> 4; bindBlockBody without H -> 4; the light client without H
-// (MUTATE_LC_H) -> 5; the clock copy fixed at 2 hours (MUTATE_CLOCK_COPY) -> 5.
+// the header's version (MUTATE_BIND_VERSION) -> 4; chunkHeader's version fixed at 1 -> 4 (the restart); bindBlockBody
+// without H -> 4; the light client without H (MUTATE_LC_H) -> 5; the clock copy fixed at 2 hours (MUTATE_CLOCK_COPY)
+// -> 5.
 // Run: npx tsx test/spv-light-by-height.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -168,7 +170,8 @@ console.log("(2) seals and the session pin are kept per H:");
 const C = await cutTableBundle([
   'export { liveSpvSource, flushSpvStoreWrites, verifyNameUnion } from "./src/core/namespv.ts";',
   'export { txidInBlock } from "./src/core/spvbind.ts";',
-  'export { LightClient, serializeHeader, nameCommit, nameCommitRecord, nameFinalize } from "./src/vendor/cairnx-spv.js";',
+  'export { provenOfferPayto } from "./src/core/fillspv.ts";',
+  'export { LightClient, serializeHeader, nameCommit, nameCommitRecord, nameFinalize, offer } from "./src/vendor/cairnx-spv.js";',
 ].join("\n"), { powList: true });
 const F = 146_000, H = 146_100, X = 146_297, TOP = 146_300;
 // A name registered from H in the new form: commit at H, reveal at H + 5, finalize at H + 13.
@@ -177,7 +180,11 @@ const commitN = asNew(proposeTx({ ...pick(C.nameCommitRecord({ commit: C.nameCom
 const revealN = asNew(proposeTx({ ...pick(buildNameClaim({ name: NAME, salt: SALT })), priv: keyA }));
 const finalN = asNew(proposeTx({ ...pick(C.nameFinalize({ name: NAME, salt: SALT })), priv: keyA, outputs: feeOut() }));
 const nameAt = [[H, commitN], [H + 5, revealN], [H + 13, finalN]];
-const placed = new Map(nameAt.map(([h, tx]) => [h, [pqCoinbase(h, [tx]), tx]]));
+// Two offers from H for the offer-id lane: the old form at H + 20, the new form at H + 22.
+const sellerKey = "0x" + "5e".repeat(32), SELLER = addrFromPriv(sellerKey).toLowerCase();
+const offerAt = (n) => proposeTx({ ...pick(C.offer({ give: { ticker: "AAA", amount: "10" }, want: { value: "100000000", payto: SELLER } })), priv: sellerKey, expiresEpoch: 9_999_990 + n });
+const offers = [[H + 20, offerAt(1), "the old form"], [H + 22, asNew(offerAt(2)), "the new form"]];
+const placed = new Map([...nameAt, ...offers].map(([h, tx]) => [h, [pqCoinbase(h, [tx]), tx]]));
 // Above X every block is stamped exactly 60 s after its parent, X itself 119 s.
 const chain = await genChain(C, { fork: F, tip: TOP, placed, pqHeight: H, spacing: (h) => (h > X ? 60 : 119) });
 const timeOf = (h) => Number(chain.rowOn(h).header.time);
@@ -246,13 +253,27 @@ console.log("(3) the pin lemma and the stored bound:");
 console.log("(4) gate 10: a version 2 block at H binds:");
 {
   lateClock();
-  const src = withPrevouts(await C.liveSpvSource(lopts(memStore())));
+  const st = chain.storeTo(F), pin = pinSlot();
+  const src = withPrevouts(await C.liveSpvSource(lopts(st, { pin })));
+  await src.prepare(TOP - 12);   // to the tip, so the pin is there
   const claimId = ctxid(rpcTxToTx(commitN));
   check(`a txid proof of the name's commit in the version 2 block at H (${H})`, await C.txidInBlock(src, claimId, H));
   const hints = nameAt.map(([h, tx]) => ({ txid: ctxid(rpcTxToTx(tx)), height: h, pos: 1, kind: "name" }));
   const fetchHistory = mkFetch({ [PRIM]: { ok: true, events: hints, resolve: { addr: A, owner: A, via: "owner" }, scopedReplaySufficient: true } });
-  const r = await C.verifyNameUnion(NAME, [{ label: "primary", base: PRIM }], src, fetchHistory);
+  const nameOn = (s) => C.verifyNameUnion(NAME, [{ label: "primary", base: PRIM }], s, fetchHistory);
+  const r = await nameOn(src);
   check(`a name registered in the new form from H verifies to its owner (${r.verified}, ${r.addr}; ${r.reason ?? ""})`, r.verified === true && r.addr === A && r.owner === A);
+  const lane = (s, [h, tx]) => C.provenOfferPayto({ rpcBase: `${API}/api/rpc`, headersBase: API, offerId: ctxid(rpcTxToTx(tx)), offerHeight: h, spvSource: s });
+  for (const o of offers) { const p = await lane(src, o); check(`the offer-id lane proves the seller of an offer from H in ${o[2]} (${p?.seller})`, p?.seller === SELLER); }
+  // A worker restart that takes the pin: its light client starts above these blocks, so their headers are read from the
+  // stored records (namespv.ts chunkHeader), version included.
+  await C.flushSpvStoreWrites();
+  const orig = C.LightClient.fromRecords, seeds = [];
+  C.LightClient.fromRecords = function (recs, a, ...rest) { seeds.push(a.anchorHeight); return orig.call(this, recs, a, ...rest); };
+  const again = withPrevouts(await C.liveSpvSource(lopts(st, { pin })).finally(() => { C.LightClient.fromRecords = orig; }));
+  check(`after a restart that takes the pin (seeded at ${seeds.join(",")}): the txid proof at H and the name from its stored headers`,
+    seeds.includes(TOP) && again.heldTip() === TOP && (await C.txidInBlock(again, claimId, H)) && (await nameOn(again)).verified === true);
+  for (const o of offers) { const p = await lane(again, o); check(`  and the seller of the offer in ${o[2]} (${p?.seller})`, p?.seller === SELLER); }
   live.swapClaim = true;
   const swapped = await C.txidInBlock(src, claimId, H);
   live.swapClaim = false;
