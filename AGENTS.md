@@ -268,7 +268,7 @@ hardware 2FA, and a post-publish CRX check against the attested zip (commands in
   `SECURITY.md`, "The second domain").
   Related public surfaces: the csd-sdk packages on npm (@inversealtruism/*) and the csd-indexer block explorer.
 - Consensus math arrives only via the vendored csd-sdk bundle (csd-tx is bundled like the other packages, for its
-  `selectInputs`); there is no dependency on cairn-sdk.
+  `selectInputs`, its fee cap and its change and output-floor rules from H); there is no dependency on cairn-sdk.
 - Downstream: cairn-sdk (`mapProviderError`) and the cairn site's trade UI consume the machine error codes.
 - The chain: Rust node, 120 s blocks, UTXO P2PKH, no script VM, no finality below app-layer confirmation depths.
 

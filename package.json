@@ -29,7 +29,7 @@
     "@inversealtruism/csd-crypto": "0.1.25",
     "@inversealtruism/csd-light": "0.1.31",
     "@inversealtruism/csd-slh": "0.1.1",
-    "@inversealtruism/csd-tx": "0.1.28",
+    "@inversealtruism/csd-tx": "0.1.29",
     "esbuild": "0.28.2",
     "tsx": "4.22.3",
     "typescript": "5.9.3"

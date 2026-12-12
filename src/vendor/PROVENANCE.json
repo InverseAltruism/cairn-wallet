@@ -22,13 +22,13 @@
       "integrity": "sha512-Ft+y+585D7BUX9drLZxG1CpdnxcP25dNY7ZnP8aZ/X8HpObGw/vNy3VffCRYd7FGlqumKnq3L6W8MScp5/YCJg=="
     },
     "@inversealtruism/csd-tx": {
-      "version": "0.1.28",
-      "integrity": "sha512-cmOSwDI4NsHFXata5zGANUo+0c54N+BWE0SeMkaaegyusyz7LQSG9+e9T6bIxgTvSw+7sjGyfsiLbSyH+rFI8A=="
+      "version": "0.1.29",
+      "integrity": "sha512-LQZmqcIIpSRpivTXrlU/uS3v22ZB9+E82AweB/dDuNB55Xa7knhWNaCaYVaid8TfAbg69ieW3PNn0N7Sqpcyag=="
     }
   },
   "sha256": {
-    "cairnx-spv.js": "68506f67111a1147923327bcd1ca442c08ab2d114199df5931a8567b2b1b29e8",
-    "cairnx-spv.d.ts": "efe7ffc483e5a40e7179718a2de39030fb71ce93a5663b5e598c25d653cf9f5c",
+    "cairnx-spv.js": "bdb9d439360ec4719396b0d57ea681105de808f3294cd84f1c515c3797e0a1e9",
+    "cairnx-spv.d.ts": "760a8b143fbfd087020f7492635edaf4b487fd9cb309d34bfb572fcd305ffc71",
     "csd-slh.js": "44fe5591754a492f3109b8f7a6c6ed893aa10e6dcec31cf4fc4e488a3fe734ae",
     "csd-slh.d.ts": "91569a3bd8312c0ce4d37841626f75977e5111c2677795c6271ebac354922931"
   },
