@@ -27,12 +27,13 @@ export const BIND_LEAST = 1;
  *  `unclear` when no server accepted it and one may hold it (SUBMIT_MAYBE_INFLIGHT). */
 type Kept = { v: 1; k: number; commitment: string; txid: string; expiresEpoch: number; inputs: string[]; done?: true; unclear?: true };
 
-/** What the popup shows for the open account. closed: nothing can be offered (`why`); none: nothing of this slice to
+/** What the popup shows for the open account. closed: nothing can be offered (`why`; `disputed`: servers name
+ *  different keys for the account, so binding pauses, the wallet's own record included); none: nothing of this slice to
  *  show (an imported key or no phrase, from H, or a key this wallet did not send); offer; waiting: this wallet's record
  *  is sent and not yet 6 deep (`unclear`: no server accepted it, so it may be made again on the same inputs); expired:
  *  it was not mined in time; set: it is 6 deep. */
 export type BindingView =
-  | { state: "closed"; why: "k-unknown" | "paused" | "paused-k" | "below-k"; k: number | null; host: string | null }
+  | { state: "closed"; why: "k-unknown" | "paused" | "paused-k" | "below-k" | "disputed"; k: number | null; host: string | null }
   | { state: "none" }
   | { state: "offer" | "waiting" | "expired"; h: number; k: number; fee: number; least: number; unclear?: true }
   | { state: "set"; h: number };
@@ -96,6 +97,7 @@ type Decision = { view: BindingView; run: Go | BindRefusal };
  * verified tip `tip`, H, K and `mine` (this wallet's commitment when known: the kept record's, or the key the run
  * made), what the popup shows and whether a run may go. A button is shown exactly where the run goes, but for one
  * input the view cannot know: this wallet's key waiting with no record kept, which the run finds once it made the key.
+ * BINDING_CLOSED is its answer exactly when the window is closed (no verified tip, below K, from H - 1), whatever `s`.
  */
 function decide(own: Kept | null, s: KeyState | null, tip: number | null, h: number, k: number, mine = own?.commitment ?? null): Decision {
   // From H nothing of this slice is shown, the wallet's own record included.
@@ -103,6 +105,7 @@ function decide(own: Kept | null, s: KeyState | null, tip: number | null, h: num
   const open = bindsAt(tip, k), terms = { h, k, fee: BIND_FEE, least: BIND_LEAST };
   const wait: BindingView = { state: "waiting", ...terms }, belowK: BindingView = { state: "closed", why: "below-k", k, host: null };
   const not = (view: BindingView, r: BindRefusal): Decision => ({ view, run: open ? r : CLOSED() });
+  if (s?.key.kind === "unavailable" && s.key.why === "disputed") return not({ state: "closed", why: "disputed", k, host: s.key.hosts[0] ?? null }, DISPUTED());
   const st = own ? ownState(own, s) : null, pending = s?.waiting ?? [];
   if (st === "set") return not({ state: "set", h }, SET());
   if (st === "lost" || (!own && s?.key.kind === "bound")) return not({ state: "none" }, SET());
@@ -113,7 +116,6 @@ function decide(own: Kept | null, s: KeyState | null, tip: number | null, h: num
   if (own && st !== "expired" && !own.unclear) return not(wait, WAITING());
   if (own && !open) return { view: st === "expired" ? belowK : wait, run: CLOSED() };
   const view: BindingView = own ? (st === "expired" ? { state: "expired", ...terms } : { state: "waiting", ...terms, unclear: true }) : { state: "offer", ...terms };
-  if (s?.key.kind === "unavailable" && s.key.why === "disputed") return { view, run: DISPUTED() };
   return { view, run: { go: own ? "again" : "first", lookup: !s || s.key.kind === "unavailable", other: pending.some((w) => w.commitment !== mine) } };
 }
 
@@ -153,7 +155,8 @@ export class Bindings {
   /** Every write of the stored key runs on this chain; reset waits for it. */
   chain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly io: BindingIo) {}
+  /** `make`: makeKey, which a test replaces with a fixed key. */
+  constructor(private readonly io: BindingIo, private readonly make: (seed: Uint8Array, addr: string) => string | null = makeKey) {}
 
   async load(): Promise<void> {
     const gen = this.gen, raw = obj(await this.io.store.get(BINDINGS_KEY)) ?? {};
@@ -196,17 +199,20 @@ export class Bindings {
     const open = this.opening(acct);
     if ("state" in open) return CLOSED();
     const { h, k } = open;
-    // Look first: the account's key state read now, under the pair in use, and the verified tip.
     const tip = await this.io.verifiedTip();
-    const s = await this.io.keyState(addr, true);
     const own = this.ownOf(addr, k);
+    // Outside the window the decision refuses whatever a key read would say, so none is made.
+    const shut = decide(own, null, tip, h, k).run;
+    if ("code" in shut && shut.code === CLOSED().code) return shut;
+    // Look first: the account's key state read now, under the pair in use.
+    const s = await this.io.keyState(addr, true);
     const first = decide(own, s, tip, h, k);
     if ("code" in first.run) return first.run;
     if (first.run.lookup && !ack.lookup) return LOOKUP();
     const seed = this.io.seed();
     if (!seed) return CLOSED();
     let commitment: string | null;
-    try { commitment = makeKey(seed, addr); } finally { seed.fill(0); }
+    try { commitment = this.make(seed, addr); } finally { seed.fill(0); }
     if (!commitment) return CHECK_FAILED();
     // The same decision with the key now known: this wallet's key waiting is no other key.
     const d = decide(own, s, tip, h, k, commitment);

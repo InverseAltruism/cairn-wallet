@@ -46,6 +46,8 @@
 //   (28) the view offers [Add it again] only where the run makes it again: an unclear record a server shows pending,
 //       an expired one a server still shows pending, and an unclear one below a verified K read plain waiting, and
 //       the run refuses; with none pending the unclear record is offered again and made.
+//   (29) outside the window (no verified tip, below K, at H - 1) [Add key] refuses BINDING_CLOSED before any key read,
+//       also when the key state cannot be stored.
 // The read back (3), (11) and (13) runs on the popup's call shape: syncSpv, then bindingView.
 // Mutations (each red, run by hand): the verified-tip check in binding.ts runNow (1); generation or kind changed in
 // makeKey (2); the record not kept (3); the in-flight set dropped (4); sameInputs returning none (6); the ack ignored
@@ -58,7 +60,8 @@
 // list read as complete (20); the held height's caution passed on (21); the owner not checked (22); the view's H check
 // after the wallet's own record (23); set from the higher tip (24); the run's stop and generation taken after its
 // first wait (25); the retry offered below K (26); changed()'s held-tip clause dropped (27); the pending check
-// dropped from decide (28). Every row of decide's inputs: test/binding-table.test.mjs.
+// dropped from decide (28); the closed window decided after the key read (29). Every row of decide's inputs:
+// test/binding-table.test.mjs.
 // Run: npx tsx test/binding.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -69,6 +72,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { BINDINGS_KEY } from "../src/core/binding.ts";
+import { KEY_STATES_KEY } from "../src/core/keystate.ts";
 import { derivationHolds } from "../src/core/keyrecord.ts";
 import { deriveAccount, seedOf } from "../src/core/account.ts";
 import { A1 } from "../src/core/sources.ts";
@@ -556,6 +560,26 @@ try {
     const vo = await w.bindingView();
     const ro = await w.keyRecord(addr, {}, true);
     check(`(28) honest: unclear, none pending, in the window: [Add it again] (${vo.state}, unclear ${vo.unclear}) and made (${ro.ok ? "ok" : ro.code})`, vo.state === "waiting" && vo.unclear === true && ro.ok === true);
+  }
+  // (29)
+  {
+    const store = memoryStore(), set = store.set.bind(store);
+    store.set = (key, v) => (key === KEY_STATES_KEY ? Promise.reject(new Error("storage full")) : set(key, v));
+    const st = { tip: K + 10, verified: null, key: () => null };
+    const { w, s, addr, keyReads } = await restored(st, { store });
+    const answers = [];
+    for (const verified of [null, K - 1, H - 1]) {
+      st.verified = verified;
+      const n = keyReads.length;
+      const r = await w.keyRecord(addr, {}, true).catch((e) => ({ code: `threw ${e?.message}` }));
+      answers.push(`${verified}: ${r.code}, ${keyReads.length - n} key reads`);
+    }
+    check(`(29) outside the window, the key state not storable: refused before any key read (${answers.join("; ")}), nothing signed`, answers.every((a) => a.endsWith("BINDING_CLOSED, 0 key reads")) && s.submits.length === 0);
+    store.set = set;
+    st.verified = K + 10;
+    const n = keyReads.length;
+    const ok = await w.keyRecord(addr, {}, false).catch((e) => ({ code: `threw ${e?.message}` }));
+    check(`(29) honest: in the window the key is read (${keyReads.length - n} reads) and the checks pass (${ok.ok ? "ok" : ok.code})`, keyReads.length > n && ok.ok === true);
   }
   // (8)
   {

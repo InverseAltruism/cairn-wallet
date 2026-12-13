@@ -221,7 +221,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   gives both what the view shows and whether the run may go (a first record, or its own again: expired, or unclear,
   with no key mined for it and no server showing it pending, from a verified K), and the run's checks at the signing
   call it again on the tips read then; the one input the view cannot know is this wallet's key waiting with no record
-  kept, which the run finds once it made the key (`BINDING_WAITING`). The popup asks for the view only after its
+  kept, which the run finds once it made the key (`BINDING_WAITING`). Servers naming different keys at the highest tip
+  pause binding whatever the kept record (the view "closed", `disputed`; the run `BINDING_LOOKUP` `DISPUTED`). Outside
+  the window (no verified tip, below K, from H - 1) the run refuses before it reads the key state. The popup asks for the view only after its
   opening prewarm (`popup-binding.ts` `afterPrewarm`). The view and
   the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
   the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`

@@ -11,7 +11,9 @@
   two is mined; if one of its coins is no longer listed it waits. New line [BIND_UNCLEAR].
 - New key: [Add it again] shows only where adding it again goes ahead: not while a server shows the record waiting
   (an unclear one, or one past its expiry), nor below the checked height K, nor for a record already mined and not
-  yet 6 deep; one rule decides for the line and for [Add key]. A sheet closed by a tab, its close button, the
+  yet 6 deep, nor while Cairn's servers name different keys for the account (the line says so, also for a record
+  already sent or set); one rule decides for the line and for [Add key]. Outside the heights where a key can be added,
+  [Add key] is refused before the account's key is read. A sheet closed by a tab, its close button, the
   backdrop or Escape while [Add key] runs leaves its outcome on the status line, and opened again meanwhile it has
   [Cancel] on; a lock answering [Continue] reads as the lock.
 - New key: "set" counts 6 blocks on the answer that names the key, not on a later height from elsewhere; a record

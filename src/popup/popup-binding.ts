@@ -56,7 +56,7 @@ export async function paintBinding() {
   const vars = varsOf(v);
   const setUp = (): [string, () => void] => [v.state === "expired" ? BIND_BUTTONS.again : BIND_BUTTONS.setup, () => openBinding(v)];
   if (v.state === "closed") {
-    const key: SentenceKey = v.why === "k-unknown" ? "BIND_CLOSED" : v.why === "below-k" ? "BIND_BELOW_K" : v.why === "paused-k" ? "BIND_PAUSED_K" : "BIND_PAUSED";
+    const key: SentenceKey = v.why === "k-unknown" ? "BIND_CLOSED" : v.why === "below-k" ? "BIND_BELOW_K" : v.why === "paused-k" ? "BIND_PAUSED_K" : v.why === "disputed" ? "BIND_DISPUTED" : "BIND_PAUSED";
     line(box, key, { height: v.k === null ? "?" : height(v.k), host: hostName(v.host) });
   } else if (v.state === "offer" || v.state === "expired") {
     const key: SentenceKey = low ? "BIND_LOW" : v.state === "offer" ? "BIND_OFFER" : "BIND_EXPIRED";
