@@ -210,8 +210,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   (`makeKey`: the pinned derivation vector of `keyrecord.ts`, the key derived twice alike, a test digest signed and
   verified), check the vault decrypted again with the held key (`Wallet.vaultAgrees`), then `node.ts` `keyRecord`
   with the expiry csd-tx `keyRecordExpiry` of the next block (its epoch plus 24) and the fee 0.25 CSD,
-  coins for the fee plus 1, only coins whose verified source pays the account (`coinverify.ts` `readSource`'s
-  `owner`: a record's author is input 0's owner). One run per address at a time (`BINDING_IN_PROGRESS`). The view and
+  coins for the fee and csd-tx `soleOutputFloor`, only coins whose verified source pays the account
+  (`coinverify.ts` `readSource`'s `owner`: a record's author is input 0's owner). One run per address at a time (`BINDING_IN_PROGRESS`). The view and
   the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
   the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`
   `BeforeSign`) the record is kept as possibly sent (`unclear`) and the run checks again that no reset, lock or change
@@ -488,10 +488,11 @@ tx, in this order:
 4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only.
    From H (the next block at or above H, `coinverify.ts` `fromH`) the rules from H apply with csd-tx's pieces from the
    bundle: a payment under csd-codec `MIN_OUTPUT_VALUE` refuses `BAD_OUTPUTS`; change under `LEAST_CHANGE` (110,000
-   base units) is added to the fee within the cap (`settleChange`, its stranded case `FEE_CAP`); a transaction with no
-   asked output selects for the fee plus `soleOutputFloor`, its change being its one output, and the merge refuses a
-   merged coin under it; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the signed bytes before
-   anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs). A plain payment
+   base units) is added to the fee within the cap (`settleChange`, its stranded case `FEE_CAP`); the merge refuses a
+   merged coin under `soleOutputFloor`; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the
+   signed bytes before anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs).
+   At every height a transaction with no asked output selects for the fee plus `soleOutputFloor` (1 below H), its
+   change being its one output. A plain payment
    signed in the form before H for one of the last `AGAIN_KEEP_BLOCKS` (30) blocks below H keeps its coins, outputs
    and fee on its history row (`again`); once the tip reaches H and the main host does not hold it, the popup offers
    to sign it again (`Wallet.notMinedBeforeH`, `node.ts` `signAgain`, every recipient in full), which spends exactly

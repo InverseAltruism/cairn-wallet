@@ -126,6 +126,8 @@ export class Bindings {
     if ("state" in open) return open;
     const { h, k } = open, addr = acct.addr.toLowerCase();
     const [s, tip] = await Promise.all([this.io.keyState(addr, false), this.io.verifiedTip()]);
+    // From H nothing of this slice is shown, the wallet's own record included: runNow refuses there.
+    if (tip !== null && tip + 1 >= h) return { state: "none" };
     const own = this.ownOf(addr, k);
     if (own) {
       const st = this.ownState(own, s, tip);
@@ -135,7 +137,6 @@ export class Bindings {
     }
     if (s?.key.kind === "bound") return { state: "none" };
     if (!bindsAt(tip, k)) return { state: "closed", why: "below-k", k, host: null };
-    if (tip + 1 >= h) return { state: "none" };
     return { state: "offer", h, k, fee: BIND_FEE, least: BIND_LEAST };
   }
 

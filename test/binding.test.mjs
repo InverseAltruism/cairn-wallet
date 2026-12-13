@@ -37,6 +37,7 @@
 //   (20) a cut coin list proves no input gone: the record is not made again on another coin.
 //   (21) no tip read and the held tip in the window: VERIFY_UNAVAILABLE for the height, no "Send anyway".
 //   (22) a listed coin whose verified source pays another address is not spent; with only such coins nothing is.
+//   (23) from H nothing is shown, the wallet's own expired record included, where [Add key] is refused.
 // The read back (3), (11) and (13) runs on the popup's call shape: syncSpv, then bindingView.
 // Mutations (each red, run by hand): the verified-tip check in binding.ts runNow (1); generation or kind changed in
 // makeKey (2); the record not kept (3); the in-flight set dropped (4); sameInputs returning none (6); the ack ignored
@@ -46,7 +47,8 @@
 // it (12); another key bound read as this wallet's (13); the checks at the signing dropped (14); the record kept only
 // after the submit, or the write after it not caught (15); expired from the higher tip (16); the run's unlock or reset
 // not captured at its start (17); the assembly reading its own context (18); the later-expiry check dropped (19); a cut
-// list read as complete (20); the held height's caution passed on (21); the owner not checked (22).
+// list read as complete (20); the held height's caution passed on (21); the owner not checked (22); the view's H check
+// after the wallet's own record (23).
 // Run: npx tsx test/binding.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -450,6 +452,20 @@ try {
     const none = await restored({ tip: K + 10, verified: K + 10, key: () => null }, { coins: [mkCoin(5e8, 5)] });
     const rn = await none.w.keyRecord(none.addr, {}, true);
     check(`(22) only coins paying another address: refused (${rn.code}), nothing signed`, rn.ok !== true && none.s.submits.length === 0);
+  }
+  // (23)
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const { w, addr } = await restored(st);
+    await w.keyRecord(addr, {}, true);
+    st.tip = H - 2; st.verified = H - 2;
+    await popupOpen(w);
+    const before = await w.bindingView();
+    st.tip = H - 1; st.verified = H - 1;
+    await popupOpen(w);
+    const at = await w.bindingView();
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(23) its record expired: offered again at H - 2 (${before.state}); at H - 1 nothing shown (${at.state}), [Add key] refused (${r.code})`, before.state === "expired" && at.state === "none" && r.code === "BINDING_CLOSED");
   }
   // (8)
   {

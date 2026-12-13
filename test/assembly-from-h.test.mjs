@@ -231,6 +231,10 @@ try {
     const q = await walletAt({ h, coins: short, tipHeight });
     const rq = await q.w.propose(POST);
     check(`(6) ${label}: a post whose coins leave 5,000 is signed with it (${rq.ok ? "ok" : rq.code}; ${outsOf(q.s).join(", ")})`, rq.ok === true && outsOf(q.s)[0] === 5_000);
+    // A coin of exactly the fee leaves no output: the selection takes another coin for the one output (soleOutputFloor).
+    const exact = await walletAt({ h, coins: [mkCoin(POST.fee, 18), mkCoin(5_000, 19)], tipHeight });
+    const re = await exact.w.propose(POST);
+    check(`(6) ${label}: a post with a coin of exactly the fee and another: both spent, the other back (${re.ok ? "ok" : re.code}; ${outsOf(exact.s).join(", ")})`, re.ok === true && outsOf(exact.s).length === 1 && outsOf(exact.s)[0] === 5_000);
     const small = [mkCoin(FEE / 2, 15), mkCoin(FEE / 2 + 5_000, 16)];
     const m = await walletAt({ h, coins: small, tipHeight });
     const rm = await m.w.consolidate(FEE);

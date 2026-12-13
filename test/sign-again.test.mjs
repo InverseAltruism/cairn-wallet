@@ -32,13 +32,15 @@
 //  (16) a payment to two recipients through the offer and "Sign again"; a later payment of the same outputs in another
 //       order ends the offer, one to the first recipient alone does not.
 //  (17) "Sign again" refuses LATE from the tip at H + 720 and drops the row; at H + 719 it signs.
+//  (18) the node's old_key refusal of a payment signed again starts another key state read (Spender.keyRefused).
 // Mutations (each red, run by hand): nothing kept (`keep` false) (1, 2); the offer from the tip at H - 1 (2); the
 // selection not held to the kept coins (`only` ignored) (3); that and the same-coins check removed (3); the height
 // check of signAgain removed (4); the held-height caution passed through (4); againEnds false (7); sentAgainAfter
 // false (8); the keep window removed, or `>` for `>=` (9); the offer window removed (10); the `app.type` check removed
 // (11); the second sentAgainAfter check in signAgain removed (8b); signAgain reading `this.rpc` after its await (12);
 // `definite === true` dropped (13); the duplicate test dropped (14); the outputs compared as the row's summary (16);
-// signAgain's window check removed (17); VERIFY_UNAVAILABLE HEIGHT passed through (4).
+// signAgain's window check removed (17); VERIFY_UNAVAILABLE HEIGHT passed through (4); node.ts atOnly not passing
+// keyRefused on (18).
 // Run: npx tsx test/sign-again.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -388,6 +390,22 @@ try {
     const { w } = await walletOn({ tip: H - 2, coins: [a], all: [a], status: new Map() });
     const rec = await w.propose({ domain: "cairnx:v1", payloadHash: "0x" + "cd".repeat(32), uri: "cx:nrenew:abc", expiresEpoch: 9100, fee: 25_000_000, outputs: [{ to: RCPT, value: 100_000_000 }] });
     check(`(11) a record with a payout below H: not kept (${rec.ok ? "ok" : rec.code})`, rec.ok === true && !(await w.history())[0]?.again);
+  }
+
+  // (18) the node refusing the old key on a payment signed again starts another key state read, as for any spend.
+  {
+    const a = mkCoin(300_000_000, 20);
+    const st = { tip: H - 2, coins: [a], all: [a], status: new Map() };
+    const { w, r } = await walletOn(st);
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    st.tip = H;
+    st.status.set(sent.txid.toLowerCase(), unknown);
+    st.submitAnswer = { status: 200, body: { ok: false, code: "old_key", err: "this address has a key record: its old key signs nothing for it" } };
+    const reads = () => r.log.filter((u) => u.includes("/api/rpc/key/")).length;
+    const before = reads();
+    const res = await w.signAgain(sent.txid);
+    await w.keyStateRun;
+    check(`(18) old_key on signing again: OLD_KEY (${res.code} ${res.reason}), a key read after the refusal (${reads() - before} reads)`, res.reason === "OLD_KEY" && reads() - before === 2);
   }
 
   // (6) nothing kept with H null or from H.

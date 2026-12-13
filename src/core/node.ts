@@ -343,8 +343,8 @@ async function assembleValueTx(
   const pay = outputs.reduce((s, o) => s + o.value, 0) + fee;
   const at = spendAtOf(rpc, spender);
   const { again } = opts;
-  // A key record pays no output, so its change is its one output: below H its coins cover the fee and at least 1 more.
-  const needOf: NeedOf = (_u, _x, _c, _h, a) => (again ? again.total : pay + (outputs.length === 0 && fromH(a) ? soleOutputFloor(buildAtOf(a)) : opts.own ? 1 : 0));
+  // With no asked output the change is the one output: the coins cover the fee and csd-tx soleOutputFloor at every height.
+  const needOf: NeedOf = (_u, _x, _c, _h, a) => (again ? again.total : pay + (outputs.length === 0 ? soleOutputFloor(buildAtOf(a)) : 0));
   const sv = await selectVerified(rpc, addr, needOf, undefined, at, again?.inputs ?? opts.only, opts.own ? addr : undefined);
   // A kept coin no longer listed leaves the others short of the kept total.
   if ("error" in sv && again && sv.code === "INSUFFICIENT") return { ok: false, ...AGAIN_COINS, sighashMatch: false };
@@ -433,7 +433,7 @@ export async function signAgain(rpc: string, again: Again, key: Spender): Promis
 /** `key` with its spend context fixed to `at`, which the caller read and checked: the assembly selects, prices and signs
  *  at that one context. */
 function atOnly(key: Spender, at: SpendAt): Spender {
-  return { addr: key.addr, context: async () => at, signing: (a) => key.signing(a) };
+  return { addr: key.addr, context: async () => at, signing: (a) => key.signing(a), keyRefused: () => key.keyRefused?.() };
 }
 /** The spend's next block and H (Spender.context) with the RPC's tip, for a spend, the merge, Max and the merge's
  *  preview. */
