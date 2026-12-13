@@ -250,7 +250,8 @@ type Replay =
   // at or below the served tip or the tip was unknown, a block read threw or its body did not bind to the verified
   // header, a spent coin could not be read), not on a record the chain refutes. `spent`: short on the lookup's fee read
   // budget, which asking again in the same lookup cannot help; the next lookup continues from the kept sources.
-  | { ok: false; reason: string; lapsed?: boolean; floorCorroborated?: boolean; verifiedCorroborated?: boolean; lastAddr?: string; viaFill?: boolean; short?: boolean; spent?: boolean; used?: string[] };
+  // `resolved`: every record read and folded, and the name has no owner or only a reservation: that is the answer.
+  | { ok: false; reason: string; lapsed?: boolean; floorCorroborated?: boolean; verifiedCorroborated?: boolean; lastAddr?: string; viaFill?: boolean; short?: boolean; spent?: boolean; resolved?: boolean; used?: string[] };
 // Cap the hinted records one replay will SPV-prove (L8 / HINTDOS): each hint also costs a prevout fetch (H3), so an
 // unbounded attacker-chosen hint list could fan out into many round-trips. A real name has a handful of records; 256
 // is far above any honest history. The cap is per replay: verifyNameUnion's per-source recovery replays each source's
@@ -375,10 +376,12 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
     const want = hs.map((h) => String(h.txid).toLowerCase());
     const held = look.blocks.get(height);
     let bound: Awaited<ReturnType<typeof bindBlock>>;
-    // A bind is reused only with every wanted record's author decided: one whose coin was not read is bound again.
+    // A bind is reused only with every wanted record's author decided: one whose coin was not read, or whose body the
+    // host altered, is bound again.
     const authored = (b: Extract<BlockBind, { ok: true }>) => want.every((t) => {
-      const a = b.signers.get(t);
-      return a ? a.ok || a.kind !== "no-prevout" : !b.ids.some((x) => x.toLowerCase() === t);
+      const pos = b.ids.findIndex((x) => x.toLowerCase() === t), a = b.signers.get(t), tx = b.rebuilt[pos];
+      if (pos < 0) return true;
+      return a !== undefined && tx !== undefined && (a.ok || a.kind !== "no-prevout") && !bodyAltered(tx, a); // MUTATE_MEMO_ALTERED
     });
     if (held && authored(held)) bound = held; // MUTATE_BLOCK_MEMO
     else {
@@ -428,7 +431,7 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
   const state = resolveAt(proof, scoped, lapseTip);
   // An own property only: `names` is a plain object, so a name such as "constructor" would read a built-in.
   const rec = Object.hasOwn(state.names, name) ? state.names[name] : undefined;
-  if (!rec) return { ok: false, reason: "the verified records don't establish ownership of this name" };
+  if (!rec) return { ok: false, resolved: true, reason: "the verified records don't establish ownership of this name" }; // MUTATE_RESOLVED_NONE
   if (rec.expired) {
     // The vendored resolver re-run at a verified height says whether the lease is over there too; expired only at
     // the served tip, the caller cautions instead of refusing.
@@ -443,7 +446,7 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
   // it confers no address and is not an owned name yet. Fail CLOSED (never resolve it to the owner) so a name
   // that is only reserved, or whose promoting `nfinalize` is being withheld from the hint set, can never be a
   // send target. A finalized name is not pending (nfinalize clears the flag), so this only blocks true reserves.
-  if (rec.pending) return { ok: false, reason: `${name}.csd is a reservation that has not been finalized on-chain yet; refusing to send` };
+  if (rec.pending) return { ok: false, resolved: true, reason: `${name}.csd is a reservation that has not been finalized on-chain yet; refusing to send` }; // MUTATE_RESOLVED_PENDING
   return { ok: true, owner: String(rec.owner).toLowerCase(), addr: String(rec.addr ?? rec.owner).toLowerCase(), via: rec.addr ? "nset" : "owner", depth: Math.max(0, verifiedTip - maxHeight + 1), viaFill: !!rec.viaFill, completedAt: completingHeight(name, scoped, rec as { claimId?: unknown; effectiveHeight?: unknown }, lapseTip, proof), used: usedOf(name, scoped, proof.pqHeight) };
 }
 
@@ -517,7 +520,7 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
     // A throw here is a failed replay like any other, so the outer catch does not abort the verify.
     // One lookup: its reader and its bound blocks are shared by the union's proofs.
     const look = lookupOf(src);
-    const whole = (): Promise<Replay> => replayName(name, hints, src, look).catch((e) => ({ ok: false as const, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }));
+    const whole = (): Promise<Replay> => replayName(name, hints, src, look).catch((e) => ({ ok: false as const, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` })); // MUTATE_THROW_SHORT
     // One rule: a read the wallet could not make (`short`) is never answered by one server's subset. The union replay
     // is tried again as a whole, once per usable source when more than one is usable; the per-server recovery below
     // runs only after a failure that is not short, and a server's own replay that is short ends it unverified
@@ -533,6 +536,9 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
       // prove an older holding. The caller shows the served address unverified; one short on the fee budget continues
       // at the next lookup from the kept sources (test/spv-fee-from-h.test.mjs).
       if (rep.short) return { ...fail(rep.reason), sources: machines, disagree: false }; // MUTATE_UNION_SHORT
+      // Every server's records read and folded to no owner or a reservation is the answer: no server's subset answers
+      // over it (test/name-union-resolved.test.mjs).
+      if (rep.resolved) return { ...fail(rep.reason), sources: machines, disagree: false }; // MUTATE_UNION_RESOLVED
       // A lapse refuses only when both hold: the lease is over at a height the wallet verified (its header tip or the
       // kept floor), so a served tip cannot make it; and 0.3.4's corroboration (two machines whose records of the name's
       // history the replay read, as a verdict counts them, or the floor), since one source can withhold a renewal or a
@@ -570,9 +576,12 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
       if (usable.length > 1) {
         type OkReplay = Extract<Replay, { ok: true }>;
         const recovered: { from: SourceResult; rep: OkReplay; claim?: NameClaim }[] = [];
+        // A server whose own list is over MAX_HINTS cannot be proven, so it is not dropped for a smaller list to answer;
+        // nor is one whose own records fold to no owner or a reservation (test/name-union-resolved.test.mjs).
+        if (usable.some((r) => r.hints.length > MAX_HINTS)) return { ...fail(rep.reason), sources: machines, disagree: false }; // MUTATE_SOLO_OVER_CAP
         for (const r of usable) {
-          const solo: Replay = await replayName(name, r.hints, src, look).catch(() => ({ ok: false as const, reason: "solo replay threw" }));
-          if (!solo.ok && solo.short) return { ...fail(solo.reason), sources: machines, disagree: false }; // MUTATE_SOLO_SHORT
+          const solo: Replay = await replayName(name, r.hints, src, look).catch(() => ({ ok: false as const, short: true, reason: "solo replay threw" }));
+          if (!solo.ok && (solo.short || solo.resolved)) return { ...fail(solo.reason), sources: machines, disagree: false }; // MUTATE_SOLO_SHORT MUTATE_SOLO_RESOLVED
           if (!solo.ok) continue;
           if (solo.viaFill) return { ...fail(viaFillReason(name)), sources: machines, disagree: false, viaFill: true };
           recovered.push({ from: r, rep: solo, claim: r.claim });

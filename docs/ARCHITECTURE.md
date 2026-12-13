@@ -872,9 +872,9 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
 - Rate limits: the front door rate-limits per IP; the wallet's fan-out is bounded (send-path input verify at 8
   concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget. From H a
   record's fee reads the sources of its inputs (16 at a time, each once per check, at most 512 network reads per
-  check, sources kept across checks): a name lookup adds at most 512 reads to its block and author reads, so one
-  short on its budget reads at most 256 blocks, 256 author sources and 512 fee sources, 1,024 requests, and is not
-  run again for its other servers; a hostile hint list of 256 records of 512 inputs would ask 131,072.
+  check, sources kept across checks): a name lookup adds at most 512 reads to its block and author reads, at most
+  2,048 reads in all with the three default servers (docs/DESIGN-namespv-scaling.md), each sent to up to four RPC
+  hosts in turn; a hostile hint list of 256 records of 512 inputs would ask 131,072.
 - Block bodies (name proofs, fill scans) are read by the verified header's hash, `/block/<hash>` (`namespv.ts`
   `blockAt`): the front door marks a finalized one immutable for the edge and charges it no per-height budget, while
   `/block/height/<h>` is never cached. The merkle bind checks the body either way (test/block-by-hash.test.mjs).

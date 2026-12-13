@@ -213,16 +213,19 @@ export async function provenFees(records: readonly { tx: Tx; height: number }[],
   const inputsOf = (tx: Tx) => (tx.inputs ?? []).map((i) => String(i.prevTxid).toLowerCase());
   const ids = [...new Set(records.flatMap((r) => (fromH(r.height) ? inputsOf(r.tx) : [])))];
   if (ids.length > SOURCE_STORE_MAX) throw new FeeUnproven(`the fees need ${ids.length} source transactions, more than the ${SOURCE_STORE_MAX} the wallet keeps`, false); // MUTATE_STORE_PRECHECK
-  // Every needed source kept goes into the check before any read, so reading the others cannot drop it. Reserved before
-  // any read, so calls that run at once cannot pass the budget together; as many unread sources as the check has left
+  // Every needed source kept goes into the check before any read, so reading the others cannot drop it. The budget is
+  // reserved at each chunk's start, synchronously, so calls that run at once cannot pass it together and a check that
+  // stops on a failed read has spent nothing on chunks it did not read; as many unread sources as the check has left
   // are read, and the next check finds them kept.
-  const { take, short } = proof.reserve(ids.filter((id) => !proof.held(id)));
-  for (let i = 0; i < take.length; i += FEE_CHUNK) {
-    const chunk = take.slice(i, i + FEE_CHUNK);
-    const got = await Promise.all(chunk.map((id) => proof.feeSource(id).catch((e: unknown) => {
+  const want = ids.filter((id) => !proof.held(id));
+  let short = 0;
+  for (let i = 0; i < want.length && short === 0; i += FEE_CHUNK) {
+    const { take, short: over } = proof.reserve(want.slice(i, i + FEE_CHUNK).filter((id) => !proof.held(id))); // MUTATE_RESERVE_PER_CHUNK
+    if (over > 0) short = over + Math.max(0, want.length - i - FEE_CHUNK);
+    const got = await Promise.all(take.map((id) => proof.feeSource(id).catch((e: unknown) => {
       throw e instanceof FeeUnproven ? e : new FeeUnproven(`the source ${id} could not be read (${(e as Error)?.message ?? e})`);
     })));
-    got.forEach((tx, n) => { if (!tx) throw new FeeUnproven(`no host served the source ${chunk[n]}`); });
+    got.forEach((tx, n) => { if (!tx) throw new FeeUnproven(`no host served the source ${take[n]}`); });
   }
   if (short > 0) throw new FeeUnproven(`the fees need ${short} more source transactions than this check reads (${MAX_FEE_SOURCES}); the next check continues`, false);
   return records.map(({ tx, height }) => {

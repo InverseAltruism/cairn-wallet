@@ -115,16 +115,17 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   const big2 = proposeTx({ ...pick(buildNameSet({ name: NAME, addr: TARGET })), priv: keyA, extra: many(299) });
   const wb = withPqCoinbase(world([{ height: H, tx: big1 }, { height: H + 10, tx: big2 }]), H);
   const counted = (w) => {
-    const base = source(w.blocks, H + 2000, { v2From: H }), n = { blocks: 0 };
-    return { n, src: { ...base, blockAt: (h) => { n.blocks++; return base.blockAt(h); }, pqHeight: H, prevoutTx: reads(new Set()) } };
+    const base = source(w.blocks, H + 2000, { v2From: H }), n = { blocks: 0, prepare: 0 };
+    return { n, src: { ...base, prepare: (...a) => { n.prepare++; return base.prepare(...a); }, blockAt: (h) => { n.blocks++; return base.blockAt(h); }, pqHeight: H, prevoutTx: reads(new Set()) } };
   };
   const two = counted(wb);
   asked.length = 0;
   const first = await verify(wb, H, { src: two.src, served: { [PRIM]: wb.hints, [CLAR]: wb.hints } });
-  const firstReads = asked.length;
+  const firstReads = asked.length, firstPrepare = two.n.prepare;
   const again = await verify(wb, H, { src: two.src, served: { [PRIM]: wb.hints, [CLAR]: wb.hints } });
-  check(`two records needing 598 fee sources, two servers: not verified, no address (${first.verified}, ${first.addr}, recovered ${first.recovered}; ${firstReads} source reads), then verified (${again.verified}; ${asked.length} reads over both, ${new Set(asked).size} distinct, ${two.n.blocks} block reads)`,
-    first.verified === false && first.addr === undefined && !first.recovered && /next check continues/.test(String(first.reason)) && firstReads === MAX_FEE_SOURCES + 2
+  // Short on the budget, the union is not proven again in the lookup (MUTATE_SPENT_NO_RETRY: proven three times).
+  check(`two records needing 598 fee sources, two servers: not verified, no address (${first.verified}, ${first.addr}, recovered ${first.recovered}; ${firstReads} source reads, ${firstPrepare} proof), then verified (${again.verified}; ${asked.length} reads over both, ${new Set(asked).size} distinct, ${two.n.blocks} block reads)`,
+    first.verified === false && first.addr === undefined && !first.recovered && /next check continues/.test(String(first.reason)) && firstReads === MAX_FEE_SOURCES + 2 && firstPrepare === 1
       && owns(again) && asked.length === 600 && new Set(asked).size === 600);
 
   // One server, three records of 1,199 inputs together: 1,196 fee sources beyond the authors' three. Each lookup reads 512
@@ -204,16 +205,37 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
     staleRun.verified === false && staleRun.addr === undefined && /fee of a record from H could not be proven/.test(String(staleRun.reason)));
 
   // A coin source not served once (the claim's input 0, read by the author bind): the union proof is short, read again
-  // in the same lookup, and verifies; the block bound the first time is bound again, its author not decided
-  // (MUTATE_MEMO_OK_ONLY: the undecided bind reused, not verified).
+  // in the same lookup, and verifies; the claim's block, its author not decided, is bound again, the nset's is not
+  // (MUTATE_MEMO_OK_ONLY: the undecided bind reused, not verified; MUTATE_BLOCK_MEMO off: the nset's bound twice).
   const in0 = String(rpcTxToTx(claim).inputs[0].prevTxid).toLowerCase();
   let missed = false;
-  const flakySrc = { ...source(w.blocks, H + 2000, { v2From: H }), pqHeight: H, prevoutTx: async (t) => {
+  const byH = new Map(), flakyBase = source(w.blocks, H + 2000, { v2From: H });
+  const flakySrc = { ...flakyBase, pqHeight: H, blockAt: (h) => { byH.set(h, (byH.get(h) ?? 0) + 1); return flakyBase.blockAt(h); }, prevoutTx: async (t) => {
     if (!missed && String(t).toLowerCase() === in0) { missed = true; return null; }
     return prevoutFor(t);
   } };
   const retried = await verify(w, H, { src: flakySrc, served: { [PRIM]: w.hints, [CLAR]: w.hints } });
-  check(`a coin source not served once: the lookup reads it again and verifies (${retried.verified}; ${retried.reason ?? ""})`, missed && owns(retried));
+  check(`a coin source not served once: the lookup reads it again and verifies (${retried.verified}; the claim's block read ${byH.get(H)} times, the nset's ${byH.get(H + 10)})`,
+    missed && owns(retried) && byH.get(H) === 2 && byH.get(H + 10) === 1);
+
+  // Below H: the nset's block served once with its scripts emptied (a body its host altered: an unsigned spend of a real
+  // coin), then served right. The retry binds it again and verifies (MUTATE_MEMO_ALTERED: the altered bind reused).
+  {
+    const c2 = proposeTx({ ...pick(buildNameClaim({ name: NAME })), priv: keyA, outputs: feeOut() });
+    const n2 = proposeTx({ ...pick(buildNameSet({ name: NAME, addr: TARGET })), priv: keyA });
+    const wa = world([{ height: 33_000, tx: c2 }, { height: 33_010, tx: n2 }]);
+    const baseA = source(wa.blocks, 34_000);
+    let calls = 0;
+    const altered = { ...baseA, pqHeight: null, blockAt: async (h) => {
+      const b = await baseA.blockAt(h);
+      if (h !== 33_010 || ++calls > 1) return b;
+      const j = JSON.parse(b.body);
+      for (const t of j.txs) for (const i of t.inputs) i.script_sig = "0x";
+      return { ...b, body: JSON.stringify(j) };
+    } };
+    const r = await verify(wa, null, { src: altered, served: { [PRIM]: wa.hints, [CLAR]: wa.hints } });
+    check(`below H, a block served once altered: read again and verified (${r.verified}; ${calls} reads of it)`, owns(r) && calls === 2);
+  }
 }
 
 console.log("(2b) a name's commits from H:");
@@ -231,12 +253,16 @@ console.log("(2b) a name's commits from H:");
   const wc = withPqCoinbase(world([bobVoid, bobPaid, aliceCommit, aliceClaim, bobClaim].map((tx, n) => ({ height: H + n, tx }))), H);
   const [hVoid, hPaid, hAlice, hAliceClaim, hBobClaim] = wc.hints;
   const junk = { txid: "0x" + "ee".repeat(32), height: H + 3, pos: 9, kind: "name" };
-  const src = { ...source(wc.blocks, H + 2000, { v2From: H }), pqHeight: H };
+  const bobBase = source(wc.blocks, H + 2000, { v2From: H }), bobReads = new Map();
+  const src = { ...bobBase, pqHeight: H, blockAt: (h) => { bobReads.set(h, (bobReads.get(h) ?? 0) + 1); return bobBase.blockAt(h); } };
   const served = { [PRIM]: wc.hints, [CLAR]: [hVoid, hAlice, hAliceClaim, hBobClaim, junk] };
   const fetchHistory = mkFetch(Object.fromEntries(Object.entries(served).map(([b, events]) => [b, { ok: true, events, resolve: { addr: B, owner: B, via: "owner" }, scopedReplaySufficient: true }])));
   const r = await verifyNameUnion(NAME, Object.keys(served).map((base, i) => ({ label: `s${i}`, base })), src, fetchHistory);
   check(`Bob's paid commit after his void one: verified to Bob through each server's own list, never Alice (${r.verified}, ${r.addr === B ? "Bob" : r.addr === A ? "Alice" : r.addr}, recovered ${r.recovered}; ${r.reason ?? ""})`,
     r.verified === true && r.addr === B && r.recovered === true);
+  // The recovery reads through the lookup's reader and blocks: each of the five blocks bound once over the union's proof
+  // and both servers' own (MUTATE_RECOVERY_FRESH_LOOKUP: bound again per server).
+  check(`the union's proof and the recovery bind each block once (${[...bobReads.values()].join(", ")})`, bobReads.size === 5 && [...bobReads.values()].every((n) => n === 1));
   const staleOnly = { [CLAR]: [hVoid, hAlice, hAliceClaim, hBobClaim] };
   const st = await verifyNameUnion(NAME, [{ label: "s", base: CLAR }], src, mkFetch({ [CLAR]: { ok: true, events: staleOnly[CLAR], resolve: { addr: A, owner: A, via: "owner" }, scopedReplaySufficient: true } }));
   check(`setup: the stale list alone gives Alice (${st.addr === A ? "Alice" : st.addr})`, st.addr === A);
@@ -271,6 +297,17 @@ console.log("(3) the offer-id lane from H:");
   check(`one whose fee source is not served is the could-not-read answer (${JSON.stringify(unread)})`, unread === null);
   const read = await lane(offerAt({ extra: [MIN_P] }));
   check(`and with that source served it proves its seller (${read?.seller})`, read?.seller === SELLER);
+}
+
+{
+  // The trade service's fill list may be of any length: the highest height is found by a loop, so 200,000 listed fills
+  // reach the header check, which stops this one before any block read (spreading them into Math.max overflows the
+  // stack, and the lane gives its could-not-read answer without asking the headers).
+  const fills = Array.from({ length: 200_000 }, (_, k) => ({ txid: "0x" + (k + 1).toString(16).padStart(64, "0"), height: 100 + k }));
+  const seen = { top: -1, blocks: 0 };
+  const manySrc = { pqHeight: null, prepare: async (top) => { seen.top = top; return { verifiedTip: 0, nodeTip: 0 }; }, blockAt: async () => { seen.blocks++; throw new Error("no block"); }, prevoutTx: async () => null };
+  const r = await provenOfferPayto({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, offerId: "0x" + "ab".repeat(32), offerHeight: 50, spvSource: manySrc, fills });
+  check(`200,000 listed fills: the headers asked up to ${seen.top}, ${seen.blocks} block reads, the could-not-read answer (${r})`, seen.top === 200_099 && seen.blocks === 0 && r === null);
 }
 
 console.log("(4) the kept sources and the shared budget:");
@@ -363,6 +400,36 @@ console.log("(4) the kept sources and the shared budget:");
   const before = heldSrc.n;
   await provenFees([{ tx: { version: 1, locktime: 0, inputs: ids.slice(0, 10).map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H }], heldReader);
   check(`480 large sources read by one check, ${keptOf(heldSrc).entries} kept across checks: a fee proof over ten of the first reads ${heldSrc.n - before} again`, before === 480 && heldSrc.n === before && keptOf(heldSrc).entries < 480);
+
+  // The store drops the least recently used: a source a later check took from the store stays when newer reads push the
+  // store past its bound, an untouched older one goes (MUTATE_LRU_TOUCH: the taken one dropped too).
+  const lruSrc = { pqHeight: H, prevoutTx: async (t) => wide.get(String(t).toLowerCase()) ?? null };
+  const fill = proofReader(lruSrc);
+  for (const id of ids.slice(0, 461)) await fill.prevoutTx(id);
+  const touched = proofReader(lruSrc).held(ids[0]) !== undefined;
+  const later = proofReader(lruSrc);
+  for (const id of ids.slice(461, 471)) await later.prevoutTx(id);
+  const look = proofReader(lruSrc);
+  check(`least recently used dropped first: the taken source kept (${look.held(ids[0]) !== undefined}), the next oldest dropped (${look.held(ids[1]) === undefined})`,
+    touched && look.held(ids[0]) !== undefined && look.held(ids[1]) === undefined);
+
+  // Two fee proofs at once on one reader over the same 300 sources: a source being read is not counted again, so both
+  // prove within the check's 512 (MUTATE_RESERVE_INFLIGHT: counted twice, 600, the second refused).
+  const same = { tx: { version: 1, locktime: 0, inputs: ids.slice(500, 800).map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H };
+  let sameReads = 0;
+  const sameReader = proofReader({ pqHeight: H, prevoutTx: async (t) => { sameReads++; return wide.get(String(t).toLowerCase()) ?? null; } });
+  const both = await Promise.allSettled([provenFees([same], sameReader), provenFees([same], sameReader)]);
+  check(`two fee proofs at once over the same 300 sources: ${both.map((o) => o.status).join(", ")}, ${sameReads} reads`, both.every((o) => o.status === "fulfilled") && sameReads === 300);
+
+  // The budget is reserved per chunk: a record needing 299 sources, one not served once in the first chunk, proves on
+  // the next try with the same reader (MUTATE_RESERVE_PER_CHUNK, all reserved at the start: 71 short of the budget).
+  const few = ids.slice(0, 299);
+  let fewReads = 0, missedOnce = false;
+  const fewReader = proofReader({ pqHeight: H, prevoutTx: async (t) => { fewReads++; if (!missedOnce && String(t).toLowerCase() === few[0]) { missedOnce = true; return null; } return wide.get(String(t).toLowerCase()) ?? null; } });
+  const fewRec = { tx: { version: 1, locktime: 0, inputs: few.map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H };
+  const tries2 = [];
+  for (let k = 0; k < 2; k++) tries2.push(await provenFees([fewRec], fewReader).then(() => "proven", (e) => (e instanceof FeeUnproven ? `retry (${e.message.slice(0, 40)})` : String(e))));
+  check(`299 sources, one not served once: ${tries2.join(", ")}; ${fewReads} reads`, tries2[0].startsWith("retry") && tries2[1] === "proven" && fewReads === 300);
 
   // A read that failed is not remembered: the reader asks again (the union's next try in one lookup), and the source a
   // host serves then is held and kept (MUTATE_ASKED_IN_FLIGHT: the failed read is the answer for the reader's life).

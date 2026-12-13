@@ -838,7 +838,8 @@ the same way (test/spv-fee-from-h.test.mjs). A wallet that holds no H at all is 
 until a release names H, a new install or a reset holds none until two of Cairn's machines agree on `/rules`, and
 while it holds none a record mined from H counts without its fee, so one name source that adds a record which paid
 under the minimum can change a name's verdict. A release that names H ends this. The name check fee-proves every
-record its servers serve for the name, a fill check its lane's (the offer, its reservations and the seller's cancels);
+record its servers serve for the name, a fill check its lane's (the offer, its reservations, the attests naming either
+and the seller's cancels);
 a check reads at most 512 source transactions for fees, and the sources read are kept by txid in the codec's stripped
 form, within 2,048 and 32 MiB, so the next check continues where one that ran out stopped.
 
@@ -847,7 +848,17 @@ records need more sources than the wallet keeps (2,048) stays unverified: the se
 verified", never a wrong address. Only the proof over every server's records answers; no subset of them answers for a
 record it could not read. Any Cairn server can bring a name there by adding records to its list, which is the
 host-compromise class: it can make the answer unverifiable, not make another one verified
-(test/spv-fee-from-h.test.mjs).
+(test/spv-fee-from-h.test.mjs). The same holds where every record proves: a list whose records fold to no owner or a
+reservation is the answer, and a server whose own list is over 256 records stops the per-server recovery, so no
+smaller list verifies over it (test/name-union-resolved.test.mjs).
+
+Anyone on the chain can do the same from H without a server, and no coin is at risk. Attests naming an offer or one of
+its reservations are fee-proven with the lane, so four of them with 512 inputs each, paying the attest minimum (under
+1 CSD in all), keep a buy of that offer unverifiable ("try again") while they sit in the fill scan's window, 223
+blocks, about 7.5 hours. A renewal of a live lease is accepted from anyone, so five renewals of 512 inputs (about 3
+CSD each for a long name) keep that name unverified for as long as the servers' lists carry them. Whether to prove
+only the records that can apply (for a lane, attests by its seller, taker and reservation holders) is decided before
+the release that names H.
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

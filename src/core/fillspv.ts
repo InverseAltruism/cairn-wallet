@@ -373,10 +373,13 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
       return false;
     };
     const counted = liveOthers.filter((c) => held.some((h) => h.id === c.id && h.proposer.toLowerCase() === me));
-    // A source no host served (a fee's, or a candidate fill's or its offer's first input's) is the preflight's retry;
-    // any other failure, a proven non-match among them, leaves the hold counted.
-    const decided = (e: unknown): false => { if (e instanceof SourceUnread) throw e; return false; };
+    // A source no host served (a fee's, or a candidate fill's or its offer's first input's) leaves its hold undecided:
+    // the preflight's retry when the holds proven closed do not bring the count under the cap; any other failure, a
+    // proven non-match among them, leaves the hold counted.
+    const undecided: { first?: SourceUnread } = {};
+    const decided = (e: unknown): false => { if (e instanceof SourceUnread) undecided.first ??= e; return false; };
     await mapPool(counted, SCAN_POOL, async (c) => { if (await provenClosed(c).catch(decided)) closed.add(c.id); });
+    if (undecided.first && holdsAtGrant(closed) >= MAX_ACTIVE_CLAIMS) throw undecided.first; // MUTATE_UNREAD_DECIDES
   }
   const myLiveHoldsAtGrant = closed.size === 0 ? rawCount : holdsAtGrant(closed);
   // Legacy SCORE_CLAIM holds are not scanned: the grants one can still reach (below LEGACY_HOLD_SUNSET_HEIGHT)

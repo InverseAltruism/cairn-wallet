@@ -329,8 +329,11 @@ await test("from H, an attest naming the offer whose second input's source no ho
   withExtra(s, [strangerTx(pad, H_F + 1)]);
   await assert.rejects(fourthAt(fromHSource(s, new Set([String(pad.inputs[1].prev_txid).toLowerCase()])), s), (e) => e instanceof FeeUnproven);
 });
+// The hidden hold is the one that decides: with only it filled, it alone can bring the count under the cap. Where the
+// holds proven closed already do, an unread one changes nothing and the buy verifies, as before this check read fees
+// (RED-FIRST: the unread hold thrown whatever the count, MUTATE_UNREAD_DECIDES).
 await test("from H, a prior fill whose first input's source no host serves is a retry, not a count; end to end VERIFY_UNAVAILABLE", async () => {
-  const s = fourBuys();
+  const s = fourBuys({ fills: { 0: "full" } });
   const hide = new Set((s.blocks.get(H_F) ?? []).slice(0, 1).map((tx) => String(tx.inputs[0].prev_txid).toLowerCase()));
   await assert.rejects(fourthAt(fromHSource(s, hide), s), (e) => e instanceof SourceUnread);
   const r = await fillEndToEnd(s, fromHSource(s, hide));
@@ -339,13 +342,22 @@ await test("from H, a prior fill whose first input's source no host serves is a 
 });
 
 await test("from H, a prior fill's offer whose first input's source no host serves is a retry, not a count; end to end VERIFY_UNAVAILABLE", async () => {
-  const s = fourBuys();
+  const s = fourBuys({ fills: { 0: "full" } });
   const first = (s.blocks.get(H_OFF) ?? []).find((tx) => ctxid(rpcTxToTx(tx)).toLowerCase() === s.offerIds[0]);
   const hide = new Set([String(first.inputs[0].prev_txid).toLowerCase()]);
   await assert.rejects(fourthAt(fromHSource(s, hide), s), (e) => e instanceof SourceUnread && /first input was not read/.test(e.message));
   const r = await fillEndToEnd(s, fromHSource(s, hide));
   assert.equal(r.r?.code, "VERIFY_UNAVAILABLE", String(r.r?.error));
   assert.equal(r.submits.length, 0);
+});
+
+await test("three prior fills, one offer's first input not served: the other two close their holds and the fourth buy verifies", async () => {
+  const s = fourBuys();
+  const first = (s.blocks.get(H_OFF) ?? []).find((tx) => ctxid(rpcTxToTx(tx)).toLowerCase() === s.offerIds[0]);
+  const io = await fourthAt(fromHSource(s, new Set([String(first.inputs[0].prev_txid).toLowerCase()])), s);
+  assert.equal(io.myLiveHoldsAtGrant, 1);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
 });
 
 await test("from H, an offer that paid the minimum is admitted and the fourth buy verifies; one a unit under is not admitted", async () => {

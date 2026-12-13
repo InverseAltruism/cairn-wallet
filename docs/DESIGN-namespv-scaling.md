@@ -756,9 +756,10 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   wallet's own actions) reads the other default host's record after the main host's clean 404, never the user's
   server, then the name's records through `resolveName`, waited for at most `NAME_READ_TIMEOUT_MS`
   (test/name-refusals-recheck.test.mjs, test/name-gate-recheck.test.mjs, test/approve-name-recheck-dom.test.mjs).
-- `MAX_HINTS` (256) bounds one replay: a union over it is refused before any block read, but the per-source recovery
-  then replays each source's own list, each within the cap, so one verification can prove up to the cap per source
-  besides the union replay.
+- `MAX_HINTS` (256) bounds one replay: a union over it is refused before any block read, and the per-source recovery
+  then replays each source's own list when every list is within the cap, so one verification can prove up to the cap
+  per source besides the union replay; a source whose own list is over it leaves the name unverified, since no smaller
+  list answers over one that cannot be proven (test/name-union-resolved.test.mjs).
 - From H the name proof folds under the source's H (`folds.ts`) and each event carries the fee its transaction paid,
   proven from the source of every input (`spvbind.ts` `provenFees`): a record under the convention's minimum does not
   count. Every event of the scoped set is folded and fee-proven. One lookup reads through one reader
@@ -770,13 +771,21 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   continues from the kept sources. A name whose fees need more than 2,048 sources stays unverified (a warning, never a
   wrong address) (test/spv-fee-from-h.test.mjs).
 - The reads of one lookup, worst case, with S usable name servers (S at most 3, the defaults; the user's server answers
-  only when none did) and each read sent to up to four RPC hosts in turn: the union proof reads at most 256 blocks
-  (`MAX_HINTS`, `namespv.ts:258`) and their 256 authors' coins, and up to S retries after a short read
-  (`namespv.ts:526`) each read again at most the block and coin that failed; the per-server recovery
-  (`namespv.ts:573`), which runs after a union failure that is not short (a list over `MAX_HINTS`, a record not in its
-  block), reads at most 256 blocks and 256 coins per server, the blocks and coins the lookup already read excepted;
-  fee reads are 512 in all. That is at most 256S blocks, 256S coins and 512 fee sources, plus 2S reads again: 2,054
-  with S = 3. Beside them: `/resolve`, one `/name-history` per server and the header pages up to the tip.
+  only when none did), counted as logical reads, each sent to up to four RPC hosts in turn:
+  - the union proof reads at most 256 blocks (`MAX_HINTS`, `namespv.ts:259`) and their records' 256 coins; each of up
+    to S retries after a short read (`namespv.ts:529`) stops at the first block an author of which is undecided and
+    binds that block again with all its wanted coins, so at most 256 + S blocks and 256(S + 1) coins: 1,024 coins with
+    S = 3;
+  - the per-server recovery (`namespv.ts:582`) runs only after a union failure that is not short (the union over
+    `MAX_HINTS`, a record not in its block), with no retry, and reads at most 256 blocks and 256 coins per server, the
+    blocks and coins the lookup already read excepted: 256S of each;
+  - fee reads are 512 in all (`spvbind.ts:65`).
+  So at most 256 + S + 256(S + 1) + 512 = 1,795 reads on the union's path and 256S + 256S + 512 = 2,048 on the
+  recovery's, with S = 3. Beside them: `/resolve`, one `/name-history` per server and the header pages up to the tip.
+- Later, caps that predate the reads from H (in `fillspv.ts`): the trade service's fill list of a partial offer is not
+  capped (`provenOfferPayto`, line 493), and each listed height is a block read (line 528); in the fclaim lane, the
+  author bind of each other reservation in the scan window (line 323), of each scanned record (line 404) and one
+  offer-height lookup per counted hold (line 354) have no per-check cap beside the 512 fee reads.
 - A green badge needs a successful replay. A disagreeing source is a warning, not a refusal: the send goes to the
   proven winner with `disagree` or `soleSource` set. When nothing can be proven, `resolveName` returns the served
   address with `verified: false` and the popup lets the user send after a caution.
