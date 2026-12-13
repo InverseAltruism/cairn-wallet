@@ -82,6 +82,12 @@ export function msgChoice(text: string, details: string, labels: { readonly conf
 }
 /** An outcome of the sentence module (popup-outcome.ts): its line, with its Details. */
 export function msgOutcome(o: Outcome) { msg(o.text, o.cls, undefined, o.details); }
+/** A review's line on change added to the fee (clearsign.ts foldNote) in the row `id`; hidden when empty. */
+export function showFold(id: string, note: string): void {
+  const row = $(id) as HTMLElement;
+  row.hidden = !note;
+  row.textContent = note;
+}
 function holdWhileOpen(m: HTMLElement) {
   m.querySelector("details")?.addEventListener("toggle", (e) => { if ((e.target as HTMLDetailsElement).open) { clearTimeout(msgTimer); clearTimeout(msgFadeTimer); } });
 }

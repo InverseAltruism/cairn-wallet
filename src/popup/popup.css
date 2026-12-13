@@ -533,17 +533,19 @@
   }
   .more-menu::backdrop { background: transparent; }
 
-  /* the dApp request card: amber, and the only element here that pulses while it waits */
-  #pending {
+  /* the request card, amber: the dApp requests (#pending, the only element here that pulses while it waits) and the
+     offer to sign a payment again (#again, popup-again.ts) */
+  .req-card {
     margin: var(--ui-space-2) var(--ui-space-4) var(--ui-space-1); padding: var(--ui-space-3);
     border-radius: var(--ui-radius-lg);
     background: linear-gradient(var(--ui-warn-tint), var(--ui-warn-tint)), var(--ui-surface);
     font-size: var(--ui-text-xs);
   }
-  #pending .req { margin-bottom: var(--ui-space-2); overflow-wrap: anywhere; color: var(--ui-ink); }
-  #pending .req b { color: var(--ui-warn); }
-  #pending .row { gap: var(--ui-space-2); }
-  #pending button { width: auto; flex: 1 1 auto; min-height: 32px; padding: 0 var(--ui-space-3); font-size: var(--ui-text-xs); }
+  .req-card .req { margin-bottom: var(--ui-space-2); overflow-wrap: anywhere; color: var(--ui-ink); }
+  .req-card .req b { color: var(--ui-warn); }
+  .req-card .row { gap: var(--ui-space-2); }
+  .req-card button { width: auto; flex: 1 1 auto; min-height: 32px; padding: 0 var(--ui-space-3); font-size: var(--ui-text-xs); }
+  .req-card .again-out { margin-bottom: var(--ui-space-2); overflow-wrap: anywhere; }
   @media (prefers-reduced-motion: no-preference) {
     #pending:not([hidden]) {
       animation:

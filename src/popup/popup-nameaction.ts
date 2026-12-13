@@ -1,8 +1,8 @@
 // The review and signature of a name renew or set-primary.
-import { fmtCsd, fmtBalance } from "./clearsign.js";
+import { fmtCsd, fmtBalance, foldNote } from "./clearsign.js";
 import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
-import { $, busy, msg } from "./popup-dom.js";
-import { curAddr, reviewState, dropReviews, bindView, viewCurrent } from "./popup-state.js";
+import { $, busy, msg, showFold } from "./popup-dom.js";
+import { curAddr, namedH, reviewState, dropReviews, bindView, viewCurrent } from "./popup-state.js";
 import { dropStaleView, openPanel } from "./popup-panels.js";
 import { refreshBalance } from "./popup-balance.js";
 import { nameDetails, renderAssets } from "./popup-assets.js";
@@ -38,6 +38,7 @@ export async function confirmNameAction(kind: "renew" | "primary", name: string)
   } else {
     ($("nc-fee-row") as HTMLElement).hidden = true;
   }
+  showFold("nc-fold", foldNote(namedH, kind === "renew"));
   // M8: an unpriceable renew fee (offline/error) must render the total as unknown, never as the
   // anchor-only 0.25 (which would understate a 15.25 action). The fee row already says "priced at
   // confirm"; the total must not contradict it. Set-primary is anchor-only, so its total is exact.

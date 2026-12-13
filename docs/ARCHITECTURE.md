@@ -449,8 +449,24 @@ tx, in this order:
    tamper/transient fold; all three skip classes are remembered for the session (`ghostSeen`, `horizonSeen`,
    `unrepSeen`, 120 s, 2,048 each), keyed by host and outpoint, so a retry on the same host starts without the coins an
    attempt already skipped and another host checks them again;
-4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only,
-   and `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
+4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only.
+   From H (the next block at or above H, `coinverify.ts` `fromH`) the rules from H apply with csd-tx's pieces from the
+   bundle: a payment under csd-codec `MIN_OUTPUT_VALUE` refuses `BAD_OUTPUTS`; change under `LEAST_CHANGE` (110,000
+   base units) is added to the fee within the cap (`settleChange`, its stranded case `FEE_CAP`); a transaction with no
+   asked output selects for the fee plus `soleOutputFloor`, its change being its one output, and the merge refuses a
+   merged coin under it; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the signed bytes before
+   anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs). A plain payment
+   signed in the form before H for one of the last `AGAIN_KEEP_BLOCKS` (30) blocks below H keeps its coins, outputs
+   and fee on its history row (`again`); once the tip reaches H and the main host does not hold it, the popup offers
+   to sign it again (`Wallet.notMinedBeforeH`, `node.ts` `signAgain`, every recipient in full), which spends exactly
+   those coins and refuses `SIGN_AGAIN_REFUSED` otherwise, so the two copies cannot both be mined. The row stops
+   being kept when it is mined, when a copy may have reached a host, when a refusal comes from the payment itself
+   (`againEnds`: its coins, outputs or fee, or the tip at H + `AGAIN_OFFER_BLOCKS`, 720, checked by `signAgain` too),
+   when a later send pays the same outputs, every recipient with the same amount (`history.ts` `sentAgainAfter`; a
+   send to several recipients keeps them on its row), and for every kept row once the tip reaches H + 720
+   (test/sign-again.test.mjs). From H a merge holds its one output to `soleOutputFloor` in `mergeOnHost`, so a host
+   whose coins leave less after the fee counts as short and the merge is made from the other host
+   (test/merge-floor-hosts.test.mjs). Then `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
    read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear; a node's `code`,
    `duplicate`, `conflict` or `node_price`, decides over its text, test/submit-node-code.test.mjs) and the outcome
    by `decideSubmit`: sent at the first acceptance, else once every host answered (after the main host's refusal the

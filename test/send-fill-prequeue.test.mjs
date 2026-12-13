@@ -17,6 +17,8 @@
 //      sign, and every one of the site's golden fill calls still queues (test/golden-requests-cards.test.mjs, unchanged).
 //   5. Every honest row signs the bytes it signed at d562218.
 //   6. A refusal the engine returns is a fresh object per call, so a caller that edits one cannot change the next.
+//   The fill's fee floor (0.05 CSD, MIN_FEE_ATTEST) sits at its boundary: one base unit under it is refused on both
+//   paths, the honest fill paying the seller signs at exactly it.
 //   RED-FIRST: on d562218 every bad send and fill row of section 1 queues and opens the window, `[null]` queues for both
 //   methods, the decimal-string `amount` queues and is refused only at signing (BAD_FEE), and section 2 reads INTERNAL.
 //   Drop the send branch from queueDappRequest and every bad send row fails; give fillTxRefusal its own cap of 101 and
@@ -107,6 +109,8 @@ const TABLE = [
   ["a fill paying a short address", "fillOffer", { proposalId: ID, outputs: [{ to: "0x12", value: 1e6 }] }, "BAD_OUTPUTS", "engine"],
   ["a fill paying the zero address", "fillOffer", { proposalId: ID, outputs: [{ to: ZERO, value: 1e6 }] }, "ZERO_ADDR_REFUSED", "engine"],
   ["a fill with a fee of 0", "fillOffer", { proposalId: ID, outputs: outs(1), fee: 0 }, "FEE_TOO_LOW", "engine"],
+  ["a fill with a fee of 0.05 CSD less one base unit, under the least CairnX counts", "fillOffer", { proposalId: ID, outputs: outs(1), fee: 4_999_999 }, "FEE_TOO_LOW", "engine"],
+  ["a token-priced fill with a fee of 0.05 CSD less one base unit", "fillOffer", { proposalId: ID, outputs: [], score: 100, confidence: 1_000_000, fee: 4_999_999 }, "FEE_TOO_LOW", "engine"],
   ["a fill with a fee of 101 CSD", "fillOffer", { proposalId: ID, outputs: outs(1), fee: 101e8 }, "FEE_CAP", "engine"],
   ["a fill with a fee as a digit string", "fillOffer", { proposalId: ID, outputs: outs(1), fee: "5000000" }, "BAD_FEE", "engine"],
   ["honest: a send of to and amount, fee omitted", "send", { to: TO, amount: 1e8 }, SIGNS],

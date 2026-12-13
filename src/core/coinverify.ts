@@ -3,7 +3,7 @@
 // coin lists and runs a spend across the hosts on these.
 import { txid as codecTxid, type App, type Tx } from "./csdtx.js";
 import { fmtCsd } from "./cairnx.js";
-import { selectInputs, strip0x, MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
+import { selectInputs, soleOutputFloor, strip0x, MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
 import { askHosts, replyOfError, type HostReply } from "./hosts.js";
 import { first as accountOrder, routeOf, DEFAULT_RPC, RPC_PATH } from "./sources.js";
 import { foregroundFetch } from "./netgate.js";
@@ -15,6 +15,16 @@ import type { SignRefusal } from "./signer.js";
  *  selectInputs), and the signer writes the new form (signer.ts). */
 export type SpendAt = { readonly next: number | null; readonly h: number | null };
 export const NO_H: SpendAt = { next: null, h: null };
+/** Whether the rules from H bind a transaction built at `at`: H named and its next block at or above H (csd-tx rulesAt). */
+export const fromH = (at: SpendAt): boolean => at.h !== null && at.next !== null && at.next >= at.h;
+/** A payment signed in the form before H is kept for signing again only when its next block was within this many
+ *  blocks below H (H - 30 to H - 1): a payment signed at the boundary and not mined before H (node.ts signAgain). */
+export const AGAIN_KEEP_BLOCKS = 30;
+/** A kept payment is offered while the tip is below H plus this many blocks (about a day); from there it is dropped. */
+export const AGAIN_OFFER_BLOCKS = 720;
+/** `at` as csd-tx's BuildAt, for its rules by height (settleChange, soleOutputFloor). */
+export const buildAtOf = (at: SpendAt): { height?: number; pqHeight: number | null } =>
+  (at.next === null ? { pqHeight: at.h } : { height: at.next, pqHeight: at.h });
 
 export type Balance = { confirmed: number; utxos: any[]; truncated: boolean };
 
@@ -475,8 +485,11 @@ export async function mergeOnHost(host: string, utxos: any[], fee: number, verif
       for (const g of ver.ghosts) { const k = opKey(g.txid, g.vout); exclude.add(k); rememberSkip(ghostSeen, host, k, now); }
       continue;
     }
-    const outValue = ver.total - fee; // ver.total is CHAIN-VERIFIED and safe-integer-guarded by the fold
-    if (!(outValue > 0)) return { error: "these coins are too small to cover the fee: nothing to gain by merging them", code: "INSUFFICIENT" };
+    // ver.total is CHAIN-VERIFIED and safe-integer-guarded by the fold. The merged coin is the transaction's one output:
+    // at least 1 below H, csd-codec MIN_OUTPUT_VALUE from H (csd-tx soleOutputFloor), so a short list from one host is
+    // refused here and the merge is made again from the other host (node.ts consolidate).
+    const outValue = ver.total - fee;
+    if (outValue < soleOutputFloor(buildAtOf(at))) return { error: "these coins are too small to cover the fee and the least output the network takes: nothing to gain by merging them", code: "INSUFFICIENT" };
     return { pool, total: ver.total, remaining: spendableCoins(utxos, exclude, at).length - pool.length };
   }
   let skipped = 0, skippedValue = 0;

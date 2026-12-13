@@ -10,6 +10,7 @@ import { renderAcctSelect, renderAccts } from "./popup-accounts.js";
 import { invalidateAccountViews, renderAssets } from "./popup-assets.js";
 import { forgetBalance, paintAvatar, paintHostsNote, refreshBalance } from "./popup-balance.js";
 import { renderPending } from "./popup-pending.js";
+import { renderAgain } from "./popup-again.js";
 import { renderHistory } from "./popup-history.js";
 import { renderSealed } from "./popup-publish.js";
 import { renderReceive } from "./popup-receive.js";
@@ -38,6 +39,7 @@ export async function render() {
   void refreshBalance().then(() => call("prewarmSpv")).then(() => paintHostsNote()).catch(() => { /* best-effort */ });
   renderAssets();
   renderPending();
+  void renderAgain();
   // keep open per-account panels in sync after a switch
   if (!($("activity") as HTMLElement).hidden) renderHistory();
   if (!($("seal-form") as HTMLElement).hidden) renderSealed();

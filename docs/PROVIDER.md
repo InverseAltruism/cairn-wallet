@@ -51,7 +51,10 @@ Amounts and fees are integer base units of CSD (100,000,000 to one CSD); `fee` i
 address is a string; a `score` or `confidence` is a number (a digit string reads the same) and never an object or a
 list. A request with an object or a list in one of those fields is answered `BAD_REQUEST` before any window opens. The
 wallet picks the inputs from coins it verified against the chain and returns change to its own address; a site can
-name outputs, never inputs or a change address.
+name outputs, never inputs or a change address. From the fork height H, once one is named, the network's rules from H
+apply at signing, which the request alone cannot show: change under 110,000 base units is added to the fee, a CSD
+output under 10,000 base units is refused (nested `BAD_OUTPUTS`), and a fee under the network's least fee for the
+signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
 
 ## Methods
 
@@ -75,7 +78,9 @@ name outputs, never inputs or a change address.
   `csd.key` (exactly those bytes), the network's planned key-record topic: such a proposal is answered
   `KEY_RECORD_REFUSED` before any window opens, and so is a seal there. `payloadHash` is `0x` and 64 hex digits,
   `expiresEpoch` a non-negative safe integer. `fee` is an integer number from 25,000,000 (0.25 CSD, the
-  network's proposal minimum and the default) to 100 CSD. `outputs` is `[{ to, value }]`, at most 8, each `to` `0x`
+  network's proposal minimum and the default) to 100 CSD; from the fork height H the wallet keeps this floor for every
+  proposal, though the network then takes less outside the CairnX convention's and Uplink's topics, where a proposal
+  under 0.25 CSD counts for nothing. `outputs` is `[{ to, value }]`, at most 8, each `to` `0x`
   and 40 hex digits and not the zero address, each `value` a positive integer or a string of decimal digits. A
   proposal with any other parameter is answered `BAD_REQUEST` before any window opens, by the check the signer
   applies (a call that reaches the signer gets it with the nested code: `BAD_REQUEST`, `BAD_OUTPUTS`, `BAD_FEE`,
@@ -96,7 +101,8 @@ name outputs, never inputs or a change address.
   `ZERO_ADDR_REFUSED`). The 10% fee cap and the balance need the coins the wallet selects and are checked after
   approval.
 - `fillOffer`: `proposalId` is the offer id or the reservation (fclaim) txid; `outputs` 0 to 100 objects, each `to`
-  as on a proposal and each `value` a positive integer number; `fee` as on a send. A fill with any other target,
+  as on a proposal and each `value` a positive integer number; `fee` as on a send and at least 5,000,000 (0.05 CSD,
+  the least CairnX counts a fill with), at every height. A fill with any other target,
   outputs or fee is answered `BAD_REQUEST` before any window opens, by the checks the signer applies that read
   nothing; everything else the wallet checks about a fill needs the offer and the chain and runs after approval.
   `score` may be absent, `null` or 100; any other score is refused before signing.
@@ -141,8 +147,9 @@ name outputs, never inputs or a change address.
 - Outputs: at most 8 on a proposal, 500 on a send and 100 on a fill; more is answered `BAD_REQUEST` before the window
   (nested `BAD_OUTPUTS` at the signer). An output to the zero address is refused (`ZERO_ADDR_REFUSED`; from a page,
   `BAD_REQUEST` before the window). A transaction spends at most 512 inputs (`TOO_MANY_INPUTS`).
-- Fees: above zero (`FEE_TOO_LOW`), at least 0.25 CSD on a proposal or a seal (`FEE_TOO_LOW`), at most 100 CSD, and
-  at most the larger of 1 CSD and 10% of the verified inputs the wallet selects for that transaction (`FEE_CAP`). On a
+- Fees: above zero (`FEE_TOO_LOW`), at least 0.25 CSD on a proposal or a seal and 0.05 CSD on a fill (`FEE_TOO_LOW`),
+  at most 100 CSD, and at most the larger of 1 CSD and 10% of the verified inputs the wallet selects for that
+  transaction (`FEE_CAP`). On a
   proposal, a seal, a send, a fill or an attest every fee rule but the last is answered `BAD_REQUEST` before the
   window. A cap
   refuses the request; the wallet does not lower the fee and retry. The approval window marks a fee above 5 CSD as

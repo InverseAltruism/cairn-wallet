@@ -43,7 +43,10 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
   return r && typeof r === "object" && typeof r.ran === "boolean" && typeof r.at === "number" && Number.isFinite(r.at) ? { ran: r.ran, at: r.at } : null;
 };
 import type { HintSetEntry } from "./namecache.js";
-import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
+import { TxHistory, histKey, sentAgainAfter, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
+import { AGAIN_OFFER_BLOCKS } from "./coinverify.js";
+import { INCLUSION_READS_MAX } from "./inclusion.js";
+import { mainBase } from "./hosts.js";
 import { SealedClaims, sealKey } from "./claims.js";
 import { ContentQueue } from "./contentqueue.js";
 import { resolveName, verifyName, confirmName, type LiftWatch, type NameIo, type NameResolution, type ServedName } from "./names.js";
@@ -60,7 +63,9 @@ export interface PubAcct { addr: string; label: string; imported?: boolean }
 export const MAX_LABEL = 40;
 /** The saved server as Settings shows it: its origin, what it serves, and whether the user put it first. */
 export type ServerStatus = { origin: string; layout: SavedServer["layout"]; provides: readonly string[]; first: boolean };
-export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null }
+/** A payment notMinedBeforeH offers to sign again: every recipient with its amount, and the fee the copy signs. */
+export type AgainOffer = { txid: string; outputs: { to: string; value: number }[]; fee: number; bound: boolean };
+export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null; pqHeight: number | null }
 
 // An in-memory account: its key + label, plus how it was created; `index` is its
 // BIP-44 derivation index (HD accounts), `imported` marks a raw-key account that is
@@ -84,7 +89,7 @@ export const RULES_GAP_MS = 10 * 60_000;
 
 // The frozen signing context captured before a flow's first await: the account slot, its address, its spender and the
 // history key entries must file under. A later switchAccount cannot change what was captured.
-interface SignerCtx { active: number; addr: string; spender: Spender; histKey: string }
+interface SignerCtx { active: number; addr: string; spender: Spender; histKey: string; rpc: string }
 // Shared refusal for a signer mismatch detected at the sign tick (mirrors the background's
 // pre-dispatch M5 guard copy; same machine code, WALLET-ERROR-CODES.md).
 // The name a popup send resolved its recipient from, for its history row: a plain .csd name, lower-cased, else nothing.
@@ -367,7 +372,7 @@ export class Wallet {
     const addr = this.accts ? (this.accts[this.active]?.addr ?? null) : (wallets[active]?.addr ?? null);
     const sv = this.server;
     const server = sv ? { origin: sv.origin, layout: sv.layout, provides: [...sv.provides], first: sv.first } : null;
-    return { hasVault, unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom, server };
+    return { hasVault, unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h };
   }
 
   // Persist the in-memory accounts: re-seal the vault (fresh IV, same salt+key, incl.
@@ -731,7 +736,7 @@ export class Wallet {
   // signerUnchanged re-asserts it at the sign tick. Refusal-only: it can never widen what signs.
   private captureSigner(): SignerCtx {
     const a = this.must(), rpc = this.rpc;
-    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(a.addr) };
+    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(a.addr), rpc };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     const a = this.accts?.[ctx.active];
@@ -972,6 +977,60 @@ export class Wallet {
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee), node.spendAtOf(this.rpc, this.spendHeight)); }
 
+  // The active account's payments signed in the form before H (node.ts Again) that the main host does not hold once the
+  // tip has reached H, which the popup offers to sign again (signAgain), until the tip reaches H + AGAIN_OFFER_BLOCKS,
+  // where every kept payment is dropped. One tip read and at most INCLUSION_READS_MAX status reads, newest first; a row
+  // found mined, or paid again by hand (history.ts sentAgainAfter), is no longer kept. `outputs`: every recipient with
+  // its amount; `fee`: the fee the copy signs (node.ts againFee); `bound`: the account has a key record, so the copy is
+  // signed with its new key. Popup-only (not in DAPP_METHODS).
+  async notMinedBeforeH(): Promise<AgainOffer[]> {
+    const rpc = this.rpc, addr = this.addr(), k = histKey(addr), h = this.forkRules.view(rpc).h;
+    if (h === null) return [];
+    const all = await this.hist.history();
+    const kept = all.filter((r) => r?.again && typeof r.txid === "string");
+    if (!kept.length) return [];
+    let t: number;
+    try { t = await node.tip(rpc); } catch { return []; } // no tip: no offer this time, the popup asks again on its next open
+    if (t < h) return [];
+    const drop = (r: any) => this.hist.annotate(k, r.txid, { again: null });
+    if (t >= h + AGAIN_OFFER_BLOCKS) { for (const r of kept) await drop(r); return []; }
+    const rows: any[] = [];
+    for (const r of kept) if (sentAgainAfter(all, r)) await drop(r); else rows.push(r);
+    const read = rows.slice(0, INCLUSION_READS_MAX);
+    const main = mainBase(rpc), binding = this.keyBinding(addr, rpc), bound = typeof binding === "object" && binding !== null;
+    const states = await Promise.all(read.map((r) => node.txInclusion(main, r.txid)));
+    const offers: AgainOffer[] = [];
+    for (const [i, r] of read.entries()) {
+      const st = states[i];
+      if (st?.state === "mined") await drop(r);
+      else if (st?.state === "unknown" && st.definite === true) {
+        const outputs = (Array.isArray(r.again.outputs) ? r.again.outputs : []).map((o: any) => ({ to: String(o?.to), value: Number(o?.value) }));
+        const fee = node.againFee(r.again);
+        if (fee !== null) offers.push({ txid: r.txid, outputs, fee, bound });
+      }
+    }
+    return offers;
+  }
+  // Signs again, from H, a payment notMinedBeforeH offered: the same coins and outputs (node.ts signAgain). Once a copy
+  // may have reached a host, or a refusal comes from the payment itself (node.ts againEnds), or it was paid again by
+  // hand, the row is no longer kept; a copy with another txid (its change added to the fee) gets its own row and the old
+  // row names it. Popup-only (not in DAPP_METHODS).
+  async signAgain(txid: unknown) {
+    const ctx = this.captureSigner();
+    const id = String(txid).toLowerCase();
+    const all = await this.hist.history();
+    const row = all.find((r) => String(r?.txid).toLowerCase() === id && r?.again);
+    const notKept = { ok: false, error: "this payment is not kept to be signed again; nothing was signed", sighashMatch: false, code: "SIGN_AGAIN_REFUSED" };
+    if (!row) return notKept;
+    if (sentAgainAfter(all, row)) { await this.hist.annotate(ctx.histKey, row.txid, { again: null }); return notKept; }
+    const r = await node.signAgain(ctx.rpc, row.again, ctx.spender);
+    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to: row.to, amount: row.amount, fee: row.again.fee });
+    if (r.txid && r.code !== "SUBMIT_DUPLICATE")
+      await this.hist.annotate(ctx.histKey, row.txid, { again: null, ...(r.txid.toLowerCase() !== id ? { signedAgain: r.txid } : {}) });
+    else if (node.againEnds(r)) await this.hist.annotate(ctx.histKey, row.txid, { again: null });
+    return r;
+  }
+
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
   // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host,
   // and only role "default" another default.
@@ -996,7 +1055,9 @@ export class Wallet {
     if (early) return early;
     const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender);
     const { total, to } = this.summarizeOutputs(p.outputs);
-    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee });
+    // A payment to several recipients keeps them on its row, which history.ts sentAgainAfter compares.
+    const outputs = p.outputs.length > 1 ? { outputs: p.outputs.map((o) => ({ to: String(o?.to), value: Number(o?.value) })) } : {};
+    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee, ...outputs });
     return r;
   }
 
