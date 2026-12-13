@@ -2,26 +2,29 @@
 // eventOfTx in the vendored bundle is the rule's home. This holds the two equal, every field, over each tx of the
 // recorded node blocks and of seeded node-shaped blocks (a coinbase first, records from position 1) after the block
 // bind, and pins the two field forms a bound body can carry where they differ today (a uri holding U+0000, an expiry
-// above 2^53), each with the resolver's canonical state equal under both mappings.
+// above 2^53), each with the resolver's canonical state equal under both mappings. Each comparison runs twice, without
+// a fee and with one (toChainEvent's event through withFee against eventOfTx given the same fee).
 //   RED-FIRST: change one field toChainEvent writes (say its score to `| 0`), or one field of `core` below, and the
 //   comparison fails.
 // Run: npx tsx test/spvbind-eventoftx-parity.test.mjs   (offline)
 import { readFileSync } from "node:fs";
-import { toChainEvent } from "../src/core/spvbind.ts";
+import { toChainEvent, withFee } from "../src/core/spvbind.ts";
 import * as N from "../src/vendor/cairnx-spv.js";
 import * as rig from "./_spvrig.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("toChainEvent equals cairnx-core's eventOfTx on bound txs:");
-const core = (tx, id, height, pos, signer) => N.eventOfTx({ txid: id, pos, tx }, height, signer);
+const core = (tx, id, height, pos, signer, fee) => N.eventOfTx({ txid: id, pos, tx }, height, signer, undefined, fee);
+const mine = (tx, id, height, pos, signer, fee) => { const e = toChainEvent(tx, id, height, pos, signer); return e && withFee(e, fee); };
 const J = (v) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x));
 const run = (f) => { try { return { v: f() }; } catch (e) { return { threw: String(e?.message ?? e) }; } };
 const tally = { txs: 0, events: 0, differ: [] };
 const compare = (t, height, pos, author, where) => {
-  const a = run(() => toChainEvent(t.tx, t.txid, height, pos, author)), b = run(() => core(t.tx, t.txid, height, pos, author));
-  tally.txs++;
-  if (a.v && !a.threw) tally.events++;
-  if (a.threw || b.threw || J(a) !== J(b)) tally.differ.push({ where, pos, a, b });
+  for (const fee of [undefined, "25000000"]) {
+    const a = run(() => mine(t.tx, t.txid, height, pos, author, fee)), b = run(() => core(t.tx, t.txid, height, pos, author, fee));
+    if (fee === undefined) { tally.txs++; if (a.v && !a.threw) tally.events++; }
+    if (a.threw || b.threw || J(a) !== J(b)) tally.differ.push({ where, pos, fee, a, b });
+  }
 };
 const bind = (body, block) => N.bindBlockBody(body, { height: block.height, hash: block.hash ?? "", header: block.header, chainwork: 0n });
 

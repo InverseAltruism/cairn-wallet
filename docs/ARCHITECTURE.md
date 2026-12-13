@@ -585,7 +585,7 @@ Beside it:
 - `VERIFY_UNAVAILABLE` also covers a `/utxos` body without a `utxos` array and a selection that used its three rounds
   on coins the node could not prove yet (both refuse before signing).
 
-### SPV (`namespv.ts`, `nameverdict.ts`, `headerstore.ts`, `spvanchors.ts`, `spvnewest.ts`, `chainbound.ts`, `spvpin.ts`, `spvbind.ts`, `fillspv.ts`)
+### SPV (`namespv.ts`, `nameverdict.ts`, `headerstore.ts`, `spvanchors.ts`, `spvnewest.ts`, `chainbound.ts`, `spvpin.ts`, `spvbind.ts`, `folds.ts`, `fillspv.ts`)
 
 - `namespv.ts`: SPV name verification over the header store (`headerstore.ts`: IndexedDB, 84-byte records in
   4,096-height chunks) anchored by the release table `spvanchors.ts` (one block hash per chunk from the names floor
@@ -693,10 +693,21 @@ Beside it:
   is that owner's signature (test/namespv-fillspv-parity.test.mjs); the source's `prevoutTx` returns the spent coin's
   source transaction, whose txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the
   event mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
-  test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks; the two forms where
-  they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their
-  refusal; a body that does not decode throws. namespv turns a refusal into a reason and fillspv into a throw
-  (`BodyMismatchError` for a body mismatch of either kind) or a null.
+  test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks, without a fee and
+  with one; the two forms where they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same
+  state). Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
+  and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
+  A record's fee from H (`provenFees`): cairnx-core `feeFromSources` over the source transaction of every input, the
+  distinct sources of all the records a fold reads taken 16 at a time; none below H or while H is null. One proof (a
+  name proof, a fill preflight, an offer proof) reads through one `proofReader`: the source's H read once, each source
+  read at most once by the author binds and the fee proofs together, and at most `MAX_FEE_SOURCES` (512) sources for
+  fees beyond the authors' own. A fee that does not prove (a source no host serves, one without the coin, the budget
+  spent) throws `FeeUnproven`: a name proof is short, a fill check refuses `VERIFY_UNAVAILABLE`, never a refusal that
+  reads as final (test/spv-fee-from-h.test.mjs, test/fill-holds-v29.test.mjs).
+- `folds.ts`: the one door to the vendored convention folds, `resolve`, `provenOfferRefusal`, `verifyFillSpv` and
+  `myProvenFillClosedOffer`, each called with the H of the source the proof reads (`sourceH`, `LiveSpvOpts.pqHeight`
+  from `forkrules.ts`), so an H learned from `/rules` reaches every fold with no release; from H each decides an event
+  only on its proven fee. No other file under `src/` imports the four (test/folds-one-door.test.mjs).
 
 SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 
@@ -849,7 +860,10 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   rule) and `/explorer/api/key/<a>` on both, at once, or a loopback RPC's `/key` alone (GET 12 s; a background read,
   like the rules read, outside the foreground gate); and one such read at every spend from H.
 - Rate limits: the front door rate-limits per IP; the wallet's fan-out is bounded (send-path input verify at 8
-  concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget.
+  concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget. From H a
+  record's fee reads the sources of its inputs (16 at a time, each once per proof, at most 512 beyond the author
+  binds' per proof): a name proof reads at most 256 blocks, 256 author sources and 512 fee sources, 1,024 requests,
+  where a hostile hint list of 256 records of 512 inputs would ask 131,072.
 - Block bodies (name proofs, fill scans) are read by the verified header's hash, `/block/<hash>` (`namespv.ts`
   `blockAt`): the front door marks a finalized one immutable for the edge and charges it no per-height budget, while
   `/block/height/<h>` is never cached. The merkle bind checks the body either way (test/block-by-hash.test.mjs).

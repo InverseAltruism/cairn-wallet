@@ -292,7 +292,8 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
 - `src/core/`: keys (`keystore.ts`, `account.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
   `coinverify.ts`, `txvalidate.ts` and the signer `signer.ts`), the `Wallet` class and its sign flows (`wallet.ts`), the signed fields per
   request (`signfields.ts`), offer fills (`fillpreflight.ts`, `fillspv.ts`), name verification and SPV (`names.ts`,
-  `namespv.ts`, `spvbind.ts`, the header store and the anchor table), history and sealed claims (`history.ts`,
+  `namespv.ts`, `spvbind.ts`, the header store and the anchor table), the one door to the vendored convention folds
+  under H (`folds.ts`, test/folds-one-door.test.mjs), history and sealed claims (`history.ts`,
   `claims.ts`), CairnX record builders (`cairnx.ts`), endpoints and sign-in rules.
 - `src/popup/`: `popup.ts` and one `popup-*.ts` module per view, `approve.ts` (the clear-signing window),
   `clearsign.ts` (pure formatters). `tiles.ts` draws the Cairn mark only for the pinned CAIRN deploy.

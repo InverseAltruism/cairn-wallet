@@ -9,7 +9,7 @@
 // module-scoped; each tsx test file is its own process, so the registry is naturally isolated per file.
 import { TREASURY_ADDR } from "../src/core/cairnx.js";
 import { signSighash, buildScriptSig, addrFromPriv } from "../src/core/csdtx.js";
-import { txid as ctxid, sighash as vSighash, merkleRoot, rpcTxToTx, countOtherHoldsAtGrant, parseRecord, type RpcTxJson, type Tx } from "../src/vendor/cairnx-spv.js";
+import { txid as ctxid, sighash as vSighash, merkleRoot, rpcTxToTx, countOtherHoldsAtGrant, parseRecord, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST, type RpcTxJson, type Tx } from "../src/vendor/cairnx-spv.js";
 import { sigTreeRoot, u64 } from "@inversealtruism/csd-codec";
 import { bytesToHex } from "@noble/hashes/utils";
 
@@ -45,13 +45,13 @@ interface Output { to: string; value: number }
 const PREVOUTS = new Map<string, Tx>();
 let _utxoSeq = 0;
 export const prevoutFor = (t: unknown): Tx | null => PREVOUTS.get(String(t).toLowerCase()) ?? null;
-// A unique source tx whose output 0 pays `owner`, registered for prevoutFor; returns its txid, the prevTxid of a
-// record that spends that coin.
-export function newCoin(owner: string): string {
+// A unique source tx whose output 0 pays `value` to `owner`, registered for prevoutFor; returns its txid, the prevTxid of
+// a record that spends that coin.
+export function newCoin(owner: string, value: number | bigint = 1): string {
   const src: Tx = {
     version: 1, locktime: 0,
     inputs: [{ prevTxid: "0x" + (++_utxoSeq).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" }],
-    outputs: [{ value: 1, scriptPubkey: String(owner).toLowerCase() }],
+    outputs: [{ value, scriptPubkey: String(owner).toLowerCase() }],
     app: { type: "None" },
   } as Tx;
   const id = ctxid(src).toLowerCase();
@@ -102,16 +102,28 @@ export function withPqCoinbase(w: { blocks: Map<number, RpcTxJson[]>; hints: Hin
 // as app None and the merkle compare decides).
 export const FILLER = nodeTx({ version: 1, locktime: 0, inputs: [{ prev_txid: "0x" + "00".repeat(32), vout: 1, script_sig: "0x" }], outputs: [{ value: 1, script_pubkey: "0x" + "77".repeat(20) }] });
 
+// The coins a record spends: input 0's, then one per `extra` value, all its signer's (or `prevScriptPubkey`'s for input 0),
+// together worth its outputs and `fee`, so cairnx-core feeFromSources over prevoutFor's sources gives `fee`
+// (test/spv-fee-from-h.test.mjs (0)).
+function coinsFor(owner: string, outputs: Output[], fee: number, extra: readonly number[], in0Owner = owner): { prevTxid: string; vout: number; scriptSig: string }[] {
+  const in0 = outputs.reduce((n, o) => n + BigInt(o.value), 0n) + BigInt(fee) - extra.reduce((n, v) => n + BigInt(v), 0n);
+  if (in0 < 0n) throw new Error(`the extra coins (${extra.join(", ")}) exceed the outputs and the fee`);
+  // A value above 2^53 - 1 is written as a bigint, as the codec takes one.
+  const coin = in0 <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(in0) : in0;
+  return [newCoin(in0Owner, coin), ...extra.map((v) => newCoin(owner, v))].map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" }));
+}
+
 // Build a SIGNED Propose tx in node-JSON (RpcTxJson) shape; exactly what a node block body carries. Each
 // tx references a UNIQUE prevout whose scriptPubkey is registered here; by default the signer spends their
-// OWN coin (the honest case), and `prevScriptPubkey` overrides it to simulate a swapped scriptSig.
-export function proposeTx(p: { uri: string; payloadHash: string; expiresEpoch?: number; priv: string; outputs?: Output[]; prevScriptPubkey?: string; domain?: string }): RpcTxJson {
-  const { uri, payloadHash, expiresEpoch = 9_999_999, priv, outputs = [], prevScriptPubkey, domain = CAIRNX_DOMAIN } = p;
-  const prevTxid = newCoin(prevScriptPubkey ?? addrFromPriv(priv)); // a unique coin per tx
-  const in0 = { prevTxid, vout: 0, scriptSig: "0x" };
+// OWN coin (the honest case), and `prevScriptPubkey` overrides it to simulate a swapped scriptSig. The tx pays `fee`,
+// by default the convention's minimum for a Propose; `extra` adds inputs spending further coins of these values.
+export function proposeTx(p: { uri: string; payloadHash: string; expiresEpoch?: number; priv: string; outputs?: Output[]; prevScriptPubkey?: string; domain?: string; fee?: number; extra?: number[] }): RpcTxJson {
+  const { uri, payloadHash, expiresEpoch = 9_999_999, priv, outputs = [], prevScriptPubkey, domain = CAIRNX_DOMAIN, fee = Number(CONVENTION_MIN_FEE_PROPOSE), extra = [] } = p;
+  const inputs = coinsFor(addrFromPriv(priv), outputs, fee, extra, prevScriptPubkey); // unique coins per tx
+  const in0 = inputs[0]!;
   const tx = {
     version: 1, locktime: 0,
-    inputs: [in0],
+    inputs,
     outputs: outputs.map((o) => ({ value: o.value, scriptPubkey: o.to })),
     app: { type: "Propose" as const, domain, payloadHash, uri, expiresEpoch },
   };
@@ -119,7 +131,7 @@ export function proposeTx(p: { uri: string; payloadHash: string; expiresEpoch?: 
   in0.scriptSig = buildScriptSig(sig64, pub33);
   return nodeTx({
     version: 1, locktime: 0,
-    inputs: [{ prev_txid: prevTxid, vout: 0, script_sig: in0.scriptSig }],
+    inputs: inputs.map((i) => ({ prev_txid: i.prevTxid, vout: 0, script_sig: i.scriptSig })),
     outputs: outputs.map((o) => ({ value: o.value, script_pubkey: o.to })),
     app: { type: "Propose", domain, payload_hash: payloadHash, uri, expires_epoch: expiresEpoch },
   });
@@ -127,14 +139,15 @@ export function proposeTx(p: { uri: string; payloadHash: string; expiresEpoch?: 
 
 // Build a SIGNED Attest tx in node-JSON (RpcTxJson) shape; for the fill / legacy-claim scan scenarios.
 // Registers its prevout like proposeTx so prevoutFor()/source() resolve the spent-coin owner (H3 bind); by
-// default the signer spends their OWN coin, and `prevScriptPubkey` overrides it to simulate a swapped scriptSig.
-export function attestTx(p: { proposalId: string; score: number; confidence?: number; priv: string; outputs?: Output[]; prevScriptPubkey?: string }): RpcTxJson {
-  const { proposalId, score, confidence = 0, priv, outputs = [], prevScriptPubkey } = p;
-  const prevTxid = newCoin(prevScriptPubkey ?? addrFromPriv(priv));
-  const in0 = { prevTxid, vout: 0, scriptSig: "0x" };
+// default the signer spends their OWN coin, and `prevScriptPubkey` overrides it to simulate a swapped scriptSig. The tx
+// pays `fee`, by default the convention's minimum for an Attest; `extra` as for proposeTx.
+export function attestTx(p: { proposalId: string; score: number; confidence?: number; priv: string; outputs?: Output[]; prevScriptPubkey?: string; fee?: number; extra?: number[] }): RpcTxJson {
+  const { proposalId, score, confidence = 0, priv, outputs = [], prevScriptPubkey, fee = Number(CONVENTION_MIN_FEE_ATTEST), extra = [] } = p;
+  const inputs = coinsFor(addrFromPriv(priv), outputs, fee, extra, prevScriptPubkey);
+  const in0 = inputs[0]!;
   const tx = {
     version: 1, locktime: 0,
-    inputs: [in0],
+    inputs,
     outputs: outputs.map((o) => ({ value: o.value, scriptPubkey: o.to })),
     app: { type: "Attest" as const, proposalId, score, confidence },
   };
@@ -142,7 +155,7 @@ export function attestTx(p: { proposalId: string; score: number; confidence?: nu
   in0.scriptSig = buildScriptSig(sig64, pub33);
   return nodeTx({
     version: 1, locktime: 0,
-    inputs: [{ prev_txid: prevTxid, vout: 0, script_sig: in0.scriptSig }],
+    inputs: inputs.map((i) => ({ prev_txid: i.prevTxid, vout: 0, script_sig: i.scriptSig })),
     outputs: outputs.map((o) => ({ value: o.value, script_pubkey: o.to })),
     app: { type: "Attest", proposal_id: proposalId, score, confidence },
   });

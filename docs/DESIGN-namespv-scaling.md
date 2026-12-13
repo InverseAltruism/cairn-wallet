@@ -759,6 +759,12 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
 - `MAX_HINTS` (256) bounds one replay: a union over it is refused before any block read, but the per-source recovery
   then replays each source's own list, each within the cap, so one verification can prove up to the cap per source
   besides the union replay.
+- From H the name proof folds under the source's H (`folds.ts`) and each event carries the fee its transaction paid,
+  proven from the source of every input (`spvbind.ts` `provenFees`): a record under the convention's minimum does not
+  count. The fee reads are bounded per proof: each source is read once, and at most `MAX_FEE_SOURCES` (512) beyond the
+  author binds' sources, so one proof makes at most 256 block reads, 256 author reads and 512 fee reads (1,024
+  requests). A fee that does not prove, the budget spent included, is short: no server's subset answers for the
+  record (test/spv-fee-from-h.test.mjs).
 - A green badge needs a successful replay. A disagreeing source is a warning, not a refusal: the send goes to the
   proven winner with `disagree` or `soleSource` set. When nothing can be proven, `resolveName` returns the served
   address with `verified: false` and the popup lets the user send after a caution.

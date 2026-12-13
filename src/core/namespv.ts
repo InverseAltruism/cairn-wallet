@@ -32,7 +32,7 @@
 // keeps a loud caution for high-value sends; the COMPLETENESS cure is verifyNameUnion below, the union of
 // several sources' hints (sources one operator runs are not independent). Everything here fails CLOSED: any gap,
 // mismatch, or error returns verified:false with a reason; never a false pass against FABRICATION.
-import { rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, nameCommit, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord, type Tx } from "../vendor/cairnx-spv.js";
+import { rpcTxToTx, txid as ctxid, parseRecord, isNameGive, nameCommit, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord, type Tx } from "../vendor/cairnx-spv.js";
 import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
 import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, replacedFact, REPLACED_DEPTH, REPLACED_SPAN, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
@@ -40,7 +40,8 @@ import { heightOf } from "./chainbound.js";
 import { readPin, walkToPin, latestTimeHolds, pinOf, type PinSlot } from "./spvpin.js";
 import { checkSeals, noSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
-import { bindBlock, bindSigner, bodyAltered, sourceH, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
+import { bindBlock, bindSigner, bodyAltered, FeeUnproven, proofReader, provenFees, sourceH, toChainEvent, withFee, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
+import { resolveAt, type HSource } from "./folds.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { BLOCK_CAP_BYTES, csdClient, following, netFetch, netFetchUntil, NetError, StatusError, type NetFetch } from "./net.js";
 import { askHosts, mainNotWorking, nameRouteNotFound, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
@@ -312,15 +313,15 @@ export function usedOf(name: string, scoped: readonly ChainEvent[]): string[] {
 /** The lowest event height at which the vendored resolver, over the events up to it, already holds the name's current
  *  holding: a record that is not pending with the same `claimId` and `effectiveHeight` (the resolver sets both once per
  *  holding: the claim, a recapture or a fill; a transfer, an nset or a renewal keeps them). That event completed the
- *  holding. Found with the vendored rules alone; a record without either field gives the highest event height, which
- *  only moves the result up. */
-export function completingHeight(name: string, scoped: ChainEvent[], rec: { claimId?: unknown; effectiveHeight?: unknown }, tip: number): number {
+ *  holding. Found with the vendored rules alone, under the H `at` names; a record without either field gives the highest
+ *  event height, which only moves the result up. */
+export function completingHeight(name: string, scoped: ChainEvent[], rec: { claimId?: unknown; effectiveHeight?: unknown }, tip: number, at: HSource): number {
   const heights = [...new Set(scoped.map((e) => e.height))].sort((a, b) => a - b);
   const last = heights.at(-1) ?? 0;
   if (typeof rec.claimId !== "string" || typeof rec.effectiveHeight !== "number") return last;
   for (const h of heights) {
     if (h < rec.effectiveHeight) continue;
-    const names = resolve(scoped.filter((e) => e.height <= h), tip).names;
+    const names = resolveAt(at, scoped.filter((e) => e.height <= h), tip).names;
     const r = Object.hasOwn(names, name) ? (names[name] as { claimId?: unknown; effectiveHeight?: unknown; pending?: unknown }) : undefined;
     if (r && !r.pending && r.claimId === rec.claimId && r.effectiveHeight === rec.effectiveHeight) return h;
   }
@@ -352,14 +353,16 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
     return { ok: false, short, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` };
   }
   const lapseTip = Math.max(verifiedTip, heightOf(nodeTip));
+  // One H for the whole name proof, and each spent coin's source read once, by the author binds and the fee proofs alike.
+  const proof = proofReader(src);
 
-  const events: ChainEvent[] = [];
+  const events: { ev: ChainEvent; tx: Tx }[] = [];
   for (const [height, hs] of byHeight) {
     // FULL-block bind of the body the node serves for the verified header's hash; the hint names only the height. A body
     // that does not bind (another root, a field not as the node writes it, a repeated txid) is a block the wallet asked
     // for and did not get, so it is short like a failed read (test/namespv-union-short.test.mjs 10).
     let bound: Awaited<ReturnType<typeof bindBlock>>;
-    try { bound = await bindBlock(src, height, hs.map((h) => String(h.txid))); }
+    try { bound = await bindBlock(proof, height, hs.map((h) => String(h.txid))); }
     catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
     if (!bound.ok) return { ok: false, short: true, reason: bound.reason }; // MUTATE_BIND_SHORT
     const { ids, rebuilt } = bound;
@@ -371,7 +374,7 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
       // NSPV-SIGSUB-1 (H3): the signer must own the coin the record spends; each refusal keeps its own reason. A
       // signer only an altered body gives (bodyAltered) is a block the wallet asked for and did not get from any host,
       // so it is short (test/spv-body-hosts.test.mjs).
-      const author = bound.signers.get(id.toLowerCase()) ?? await bindSigner(tx, src, height);
+      const author = bound.signers.get(id.toLowerCase()) ?? await bindSigner(tx, proof, height);
       if (!author.ok) {
         const why = author.kind === "unsigned" ? "couldn't be authenticated (not a signed cairnx record)"
           : author.kind === "no-input" ? "has no spendable authenticating input"
@@ -383,20 +386,31 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
       // skipped like the noise it is and the other records still replay.
       if (!ev && tx.app?.type === "Propose") continue;
       if (!ev) return { ok: false, reason: `record ${hint.txid} is not a cairnx app record` };
-      events.push(ev);
+      events.push({ ev, tx });
     }
+  }
+  // From H the resolver decides an event only on its proven fee, so each event of the name's set carries it. One that
+  // does not prove (a source not served, the fee budget spent) is a read the wallet could not make: short, so no
+  // server's subset without that record answers for it (test/spv-fee-from-h.test.mjs).
+  const inScope = new Set(nameScopedEvents(name, events.map((e) => e.ev)));
+  const kept = events.filter((e) => inScope.has(e.ev));
+  let fees: (string | undefined)[];
+  try { fees = await provenFees(kept.map((e) => ({ tx: e.tx, height: e.ev.height })), proof); }
+  catch (e) {
+    if (!(e instanceof FeeUnproven)) throw e;
+    return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): the fee of a record from H could not be proven (${e.message})` }; // MUTATE_FEE_SHORT
   }
   // Replay the AUDITED resolver over ONLY the verified events of this name. `lapseTip` (≥ the node-reported chain
   // tip, monotonic-floored) drives the lease-lapse epoch fail-closed.
-  const scoped = nameScopedEvents(name, events);
-  const state = resolve(scoped, lapseTip);
+  const scoped = kept.map((e, i) => withFee(e.ev, fees[i]));
+  const state = resolveAt(proof, scoped, lapseTip);
   // An own property only: `names` is a plain object, so a name such as "constructor" would read a built-in.
   const rec = Object.hasOwn(state.names, name) ? state.names[name] : undefined;
   if (!rec) return { ok: false, reason: "the verified records don't establish ownership of this name" };
   if (rec.expired) {
     // The vendored resolver re-run at a verified height says whether the lease is over there too; expired only at
     // the served tip, the caller cautions instead of refusing.
-    const expiredAt = (h: number) => { const n = resolve(scoped, h).names; return Object.hasOwn(n, name) && n[name]?.expired === true; };
+    const expiredAt = (h: number) => { const n = resolveAt(proof, scoped, h).names; return Object.hasOwn(n, name) && n[name]?.expired === true; };
     const floor = heightOf(floorTip);
     const floorCorroborated = floor > 0 && expiredAt(floor);
     const verifiedCorroborated = expiredAt(verifiedTip);
@@ -408,7 +422,7 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource): Prom
   // that is only reserved, or whose promoting `nfinalize` is being withheld from the hint set, can never be a
   // send target. A finalized name is not pending (nfinalize clears the flag), so this only blocks true reserves.
   if (rec.pending) return { ok: false, reason: `${name}.csd is a reservation that has not been finalized on-chain yet; refusing to send` };
-  return { ok: true, owner: String(rec.owner).toLowerCase(), addr: String(rec.addr ?? rec.owner).toLowerCase(), via: rec.addr ? "nset" : "owner", depth: Math.max(0, verifiedTip - maxHeight + 1), viaFill: !!rec.viaFill, completedAt: completingHeight(name, scoped, rec as { claimId?: unknown; effectiveHeight?: unknown }, lapseTip), used: usedOf(name, scoped) };
+  return { ok: true, owner: String(rec.owner).toLowerCase(), addr: String(rec.addr ?? rec.owner).toLowerCase(), via: rec.addr ? "nset" : "owner", depth: Math.max(0, verifiedTip - maxHeight + 1), viaFill: !!rec.viaFill, completedAt: completingHeight(name, scoped, rec as { claimId?: unknown; effectiveHeight?: unknown }, lapseTip, proof), used: usedOf(name, scoped) };
 }
 
 // D2 (register §3, 2026-09-12): the single-source verifyName twin is DELETED. It had zero production

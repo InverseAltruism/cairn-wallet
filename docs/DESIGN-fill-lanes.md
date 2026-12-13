@@ -113,6 +113,10 @@ lane can outlast the hold; so is a fill the node accepted and then dropped (test
   treasury, and the record rules resolve() applies at the offer's creation, among them no name offer below 29,960).
   The scan exempts the offer from its domain filter, so this is the check that reads its domain.
   A refusal is `FILL_UNSAFE` (test/fill-fclaim-preflight.test.mjs, "admission").
+- From H every fold here runs under the H of the wallet's SPV source (`folds.ts`) and decides each event only on its
+  fee, proven from the source of every input (`spvbind.ts` `provenFees`): the offer's for the admission, each lane
+  event's that `verifyFillSpv` folds, and the fill and offer the closed-offer check reads; the other offers' holds, which the count reads
+  without a fee, read none. A fee that does not prove is `VERIFY_UNAVAILABLE`, a retry (test/fill-holds-v29.test.mjs).
 - A block body that contradicts its verified header refuses as `RPC_BLOCK_MISMATCH`, naming the block, the RPC and
   the header source without blaming either. So does a body that hashes to the root but does not write a transaction
   as the node writes it (its `txid` field absent or another id, a hex field not `0x` and lower case): csd-light's
@@ -140,7 +144,8 @@ because every value field is merkle-bound and such a comparison cannot see withh
 An offer-id fill of a CSD-priced offer: a taker-bound offer (an open one is refused `FILL_LEGACY_SUNSET`, above).
 
 - `provenOfferPayto` merkle-proves the offer record and runs the same admission check as the fclaim lane
-  (`provenOfferRefusal`; a refusal is `FILL_UNSAFE` before any other bind); the served `want.payto` and seller must
+  (`provenOfferRefusal` with the offer's fee from H; a refusal is `FILL_UNSAFE` before any other bind, a fee that does
+  not prove `VERIFY_UNAVAILABLE`, as is a listed fill's); the served `want.payto` and seller must
   equal the proven author fields, and the proven offer must carry `want.value` (a token offer served as CSD-priced
   refuses).
 - The fee, rebate, value, taker, bid and `min` fields are bound with the same `bindOfferTerms` call as the fclaim lane.

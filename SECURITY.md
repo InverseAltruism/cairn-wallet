@@ -828,6 +828,14 @@ the chain it holds; named lower, the headers it held from that H fail its rules,
 place without comparing their work. That is the attacker the light client already trusts for authorship from H,
 starting earlier, on new-form records only; it is accepted (test/spv-light-by-height.test.mjs).
 
+The name check and both fill checks fold CairnX's records under the same H (`src/core/folds.ts`): from H a record
+counts only on the fee its transaction paid, proven from the transaction behind each of its inputs
+(`src/core/spvbind.ts` `provenFees`). A source the wallet cannot read makes the check "couldn't verify, try again",
+never a refusal or a pass. Below H the nodes refuse a record under the convention's minimum, so an H named too low
+changes no verdict on the real chain; one named too high lets a record mined between the real H and it count without
+its fee, which takes the same answers as above (two of Cairn's machines, or a node on this computer); it is accepted
+the same way (test/spv-fee-from-h.test.mjs).
+
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the
 configured CairnX API after the paint (a profile write shares the read "Keys removed" already makes) and, when the

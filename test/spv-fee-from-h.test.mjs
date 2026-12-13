@@ -1,0 +1,138 @@
+// A record's fee from H (cairn docs/Plans/94 section 8, gates 18 and 24): from H the convention's folds decide a record
+// only on the fee its transaction paid, which the wallet proves from the source transaction of every input
+// (spvbind.ts provenFees, cairnx-core feeFromSources) and folds under the H of its SPV source (folds.ts).
+//   (0) the rig: a record's coins together cover its outputs and its fee, by default the convention's minimum, so the
+//       fee proven from its sources is that fee; `extra` spreads it over further inputs.
+//   (1) the name proof from H: a name whose records paid the minimum verifies to its owner; a claim that paid one unit
+//       under it does not own the name, nor does a claim at H + 700 that paid no fee; below H, with H null and on a
+//       production source (the release's H, null) the same three verify as before, with equal verdicts.
+//   (2) a fee that does not prove is a retry: a record's second input whose source no host serves stops the name
+//       proof short, and a server whose own records leave that record out does not answer for it; with the source served the
+//       record verifies. The fee proofs of one name proof read at most MAX_FEE_SOURCES sources beyond the author binds',
+//       each at most once, and one more is a retry too.
+//   (3) the offer-id lane from H: an offer that paid the minimum proves its seller; one a unit under is refused as not
+//       admitted; one whose fee source is not served is the lane's could-not-read answer (null).
+// Mutations (each red): MUTATE_FEE_SHORT (an unproven fee not short) -> 2; MUTATE_FEE_BUDGET (no budget) -> 2;
+// the name's events without their fees (withFee returning `ev`) -> 1; the fee proof over input 0's source only -> 2.
+// Run: npx tsx test/spv-fee-from-h.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
+import { checker } from "./helpers/check.mjs";
+import { verifyNameUnion } from "../src/core/namespv.ts";
+import { provenOfferPayto } from "../src/core/fillspv.ts";
+import { MAX_FEE_SOURCES } from "../src/core/spvbind.ts";
+import { DEFAULT_API, DEFAULT_RPC } from "../src/core/sources.ts";
+import { feeFromSources, offer, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
+import {
+  proposeTx, attestTx, buildNameClaim, buildNameSet, addrFromPriv, rpcTxToTx, ctxid, prevoutFor, world, withPqCoinbase, source, feeOut, pick, mkFetch,
+} from "./_spvrig.ts";
+
+const { check, done } = checker("a record's fee from H:");
+const MIN_P = Number(CONVENTION_MIN_FEE_PROPOSE), MIN_A = Number(CONVENTION_MIN_FEE_ATTEST);
+const keyA = "0x" + "a1".repeat(32), A = addrFromPriv(keyA).toLowerCase();
+const H = 33_700, TARGET = "0x" + "c3".repeat(20);
+const PRIM = "https://cairn-substrate.com/trade/api", CLAR = "https://clarvis.cairn-substrate.com/trade/api";
+const feeOf = (t) => { const tx = rpcTxToTx(t); return feeFromSources(tx, tx.inputs.map((i) => prevoutFor(i.prevTxid))); };
+const idOf = (t) => ctxid(rpcTxToTx(t)).toLowerCase();
+
+console.log("(0) the rig's records pay their fee:");
+{
+  const p = proposeTx({ ...pick(buildNameClaim({ name: "rig" })), priv: keyA, outputs: feeOut() });
+  const a = attestTx({ proposalId: "0x" + "ab".repeat(32), score: 100, priv: keyA, outputs: [{ to: TARGET, value: 7 }] });
+  const low = proposeTx({ ...pick(buildNameClaim({ name: "rig" })), priv: keyA, fee: MIN_P - 1 });
+  const spread = proposeTx({ ...pick(buildNameClaim({ name: "rig" })), priv: keyA, outputs: feeOut(), extra: [MIN_P, 5] });
+  const bound = [p, a, low, spread].every((t) => rpcTxToTx(t).inputs.every((i) => ctxid(prevoutFor(i.prevTxid)).toLowerCase() === String(i.prevTxid).toLowerCase()));
+  check(`a Propose pays ${feeOf(p)}, an Attest ${feeOf(a)}, a set fee ${feeOf(low)}, a fee over three inputs ${feeOf(spread)} (${rpcTxToTx(spread).inputs.length} inputs); every source recomputes to the txid its input names`,
+    feeOf(p) === String(MIN_P) && feeOf(a) === String(MIN_A) && feeOf(low) === String(MIN_P - 1) && feeOf(spread) === String(MIN_P) && rpcTxToTx(spread).inputs.length === 3 && bound);
+}
+
+// A name's claim at `at` (`fee`, `extra` as the rig takes them) and an nset 10 blocks above, in blocks as a node writes
+// them from `pqFrom`; verified with the source's H `pq` (undefined: a production source, which names none of its own).
+const NAME = "feeh";
+const nameWorld = (at, claimOpts = {}) => {
+  const claim = proposeTx({ ...pick(buildNameClaim({ name: NAME })), priv: keyA, outputs: feeOut(), ...claimOpts });
+  const nset = proposeTx({ ...pick(buildNameSet({ name: NAME, addr: TARGET })), priv: keyA });
+  return { claim, nset, ...withPqCoinbase(world([{ height: at, tx: claim }, { height: at + 10, tx: nset }]), H) };
+};
+const verify = (w, pq, opts = {}) => {
+  const base = source(w.blocks, H + 2000, { v2From: H });
+  const src = { ...base, ...(opts.prevoutTx ? { prevoutTx: opts.prevoutTx } : {}), ...(pq === undefined ? {} : { pqHeight: pq }) };
+  const served = opts.served ?? { [PRIM]: w.hints };
+  const fetchHistory = mkFetch(Object.fromEntries(Object.entries(served).map(([b, events]) => [b, { ok: true, events, resolve: { addr: TARGET, owner: A, via: "nset" }, scopedReplaySufficient: true }])));
+  return verifyNameUnion(NAME, Object.keys(served).map((base, i) => ({ label: `s${i}`, base })), src, fetchHistory);
+};
+const owns = (r) => r.verified === true && r.addr === TARGET && r.owner === A;
+
+console.log("(1) the name proof from H:");
+const atH = nameWorld(H), under = nameWorld(H, { fee: MIN_P - 1 }), noFee = nameWorld(H + 700, { fee: 0 });
+{
+  const r = await verify(atH, H);
+  check(`a claim at H that paid the minimum (${feeOf(atH.claim)}) owns the name, pointed by its nset (${r.verified}, ${r.addr}; ${r.reason ?? ""})`, owns(r));
+  const u = await verify(under, H);
+  check(`a claim at H one unit under the minimum (${feeOf(under.claim)}) does not own it (${u.verified}; ${u.reason})`, u.verified === false && u.addr === undefined && /don't establish ownership/.test(String(u.reason)));
+  const z = await verify(noFee, H);
+  check(`a claim at H + 700 that paid no fee (${feeOf(noFee.claim)}) does not own it (${z.verified}; ${z.reason})`, z.verified === false && z.addr === undefined && /don't establish ownership/.test(String(z.reason)));
+  for (const [label, w] of [["the minimum", atH], ["a unit under", under], ["no fee at H + 700", noFee]]) {
+    const runs = [await verify(w, H + 1000), await verify(w, null), await verify(w, undefined)];
+    check(`${label}: below H, with H null and on a production source the name verifies as before (${runs.map((x) => x.verified).join(", ")}), with equal verdicts`,
+      runs.every(owns) && runs.every((x) => JSON.stringify(x) === JSON.stringify(runs[0])));
+  }
+}
+
+console.log("(2) a fee that does not prove is a retry, within a budget:");
+{
+  // The nset spends two coins: input 0's covers nothing, the second carries the whole fee.
+  const claim = proposeTx({ ...pick(buildNameClaim({ name: NAME })), priv: keyA, outputs: feeOut() });
+  const nset = proposeTx({ ...pick(buildNameSet({ name: NAME, addr: TARGET })), priv: keyA, extra: [MIN_P] });
+  const w = withPqCoinbase(world([{ height: H, tx: claim }, { height: H + 10, tx: nset }]), H);
+  const second = String(rpcTxToTx(nset).inputs[1].prevTxid).toLowerCase();
+  const asked = [];
+  const reads = (hide) => async (t) => { asked.push(String(t).toLowerCase()); return hide.has(String(t).toLowerCase()) ? null : prevoutFor(t); };
+  const honest = await verify(w, H, { prevoutTx: reads(new Set()) });
+  check(`a record whose fee is carried by its second input verifies with both sources served (${honest.verified}; ${honest.reason ?? ""}), each read once (${asked.length} reads, ${new Set(asked).size} distinct)`,
+    owns(honest) && asked.length === new Set(asked).size && asked.includes(second));
+  // The proof over both servers' records stops short on the unread source; the second server serves only the claim,
+  // whose records alone would prove the name with no address set: it must not answer for the record it left out.
+  const hidden = await verify(w, H, { prevoutTx: reads(new Set([second])), served: { [PRIM]: w.hints, [CLAR]: [w.hints[0]] } });
+  check(`its second input's source not served: not verified, a could-not-verify answer, no server's subset answers for it (${hidden.verified}, ${hidden.addr}, recovered ${hidden.recovered}; ${hidden.reason})`,
+    hidden.verified === false && hidden.addr === undefined && !hidden.recovered && /couldn't verify on-chain .*fee of a record from H could not be proven/.test(String(hidden.reason)));
+  const below = await verify(w, H + 1000, { prevoutTx: reads(new Set([second])) });
+  check(`below H the same unread source is not read and changes nothing (${below.verified})`, owns(below));
+
+  // Two records of 300 inputs each from H: their fees need 598 sources beyond the authors' two.
+  const many = (n) => Array.from({ length: n }, () => 1);
+  const big1 = proposeTx({ ...pick(buildNameClaim({ name: NAME })), priv: keyA, outputs: feeOut(), extra: many(299) });
+  const big2 = proposeTx({ ...pick(buildNameSet({ name: NAME, addr: TARGET })), priv: keyA, extra: many(299) });
+  const wb = withPqCoinbase(world([{ height: H, tx: big1 }, { height: H + 10, tx: big2 }]), H);
+  asked.length = 0;
+  const over = await verify(wb, H, { prevoutTx: reads(new Set()) });
+  check(`two records needing ${598} fee sources: a could-not-verify answer after ${asked.length} reads (${new Set(asked).size} distinct; the budget ${MAX_FEE_SOURCES} plus the two authors') (${over.reason})`,
+    over.verified === false && /could not be proven .*more than 512 source transactions/.test(String(over.reason)) && new Set(asked).size === asked.length && asked.length <= MAX_FEE_SOURCES + 2);
+  const one = withPqCoinbase(world([{ height: H, tx: big1 }, { height: H + 10, tx: nset }]), H);
+  asked.length = 0;
+  const within = await verify(one, H, { prevoutTx: reads(new Set()) });
+  check(`one record of 300 inputs and one of two, 300 fee sources: verifies (${within.verified}; ${asked.length} reads)`, owns(within) && asked.length === 302);
+}
+
+console.log("(3) the offer-id lane from H:");
+{
+  const sellerKey = "0x" + "5e".repeat(32), SELLER = addrFromPriv(sellerKey).toLowerCase();
+  const offerAt = (opts) => proposeTx({ ...pick(offer({ give: { ticker: "AAA", amount: "10" }, want: { value: "100000000", payto: SELLER } })), priv: sellerKey, expiresEpoch: 9_999_990, ...opts });
+  const LH = 146_100;   // an offer from H in a later era, as test/spv-light-by-height.test.mjs (4) places one
+  const lane = async (tx, hide = false) => {
+    const w = withPqCoinbase(world([{ height: LH + 20, tx }]), LH);
+    const base = source(w.blocks, LH + 100, { v2From: LH });
+    const second = String(rpcTxToTx(tx).inputs[1]?.prevTxid ?? "").toLowerCase();
+    const src = { ...base, pqHeight: LH, prevoutTx: async (t) => (hide && String(t).toLowerCase() === second ? null : prevoutFor(t)) };
+    return provenOfferPayto({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, offerId: idOf(tx), offerHeight: LH + 20, spvSource: src });
+  };
+  const honest = await lane(offerAt({}));
+  check(`an offer at H that paid the minimum proves its seller (${honest?.seller})`, honest?.seller === SELLER);
+  const lowOffer = await lane(offerAt({ fee: MIN_P - 1 }));
+  check(`one that paid a unit under is refused as not admitted (${lowOffer?.refused})`, /under the convention's minimum fee/.test(String(lowOffer?.refused)));
+  const unread = await lane(offerAt({ extra: [MIN_P] }), true);
+  check(`one whose fee source is not served is the could-not-read answer (${JSON.stringify(unread)})`, unread === null);
+  const read = await lane(offerAt({ extra: [MIN_P] }));
+  check(`and with that source served it proves its seller (${read?.seller})`, read?.seller === SELLER);
+}
+
+done("spv-fee-from-h");

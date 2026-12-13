@@ -3,7 +3,8 @@
 // refusal, or null to sign. Nothing here signs or records.
 import type { SubmitResult } from "./node.js";
 import { attestRefusal, fillTxRefusal } from "./txvalidate.js";
-import { cairnxTradeFee, fillIsSafe, isTicker, hasLiveClaim, requiredFillOutputs, verifyFillSpv, bindOfferTerms, fmtCsd, FEE_BPS, FEE_BPS_V16, V16_HEIGHT, TREASURY_ADDR } from "./cairnx.js";
+import { cairnxTradeFee, fillIsSafe, isTicker, hasLiveClaim, requiredFillOutputs, bindOfferTerms, fmtCsd, FEE_BPS, FEE_BPS_V16, V16_HEIGHT, TREASURY_ADDR } from "./cairnx.js";
+import { verifyFillAt } from "./folds.js";
 import { fclaimHoldEnd, offerExpiryHeightOf, offerFillTooLate, LEGACY_HOLD_SUNSET_HEIGHT, type OfferState, type FillSpvIo, type FillVerdict } from "../vendor/cairnx-spv.js";
 import { BodyMismatchError } from "./spvbind.js";
 import type { MintedProvenOfferTerms, OfferProgress } from "./fillspv.js";
@@ -142,7 +143,7 @@ export type FillNotes = { secondSource?: "pending" | "failed"; repeat?: Repeated
 
 // What the SPV seams return to the fill preflight: the fclaim lane's proof source with the computed cap
 // over-count, the proven terms and whether the tip was floor-clamped; the legacy lane's proven offer author.
-export type FillSpvIoExt = FillSpvIo & { myLiveHoldsAtGrant?: number; provenTerms?: MintedProvenOfferTerms; tipFloored?: boolean };
+export type FillSpvIoExt = FillSpvIo & { myLiveHoldsAtGrant?: number; provenTerms?: MintedProvenOfferTerms; tipFloored?: boolean; pqHeight?: number | null };
 export type ProvenOfferPayto = { payto: string; seller: string; terms: MintedProvenOfferTerms; expiresEpoch: number; height: number; progress?: OfferProgress };
 // The proven offer Propose is not an offer the resolver admits; `refused` is cairnx-core provenOfferRefusal's reason.
 export type ProvenOfferRefused = { refused: string };
@@ -454,7 +455,7 @@ async function fclaimLanePreflight(wallet: FillPreflightIo, offer: any, fclaimTx
     return { ok: false, error: "refusing to sign: the resolver did not link this reservation to a well-formed offer", sighashMatch: false, code: "FILL_UNSAFE" };
   // Build the fail-closed SPV seam (PoW-verified tip + merkle-proven offer/fclaim/hold events + the computed
   // cross-offer hold count). Any unverifiable read throws → refuse retryably (never proceed on an unproven grant).
-  let io: FillSpvIo & { myLiveHoldsAtGrant?: number; provenTerms?: MintedProvenOfferTerms };
+  let io: FillSpvIoExt;
   try {
     io = await wallet.makeFillSpvIo(offerId, fclaimTxid, me, Number(offer?.height));
   } catch (e) {
@@ -485,7 +486,7 @@ async function fclaimLanePreflight(wallet: FillPreflightIo, offer: any, fclaimTx
   // the merged rebate) matches the proven need-map exactly and never false-refuses that real honest shape.
   let verdict: FillVerdict;
   try {
-    verdict = await verifyFillSpv(offerId, fclaimTxid, me, io, {
+    verdict = await verifyFillAt(io, offerId, fclaimTxid, me, io, {
       myLiveHoldsAtGrant: io.myLiveHoldsAtGrant as number, pay,
       // The per-address sums bind: planned payment legs must equal the proven offer's need-map exactly, so a
       // served payto, fee or remainder that differs from the chain refuses here (FILL_UNSAFE below), and so does a

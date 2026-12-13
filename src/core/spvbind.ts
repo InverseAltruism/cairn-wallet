@@ -1,9 +1,9 @@
 // spvbind.ts; the SPV primitives the name verifier (namespv.ts) and the fill boundary (fillspv.ts) share: the
-// block bind (csd-light bindBlockBody), the author bind (csd-crypto recordAuthor), signer recovery, the coinbase test
-// and the mapping from a bound tx to a resolver event.
+// block bind (csd-light bindBlockBody), the author bind (csd-crypto recordAuthor), signer recovery, the coinbase test,
+// a record's fee from H (cairnx-core feeFromSources) and the mapping from a bound tx to a resolver event.
 // Each caller keeps its own failure contract (namespv returns a reason, fillspv throws), so the bind returns its
 // refusal and the caller turns it into that contract.
-import { sighash, recoverSigner as recoverSignerFromScriptSig, recordAuthor, bindBlockBody, paidToFromOutputs, isNewSigArea, DOMAIN, type BlockHeader, type ProvenAttest, type ProvenPropose, type Tx } from "../vendor/cairnx-spv.js";
+import { sighash, recoverSigner as recoverSignerFromScriptSig, recordAuthor, bindBlockBody, paidToFromOutputs, isNewSigArea, feeFromSources, DOMAIN, type BlockHeader, type ProvenAttest, type ProvenPropose, type Tx } from "../vendor/cairnx-spv.js";
 import { hexToBytes } from "@noble/hashes/utils";
 import { RELEASE_PAIR } from "./forkrules.js";
 
@@ -57,6 +57,71 @@ export const sourceH = (src: Pick<PrevoutReader, "pqHeight">): number | null => 
 export function coinAloneAt(src: Pick<PrevoutReader, "pqHeight">, height: number): boolean {
   const h = sourceH(src);
   return h !== null && height >= h;
+}
+
+/** The most source transactions the fee proofs of one proof may read beyond those its author binds read: a hint list or
+ *  a scan window is a server's or the miners' choice, and one record may spend up to MAX_TX_INPUTS (512) coins. */
+export const MAX_FEE_SOURCES = 512;
+/** Distinct sources a fee proof reads at a time. */
+const FEE_CHUNK = 16;
+
+/** The fee of a record from H could not be proven now: a source of one of its inputs was not served, does not hold the
+ *  coin the input spends, or the proof's MAX_FEE_SOURCES are spent. The answer is "try again", never a refusal. */
+export class FeeUnproven extends Error {
+  constructor(message: string) { super(message); this.name = "FeeUnproven"; }
+}
+
+/** One proof's reader (a name proof, a fill preflight, an offer proof): `src`'s H read once, and each distinct source
+ *  read at most once whoever asks, an author bind or a fee proof. `feeSource` is `prevoutTx` within the fee budget. */
+export interface ProofReader extends PrevoutReader {
+  readonly pqHeight: number | null;
+  feeSource(prevTxid: string): Promise<Tx | null>;
+}
+export function proofReader<T extends PrevoutReader>(src: T): T & ProofReader {
+  const read = new Map<string, Promise<Tx | null>>();
+  let extra = 0;
+  const prevoutTx = (t: string): Promise<Tx | null> => {
+    const k = String(t).toLowerCase();
+    let got = read.get(k);
+    if (!got) read.set(k, (got = src.prevoutTx(t)));
+    return got;
+  };
+  const feeSource = (t: string): Promise<Tx | null> => {
+    if (!read.has(String(t).toLowerCase()) && ++extra > MAX_FEE_SOURCES) // MUTATE_FEE_BUDGET
+      return Promise.reject(new FeeUnproven(`its fee needs more than ${MAX_FEE_SOURCES} source transactions`));
+    return prevoutTx(t);
+  };
+  // The source's other members (prepare, blockAt, its hosts) are its own, reached through the prototype.
+  return Object.create(src, { pqHeight: { value: sourceH(src) }, prevoutTx: { value: prevoutTx }, feeSource: { value: feeSource } }) as T & ProofReader;
+}
+
+/**
+ * The fee each record paid, as cairnx-core's event `fee` takes it: from H, cairnx-core feeFromSources over the source
+ * transaction of every input, each bound by its recomputed txid, read through `proof` FEE_CHUNK at a time over the
+ * distinct sources of all `records` together; undefined below H and while H is null, where the fold reads no fee, with
+ * no read. Throws FeeUnproven when one does not prove.
+ */
+export async function provenFees(records: readonly { tx: Tx; height: number }[], proof: ProofReader): Promise<(string | undefined)[]> {
+  const h = proof.pqHeight;
+  const fromH = (height: number) => h !== null && height >= h;
+  const inputsOf = (tx: Tx) => (tx.inputs ?? []).map((i) => String(i.prevTxid).toLowerCase());
+  const ids = [...new Set(records.flatMap((r) => (fromH(r.height) ? inputsOf(r.tx) : [])))];
+  const sources = new Map<string, Tx>();
+  for (let i = 0; i < ids.length; i += FEE_CHUNK) {
+    const chunk = ids.slice(i, i + FEE_CHUNK);
+    const got = await Promise.all(chunk.map((id) => proof.feeSource(id).catch((e: unknown) => {
+      throw e instanceof FeeUnproven ? e : new FeeUnproven(`the source ${id} could not be read (${(e as Error)?.message ?? e})`);
+    })));
+    got.forEach((tx, n) => {
+      if (!tx) throw new FeeUnproven(`no host served the source ${chunk[n]}`);
+      sources.set(chunk[n]!, tx);
+    });
+  }
+  return records.map(({ tx, height }) => {
+    if (!fromH(height)) return undefined;
+    try { return feeFromSources(tx, inputsOf(tx).flatMap((id) => sources.get(id) ?? [])); }
+    catch (e) { throw new FeeUnproven(String((e as Error)?.message ?? e)); }
+  });
 }
 
 /** "no-prevout": the spent coin could not be read or bound to input 0 (missing evidence, not a mismatch);
@@ -127,6 +192,9 @@ export function toChainEvent(tx: Tx, id: string, height: number, pos: number, si
   const conf = Number(tx.app.confidence);
   return { kind: "attest", txid: id.toLowerCase(), proposalId: String(tx.app.proposalId).toLowerCase(), attester: signer, score: Number(tx.app.score), confidence: Number.isSafeInteger(conf) && conf >= 0 ? conf : 0, height, pos, paidTo };
 }
+
+/** `ev` carrying its proven fee (provenFees) as cairnx-core's event does; `ev` itself, with no `fee` key, below H. */
+export const withFee = <E extends ChainEvent>(ev: E, fee: string | undefined): E => (fee === undefined ? ev : { ...ev, fee });
 
 /** The refusal text for a body-mismatch bind: a body whose transactions do not hash to the verified header's merkle
  *  root, one that hashes to it but does not write a transaction as the node writes it (csd-light 0.1.27), or, from H,

@@ -65,7 +65,9 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `consolidate.test.mjs` | the maybe-inflight record, clear and reconcile matrix and account-switch filing |
 | `resolve-fallback.test.mjs` | clarvis base-claim source selection |
 | `persistvault-race.test.mjs` | concurrent account management cannot drop an imported key |
-| `spvbind-eventoftx-parity.test.mjs` | `toChainEvent` against the bundle's `eventOfTx`, every field, over the recorded and seeded node-shaped blocks, and the two forms where they differ today with the resolver's state equal |
+| `spvbind-eventoftx-parity.test.mjs` | `toChainEvent` against the bundle's `eventOfTx`, every field, without a fee and with one (`withFee`), over the recorded and seeded node-shaped blocks, and the two forms where they differ today with the resolver's state equal |
+| `spv-fee-from-h.test.mjs` | a record's fee from H: the rig's records pay their fee; a name at H whose claim paid the minimum owns it, one a unit under or at H + 700 with no fee does not, and below H, with H null and on a production source all three verify alike; a fee source not served is short and no server's subset answers for it; the fee budget of one proof; the offer-id lane's offer from H at the minimum, a unit under (not admitted) and with an unread fee source (null) |
+| `folds-one-door.test.mjs` | `folds.ts` is the only file under `src/` that takes `resolve`, `provenOfferRefusal`, `verifyFillSpv` or `myProvenFillClosedOffer` from the bundle, and each door passes the source's H |
 | `selectinputs-parity.ts` | runs the bundled csd-tx `selectInputs` and pins `spendableCoins` to it |
 | `selectinputs-spelling.test.mjs` | a coin served in two txid spellings on the send and consolidate paths |
 | `maxsendable.test.mjs` | Max against the engine |
