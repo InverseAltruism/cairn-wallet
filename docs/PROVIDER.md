@@ -78,9 +78,11 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   `csd.key` (exactly those bytes), the network's planned key-record topic: such a proposal is answered
   `KEY_RECORD_REFUSED` before any window opens, and so is a seal there. `payloadHash` is `0x` and 64 hex digits,
   `expiresEpoch` a non-negative safe integer. `fee` is an integer number from 25,000,000 (0.25 CSD, the
-  network's proposal minimum and the default) to 100 CSD; from the fork height H the wallet keeps this floor for every
-  proposal, though the network then takes less outside the CairnX convention's and Uplink's topics, where a proposal
-  under 0.25 CSD counts for nothing. `outputs` is `[{ to, value }]`, at most 8, each `to` `0x`
+  network's proposal minimum and the default) to 100 CSD. In the CairnX convention's and Uplink's topics (`cairnx:v1`,
+  `uplink:v1`), where a proposal under 0.25 CSD counts for nothing, that floor holds at every height. In any other
+  topic it holds below the fork height H and while H is unnamed; from H the fee there is at least the network's least
+  fee for the signed transaction, which the wallet checks when it signs (while H is named, such a request is checked
+  at the signing, not before the window). `outputs` is `[{ to, value }]`, at most 8, each `to` `0x`
   and 40 hex digits and not the zero address, each `value` a positive integer or a string of decimal digits. A
   proposal with any other parameter is answered `BAD_REQUEST` before any window opens, by the check the signer
   applies (a call that reaches the signer gets it with the nested code: `BAD_REQUEST`, `BAD_OUTPUTS`, `BAD_FEE`,
@@ -147,7 +149,8 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
 - Outputs: at most 8 on a proposal, 500 on a send and 100 on a fill; more is answered `BAD_REQUEST` before the window
   (nested `BAD_OUTPUTS` at the signer). An output to the zero address is refused (`ZERO_ADDR_REFUSED`; from a page,
   `BAD_REQUEST` before the window). A transaction spends at most 512 inputs (`TOO_MANY_INPUTS`).
-- Fees: above zero (`FEE_TOO_LOW`), at least 0.25 CSD on a proposal or a seal and 0.05 CSD on a fill (`FEE_TOO_LOW`),
+- Fees: above zero (`FEE_TOO_LOW`), at least 0.25 CSD on a proposal or a seal (from H outside the convention's and
+  Uplink's topics, the network's least fee) and 0.05 CSD on a fill (`FEE_TOO_LOW`),
   at most 100 CSD, and at most the larger of 1 CSD and 10% of the verified inputs the wallet selects for that
   transaction (`FEE_CAP`). On a
   proposal, a seal, a send, a fill or an attest every fee rule but the last is answered `BAD_REQUEST` before the
@@ -302,7 +305,8 @@ the defaults and the limits are not part of the contract; a change to a default 
   CSD: `src/core/cairnx.ts` `CSD_DECIMALS`. The refused key-record domain `csd.key`: the vendored csd-codec
   `KEY_RECORD_DOMAIN`, read by `src/core/txvalidate.ts` `keyRecordRefusal`.
 - Fee defaults: `src/core/cairnx.ts` `defaultFeeFor`; 0.25 and 0.05 CSD are the vendored `MIN_FEE_PROPOSE` and
-  `MIN_FEE_ATTEST` (`src/vendor/cairnx-spv.js`).
+  `MIN_FEE_ATTEST` (`src/vendor/cairnx-spv.js`). The minimums by topic and height: `src/core/txvalidate.ts`
+  `proposeFeeRefusal` (cairnx-core `CONVENTION_MIN_FEE_PROPOSE`) and `fillChecks` (`CONVENTION_MIN_FEE_ATTEST`).
 - Score 100, confidence 1,000,000: the vendored `SCORE_FILL` and `CONF_TOKEN_FILL`, used by `src/core/signfields.ts`.
 - 512 inputs: the vendored `MAX_TX_INPUTS`.
 - 5 per site, 32 in all: `src/background.ts` `MAX_PENDING_PER_ORIGIN`, `MAX_PENDING_GLOBAL`. The 500 origins the

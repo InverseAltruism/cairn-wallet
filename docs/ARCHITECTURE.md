@@ -78,7 +78,11 @@ test/readonly-no-touch.test.mjs).
   types, their consensus byte caps and surrogates, the fee checks that need no coins and the proposal minimum, the
   outputs and the zero address), and a `sealClaim` by `signfields.ts` `sealFields`, which `wallet.sealClaim` signs
   from, and `proposeFeeRefusal`; one the signer would refuse is answered `BAD_REQUEST` with no window and no queue
-  slot (test/propose-prequeue.test.mjs). A proposal or a seal in the key-record domain `csd.key` is the one pre-queue
+  slot (test/propose-prequeue.test.mjs). The proposal minimum is by topic and height: the convention's topics
+  (cairnx-core `DOMAIN`, Uplink's `uplink:v1`) keep 0.25 CSD at every height; any other keeps it below H and while H
+  is unnamed and from H takes the rules' floor of the signed bytes. Before the queue only whether H is named is known
+  (`prequeueRefusal`'s `h`, from background.ts), so with H named another topic's minimum is checked at the signing,
+  where `node.propose` checks it on the spend's context (`AssembleOpts.atRefusal`, test/propose-fee-topic.test.mjs). A proposal or a seal in the key-record domain `csd.key` is the one pre-queue
   refusal with its own code, `KEY_RECORD_REFUSED` (no parameter fixes it), from `txvalidate.ts` `keyRecordRefusal`,
   which the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields`
   gives and `wallet.sealClaim` signs; `wallet.sealClaim` and `wallet.cairnPost` refuse it before any read

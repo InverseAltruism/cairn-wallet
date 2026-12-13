@@ -557,7 +557,7 @@ function queueDappRequest(origin: string, method: string, params: any): Promise<
   if (!DAPP_METHODS.has(method)) return Promise.resolve({ ok: false, code: "UNSUPPORTED_METHOD", error: "unsupported dApp method: " + String(method).slice(0, 32) });
   // A request the wallet would refuse after the user approved it is refused now, before anyone is asked, by the
   // function the signer refuses it with (core/prequeue.ts).
-  const bad = prequeueRefusal(method, params, origin);
+  const bad = prequeueRefusal(method, params, origin, wallet.forkRules.view(wallet.rpc).h);
   if (bad) return Promise.resolve({ ok: false, code: bad.code, error: bad.error });
   const fillTarget = fillTargetOf(method, params);
   const holder = fillTarget ? fillHolds.get(fillTarget) : undefined;

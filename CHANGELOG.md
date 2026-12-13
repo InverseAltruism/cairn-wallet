@@ -9,6 +9,11 @@
   no answer it stays waiting, and nothing more is signed for it. A record read back as set refuses another.
 - New key: a record whose sending was unclear can be added again at once with the same coins, so at most one of the
   two is mined; if one of its coins is no longer listed it waits. New line [BIND_UNCLEAR].
+- A proposal's least fee follows its topic and the height: in CairnX's and Uplink's topics (`cairnx:v1`,
+  `uplink:v1`) 0.25 CSD at every height ("the convention's minimum"); in any other 0.25 CSD below the fork height and
+  while none is named ("the minimum the network takes"), and from the fork height the network's least fee for the
+  signed transaction, so another topic no longer pays 0.25 CSD there. With no height named nothing changes. A fill's
+  least fee (0.05 CSD) is named by CairnX's convention constant; the value is the same.
 - A post, a seal or a new key whose transaction pays no one (its change is its one output) takes another coin when
   the coin chosen equals its fee, at every height; before, below the fork height it was refused ("tx would have no
   outputs") while another coin was there. The node's refusal of the old key on a payment signed again starts a read

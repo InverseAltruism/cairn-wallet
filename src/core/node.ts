@@ -14,7 +14,7 @@ import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
 import { buildAtOf, fromH, AGAIN_KEEP_BLOCKS, AGAIN_OFFER_BLOCKS, ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
 import { SIGN_FAILED, signTx, signableLocktime, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
-import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
+import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeFeeRefusal, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE, type Refusal } from "./txvalidate.js";
 import { heightOf } from "./chainbound.js";
 import type { OwnKeyRecord } from "./keyrecord.js";
 
@@ -316,7 +316,8 @@ export function laterFact(txid: string): Promise<LaterFact> | undefined {
 // `again`: the kept coins of a payment signed again (signAgain), the only ones it may spend, and their verified total.
 // `own`: the wallet's own key record (binding.ts), the one transaction built with K in its locktime; `only`: the outpoints
 // its selection may take (a record made again on the inputs of the one before).
-type AssembleOpts = { emptyError?: string; beforeSign?: BeforeSign; again?: { inputs: ReadonlySet<string>; total: number }; own?: OwnKeyRecord; only?: ReadonlySet<string> };
+// `atRefusal`: a refusal that needs the spend's context (a proposal's least fee below H, txvalidate.ts proposeFeeRefusal).
+type AssembleOpts = { emptyError?: string; beforeSign?: BeforeSign; again?: { inputs: ReadonlySet<string>; total: number }; own?: OwnKeyRecord; only?: ReadonlySet<string>; atRefusal?: (at: SpendAt) => Refusal | null };
 /** Asked with the txid and the outpoints (opKey) of the assembled transaction before it is signed; an answer refuses it. */
 export type BeforeSign = (txid: string, inputs: readonly string[]) => SubmitResult | null | Promise<SubmitResult | null>;
 async function assembleValueTx(
@@ -351,6 +352,8 @@ async function assembleValueTx(
   if ("error" in sv) return { ok: false, error: sv.error, sighashMatch: false, code: sv.code, ...(sv.reason ? { reason: sv.reason } : {}) };
   const spendAt = await at;
   if ("code" in spendAt) return { ok: false, ...spendAt, sighashMatch: false };
+  const late = opts.atRefusal?.(spendAt);
+  if (late) return { ok: false, ...late, sighashMatch: false };
   if (again && !sameCoins(sv, again)) return { ok: false, ...AGAIN_COINS, sighashMatch: false };
   if (sv.total < pay) return { ok: false, error: "insufficient confirmed balance", sighashMatch: false, code: "INSUFFICIENT" };
   // Proportional fee bound on the CHAIN-VERIFIED selected total, csd-tx feeCap (max(1 CSD, 10% of
@@ -461,21 +464,22 @@ async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefus
 // CairnX protocol fee to the treasury on a deploy / name registration). Same posture as
 // send/fillOffer: each recipient validated, sums safe-integer-guarded, inputs selected
 // internally, change ONLY to the wallet's own address; a dApp can't pick UTXOs or redirect change.
-async function buildSignSubmit(rpc: string, app: App, fee: number, key: string | Spender, payouts: { to: string; value: number }[] = []): Promise<SubmitResult> {
+async function buildSignSubmit(rpc: string, app: App, fee: number, key: string | Spender, payouts: { to: string; value: number }[] = [], atRefusal?: AssembleOpts["atRefusal"]): Promise<SubmitResult> {
   const badFee = feeTypeRefusal(fee);
   if (badFee) return { ok: false, ...badFee, sighashMatch: false };
   // Cap the value outputs a Propose may carry (normally one protocol-fee output). Prevents a
   // hostile dApp from flooding the clear-signing window with hundreds of disguised payments.
   const chk = validateOutputs(payouts, { max: 8, minOne: false });
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, fee, app, key);
+  return assembleValueTx(rpc, chk.outputs, fee, app, key, atRefusal ? { atRefusal } : {});
 }
 
 export function propose(rpc: string, p: { domain: string; payloadHash: string; uri: string; expiresEpoch: number; fee: number; outputs?: { to: string; value: number }[] }, key: string | Spender): Promise<SubmitResult> {
   const outputs = Array.isArray(p.outputs) ? p.outputs : [];
-  const bad = proposeRefusal({ ...p, outputs });
+  // The height is read with the coins: the fee's minimum by height is checked there (atRefusal).
+  const bad = proposeRefusal({ ...p, outputs }, null);
   if (bad) return Promise.resolve({ ok: false, error: bad.error, sighashMatch: false, code: bad.code });
-  return buildSignSubmit(rpc, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, p.fee, key, outputs);
+  return buildSignSubmit(rpc, { type: "Propose", domain: p.domain, payloadHash: p.payloadHash, uri: p.uri, expiresEpoch: p.expiresEpoch }, p.fee, key, outputs, (at) => proposeFeeRefusal(p.fee, p.domain, fromH(at)));
 }
 export function attest(rpc: string, p: { proposalId: unknown; score: number; confidence: number; fee: number }, key: string | Spender): Promise<SubmitResult> {
   const bad = attestRefusal(p);

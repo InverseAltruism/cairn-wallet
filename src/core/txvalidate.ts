@@ -1,7 +1,7 @@
 // The checks of a request that need no coins: its outputs, its fee, the zero address, a proposal's fields and an
 // attest's id. node.ts runs them before it selects a coin, and prequeue.ts before a page's request is queued.
 import { fmtCsd, csdBase } from "./cairnx.js";
-import { MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_ATTEST, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
+import { CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, DOMAIN, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
 import type { SubmitResult } from "./node.js";
 
@@ -101,10 +101,10 @@ export function fillChecks(p: { proposalId: unknown; outputs: unknown; fee: unkn
   if (!sumFits(chk.sumOut, p.fee)) return sumRange();
   const free = coinFree(p.fee as number, chk);
   if (!("sumOut" in free)) return free;
-  // CairnX counts no fill under MIN_FEE_ATTEST at any height; below H the node refuses one too, from H it mines it and
-  // the payment moves for nothing.
-  return (p.fee as number) < MIN_FEE_ATTEST
-    ? { ok: false, error: `a fill's fee must be at least ${fmtCsd(MIN_FEE_ATTEST)}, the least CairnX counts a fill with`, sighashMatch: false, code: "FEE_TOO_LOW" }
+  // CairnX counts no fill under the convention's minimum at any height; below H the node refuses one too, from H it
+  // mines it and the payment moves for nothing.
+  return (p.fee as number) < FILL_MIN_FEE
+    ? { ok: false, error: `a fill's fee must be at least ${fmtCsd(FILL_MIN_FEE)}, the least CairnX counts a fill with`, sighashMatch: false, code: "FEE_TOO_LOW" }
     : free;
 }
 /** Why the engine refuses a page's send on its parameters alone, or null. `s` is signfields.ts sendFields: `outputs`
@@ -118,11 +118,23 @@ export function sendRefusal(s: { many: boolean; outputs: readonly unknown[]; fee
 export function fillTxRefusal(f: { proposalId: unknown; outputs: readonly unknown[]; fee: unknown }): Refusal | null {
   return asRefusal(fillChecks(f));
 }
-/** A proposal's fee: the coin-free fee checks, and the node's proposal minimum (it rejects a Propose below
- *  MIN_FEE_PROPOSE, the floor csd-tx's buildPropose applies). background.ts asks it for a seal too. */
-export function proposeFeeRefusal(fee: unknown): Refusal | null {
+// The convention's fees (cairnx-core), as numbers for the fee checks here.
+const FILL_MIN_FEE = Number(CONVENTION_MIN_FEE_ATTEST), CONVENTION_PROPOSE_FEE = Number(CONVENTION_MIN_FEE_PROPOSE);
+// Uplink's topic; its home is cairn src/lib/uplink.ts UPLINK_DOMAIN, which no package exports.
+const UPLINK_DOMAIN = "uplink:v1";
+/** The topics whose records count only at the convention's minimum fee, at every height. */
+const CONVENTION_TOPICS: ReadonlySet<unknown> = new Set([DOMAIN, UPLINK_DOMAIN]);
+/** A proposal's fee: the coin-free fee checks, then its least fee by topic and height. In the convention's topics
+ *  (cairnx-core DOMAIN, Uplink's) that is the convention's minimum at every height. In any other it is the node's
+ *  MIN_FEE_PROPOSE below H and while H is unnamed (`fromH` false); from H (`fromH` true) none is checked here, and the
+ *  signed bytes pay the rules' floor (node.ts signAndSubmit); `fromH` null: the height is not known yet, so it is
+ *  checked at the signing. background.ts asks it for a seal too. */
+export function proposeFeeRefusal(fee: unknown, domain: unknown, fromH: boolean | null): Refusal | null {
   const bad = feeTypeRefusal(fee) ?? feeBoundsRefusal(fee as number);
   if (bad) return bad;
+  if (CONVENTION_TOPICS.has(domain))
+    return (fee as number) < CONVENTION_PROPOSE_FEE ? { code: "FEE_TOO_LOW", error: `a proposal's fee in this topic must be at least ${fmtCsd(CONVENTION_PROPOSE_FEE)}, the convention's minimum` } : null;
+  if (fromH !== false) return null;
   return (fee as number) < MIN_FEE_PROPOSE ? { code: "FEE_TOO_LOW", error: `a proposal's fee must be at least ${fmtCsd(MIN_FEE_PROPOSE)}, the minimum the network takes` } : null;
 }
 // The key-record topic of the post-quantum rule change (csd-codec KEY_RECORD_DOMAIN), matched as the node matches it:
@@ -142,14 +154,14 @@ export function keyRecordRefusal(domain: unknown): Refusal | null {
  *  array, or none). What it cannot judge stays at signing: the proportional fee cap and the balance need the selected
  *  coins. The node's other Propose rules (an empty domain or uri, an all-zero payload hash) are not in csd-sdk, and the
  *  wallet does not re-declare consensus: the node refuses those at submit, with nothing spent. */
-export function proposeRefusal(p: { domain: unknown; payloadHash: unknown; uri: unknown; expiresEpoch: unknown; fee: unknown; outputs: { to: string; value: number }[] }): Refusal | null {
+export function proposeRefusal(p: { domain: unknown; payloadHash: unknown; uri: unknown; expiresEpoch: unknown; fee: unknown; outputs: { to: string; value: number }[] }, fromH: boolean | null): Refusal | null {
   const key = keyRecordRefusal(p.domain);
   if (key) return key;
   if (!isText(p.payloadHash, TXID_RE)) return { code: "BAD_REQUEST", error: "payloadHash must be a 0x… 32-byte hash" };
   if (!Number.isSafeInteger(p.expiresEpoch) || (p.expiresEpoch as number) < 0) return { code: "BAD_REQUEST", error: "expiresEpoch must be a non-negative safe integer" };
   const text = byteCapRefusal("domain", p.domain, MAX_DOMAIN_BYTES) ?? byteCapRefusal("uri", p.uri, MAX_URI_BYTES);
   if (text) return { code: "BAD_REQUEST", error: text };
-  const fee = proposeFeeRefusal(p.fee);
+  const fee = proposeFeeRefusal(p.fee, p.domain, fromH);
   if (fee) return fee;
   const chk = validateOutputs(p.outputs, { max: 8, minOne: false });
   return "sumOut" in chk ? zeroAddrRefusal(chk.outputs) : { code: "BAD_OUTPUTS", error: String(chk.error) };
