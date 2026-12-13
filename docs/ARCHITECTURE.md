@@ -712,7 +712,7 @@ Beside it:
   their fee left out; an other-offer reservation counted only because its coin was not read is `SourceUnread` where it
   decides the cap. A check whose fees need more than 2,048 sources, or whose records spend more than 2,048 inputs
   (`MAX_FEE_INPUTS`), is refused before any fee read, as is one that holds no more of a set than the last check that
-  ran out of reads for it (the next check reads again). A fee that does not prove
+  read for it and ran out of reads (the next check reads again). A fee that does not prove
   (a source no host serves, one without the coin, the budget spent) throws `FeeUnproven`, and a candidate fill's or
   its offer's unread first input in the closed-offer check `SourceUnread`: a name proof is short, a fill check refuses
   `VERIFY_UNAVAILABLE`, never a refusal that reads as final (test/spv-fee-from-h.test.mjs,

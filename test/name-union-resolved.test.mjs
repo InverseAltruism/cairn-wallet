@@ -21,16 +21,18 @@
 //   (11) 100,000 txids in no block at the height of a block of 1,501 transactions: verified, under 2 s of CPU.
 //   (12) a set listed one block from where it was mined, as after a reorg the servers have not read again: unverified
 //        within REPLACED_DEPTH of the tip and above the anchor table; with one server listing its new place, verified to
-//        it; more than 100 below the tip or under the table, the place is refuted.
+//        it; more than 100 below the tip or under the table, the place is refuted, and with no clean list and no server
+//        naming the address the rest prove, unverified (12c, 12d); a clean list or a server naming it verifies (12e).
 //   (13) a retry whose sync adopted another chain binds a block again under the new header: a record orphaned there is
-//        in no listed place (unverified, never its address); on both chains the block is bound once per chain.
+//        in no listed place (unverified, never its address); on both chains the block is bound once per chain; a chain
+//        adopted during a bind leaves that bind unkept, so the retry back on the first chain binds it again (13c).
 //   (14) 256 records in one block, no coin served, three servers: 4 coin reads (1,024 before), and a coin not served
 //        once beside the name's record is read again on the retry, which verifies.
 //   Honest pair: two servers with the same finalized list verify Alice, not recovered.
 // RED-FIRST on 544f7e4: (4) gave Bob, (5) Alice, (6) unverified and (7) unverified ("too many record hints"). On d8875d3:
 // (10) gave depth 3 and (11) took 32,139 ms of CPU (a scan of the block per hint).
 // Mutations (each red): MUTATE_ABSENT_SETTLED (every height settled) -> 12a; its table term dropped -> 12d; `>=` for `>`
-// there -> 12c; MUTATE_ABSENT_ELSEWHERE (a txid in no listed place refuted) -> 12a; MUTATE_MEMO_HASH -> 13a;
+// there -> 12c; MUTATE_NO_CLEAN_LIST -> 12c, 12d; its clean-list or named-address term dropped -> 12e; MUTATE_ABSENT_ELSEWHERE (a txid in no listed place refuted) -> 12a; MUTATE_MEMO_HASH -> 13a; MUTATE_MEMO_AFTER -> 13c;
 // MUTATE_STOP_UNREAD -> 14; MUTATE_REFUTE_ABSENT -> 6, 7; MUTATE_HEIGHT_CAP -> 2 (its block reads); MUTATE_FOUND_CAP -> 5;
 // MUTATE_BIND_LIMIT -> 5 (its coin reads); MUTATE_REFUTE_AUTHOR -> 8; MUTATE_REFUTE_NOT_CAIRNX -> 8b; MUTATE_REFUTE_HEIGHT
 // -> 9; MUTATE_REFUTED_MARKED -> 6, 7; MUTATE_DEPTH_KEPT -> 10; MUTATE_ID_INDEX -> 11.
@@ -215,13 +217,27 @@ const [mC, , mS] = wm.hints, mStale = { ...mS, height: 33_710 };
   const fresh = await lookup(MN, { [PRIM]: [mC, mS], [CLAR]: [mC, mStale] }, nullH(wm.blocks, 33_749), NEW);
   check(`(12b) one server lists the set at its new place: the old place dropped, the new address verified, recovered (${fresh.verified}, ${who(fresh)}, recovered ${fresh.recovered})`,
     fresh.verified === true && fresh.addr === NEW && fresh.recovered === true);
+  // More than 100 below the tip, or under the table, the place is refuted; with no list free of it and no server naming
+  // the address the rest prove (Alice), the result rests on that refutation alone and is unverified, as on master.
+  const noClean = /none names the address the other records prove/;
   const near = await lookup(MN, { [PRIM]: [mC, mStale], [CLAR]: [mC, mStale] }, nullH(wm.blocks, 33_810), NEW);
   const deep = await lookup(MN, { [PRIM]: [mC, mStale], [CLAR]: [mC, mStale] }, nullH(wm.blocks, 33_811), NEW);
-  check(`(12c) 100 blocks below the tip still unread (${near.verified}); 101 below, the place is refuted and the lists left the set out: Alice, recovered (${deep.verified}, ${who(deep)}, recovered ${deep.recovered})`,
-    near.verified === false && near.addr === undefined && deep.verified === true && deep.addr === A && deep.recovered === true);
+  check(`(12c) 100 blocks below the tip still unread (${near.verified}; ${String(near.reason).slice(-40)}); 101 below, refuted, no clean list and no server naming Alice: unverified (${deep.verified}, ${who(deep)}; ${deep.reason})`,
+    near.verified === false && near.addr === undefined && /a reorg can still replace/.test(String(near.reason)) && deep.verified === false && deep.addr === undefined && noClean.test(String(deep.reason)));
   const table = await lookup(MN, { [PRIM]: [mC, mStale], [CLAR]: [mC, mStale] }, { ...nullH(wm.blocks, 33_749), settledTo: 33_710 }, NEW);
-  check(`(12d) at or below the anchor table's newest entry the place is refuted: Alice, recovered (${table.verified}, ${who(table)}, recovered ${table.recovered})`,
-    table.verified === true && table.addr === A && table.recovered === true);
+  check(`(12d) at or below the anchor table's newest entry: refuted, and unverified for the same reason (${table.verified}, ${who(table)}; ${table.reason})`,
+    table.verified === false && table.addr === undefined && noClean.test(String(table.reason)));
+  // honest: one server lists the set where it is, beside the stale one: the stale place is dropped and NEW verifies; a
+  // server whose answer names the address the rest prove keeps it verified (the refutation is not all it rests on).
+  const clean = await lookup(MN, { [PRIM]: [mC, mS], [CLAR]: [mC, mStale] }, nullH(wm.blocks, 33_811), NEW);
+  const named = await lookup(MN, { [PRIM]: [mC, mStale], [CLAR]: [mC, mStale] }, nullH(wm.blocks, 33_811), A);
+  check(`(12e) honest: a clean list beside the stale one: NEW verified, recovered (${clean.verified}, ${who(clean)}); servers naming Alice: Alice verified, recovered (${named.verified}, ${who(named)})`,
+    clean.verified === true && clean.addr === NEW && clean.recovered === true && named.verified === true && named.addr === A && named.recovered === true);
+  // a clean list beside one adding a txid in no block, deep, with every server naming another address: the clean list
+  // keeps the result verified (only the absence of any clean list and of a server naming it leaves it unverified)
+  const junkDeep = await lookup(MN, { [PRIM]: [mC, mS], [CLAR]: [mC, mS, junkAt(33_710)] }, nullH(wm.blocks, 33_811), B);
+  check(`(12e) honest: a clean list beside a txid in no block, servers naming Bob: NEW verified, recovered (${junkDeep.verified}, ${who(junkDeep)}, recovered ${junkDeep.recovered})`,
+    junkDeep.verified === true && junkDeep.addr === NEW && junkDeep.recovered === true);
 }
 
 console.log("(13) a retry that adopted another chain binds its blocks again:");
@@ -256,6 +272,24 @@ const chainSrc = (second) => {
   const kept = chainSrc(r1.blocks), honest = await lookup(RN, { [PRIM]: r1.hints, [CLAR]: r1.hints }, kept, NEW);
   check(`(13b) honest: the set on both chains: NEW verified, 33,710 bound once per chain (${honest.verified}, ${who(honest)}, ${kept.reads.get(33_710)} reads)`,
     honest.verified === true && honest.addr === NEW && kept.reads.get(33_710) === 2);
+  // (13c) the sync adopts chain 2 while the first attempt reads 33,710 (its hash read before the bind names chain 1) and
+  // the retry's sync is back on chain 1: a bind kept under the hash read before it would be chain 2's, without the set.
+  // Kept only when the hash after the bind is the same, chain 1's block is bound again and NEW verifies.
+  const c1 = nullH(r1.blocks, 33_749), c2 = nullH(orphaned, 33_749);
+  let chain = 1, prepares = 0, flipped = false, failed = false;
+  const flip = {
+    pqHeight: null,
+    async prepare() { if (++prepares > 1) chain = 1; return c1.prepare(); },
+    async hashAt(h) { return "0x" + String(chain).repeat(2) + h.toString(16).padStart(62, "0"); },
+    async blockAt(h) {
+      if (h === 33_710 && !flipped) { flipped = true; chain = 2; }
+      if (h === 33_720 && !failed) { failed = true; throw new Error("timed out"); }
+      return (chain === 1 ? c1 : c2).blockAt(h);
+    },
+    prevoutTx: c1.prevoutTx,
+  };
+  const back = await lookup(RN, { [PRIM]: r1.hints, [CLAR]: r1.hints }, flip, NEW);
+  check(`(13c) a chain adopted during a bind and left at the retry: the bind not kept, NEW verified (${back.verified}, ${who(back)}; ${back.reason ?? ""})`, flipped && back.verified === true && back.addr === NEW);
 }
 
 console.log("(14) a block of 256 listed records whose coins no host serves:");

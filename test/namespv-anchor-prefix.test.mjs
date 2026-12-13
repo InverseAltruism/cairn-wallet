@@ -49,6 +49,9 @@ await test("honest path: the same prefix source syncs and proves heights below t
   assert.equal(p.verifiedTip, 114000);
   assert.equal(await src.hashAt(114000), hashOf(114000));
   assert.equal(await src.hashAt(108000), hashOf(108000));
+  // The height no reorg can replace (SpvSource.settledTo, where a txid not in its block is refuted) is the newest entry
+  // of the table the source was built on (test/name-union-resolved.test.mjs (12d)).
+  assert.equal(src.settledTo, 110591);
 });
 
 console.log(`namespv-anchor-prefix: ${n} passed, 0 failed`);

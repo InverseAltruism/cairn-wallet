@@ -68,7 +68,7 @@ export const MAX_FEE_SOURCES = 512;
  *  sources finishes over at most four attempts; one that needs more is refused before any read. */
 export const SOURCE_STORE_MAX = 2048;
 /** The kept sources' size per SPV source (sourceBytes of the stripped form): an ordinary source takes a few hundred
- *  bytes, so 2,048 of them fit many times over; 448 of 512 inputs and 512 outputs (about 73 KB each) fill it. */
+ *  bytes, so 2,048 of them fit many times over; 461 of 512 inputs and 512 outputs (72,772 bytes each) fill it. */
 export const SOURCE_STORE_BYTES = 32 * 1024 * 1024;
 /** One kept source's largest size: above the stripped form of any transaction the node admits (MAX_TX_BYTES, 100,000,
  *  written as hex). A larger one serves its check and is not kept. */
@@ -240,30 +240,35 @@ export async function provenFees(records: readonly { tx: Tx; height: number }[],
   // stops on a failed read has spent nothing on chunks it did not read; as many unread sources as the check has left
   // are read, and the next check finds them kept.
   const want = ids.filter((id) => !proof.held(id));
-  // A set that ran out of reads before and holds no more of its sources now does not get closer: what an attempt reads
-  // pushes out what the last one kept (SOURCE_STORE_BYTES). It is refused before any read, and the record is dropped,
-  // so the next check reads again (another check may have pushed the set out in between).
+  // A set an earlier check read for and ran out of reads on, of which this check holds no more, got no closer: what an
+  // attempt reads can push out what the last one kept (SOURCE_STORE_BYTES), or another check did. It is refused before
+  // any read, and the record is dropped, so the next check reads again.
   const key = [...ids].sort().join(), have = ids.length - want.length, before = proof.stalled.get(key);
   if (before !== undefined && have <= before) { // MUTATE_NO_PROGRESS
     proof.stalled.delete(key); // MUTATE_NO_PROGRESS_VALVE
-    throw new FeeUnproven(`the fees need ${ids.length} source transactions and this device holds no more of them than at the last check, which ran out of reads, so the proof cannot complete here`, false);
+    throw new FeeUnproven(`the fees need ${ids.length} source transactions and this device holds no more of them than when the last check ran out of reads for them, so the proof got no closer here; the next check reads again`, false);
   }
-  let short = 0;
+  let short = 0, asked = 0;
   for (let i = 0; i < want.length && short === 0; i += FEE_CHUNK) {
     const { take, short: over } = proof.reserve(want.slice(i, i + FEE_CHUNK).filter((id) => !proof.held(id))); // MUTATE_RESERVE_PER_CHUNK
     if (over > 0) short = over + Math.max(0, want.length - i - FEE_CHUNK);
+    asked += take.length;
     const got = await Promise.all(take.map((id) => proof.feeSource(id).catch((e: unknown) => {
       throw e instanceof FeeUnproven ? e : new FeeUnproven(`the source ${id} could not be read (${(e as Error)?.message ?? e})`);
     })));
     got.forEach((tx, n) => { if (!tx) throw new FeeUnproven(`no host served the source ${take[n]}`); });
   }
   if (short > 0) {
-    proof.stalled.delete(key);
-    proof.stalled.set(key, have);
-    for (const k of proof.stalled.keys()) { if (proof.stalled.size <= STALLED_SETS) break; proof.stalled.delete(k); }
+    // Only an attempt that read for the set records it: one whose turn came after the check's reads were spent says
+    // nothing of what the store can hold (test/spv-fee-from-h.test.mjs).
+    if (asked > 0) { // MUTATE_STALL_ASKED
+      proof.stalled.delete(key);
+      proof.stalled.set(key, have);
+      for (const k of proof.stalled.keys()) { if (proof.stalled.size <= STALLED_SETS) break; proof.stalled.delete(k); } // MUTATE_STALLED_EVICT
+    }
     throw new FeeUnproven(`the fees need ${short} more source transactions than this check reads (${MAX_FEE_SOURCES}); the next check continues`, false);
   }
-  proof.stalled.delete(key);
+  proof.stalled.delete(key); // MUTATE_STALLED_DONE
   // Counted when hashed: an attempt that stops before this point hashes nothing, so a lookup's retries are not charged.
   if (!proof.hashInputs(inputs, true)) throw tooManyInputs();
   return records.map(({ tx, height }) => {

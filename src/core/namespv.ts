@@ -409,7 +409,8 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
       try { bound = await bindBlock(proof, height, want, MAX_HINTS - found + 1); }
       catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
       if (!bound.ok) return { ok: false, short: true, reason: bound.reason }; // MUTATE_BIND_SHORT
-      if (authored(bound)) look.blocks.set(height, { bind: bound, hash }); // MUTATE_MEMO_OK_ONLY
+      // Kept only when the header did not change during the bind, so a bind is never filed under another chain's hash.
+      if (authored(bound) && ((await src.hashAt?.(height)) ?? null) === hash) look.blocks.set(height, { bind: bound, hash }); // MUTATE_MEMO_OK_ONLY MUTATE_MEMO_AFTER
     }
     const { ids, rebuilt, at } = bound;
     found += new Set(want.filter((t) => at.has(t))).size;
@@ -612,6 +613,13 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
     // hint count is the servers'.
     const refuted = new Set(rep.refuted);
     const counts = (r: SourceResult) => !r.hints.some((h) => refuted.has(placeOf(h))); // MUTATE_REFUTER_NO_PARTY
+    // A recovered result that dropped a txid it proved nowhere, which no list free of refuted hints backs and no server's
+    // stated address names, rests on the refutations alone: a stale height every server keeps would give the address
+    // before the newest record. Unverified, with the served address (test/name-union-resolved.test.mjs (12c), (12d)). A
+    // dropped copy of a record proven at its own place loses nothing (test/name-verdict-groups.test.mjs (5c)).
+    const lost = rep.refuted.some((p) => !used.has(p.slice(0, p.indexOf("@")))); // MUTATE_LOST_ONLY
+    if (lost && !usable.some(counts) && !usable.some((r) => String(r.claim?.addr ?? "").toLowerCase() === rep.addr)) // MUTATE_NO_CLEAN_LIST
+      return { ...fail(`every name source's list holds records the chain does not back, and none names the address the other records prove`), sources: machines, disagree: false };
     let hinted = 0;
     if (refuted.size > 0) for (const h of hints) { const n = Number(h.height); if (Number.isSafeInteger(n) && n > hinted) hinted = n; } // MUTATE_HINT_SPREAD
     const describe = (): Answers => ({ answers: answersOf(results, (r) => (counts(r) ? usedBy(r, used) : new Set<string>()), src), conflict, existenceDisagree, belowFloor, served: served?.(), ...(refuted.size > 0 ? { recovered: { unproven: true }, hinted } : {}) });

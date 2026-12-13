@@ -79,9 +79,10 @@
   filled. When the wallet cannot read one of those transactions the answer is "couldn't verify, try again" (the name
   stays unverified; a fill is refused `VERIFY_UNAVAILABLE`), never a refusal. One check reads at most 512 such
   transactions, and those read are kept, so the next check continues; a name whose records need more than the wallet
-  keeps stays unverified. A name whose sources this device cannot hold at once (more than about 460 large ones beside
-  one check's reads) is refused before reading once a check gets no closer than the last, saying the proof cannot
-  complete here, and one check proves the fees of at most 2,048 inputs. The kept sources are lost when the wallet's
+  keeps stays unverified. A name whose sources this device cannot hold at once (more than about 460 sources of 512
+  inputs and 512 outputs beside one check's reads) is refused before reading once a check that read for them holds
+  no more of them than the last, saying the proof got no closer, and the check after reads again; one check proves the
+  fees of at most 2,048 inputs. The kept sources are lost when the wallet's
   background process restarts. From H a reservation of yours that paid under the minimum no longer counts toward the
   reservation cap of a later buy, as CairnX counts none.
   A fill reads the fees of its offer, its reservations, the attests naming either and its seller's cancels only, and
@@ -91,17 +92,27 @@
   it (such a record is dropped, and the name carries the caution that a source's list did not prove). A record listed
   in a block that does not hold it is dropped only where no reorg can move it (at or below the release's anchor table,
   or more than 100 blocks below the verified tip) or when it is found at another listed place; otherwise the name is
-  unverified, as in the last release. One server's
+  unverified. A result that dropped a record it found nowhere, with no list free of such a record and no server
+  naming the address the rest prove, is unverified too. One server's
   list no longer answers alone when the records together give something else: no owner, a reservation, a lapse or a
   later holder. Records together over 256 blocks or 256 records leave the name unverified. Before, when the records
   together failed to prove, each server's own list was proven and could verify an older address.
-  These name changes apply now, with no H named. Against the last release the name check's verdict differs only
-  where that verdict was wrong or rested on one list: unverified now where one server's list verified an older
-  address over records that together give no owner, a reservation, a lapse or a later holder; unverified where records
-  together pass 256 blocks or 256 records and one list was proven alone; unverified where a record lies above the
-  verified tip and the last release verified the previous holder; verified with the caution where a server's list holds a
-  record the chain refutes beside records that prove the name, which the last release could leave unverified. A retry
-  of the name check reads again only the coin that failed, not every coin of its block.
+  These name changes apply now, with no H named. Against the last release the name check's verdict differs in these
+  cases, and no others that the tests and the reviews found:
+  - unverified now, where the last release verified an older address: one server's list proved alone over records
+    that together give no owner, a reservation, a lapse or a later holder; a record above the verified tip beside the
+    older ones; one server leaving the newest record out and another listing it one block early, within 100 blocks of
+    the tip;
+  - unverified now, where the last release verified the honest list's address (with the recovered caution, or one list
+    proven alone): records together over 256 blocks or 256 records; one server listing a txid that is in no block,
+    within 100 blocks of the tip and above the anchor table, beside a clean list. One name server can do this, as it can
+    with a record above the tip;
+  - verified with the recovered caution now, where the last release left the name unverified: a server's list holding
+    a record the chain refutes beside records that prove the name, with a server naming the proven address or a list
+    free of it;
+  - verified with the recovered caution and one source now, where the last release verified it from two sources with a
+    disagreement: one server listing a record where it is and another listing the same record at another height.
+  A retry of the name check reads again only the coin that failed, not every coin of its block.
 - A record listed above the headers the wallet verified leaves the name unverified, whoever lists it and whichever host
   gave the node's tip; before, a record above the main host's tip was set aside and the older records could verify the
   previous holder. One name server listing such a record therefore takes "verified" away.
@@ -110,8 +121,9 @@
   paragraph counts a listed record as a disagreement. The depth shown is the newest record kept, and a long list of
   records costs the check time in proportion to its length, not to its length times the block's size.
 - A buy whose reservation cap is decided by another offer's reservation that could not be read (counted as yours,
-  since its coin's owner was not read) is "couldn't verify, try again" (`VERIFY_UNAVAILABLE`), where it was the cap's
-  refusal (`FILL_UNSAFE`).
+  since its coin's owner was not read), or by a hold whose fill of yours or whose offer has a first input no host
+  served, is "couldn't verify, try again" (`VERIFY_UNAVAILABLE`), with no H named too, where it was the cap's refusal
+  (`FILL_UNSAFE`).
 - The wallet reads an account's key state, once a key-record height K is named: which new key spends the account from
   the fork height H, from the nodes of Cairn's main server and clarvis (`/api/rpc/key/<address>`) and from their
   block explorer's index (`/explorer/api/key/<address>`), each counted only under the heights the wallet agreed on. A

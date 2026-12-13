@@ -692,8 +692,9 @@ await test("a fill of mine on a reservation after the grant that cannot be read 
 
 // An other-offer reservation whose first input's source no host served is counted as mine (over-count). Where it decides
 // the cap, that is a read to make again (SourceUnread, a retry), not the cap's refusal; served, it is a stranger's and the
-// fourth buy verifies; where the count is at the cap without it, the refusal stands. RED-FIRST: MUTATE_UNREAD_HOLD -> the
-// first (the final count 3, a refusal).
+// fourth buy verifies; where the count is at the cap without it, the refusal stands; below the cap with it, the buy
+// verifies. RED-FIRST: MUTATE_UNREAD_HOLD -> the first (the final count 3, a refusal); the throw without its "at the cap
+// with them" condition -> the last (a retry below the cap).
 const strangerHold = (s, h = H_C) => {
   const oid = s.place(H_OFF, proposeTx({ ...pick(offerRec()), priv: sellerKey, expiresEpoch: 9e9 }), SELLER);
   const tx = proposeTx({ ...pick(fclaim({ offer: oid })), priv: strangerKey, expiresEpoch: eFor(h) });
@@ -715,6 +716,13 @@ await test("a stranger's reservation whose coin no host served, deciding the cap
   const coin3 = strangerHold(s3);
   const io3 = await fourthAt(hiding(s3, new Set([coin3])), s3);
   assert.equal(io3.myLiveHoldsAtGrant, 4);
+  // below the cap with it counted (one hold of mine and the unread one): no retry, the fourth buy verifies on a count of 2
+  const s1 = fourBuys({ count: 1, fills: {} });
+  const coin1 = strangerHold(s1);
+  const io1 = await fourthAt(hiding(s1, new Set([coin1])), s1);
+  assert.equal(io1.myLiveHoldsAtGrant, 2);
+  const v1 = await verifyFillAt(io1, s1.mainOffer, s1.fourth, ME, io1, { myLiveHoldsAtGrant: io1.myLiveHoldsAtGrant });
+  assert.equal(v1.safe, true, v1.reason);
 });
 
 // From H the resolver voids an fclaim that paid under the minimum, so it holds nothing: three of my reservations on other

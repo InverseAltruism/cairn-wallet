@@ -25,7 +25,7 @@
 // MUTATE_MEMO_OK_ONLY (with the reuse test), MUTATE_BLOCK_MEMO and MUTATE_STORE_BOUND -> 2; MUTATE_COMMIT_FROM_H -> 2b;
 // the size from JSON.stringify, the strip undone, MUTATE_STORE_TYPES, MUTATE_ENTRY_CAP, MUTATE_HELD_FOR_CHECK,
 // MUTATE_STORE_BYTES, MUTATE_ASKED_IN_FLIGHT, MUTATE_RESERVE_SHARED, MUTATE_NO_PROGRESS, MUTATE_NO_PROGRESS_VALVE and
-// MUTATE_FEE_INPUTS -> 4.
+// MUTATE_FEE_INPUTS, MUTATE_STALL_ASKED, MUTATE_STALLED_EVICT and MUTATE_STALLED_DONE -> 4.
 // Run: npx tsx test/spv-fee-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -397,7 +397,7 @@ console.log("(4) the kept sources and the shared budget:");
 
   // Two records spending all 1,000: one check reads 512, the store keeps about 460, so every attempt after the first is
   // 27 short. The third, holding no more of the set than the second did, is refused before any read with text that says
-  // the proof cannot complete here, and drops its record, so the fourth reads again (MUTATE_NO_PROGRESS: the third reads
+  // the proof got no closer, and drops its record, so the fourth reads again (MUTATE_NO_PROGRESS: the third reads
   // 512 and says the next check continues; MUTATE_NO_PROGRESS_VALVE: the fourth refused too). The 800 above converge with
   // this check in place: their second attempt holds more of the set than their first.
   const stuckSpends = [0, 1].map((h) => ({ tx: { version: 1, locktime: 0, inputs: ids.slice(h * 500, h * 500 + 500).map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H }));
@@ -406,7 +406,7 @@ console.log("(4) the kept sources and the shared budget:");
   const steps = [];
   for (let k = 0; k < 4; k++) {
     const at = stuckReads;
-    const out = await provenFees(stuckSpends, proofReader(stuck)).then(() => "proven", (e) => (e instanceof FeeUnproven ? (/cannot complete here/.test(e.message) ? "refused" : "retry") : String(e)));
+    const out = await provenFees(stuckSpends, proofReader(stuck)).then(() => "proven", (e) => (e instanceof FeeUnproven ? (/got no closer/.test(e.message) ? "refused" : "retry") : String(e)));
     steps.push(`${out} (${stuckReads - at} reads)`);
   }
   check(`1,000 sources the store cannot hold beside a check's reads: ${steps.join(", ")}`,
@@ -436,6 +436,51 @@ console.log("(4) the kept sources and the shared budget:");
   const oneMore = await provenFees([spending([{ prevTxid: sids[0], vout: 0, scriptSig: "0x" }])], atCap).then(() => "proven", (e) => (e instanceof FeeUnproven ? e.message : String(e)));
   check(`honest: four records of 512 inputs (2,048) prove in one check (fees ${capFees.join(", ")}); one input more there: ${oneMore}`,
     capFees.every((f) => f === "512") && overCap.test(oneMore));
+
+  // Only an attempt that read for a set records it (MUTATE_STALL_ASKED: each of these is refused once on an honest path).
+  // Sources of one output, each spent by one input: `tinyIds(from, n)` and their reader.
+  const tiny = new Map();
+  const tinyIds = (from, n) => Array.from({ length: n }, (_, k) => {
+    const tx = { version: 1, locktime: 0, inputs: [{ prevTxid: "0x" + (7_000_000 + from + k).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" }], outputs: [{ value: 3, scriptPubkey: A }], app: { type: "None" } };
+    const id = String(rawTxid(tx)).toLowerCase();
+    tiny.set(id, tx);
+    return id;
+  });
+  const tinySrc = () => { const src = { pqHeight: H, n: 0, prevoutTx: async (t) => { src.n++; return tiny.get(String(t).toLowerCase()) ?? null; } }; return src; };
+  const attempt = async (src, recs) => {
+    const at = src.n, reader = proofReader(src);
+    for (const r of recs) {
+      const out = await provenFees([r], reader).then(() => null, (e) => (e instanceof FeeUnproven ? (/got no closer/.test(e.message) ? "refused" : "short") : String(e)));
+      if (out) return `${out} (${src.n - at} reads)`;
+    }
+    return `proven (${src.n - at} reads)`;
+  };
+  // (Gemini) a record of 512 inputs, then one of 1, in one check: the second's turn comes after the reads are spent; the
+  // next check proves both. (Fable) 600 records of one input each, one fee proof each: short, then proven.
+  {
+    const big512 = tinyIds(0, 512), one = tinyIds(600, 1), src = tinySrc();
+    const recs = [spending(big512.map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" }))), spending([{ prevTxid: one[0], vout: 0, scriptSig: "0x" }])];
+    const two = [await attempt(src, recs), await attempt(src, recs)];
+    const singles = tinyIds(1000, 600).map((prevTxid) => spending([{ prevTxid, vout: 0, scriptSig: "0x" }])), s600 = tinySrc();
+    const six = [await attempt(s600, singles), await attempt(s600, singles)];
+    check(`a set whose turn came after the reads were spent is not recorded: 512 inputs then 1, ${two.join(", ")}; 600 single-input records, ${six.join(", ")}`,
+      two.join() === "short (512 reads),proven (1 reads)" && six.join() === "short (512 reads),proven (88 reads)");
+  }
+  // The record of sets keeps the eight most recent (MUTATE_STALLED_EVICT: the oldest kept and refused), and a set that
+  // completes drops its record (MUTATE_STALLED_DONE: a set pushed out of the store after it completed is refused later).
+  {
+    const sets = Array.from({ length: 9 }, (_, i) => tinyIds(10_000 + i * 600, 513)), src = tinySrc();
+    const rec = (ids) => [spending(ids.map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })))];
+    for (const ids of sets) await attempt(src, rec(ids));
+    const oldest = await attempt(src, rec(sets[0]));
+    const done = tinyIds(20_000, 513), dsrc = tinySrc();
+    const d = [await attempt(dsrc, rec(done)), await attempt(dsrc, rec(done))];
+    const pushOut = proofReader(dsrc);
+    for (const id of tinyIds(30_000, 2048)) await pushOut.prevoutTx(id);
+    d.push(await attempt(dsrc, rec(done)));
+    check(`nine stalled sets: the oldest no longer recorded, read again (${oldest}); a set that completed, pushed out, read again: ${d.join(", ")}`,
+      oldest === "short (512 reads)" && d.join() === "short (512 reads),proven (1 reads),short (512 reads)");
+  }
 
   // A check holds what it read for its whole life: 480 of those sources read by one check (as author binds), more than
   // the store holds in bytes, then a fee proof over ten of the first: no read again (MUTATE_HELD_FOR_CHECK: the first
