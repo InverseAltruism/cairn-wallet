@@ -165,7 +165,8 @@ export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET
 // `at`: the spend's next block and H (Spender.context), read beside the coin list; a refusal there is the selection's.
 // `only`: the outpoints (opKey) a selection may take, every other listed coin left out (signAgain's kept coins, the
 // inputs of a key record made again, binding.ts).
-async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf, verified: Map<string, number> = new Map(), at: Promise<SpendAt | SignRefusal> = Promise.resolve(NO_H), only?: ReadonlySet<string>): Promise<Selected> {
+// `owner`: only coins whose verified source pays this address (a key record's author is input 0's owner).
+async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf, verified: Map<string, number> = new Map(), at: Promise<SpendAt | SignRefusal> = Promise.resolve(NO_H), only?: ReadonlySet<string>, owner?: string): Promise<Selected> {
   const listed = (b: Balance): Balance => (only ? { ...b, utxos: b.utxos.filter((u) => u && only.has(opKey(u.txid, u.vout))) } : b);
   // The utxo read itself can fail (node down / timeout). Catch it HERE so the failure surfaces as
   // the retryable structured VERIFY_UNAVAILABLE every caller already handles, instead of throwing
@@ -177,17 +178,17 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
   const spendAt = await at;
   if ("code" in spendAt) return spendAt;
   const step = sourceStep(rpc);
-  const refused = await selectOnHost(first.host, listed(first.value), needOf, verified, step, spendAt);
+  const refused = await selectOnHost(first.host, listed(first.value), needOf, verified, step, spendAt, owner);
   if (!("error" in refused)) return { ...refused, host: first.host };
   if (first.more && await othersMayServe(rpc, addr, first)) for (const { host, answer } of first.later()) {
     let list: Balance;
     try { list = await answer; } catch { continue; }
-    const again = await selectOnHost(host, listed(list), needOf, verified, step, spendAt);
+    const again = await selectOnHost(host, listed(list), needOf, verified, step, spendAt, owner);
     if (!("error" in again)) return { ...again, host };
   }
   // The last resort, where the base refuses: the first host's selection again with the second step on.
   if (lastResort(step, first.host, refused, listed(first.value).utxos)) {
-    const done = await selectOnHost(first.host, listed(first.value), needOf, verified, step, spendAt);
+    const done = await selectOnHost(first.host, listed(first.value), needOf, verified, step, spendAt, owner);
     if (!("error" in done)) return { ...done, host: first.host };
   }
   return { ...refused, host: first.host };
@@ -315,7 +316,9 @@ export function laterFact(txid: string): Promise<LaterFact> | undefined {
 // `again`: the kept coins of a payment signed again (signAgain), the only ones it may spend, and their verified total.
 // `own`: the wallet's own key record (binding.ts), the one transaction built with K in its locktime; `only`: the outpoints
 // its selection may take (a record made again on the inputs of the one before).
-type AssembleOpts = { emptyError?: string; beforeSign?: (txid: string) => SubmitResult | null; again?: { inputs: ReadonlySet<string>; total: number }; own?: OwnKeyRecord; only?: ReadonlySet<string> };
+type AssembleOpts = { emptyError?: string; beforeSign?: BeforeSign; again?: { inputs: ReadonlySet<string>; total: number }; own?: OwnKeyRecord; only?: ReadonlySet<string> };
+/** Asked with the txid and the outpoints (opKey) of the assembled transaction before it is signed; an answer refuses it. */
+export type BeforeSign = (txid: string, inputs: readonly string[]) => SubmitResult | null | Promise<SubmitResult | null>;
 async function assembleValueTx(
   rpc: string,
   outputs: { value: number; scriptPubkey: string }[],
@@ -342,7 +345,7 @@ async function assembleValueTx(
   const { again } = opts;
   // A key record pays no output, so its change is its one output: below H its coins cover the fee and at least 1 more.
   const needOf: NeedOf = (_u, _x, _c, _h, a) => (again ? again.total : pay + (outputs.length === 0 && fromH(a) ? soleOutputFloor(buildAtOf(a)) : opts.own ? 1 : 0));
-  const sv = await selectVerified(rpc, addr, needOf, undefined, at, again?.inputs ?? opts.only);
+  const sv = await selectVerified(rpc, addr, needOf, undefined, at, again?.inputs ?? opts.only, opts.own ? addr : undefined);
   // A kept coin no longer listed leaves the others short of the kept total.
   if ("error" in sv && again && sv.code === "INSUFFICIENT") return { ok: false, ...AGAIN_COINS, sighashMatch: false };
   if ("error" in sv) return { ok: false, error: sv.error, sighashMatch: false, code: sv.code, ...(sv.reason ? { reason: sv.reason } : {}) };
@@ -425,7 +428,12 @@ export async function signAgain(rpc: string, again: Again, key: Spender): Promis
   if (!fromH(at)) return { ok: false, ...AGAIN_HEIGHT, sighashMatch: false };
   // The offer's window (coinverify.ts AGAIN_OFFER_BLOCKS): the tip below H + 720, so the next block at most H + 720.
   if (at.h !== null && at.next !== null && at.next > at.h + AGAIN_OFFER_BLOCKS) return { ok: false, ...AGAIN_LATE, sighashMatch: false };
-  return assembleValueTx(rpc, chk.outputs, again.fee, { type: "None" }, { addr: key.addr, context: async () => at, signing: (a) => key.signing(a) }, { again: { inputs: coins, total: again.total } });
+  return assembleValueTx(rpc, chk.outputs, again.fee, { type: "None" }, atOnly(key, at), { again: { inputs: coins, total: again.total } });
+}
+/** `key` with its spend context fixed to `at`, which the caller read and checked: the assembly selects, prices and signs
+ *  at that one context. */
+function atOnly(key: Spender, at: SpendAt): Spender {
+  return { addr: key.addr, context: async () => at, signing: (a) => key.signing(a) };
 }
 /** The spend's next block and H (Spender.context) with the RPC's tip, for a spend, the merge, Max and the merge's
  *  preview. */
@@ -434,10 +442,10 @@ export function spendAtOf(rpc: string, spender: Pick<Spender, "context">): Promi
 // its signing at `at` (signer.ts), the submit, and the spent outpoints (and once sent their txids) on the result.
 // `fee`: from H the fee it pays, for the rules' floor (signAndSubmit). `own`: the wallet's own key record (binding.ts), the
 // one transaction built with K in its locktime.
-async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefusal, inputs: SelectedInput[], outputs: Tx["outputs"], app: App, beforeSign?: (txid: string) => SubmitResult | null, fee?: number, own?: OwnKeyRecord): Promise<SubmitResult> {
+async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefusal, inputs: SelectedInput[], outputs: Tx["outputs"], app: App, beforeSign?: BeforeSign, fee?: number, own?: OwnKeyRecord): Promise<SubmitResult> {
   const tx: Tx = { version: 1, locktime: own?.k ?? 0, app, inputs: inputs.map((i) => ({ prevTxid: i.txid, vout: i.vout, scriptSig: "0x" })), outputs };
   // The txid leaves out the scriptSig, so this is the txid of the transaction signAndSubmit signs.
-  const held = beforeSign?.(codecTxid(tx));
+  const held = await beforeSign?.(codecTxid(tx), inputs.map((i) => opKey(i.txid, i.vout)));
   if (held) return held;
   // Before the spender derives any key (signer.ts signableLocktime; signTx checks it again).
   if (!signableLocktime(tx, own)) return { ok: false, ...SIGN_FAILED, sighashMatch: false };
@@ -479,12 +487,14 @@ export function attest(rpc: string, p: { proposalId: unknown; score: number; con
 // The wallet's own key record (binding.ts makes `own` and the expiry): a Propose in the key topic with the record's text
 // and the commitment, K in its locktime, no output but the change, through assembleValueTx. Never reached from a page:
 // a page's proposal in that topic is refused (keyRecordRefusal), and no page method passes `own`. `only`: the
-// outpoints of the record it replaces, which the selection is limited to.
-export function keyRecord(rpc: string, p: { own: OwnKeyRecord; expiresEpoch: number; fee: number; only?: readonly string[] }, key: Spender): Promise<SubmitResult> {
+// outpoints of the record it replaces, which the selection is limited to. `at`: the spend context binding.ts read and
+// checked against the binding's window, the one the record is selected, priced and signed at; `beforeSign`: its checks
+// at the signing.
+export function keyRecord(rpc: string, p: { own: OwnKeyRecord; expiresEpoch: number; fee: number; only?: readonly string[]; at: SpendAt; beforeSign?: BeforeSign }, key: Spender): Promise<SubmitResult> {
   const badFee = feeTypeRefusal(p.fee);
   if (badFee) return Promise.resolve({ ok: false, ...badFee, sighashMatch: false });
   const app: App = { type: "Propose", domain: KEY_RECORD_DOMAIN, payloadHash: p.own.commitment, uri: KEY_RECORD_URI, expiresEpoch: p.expiresEpoch };
-  return assembleValueTx(rpc, [], p.fee, app, key, { own: p.own, ...(p.only ? { only: new Set(p.only) } : {}) });
+  return assembleValueTx(rpc, [], p.fee, app, atOnly(key, p.at), { own: p.own, ...(p.beforeSign ? { beforeSign: p.beforeSign } : {}), ...(p.only ? { only: new Set(p.only) } : {}) });
 }
 
 // Plain CSD transfer (app:None). Built + signed entirely client-side; sighash via

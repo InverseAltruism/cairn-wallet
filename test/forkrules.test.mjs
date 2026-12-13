@@ -394,6 +394,15 @@ const NAMED = { h: 180_000, k: 175_000 };
   replies = { [A1.origin]: ok(rules()), [A2.origin]: ok(rules()) };
   await same.refresh(DEFAULT_RPC);
   check(`(9) honest path: the hosts agreeing again lift the pause (${same.view(DEFAULT_RPC).status.kind}, offer K ${same.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).status.kind === "agreed" && same.offerK(DEFAULT_RPC) === 175_000);
+  // Both machines then name no pair: the kept pair stays for the signer, new keys pause, and a new worker keeps it.
+  replies = { [A1.origin]: ok(rules({ h: null, k: null })), [A2.origin]: ok(rules({ h: null, k: null })) };
+  await same.refresh(DEFAULT_RPC);
+  const { fr: next } = reader(store, {});
+  await next.load();
+  check(`(9) both machines naming no pair: the kept H stays (${same.view(DEFAULT_RPC).h}), offers paused (${same.offerK(DEFAULT_RPC)}), also in a new worker (${next.offerK(DEFAULT_RPC)})`, same.view(DEFAULT_RPC).h === 180_000 && same.offerK(DEFAULT_RPC) === null && next.offerK(DEFAULT_RPC) === null);
+  replies = { [A1.origin]: ok(rules()), [A2.origin]: ok(rules()) };
+  await same.refresh(DEFAULT_RPC);
+  check(`(9) honest path: an agreement naming the kept pair lifts that pause (offer K ${same.offerK(DEFAULT_RPC)})`, same.offerK(DEFAULT_RPC) === 175_000);
 }
 
 // agreement() as a function: the first answer in host order is the reference

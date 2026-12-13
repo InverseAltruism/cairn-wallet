@@ -169,7 +169,7 @@ export class ForkRules {
    * (test/forkrules.test.mjs (6)); otherwise the hosts of the RPC, Cairn's and the saved server (ask()), whose agreement
    * updates the kept record. A 404, a failed read or a body that is not the route's is no answer, and a read with no
    * answer changes nothing read before. A new K is taken only while the next block is below the kept K; after that
-   * another K pauses binding offers and changes nothing else. The kept pair is fixed (`fixed` in the record) in a read
+   * another K pauses binding offers and changes nothing else, as does an agreement on no pair while one is kept. The kept pair is fixed (`fixed` in the record) in a read
    * where two machines name it at a `verifiedTip` (the light client's, null when unknown) that has reached its H; from
    * then an agreement naming another H or K is a disagreement and moves nothing. An H moved before that is taken as
    * before. True when the H in use for `rpc` changed (the caller then rebuilds the light client). Once `signal` is
@@ -207,7 +207,9 @@ export class ForkRules {
     const before = this.view(rpc).h;
     // A disagreement's pause is lifted only by an agreement: one machine answering alone leaves it standing.
     if (!(a.kind === "short" && this.status.kind === "differs")) this.status = a.kind === "differs" ? { kind: "differs", hosts: a.hosts } : { kind: a.kind };
-    if (a.kind !== "agreed" || !a.pair) return false;
+    if (a.kind !== "agreed") return false;
+    // An agreement on no pair while one is kept moves nothing the signer uses and pauses new keys until a pair is named.
+    if (!a.pair) { if (this.kept) this.kPaused = true; return false; }
     const k = this.kept, p = a.pair;
     if (k?.fixed && (p.h !== k.h || p.k !== k.k)) { this.status = { kind: "differs", hosts: a.hosts }; return false; }
     if (k && p.k !== k.k && (a.next === null || a.next >= k.k)) { this.kPaused = true; return false; }

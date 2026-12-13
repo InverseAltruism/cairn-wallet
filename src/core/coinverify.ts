@@ -144,7 +144,8 @@ export const opKey = (txid: unknown, vout: unknown) => `0x${strip0x(String(txid)
 // for askHosts' proven row, where only a body that passes the same checks answers. A horizon is busy there; a transient
 // keeps the class of what failed (`noAnswer`: the host is not working).
 type SourceRead = { verdict: InputVerdict; reply: HostReply<number> };
-async function readSource(base: string, i: { txid: string; vout: number }): Promise<SourceRead> {
+// `owner`: the address the coin must pay, else it is no coin of this spend (not found).
+async function readSource(base: string, i: { txid: string; vout: number }, owner?: string): Promise<SourceRead> {
   const miss = (verdict: InputVerdict, reply: HostReply<number> = { busy: null }): SourceRead => ({ verdict, reply });
   const proof = (verdict: InputVerdict): SourceRead => miss(verdict, { wrong: "proof" });
   let body: any;
@@ -177,6 +178,7 @@ async function readSource(base: string, i: { txid: string; vout: number }): Prom
   if (!out) return proof("tamper");
   const v = Number(out.value);
   if (!Number.isFinite(v) || v <= 0 || !Number.isSafeInteger(v)) return proof("tamper");
+  if (owner !== undefined && String(out.scriptPubkey).toLowerCase() !== owner.toLowerCase()) return miss("notfound");
   return { verdict: v, reply: { answer: v } };
 }
 // The second step of one spend, the default RPC's only (a node on this computer has no other host). `own`: every source
@@ -223,6 +225,7 @@ async function verifyInputValues(
   // spend keeps the "always verify before signing" property trivially auditable).
   verified: Map<string, number> = new Map(),
   step?: SourceStep,
+  owner?: string,
 ): Promise<VerifyResult> {
   // Each input is verified INDEPENDENTLY, so the per-input `/tx` fetches overlap; an N-input send
   // is a few round-trips' latency, not N sequential ones. Concurrency is EXPLICITLY bounded by the
@@ -241,7 +244,7 @@ async function verifyInputValues(
     const hit = verified.get(k);
     if (hit !== undefined) return hit;
     if (!own) {
-      own = step?.on && step.failed.has(host) ? { verdict: "transient", reply: NOT_ASKED } : await readSource(host, i);
+      own = step?.on && step.failed.has(host) ? { verdict: "transient", reply: NOT_ASKED } : await readSource(host, i, owner);
       if (step) step.own.set(sk, own);
       if (step && "noAnswer" in own.reply) step.failed.add(host);
     }
@@ -340,7 +343,7 @@ export type NeedOf = (utxos: any[], exclude: ReadonlySet<string>, truncated: boo
 // in `needOf` reads the one of the answer returned.
 export type Selected = ({ inputs: SelectedInput[]; total: number } | { error: string; code: string; reason?: SignRefusal["reason"] }) & { host?: string };
 
-export async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>, step?: SourceStep, at: SpendAt = NO_H): Promise<Selected> {
+export async function selectOnHost(host: string, { utxos, truncated, confirmed }: Balance, needOf: number | NeedOf, verified: Map<string, number>, step?: SourceStep, at: SpendAt = NO_H, owner?: string): Promise<Selected> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
   const reportedVal = new Map<string, number>(utxos.map((u: any) => [opKey(u.txid, u.vout), Number(u.value) || 0]));
@@ -362,7 +365,7 @@ export async function selectOnHost(host: string, { utxos, truncated, confirmed }
     if (typeof needOf === "function") need = needOf(utxos, exclude, truncated, host, at);
     const sel = selectInputs(utxos, need, exclude, at.next ?? undefined, at.h);
     if (!sel) { selExhausted = true; break; } // remaining verifiable coins can't cover `need`, or can't within the input cap (diagnosed below)
-    const ver = await verifyInputValues(host, sel.inputs, verified, step);
+    const ver = await verifyInputValues(host, sel.inputs, verified, step, owner);
     if (ver.ok) {
       if (ver.total < need || !Number.isSafeInteger(ver.total) || !Number.isSafeInteger(ver.total - need)) return { error: "insufficient confirmed balance", code: "INSUFFICIENT" };
       return { inputs: sel.inputs, total: ver.total };

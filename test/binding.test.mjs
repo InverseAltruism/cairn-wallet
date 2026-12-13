@@ -27,13 +27,26 @@
 //   (12) an unclear submit keeps the record, which is made again at once on its own inputs; once one is not listed it
 //       waits; a refused submit keeps nothing.
 //   (13) another key bound to the account is not shown as this wallet's.
+//   (14) at the signing, the window as it is then: another K or no pair named during the coin read signs nothing.
+//   (15) the record is kept, as possibly sent, before it is sent; a failed write then refuses with nothing sent; a
+//       failed write after the submit leaves the answer as sent and the record as possibly sent.
+//   (16) expired only on a /key answer whose tip passed the expiry: other tips past it, its coins gone, it waits.
+//   (17) a lock and an unlock during the coin read sign nothing; a reset during the submit keeps nothing after it.
+//   (18) one spend context: the next block read and checked is the one the record is signed at (one /tip read).
+//   (19) made again after it expired only with a later expiry: the expired transaction is not sent again.
+//   (20) a cut coin list proves no input gone: the record is not made again on another coin.
+//   (21) no tip read and the held tip in the window: VERIFY_UNAVAILABLE for the height, no "Send anyway".
+//   (22) a listed coin whose verified source pays another address is not spent; with only such coins nothing is.
 // The read back (3), (11) and (13) runs on the popup's call shape: syncSpv, then bindingView.
 // Mutations (each red, run by hand): the verified-tip check in binding.ts runNow (1); generation or kind changed in
 // makeKey (2); the record not kept (3); the in-flight set dropped (4); sameInputs returning none (6); the ack ignored
 // for a lookup (7); vaultAgrees answering true (8); the popup's key read not kept for the view (3); the fork side of
 // the window dropped in the view or in runNow, or the next block's H check dropped (10); expired from heights alone,
 // a set record not refused (11); the record kept only when accepted, the unclear retry refused, a fresh selection for
-// it (12); another key bound read as this wallet's (13).
+// it (12); another key bound read as this wallet's (13); the checks at the signing dropped (14); the record kept only
+// after the submit, or the write after it not caught (15); expired from the higher tip (16); the run's unlock or reset
+// not captured at its start (17); the assembly reading its own context (18); the later-expiry check dropped (19); a cut
+// list read as complete (20); the held height's caution passed on (21); the owner not checked (22).
 // Run: npx tsx test/binding.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -45,13 +58,16 @@ import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { BINDINGS_KEY } from "../src/core/binding.ts";
 import { derivationHolds } from "../src/core/keyrecord.ts";
-import { seedOf } from "../src/core/account.ts";
+import { deriveAccount, seedOf } from "../src/core/account.ts";
 import { A1 } from "../src/core/sources.ts";
 import { deriveKey, KIND_ADDRESS, KIND_NEW_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment, epochOf } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("the wallet's own key record: offered from a verified K, kept, read back, made again when it expired:");
 const H = 50_000, K = 40_000, PW = "super-secret-pw";
+// A coin of the account the rig restores (a key record spends only the account's own coins).
+const ME = deriveAccount(PHRASE, 0).addr.toLowerCase();
+const coin = (value, vout) => mkCoin(value, vout, {}, ME);
 const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
 const commitmentOf = (addr, kind = KIND_ADDRESS) => keyCommitment(hex(deriveKey(seedOf(PHRASE), kind === KIND_ADDRESS ? { kind, address: hexToBytes(addr.slice(2)), generation: 0 } : { kind, index: 0 }).publicKey)).toLowerCase();
 // A submitted body in the node's form, read back as hex: the Propose's fields, each input's outpoint, each output.
@@ -63,8 +79,9 @@ const bodyOf = (s) => {
 };
 
 /** A wallet of PHRASE whose release names H and K. `st` is the network as the stubs serve it: the tip, the verified
- *  tip, the node's key (null, or { commitment, txid, height }), its waiting record, and whether `/key` answers. */
-async function rig(st, { pair = { h: H, k: K }, store = memoryStore(), coins = [mkCoin(3e8, 7), mkCoin(2e8, 8)] } = {}) {
+ *  tip, the node's key (null, or { commitment, txid, height }), its waiting record, whether `/key` answers and the tip
+ *  it gives (`keyTip`, else the tip). */
+async function rig(st, { pair = { h: H, k: K }, store = memoryStore(), coins = [coin(3e8, 7), coin(2e8, 8)] } = {}) {
   const s = stub(coins, { get height() { return st.tip; } });
   const keyReads = [];
   globalThis.fetch = async (url, init) => {
@@ -73,7 +90,7 @@ async function rig(st, { pair = { h: H, k: K }, store = memoryStore(), coins = [
       keyReads.push(u);
       if (st.keyDown) return new Response("{}", { status: 503 });
       const addr = u.slice(u.lastIndexOf("/") + 1);
-      return new Response(JSON.stringify({ ok: true, address: addr, tip_height: st.tip, key_records_from: K, key: st.key?.(addr) ?? null, pending: st.pending?.(addr) ?? null }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, address: addr, tip_height: st.keyTip ?? st.tip, key_records_from: K, key: st.key?.(addr) ?? null, pending: st.pending?.(addr) ?? null }), { status: 200 });
     }
     if (u.includes("/explorer/api/")) return new Response("{}", { status: 404 });
     return s.fetch(url, init);
@@ -154,7 +171,7 @@ try {
   // (2) the coins cover the fee and at least 1 more: a coin of exactly the fee is not spent alone (no output would be left)
   {
     const st = { tip: K + 10, verified: K + 10, key: () => null };
-    const { w, s, addr } = await restored(st, { coins: [mkCoin(25_000_000, 3), mkCoin(1e6, 4)] });
+    const { w, s, addr } = await restored(st, { coins: [coin(25_000_000, 3), coin(1e6, 4)] });
     const r = await w.keyRecord(addr, {}, true);
     const tx = s.submits[0] ? bodyOf(s.submits[0]) : null;
     check(`(2) a coin of exactly the fee and a small one: both spent (${r.ok ? "ok" : r.code}, ${tx?.inputs?.length} inputs), the small one back as change (${tx?.outputs?.[0]?.value})`, r.ok === true && tx.inputs.length === 2 && tx.outputs.length === 1 && tx.outputs[0].value === 1e6);
@@ -183,13 +200,14 @@ try {
   // (6)
   {
     const st = { tip: K + 10, verified: K + 10, key: () => null };
-    const coins = [mkCoin(1e7, 3), mkCoin(2e7, 4), mkCoin(5e6, 5)];
+    const coins = [coin(1e7, 3), coin(2e7, 4), coin(5e6, 5)];
     const { w, s, addr, store } = await restored(st, { coins });
     const first = await w.keyRecord(addr, {}, true);
     const t1 = bodyOf(s.submits[0]);
     const kept = (await store.get(BINDINGS_KEY))[addr];
-    coins.push(mkCoin(1e8, 9));   // a coin that came in since: a fresh selection would take it alone
+    coins.push(coin(1e8, 9));   // a coin that came in since: a fresh selection would take it alone
     st.tip = (kept.expiresEpoch + 1) * 30 - 1; st.verified = st.tip;
+    await popupOpen(w);
     check(`(6) not mined by the epoch after its expiry: the view says expired (${(await w.bindingView()).state})`, (await w.bindingView()).state === "expired");
     const again = await w.keyRecord(addr, {}, true);
     const t2 = s.submits[1] ? bodyOf(s.submits[1]) : null;
@@ -277,7 +295,7 @@ try {
   // spent it waits; a refused submit keeps nothing.
   {
     const st = { tip: K + 10, verified: K + 10, key: () => null };
-    const coins = [mkCoin(1e7, 3), mkCoin(2e7, 4), mkCoin(5e6, 5)];
+    const coins = [coin(1e7, 3), coin(2e7, 4), coin(5e6, 5)];
     const { w, s, addr, store } = await restored(st, { coins });
     let down = true;
     submits(() => (down ? new Response("bad gateway", { status: 503 }) : null));
@@ -286,25 +304,25 @@ try {
     const v = await w.bindingView();
     check(`(12) an unclear submit (${first.code}) keeps the record as unclear (${kept?.unclear}); the view offers it again (${v.state}, unclear ${v.unclear})`, first.code === "SUBMIT_MAYBE_INFLIGHT" && kept?.unclear === true && v.state === "waiting" && v.unclear === true);
     down = false;
-    coins.push(mkCoin(1e8, 9));   // a coin that came in since: a fresh selection would take it alone
+    coins.push(coin(1e8, 9));   // a coin that came in since: a fresh selection would take it alone
     const again = await w.keyRecord(addr, {}, true);
     const t = s.submits[0] ? bodyOf(s.submits[0]) : null;
     const ins = t ? t.inputs.map((i) => `${i.prev_txid}:${i.vout}`).sort().join() : "";
     check(`(12) made again at once (${again.ok ? "ok" : again.code}) on its own ${kept.inputs.length} inputs`, again.ok === true && ins === [...kept.inputs].sort().join() && (await store.get(BINDINGS_KEY))[addr].unclear === undefined);
-    const other = await restored({ tip: K + 10, verified: K + 10, key: () => null }, { coins: [mkCoin(1e7, 3), mkCoin(2e7, 4)] });
+    const other = await restored({ tip: K + 10, verified: K + 10, key: () => null }, { coins: [coin(1e7, 3), coin(2e7, 4)] });
     let unclear = true;
     submits(() => (unclear ? new Response("bad gateway", { status: 503 }) : null));
     await other.w.keyRecord(other.addr, {}, true);
     unclear = false;
     const gone = (await other.store.get(BINDINGS_KEY))[other.addr].inputs[0];
     other.coins.splice(other.coins.findIndex((c) => `${c.coin.txid}:${c.coin.vout}` === gone), 1);
-    other.coins.push(mkCoin(1e8, 9));
+    other.coins.push(coin(1e8, 9));
     const waits = await other.w.keyRecord(other.addr, {}, true);
     check(`(12) one of its inputs no longer listed: it waits (${waits.code}), nothing signed on other coins (${other.s.submits.length})`, waits.code === "BINDING_WAITING" && other.s.submits.length === 0);
     const refused = await restored({ tip: K + 10, verified: K + 10, key: () => null });
     submits(() => new Response(JSON.stringify({ ok: false, err: "missing utxo" }), { status: 200 }));
     const rr = await refused.w.keyRecord(refused.addr, {}, true);
-    check(`(12) a refused submit (${rr.code}) keeps nothing (${JSON.stringify(await refused.store.get(BINDINGS_KEY))})`, rr.code === "SUBMIT_REJECTED" && (await refused.store.get(BINDINGS_KEY)) == null);
+    check(`(12) a refused submit (${rr.code}) keeps nothing (${JSON.stringify(await refused.store.get(BINDINGS_KEY))})`, rr.code === "SUBMIT_REJECTED" && (await refused.store.get(BINDINGS_KEY))?.[refused.addr] == null);
   }
   // (13) another key bound to the account after this wallet's record was sent is not this wallet's: nothing shown.
   {
@@ -316,6 +334,122 @@ try {
     await popupOpen(w);
     const v = await w.bindingView();
     check(`(13) another key bound, 10 deep: not shown as this wallet's (${v.state})`, v.state === "none");
+  }
+  // (14)
+  for (const [label, pair] of [["another K", { h: H, k: K + 1 }], ["no pair", null]]) {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const { w, s, addr, store } = await restored(st);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { if (String(url).includes("/utxos/")) w.forkRules = new ForkRules(store, { release: pair }); return inner(url, init); };
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(14) ${label} named during the coin read: refused (${r.code}), nothing signed`, r.code === "BINDING_CLOSED" && s.submits.length === 0);
+  }
+  // (15)
+  {
+    const { w, addr, store } = await restored({ tip: K + 10, verified: K + 10, key: () => null });
+    const inner = globalThis.fetch;
+    let seen;
+    globalThis.fetch = async (url, init) => { if (String(url).includes("/tx/submit") && seen === undefined) seen = (await store.get(BINDINGS_KEY))?.[addr] ?? null; return inner(url, init); };
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(15) kept before it is sent, as possibly sent (${seen?.txid === r.txid?.toLowerCase()}, unclear ${seen?.unclear}), as sent after (${(await store.get(BINDINGS_KEY))[addr].unclear})`, r.ok === true && seen?.txid === r.txid.toLowerCase() && seen.unclear === true && (await store.get(BINDINGS_KEY))[addr].unclear === undefined);
+    const failing = (rig, after) => { const set = rig.store.set.bind(rig.store); let n = 0; rig.store.set = async (k, v) => { if (k === BINDINGS_KEY && n++ >= after) throw new Error("quota"); return set(k, v); }; };
+    const before = await restored({ tip: K + 10, verified: K + 10, key: () => null });
+    failing(before, 0);
+    const br = await before.w.keyRecord(before.addr, {}, true);
+    check(`(15) the record cannot be kept before it is sent: refused (${br.code}), nothing sent`, br.code === "BINDING_CLOSED" && before.s.submits.length === 0);
+    const late = await restored({ tip: K + 10, verified: K + 10, key: () => null });
+    failing(late, 1);
+    const lr = await late.w.keyRecord(late.addr, {}, true);
+    const lk = (await late.store.get(BINDINGS_KEY))?.[late.addr];
+    check(`(15) the write after the submit fails: still sent (${lr.ok ? "ok" : lr.code}), kept as possibly sent (unclear ${lk?.unclear}), no new offer (${(await late.w.bindingView()).state})`, lr.ok === true && lk?.unclear === true && (await late.w.bindingView()).state === "waiting");
+  }
+  // (16)
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const coins = [coin(1e7, 3), coin(2e7, 4)];
+    const { w, s, addr, store } = await restored(st, { coins });
+    await w.keyRecord(addr, {}, true);
+    const kept = (await store.get(BINDINGS_KEY))[addr];
+    st.keyTip = K + 10;
+    st.tip = (kept.expiresEpoch + 1) * 30 - 1; st.verified = st.tip;
+    coins.splice(0, 2, coin(1e8, 9));
+    await popupOpen(w);
+    const v = await w.bindingView();
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(16) /key's tip below the expiry, the other tips past it, its coins gone: waiting (${v.state}), refused (${r.code}), nothing more signed`, v.state === "waiting" && r.code === "BINDING_WAITING" && s.submits.length === 1);
+  }
+  // (17)
+  {
+    const { w, s, addr } = await restored({ tip: K + 10, verified: K + 10, key: () => null });
+    const inner = globalThis.fetch;
+    let once = true;
+    globalThis.fetch = async (url, init) => { if (once && String(url).includes("/utxos/")) { once = false; await w.lock(); await w.unlock(PW); } return inner(url, init); };
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(17) a lock and an unlock during the coin read: refused (${r.code}), nothing signed`, r.code === "BINDING_CLOSED" && s.submits.length === 0);
+    globalThis.fetch = inner;
+    const reset = await restored({ tip: K + 10, verified: K + 10, key: () => null });
+    const inner2 = globalThis.fetch;
+    let wiped;
+    globalThis.fetch = async (url, init) => { if (!wiped && String(url).includes("/tx/submit")) wiped = reset.w.reset(); return inner2(url, init); };
+    await reset.w.keyRecord(reset.addr, {}, true);
+    await wiped;
+    check(`(17) a reset during the submit: nothing kept after it (${JSON.stringify(await reset.store.get(BINDINGS_KEY))})`, wiped !== undefined && (await reset.store.get(BINDINGS_KEY)) == null);
+  }
+  // (18)
+  {
+    let reads = 0;
+    const st = { get tip() { reads++; return reads === 1 ? H - 3 : H - 1; }, keyTip: H - 3, verified: H - 3, key: () => null };
+    const { w, s, addr } = await restored(st);
+    const n = s.log.filter((u) => /\/tip$/.test(u)).length;
+    const r = await w.keyRecord(addr, {}, true);
+    const tx = s.submits[0] ? bodyOf(s.submits[0]) : null;
+    const tips = s.log.filter((u) => /\/tip$/.test(u)).length - n;
+    check(`(18) one /tip read (${tips}) for the window, the selection and the signing: signed (${r.ok ? "ok" : r.code}) with the expiry of the next block it checked`, r.ok === true && tips === 1 && Number(tx.app.expires_epoch) === epochOf(H - 2) + 24);
+  }
+  // (19)
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const { w, s, addr, store } = await restored(st);
+    await w.keyRecord(addr, {}, true);
+    st.keyTip = ((await store.get(BINDINGS_KEY))[addr].expiresEpoch + 1) * 30 - 1;
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(19) expired by /key while the next block is the one it was signed for: refused (${r.code}), not sent again (${s.submits.length})`, r.code === "BINDING_CLOSED" && s.submits.length === 1);
+  }
+  // (20)
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const coins = [coin(1e7, 3), coin(2e7, 4)];
+    const { w, s, addr, store } = await restored(st, { coins });
+    await w.keyRecord(addr, {}, true);
+    st.tip = ((await store.get(BINDINGS_KEY))[addr].expiresEpoch + 1) * 30 - 1; st.verified = st.tip;
+    const big = coin(1e8, 9);
+    coins.push(big);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => (String(url).includes("/utxos/") ? new Response(JSON.stringify({ confirmed_balance: 13e7, utxos: [big.coin], truncated: true }), { status: 200 }) : inner(url, init));
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(20) a cut list holding only another coin: not made again on it (${r.code}), nothing more signed`, r.ok !== true && s.submits.length === 1);
+    globalThis.fetch = inner;
+  }
+  // (21)
+  {
+    const st = { tip: null, keyTip: K + 10, verified: K + 10, key: () => null };
+    const { w, s, addr } = await restored(st);
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(21) no tip read, the held tip in the window: ${r.code} ${r.reason}, no "Send anyway", nothing signed`, r.code === "VERIFY_UNAVAILABLE" && r.reason === "HEIGHT" && s.submits.length === 0);
+    st.tip = K + 10;
+    const ok = await w.keyRecord(addr, {}, true);
+    check(`(21) honest path: the tip read, signed (${ok.ok ? "ok" : ok.code})`, ok.ok === true && s.submits.length === 1);
+  }
+  // (22)
+  {
+    const mine = coin(3e7, 6);
+    const { w, s, addr } = await restored({ tip: K + 10, verified: K + 10, key: () => null }, { coins: [mkCoin(5e8, 5), mine] });
+    const r = await w.keyRecord(addr, {}, true);
+    const tx = s.submits[0] ? bodyOf(s.submits[0]) : null;
+    check(`(22) a coin paying another address beside the account's own: only its own spent (${r.ok ? "ok" : r.code}, ${tx?.inputs?.length} input)`, r.ok === true && tx.inputs.length === 1 && tx.inputs[0].prev_txid === mine.coin.txid);
+    const none = await restored({ tip: K + 10, verified: K + 10, key: () => null }, { coins: [mkCoin(5e8, 5)] });
+    const rn = await none.w.keyRecord(none.addr, {}, true);
+    check(`(22) only coins paying another address: refused (${rn.code}), nothing signed`, rn.ok !== true && none.s.submits.length === 0);
   }
   // (8)
   {

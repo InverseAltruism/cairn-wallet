@@ -10,12 +10,14 @@
 //       BINDING_LOOKUP with the reason DISPUTED, also after the second click that a missing answer allows.
 // Mutations (each red, run by hand): the pause not kept with the pair (forkrules.ts keepPause, load) (2), (3); the
 // binding taking the view's K when offerK gives none (binding.ts opening) (2), (3); a dispute asking the second click
-// like no answer (binding.ts runNow) (4).
+// like no answer (binding.ts runNow) (4); the view or the run not waiting for the rules read (binding.ts view, runNow)
+// (1), (2), (3).
 // Run: npx tsx test/binding-rules.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
+import { deriveAccount } from "../src/core/account.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { FORK_RULES_KEY } from "../src/core/forkrules.ts";
@@ -30,7 +32,7 @@ const rules = ({ h = H, k = K, next = TIP + 1 } = {}) => ({
 });
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const net = { rules: {}, key: {} };   // per origin: the /rules body; the /key answer's key for an address
-const s = stub([mkCoin(3e8, 7)], { get height() { return TIP; } });
+const s = stub([mkCoin(3e8, 7, {}, deriveAccount(PHRASE, 0).addr.toLowerCase())], { get height() { return TIP; } });
 let rulesAsked = 0;
 globalThis.fetch = async (url, init) => {
   const u = String(url), o = new URL(u);
@@ -44,10 +46,10 @@ globalThis.fetch = async (url, init) => {
   if (o.origin === A2.origin) return u.endsWith("/tx/submit") ? json({ ok: true }) : Promise.reject(new TypeError("fetch failed"));
   return s.fetch(url, init);
 };
-const tick = async (n = 40) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
 const built = async () => ({ prepare: async () => ({ verifiedTip: TIP, nodeTip: TIP }), background: () => undefined, heldTip: () => TIP });
-/** The popup's open: the prewarm (rules read behind its gate, then the key state), then the view. */
-const open = async (w) => { w.syncSpv(); await w.forkRulesRun; await tick(); await w.keyStateRun; await tick(); return w.bindingView(); };
+/** The popup's open as the popup makes it: the prewarm (rules read behind its gate, then the key state) and at once the
+ *  view, which waits for the rules read. */
+const open = (w) => { w.syncSpv(); return w.bindingView(); };
 /** A worker on `stores`: its Wallet, started as the background starts it. */
 async function worker(stores) {
   const w = new Wallet(stores.local, stores.session);
@@ -86,6 +88,18 @@ for (const [label, other, why] of [["the machines disagree", { [A1.origin]: rule
   const tag = label.startsWith("the") ? "(2)" : "(3)";
   check(`${tag} ${label}: the worker that read shows ${v1.state} ${v1.why} and refuses (${r1.code})`, v1.state === "closed" && v1.why === why && r1.code === "BINDING_CLOSED");
   check(`${tag} the next worker in the same unlock reads no rules (${rulesAsked - asked}), shows ${v2.state} ${v2.why} and refuses (${r2.code}); nothing signed (${s.submits.length - n})`, (await w2.status()).unlocked && rulesAsked === asked && v2.state === "closed" && v2.why === why && r2.code === "BINDING_CLOSED" && s.submits.length === n);
+}
+// (2) [Continue] at once after the popup's prewarm, with no view between: the checks wait for the rules read too.
+{
+  const stores = { local: memoryStore(), session: memoryStore() };
+  await stores.local.set(FORK_RULES_KEY, { v: 1, h: H, k: K });
+  net.rules = { [A1.origin]: rules(), [A2.origin]: rules({ k: K + 500 }) };
+  const w = await worker(stores);
+  const { addr } = await w.restore(PHRASE, PW);
+  const n = s.submits.length;
+  w.syncSpv();
+  const r = await w.keyRecord(addr, {}, false);
+  check(`(2) [Continue] right after the prewarm, the machines disagreeing: refused (${r.code}), no key shown, nothing signed`, r.code === "BINDING_CLOSED" && s.submits.length === n);
 }
 // (4)
 {

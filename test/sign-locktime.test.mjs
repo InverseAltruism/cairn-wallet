@@ -9,7 +9,8 @@
 //       propose, attest, merge and fill as before).
 //   (4) the key record's exception, each refused before the signer is asked: a record with K and no record of the
 //       binding (a page's path: no method but the binding's passes one); a record with K whose commitment is not the
-//       binding's; a transaction that is no key record with K; a record whose locktime is not the binding's K. Paired:
+//       binding's; a transaction that is no key record with K; a record whose locktime is not the binding's K; an
+//       expiry of 2^32 or below 0 (paired: 2^32 - 1 signs). Paired:
 //       the binding's own record with K signs, through signTx and through the engine (node.ts keyRecord), the spender
 //       asked once.
 //   (5) the key record's vector with K 700: 279 bytes, txid and sighash through the wallet's codec and signTx.
@@ -86,16 +87,21 @@ const txAt = (locktime) => ({ version: 1, locktime, app: { type: "None" }, input
     ["a Propose in another topic with K", record(K, mine, "cairn:v1"), own],
     ["the binding's record with another text", { ...record(K), app: { ...record(K).app, uri: "slh-dsa-sha2-128f" } }, own],
     ["the binding's record with another locktime", record(K + 1), own],
+    ["the binding's record with an expiry of 2^32", { ...record(K), app: { ...record(K).app, expiresEpoch: 2 ** 32 } }, own],
+    ["the binding's record with a negative expiry", { ...record(K), app: { ...record(K).app, expiresEpoch: -1 } }, own],
   ];
   for (const [name, tx, o] of cases) {
     let asked = 0;
     const r = signTx(tx, { signer: { addr: addrFromPriv(PRIV), signInputs: () => { asked++; return ["0x00"]; } }, commitment: null }, o);
     check(`(4) ${name}: SIGN_FAILED (${r?.code}), the signer not asked (${asked})`, r?.code === SIGN_FAILED.code && asked === 0 && tx.inputs[0].scriptSig === "0x");
   }
+  const top = { ...record(K), app: { ...record(K).app, expiresEpoch: 2 ** 32 - 1 } };
+  const tr = signTx(top, { signer: curveSigner(PRIV), commitment: null }, own);
+  check(`(4) honest: the binding's record with an expiry of 2^32 - 1 signs (${tr?.code ?? "signed"})`, tr === null);
   const tx = record(K);
   const r = signTx(tx, { signer: curveSigner(PRIV), commitment: null }, own);
   check(`(4) honest: the binding's own record with K signs (${r === null ? "signed" : r.code})`, r === null && tx.inputs[0].scriptSig.length === 2 + 2 * 99);
-  const coins = [mkCoin(3e8, 7)];
+  const coins = [mkCoin(3e8, 7, {}, addrFromPriv(PRIV).toLowerCase())];
   const submits = [];
   globalThis.fetch = async (url, init) => {
     const u = String(url);
@@ -105,7 +111,7 @@ const txAt = (locktime) => ({ version: 1, locktime, app: { type: "None" }, input
   };
   let derived = 0;
   const spender = { addr: addrFromPriv(PRIV), context: async () => ({ next: K + 1, h: null }), signing: () => { derived++; return { signer: curveSigner(PRIV), commitment: null }; } };
-  const ok = await node.keyRecord(DEFAULT_RPC, { own, expiresEpoch: 1357, fee: 25_000_000 }, spender);
+  const ok = await node.keyRecord(DEFAULT_RPC, { own, expiresEpoch: 1357, fee: 25_000_000, at: { next: K + 1, h: null } }, spender);
   const body = submits[0] ? JSON.parse(submits[0]).tx : null;
   check(`(4) honest: the engine signs the binding's record (${ok.ok ? "ok" : ok.code}) with locktime ${body?.locktime}, the spender asked once`, ok.ok === true && derived === 1 && body.locktime === K && body.app.Propose?.domain === "csd.key");
 }

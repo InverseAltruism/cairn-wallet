@@ -1,7 +1,8 @@
 // The popup's new-key screens (popup-binding.ts) on the real popup.ts against a fake DOM and a scripted background:
 //   (1) K unknown: Settings says so, no offer under the balance; below K: Settings names the height.
 //   (2) the offer under the balance with [Set up] and [Later]; [Later] hides it for this popup; a balance below the fee
-//       and the least change shows [BIND_LOW] with no button.
+//       and the least change shows [BIND_LOW] with no button, unless a read for that amount (which weighs the other
+//       server's answer) covers it.
 //   (3) [Set up] opens the sheet with the two explain lines; [Continue] asks keyRecordCheck for the account shown and
 //       shows the key and the fee; [Add key] asks keyRecord for the same account and shows [BIND_SENT].
 //   (4) a lookup no server answered: [BIND_LOOKUP] with [Try again] and [Continue anyway]; only the second click sends
@@ -22,12 +23,13 @@ document.createElement = (...a) => { const el = create(...a); made.push(el); ret
 const button = (label) => made.filter((b) => b.textContent === label).at(-1);
 const ME = "0x" + "ab".repeat(20);
 const OFFER = { state: "offer", h: 180_000, k: 175_000, fee: 25_000_000, least: 1 };
-let view = { state: "closed", why: "k-unknown", k: null, host: null }, balance = 100e8;
+let view = { state: "closed", why: "k-unknown", k: null, host: null }, balance = 100e8, forAmount = null;
 const asked = [];
 let answer = () => ({ ok: true, commitment: "0x1a2b" + "00".repeat(28) + "9f0e", fee: 25_000_000 });
 const h = {
   status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
-  balance: () => ({ confirmed: balance, utxos: [] }),
+  // A read for an amount (node.ts balance with `need`) may be answered by the other server: `forAmount`.
+  balance: (need) => ({ confirmed: need !== undefined && forAmount !== null ? forAmount : balance, utxos: [] }),
   pendingMerge: () => ({ pending: false, amount: 0, maybe: false }),
   cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }),
   cairnxTokens: () => ({ ok: true, tokens: [] }),
@@ -58,7 +60,10 @@ check(`(2) the offer under the balance (${line("bind-offer")}) and in Settings, 
 await button("Later").click();
 await again();
 check("(2) [Later] hides the offer for this popup; Settings keeps it", byId("bind-offer").hidden === true && line("bind-box") === "BIND_OFFER");
-balance = 25_000_000;
+balance = 25_000_000; forAmount = 100e8;
+await again();
+check(`(2) the shown balance short, the read for the amount covering it: offered (${line("bind-box")}) with [Set up]`, line("bind-box") === "BIND_OFFER" && !!button("Set up"));
+forAmount = null;
 await again();
 check(`(2) a balance of exactly the fee: [BIND_LOW] in Settings (${line("bind-box")}), no [Set up] made for it`, line("bind-box") === "BIND_LOW" && byId("bind-box").textContent.startsWith(text("BIND_LOW", { fee: "0.25 CSD", least: "0.00000001 CSD", amount: "0.25 CSD" })));
 balance = 100e8;

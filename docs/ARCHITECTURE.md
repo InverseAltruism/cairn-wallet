@@ -210,17 +210,27 @@ test/provider-discovery.test.mjs pins the discovery part.
   (`makeKey`: the pinned derivation vector of `keyrecord.ts`, the key derived twice alike, a test digest signed and
   verified), check the vault decrypted again with the held key (`Wallet.vaultAgrees`), then `node.ts` `keyRecord`
   with the expiry csd-tx `keyRecordExpiry` of the next block (its epoch plus 24) and the fee 0.25 CSD,
-  coins for the fee plus 1. One run per address at a time (`BINDING_IN_PROGRESS`). A sent record is kept
-  (`keyBindings`: K, the commitment, the txid, the expiry, the inputs) and read back on popup opens from the key
-  state: set at 6 deep (and [Add key] refused from then); expired when a read names no key for the account and the
-  next block's epoch is past its expiry (with no read that counts it stays waiting). An expired record is made again
-  with a fresh expiry on the same inputs while each is still listed as unspent (or the list cannot be read), on a
-  fresh selection once one is spent; the old one is never sent again. A record whose submit was unclear
+  coins for the fee plus 1, only coins whose verified source pays the account (`coinverify.ts` `readSource`'s
+  `owner`: a record's author is input 0's owner). One run per address at a time (`BINDING_IN_PROGRESS`). The view and
+  the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
+  the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`
+  `BeforeSign`) the record is kept as possibly sent (`unclear`) and the run checks again that no reset, lock or change
+  of server came since it began (`Wallet.syncStop`), that H, K and the RPC are those of the checks and that the held
+  verified tip is in the window; a failed write or a change refuses `BINDING_CLOSED` with nothing sent. The submit's
+  answer settles the record (sent, or unclear, kept; not sent, the record before it back); a failed write then is
+  logged and leaves the answer as it was. A sent record is kept (`keyBindings`: K, the commitment, the txid, the
+  expiry, the inputs) and read back on popup opens from the key state: set at 6 deep (and [Add key] refused from
+  then); expired when a read names no key for the account and the next block after that read's own tip is in an epoch
+  past its expiry (with no read that counts it stays waiting). An expired record is made again with a later expiry
+  (none later: refused) on the same inputs while each is still listed as unspent (or the list cannot be read, or is
+  cut), on a fresh selection once one is spent; the old one is never sent again. From H the view shows nothing of
+  this slice. A record whose submit was unclear
   (`SUBMIT_MAYBE_INFLIGHT`, kept `unclear`) may be made again at once, on its own inputs only (at most one of the two
   is mined); once one of them is not listed it waits. The record's next block is the higher of the server's tip and
   the light client's tip, plus 1 (`signer.ts` `spendContext`), and is checked again against both sides of the window:
   the light client read for the window may be gone by the spend (a server change or a lock drops it), leaving the
-  server's tip alone. Reset deletes the kept records.
+  server's tip alone. A held tip below H - 1 with no tip read (`HEIGHT_UNCONFIRMED`, whose "Send anyway" a record
+  cannot take) answers `VERIFY_UNAVAILABLE` for the height. Reset deletes the kept records.
 - `keyrecord.ts`: the record the signer checks (`isOwnKeyRecord`, csd-codec `keyRecordCommitment` with its K) and the
   pinned derivation vector. The record's text, timing (csd-tx `keyRecordTiming`) and expiry come from the bundle.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
@@ -251,7 +261,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   are kept in the stored record with the pair and restored by `load()`, so a new worker in the same unlock keeps them
   until an agreement lifts them. A new K is taken only while the highest next
   block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
-  else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
+  else, as does two machines agreeing on no pair while one is kept (the kept pair stays for signing). The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
   reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement).
   Before that an H the hosts moved, also while the wallet was closed, is taken. A disagreement pauses binding offers
   and leaves the kept H in the view: a spend measures its next block against it as against an agreed H (signer.ts), so a server's tip

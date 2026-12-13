@@ -9,6 +9,21 @@
   no answer it stays waiting, and nothing more is signed for it. A record read back as set refuses another.
 - New key: a record whose sending was unclear can be added again at once with the same coins, so at most one of the
   two is mined; if one of its coins is no longer listed it waits. New line [BIND_UNCLEAR].
+- New key, at the signing: the wallet checks again, just before it signs, that the server, the heights H and K and
+  the checked headers' window are as the checks saw them and that the wallet was not locked, reset or switched to
+  another server since; otherwise nothing is signed (`BINDING_CLOSED`). The record is saved as possibly sent before
+  it is sent (a wallet that cannot save it sends nothing), so a background process that stops during the sending
+  leaves it to be added again on the same coins; a save that fails after the sending no longer reads as "nothing was
+  sent". The next block is read once and the record is chosen, priced and signed for that block.
+- New key: a record reads "not added in time" only on an answer of the account's key whose own height has passed
+  its expiry (another server's later height says nothing of that answer), is made again only with a later expiry,
+  and is not made again on other coins because a cut coin list leaves its coins out. A record spends only coins whose
+  checked source pays the account; a listed coin that pays another address is skipped.
+- New key: both servers naming no heights while the wallet keeps a pair pause new keys until a pair is named again;
+  the pair stays for signing. The new-key lines and [Add key] wait for the rules read the popup's open started.
+- New key: when the network's height cannot be read, [Add key] answers that the height could not be read (try again)
+  and no longer offers "Send anyway", which a key record could not take. Before [Set up] is hidden for a low balance,
+  the balance is read for that amount, which weighs the other Cairn server's answer.
 - Drafts for the owner's sign-off: the new key's offer and explain lines say that only an account with a new key is
   spent with it from the fork height, and the privacy policy names the key reads when a key is added and after a
   payment refused for the old key.

@@ -42,13 +42,15 @@ export async function paintBinding() {
   const mine = ++seq, addr = curAddr;
   let v: View;
   try { v = await call("bindingView"); } catch (e) { console.warn("[popup] the new key's state was not read:", e); return; }
+  let low = "fee" in v && balanceState.last !== null && balanceState.last < v.fee + v.least;
+  // The shown balance is one server's: a read for the amount weighs the other server's answer before setup is hidden.
+  if (low && "fee" in v) low = await call("balance", v.fee + v.least).then((b) => !(Number(b?.confirmed) >= v.fee + v.least), () => true);
   if (mine !== seq || addr !== curAddr) return;
   const offer = $("bind-offer") as HTMLElement, box = $("bind-box") as HTMLElement;
   offer.hidden = true;
   ($("bind-group") as HTMLElement).hidden = v.state === "none";
   const vars = varsOf(v);
   const setUp = (): [string, () => void] => [v.state === "expired" ? BIND_BUTTONS.again : BIND_BUTTONS.setup, () => openBinding(v)];
-  const low = "fee" in v && balanceState.last !== null && balanceState.last < v.fee + v.least;
   if (v.state === "closed") {
     const key: SentenceKey = v.why === "k-unknown" ? "BIND_CLOSED" : v.why === "below-k" ? "BIND_BELOW_K" : v.why === "paused-k" ? "BIND_PAUSED_K" : "BIND_PAUSED";
     line(box, key, { height: v.k === null ? "?" : height(v.k), host: hostName(v.host) });

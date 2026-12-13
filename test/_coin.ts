@@ -6,8 +6,9 @@ import { txid, type Tx } from "../src/core/csdtx.js";
 
 export interface MockCoin { coin: any; body: any }
 
-export function mkCoin(value: number, vout = 0, extra: Record<string, unknown> = {}): MockCoin {
-  const outputs = Array.from({ length: vout + 1 }, (_, i) => ({ value: i === vout ? value : 1, scriptPubkey: "0x" + "cd".repeat(20) }));
+// `owner`: the address the coin's output pays.
+export function mkCoin(value: number, vout = 0, extra: Record<string, unknown> = {}, owner = "0x" + "cd".repeat(20)): MockCoin {
+  const outputs = Array.from({ length: vout + 1 }, (_, i) => ({ value: i === vout ? value : 1, scriptPubkey: i === vout ? owner : "0x" + "cd".repeat(20) }));
   const src: Tx = { version: 1, locktime: 0, app: { type: "None" }, inputs: [{ prevTxid: "0x" + "11".repeat(32), vout: 0, scriptSig: "0x" }], outputs };
   const id = txid(src);
   const body = {

@@ -9,7 +9,7 @@ import * as node from "./node.js";
 import { opKey } from "./coinverify.js";
 import type { ForkView } from "./forkrules.js";
 import type { KeyState } from "./keystate.js";
-import type { Spender } from "./signer.js";
+import { HEIGHT_UNKNOWN, HELD_BELOW_H, type Spender } from "./signer.js";
 import { derivationHolds, type OwnKeyRecord } from "./keyrecord.js";
 import { epochOf, keyCommitment, keyRecordExpiry, keyRecordTiming, KEY_RECORD_DOMAIN, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { deriveKey, signTxDigest, verifyTxDigest, KIND_ADDRESS } from "../vendor/csd-slh.js";
@@ -49,6 +49,12 @@ export interface BindingIo {
   fork(): { view: ForkView; offerK: number | null };
   /** The light client's verified tip, null when none is held. */
   verifiedTip(): Promise<number | null>;
+  /** The verified tip of a light client already built, null when none is; no request and no wait. */
+  heldTip(): number | null;
+  /** Ends once the rules read the popup's open started (H and K) has ended. */
+  settled(): Promise<void>;
+  /** Aborted by a lock, a reset or a change of server after it was taken. */
+  stop(): AbortSignal;
   /** The account's key state under the pair in use: the last read, or a fresh one with `fresh`. */
   keyState(addr: string, fresh: boolean): Promise<KeyState | null>;
   /** The 64-byte seed of the vault's phrase, a copy the caller zeroes; null with no phrase or while locked. */
@@ -59,9 +65,12 @@ export interface BindingIo {
 }
 
 const refusal = (code: string, error: string, reason?: "DISPUTED"): BindRefusal => ({ ok: false, code, error, sighashMatch: false, ...(reason ? { reason } : {}) });
-const CLOSED = () => refusal("BINDING_CLOSED", "a new key cannot be added for this account now; nothing was signed");
+// No reason: also an answer of the assembly's hook (node.ts BeforeSign).
+const plain = (code: string, error: string) => ({ ok: false as const, code, error, sighashMatch: false as const });
+const CLOSED = () => plain("BINDING_CLOSED", "a new key cannot be added for this account now; nothing was signed");
 const CHECK_FAILED = () => refusal("BINDING_CHECK_FAILED", "the new key did not pass the wallet's checks; nothing was signed");
 const WAITING = () => refusal("BINDING_WAITING", "a new key for this account is waiting to be mined; nothing was signed");
+const NOT_KEPT = () => plain("BINDING_CLOSED", "the new key's record could not be saved in this wallet; nothing was signed");
 const HASH = /^0x[0-9a-f]{64}$/;
 /** Whether a record signed at the tip `tip` binds under K: csd-tx keyRecordTiming of the next block. */
 const bindsAt = (tip: number | null, k: number): tip is number => tip !== null && keyRecordTiming({ height: tip + 1, keyRecordsFrom: k }).ok;
@@ -112,6 +121,7 @@ export class Bindings {
 
   /** What the popup shows for `acct`; asks no server but the key state read the popup's open started. */
   async view(acct: Pick<BindAccount, "addr" | "imported">): Promise<BindingView> {
+    await this.io.settled();
     const open = this.opening(acct);
     if ("state" in open) return open;
     const { h, k } = open, addr = acct.addr.toLowerCase();
@@ -143,9 +153,10 @@ export class Bindings {
   }
 
   private async runNow(acct: BindAccount, addr: string, ack: BindAck, send: boolean) {
+    await this.io.settled();
     const open = this.opening(acct);
     if ("state" in open) return CLOSED();
-    const { h, k } = open;
+    const { h, k } = open, gen = this.gen, stop = this.io.stop();
     const tip = await this.io.verifiedTip();
     if (!bindsAt(tip, k) || tip + 1 >= h) return CLOSED();
     // Look first: the account's key state read now, under the pair in use.
@@ -172,7 +183,8 @@ export class Bindings {
     if (!(await this.io.vaultAgrees(addr))) return CHECK_FAILED();
     const rpc = this.io.rpc();
     const at = await node.spendAtOf(rpc, acct.spender);
-    if ("code" in at) return { ok: false, ...at, sighashMatch: false };
+    // A held tip below H - 1 is the window itself: no "Send anyway" for a record, which waits for a height read.
+    if ("code" in at) return { ok: false, ...(at.code === HELD_BELOW_H.code ? HEIGHT_UNKNOWN : at), sighashMatch: false };
     // The spend's next block is the higher of the server's tip and the light client's tip, plus 1 (signer.ts
     // spendContext); the light client read above may be gone by now (a server change or a lock drops it), leaving the
     // server's tip alone, so both sides of the window are checked again on it.
@@ -183,8 +195,19 @@ export class Bindings {
       if (retry && !only) return WAITING();   // an unclear record's coins are gone: it may be the one mined
     }
     const expiresEpoch = keyRecordExpiry(at.next);
-    const r = await node.keyRecord(rpc, { own: { k, commitment } satisfies OwnKeyRecord, expiresEpoch, fee: BIND_FEE, only }, acct.spender);
-    if (r.txid && r.inputs) await this.put(addr, { v: 1, k, commitment, txid: r.txid.toLowerCase(), expiresEpoch, inputs: r.inputs, ...(r.code === "SUBMIT_MAYBE_INFLIGHT" ? { unclear: true as const } : {}) });
+    // Made again after it expired: only with an expiry past the one it had, never the same transaction again.
+    if (ownState === "expired" && own && expiresEpoch <= own.expiresEpoch) return CLOSED();
+    const kept = (txid: string, inputs: string[], unclear: boolean): Kept => ({ v: 1, k, commitment, txid: txid.toLowerCase(), expiresEpoch, inputs, ...(unclear ? { unclear: true as const } : {}) });
+    // At the signing: the record kept as possibly sent before it leaves the wallet, so a worker that ends during the
+    // submit leaves it to be made again on its inputs; then the window, the server and the unlock as they are now.
+    const beforeSign = async (txid: string, inputs: readonly string[]) => {
+      try { await this.put(addr, kept(txid, [...inputs], true), gen); } catch (e) { console.warn("[binding] record not kept:", e); return NOT_KEPT(); }
+      return this.changed(acct, h, k, rpc, gen, stop) ? CLOSED() : null;
+    };
+    const r = await node.keyRecord(rpc, { own: { k, commitment } satisfies OwnKeyRecord, expiresEpoch, fee: BIND_FEE, only, at, beforeSign }, acct.spender);
+    // The submit's answer settles the record: sent, or unclear, kept; not sent, the record before it back.
+    await this.put(addr, r.txid && r.inputs ? kept(r.txid, r.inputs, r.code === "SUBMIT_MAYBE_INFLIGHT") : own, gen)
+      .catch((e: unknown) => console.warn("[binding] record not settled:", e));
     await this.io.record(acct.histKey, r, { type: "propose", domain: KEY_RECORD_DOMAIN, fee: BIND_FEE, title: "new key" });
     return r.ok ? { ...r, commitment, fee: BIND_FEE } : r;
   }
@@ -199,6 +222,14 @@ export class Bindings {
   }
   private hasPhrase(): boolean { const s = this.io.seed(); s?.fill(0); return s !== null; }
 
+  /** Whether a run that began at `gen` and `stop` with H `h` and K `k` on `rpc` may no longer sign: a reset, a lock, a
+   *  change of server, H or K, or a verified tip outside the window. */
+  private changed(acct: Pick<BindAccount, "imported">, h: number, k: number, rpc: string, gen: number, stop: AbortSignal): boolean {
+    const open = gen === this.gen && !stop.aborted && this.io.rpc() === rpc ? this.opening(acct) : null;
+    const tip = this.io.heldTip();
+    return !open || "state" in open || open.h !== h || open.k !== k || !bindsAt(tip, k) || tip + 1 >= h;
+  }
+
   private ownOf(addr: string, k: number): Kept | null { const e = this.kept.get(addr); return e && e.k === k ? e : null; }
 
   /** This wallet's record against the key state: set once its key is the account's at 6 deep; lost when another key is;
@@ -208,7 +239,8 @@ export class Bindings {
     const top = Math.max(s?.tip ?? -1, tip ?? -1);
     if (s?.key.kind === "bound") return s.key.commitment !== own.commitment ? "lost" : top - s.key.height + 1 >= BIND_DEPTH ? "set" : "waiting";
     if (own.done) return "set";
-    return s?.key.kind === "unbound" && top >= 0 && epochOf(top + 1) > own.expiresEpoch ? "expired" : "waiting";
+    // Expired only on a read whose own tip has passed the expiry: a later tip from elsewhere says nothing of the read.
+    return s?.key.kind === "unbound" && s.tip !== null && epochOf(s.tip + 1) > own.expiresEpoch ? "expired" : "waiting";
   }
 
   /** The inputs an expired record is made again on: its own while each is still listed as unspent, or when the list
@@ -218,14 +250,16 @@ export class Bindings {
     const b = await node.balance(this.io.rpc(), addr).catch((e: unknown) => { console.warn("[binding] coins not read:", e); return null; });
     if (!b) return own.inputs;
     const listed = new Set(b.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
-    return own.inputs.every((i) => listed.has(i)) ? own.inputs : undefined;
+    // A coin missing from a cut list proves nothing (node.ts balanceAt).
+    return b.truncated || own.inputs.every((i) => listed.has(i)) ? own.inputs : undefined;
   }
 
-  private put(addr: string, e: Kept): Promise<void> {
-    const gen = this.gen;
+  /** Writes `addr`'s record (`null` deletes it), unless a reset came after `gen`. */
+  private put(addr: string, e: Kept | null, gen = this.gen): Promise<void> {
     const run = this.chain.then(async () => {
       if (gen !== this.gen) return;
-      const next = new Map(this.kept).set(addr, e);
+      const next = new Map(this.kept);
+      if (e) next.set(addr, e); else next.delete(addr);
       await this.io.store.set(BINDINGS_KEY, Object.fromEntries(next));
       if (gen === this.gen) this.kept = next;
     });
