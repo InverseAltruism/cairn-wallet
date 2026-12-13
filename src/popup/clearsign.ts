@@ -953,14 +953,14 @@ export function nameCautionHtml(name: string, verified?: boolean, info?: NameInf
     // buyer's global balance), which a name-scoped proof cannot reconstruct.
     case "A10":
       return `<b><code>${n}.csd</code> was acquired by an on-chain purchase (offer fill).</b> The wallet SPV-verified the records, but ownership set by a fill can hinge on chain state <b>outside</b> this name's own history, which a name-scoped proof cannot verify, so the address is <b>not</b> shown as chain-verified. Confirm the <b>To</b> address out-of-band before sending.`;
-    // NS-1: one source alone recovered the winner (the union failed). The address shown is still the chain-proven
-    // winner; this only stops the badge from asserting multi-source verification.
+    // A source listed records the chain refutes, which the proof left out, and fewer than two sources' records were
+    // all proven. The address shown is the proof over the rest.
     case "A11_SOLE":
-      return `<b><code>${n}.csd</code>: only one name source could prove this address.</b> The wallet SPV-verified the records, but a single source (which could be hostile or stale) alone decided the address and it is <b>not</b> independently corroborated. Confirm the <b>To</b> address out-of-band before sending.`;
-    // A source's claim disagreed with the SPV-proven union winner, or reported the name unregistered (a lagging
-    // second resolver, typically).
+      return `<b><code>${n}.csd</code>: a name source listed records the chain does not back.</b> The wallet left them out and SPV-verified the address from the other records, but fewer than two sources' records all checked out, so it is <b>not</b> corroborated. Confirm the <b>To</b> address out-of-band before sending.`;
+    // A source's claim disagreed with the SPV-proven address, a source reported the name unregistered (a lagging
+    // second resolver, typically), or a source listed a record the chain refutes.
     case "A12":
-      return `<b><code>${n}.csd</code>: sources disagree.</b> The wallet SPV-verified the records, but one name source's answer did <b>not</b> match what the chain proves across the others (or reported the name unregistered). A source may be hostile, stale, or still indexing. The <b>To</b> address shown is the chain-proven winner, but <b>double-check it out-of-band</b> before any sizable send.`;
+      return `<b><code>${n}.csd</code>: sources disagree.</b> The wallet SPV-verified the records, but a name source's answer, or a record it listed, did <b>not</b> match what the chain proves (or it reported the name unregistered). A source may be hostile, stale, or still indexing. The <b>To</b> address shown is the chain-proven winner, but <b>double-check it out-of-band</b> before any sizable send.`;
     // Two or more sources agreed. They share one operator (cairn-substrate.com and clarvis), so against record
     // withholding the residual is the single-source one: never claim independence here.
     // (A13, A18, A20 and A4 are lines shown in place of this paragraph: their keys never come from `info` alone)

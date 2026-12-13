@@ -11,7 +11,8 @@
 // (This is NOT the cross-repo WA-parity corpus; it is a wallet-internal author-bind equivalence check.)
 //
 // Run: tsx test/namespv-fillspv-parity.test.mjs
-import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import { verifyNameUnion } from "../src/core/namespv.js";
@@ -86,32 +87,36 @@ check("PARITY: the SAME scriptSig-substitution is fail-closed by both callers of
 
 // ── MUTATION: removing the shared prevout-ownership bind line re-opens the author redirect in each caller. ──
 console.log("\nMUTATION (the shared bind is the sole rejecter):");
+// The mutants are written outside the checkout (which may be read-only), each import made absolute: a relative one to
+// the module beside the original, a package one as this file resolves it.
+const absolute = (src) => src.replace(/from "([^"]+)"/g, (_, s) => `from "${s.startsWith(".") ? pathToFileURL(path.resolve(coreDir, s)).href : import.meta.resolve(s)}"`);
+async function inTemp(write, run) {
+  const dir = mkdtempSync(path.join(tmpdir(), "parity-mutant-"));
+  try { return await run(await import(pathToFileURL(write(dir)).href)); }
+  finally { rmSync(dir, { recursive: true, force: true }); }
+}
 async function withMutant(file, marker, run) {
-  const src = path.join(coreDir, file);
-  const lines = readFileSync(src, "utf8").split("\n");
+  const lines = readFileSync(path.join(coreDir, file), "utf8").split("\n");
   const kept = lines.filter((l) => !l.includes(marker));
   if (kept.length !== lines.length - 1) throw new Error(`marker ${marker} must match exactly one line in ${file} (matched ${lines.length - kept.length})`);
-  const tmp = path.join(coreDir, `__parity_mutant_${file.replace(/\W/g, "_")}_${Date.now()}.ts`);
-  writeFileSync(tmp, kept.join("\n"));
-  try { return await run(await import(pathToFileURL(tmp).href)); }
-  finally { unlinkSync(tmp); }
+  return inTemp((dir) => { const tmp = path.join(dir, file); writeFileSync(tmp, absolute(kept.join("\n"))); return tmp; }, run);
 }
 // Drop `marker` from a copy of spvbind.ts and load a copy of `caller` that imports it, so the caller runs the
 // mutated primitive.
 async function withSpvbindMutant(caller, marker, run) {
-  const stamp = `${process.pid}_${Date.now()}`;
   const lines = readFileSync(path.join(coreDir, "spvbind.ts"), "utf8").split("\n");
   const kept = lines.filter((l) => !l.includes(marker));
   if (kept.length !== lines.length - 1) throw new Error(`marker ${marker} must match exactly one line in spvbind.ts (matched ${lines.length - kept.length})`);
   const spec = 'from "./spvbind.js";';
   const csrc = readFileSync(path.join(coreDir, caller), "utf8");
   if (csrc.split(spec).length !== 2) throw new Error(`${caller} must import ./spvbind.js on exactly one line`);
-  const mut = path.join(coreDir, `__parity_mutant_spvbind_${stamp}.ts`);
-  const entry = path.join(coreDir, `__parity_mutant_${caller.replace(/\W/g, "_")}_${stamp}.ts`);
-  writeFileSync(mut, kept.join("\n"));
-  writeFileSync(entry, csrc.replace(spec, `from "./${path.basename(mut, ".ts")}.js";`));
-  try { return await run(await import(pathToFileURL(entry).href)); }
-  finally { unlinkSync(mut); unlinkSync(entry); }
+  const real = pathToFileURL(path.join(coreDir, "spvbind.js")).href;
+  return inTemp((dir) => {
+    const mut = path.join(dir, "spvbind.ts"), entry = path.join(dir, caller);
+    writeFileSync(mut, absolute(kept.join("\n")));
+    writeFileSync(entry, absolute(csrc).replace(`from "${real}";`, `from "${pathToFileURL(mut).href}";`));
+    return entry;
+  }, run);
 }
 {
   const { blocks, hints } = world([{ height: H, tx: nameSwapped }]);

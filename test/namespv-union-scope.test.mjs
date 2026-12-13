@@ -101,10 +101,9 @@ function capWorld(V, h0, heldPrefix, extra = []) {
   check(`the flag is what refuses: without it the name-scoped replay names H (${who(noFlag.owner)})`, noFlag.verified === true && noFlag.owner === H);
 }
 
-// ── 3. The same flag holds when the union replay fails and each source is replayed alone. A source padding its hints
-// past MAX_HINTS (V's records plus real filler commits) makes the union refuse; the per-source recovery must not then
-// drop the honest source for its own false flag and let the padding source alone verify. Paired: with both sources
-// sufficient the recovery still verifies as before. ──
+// ── 3. A source padding its hints past MAX_HINTS (V's records plus real filler commits) makes the union refuse, and no
+// source's own list answers in its place: unverified, never the padding source's H, with the honest source's false flag
+// or without it (before 0.4.0 a per-server recovery verified H from each list when both were sufficient). ──
 {
   const keyF = "0x" + "33".repeat(32), F = addrFromPriv(keyF).toLowerCase();
   const V = "zzpadded", h0 = V26_HEIGHT + 5000;
@@ -126,7 +125,7 @@ function capWorld(V, h0, heldPrefix, extra = []) {
   check(`setup: the padding source serves 256 hints, the union ${honestV.length + 253} (over MAX_HINTS)`, padded.length === 256 && new Set([...honestV, ...padded].map((x) => x.txid)).size > 256);
   const r = await verifyNameUnion(V, SOURCES, spv, mkFetch({ [PRIMARY]: body(claim(M), honestV, false), [CLARVIS]: body(claim(H), padded, true) }));
   check(`a union over the cap with the honest source's scopedReplaySufficient:false stays unverified (${r.verified}: ${r.reason})`,
-    r.verified === false && /cannot be name-scope-proven/.test(String(r.reason)));
+    r.verified === false && r.addr === undefined && /too many record hints/.test(String(r.reason)));
   // honest pair: a name the chain gives H (no other reservations of H in its history), both sources sufficient
   const W = "zzplain", w0 = h0 + 200;
   const hW = [{ height: w0, tx: commit(W, sH, H, keyH) }, { height: w0 + 1, tx: reveal(W, sH, keyH) }, { height: w0 + 9, tx: finalize(W, sH, keyH) }];
@@ -136,14 +135,13 @@ function capWorld(V, h0, heldPrefix, extra = []) {
   const hW2 = all2.hints.slice(0, 3), pad2 = all2.hints.slice(3, 256), extra2 = all2.hints.slice(256);
   // each source alone is within the cap (5 and 256 hints), their union is not (258)
   const r2 = await verifyNameUnion(W, SOURCES, source(all2.blocks, w0 + 60), mkFetch({ [PRIMARY]: body(claim(H), [...hW2, ...extra2], true), [CLARVIS]: body(claim(H), [...hW2, ...pad2], true) }));
-  check(`honest: both sources sufficient, a union over the cap still recovers H from each source alone (${who(r2.owner)}, recovered ${r2.recovered}, soleSource ${r2.soleSource})`, r2.verified === true && r2.owner === H && r2.recovered === true && r2.soleSource === false);
+  check(`both sources sufficient, a union over the cap: unverified, no list alone answers (${r2.verified}, ${who(r2.owner)}; ${r2.reason})`, r2.verified === false && r2.addr === undefined && /too many record hints/.test(String(r2.reason)));
 }
 
 // ── 4. The same holds for a name sold through a fill. H sells V to M through a taker-bound CSD offer, so the chain
 // owner is M and the replay marks the name viaFill, which the success path refuses. A source that serves H's
 // registration, withholds the offer and the fill and pads with real filler commits makes the union refuse at
-// MAX_HINTS; the per-source recovery must refuse as the success path does instead of dropping the honest source for
-// its viaFill replay and letting the padding source alone verify H. ──
+// MAX_HINTS: unverified, never the padding source's H. ──
 {
   const keyF = "0x" + "33".repeat(32), F = addrFromPriv(keyF).toLowerCase();
   const V = "zzsold", price = 50_000_000n, h0 = 35_000;
@@ -171,14 +169,13 @@ function capWorld(V, h0, heldPrefix, extra = []) {
   const noPad = await union(body(claim(M), honest), body(claim(H), [hint(reg)]));
   check(`clarvis withholds the sale without padding: not verified, viaFill (${noPad.verified}, ${who(noPad.addr)}, viaFill ${noPad.viaFill})`, noPad.verified === false && noPad.viaFill === true);
   const r = await union(body(claim(M), honest), body(claim(H), padded));
-  check(`clarvis pads past the cap and withholds the sale: the success path's viaFill refusal (${r.verified}, ${who(r.addr)}, viaFill ${r.viaFill}, recovered ${r.recovered})`,
-    r.verified === false && r.viaFill === true && r.reason === both.reason);
+  check(`clarvis pads past the cap and leaves out the sale: unverified, never H (${r.verified}, ${who(r.addr)}; ${r.reason})`,
+    r.verified === false && r.addr === undefined && /too many record hints/.test(String(r.reason)));
   const rSwap = await union(body(claim(H), padded), body(claim(M), honest));
-  check(`...whichever source pads (${rSwap.verified}, viaFill ${rSwap.viaFill})`, rSwap.verified === false && rSwap.viaFill === true);
-  // honest sources over the cap together (each within it): the same caution as the success path, not a hint-count error
+  check(`...whichever source pads (${rSwap.verified}, ${who(rSwap.addr)})`, rSwap.verified === false && rSwap.addr === undefined);
+  // two sources over the cap together (each within it): unverified, never a list alone
   const over = await union(body(claim(M), [...honest, ...filler.slice(0, 200).map(hint)]), body(claim(M), [...honest, ...filler.slice(200).map(hint)]));
-  check(`honest: both sources over the cap together get the success path's viaFill caution (${over.verified}, viaFill ${over.viaFill})`,
-    over.verified === false && over.viaFill === true && over.reason === both.reason);
+  check(`both sources over the cap together: unverified (${over.verified}; ${over.reason})`, over.verified === false && over.addr === undefined && /too many record hints/.test(String(over.reason)));
 }
 
 // ── 5. Confirm time. The review verified V from one source while the other was down, and cached that clean

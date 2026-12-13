@@ -1,7 +1,7 @@
 // The attributes of a proven name verdict that decide its line: the disagreement and each of its causes ([A12]), the user's
 // server's place ([A20]), the machines behind it, [A18]'s lift and [A13]'s mark. One function derives them
-// (verdictOf) from one description of who answered what (Answers); the full check over the union, the per-server recovery
-// and the confirm-time skip all take them from it and compute none of them themselves.
+// (verdictOf) from one description of who answered what (Answers); the full check over the union and the confirm-time
+// skip take them from it and compute none of them themselves.
 import { hostList, type Host } from "./sources.js";
 import type { HostCheckState } from "./hostcheck.js";
 import { SPV_NEWEST_HEIGHT } from "./spvnewest.js";
@@ -18,9 +18,9 @@ export type LiftOutcome = "lifted" | "disagree" | "none";
  *  were no part of the proof), and its host's check against the held chain (null when unchecked or unlisted). */
 export interface Answer { result: SourceResult; used: ReadonlySet<string>; check: HostCheckState }
 /** Who answered what for one proven address. The flags are fetchNameUnion's: one txid at two heights (`conflict`), a 404
- *  beside a record list (`existenceDisagree`), a hint below the names floor (`belowFloor`). `recovered`: a per-server
- *  recovery, `unproven` when a usable source's own records did not prove the winner. `hinted`: the highest unioned
- *  record's height when the proof read fewer (a recovery), for [A13]. `served`: the default hosts' /resolve answers read
+ *  beside a record list (`existenceDisagree`), a hint below the names floor (`belowFloor`). `recovered`: the proof dropped
+ *  hints the chain refutes, `unproven` when a usable source listed one. `hinted`: the highest listed record's height
+ *  when the proof read fewer (a recovered result), for [A13]. `served`: the default hosts' /resolve answers read
  *  while the name was looked up (names.ts passes the user's server's own answer only beside a default's that differs,
  *  with it first), each a party's claim like a name
  *  history's (one rule for both routes): one naming another address is
@@ -37,7 +37,7 @@ export interface Answers {
   served?: readonly Served[];
 }
 /** Each cause of a disagreement: a claim of another address (`claim`), a host off the held chain below the holding
- *  (`offAbove`), and the fetch's and the recovery's flags. */
+ *  (`offAbove`), and the fetch's and the dropped hints' flags. */
 export interface Causes { claim: boolean; offAbove: boolean; conflict: boolean; existence: boolean; belowFloor: boolean; unproven: boolean }
 export interface NameVerdict {
   disagree: boolean;

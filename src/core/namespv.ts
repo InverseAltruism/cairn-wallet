@@ -32,7 +32,7 @@
 // keeps a loud caution for high-value sends; the COMPLETENESS cure is verifyNameUnion below, the union of
 // several sources' hints (sources one operator runs are not independent). Everything here fails CLOSED: any gap,
 // mismatch, or error returns verified:false with a reason; never a false pass against FABRICATION.
-import { rpcTxToTx, txid as ctxid, resolve, parseRecord, isNameGive, nameCommit, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord, type Tx } from "../vendor/cairnx-spv.js";
+import { rpcTxToTx, txid as ctxid, parseRecord, isNameGive, nameCommit, verifyLinkedRecords, serializeHeader, deserializeHeader, HEADER_BYTES, type BlockHeader, type CairnXRecord, type Tx } from "../vendor/cairnx-spv.js";
 import { sortHintPairs, type HintPair } from "./namecache.js";
 import { SPV_ANCHORS, SPV_CHUNK, SPV_FLOOR } from "./spvanchors.js";
 import { ChunkLru, chunkAcquirer, chunkOf, chunkSpec, FIRST_CHUNK, nextReplaced, readReplaced, replacedFact, REPLACED_DEPTH, REPLACED_SPAN, type ChunkSpec, type HeaderStore, type ReplacedFact, type StoreWrite } from "./headerstore.js";
@@ -40,14 +40,15 @@ import { heightOf } from "./chainbound.js";
 import { readPin, walkToPin, latestTimeHolds, pinOf, type PinSlot } from "./spvpin.js";
 import { checkSeals, noSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
-import { bindBlock, bindSigner, bodyAltered, sourceH, toChainEvent, type BlockRead, type ChainEvent, type Taken } from "./spvbind.js";
+import { bindBlock, bindSigner, bodyAltered, FeeUnproven, proofReader, provenFees, sourceH, toChainEvent, withFee, type BlockBind, type BlockRead, type ChainEvent, type ProofReader, type Taken } from "./spvbind.js";
+import { resolveAt, type HSource } from "./folds.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { BLOCK_CAP_BYTES, csdClient, following, netFetch, netFetchUntil, NetError, StatusError, type NetFetch } from "./net.js";
 import { askHosts, mainNotWorking, nameRouteNotFound, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
 import { DEFAULT_RPC, FAMILIES, RPC_PATH, hostList, isLoopbackUrl, routeOf, serving, type Host } from "./sources.js";
 import type { HostChecks } from "./hostcheck.js";
 import { patchRuleH, type HostCheckState, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
-import { answersOf, askLift, groupOf, machinesOf, marksOf, routeKey, usedBy, verdictOf, type Answers, type LiftOutcome, type NameParty, type Served, type UserAlone } from "./nameverdict.js";
+import { answersOf, askLift, claimsAddr, groupOf, machinesOf, marksOf, routeKey, usedBy, verdictOf, type Answers, type LiftOutcome, type NameParty, type Served, type UserAlone } from "./nameverdict.js";
 
 
 export interface NameVerification {
@@ -97,17 +98,14 @@ export interface NameVerification {
   // a name-scoped replay proves (not a fill, no source reporting the replay insufficient). `viaFill` is set there when
   // that holding came through a fill.
   lastAddr?: string;
-  // NS-1 (HIGH, RESIDUAL; not a closed defense): true when the union failed and only ONE source solo-
-  // recovered the winner, so a lone (possibly hostile) source alone decided the send target; NOT
-  // corroborated by another source. Surfaced so the badge stops asserting multi-source "chain-verified"; the
-  // send still goes to the PROVEN winner (vetoing would drop back to the resolver-served address = the B5e
-  // single-source DoS/trust regression). Real closure remains a genuinely-independent second source.
+  // With `recovered`: fewer than two sources' records were all proven (a source that listed a refuted record counts
+  // for no party), so the address is not corroborated; the send still goes to the proven address.
   soleSource?: boolean;
-  // 0.2.70: true only on the M12 solo-recovery path. Confirm-time hint-set skip must NEVER
-  // cache or skip merkle when this is set (advisor 2.4). Absent on a clean union success.
+  // True when the proof left out records the chain refutes. Such a result is never cached and the confirm-time skip
+  // never reuses it. Absent on a clean union success.
   recovered?: boolean;
   // Sorted (txid, height) pairs of the unioned hints that produced this verdict. Present on a
-  // clean union success so the wallet can cache them for confirm-time skip. Omitted on M12.
+  // clean union success so the wallet can cache them for confirm-time skip. Omitted with `recovered`.
   hintPairs?: { txid: string; height: number }[];
   /** With `hintPairs`: the txids of the name's events the proof used (lower case); the confirm-time skip judges each
    *  source's records by them. */
@@ -140,6 +138,12 @@ export interface NameUnionFetch {
   scopeInsufficient: boolean;
 }
 
+/** A hint's place: its txid (lower case) and height. */
+const placeOf = (h: NameHint): string => `${String(h.txid).toLowerCase()}@${Number(h.height)}`;
+/** Whether any of the dropped `places` (placeOf) names a txid that is none of the records the proof `used`: the txid is
+ *  cut at the last "@", since a server's txid text can hold one. */
+const lost = (places: readonly string[], used: ReadonlySet<string>): boolean => places.some((p) => !used.has(p.slice(0, p.lastIndexOf("@")))); // MUTATE_LOST_ONLY MUTATE_LOST_LAST
+
 /** Fetch + union name-history hints (no merkle). Shared by verifyNameUnion and confirm-time skip. */
 export async function fetchNameUnion(name: string, sources: ResolverSource[], fetchImpl: NetFetch = foregroundFetch): Promise<NameUnionFetch> {
   const seen = new Set<string>();
@@ -151,7 +155,7 @@ export async function fetchNameUnion(name: string, sources: ResolverSource[], fe
   // in source order, as the union and the recovery read them
   const fetched = "parties" in d ? [...d.parties].sort((a, b) => asked.indexOf(a.host) - asked.indexOf(b.host)).map((p) => p.value) : [];
   // No header below the names floor is stored or fetched, so such a hint cannot be proven. It is dropped rather
-  // than refused: a refusal would let one source push every verify into per-source recovery.
+  // than refused: a refusal would let one source leave every lookup unverified.
   let belowFloor = false;
   const results = fetched.map((r) => {
     const kept = r.hints.filter((h) => !(Number.isInteger(Number(h.height)) && Number(h.height) < SPV_FLOOR.height));
@@ -161,15 +165,19 @@ export async function fetchNameUnion(name: string, sources: ResolverSource[], fe
   });
   const usable = results.filter((r) => r.ok && r.hints.length > 0);
   const existenceDisagree = results.some((r) => r.unregistered);
-  const byTxid = new Map<string, NameHint>();
+  // The union is by txid and height: a txid two servers place at different heights is kept at both, and the proof
+  // refutes the one that is not there (replayName).
+  const byPlace = new Map<string, NameHint>(), heightOfTxid = new Map<string, number>();
   let conflict = false;
   for (const r of usable) for (const h of r.hints) {
-    const k = String(h.txid).toLowerCase();
-    const prev = byTxid.get(k);
-    if (prev) { if (Number(prev.height) !== Number(h.height)) conflict = true; }
-    else byTxid.set(k, h);
+    const t = String(h.txid).toLowerCase(), at = Number(h.height);
+    const first = heightOfTxid.get(t);
+    if (first === undefined) heightOfTxid.set(t, at);
+    else if (first !== at) conflict = true;
+    const place = placeOf(h);
+    if (!byPlace.has(place)) byPlace.set(place, h); // MUTATE_UNION_BY_PLACE
   }
-  const hints = [...byTxid.values()];
+  const hints = [...byPlace.values()];
   const scopeInsufficient = usable.some((r) => r.scopedReplaySufficient === false);
   // a party whose machine is not named counts as no second machine
   const named = new Set(usable.map((r) => r.machine).filter(Boolean)).size; // MUTATE_MACHINE_EMPTY
@@ -191,8 +199,7 @@ export interface SpvSource extends Partial<HostChecks> {
   // `servedTip`: the node tip this call read, unfloored (absent when unknown); a caller that needs burial to the tip
   // compares the verified tip with it (fillspv.ts).
   // A source the wallet dropped rejects a call it has not answered whose height lies above its verified tip.
-  // `tipHost`: the host whose answer gave `nodeTip`; absent when the tip is unknown or came from a node on this computer.
-  prepare(maxEventHeight: number): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number; tipKnown?: boolean; servedTip?: number; tipHost?: Host }>;
+  prepare(maxEventHeight: number): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number; tipKnown?: boolean; servedTip?: number }>;
   // The PoW-VERIFIED merkle root and version for `height` + that block's /block response body as text. THROWS if it
   // cannot verify.
   blockAt(height: number): Promise<BlockRead>;
@@ -225,6 +232,9 @@ export interface SpvSource extends Partial<HostChecks> {
   /** A read of memory only: the held blocks a recent adoption replaced when `height` lies above its fork and the
    *  verified tip below its `until` (core/headerstore.ts ReplacedFact), else null. */
   recentlyReplaced?(height: number): number | null;
+  /** The newest height no reorg can replace: the release table's newest entry, whose headers the table pins. Absent on a
+   *  source with no table, where only depth settles a block. */
+  readonly settledTo?: number;
   /** Rule H's comparison of the default hosts' headers with the held chain, once per unlock (Wallet.syncSpv); once
    *  `stop` is aborted it starts no request and writes no host. */
   compareHosts?(stop?: AbortSignal): Promise<void>;
@@ -237,22 +247,23 @@ const CONF_BUFFER = 12;
 const fail = (reason: string): NameVerification => ({ verified: false, reason });
 
 // Core SPV replay (no claim gate): SPV-verify `hints` against the chain and recompute the name's (owner,addr)
-// via the AUDITED resolver. Shared by the single-source verifyName and the multi-source verifyNameUnion.
+// via the AUDITED resolver.
 type Replay =
-  // `used`: the txids (lower case) of the name's events the replay read (usedOf).
-  | { ok: true; owner: string; addr: string; via: "nset" | "owner"; depth: number; viaFill: boolean; completedAt: number; used: string[] }
+  // `used`: the txids (lower case) of the name's events the replay read (usedOf). `refuted`: the places (placeOf) of
+  // the hints dropped.
+  | { ok: true; refuted: string[]; owner: string; addr: string; via: "nset" | "owner"; depth: number; viaFill: boolean; completedAt: number; used: string[] }
   // A lease-lapse failure carries `lapsed`, whether it holds at a verified height (`verifiedCorroborated`: the
   // verified header tip; `floorCorroborated`: the persisted floor), the last holding's address and whether that
   // holding came through a fill (`viaFill`, then no address), and the txids the replay read of the name's history
   // (`used`). Other failures leave them unset.
-  // `short`: the replay stopped on a read the wallet could not make (the sync threw, a record lies above the verified tip
-  // at or below the served tip or the tip was unknown, a block read threw or its body did not bind to the verified
-  // header, a spent coin could not be read), not on a record the chain refutes.
-  | { ok: false; reason: string; lapsed?: boolean; floorCorroborated?: boolean; verifiedCorroborated?: boolean; lastAddr?: string; viaFill?: boolean; short?: boolean; used?: string[] };
-// Cap the hinted records one replay will SPV-prove (L8 / HINTDOS): each hint also costs a prevout fetch (H3), so an
-// unbounded attacker-chosen hint list could fan out into many round-trips. A real name has a handful of records; 256
-// is far above any honest history. The cap is per replay: verifyNameUnion's per-source recovery replays each source's
-// own list after the union replay, so one verification proves at most the cap per source plus the union's.
+  // `short`: the replay stopped on a read the wallet could not make (the sync threw, a record lies above the verified
+  // tip, a block read threw or its body did not bind to the verified header, a spent coin could not be read), not on a
+  // record the chain refutes. `spent`: short on the lookup's fee read
+  // budget, which asking again in the same lookup cannot help; the next lookup continues from the kept sources.
+  | { ok: false; reason: string; lapsed?: boolean; floorCorroborated?: boolean; verifiedCorroborated?: boolean; lastAddr?: string; viaFill?: boolean; short?: boolean; spent?: boolean; used?: string[]; refuted?: string[] };
+// Cap the blocks and the records one lookup will SPV-prove (L8 / HINTDOS): each block is a read and each record found
+// in its block a coin read, so an attacker-chosen hint list cannot fan out. A real name has a handful of records; 256
+// is far above any honest history.
 const MAX_HINTS = 256;
 
 // The .csd name a cairnx record is about; null for a record about no name (a commit, a token record, a bare or
@@ -288,10 +299,11 @@ const NAME_HISTORY: ReadonlySet<string> = new Set(["name", "nfinalize", "nxfer",
 /** The txids of the replay set that the name's resolution rests on: its history records (NAME_HISTORY) and the commit
  *  that matches one of its salted records (`nameCommit` of the name, that salt and that record's signer), the earliest
  *  of that hash: the replay keys commits by hash and keeps the earliest (vendor/cairnx-spv.js applyNcommit), so a later
- *  copy of the hash, by any key, changes nothing. No attest: the replay reads attests for offers, fclaims and bids only
- *  (applyAttest), so an attest on a name's record changes nothing about it. The record table:
- *  test/name-verdict-derive.test.mjs section 6d. */
-export function usedOf(name: string, scoped: readonly ChainEvent[]): string[] {
+ *  copy of the hash, by any key, changes nothing. From H (`pqHeight`) a commit that paid under the minimum is refused
+ *  before that, so when the earliest is from H every copy from H counts. No attest: the replay reads attests for
+ *  offers, fclaims and bids only (applyAttest), so an attest on a name's record changes nothing about it. The record
+ *  table: test/name-verdict-derive.test.mjs section 6d. */
+export function usedOf(name: string, scoped: readonly ChainEvent[], pqHeight: number | null = null): string[] {
   const proposes = scoped.flatMap((e) => (e.kind === "propose" ? [{ e, rec: parseRecord(e.uri, e.payloadHash) }] : []));
   const own = proposes.filter(({ rec }) => rec !== null && NAME_HISTORY.has(rec.t) && (rec as { name?: unknown }).name === name); // MUTATE_NAME_HISTORY
   const commits = new Set(own.flatMap(({ e, rec }) => {
@@ -305,110 +317,178 @@ export function usedOf(name: string, scoped: readonly ChainEvent[]): string[] {
     const prev = earliest.get(hash)?.e;
     if (!prev || p.e.height < prev.height || (p.e.height === prev.height && p.e.pos < prev.pos)) earliest.set(hash, p); // MUTATE_COMMIT_EARLIEST
   }
-  const matched = [...earliest.values()];
+  const fromH = (h: number) => pqHeight !== null && h >= pqHeight;
+  const matched = proposes.filter((p) => {
+    const first = p.rec?.t === "ncommit" ? earliest.get(String(p.rec.commit).toLowerCase()) : undefined;
+    return first !== undefined && (first === p || (fromH(first.e.height) && fromH(p.e.height))); // MUTATE_COMMIT_FROM_H
+  });
   return [...own, ...matched].map(({ e }) => e.id); // MUTATE_USED_SCOPED
 }
 
 /** The lowest event height at which the vendored resolver, over the events up to it, already holds the name's current
  *  holding: a record that is not pending with the same `claimId` and `effectiveHeight` (the resolver sets both once per
  *  holding: the claim, a recapture or a fill; a transfer, an nset or a renewal keeps them). That event completed the
- *  holding. Found with the vendored rules alone; a record without either field gives the highest event height, which
- *  only moves the result up. */
-export function completingHeight(name: string, scoped: ChainEvent[], rec: { claimId?: unknown; effectiveHeight?: unknown }, tip: number): number {
+ *  holding. Found with the vendored rules alone, under the H `at` names; a record without either field gives the highest
+ *  event height, which only moves the result up. */
+export function completingHeight(name: string, scoped: ChainEvent[], rec: { claimId?: unknown; effectiveHeight?: unknown }, tip: number, at: HSource): number {
   const heights = [...new Set(scoped.map((e) => e.height))].sort((a, b) => a - b);
   const last = heights.at(-1) ?? 0;
   if (typeof rec.claimId !== "string" || typeof rec.effectiveHeight !== "number") return last;
   for (const h of heights) {
     if (h < rec.effectiveHeight) continue;
-    const names = resolve(scoped.filter((e) => e.height <= h), tip).names;
+    const names = resolveAt(at, scoped.filter((e) => e.height <= h), tip).names;
     const r = Object.hasOwn(names, name) ? (names[name] as { claimId?: unknown; effectiveHeight?: unknown; pending?: unknown }) : undefined;
     if (r && !r.pending && r.claimId === rec.claimId && r.effectiveHeight === rec.effectiveHeight) return h;
   }
   return last;
 }
 
-async function replayName(name: string, hints: NameHint[], src: SpvSource): Promise<Replay> {
+/** One lookup's reads (verifyNameUnion), shared by the union's proof and its retries: the reader (its H, the sources
+ *  it read, its fee read budget) and the blocks bound with every wanted record's author, by height with the verified
+ *  header's hash they were bound under (null on a source that reads no hashes), so none is bound twice on one chain. */
+type Lookup = { proof: SpvSource & ProofReader; blocks: Map<number, { bind: Extract<BlockBind, { ok: true }>; hash: string | null }> };
+const lookupOf = (src: SpvSource): Lookup => ({ proof: proofReader(src), blocks: new Map() });
+
+// The name proof over every server's listed records. A hint the chain refutes is dropped and the rest is proven:
+//   refuted: a height that is not a block height; a txid not in the bound block of its height where no reorg can
+//   replace that block (at or below the table's newest entry, or more than REPLACED_DEPTH below the verified tip), or
+//   one found at another listed place; a record whose author does not bind for a reason other than its coin not being
+//   read or its body being altered (a coinbase or no input); a transaction that is not a cairnx record.
+//   unread (`short`, the lookup ends unverified): any height above the verified tip (no header proves a block there
+//   holds nothing, and a node's tip is its own claim), a txid in no listed place whose listed block a reorg can still
+//   replace (a record that may have moved since the servers read it: test/name-union-resolved.test.mjs (12)), a block
+//   that could not be read or bound, a record's coin not read, a body every host altered, a fee not proven.
+// Bounded: at most MAX_HINTS distinct heights (blocks) and MAX_HINTS records found in their blocks (coins); more is
+// unverified, never a subset (test/name-union-resolved.test.mjs).
+async function replayName(name: string, hints: NameHint[], src: SpvSource, look: Lookup = lookupOf(src)): Promise<Replay> {
+  const { proof } = look;
   if (!Array.isArray(hints) || hints.length === 0) return { ok: false, reason: "no on-chain records were offered for this name" };
-  if (hints.length > MAX_HINTS) return { ok: false, reason: `too many record hints for one name (>${MAX_HINTS}); refusing` };
   // group hinted txids by block height; verify each block ONCE against its PoW-committed merkle root
   const byHeight = new Map<number, NameHint[]>();
   let maxHeight = 0;
+  const refuted: string[] = [], refute = (h: NameHint) => refuted.push(placeOf(h));
   for (const h of hints) {
     const height = Number(h.height);
-    if (!Number.isInteger(height) || height < 0) return { ok: false, reason: "a record hint has an invalid height" };
+    if (!Number.isInteger(height) || height < 0) { refute(h); continue; } // MUTATE_REFUTE_HEIGHT
     (byHeight.get(height) ?? byHeight.set(height, []).get(height)!).push(h);
     if (height > maxHeight) maxHeight = height;
   }
+  const tooMany = `too many record hints for one name (>${MAX_HINTS}); refusing`;
+  if (byHeight.size > MAX_HINTS) return { ok: false, reason: tooMany }; // MUTATE_HEIGHT_CAP
+  if (byHeight.size === 0) return { ok: false, reason: "no on-chain records were offered for this name" };
   let prepared: Awaited<ReturnType<SpvSource["prepare"]>>;
   try { prepared = await src.prepare(maxHeight); }
   catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
-  const { verifiedTip, nodeTip, floorTip, tipKnown, servedTip, tipHost } = prepared;
-  if (maxHeight > verifiedTip) {
-    // A record above the main host's tip is a hint no header can back yet, so the per-server recovery still answers it.
-    // Above a tip another host gave (`tipHost` not the main host) it may be a record that host's node has not reached:
-    // short, so no server's older records prove a holder over it (test/spv-lagging-tip.test.mjs). A node on this
-    // computer gives no `tipHost` and is its own main host; an unknown tip is short already.
-    const short = tipKnown === false || (servedTip !== undefined && maxHeight <= servedTip) || tipHost?.clearsMarks === false; // MUTATE_OTHER_TIP_SHORT
-    return { ok: false, short, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` };
-  }
+  const { verifiedTip, nodeTip, floorTip } = prepared;
+  // A record above the verified tip is unread whoever lists it, so no older records prove a holder over it
+  // (test/name-above-tip.test.mjs, test/spv-lagging-tip.test.mjs).
+  if (maxHeight > verifiedTip) return { ok: false, short: true, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` }; // MUTATE_ABOVE_TIP_SHORT
   const lapseTip = Math.max(verifiedTip, heightOf(nodeTip));
+  const settled = (height: number) => height <= (src.settledTo ?? -1) || verifiedTip - height > REPLACED_DEPTH; // MUTATE_ABSENT_SETTLED
 
-  const events: ChainEvent[] = [];
+  const events: { ev: ChainEvent; tx: Tx }[] = [];
+  let found = 0;
+  const foundIds = new Set<string>(), unsettled: NameHint[] = [];
   for (const [height, hs] of byHeight) {
     // FULL-block bind of the body the node serves for the verified header's hash; the hint names only the height. A body
     // that does not bind (another root, a field not as the node writes it, a repeated txid) is a block the wallet asked
     // for and did not get, so it is short like a failed read (test/namespv-union-short.test.mjs 10).
+    const want = hs.map((h) => String(h.txid).toLowerCase());
+    // A bind is kept with the verified header's hash it was made under: a retry whose sync adopted another chain at
+    // this height binds the block again (test/name-union-resolved.test.mjs (13)).
+    const hash = (await src.hashAt?.(height)) ?? null;
+    const kept = look.blocks.get(height);
+    const held = kept && kept.hash === hash ? kept.bind : undefined; // MUTATE_MEMO_HASH
     let bound: Awaited<ReturnType<typeof bindBlock>>;
-    try { bound = await bindBlock(src, height, hs.map((h) => String(h.txid))); }
-    catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
-    if (!bound.ok) return { ok: false, short: true, reason: bound.reason }; // MUTATE_BIND_SHORT
-    const { ids, rebuilt } = bound;
+    // A bind is reused only with every wanted record's author decided: one whose coin was not read, or whose body the
+    // host altered, is bound again.
+    const authored = (b: Extract<BlockBind, { ok: true }>) => want.every((t) => {
+      const pos = b.at.get(t), a = b.signers.get(t), tx = pos === undefined ? undefined : b.rebuilt[pos];
+      if (pos === undefined) return true;
+      return a !== undefined && tx !== undefined && (a.ok || a.kind !== "no-prevout") && !bodyAltered(tx, a); // MUTATE_MEMO_ALTERED
+    });
+    if (held && authored(held)) bound = held; // MUTATE_BLOCK_MEMO
+    else {
+      try { bound = await bindBlock(proof, height, want, MAX_HINTS - found + 1); }
+      catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
+      if (!bound.ok) return { ok: false, short: true, reason: bound.reason }; // MUTATE_BIND_SHORT
+      // Kept only when the header did not change during the bind, so a bind is never filed under another chain's hash.
+      if (authored(bound) && ((await src.hashAt?.(height)) ?? null) === hash) look.blocks.set(height, { bind: bound, hash }); // MUTATE_MEMO_OK_ONLY MUTATE_MEMO_AFTER
+    }
+    const { ids, rebuilt, at } = bound;
+    found += new Set(want.filter((t) => at.has(t))).size;
+    if (found > MAX_HINTS) return { ok: false, reason: tooMany }; // MUTATE_FOUND_CAP
     for (const hint of hs) {
-      const pos = ids.findIndex((x) => x.toLowerCase() === String(hint.txid).toLowerCase());
-      if (pos < 0) return { ok: false, reason: `record ${hint.txid} is not in verified block ${height}` };
+      const pos = at.get(String(hint.txid).toLowerCase()) ?? -1;
+      if (pos < 0) {
+        if (settled(height)) refute(hint); // MUTATE_REFUTE_ABSENT
+        else unsettled.push(hint);
+        continue;
+      }
+      foundIds.add(String(hint.txid).toLowerCase());
       const tx = rebuilt[pos], id = ids[pos];   // ids is rebuilt.map(ctxid): a found id has its body
       if (!tx || id === undefined) throw new Error(`block ${height}: no rebuilt body for ${hint.txid}`);
       // NSPV-SIGSUB-1 (H3): the signer must own the coin the record spends; each refusal keeps its own reason. A
       // signer only an altered body gives (bodyAltered) is a block the wallet asked for and did not get from any host,
       // so it is short (test/spv-body-hosts.test.mjs).
-      const author = bound.signers.get(id.toLowerCase()) ?? await bindSigner(tx, src, height);
+      const author = bound.signers.get(id.toLowerCase()) ?? await bindSigner(tx, proof, height);
       if (!author.ok) {
         const why = author.kind === "unsigned" ? "couldn't be authenticated (not a signed cairnx record)"
           : author.kind === "no-input" ? "has no spendable authenticating input"
           : "signer does not own the coin it spends (rejected possible scriptSig substitution)";
-        return { ok: false, short: author.kind === "no-prevout" || bodyAltered(tx, author), reason: `record ${hint.txid} ${why}` }; // MUTATE_ALTERED_SHORT
+        if (author.kind === "no-prevout" || bodyAltered(tx, author)) return { ok: false, short: true, reason: `record ${hint.txid} ${why}` }; // MUTATE_ALTERED_SHORT
+        refute(hint); continue; // MUTATE_REFUTE_AUTHOR
       }
       const ev = toChainEvent(tx, id, height, pos, author.signer);
       // A Propose maps to no event only in another application domain: the resolver never sees it, so it is
       // skipped like the noise it is and the other records still replay.
       if (!ev && tx.app?.type === "Propose") continue;
-      if (!ev) return { ok: false, reason: `record ${hint.txid} is not a cairnx app record` };
-      events.push(ev);
+      if (!ev) { refute(hint); continue; } // MUTATE_REFUTE_NOT_CAIRNX
+      events.push({ ev, tx });
     }
+  }
+  for (const hint of unsettled) {
+    if (!foundIds.has(String(hint.txid).toLowerCase())) return { ok: false, short: true, reason: `record ${hint.txid} is not in verified block ${hint.height}, which a reorg can still replace` }; // MUTATE_ABSENT_ELSEWHERE
+    refute(hint);
+  }
+  // From H the resolver decides an event only on its proven fee, so each event of the scoped set carries it. One that
+  // does not prove (a source not served, the fee budget spent) is a read the wallet could not make: short, so no
+  // server's subset without that record answers for it (test/spv-fee-from-h.test.mjs).
+  const inScope = new Set(nameScopedEvents(name, events.map((e) => e.ev)));
+  const kept = events.filter((e) => inScope.has(e.ev));
+  let fees: (string | undefined)[];
+  try { fees = await provenFees(kept.map((e) => ({ tx: e.tx, height: e.ev.height })), proof); }
+  catch (e) {
+    if (!(e instanceof FeeUnproven)) throw e;
+    return { ok: false, short: true, spent: !e.again, reason: `couldn't verify on-chain (fail-closed): the fee of a record from H could not be proven (${e.message})` }; // MUTATE_FEE_SHORT
   }
   // Replay the AUDITED resolver over ONLY the verified events of this name. `lapseTip` (≥ the node-reported chain
   // tip, monotonic-floored) drives the lease-lapse epoch fail-closed.
-  const scoped = nameScopedEvents(name, events);
-  const state = resolve(scoped, lapseTip);
+  const scoped = kept.map((e, i) => withFee(e.ev, fees[i]));
+  const state = resolveAt(proof, scoped, lapseTip);
   // An own property only: `names` is a plain object, so a name such as "constructor" would read a built-in.
   const rec = Object.hasOwn(state.names, name) ? state.names[name] : undefined;
   if (!rec) return { ok: false, reason: "the verified records don't establish ownership of this name" };
   if (rec.expired) {
     // The vendored resolver re-run at a verified height says whether the lease is over there too; expired only at
     // the served tip, the caller cautions instead of refusing.
-    const expiredAt = (h: number) => { const n = resolve(scoped, h).names; return Object.hasOwn(n, name) && n[name]?.expired === true; };
+    const expiredAt = (h: number) => { const n = resolveAt(proof, scoped, h).names; return Object.hasOwn(n, name) && n[name]?.expired === true; };
     const floor = heightOf(floorTip);
     const floorCorroborated = floor > 0 && expiredAt(floor);
     const verifiedCorroborated = expiredAt(verifiedTip);
     const lastAddr = rec.viaFill ? undefined : String(rec.addr ?? rec.owner).toLowerCase();
-    return { ok: false, lapsed: true, floorCorroborated, verifiedCorroborated, lastAddr, viaFill: !!rec.viaFill, used: usedOf(name, scoped), reason: `${name}.csd lease has lapsed (per the chain); refusing to send` };
+    return { ok: false, lapsed: true, floorCorroborated, verifiedCorroborated, lastAddr, viaFill: !!rec.viaFill, used: usedOf(name, scoped, proof.pqHeight), refuted, reason: `${name}.csd lease has lapsed (per the chain); refusing to send` };
   }
   // v2.5: a `pending` reservation is a payment-free registration/recapture reserve that has NOT been finalized:
   // it confers no address and is not an owned name yet. Fail CLOSED (never resolve it to the owner) so a name
   // that is only reserved, or whose promoting `nfinalize` is being withheld from the hint set, can never be a
   // send target. A finalized name is not pending (nfinalize clears the flag), so this only blocks true reserves.
   if (rec.pending) return { ok: false, reason: `${name}.csd is a reservation that has not been finalized on-chain yet; refusing to send` };
-  return { ok: true, owner: String(rec.owner).toLowerCase(), addr: String(rec.addr ?? rec.owner).toLowerCase(), via: rec.addr ? "nset" : "owner", depth: Math.max(0, verifiedTip - maxHeight + 1), viaFill: !!rec.viaFill, completedAt: completingHeight(name, scoped, rec as { claimId?: unknown; effectiveHeight?: unknown }, lapseTip), used: usedOf(name, scoped) };
+  // The depth is the newest listed record the proof kept: a refuted hint's height says nothing of the name.
+  const dropped = new Set(refuted);
+  let top = 0;
+  for (const [height, hs] of byHeight) if (height > top && hs.some((h) => !dropped.has(placeOf(h)))) top = height; // MUTATE_DEPTH_KEPT
+  return { ok: true, refuted, owner: String(rec.owner).toLowerCase(), addr: String(rec.addr ?? rec.owner).toLowerCase(), via: rec.addr ? "nset" : "owner", depth: Math.max(0, verifiedTip - top + 1), viaFill: !!rec.viaFill, completedAt: completingHeight(name, scoped, rec as { claimId?: unknown; effectiveHeight?: unknown }, lapseTip, proof), used: usedOf(name, scoped, proof.pqHeight) };
 }
 
 // D2 (register §3, 2026-09-12): the single-source verifyName twin is DELETED. It had zero production
@@ -479,21 +559,19 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
     // scopedReplaySufficient gates below; those are computed from OUR verified events, not a served flag.
     // So: replay, serve ONLY the proven winner, and carry the 404 as a `disagree` flag for the UI badge.
     // A throw here is a failed replay like any other, so the outer catch does not abort the verify.
-    const whole = (): Promise<Replay> => replayName(name, hints, src).catch((e) => ({ ok: false as const, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }));
-    // One rule: a read the wallet could not make (`short`) is never answered by one server's subset. The union replay
-    // is tried again as a whole, once per usable source when more than one is usable; the per-server recovery below
-    // runs only after a failure that is not short, and a server's own replay that is short ends it unverified
-    // (test/namespv-union-short.test.mjs, test/namespv-union-throw.test.mjs).
+    // One lookup: its reader and its bound blocks are shared by the union's proofs.
+    const look = lookupOf(src);
+    const whole = (): Promise<Replay> => replayName(name, hints, src, look).catch((e) => ({ ok: false as const, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }));
+    // One rule: only the proof over every server's records answers, less the hints the chain refutes (replayName); a
+    // read the wallet could not make (`short`) leaves the name unverified. The union proof is tried again as a whole,
+    // once per usable source when more than one is usable (test/namespv-union-short.test.mjs,
+    // test/namespv-union-throw.test.mjs, test/name-union-resolved.test.mjs, test/spv-fee-from-h.test.mjs).
     let rep: Replay = await whole();
-    for (let i = 0; !rep.ok && rep.short && usable.length > 1 && i < usable.length && !src.dropped?.(); i++) rep = await whole(); // MUTATE_SHORT_RETRY
+    for (let i = 0; !rep.ok && rep.short && !rep.spent && usable.length > 1 && i < usable.length && !src.dropped?.(); i++) rep = await whole(); // MUTATE_SHORT_RETRY MUTATE_SPENT_NO_RETRY
     if (!rep.ok) {
-      // A source the wallet dropped answers only at heights it had verified, so a server's subset that fits below its
-      // tip would replay to an older holding while the union's records above it go unread: no per-server recovery
-      // runs on it, and the caller asks the current source (names.ts verifyName).
+      // A source the wallet dropped answers only at heights it had verified; the caller asks the current source
+      // (names.ts verifyName).
       if (src.dropped?.()) return { ...fail(rep.reason), sources: machines, disagree: false }; // MUTATE_UNION_DROP
-      // A replay still short runs no per-server recovery either: a server's subset that lacks the unread record would
-      // prove an older holding. The caller shows the served address unverified.
-      if (rep.short) return { ...fail(rep.reason), sources: machines, disagree: false }; // MUTATE_UNION_SHORT
       // A lapse refuses only when both hold: the lease is over at a height the wallet verified (its header tip or the
       // kept floor), so a served tip cannot make it; and 0.3.4's corroboration (two machines whose records of the name's
       // history the replay read, as a verdict counts them, or the floor), since one source can withhold a renewal or a
@@ -502,64 +580,23 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
       if (rep.lapsed) {
         const atVerifiedHeight = rep.verifiedCorroborated === true || rep.floorCorroborated === true;
         const read = new Set(rep.used ?? []);
-        const answers = answersOf(results, (r) => usedBy(r, read), src);
+        // As on a verified result, a server that listed a place the chain refutes counts for no party, and a dropped txid
+        // the proof did not use (`lost`) can be the renewal itself, so no refusal rests on the lists then
+        // (test/name-union-resolved.test.mjs (15)).
+        const dropped = new Set(rep.refuted ?? []);
+        const answers = answersOf(results, (r) => (r.hints.some((h) => dropped.has(placeOf(h))) ? new Set<string>() : usedBy(r, read)), src); // MUTATE_LAPSE_REFUTER
+        const lostDrop = lost(rep.refuted ?? [], read); // MUTATE_LAPSE_LOST
         const corroborated = machinesOf(answers) >= 2 || rep.floorCorroborated === true; // MUTATE_LAPSE_MACHINES
-        const confident = atVerifiedHeight && corroborated;
+        const confident = atVerifiedHeight && corroborated && !lostDrop;
         if (confident) return { ...fail(rep.reason), sources: machines, disagree: false, lapsed: true };
         // A source reporting the replay insufficient leaves no proven address: the caller shows the served one, unverified.
         const lastAddr = !scopeInsufficient && rep.lastAddr ? { lastAddr: rep.lastAddr } : {};
         // the last holding's address rests on the user's server alone when it answered (the fallback), as the derivation gives it
         const alone = lastAddr.lastAddr ? verdictOf({ answers, conflict, existenceDisagree, belowFloor }, lastAddr.lastAddr, 0, src).userAlone : undefined; // MUTATE_LAPSE_ALONE
-        const why = atVerifiedHeight ? "its lease ends at or below the headers the wallet verified, but only one name source answered and it could leave out a renewal"
-          : "its lease ends below the served tip, above the headers the wallet verified";
+        const why = !atVerifiedHeight ? "its lease ends below the served tip, above the headers the wallet verified"
+          : lostDrop ? "its lease ends at or below the headers the wallet verified, but a name source listed a record that is not where it said, which could be a renewal"
+          : "its lease ends at or below the headers the wallet verified, but the records of only one name source back it, and that source could leave out a renewal";
         return { ...fail(`${name}.csd may have lapsed: ${why}`), sources: machines, disagree: false, lapsed: false, lapseUnconfirmed: true, viaFill: rep.viaFill === true, ...lastAddr, ...(alone ? { userAlone: alone } : {}) };
-      }
-      // M12 (B5e): the UNIONED replay failed. A single hostile source can poison the combined hint set
-      // with ONE junk hint (a txid not in its claimed block, an unauthenticated record), aborting the whole
-      // replay; after which resolveName drops to the served address with only a caution badge, and that
-      // address can come from the very source that poisoned it. Retry EACH source's hints ALONE (this runs
-      // ONLY on the already-failed path, so it slows nothing that was working): a poisoned source still
-      // fails on its own junk and drops out, while an honest source's own complete history replays to the
-      // true winner. Honor it ONLY if every recovered source AGREES on the address (a genuine two-source
-      // disagreement stays fail-closed). A stale-but-clean subset that replays to a WRONG winner is refused only
-      // because it disagrees with the honest source's own replay, so a source the success path below refuses is
-      // refused here too, never dropped: one flagged scopedReplaySufficient:false, or one whose own replay is
-      // viaFill. Dropping it would let a source that padded the union past MAX_HINTS and withheld the sale verify
-      // a winner the chain does not have.
-      if (scopeInsufficient)
-        return { ...fail(scopeInsufficientReason(name)), sources: machines, disagree: false, viaFill: false };
-      if (usable.length > 1) {
-        type OkReplay = Extract<Replay, { ok: true }>;
-        const recovered: { from: SourceResult; rep: OkReplay; claim?: NameClaim }[] = [];
-        for (const r of usable) {
-          const solo: Replay = await replayName(name, r.hints, src).catch(() => ({ ok: false as const, reason: "solo replay threw" }));
-          if (!solo.ok && solo.short) return { ...fail(solo.reason), sources: machines, disagree: false }; // MUTATE_SOLO_SHORT
-          if (!solo.ok) continue;
-          if (solo.viaFill) return { ...fail(viaFillReason(name)), sources: machines, disagree: false, viaFill: true };
-          recovered.push({ from: r, rep: solo, claim: r.claim });
-        }
-        if (src.dropped?.()) return { ...fail(rep.reason), sources: machines, disagree: false }; // MUTATE_RECOVERY_DROP
-        const addrs = new Set(recovered.map((p) => p.rep.addr));
-        const first = recovered[0];
-        if (first && addrs.size === 1) {
-          const win = first.rep;
-          // NS-1: keep verified:true + the PROVEN winner addr (vetoing would drop resolveName back to the
-          // RESOLVER-SERVED address = the B5e single-source DoS/trust regression, D2 K.5#3). But when the sources that
-          // solo-recovered the winner stand on ONE machine, that lone source (possibly the poisoner) alone decided the
-          // target - it is NOT corroborated by another source. Surface `soleSource` so the badge stops asserting
-          // multi-source "chain-verified". This is MITIGATION BY DISCLOSURE, not closure: a lone hostile
-          // source still decides the send target (recorded residual). A recovery ALWAYS flags disagree.
-          // A replaced branch can have left a real record out of the union; the recovery then proves an older holding,
-          // so a unioned record above the fork marks it too. A loop: the hint count is the servers' (a spread of it into
-          // a call throws past the engine's argument limit).
-          let unioned = 0;
-          for (const h of hints) { const n = Number(h.height); if (Number.isSafeInteger(n) && n > unioned) unioned = n; } // MUTATE_HINT_SPREAD
-          // each recovered source's own records are the proof; a source whose own records did not prove the winner disagrees
-          const proved = new Map(recovered.map((p) => [p.from, new Set(p.rep.used)] as const));
-          const v = verdictOf({ answers: answersOf(results, (r) => usedBy(r, proved.get(r) ?? new Set()), src), conflict, existenceDisagree, belowFloor, recovered: { unproven: recovered.length < usable.length }, hinted: unioned, served: served?.() }, win.addr, win.completedAt, src);
-          const soleSource = v.sources < 2; // MUTATE_SOLE_MACHINES
-          return { verified: true, addr: win.addr, owner: win.owner, via: win.via, depth: win.depth, completedAt: win.completedAt, ...marksOf(v), sources: v.sources, disagree: v.disagree, soleSource, viaFill: false, recovered: true, ...(v.parties ? { parties: v.parties } : {}), ...(v.userAlone ? { userAlone: v.userAlone } : {}) };
-        }
       }
       return { ...fail(rep.reason), sources: machines, disagree: false };
     }
@@ -579,8 +616,25 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
     // The verdict's line over who answered what: each source's stated claim against the proven winner, a 404-ing source
     // (S-B6), the user's server's place, the machines and the lift (nameverdict.ts).
     const used = new Set(rep.used);
-    const describe = (): Answers => ({ answers: answersOf(results, (r) => usedBy(r, used), src), conflict, existenceDisagree, belowFloor, served: served?.() });
+    // A server listed hints the chain refutes: the answer is the proof over the rest, marked as recovered (a
+    // disagreement, no lift, never cached), and that server's records count for no party; the highest listed height
+    // marks a replaced branch, as a record from it is refuted now (test/namespv-replaced.test.mjs (1g)). A loop: the
+    // hint count is the servers'.
+    const refuted = new Set(rep.refuted);
+    const counts = (r: SourceResult) => !r.hints.some((h) => refuted.has(placeOf(h))); // MUTATE_REFUTER_NO_PARTY
+    // A recovered result that dropped a place whose txid is none of the records the proof used (`lost`), which no list
+    // free of refuted places backs and no server's stated address names, rests on the refutations: a stale height every
+    // server keeps would give the address before the newest record. Unverified, with the served address
+    // (test/name-union-resolved.test.mjs (12c), (12d)). A dropped copy of a used record does not count
+    // (test/name-verdict-groups.test.mjs (5c)).
+    if (lost(rep.refuted, used) && !usable.some(counts) && !usable.some((r) => claimsAddr(r, rep.addr))) // MUTATE_NO_CLEAN_LIST
+      return { ...fail(`every name source's list holds records the chain does not back, and none names the address the other records prove`), sources: machines, disagree: false };
+    let hinted = 0;
+    if (refuted.size > 0) for (const h of hints) { const n = Number(h.height); if (Number.isSafeInteger(n) && n > hinted) hinted = n; } // MUTATE_HINT_SPREAD
+    const describe = (): Answers => ({ answers: answersOf(results, (r) => (counts(r) ? usedBy(r, used) : new Set<string>()), src), conflict, existenceDisagree, belowFloor, served: served?.(), ...(refuted.size > 0 ? { recovered: { unproven: true }, hinted } : {}) });
     const v = verdictOf(describe(), rep.addr, rep.completedAt, src);
+    if (refuted.size > 0) // MUTATE_REFUTED_MARKED
+      return { verified: true, addr: rep.addr, owner: rep.owner, via: rep.via, depth: rep.depth, completedAt: rep.completedAt, ...marksOf(v), sources: v.sources, disagree: v.disagree, soleSource: v.sources < 2, viaFill: false, recovered: true, ...(v.parties ? { parties: v.parties } : {}), ...(v.userAlone ? { userAlone: v.userAlone } : {}) };
     const pending = askLift(v, () => verdictOf(describe(), rep.addr, rep.completedAt, src), src, rep.completedAt, onLift);
     return { verified: true, addr: rep.addr, owner: rep.owner, via: rep.via, depth: rep.depth, completedAt: rep.completedAt, ...marksOf(v), sources: v.sources, disagree: v.disagree, viaFill: false, hintPairs: pairs, used: rep.used, ...(v.parties ? { parties: v.parties } : {}), ...(v.userAlone ? { userAlone: v.userAlone } : {}), ...(v.lifted ? { lifted: true } : pending ? { liftPending: true } : {}) };
   } catch (e) {
@@ -944,10 +998,10 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // fails throws its last host's failure (pageRun).
   const inOrder = <X>(bases: readonly string[], by: Map<string, X>): X | undefined => bases.map((b) => by.get(b)).find((x) => x !== undefined);
   const nodeBases = nodeHosts ? nodeHosts.map((h) => routeOf(h, RPC_PATH)) : [rpcBase];
-  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did. `host`: the
-  // host whose answer gave it. `mainTip`, when another host's tip decided: the main host's reply to the same read (its
-  // request still running, or one made then; askHosts later()), a height or null.
-  const readTip = async (background: boolean): Promise<{ height: number; host?: Host; mainTip?: () => Promise<number | null> }> => {
+  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did. `mainTip`, when
+  // another host's tip decided: the main host's reply to the same read (its request still running, or one made then;
+  // askHosts later()), a height or null.
+  const readTip = async (background: boolean): Promise<{ height: number; mainTip?: () => Promise<number | null> }> => {
     const errors = new Map<string, unknown>();
     const got = await down<number>("unprovable", nodeHosts, rpcBase, RPC_PATH, async (base) => {
       try {
@@ -957,9 +1011,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       } catch (e) { errors.set(base, e); return replyOfError(e); }
     });
     if (!got) throw inOrder(nodeBases, errors) ?? new Error("the node tip is not a height");
-    const later = got.later, host = got.by ? { host: got.by } : {};
-    if (!later || !got.by || got.by.clearsMarks) return { height: got.value, ...host };
-    return { height: got.value, ...host, mainTip: async () => {
+    const later = got.later;
+    if (!later || !got.by || got.by.clearsMarks) return { height: got.value };
+    return { height: got.value, mainTip: async () => {
       const main = later().find((l) => l.host.clearsMarks);
       const r = main ? await main.reply : null;
       return r && "answer" in r ? r.answer : null;
@@ -1881,15 +1935,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   };
   return {
     async prepare(maxEventHeight: number) {
-      let nodeTip = 0, tipHost: Host | undefined;
+      let nodeTip = 0;
       try {
         const tip = await readTip(false);
         nodeTip = tip.height;
-        tipHost = tip.host;
         // A tip another host gave does not set the verified height below the record asked for while the main host is
         // working: its own reply to the read decides then, as with the main host alone (test/spv-lagging-tip.test.mjs).
         if (tip.mainTip && maxEventHeight > Math.max(nodeTip, tipOf(LC)) && !mainNotWorking()) nodeTip = Math.max(nodeTip, (await tip.mainTip()) ?? 0); // MUTATE_MAIN_TIP
-        if (nodeTip > tip.height) tipHost = nodeHosts?.find((h) => h.clearsMarks); // the main host's reply gave it
       } catch { /* node tip unknown → lapse uses the floor / verified tip */ }
       const tipKnown = Number.isSafeInteger(nodeTip) && nodeTip > 0;
       if (tipKnown) nodeTipSeen = nodeTip;
@@ -1909,7 +1961,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       if (cand > seenFloor) { seenFloor = cand; seenRest = restAt(Math.min(cand, verifiedTip)); await saveFloor(); }
       // Report the floored tip so verifyName's lapse epoch (max(verifiedTip, nodeTip)) can only move FORWARD.
       // floorTip is the PRIOR-session high-water (WALLET-LAPSE-TIP-1), for lapse corroboration only.
-      return { verifiedTip, nodeTip: Math.max(seenFloor, tipKnown ? nodeTip : 0), floorTip: persistedFloor, tipKnown, ...(tipKnown ? { servedTip: nodeTip } : {}), ...(tipKnown && tipHost ? { tipHost } : {}) };
+      return { verifiedTip, nodeTip: Math.max(seenFloor, tipKnown ? nodeTip : 0), floorTip: persistedFloor, tipKnown, ...(tipKnown ? { servedTip: nodeTip } : {}) };
     },
     checkState,
     checkHosts,
@@ -1935,6 +1987,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       return f && height > Math.max(f.fork, newest) ? f.heldTip - f.fork : null; // MUTATE_FORK_EDGE MUTATE_TABLE_PINS
     },
     async hashAt(height: number) { return (await headerOrNull(height))?.hash ?? null; },
+    settledTo: newest,
     heldTip: () => tipOf(LC),
     async merkleAt(height: number) { return (await headerOrNull(height))?.merkle ?? null; },
     // A spent coin's source tx, read like verifyInputValues (TXB-1) reads one: its consensus txid must recompute to

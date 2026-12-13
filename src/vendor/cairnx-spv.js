@@ -6962,6 +6962,7 @@ export {
   soleOutputFloor,
   stateHash,
   strip0x,
+  strippedTx,
   tokenMeta,
   tradeFee,
   transfer,

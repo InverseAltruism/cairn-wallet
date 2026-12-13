@@ -78,11 +78,11 @@ const SOURCES = [{ label: "primary", base: `${H1.origin}/trade/api` }, { label: 
 const served = async (url) => new Response(JSON.stringify(NAMES[/name-history\/([a-z0-9-]+)/.exec(String(url))[1]].history), { status: 200, headers: { "content-type": "application/json" } });
 const src = await liveSpvSource({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, hosts: [H1, H2] });
 await src.prepare(TIP - 12);
-const look = async (name, mode) => {
+const look = async (name, mode, on = src) => {
   alter.H1 = mode === "both" ? strip : mode;
   alter.H2 = mode === "both" ? strip : null;
   asked.H1.length = 0; asked.H2.length = 0;
-  const v = await verifyNameUnion(name, SOURCES, src, served);
+  const v = await verifyNameUnion(name, SOURCES, on, served);
   return { v, h2: [...asked.H2] };
 };
 const owner = NAMES.home.history.resolve.owner;
@@ -100,7 +100,10 @@ check(`(4) every host strips it: ${say(both)}`, both.v.verified === false && /co
 {
   // The source transaction's first output paid to another address, by string so no u64 in the text is rounded.
   alterTx.H1 = (text) => text.replace(/("script_pubkey":"0x)[0-9a-f]{40}/, "$1" + "d1".repeat(20));
-  const forged = await look("home", null);
+  // A fresh source: a source keeps the coins it read (spvbind.ts proofReader), so the one above has these coins already.
+  const fresh = await liveSpvSource({ rpcBase: DEFAULT_RPC, headersBase: DEFAULT_API, hosts: [H1, H2] });
+  await fresh.prepare(TIP - 12);
+  const forged = await look("home", null, fresh);
   alterTx.H1 = null;
   const coins = forged.h2.filter((p) => /\/tx\/0x/.test(p)).length;
   check(`(6) the main host forges every spent coin: ${say(forged)} (${coins} coin reads)`, forged.v.verified === true && forged.v.addr === owner && coins > 0);

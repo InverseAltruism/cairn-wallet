@@ -226,15 +226,16 @@ export function maxRefusedText(r: { code?: unknown; reason?: unknown; error?: un
   return `Max is not available: ${String(r?.error ?? "the coins could not be read")}`;
 }
 
-/** A send review's name line, by the copy sheet's tags. A11_SOLE (one server's own records alone proved the address) and
- *  A13_LOW (fewer than NAME_SAFE_DEPTH confirmations) keep their own texts of today until the sheet's words are signed. */
+/** A send review's name line, by the copy sheet's tags. A11_SOLE (a source listed records the chain refutes, and fewer
+ *  than two sources' records were all proven) and A13_LOW (fewer than NAME_SAFE_DEPTH confirmations) keep their own
+ *  texts until the sheet's words are signed. */
 export type NameKey = "A9" | "A10" | "A4" | "A20" | "A11_SOLE" | "A12" | "A13" | "A18" | "A13_LOW" | "A11" | "A8";
 /** What the name line is chosen from: a resolution as the popup holds it (`partly`: completed above the newest table entry
  *  with no lift; `replaced`: [A13] from an adopted branch; `lowDepth`: below NAME_SAFE_DEPTH). */
 export type NameState = { verified?: boolean; viaFill?: boolean; lapseUnconfirmed?: boolean; addrProven?: boolean; userAlone?: { origin: string } | null; soleSource?: boolean; disagree?: boolean; sources?: number; partly?: boolean; replaced?: boolean; lowDepth?: boolean };
 /** The name line's key, one choice in this order: [A9], [A10], [A4], then [A20], A11_SOLE, [A12], [A13] or
- *  [A18], [A11], A13_LOW, [A8]. A11_SOLE sits before [A12] as today's sole-source text does (a recovery always flags a
- *  disagreement), and A13_LOW after [A11] as today's two-server low-depth text does. */
+ *  [A18], [A11], A13_LOW, [A8]. A11_SOLE sits before [A12] (a refuted record always flags a disagreement), and
+ *  A13_LOW after [A11] as today's two-server low-depth text does. */
 export function nameKeyOf(r: NameState): NameKey {
   const lapse = r.lapseUnconfirmed === true;
   // an unconfirmed lapse on the address the name's own records gave stands alone ([A4]); on a served one [A9] or [A10] leads

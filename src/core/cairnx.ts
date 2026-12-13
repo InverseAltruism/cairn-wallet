@@ -29,9 +29,6 @@ import {
   // isOpenClaimLane / hasLiveClaim → test oracles + the CQ-1 identity-compare (test/cairnx.ts) that pins
   // them to the bundle (isOpenClaimLane/hasLiveClaim are also internal to the vendored fillIsSafe).
   previewFill, fillIsSafe, finalizeWinnerCheck, isOpenClaimLane, hasLiveClaim, requiredFillOutputs,
-  // v2.8 open-lane (fclaim) fill fund boundary: the shared fail-closed grant-replay SPV surface the
-  // fclaim-lane fillOffer preflight MUST clear before signing (fillpreflight.ts fclaimLanePreflight).
-  verifyFillSpv,
   // Plan 70 R2 Option B: the SINGLE fill-boundary term-mismatch verdict (fillpreflight.ts provenTermsMismatch
   // delegates to it), single-sourced in cairnx-core to retire the R1 hand-copy.
   bindOfferTerms,
@@ -66,7 +63,7 @@ export { TREASURY_ADDR, FEE_BPS, FEE_BPS_V16, REBATE_BPS, REBATE_FLAT, V16_HEIGH
 // inside the vendored requiredFillOutputs/previewFill, which is what the fillOffer preflight actually uses.)
 export const cairnxTradeFee = tradeFee;
 // Tier 1 pre-flight helpers, re-exported under the wallet surface (callers named in the import block above).
-export { previewFill, fillIsSafe, finalizeWinnerCheck, isOpenClaimLane, hasLiveClaim, requiredFillOutputs, verifyFillSpv, bindOfferTerms };
+export { previewFill, fillIsSafe, finalizeWinnerCheck, isOpenClaimLane, hasLiveClaim, requiredFillOutputs, bindOfferTerms };
 export const cairnxPayloadHash = (record: unknown): string => payloadHash(record);
 export { nameRegFee };
 // buildFeeHeight (the approach-the-gate name-fee build heuristic) is VENDORED since cairnx-core 0.1.35:

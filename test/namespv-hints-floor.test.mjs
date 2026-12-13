@@ -53,7 +53,7 @@ await test("one source serving the real record and a hint at 29,000: verified, f
   assert.equal(v.verified, true, v.reason);
   assert.equal(v.addr, NAME.history.resolve.addr);
   assert.equal(v.disagree, true);
-  assert.equal(v.recovered, undefined, "a clean union, not a per-source recovery");
+  assert.equal(v.recovered, undefined, "a clean union, nothing dropped");
   assert.deepEqual(below(), []);
 });
 

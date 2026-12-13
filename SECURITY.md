@@ -206,9 +206,10 @@ one the check uses, and a record above it (a name server's record the second hos
 the wallet could not make: no server's older records prove a holder over it, and the check ends unverified with the
 served address, as with the main host alone (test/spv-lagging-tip.test.mjs; main tip refused, 429, 403 or 503: at
 once; silent: 12 s, its timeout). Where no record lies above the second host's tip, its proof decides. (Measured on
-the virtual clock.) The main host's own tip is not checked this way: when it answers a tip below a name's newest
-record (its node behind, or a tip served too low), the records below that tip decide and the check verifies the
-holder they prove, with the one-source caution, as with the main host alone.
+the virtual clock.) The main host's own tip is read the same way: a record above the verified tip is unread whoever
+lists it and whichever host gave the tip, since no header proves the block there holds no record and a node's tip is
+its own claim, so the check ends unverified with the served address and never verifies an older holder over it
+(test/name-above-tip.test.mjs).
 
 The second host is therefore asked while the main one works in three cases:
 a main host slower than 1.5 s on a block read (its coin reads run inside that read: with every request answered in
@@ -506,9 +507,8 @@ records, and a record about another name is dropped before the replay. (Before w
 other names without their finalizes could make the owner's own registration fail the resolver's per-address
 reservation limit, so a later rival registration was shown as the owner with a "sources disagree" warning.) When
 records about other names do decide a name, the resolver says so (`scopedReplaySufficient: false`) and the wallet
-shows the name as not chain-verified, whether the combined replay succeeds or the wallet falls back to replaying each
-source alone, and the send's confirm step runs the full check again rather than reuse the review's answer. The union
-does not cover that operator hiding a later transfer or a competing claim from both, nor the stale-seller case below.
+shows the name as not chain-verified, and the send's confirm step runs the full check again rather than reuse the
+review's answer. The union does not cover that operator hiding a later transfer or a competing claim from both.
 The wallet's own badge says the name servers share one operator.
 
 A name whose current holding was completed above the newest header the release carries (the `nfinalize` of a
@@ -523,38 +523,32 @@ warns and lets you decide:
 
 * The replay succeeds but a source stated a different address, or reported the name unregistered: the
   wallet uses the proven address and shows a "sources disagree" warning.
-* The combined replay fails: the wallet replays each source's records alone. If the sources that replay
-  agree on one address, that address is used with the same warning, and when only one source could prove
-  it the warning says it is not corroborated. When a source reports the name not provable from its own records,
-  or a source's records alone replay and show the name was sold through an offer fill or re-claimed after its lease
-  lapsed, there is no such fallback: the name is shown as not chain-verified. One rule covers a combined replay that
-  stopped on a read the wallet could not make (a header page, the node's tip, a block or a block body that does not
-  match its header, the coin a record spends): the
-  combined replay is read again as a whole, once per name source when two answered, and never replaced by one
-  source's records alone,
-  since a source that had not seen a recent transfer would prove the older owner while the unread record stays
-  unread. When the read keeps failing, the name is shown as not chain-verified with the address the name service
-  served (test/namespv-union-short.test.mjs). The fallback stays for a record the chain refutes: one not in its
-  block, not a signed record, or above the node's tip. Inside the fallback, a source whose own replay could not make
-  a read ends it the same way, with the name not chain-verified (test/namespv-union-throw.test.mjs 4). The costs:
-  one name server alone can take "verified" away, by serving a record of a real transaction whose spent coin the
-  node does not serve; the wallet then shows the address the main name server serves as not chain-verified, the
-  same screen and the same payment a name server already gets by reporting the name not provable from its own
-  records (`scopedReplaySufficient: false`), and nothing is refused. A hostile main host, which serves the tip, the
-  headers and that address, can do the same by failing its reads, as it can for every name with a record above the
-  held headers and for every name on a new install. And a node tip served below a fresh transfer, with the second
-  source not yet past it, still shows the previous owner verified by one source. A source whose own replay fails on
-  a record that does not bind, or on more than 256 records, drops out of the fallback. That leaves a stale-seller
-  residual: a hostile source that withholds a later sale and makes the combined replay fail, while the honest
-  source's own records cannot be replayed for such a reason, has the seller proven from its records alone, shown
-  with the "not corroborated" warning and not cached for the confirm step.
+* A source lists records the chain refutes (a txid not in the block its height names, a height that is no block
+  height, a record that spends no coin, a transaction that is no cairnx record): the combined proof leaves them out
+  and proves the rest, and the wallet uses that address with a warning that a name source listed records the chain
+  does not back; it is not cached for the confirm step (test/name-union-resolved.test.mjs). When a source reports the
+  name not provable from its own records, or the proof shows the name was sold through an offer fill or re-claimed
+  after its lease lapsed, the name is shown as not chain-verified. A read the wallet could not make (a header page,
+  the node's tip, a record above the verified tip, a block or a block body that does not match its header, the coin a
+  record spends) is read again as a whole, once per name source when two answered, and never answered by one
+  source's records, since a source that had not seen a recent transfer would prove the older owner while the unread
+  record stays unread. When the read keeps failing, or the union holds more than 256 blocks or records, the name is
+  shown as not chain-verified with the address the name service served (test/namespv-union-short.test.mjs,
+  test/namespv-union-throw.test.mjs, test/name-above-tip.test.mjs). The costs: one name server alone can take
+  "verified" away, by serving a record of a real transaction whose spent coin the node does not serve, a record above
+  the tip, or more than 256 records; the wallet then shows the address the main name server serves as not
+  chain-verified, the same screen and the same payment a name server already gets by reporting the name not provable
+  from its own records (`scopedReplaySufficient: false`), and nothing is refused. A hostile main host, which serves
+  the tip, the headers and that address, can do the same by failing its reads, as it can for every name with a record
+  above the held headers and for every name on a new install.
 * Nothing can be proven, or the sources prove different addresses: the name is shown as **not
   chain-verified**, the address the name service served is the one shown, and the warning asks you to
   confirm it out-of-band. The send is not blocked.
 * A name whose current ownership came through an on-chain **offer fill** or a re-claim after its lease lapsed is
   not shown as verified when the replay shows it (`viaFill`), because for an open-lane claim or a name-for-token sale
   that ownership depends on state outside the name's own history; it gets an explicit caution. The replay shows it
-  only when the records it replays include the sale: the stale-seller residual above is the case where they do not.
+  only when some name source lists the sale: a sale every source leaves out (the shared operator above) it cannot
+  see.
 
 The wallet keeps this per-name proof (decided 2026-11-22, changing a decision of 2026-11-18 to move the wallet to a
 full replay of the `cairnx:v1` domain from a pinned record log). Full replay is the base for servers and pages, not for
@@ -827,6 +821,60 @@ can do that with a short run of version 2 blocks: named just above the wallet's 
 the chain it holds; named lower, the headers it held from that H fail its rules, so it takes the served chain in their
 place without comparing their work. That is the attacker the light client already trusts for authorship from H,
 starting earlier, on new-form records only; it is accepted (test/spv-light-by-height.test.mjs).
+
+The name check and both fill checks fold CairnX's records under the same H (`src/core/folds.ts`): from H a record
+counts only on the fee its transaction paid, proven from the transaction behind each of its inputs
+(`src/core/spvbind.ts` `provenFees`). A source the wallet cannot read makes the check "couldn't verify, try again",
+never a refusal or a pass. Below H the nodes refuse a record under the convention's minimum, so an H named too low
+changes no verdict on the real chain; one named too high lets a record mined between the real H and it count without
+its fee, which takes the same answers as above (two of Cairn's machines, or a node on this computer); it is accepted
+the same way (test/spv-fee-from-h.test.mjs). A wallet that holds no H at all is in the same place with nobody lying:
+until a release names H, a new install or a reset holds none until two of Cairn's machines agree on `/rules`, and
+while it holds none a record mined from H counts without its fee, so one name source that adds a record which paid
+under the minimum can change a name's verdict. A release that names H ends this. The name check fee-proves every
+record its servers serve for the name, a fill check its lane's (the offer, its reservations, the attests naming either
+and the seller's cancels);
+a check reads at most 512 source transactions for fees, and the sources read are kept by txid in the codec's stripped
+form, within 2,048 sources and 32 MiB (about 460 sources of 512 inputs and 512 outputs), so the next check continues where one that
+ran out stopped. They are kept in the memory of the wallet's background process, which a restart of it empties. A
+set of sources the store cannot hold beside one check's reads does not complete: a check that holds no more of it
+than the last one that read for it and ran out of reads is refused before reading, with text that says the proof got
+no closer, and the next check reads again. One check fee-proves records spending at most 2,048 inputs in all.
+
+From H, a name whose records need more source reads than one check makes is unverified at that lookup, and one whose
+records need more sources than the wallet keeps (2,048, or fewer large ones within 32 MiB) or spend more than 2,048
+inputs stays unverified: the served address shows in amber, "Not
+verified", never a wrong address. Only the proof over every server's records answers; no subset of them answers for a
+record it could not read. Any Cairn server can bring a name there by adding records to its list, which is the
+host-compromise class: it can make the answer unverifiable, not make another one verified
+(test/spv-fee-from-h.test.mjs). The same holds at every height: the name proof is the union of every server's listed
+records, less the hints the chain refutes (a txid not in the block its height names where no reorg can move it, at or
+below the release's anchor table or more than 100 blocks below the verified tip, or one found at another listed place;
+a height that is no block height; a record that spends no coin; a transaction that is no cairnx record); a record
+listed at its place is dropped only where CairnX would not count it, and no server's list answers alone. A txid in no
+listed place whose listed block a reorg can still replace is unread and the name unverified: after a reorg the servers
+have not read again it can be a record that moved, and dropping it could verify an older address
+(test/name-union-resolved.test.mjs (12)). So one name server that lists a txid in no block, at a height within 100
+blocks of the verified tip and above the anchor table, leaves the name unverified beside a clean list, as one that
+lists a record above the tip does. A result that dropped a place whose txid is none of the records the check used,
+with no list free of dropped places and no server naming the address the rest prove, is unverified as well: a stale
+height every server keeps would otherwise give the address before the newest record (test (12c), (12d)); a lapse
+beside such a dropped place is the "may have lapsed" caution, never the refusal, since the dropped record can be the
+renewal (test (15)); its address is the last one the remaining records prove, which can be the address before the
+dropped record, shown in amber and never as verified. A result that dropped such a hint says so (the recovered
+caution), and a union
+over 256 blocks or 256 records is unverified (test/name-union-resolved.test.mjs). A record listed above the verified
+tip is unread, never dropped, so one name server that lists a record at a height no block has yet (or ever) leaves
+the name unverified, the served address shown in amber: the accepted cost of a compromised name server, which can
+take "verified" away but not make another address verified (test/name-above-tip.test.mjs (3)).
+
+Anyone on the chain can do the same from H without a server, and no coin is at risk. Attests naming an offer or one of
+its reservations are fee-proven with the lane, so four of them with 512 inputs each, paying the attest minimum (under
+1 CSD in all), keep a buy of that offer unverifiable ("try again") while they sit in the fill scan's window, 223
+blocks, about 7.5 hours. A renewal of a live lease is accepted from anyone, so five renewals of 512 inputs (about 3
+CSD each for a long name) keep that name unverified for as long as the servers' lists carry them. Whether to prove
+only the records that can apply (for a lane, attests by its seller, taker and reservation holders) is decided before
+the release that names H.
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

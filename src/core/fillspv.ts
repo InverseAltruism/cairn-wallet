@@ -17,12 +17,12 @@ import {
   parseRecord,
   fclaimHoldEnd, MAX_SCAN, FCLAIM_MAX_HOLD_SPAN,
   deploy, mint, nameClaim, isNameGive, MAX_AMOUNT, DEPLOY_FEE, TREASURY_ADDR, DOMAIN, V11_HEIGHT, ACTIVATION_HEIGHT,
-  provenOfferTerms, provenOfferRefusal, MAX_ACTIVE_CLAIMS, myProvenFillClosedOffer, countOtherHoldsAtGrant,
-  resolve,
+  provenOfferTerms, MAX_ACTIVE_CLAIMS, countOtherHoldsAtGrant,
   type Tx, type FillSpvIo, type ProvenEvent, type ProvenPropose, type MintedProvenOfferTerms, type OfferRecord, type HoldCandidate,
 } from "../vendor/cairnx-spv.js";
 import { liveSpvSource, type LiveSpvOpts, type SpvSource } from "./namespv.js";
-import { BodyMismatchError, bindBlock, bindSigner, bodyAltered, coinAloneAt, recoverSigner, toChainEvent, type SignerBind } from "./spvbind.js";
+import { BodyMismatchError, bindBlock, bindSigner, bodyAltered, coinAloneAt, FeeUnproven, proofReader, provenFees, recoverSigner, SourceUnread, toChainEvent, withFee, type SignerBind } from "./spvbind.js";
+import { fillClosedOfferAt, offerRefusalAt, resolveAt } from "./folds.js";
 import { heightOf as servedHeight } from "./chainbound.js";
 import { OfferNotAdmittedError } from "./fillpreflight.js";
 
@@ -140,8 +140,9 @@ export interface FillSpvHints { offerId: string; fclaimTxid: string; me: string;
  * sunset hold), which stays resolver-trusted exactly as pre-V28 (N1). A hostile primary that also relabels
  * `offer.id === proposalId` lands in that same pre-existing legacy N1 residual, not a new V28 lane.
  */
-export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHints; spvSource?: SpvSource; offerHeightOf?: (offerId: string) => Promise<number | null> }): Promise<FillSpvIo & { myLiveHoldsAtGrant: number; provenTerms: MintedProvenOfferTerms; tipFloored: boolean }> {
-  const spv = opts.spvSource ?? await liveSpvSource(opts);
+export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHints; spvSource?: SpvSource; offerHeightOf?: (offerId: string) => Promise<number | null> }): Promise<FillSpvIo & { myLiveHoldsAtGrant: number; provenTerms: MintedProvenOfferTerms; tipFloored: boolean; pqHeight: number | null }> {
+  // One H for the whole preflight, and each spent coin's source read once, by the author binds and the fee proofs alike.
+  const spv = proofReader(opts.spvSource ?? await liveSpvSource(opts));
   const offerId = String(opts.hints.offerId).toLowerCase();
   const fclaimTxid = String(opts.hints.fclaimTxid).toLowerCase();
   const me = String(opts.hints.me).toLowerCase();
@@ -175,6 +176,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   const scannedIds = new Set<string>();                // ids merkle-proven DURING the scan (TRUE mined height)
   const laneProposals = new Set<string>([offerId]);    // the offer + every fclaim-for-this-offer
   const attestBuf: { id: string; height: number; proposalId: string }[] = [];
+  const ocancels = new Map<string, { ticker?: string; name?: string }>();   // scanned ocancels, by id
   const otherFclaims: { id: string; height: number; pos: number; offer: string; uri: string; payloadHash: string; expiresEpoch: number }[] = [];
   const add = (id: string, h: number) => { const k = id.toLowerCase(); if (!heightOf.has(k)) heightOf.set(k, h); ids.add(k); };
   const markScanned = (id: string, h: number) => { scannedIds.add(id.toLowerCase()); add(id, h); };
@@ -193,6 +195,8 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
 
   const proven = new Map<string, ProvenEvent | null>();   // memoize per id; blockMemo binds each block once
   const boundSigner = new Map<string, string>();         // id -> its prevout-bound author, event or not
+  const bodyOf = new Map<string, Tx>();                  // id -> the bound body of its proven event
+  const unread = new Set<string>();                      // ids whose input 0 source no host served
   async function proveEventAt(id: string, height: number): Promise<ProvenEvent | null> {
     const k = id.toLowerCase();
     if (proven.has(k)) return proven.get(k) ?? null;
@@ -217,11 +221,36 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
         author = again.signers.get(k) ?? await bindSigner(tx, spv, height);
       }
       if (author.ok) boundSigner.set(k, author.signer);
+      else if (author.kind === "no-prevout") unread.add(k);
       const base = author.ok ? toChainEvent(tx, bid, height, pos, author.signer) : null;
-      if (base) ev = { ...base, depth: verifiedTip - height + 1 };   // verifyFillSpv reads the PoW burial depth
+      if (base) { ev = { ...base, depth: verifiedTip - height + 1 }; bodyOf.set(k, tx); }   // verifyFillSpv reads the PoW burial depth
     }
     proven.set(k, ev);
     return ev;
+  }
+
+  // From H every fold decides an event only on its proven fee (spvbind.ts provenFees), so the events the folds read carry
+  // it; the other offers' holds, which countOtherHoldsAtGrant counts without a fee, read none. A fee that does not prove
+  // throws FeeUnproven, which fails the preflight as a retry (VERIFY_UNAVAILABLE), never a refusal.
+  const feeOf = new Map<string, string | undefined>();
+  async function proveFees(keys: readonly string[]): Promise<void> {
+    const todo = keys.filter((k) => !feeOf.has(k) && bodyOf.has(k));
+    const fees = await provenFees(todo.map((k) => ({ tx: bodyOf.get(k)!, height: proven.get(k)!.height })), spv);
+    todo.forEach((k, i) => feeOf.set(k, fees[i]));
+  }
+  // proveEventAt, where a record whose spent coin's source no host served is a read to make again (SourceUnread), not
+  // a record that proves no event.
+  async function readEventAt(id: string, height: number): Promise<ProvenEvent | null> {
+    const ev = await proveEventAt(id, height);
+    if (!ev && unread.has(id.toLowerCase())) throw new SourceUnread(`the source of ${id.slice(0, 12)}…'s first input was not read`); // MUTATE_UNREAD_RETRY
+    return ev;
+  }
+  async function feeEventAt(id: string, height: number): Promise<ProvenEvent | null> {
+    const k = id.toLowerCase();
+    const ev = await readEventAt(k, height);
+    if (!ev) return null;
+    await proveFees([k]);
+    return withFee(ev, feeOf.get(k)); // MUTATE_FILL_FEE
   }
 
   // TIP-ANCHORED scan (FUND-SAFETY, not latency): surface every fclaim / offer / fill / cancel / legacy-claim
@@ -261,7 +290,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
         // replay (ids) AND eager-auth-bind it (scannedIds), mirroring the site swapguard.js:707. A hostile-INJECTED
         // ocancel cannot false-refuse: resolve() applies it only when o.seller === ocancel.proposer (prevout-bound),
         // so a foreign/forged or wrong-ticker ocancel is simply ignored.
-        if (rec.t === "ocancel") { markScanned(id, h); continue; } // MUTATE_OCANCEL_SCAN
+        if (rec.t === "ocancel") { ocancels.set(id, rec as { ticker?: string; name?: string }); markScanned(id, h); continue; } // MUTATE_OCANCEL_SCAN
         if (rec.t !== "fclaim") continue;
         if (String(rec.offer).toLowerCase() === offerId) { laneProposals.add(id); markScanned(id, h); }
         else otherFclaims.push({ id, height: h, pos, offer: String(rec.offer).toLowerCase(), uri: app.uri, payloadHash: String(app.payloadHash), expiresEpoch: Number(app.expiresEpoch) });
@@ -310,14 +339,28 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // hold. Any lookup or proof failure leaves the hold counted.
   const closed = new Set<string>();
   const rawCount = holdsAtGrant();
-  if (rawCount >= MAX_ACTIVE_CLAIMS && opts.offerHeightOf) {
+  // From H the resolver voids an fclaim that paid under the minimum before it holds anything: when the plain count would
+  // refuse, my counted holds from H are fee-proven (within the check's fee reads) and those it voids left out.
+  const h = spv.pqHeight;
+  // Only a hold the cap counts at the target's place (cairnx-core countOtherHoldsAtGrant over that hold alone) has its fee
+  // or its fills read below: a reservation after the grant cannot change the count (test/fill-holds-v29.test.mjs).
+  const countsAtGrant = (x: HoldCandidate) => { const c = countOtherHoldsAtGrant([x], target, me); return c.ok && c.count === 1; }; // MUTATE_CAP_CANDIDATES
+  if (rawCount >= MAX_ACTIVE_CLAIMS && h !== null) {
+    const mineFromH = held.filter((x) => x.height >= h && countsAtGrant(x)).map((x) => x.id.toLowerCase()).filter((id) => bodyOf.has(id) && boundSigner.get(id)?.toLowerCase() === me);
+    if (mineFromH.length > 0) {
+      await proveFees(mineFromH);
+      const evs = mineFromH.map((id) => withFee(proven.get(id)!, feeOf.get(id)) as ProvenEvent);
+      for (const e of resolveAt(spv, evs, verifiedTip).events) if (e.code === "FEE_BELOW_MINIMUM") closed.add(String(e.id).toLowerCase()); // MUTATE_VOIDED_HOLD
+    }
+  }
+  if (holdsAtGrant(closed) >= MAX_ACTIVE_CLAIMS && opts.offerHeightOf) {
     const lookup = opts.offerHeightOf;
     // Below H, recover each candidate fill's signer from its already-bound block before any network read, so attests
     // anyone can mine naming my fclaim cannot force prevout or resolver reads. A swapped scriptSig can only
     // drop an exclusion here (over-count); proveEventAt still binds the signer to the spent coin. From H an area in
     // the new form names no curve signer, so every candidate is proven (one coin read) before the resolver is asked.
     const signerIsMe = async (id: string, height: number): Promise<boolean> => {
-      if (coinAloneAt(spv, height)) { const ev = await proveEventAt(id, height); return ev?.kind === "attest" && ev.attester.toLowerCase() === me; } // MUTATE_FILL_MINE_FROM_H
+      if (coinAloneAt(spv, height)) { const ev = await readEventAt(id, height); return ev?.kind === "attest" && ev.attester.toLowerCase() === me; } // MUTATE_FILL_MINE_FROM_H
       const b = blockMemo.get(height);
       const pos = b ? b.ids.findIndex((x) => x.toLowerCase() === id) : -1;
       return pos >= 0 && String(recoverSigner(b!.rebuilt[pos]!) ?? "").toLowerCase() === me;
@@ -328,13 +371,24 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
       if (fills.length === 0) return false;
       const oh = await lookup(c.offer);
       if (oh === null) return false;
-      const offerEv = await proveEventAt(c.offer, oh);
-      for (const a of fills) if (myProvenFillClosedOffer(await proveEventAt(a.id, a.height), c, offerEv, me, grantHeight)) return true;
+      const offerEv = await feeEventAt(c.offer, oh);
+      for (const a of fills) if (fillClosedOfferAt(spv, await feeEventAt(a.id, a.height), c, offerEv, me, grantHeight)) return true;
       return false;
     };
-    const counted = liveOthers.filter((c) => held.some((h) => h.id === c.id && h.proposer.toLowerCase() === me));
-    await mapPool(counted, SCAN_POOL, async (c) => { if (await provenClosed(c).catch(() => false)) closed.add(c.id); });
+    const counted = liveOthers.filter((c) => held.some((h) => h.id === c.id && h.proposer.toLowerCase() === me && countsAtGrant(h))); // MUTATE_CLOSED_CANDIDATES
+    // A source no host served (a fee's, or a candidate fill's or its offer's first input's) leaves its hold undecided:
+    // the preflight's retry when the holds proven closed do not bring the count under the cap; any other failure, a
+    // proven non-match among them, leaves the hold counted.
+    const undecided: { first?: SourceUnread } = {};
+    const decided = (e: unknown): false => { if (e instanceof SourceUnread) undecided.first ??= e; return false; };
+    await mapPool(counted, SCAN_POOL, async (c) => { if (await provenClosed(c).catch(decided)) closed.add(c.id); });
+    if (undecided.first && holdsAtGrant(closed) >= MAX_ACTIVE_CLAIMS) throw undecided.first; // MUTATE_UNREAD_DECIDES
   }
+  // A hold counted as mine only because its first input's source was not read is a read to make again where it decides
+  // the cap, never the cap's refusal (test/fill-holds-v29.test.mjs).
+  const unreadHolds = held.map((x) => x.id.toLowerCase()).filter((id) => unread.has(id));
+  if (unreadHolds.length > 0 && holdsAtGrant(closed) >= MAX_ACTIVE_CLAIMS && holdsAtGrant(new Set([...closed, ...unreadHolds])) < MAX_ACTIVE_CLAIMS) // MUTATE_UNREAD_HOLD
+    throw new SourceUnread(`the source of ${unreadHolds[0]!.slice(0, 12)}…'s first input was not read`);
   const myLiveHoldsAtGrant = closed.size === 0 ? rawCount : holdsAtGrant(closed);
   // Legacy SCORE_CLAIM holds are not scanned: the grants one can still reach (below LEGACY_HOLD_SUNSET_HEIGHT)
   // are refused by countOtherHoldsAtGrant above.
@@ -366,7 +420,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // The give-backing is synthesized below (giveBacking): the scan's window does not reach it. The admission check reads the offer's own bound tx (proveEventAt bound its block into blockMemo): its domain is
   // not on the event, and a foreign-domain offer maps to no event at all, so it is refused here by name.
   const offerHeight0 = heightOf.get(offerId)!;
-  const offerEv = await proveEventAt(offerId, offerHeight0);
+  const offerEv = await feeEventAt(offerId, offerHeight0);
   const ob = blockMemo.get(offerHeight0);
   const opos = ob ? ob.ids.findIndex((x) => x.toLowerCase() === offerId) : -1;
   const offerApp = opos >= 0 ? ob!.rebuilt[opos]?.app : undefined;
@@ -374,10 +428,21 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   if (!offerApp || offerApp.type !== "Propose" || !offerSeller) throw new Error("fill-SPV: the offer could not be merkle-proven");
   const offerRec = parseRecord(offerApp.uri, String(offerApp.payloadHash)) as OfferRecord | null;
   const notAdmitted = offerRec && offerRec.t === "offer"
-    ? provenOfferRefusal(offerRec, { domain: offerApp.domain, height: offerHeight0, expiresEpoch: offerApp.expiresEpoch, seller: offerSeller })
+    ? offerRefusalAt(spv, offerRec, { domain: offerApp.domain, height: offerHeight0, expiresEpoch: offerApp.expiresEpoch, seller: offerSeller, fee: offerEv?.fee })
     : null;
   if (notAdmitted) throw new OfferNotAdmittedError(notAdmitted);
   if (!offerEv || offerEv.kind !== "propose") throw new Error("fill-SPV: the offer could not be merkle-proven");
+  // An ocancel cancels only its proposer's open offers of its asset (none named: all of them), so one by another key or
+  // of another asset cannot change this offer: it is not folded and its fee is not read (test/fill-holds-v29.test.mjs).
+  const give = offerRec && offerRec.t === "offer" ? offerRec.give : undefined;
+  for (const [id, rec] of ocancels) {
+    const mine = boundSigner.get(id) === offerSeller;
+    const asset = rec.ticker !== undefined ? (give && !isNameGive(give) && give.ticker === rec.ticker) : rec.name !== undefined ? (give && isNameGive(give) && give.name === rec.name) : true;
+    if (!mine || !asset) ids.delete(id); // MUTATE_LANE_OCANCEL
+  }
+  // Each event verifyFillSpv folds, with its fee from H, in one batch of reads, before the verdict: a fee that does not
+  // prove is then the preflight's retry, never verifyFillSpv's refusal of an event it could not read.
+  await proveFees([...ids]);
   // The payment recipients are bound by verifyFillSpv's sums option (the caller's planned per-address legs must
   // equal the need-map of the replayed proven offer), so this source carries no separate payto or seller field.
   // F2 (amount leg): the fee/rebate-relevant fields from the merkle-proven offer, via the ONE vendored
@@ -392,20 +457,22 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
     myLiveHoldsAtGrant,
     provenTerms,
     tipFloored,
+    pqHeight: spv.pqHeight,   // the H verifyFillSpv folds under (fillpreflight.ts, folds.ts verifyFillAt)
     async tip() { return reportedTip; },
     async offerEventIds() { return [...ids, ...synthetic.keys()]; },
     async provenEvent(id: string) {
       const k = String(id).toLowerCase();
       if (synthetic.has(k)) return synthetic.get(k)!;
       const h = heightOf.get(k);
-      return h === undefined ? null : await proveEventAt(id, h);
+      return h === undefined ? null : await feeEventAt(id, h);
     },
   };
 }
 
 /** A partial offer's running state from its proven listed fills, or why the list does not prove: "missing" (a listed
  *  fill is not in the block it is listed at, which an honest reorg before the service re-reads also produces),
- *  "unavailable" (the coin a listed fill spends could not be read, so its author is unknown, not disproven), "unbound"
+ *  "unavailable" (the coin a listed fill spends, or from H a source its fee needs, could not be read, so its author or
+ *  fee is unknown, not disproven), "unbound"
  *  (it spends no coin: its first input is missing or the coinbase outpoint; a signature that is not the coin owner's,
  *  at any height unless input 0 is in the new form from H, is an altered body, replaced by another host's or read as an
  *  unread block), "not-this-offer", or "unresolved". */
@@ -434,8 +501,9 @@ export async function provenOfferPayto(
   const fills = opts.fills?.map((f) => ({ txid: String(f.txid).toLowerCase(), height: Math.floor(Number(f.height)) }));
   if (fills?.some((f) => !/^0x[0-9a-f]{64}$/.test(f.txid) || !Number.isSafeInteger(f.height) || f.height < 0)) return null;
   try {
-    const spv = opts.spvSource ?? await liveSpvSource(opts);
-    const top = Math.max(offerHeight, ...(fills ?? []).map((f) => f.height));
+    const spv = proofReader(opts.spvSource ?? await liveSpvSource(opts));
+    let top = offerHeight;
+    for (const f of fills ?? []) if (f.height > top) top = f.height; // a loop: the list is the trade service's, of any length
     const { verifiedTip } = await spv.prepare(top);                // PoW-verify headers through the highest height read
     if (!Number.isFinite(verifiedTip) || verifiedTip < top) return null;   // couldn't reach it -> retry
     const { ids: bids, rebuilt, signers } = await bindBlockOrThrow(spv, offerHeight, [offerId, ...(fills ?? []).filter((f) => f.height === offerHeight).map((f) => f.txid)]);   // merkle-COMPLETE bodies; throws on tamper
@@ -449,7 +517,9 @@ export async function provenOfferPayto(
     const author = signers.get(offerId) ?? await bindSigner(tx, spv, offerHeight);
     if (!author.ok) return null;                                   // authorship not prevout-bound (tampered)
     const seller = author.signer;
-    const refused = provenOfferRefusal(rec as OfferRecord, { domain: app.domain, height: offerHeight, expiresEpoch: app.expiresEpoch, seller });
+    // From H the offer is admitted only on its proven fee; one that does not prove throws, the could-not-read null below.
+    const [fee] = await provenFees([{ tx, height: offerHeight }], spv);
+    const refused = offerRefusalAt(spv, rec as OfferRecord, { domain: app.domain, height: offerHeight, expiresEpoch: app.expiresEpoch, seller, fee });
     if (refused) return { refused };                               // a proven offer the resolver does not admit
     const payto = (rec.want?.payto && /^0x[0-9a-f]{40}$/.test(String(rec.want.payto).toLowerCase())) ? String(rec.want.payto).toLowerCase() : seller; // MUTATE_PROVEN_PAYTO_DERIVE
     // B4a: same single-sourced producer as the fclaim lane; offerHeight is the merkle-proven block
@@ -458,8 +528,9 @@ export async function provenOfferPayto(
     // The proven expiry and anchor height (never served values) for the offer-id lanes' expiry check.
     const base = { payto, seller, terms, expiresEpoch: Number(app.expiresEpoch), height: offerHeight };
     if (!fills) return base;
-    const offerEv = toChainEvent(tx, offerId, offerHeight, pos, seller);
-    if (!offerEv) return null;
+    const offerBase = toChainEvent(tx, offerId, offerHeight, pos, seller);
+    if (!offerBase) return null;
+    const offerEv = withFee(offerBase, fee);
     const heights = [...new Set(fills.map((f) => f.height))].filter((h) => h !== offerHeight);
     const bound = new Map<number, Bound>([[offerHeight, { ids: bids, rebuilt, signers }]]);
     await mapPool(heights, SCAN_POOL, async (h) => { bound.set(h, await bindBlockOrThrow(spv, h, fills.filter((f) => f.height === h).map((f) => f.txid))); });
@@ -474,9 +545,15 @@ export async function provenOfferPayto(
       if (!author.ok) return { ...base, progress: { kind: "unbound", unproven: `listed fill ${f.txid.slice(0, 12)}… could not be bound to the coin it spends` } };
       const ev = toChainEvent(ftx, f.txid, f.height, at, author.signer);
       if (!ev || ev.kind !== "attest" || ev.proposalId !== offerId) return { ...base, progress: { kind: "not-this-offer", unproven: `listed fill ${f.txid.slice(0, 12)}… is not a fill of this offer` } };
-      events.push({ ...ev, depth: verifiedTip - f.height + 1 } as ProvenEvent);
+      let ffee: string | undefined;
+      try { [ffee] = await provenFees([{ tx: ftx, height: f.height }], spv); }
+      catch (e) {
+        if (!(e instanceof FeeUnproven)) throw e;
+        return { ...base, progress: { kind: "unavailable", unproven: `the fee of listed fill ${f.txid.slice(0, 12)}… could not be proven (${e.message})` } };
+      }
+      events.push({ ...withFee(ev, ffee), depth: verifiedTip - f.height + 1 } as ProvenEvent);
     }
-    const st = resolve(events, verifiedTip).offers[offerId];
+    const st = resolveAt(spv, events, verifiedTip).offers[offerId];
     if (!st) return { ...base, progress: { kind: "unresolved", unproven: "the offer does not resolve from its proven record" } };
     return { ...base, progress: { paid: String(st.paid ?? "0"), delivered: String(st.delivered ?? "0") } };
   } catch { return null; }

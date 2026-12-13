@@ -61,12 +61,13 @@ console.log("XREPO-1 name verifier (real signed txs + synthetic PoW-verified blo
   ok("tampered block (merkle mismatch) is REFUSED", r.verified === false && /merkle/i.test(r.reason ?? ""));
 }
 
-// 4. WITHHELD/MISSING record; a hint points at a block that doesn't contain it ⇒ REFUSED (fail-closed)
+// 4. A hint that points at a block that doesn't contain it is dropped (the chain refutes it); with nothing else listed
+// nothing establishes the name: not verified.
 {
   const { blocks } = world([{ height: 33700, tx: claimTx }]);
   const bogus = [{ txid: "0x" + "ab".repeat(32), height: 33700, pos: 9 }];
   const r = await unionOne(NAME, { addr: TARGET, owner: A }, bogus, source(blocks, 33800));
-  ok("a hint not present in the verified block is REFUSED", r.verified === false && /not in verified block/i.test(r.reason ?? ""));
+  ok("a hint not present in the verified block proves nothing: not verified", r.verified === false && r.addr === undefined);
 }
 
 // 5. NAME TRANSFERRED; A registers, transfers to B, B sets addr; the union proves B's ownership
@@ -321,6 +322,7 @@ console.log("XREPO-1 name verifier (real signed txs + synthetic PoW-verified blo
   const fClaim = proposeTx({ ...pick(buildNameClaim({ name: NM2 })), priv: keyA, outputs: feeOut() });
   const fNset = proposeTx({ ...pick(buildNameSet({ name: NM2, addr: TARGET })), priv: keyA });
   const { blocks } = world([{ height: 33700, tx: fClaim }, { height: 33710, tx: fNset }]);
+  blocks.set(33701, [proposeTx({ ...pick(buildNameClaim({ name: "frankother" })), priv: keyA, outputs: feeOut() })]);   // a block at the other height, which does not hold the claim
   const H = (tx, h, pos) => ({ txid: ctxid(rpcTxToTx(tx)), height: h, pos });
   const src = source(blocks, 33800);
   const SRC = [{ label: "primary", base: "https://primary.example/trade/api" }, { label: "clarvis", base: "https://clarvis.example/trade/api" }];
@@ -335,7 +337,13 @@ console.log("XREPO-1 name verifier (real signed txs + synthetic PoW-verified blo
     [SRC[0].base]: { ok: true, resolve: { addr: TARGET, owner: A, via: "nset" }, events: [H(fClaim, 33700, 0), H(fNset, 33710, 0)] },
     [SRC[1].base]: { ok: true, resolve: { addr: TARGET, owner: A, via: "nset" }, events: [H(fClaim, 33701, 0), H(fNset, 33710, 0)] },
   }));
-  ok("D4: a same-txid-different-HEIGHT mismatch stays a tamper conflict", rH.verified === true && rH.disagree === true);
+  ok(`D4: a same-txid-different-HEIGHT mismatch stays a tamper conflict; the wrong place is dropped (recovered) (${rH.verified}, ${rH.disagree}, ${rH.recovered}; ${rH.reason ?? ""})`, rH.verified === true && rH.disagree === true && rH.recovered === true);
+  // the server listed first places the claim at the wrong height: the union keeps both places, so the right one proves
+  const rW = await verifyNameUnion(NM2, SRC, src, mkFetchByBase({
+    [SRC[0].base]: { ok: true, resolve: { addr: TARGET, owner: A, via: "nset" }, events: [H(fClaim, 33701, 0), H(fNset, 33710, 0)] },
+    [SRC[1].base]: { ok: true, resolve: { addr: TARGET, owner: A, via: "nset" }, events: [H(fClaim, 33700, 0), H(fNset, 33710, 0)] },
+  }));
+  ok(`D4: the wrong height listed first: the right place still proves, the wrong one dropped (${rW.verified}, ${rW.recovered}; ${rW.reason ?? ""})`, rW.verified === true && rW.addr === TARGET && rW.recovered === true);
 }
 
 // A v2.5 reservation (commit, then the salted reveal) that has not been finalized confers no address: the

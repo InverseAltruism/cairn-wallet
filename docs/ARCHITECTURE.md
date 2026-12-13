@@ -585,7 +585,7 @@ Beside it:
 - `VERIFY_UNAVAILABLE` also covers a `/utxos` body without a `utxos` array and a selection that used its three rounds
   on coins the node could not prove yet (both refuse before signing).
 
-### SPV (`namespv.ts`, `nameverdict.ts`, `headerstore.ts`, `spvanchors.ts`, `spvnewest.ts`, `chainbound.ts`, `spvpin.ts`, `spvbind.ts`, `fillspv.ts`)
+### SPV (`namespv.ts`, `nameverdict.ts`, `headerstore.ts`, `spvanchors.ts`, `spvnewest.ts`, `chainbound.ts`, `spvpin.ts`, `spvbind.ts`, `folds.ts`, `fillspv.ts`)
 
 - `namespv.ts`: SPV name verification over the header store (`headerstore.ts`: IndexedDB, 84-byte records in
   4,096-height chunks) anchored by the release table `spvanchors.ts` (one block hash per chunk from the names floor
@@ -607,16 +607,16 @@ Beside it:
     chain below the holding is a disagreement; a verdict the user's server alone stands behind carries `userAlone`
     (`[A20]`; `DESIGN-namespv-scaling.md`, "Name verification on top of the store"). These attributes of a
     proven verdict are derived in one function, `nameverdict.ts` `verdictOf`, from one description of who answered
-    what (each source's answer, the records of its list the proof used, its host's check); the union, the per-server
-    recovery and the confirm-time skip all call it.
+    what (each source's answer, the records of its list the proof used, its host's check); the union (with any hint the
+    chain refutes dropped) and the confirm-time skip call it.
   - The source's reads go down `hostList()` in the default order whatever the user chooses (a user's server first
     would set the verifier's height and buys no check), with the default RPC and a default API (a stored second-host
     API is the same list); a node on this computer is the one host of the tip, bodies and spent coins, a loopback API
     of the pages. The tip is an unprovable read; when another host's tip decided and the height `prepare` asks lies
-    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`; when
-    the tip it reports is still another host's (`tipHost` not the main host), replayName reads a record above it as
-    short (test/spv-lagging-tip.test.mjs). Header pages: one host per run of the runner (and per chunk
-    acquisition), taken from the list: the defaults, the main host last while `mainNotWorking()`, then a user's server.
+    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`;
+    replayName reads any record above the verified tip as short (test/spv-lagging-tip.test.mjs). Header pages: one
+    host per run of the runner (and per chunk acquisition), taken from the list: the defaults, the main host last
+    while `mainNotWorking()`, then a user's server.
     A 429 or a 502/503 is retried on that host as with one host (Retry-After capped at 15 s, else 1.2 to 7.2 s steps,
     six retries); the run moves to the next host, for that page and the rest of the run, only when its host is not
     working (transport, timeout, redirect, a 5xx after those retries, a 4xx other than 429, or a page that is not the
@@ -693,10 +693,34 @@ Beside it:
   is that owner's signature (test/namespv-fillspv-parity.test.mjs); the source's `prevoutTx` returns the spent coin's
   source transaction, whose txid `recordAuthor` recomputes), signer recovery, the coinbase test, `paidTo` and the
   event mapping `toChainEvent`: it is the wallet's own mapping, held to cairnx-core's `eventOfTx` by
-  test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks; the two forms where
-  they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same state). Both binds return their
-  refusal; a body that does not decode throws. namespv turns a refusal into a reason and fillspv into a throw
-  (`BodyMismatchError` for a body mismatch of either kind) or a null.
+  test/spvbind-eventoftx-parity.test.mjs (every field over recorded and seeded node-shaped blocks, without a fee and
+  with one; the two forms where they differ today, a uri holding U+0000 and an expiry above 2^53, replay to the same
+  state). Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
+  and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
+  A record's fee from H (`provenFees`): cairnx-core `feeFromSources` over the source transaction of every input, the
+  distinct sources of all the records a fold reads taken 16 at a time; none below H or while H is null. The name proof
+  folds and fee-proves the whole scoped set the servers serve; a fill lane folds its offer, its reservations, the
+  attests on them and its seller's cancels of its asset. One check (a name lookup, a fill preflight, an offer proof)
+  reads through one `proofReader`: the source's H read once, each source read at most once by the author binds and the
+  fee proofs together and held for the whole check, at most `MAX_FEE_SOURCES` (512) network reads for fees, reserved
+  before the reads so fee proofs that run at once share them. A source is held and kept in the codec's stripped form
+  (`strippedTx`, from the vendored bundle; its txid recomputed to the key it was read for), refused when a field is not
+  of the type the codec writes; the store per SPV source is the cache across checks (`SOURCE_STORE_MAX`, 2,048,
+  `SOURCE_STORE_BYTES`, 32 MiB, one entry at most `SOURCE_ENTRY_BYTES`, 256 KiB, least recently used dropped), so the
+  next check continues where one that ran out stopped. From H, when the fill check's count of my other reservations
+  would refuse, those of them the cap counts at the buy's place are fee-proven and the ones the resolver voids for
+  their fee left out; an other-offer reservation counted only because its coin was not read is `SourceUnread` where it
+  decides the cap. A check whose fees need more than 2,048 sources, or whose records spend more than 2,048 inputs
+  (`MAX_FEE_INPUTS`), is refused before any fee read, as is one that holds no more of a set than the last check that
+  read for it and ran out of reads (the next check reads again). A fee that does not prove
+  (a source no host serves, one without the coin, the budget spent) throws `FeeUnproven`, and a candidate fill's or
+  its offer's unread first input in the closed-offer check `SourceUnread`: a name proof is short, a fill check refuses
+  `VERIFY_UNAVAILABLE`, never a refusal that reads as final (test/spv-fee-from-h.test.mjs,
+  test/fill-holds-v29.test.mjs).
+- `folds.ts`: the one door to the vendored convention folds, `resolve`, `provenOfferRefusal`, `verifyFillSpv` and
+  `myProvenFillClosedOffer`, each called with the H of the source the proof reads (`sourceH`, `LiveSpvOpts.pqHeight`
+  from `forkrules.ts`), so an H learned from `/rules` reaches every fold with no release; from H each decides an event
+  only on its proven fee. No other file under `src/` imports the four (test/folds-one-door.test.mjs).
 
 SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 
@@ -849,7 +873,11 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   rule) and `/explorer/api/key/<a>` on both, at once, or a loopback RPC's `/key` alone (GET 12 s; a background read,
   like the rules read, outside the foreground gate); and one such read at every spend from H.
 - Rate limits: the front door rate-limits per IP; the wallet's fan-out is bounded (send-path input verify at 8
-  concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget.
+  concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget. From H a
+  record's fee reads the sources of its inputs (16 at a time, each once per check, at most 512 network reads per
+  check, sources kept across checks): a name lookup adds at most 512 reads to its block and author reads, at most
+  1,032 reads in all with the three default servers (docs/DESIGN-namespv-scaling.md), each sent to up to four RPC
+  hosts in turn; a hostile hint list of 256 records of 512 inputs would ask 131,072.
 - Block bodies (name proofs, fill scans) are read by the verified header's hash, `/block/<hash>` (`namespv.ts`
   `blockAt`): the front door marks a finalized one immutable for the edge and charges it no per-height budget, while
   `/block/height/<h>` is never cached. The merkle bind checks the body either way (test/block-by-hash.test.mjs).
