@@ -761,10 +761,14 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   besides the union replay.
 - From H the name proof folds under the source's H (`folds.ts`) and each event carries the fee its transaction paid,
   proven from the source of every input (`spvbind.ts` `provenFees`): a record under the convention's minimum does not
-  count. The fee reads are bounded per proof: each source is read once, and at most `MAX_FEE_SOURCES` (512) beyond the
-  author binds' sources, so one proof makes at most 256 block reads, 256 author reads and 512 fee reads (1,024
-  requests). A fee that does not prove, the budget spent included, is short: no server's subset answers for the
-  record (test/spv-fee-from-h.test.mjs).
+  count. Only the events that can change the name's owner, address or expiry are folded and fee-proven (`foldScope`:
+  its history, the commits it reveals, its offers, bids, their fclaims, attests and its sellers' cancels), so records a
+  server adds beside them cost no fee read (test/name-fold-scope.test.mjs). The fee reads are bounded per lookup: one
+  reader for all of the lookup's proofs, each source read once, at most `MAX_FEE_SOURCES` (512) network reads for
+  fees, the sources kept by txid on the SPV source (2,048) for the next lookup. A lookup short on that budget is not
+  run again for its other servers, so it makes at most 256 block reads, 256 author reads and 512 fee reads (1,024
+  requests); the next lookup continues. A fee that does not prove, the budget spent included, is short: no server's
+  subset answers for the record (test/spv-fee-from-h.test.mjs).
 - A green badge needs a successful replay. A disagreeing source is a warning, not a refusal: the send goes to the
   proven winner with `disagree` or `soleSource` set. When nothing can be proven, `resolveName` returns the served
   address with `verified: false` and the popup lets the user send after a caution.

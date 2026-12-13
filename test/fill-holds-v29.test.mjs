@@ -11,12 +11,12 @@ import "./helpers/backup-host.mjs";
 import assert from "node:assert/strict";
 import { liveFillSpvSource } from "../src/core/fillspv.ts";
 import { verifyFillAt } from "../src/core/folds.ts";
-import { FeeUnproven } from "../src/core/spvbind.ts";
+import { FeeUnproven, SourceUnread } from "../src/core/spvbind.ts";
 import { OfferNotAdmittedError } from "../src/core/fillpreflight.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import {
-  deploy, mint, offer, fclaim, resolve, verifyFillSpv, requiredFillOutputs, paidToFromOutputs, myProvenFillClosedOffer, countOtherHoldsAtGrant,
+  deploy, mint, offer, fclaim, offerCancelAll, resolve, verifyFillSpv, requiredFillOutputs, paidToFromOutputs, myProvenFillClosedOffer, countOtherHoldsAtGrant,
   V29_HEIGHT, MAX_ACTIVE_CLAIMS, SCORE_FILL, TREASURY_ADDR, DEPLOY_FEE, epochOf, feeBpsAt, tradeFee, fclaimHoldEnd, CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE,
 } from "../src/vendor/cairnx-spv.js";
 import { proposeTx, attestTx, addrFromPriv, ctxid, merkleRoot, rpcTxToTx, prevoutFor, pick, nodeBlockBody, holdCountAt, pqCoinbase, FILLER } from "./_spvrig.ts";
@@ -291,6 +291,52 @@ await test("from H, a fill whose fee source no host serves is a retry, not a cou
 
 // The offer filled, mined from H: admitted on its proven fee (folds.ts offerRefusalAt). RED-FIRST: the admission without
 // the offer's fee and the honest offer is refused as not admitted.
+// What the fclaim lane folds from H, and so reads fees for: the offer's own lane (its fclaims and the attests naming them
+// or the offer) and only the ocancels of the offer's seller of its asset, since another key's ocancel cancels nothing
+// here. Fee reads an attempt makes are capped (spvbind.ts MAX_FEE_SOURCES) and the sources it read are kept for the
+// next attempt. RED-FIRST: every scanned ocancel folded (MUTATE_LANE_OCANCEL) -> the first; no source kept -> the
+// second's second attempt; the eager fee batch removed -> the third (verifyFillSpv refuses instead of a retry); a
+// candidate fill whose first input is unread read as no event (MUTATE_UNREAD_RETRY) -> the fourth.
+const many = (n) => Array.from({ length: n }, () => 1);
+const strangerTx = (tx, at) => ({ tx, at });
+const withExtra = (s, extra) => { for (const { tx, at } of extra) (s.blocks.get(at) ?? s.blocks.set(at, []).get(at)).push(tx); return s; };
+const fourthAt = (src, s) => liveFillSpvSource({
+  rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: src,
+  hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF }, offerHeightOf: heightsOf(s),
+});
+await test("from H, two strangers' ocancels of 300 inputs each in the window are not folded: the fourth buy verifies in one attempt", async () => {
+  const s = withExtra(fourBuys(), [1, 2].map((n) => strangerTx(proposeTx({ ...pick(offerCancelAll({})), priv: "0x" + String(n + 6).repeat(64), extra: many(299) }), H_F + n)));
+  const io = await fourthAt(fromHSource(s), s);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+});
+await test("from H, two strangers' attests of 300 inputs naming the offer: the first attempt is a retry, the next one verifies", async () => {
+  const s = fourBuys();
+  withExtra(s, [1, 2].map((n) => strangerTx(attestTx({ proposalId: s.mainOffer, score: 0, priv: "0x" + String(n + 6).repeat(64), extra: many(299) }), H_F + n)));
+  const base = fromHSource(s), n = { blocks: 0, sources: 0 };
+  const src = { ...base, blockAt: (h) => { n.blocks++; return base.blockAt(h); }, prevoutTx: (t) => { n.sources++; return base.prevoutTx(t); } };
+  await assert.rejects(fourthAt(src, s), (e) => e instanceof FeeUnproven && /next check continues/.test(e.message));
+  const first = n.blocks + n.sources;
+  const io = await fourthAt(src, s);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+  console.log(`    requests: first attempt ${first}, both ${n.blocks + n.sources} (${n.blocks} block reads, ${n.sources} source reads)`);
+  assert.ok(first <= 1024 && n.blocks + n.sources <= 1500, "both attempts within the proxy's 1,500 a minute");
+});
+await test("from H, an attest naming the offer whose second input's source no host serves is a retry", async () => {
+  const s = fourBuys(), pad = attestTx({ proposalId: s.mainOffer, score: 0, priv: "0x" + "77".repeat(32), extra: [1] });
+  withExtra(s, [strangerTx(pad, H_F + 1)]);
+  await assert.rejects(fourthAt(fromHSource(s, new Set([String(pad.inputs[1].prev_txid).toLowerCase()])), s), (e) => e instanceof FeeUnproven);
+});
+await test("from H, a prior fill whose first input's source no host serves is a retry, not a count; end to end VERIFY_UNAVAILABLE", async () => {
+  const s = fourBuys();
+  const hide = new Set((s.blocks.get(H_F) ?? []).slice(0, 1).map((tx) => String(tx.inputs[0].prev_txid).toLowerCase()));
+  await assert.rejects(fourthAt(fromHSource(s, hide), s), (e) => e instanceof SourceUnread);
+  const r = await fillEndToEnd(s, fromHSource(s, hide));
+  assert.equal(r.r?.code, "VERIFY_UNAVAILABLE", String(r.r?.error));
+  assert.equal(r.submits.length, 0);
+});
+
 await test("from H, an offer that paid the minimum is admitted and the fourth buy verifies; one a unit under is not admitted", async () => {
   const run = (offerFee) => {
     const s = fourBuys({ offerFee });

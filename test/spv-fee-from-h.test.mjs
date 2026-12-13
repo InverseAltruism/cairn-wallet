@@ -19,9 +19,9 @@ import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { verifyNameUnion } from "../src/core/namespv.ts";
 import { provenOfferPayto } from "../src/core/fillspv.ts";
-import { MAX_FEE_SOURCES } from "../src/core/spvbind.ts";
+import { MAX_FEE_SOURCES, SOURCE_STORE_MAX } from "../src/core/spvbind.ts";
 import { DEFAULT_API, DEFAULT_RPC } from "../src/core/sources.ts";
-import { feeFromSources, offer, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
+import { feeFromSources, offer, nameRenew, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
 import {
   proposeTx, attestTx, buildNameClaim, buildNameSet, addrFromPriv, rpcTxToTx, ctxid, prevoutFor, world, withPqCoinbase, source, feeOut, pick, mkFetch,
 } from "./_spvrig.ts";
@@ -55,7 +55,7 @@ const nameWorld = (at, claimOpts = {}) => {
 };
 const verify = (w, pq, opts = {}) => {
   const base = source(w.blocks, H + 2000, { v2From: H });
-  const src = { ...base, ...(opts.prevoutTx ? { prevoutTx: opts.prevoutTx } : {}), ...(pq === undefined ? {} : { pqHeight: pq }) };
+  const src = opts.src ?? { ...base, ...(opts.prevoutTx ? { prevoutTx: opts.prevoutTx } : {}), ...(pq === undefined ? {} : { pqHeight: pq }) };
   const served = opts.served ?? { [PRIM]: w.hints };
   const fetchHistory = mkFetch(Object.fromEntries(Object.entries(served).map(([b, events]) => [b, { ok: true, events, resolve: { addr: TARGET, owner: A, via: "nset" }, scopedReplaySufficient: true }])));
   return verifyNameUnion(NAME, Object.keys(served).map((base, i) => ({ label: `s${i}`, base })), src, fetchHistory);
@@ -98,19 +98,59 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   const below = await verify(w, H + 1000, { prevoutTx: reads(new Set([second])) });
   check(`below H the same unread source is not read and changes nothing (${below.verified})`, owns(below));
 
-  // Two records of 300 inputs each from H: their fees need 598 sources beyond the authors' two.
+  // Two records of 300 inputs each from H: their fees need 598 sources beyond the authors' two. One lookup reads at most
+  // 512 of them, and is not run again for its other server; the next lookup on the same source continues from the kept
+  // sources and verifies, each source read once over both.
   const many = (n) => Array.from({ length: n }, () => 1);
   const big1 = proposeTx({ ...pick(buildNameClaim({ name: NAME })), priv: keyA, outputs: feeOut(), extra: many(299) });
   const big2 = proposeTx({ ...pick(buildNameSet({ name: NAME, addr: TARGET })), priv: keyA, extra: many(299) });
   const wb = withPqCoinbase(world([{ height: H, tx: big1 }, { height: H + 10, tx: big2 }]), H);
+  const blocksOf = source(wb.blocks, H + 2000, { v2From: H });
+  let blockReads = 0;
+  const kept = { ...blocksOf, blockAt: (h) => { blockReads++; return blocksOf.blockAt(h); }, pqHeight: H, prevoutTx: reads(new Set()) };
   asked.length = 0;
-  const over = await verify(wb, H, { prevoutTx: reads(new Set()) });
-  check(`two records needing ${598} fee sources: a could-not-verify answer after ${asked.length} reads (${new Set(asked).size} distinct; the budget ${MAX_FEE_SOURCES} plus the two authors') (${over.reason})`,
-    over.verified === false && /could not be proven .*more than 512 source transactions/.test(String(over.reason)) && new Set(asked).size === asked.length && asked.length <= MAX_FEE_SOURCES + 2);
+  const first = await verify(wb, H, { src: kept, served: { [PRIM]: wb.hints, [CLAR]: wb.hints } });
+  const firstReads = asked.length;
+  check(`two records needing 598 fee sources, two servers: the first lookup is a could-not-verify answer after ${blockReads} block reads and ${firstReads} source reads (the budget ${MAX_FEE_SOURCES} plus the two authors', none twice) (${first.reason})`,
+    first.verified === false && /next check continues/.test(String(first.reason)) && blockReads === 2 && firstReads === MAX_FEE_SOURCES + 2 && new Set(asked).size === firstReads);
+  const again = await verify(wb, H, { src: kept });
+  check(`the next lookup continues and verifies (${again.verified}; ${asked.length - firstReads} more reads, ${new Set(asked).size} distinct of ${asked.length} over both)`,
+    owns(again) && asked.length === 600 && new Set(asked).size === 600);
   const one = withPqCoinbase(world([{ height: H, tx: big1 }, { height: H + 10, tx: nset }]), H);
   asked.length = 0;
   const within = await verify(one, H, { prevoutTx: reads(new Set()) });
-  check(`one record of 300 inputs and one of two, 300 fee sources: verifies (${within.verified}; ${asked.length} reads)`, owns(within) && asked.length === 302);
+  check(`one record of 300 inputs and one of two, 300 fee sources: verifies in one lookup (${within.verified}; ${asked.length} reads)`, owns(within) && asked.length === 302);
+
+  // A host that once serves another transaction for a source: that read proves nothing and is not kept, so the next
+  // lookup on the same source asks again and verifies (MUTATE_STORE_BOUND: kept unbound, the next lookup fails too).
+  let lied = false;
+  const liar = { ...source(w.blocks, H + 2000, { v2From: H }), pqHeight: H, prevoutTx: async (t) => {
+    if (!lied && String(t).toLowerCase() === second) { lied = true; return prevoutFor(rpcTxToTx(claim).inputs[0].prevTxid); }
+    return prevoutFor(t);
+  } };
+  const fooled = await verify(w, H, { src: liar });
+  const after = await verify(w, H, { src: liar });
+  check(`a source served once as another transaction is not kept: could not verify (${fooled.verified}), then verifies (${after.verified})`, fooled.verified === false && owns(after));
+
+  // Five name records of 512 inputs each: 2,560 sources, more than the wallet keeps, so no number of lookups finishes:
+  // refused before any fee read (the five authors' sources are read).
+  const fat = [buildNameClaim({ name: NAME }), buildNameSet({ name: NAME, addr: TARGET }), ...[1, 2, 3].map(() => nameRenew({ name: NAME }))]
+    .map((b, i) => proposeTx({ ...pick(b), priv: keyA, outputs: i === 0 ? feeOut() : [], extra: many(511) }));
+  const wf = withPqCoinbase(world(fat.map((tx, i) => ({ height: H + 10 * i, tx }))), H);
+  asked.length = 0;
+  const huge = await verify(wf, H, { prevoutTx: reads(new Set()) });
+  check(`records needing 2,560 fee sources, over the ${SOURCE_STORE_MAX} kept: refused before any fee read (${asked.length} reads; ${huge.reason})`,
+    huge.verified === false && asked.length === 5 && new RegExp(`more than the ${SOURCE_STORE_MAX} the wallet keeps`).test(String(huge.reason)));
+
+  // A server that adds two other people's attests of 300 inputs each, mined from H, to an honest name's records: they
+  // cannot change the name's verdict, so the proof neither folds them nor reads their fees; the name verifies.
+  const strangerKey = "0x" + "c7".repeat(32);
+  const pad = [1, 2].map((n) => attestTx({ proposalId: "0x" + String(n).repeat(64), score: 100, priv: strangerKey, extra: many(299) }));
+  const wp = withPqCoinbase(world([{ height: H, tx: claim }, { height: H + 10, tx: nset }, { height: H + 20, tx: pad[0] }, { height: H + 21, tx: pad[1] }]), H);
+  asked.length = 0;
+  const padded = await verify(wp, H, { prevoutTx: reads(new Set()), served: { [PRIM]: wp.hints, [CLAR]: wp.hints.slice(0, 2) } });
+  check(`an honest name with two padded attests from one server verifies (${padded.verified}, ${padded.addr}; ${asked.length} source reads: the four authors' and the nset's second input)`,
+    owns(padded) && asked.length === 5);
 }
 
 console.log("(3) the offer-id lane from H:");

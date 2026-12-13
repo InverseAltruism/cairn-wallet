@@ -834,7 +834,13 @@ counts only on the fee its transaction paid, proven from the transaction behind 
 never a refusal or a pass. Below H the nodes refuse a record under the convention's minimum, so an H named too low
 changes no verdict on the real chain; one named too high lets a record mined between the real H and it count without
 its fee, which takes the same answers as above (two of Cairn's machines, or a node on this computer); it is accepted
-the same way (test/spv-fee-from-h.test.mjs).
+the same way (test/spv-fee-from-h.test.mjs). A wallet that holds no H at all is in the same place with nobody lying:
+until a release names H, a new install or a reset holds none until two of Cairn's machines agree on `/rules`, and
+while it holds none a record mined from H counts without its fee, so one name source that adds a record which paid
+under the minimum can change a name's verdict. A release that names H ends this. The check folds and fee-proves only
+the records that can change its answer (a name's own history and its sales; a lane's offer, its reservations and the
+seller's cancels), and reads at most 512 source transactions for fees per check; the sources it read are kept by
+txid, so the next check continues where one that ran out stopped.
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

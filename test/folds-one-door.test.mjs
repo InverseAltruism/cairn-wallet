@@ -1,11 +1,13 @@
 // The convention core's folds have one door in the wallet: src/core/folds.ts calls resolve, provenOfferRefusal,
 // verifyFillSpv and myProvenFillClosedOffer with H for the chain of the source a proof reads (spvbind.ts sourceH).
-//   (1) no other file under src/ imports one of the four from the vendored bundle (a named import, a renamed one, a
-//       namespace import, an `export *` or a dynamic import of the bundle), so no fold call can leave H out.
+//   (1) no other file under src/ imports one of the four, or the core's two other fold entries (replayLiveHold,
+//       newReplayContext), from the vendored bundle or from the core's package by name (a named import, a renamed one,
+//       a name after a comment, a namespace import, an `export *` or a dynamic import), so no fold call can leave H out.
 //   (2) each door passes the source's H: from H an event or offer without a proven fee is not decided, below H and with
 //       H null it is taken as before; a source with no H of its own takes the release's (null in this release).
-// Mutations (each red): `import { resolve } from "../vendor/cairnx-spv.js"` added to src/core/namespv.ts -> (1); a door
-// that drops its H (`at` returning {}) -> (2).
+// Mutations (each red): `import { resolve } from "../vendor/cairnx-spv.js"` added to src/core/namespv.ts -> (1);
+// src/core/cairnx.ts and fillpreflight.ts put back to before folds.ts (verifyFillSpv after two comment lines) -> (1);
+// comments not stripped (MUTATE_GUARD_COMMENTS) -> (1); a door that drops its H (`at` returning {}) -> (2).
 // Run: npx tsx test/folds-one-door.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { readdirSync, readFileSync } from "node:fs";
@@ -17,15 +19,21 @@ import { offer, parseRecord, requiredFillOutputs, feeBpsAt, DOMAIN, V29_HEIGHT, 
 
 const { check, done } = checker("the convention folds have one door, and it passes H:");
 const ROOT = join(import.meta.dirname, "..");
-const FOLDS = ["resolve", "provenOfferRefusal", "verifyFillSpv", "myProvenFillClosedOffer"];
+// The four folds the wallet calls, and the two other fold entries of the core that take H (replayLiveHold, the hold
+// fold verifyFillSpv runs; newReplayContext, an incremental fold): none may be called but through folds.ts.
+const DOORS = ["resolve", "provenOfferRefusal", "verifyFillSpv", "myProvenFillClosedOffer"];
+const FOLDS = [...DOORS, "replayLiveHold", "newReplayContext"];
 
 console.log("(1) the importers:");
 const files = [];
 const walk = (d) => { for (const e of readdirSync(join(ROOT, d), { withFileTypes: true })) { const f = `${d}/${e.name}`; if (e.isDirectory()) { if (f !== "src/vendor") walk(f); } else if (/\.(ts|js|mjs)$/.test(e.name)) files.push(f); } };
 walk("src");
-const BUNDLE = String.raw`["'][^"']*vendor/cairnx-spv(?:\.js|\.ts)?["']`;
-/** The folds `text` takes from the bundle, or "*" for a namespace import, an `export *` or a dynamic import. */
-function foldsFrom(text) {
+// The bundle by path, or the convention core's package by name (a dev dependency, so such an import resolves).
+const BUNDLE = String.raw`["'](?:[^"']*vendor/cairnx-spv(?:\.js|\.ts)?|@inversealtruism/cairnx-core(?:/[^"']*)?)["']`;
+/** The folds `text` takes from the bundle, or "*" for a namespace import, an `export *` or a dynamic import; comments are
+ *  read as nothing, so a name after one inside the braces counts. */
+function foldsFrom(raw) {
+  const text = raw.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " "); // MUTATE_GUARD_COMMENTS
   const got = [];
   for (const m of text.matchAll(new RegExp(String.raw`(?:import|export)\s+(?:type\s+)?\{([^}]*)\}\s*from\s*${BUNDLE}`, "g"))) {
     for (const part of m[1].split(",")) {
@@ -36,16 +44,19 @@ function foldsFrom(text) {
   if (new RegExp(String.raw`import\s+\*\s+as\s+\w+\s+from\s*${BUNDLE}|export\s+\*\s+(?:as\s+\w+\s+)?from\s*${BUNDLE}|import\(\s*${BUNDLE}`).test(text)) got.push("*");
   return got;
 }
-check("the scan reads a named, a renamed, a type-prefixed, a namespace and a dynamic import of the bundle",
+check("the scan reads a named, a renamed, a type-prefixed, a namespace and a dynamic import of the bundle, a name after a comment, the core's package by name and the two other fold entries",
   foldsFrom('import { parseRecord, resolve } from "../vendor/cairnx-spv.js";').join() === "resolve"
   && foldsFrom('import { verifyFillSpv as v, type Tx } from "../vendor/cairnx-spv.js"').join() === "verifyFillSpv"
   && foldsFrom("import {\n  provenOfferRefusal,\n  myProvenFillClosedOffer,\n} from '../vendor/cairnx-spv';").join() === "provenOfferRefusal,myProvenFillClosedOffer"
   && foldsFrom('import * as V from "../vendor/cairnx-spv.js";').join() === "*"
   && foldsFrom('const V = await import("../vendor/cairnx-spv.js");').join() === "*"
+  && foldsFrom("import {\n  parseRecord,\n  // a note\n  verifyFillSpv, /* another */ resolve, // and a trailing one\n} from '../vendor/cairnx-spv.js';").join() === "verifyFillSpv,resolve"
+  && foldsFrom('import { resolve } from "@inversealtruism/cairnx-core";').join() === "resolve"
+  && foldsFrom('import { replayLiveHold, newReplayContext } from "../vendor/cairnx-spv.js";').join() === "replayLiveHold,newReplayContext"
   && foldsFrom('import { resolveAt } from "./folds.js"; import { resolveName } from "./names.js";').length === 0);
 const importers = files.map((f) => [f, foldsFrom(readFileSync(join(ROOT, f), "utf8"))]).filter(([, got]) => got.length > 0);
 check(`only src/core/folds.ts takes a fold from the bundle, of ${files.length} files under src/ (${importers.map(([f, g]) => `${f}: ${g.join(" ")}`).join("; ")})`,
-  files.length > 50 && importers.length === 1 && importers[0][0] === "src/core/folds.ts" && importers[0][1].slice().sort().join() === FOLDS.slice().sort().join());
+  files.length > 50 && importers.length === 1 && importers[0][0] === "src/core/folds.ts" && importers[0][1].slice().sort().join() === DOORS.slice().sort().join());
 
 console.log("(2) each door passes the source's H:");
 const H = 200_000;
