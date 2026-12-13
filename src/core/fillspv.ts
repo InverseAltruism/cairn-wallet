@@ -339,7 +339,18 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // hold. Any lookup or proof failure leaves the hold counted.
   const closed = new Set<string>();
   const rawCount = holdsAtGrant();
-  if (rawCount >= MAX_ACTIVE_CLAIMS && opts.offerHeightOf) {
+  // From H the resolver voids an fclaim that paid under the minimum before it holds anything: when the plain count would
+  // refuse, my counted holds from H are fee-proven (within the check's fee reads) and those it voids left out.
+  const h = spv.pqHeight;
+  if (rawCount >= MAX_ACTIVE_CLAIMS && h !== null) {
+    const mineFromH = held.filter((x) => x.height >= h).map((x) => x.id.toLowerCase()).filter((id) => bodyOf.has(id) && boundSigner.get(id)?.toLowerCase() === me);
+    if (mineFromH.length > 0) {
+      await proveFees(mineFromH);
+      const evs = mineFromH.map((id) => withFee(proven.get(id)!, feeOf.get(id)) as ProvenEvent);
+      for (const e of resolveAt(spv, evs, verifiedTip).events) if (e.code === "FEE_BELOW_MINIMUM") closed.add(String(e.id).toLowerCase()); // MUTATE_VOIDED_HOLD
+    }
+  }
+  if (holdsAtGrant(closed) >= MAX_ACTIVE_CLAIMS && opts.offerHeightOf) {
     const lookup = opts.offerHeightOf;
     // Below H, recover each candidate fill's signer from its already-bound block before any network read, so attests
     // anyone can mine naming my fclaim cannot force prevout or resolver reads. A swapped scriptSig can only
@@ -480,7 +491,8 @@ export async function provenOfferPayto(
   if (fills?.some((f) => !/^0x[0-9a-f]{64}$/.test(f.txid) || !Number.isSafeInteger(f.height) || f.height < 0)) return null;
   try {
     const spv = proofReader(opts.spvSource ?? await liveSpvSource(opts));
-    const top = Math.max(offerHeight, ...(fills ?? []).map((f) => f.height));
+    let top = offerHeight;
+    for (const f of fills ?? []) if (f.height > top) top = f.height; // a loop: the list is the trade service's, of any length
     const { verifiedTip } = await spv.prepare(top);                // PoW-verify headers through the highest height read
     if (!Number.isFinite(verifiedTip) || verifiedTip < top) return null;   // couldn't reach it -> retry
     const { ids: bids, rebuilt, signers } = await bindBlockOrThrow(spv, offerHeight, [offerId, ...(fills ?? []).filter((f) => f.height === offerHeight).map((f) => f.txid)]);   // merkle-COMPLETE bodies; throws on tamper

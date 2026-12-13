@@ -761,17 +761,22 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   besides the union replay.
 - From H the name proof folds under the source's H (`folds.ts`) and each event carries the fee its transaction paid,
   proven from the source of every input (`spvbind.ts` `provenFees`): a record under the convention's minimum does not
-  count. Every event of the scoped set is folded and fee-proven. The fee reads are bounded per proof: the union's proof
-  and its retries share one reader, each source read once, at most `MAX_FEE_SOURCES` (512) network reads for fees; the
-  sources read are kept by txid on the SPV source (2,048) for the next lookup, and the blocks bound are kept for the
-  lookup, so a retry or a per-server proof binds no block again. A union short on that budget (`spent`) is not run again
-  but proven per server, each server's records with their own budget, which a server's proof spends only when all it
-  lacks fits: a server that padded its list with records needing more reads fails alone, and an honest server's list
-  verifies; a server's list that ran out and holds a record of the name's history no proven list holds leaves the name
-  unverified, so a stale list does not answer beside a long one. A lookup so makes at most 256 block reads, 256 author reads (each server's records are a subset), and 512
-  fee reads for the union plus 512 for each server's own proof; the next lookup continues from the kept sources. A fee
-  that does not prove because a source was not read is short: no server's subset answers for the record
-  (test/spv-fee-from-h.test.mjs).
+  count. Every event of the scoped set is folded and fee-proven. One lookup reads through one reader
+  (`namespv.ts` `lookupOf`): the union's proof, its retries and the per-server recovery share it, each source read
+  once and held for the lookup, at most `MAX_FEE_SOURCES` (512, `spvbind.ts:65`) network reads for fees; the sources
+  read are kept stripped by txid on the SPV source (2,048, 32 MiB) for the next lookup, and a block bound with every
+  wanted author decided is kept for the lookup. A fee that does not prove, the budget spent included, is short: no
+  per-server recovery runs and no server's subset answers for the record; the name is unverified and the next lookup
+  continues from the kept sources. A name whose fees need more than 2,048 sources stays unverified (a warning, never a
+  wrong address) (test/spv-fee-from-h.test.mjs).
+- The reads of one lookup, worst case, with S usable name servers (S at most 3, the defaults; the user's server answers
+  only when none did) and each read sent to up to four RPC hosts in turn: the union proof reads at most 256 blocks
+  (`MAX_HINTS`, `namespv.ts:258`) and their 256 authors' coins, and up to S retries after a short read
+  (`namespv.ts:526`) each read again at most the block and coin that failed; the per-server recovery
+  (`namespv.ts:573`), which runs after a union failure that is not short (a list over `MAX_HINTS`, a record not in its
+  block), reads at most 256 blocks and 256 coins per server, the blocks and coins the lookup already read excepted;
+  fee reads are 512 in all. That is at most 256S blocks, 256S coins and 512 fee sources, plus 2S reads again: 2,054
+  with S = 3. Beside them: `/resolve`, one `/name-history` per server and the header pages up to the tip.
 - A green badge needs a successful replay. A disagreeing source is a warning, not a refusal: the send goes to the
   proven winner with `disagree` or `soleSource` set. When nothing can be proven, `resolveName` returns the served
   address with `verified: false` and the popup lets the user send after a caution.

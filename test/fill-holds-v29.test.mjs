@@ -74,11 +74,11 @@ const fullOutputs = (id, extra = {}) => requiredFillOutputs(servedShape(id, extr
 
 // Build the four-buys scenario. `fills` maps the index of an earlier buy (0..2) to how it was filled.
 // Each proposeTx spends a fresh prevout, so identical records still get distinct txids.
-function fourBuys({ count = 3, fills = { 0: "full", 1: "full", 2: "full" }, grantAt = H_G, cAt = H_C, fAt = H_F, minOn = [], fillFirst = false, fillExtra = [], offerFee, claimFee } = {}) {
+function fourBuys({ count = 3, fills = { 0: "full", 1: "full", 2: "full" }, grantAt = H_G, cAt = H_C, fAt = H_F, minOn = [], fillFirst = false, fillExtra = [], offerFee, claimFee, otherClaimFees = {} } = {}) {
   const w = makeWorld();
   const offerIds = Array.from({ length: count }, (_, i) => w.place(H_OFF, proposeTx({ ...pick(offerRec(minOn.includes(i) ? { min: "1000000" } : {})), priv: sellerKey, expiresEpoch: 9e9 }), SELLER));
   const mainOffer = w.place(H_OFF, proposeTx({ ...pick(offerRec()), priv: sellerKey, expiresEpoch: 9e9, ...(offerFee === undefined ? {} : { fee: offerFee }) }), SELLER);
-  const claimTxs = offerIds.map((oid) => proposeTx({ ...pick(fclaim({ offer: oid })), priv: meKey, expiresEpoch: eFor(cAt) }));
+  const claimTxs = offerIds.map((oid, i) => proposeTx({ ...pick(fclaim({ offer: oid })), priv: meKey, expiresEpoch: eFor(cAt), ...(otherClaimFees[i] === undefined ? {} : { fee: otherClaimFees[i] }) }));
   const claims = claimTxs.map((t) => ctxid(rpcTxToTx(t)).toLowerCase());
   if (!fillFirst) claimTxs.forEach((t) => w.place(cAt, t, ME));
   offerIds.forEach((oid, i) => {
@@ -643,6 +643,31 @@ await test("end to end from H: fills whose fees prove let the fourth buy sign; u
   assert.equal(no.r?.ok, false);
   assert.equal(no.r?.code, "VERIFY_UNAVAILABLE", String(no.r?.error));
   assert.equal(no.submits.length, 0);
+});
+
+// From H the resolver voids an fclaim that paid under the minimum, so it holds nothing: three of my reservations on other
+// offers, one of them a unit under, leave room for a fourth, and the wallet signs it. RED-FIRST: the voided hold counted
+// (MUTATE_VOIDED_HOLD) and the fourth is refused on the cap the resolver did not apply.
+await test("from H, one of three other reservations paid a unit under the minimum: the resolver grants the fourth and it verifies", async () => {
+  const s = fourBuys({ fills: {}, otherClaimFees: { 0: Number(CONVENTION_MIN_FEE_PROPOSE) - 1 } });
+  const voided = s.claims[0];
+  const withFees = s.events.map((e) => (e.height < H_C ? e : { ...e, fee: String(e.kind === "propose" ? (e.id === voided ? CONVENTION_MIN_FEE_PROPOSE - 1n : CONVENTION_MIN_FEE_PROPOSE) : CONVENTION_MIN_FEE_ATTEST) }));
+  assert.ok(resolve(withFees, TIP, { pqHeight: H_C }).fclaims[s.fourth] !== undefined, "fixture: the resolver grants the fourth claim");
+  assert.equal(resolve(s.events.map((e) => (e.id === voided ? { ...e, fee: String(CONVENTION_MIN_FEE_PROPOSE) } : e)), TIP).fclaims[s.fourth], undefined, "fixture: with the claim paid, the cap denies the fourth");
+  const io = await liveFillSpvSource({
+    rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: fillSource(s.blocks, TIP, H_C),
+    hints: { offerId: s.mainOffer, fclaimTxid: s.fourth, me: ME, offerHeight: H_OFF }, offerHeightOf: heightsOf(s),
+  });
+  assert.equal(io.myLiveHoldsAtGrant, 2);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+  // the honest path: all three paid, the fourth is refused on the cap as the resolver denies it
+  const paid = fourBuys({ fills: {} });
+  const io2 = await liveFillSpvSource({
+    rpcBase: "http://127.0.0.1:16", headersBase: "http://127.0.0.1:16", spvSource: fillSource(paid.blocks, TIP, H_C),
+    hints: { offerId: paid.mainOffer, fclaimTxid: paid.fourth, me: ME, offerHeight: H_OFF }, offerHeightOf: heightsOf(paid),
+  });
+  assert.equal(io2.myLiveHoldsAtGrant, 3);
 });
 
 // A reservation from H that paid a unit under the convention's minimum is no hold the resolver grants, so a fill on it

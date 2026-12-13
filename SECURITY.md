@@ -839,15 +839,15 @@ until a release names H, a new install or a reset holds none until two of Cairn'
 while it holds none a record mined from H counts without its fee, so one name source that adds a record which paid
 under the minimum can change a name's verdict. A release that names H ends this. The name check fee-proves every
 record its servers serve for the name, a fill check its lane's (the offer, its reservations and the seller's cancels);
-a proof reads at most 512 source transactions for fees, and the sources read are kept whole by txid, within 2,048 and
-about 32 MiB, so the next check continues where one that ran out stopped.
+a check reads at most 512 source transactions for fees, and the sources read are kept by txid in the codec's stripped
+form, within 2,048 and 32 MiB, so the next check continues where one that ran out stopped.
 
-A Cairn server can pad its list for a name with records whose fees need more reads than a check makes. When the proof
-over all servers' records runs out of reads, each server's records are proven alone, each with its own reads: the
-padding server's list does not verify, and another server's list that verifies gives the name's address, unless the
-long list holds a record of the name's own history that list left out. With no other server, or with every server padding, the name shows "Not verified" with the served address in amber, as for any
-server that serves a list that does not prove; a server can make its own answer unverifiable this way, never another
-answer verified (test/spv-fee-from-h.test.mjs).
+From H, a name whose records need more source reads than one check makes is unverified at that lookup, and one whose
+records need more sources than the wallet keeps (2,048) stays unverified: the served address shows in amber, "Not
+verified", never a wrong address. Only the proof over every server's records answers; no subset of them answers for a
+record it could not read. Any Cairn server can bring a name there by adding records to its list, which is the
+host-compromise class: it can make the answer unverifiable, not make another one verified
+(test/spv-fee-from-h.test.mjs).
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

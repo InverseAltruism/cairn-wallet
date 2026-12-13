@@ -8,27 +8,29 @@
 //       production source (the release's H, null) the same three verify as before, with equal verdicts.
 //   (2) a fee that does not prove is a retry: a record's second input whose source no host serves stops the name
 //       proof short, and a server whose own records leave that record out does not answer for it; with the source served the
-//       record verifies. The fee proofs of one name proof read at most MAX_FEE_SOURCES sources beyond the author binds',
-//       each at most once; a union short on that budget is proven per server, each with its own, so a server that padded
-//       its list fails alone and an honest server's list verifies; what is read is kept for the next lookup.
+//       record verifies. One lookup's fee proofs read at most MAX_FEE_SOURCES sources beyond the author binds', each at
+//       most once; a union short on that budget is unverified, never answered by a server's subset, and the next lookup
+//       continues from the kept sources; a name needing more than the wallet keeps stays unverified.
+//   (2b) a name's commits from H: Bob's paid commit after his void one, through the per-server recovery.
 //   (3) the offer-id lane from H: an offer that paid the minimum proves its seller; one a unit under is refused as not
 //       admitted; one whose fee source is not served is the lane's could-not-read answer (null).
-//   (4) the kept sources: a source whose record's expiry is a bigint is read and kept at every height; a source is kept
-//       whole, a coinbase too, and reused; the store keeps within SOURCE_STORE_BYTES, and a full store converges over
-//       attempts; a read that failed is asked again; fee proofs that run at once on one reader share its MAX_FEE_SOURCES.
+//   (4) the kept sources: a source whose record's expiry is a bigint is read and kept at every height; sources are kept
+//       stripped, a coinbase whole, and reused; a source with a field of the wrong type is refused; an entry over
+//       SOURCE_ENTRY_BYTES is not kept; a check holds what it read; the store keeps within SOURCE_STORE_BYTES and a full
+//       store converges over attempts; a failed read is asked again; fee proofs that run at once share MAX_FEE_SOURCES.
 // Mutations (each red): MUTATE_FEE_SHORT (an unproven fee not short) -> 2; MUTATE_FEE_BUDGET (no budget) -> 2;
 // the name's events without their fees (withFee returning `ev`) -> 1; the fee proof over input 0's source only -> 2;
-// MUTATE_SPENT_RECOVERS, MUTATE_SOLO_SPENT_DROPS, MUTATE_SOLO_OWN_BUDGET, MUTATE_ALONE_FIRST, MUTATE_BLOCK_MEMO -> 2;
-// the size from JSON.stringify, a source kept without its signature areas, MUTATE_STORE_BYTES, MUTATE_TAKE_KEPT_FIRST,
+// MUTATE_MEMO_OK_ONLY (with the reuse test) and MUTATE_STORE_BOUND -> 2; MUTATE_COMMIT_FROM_H -> 2b; the size from
+// JSON.stringify, the strip undone, MUTATE_STORE_TYPES, MUTATE_ENTRY_CAP, MUTATE_HELD_FOR_CHECK, MUTATE_STORE_BYTES,
 // MUTATE_ASKED_IN_FLIGHT and MUTATE_RESERVE_SHARED -> 4.
 // Run: npx tsx test/spv-fee-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
-import { verifyNameUnion } from "../src/core/namespv.ts";
+import { verifyNameUnion, usedOf } from "../src/core/namespv.ts";
 import { provenOfferPayto } from "../src/core/fillspv.ts";
-import { MAX_FEE_SOURCES, SOURCE_STORE_MAX, SOURCE_STORE_BYTES, keptOf, proofReader, provenFees, FeeUnproven } from "../src/core/spvbind.ts";
+import { MAX_FEE_SOURCES, SOURCE_STORE_MAX, SOURCE_STORE_BYTES, SOURCE_ENTRY_BYTES, keptOf, proofReader, provenFees, FeeUnproven } from "../src/core/spvbind.ts";
 import { DEFAULT_API, DEFAULT_RPC } from "../src/core/sources.ts";
-import { feeFromSources, offer, nameRenew, txid as rawTxid, parseJsonExact, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
+import { feeFromSources, offer, nameRenew, nameCommit, nameCommitRecord, txid as rawTxid, parseJsonExact, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
 import {
   proposeTx, attestTx, buildNameClaim, buildNameSet, addrFromPriv, rpcTxToTx, ctxid, prevoutFor, world, withPqCoinbase, pqCoinbase, source, feeOut, pick, mkFetch,
 } from "./_spvrig.ts";
@@ -105,9 +107,9 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   const below = await verify(w, H + 1000, { prevoutTx: reads(new Set([second])) });
   check(`below H the same unread source is not read and changes nothing (${below.verified})`, owns(below));
 
-  // Two records of 300 inputs each from H: their fees need 598 sources beyond the authors' two. The proof over both
-  // servers' records reads 512 of them and is short on its budget; each server's own proof then has its own budget, and
-  // the first reads the other 86 and verifies, the second reads none: verified in one lookup, each source read once.
+  // Two records of 300 inputs each from H: their fees need 598 sources beyond the authors' two. One lookup reads 512 of
+  // them and is short, with no per-server proof (a server's subset never answers for a record not read); the next lookup
+  // continues from the kept sources and verifies, each source read once over both.
   const many = (n) => Array.from({ length: n }, () => 1);
   const big1 = proposeTx({ ...pick(buildNameClaim({ name: NAME })), priv: keyA, outputs: feeOut(), extra: many(299) });
   const big2 = proposeTx({ ...pick(buildNameSet({ name: NAME, addr: TARGET })), priv: keyA, extra: many(299) });
@@ -118,9 +120,12 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   };
   const two = counted(wb);
   asked.length = 0;
-  const both = await verify(wb, H, { src: two.src, served: { [PRIM]: wb.hints, [CLAR]: wb.hints } });
-  check(`two records needing 598 fee sources, two servers: verified in one lookup through each server's own proof (${both.verified}, recovered ${both.recovered}; ${two.n.blocks} block reads, ${asked.length} source reads, ${new Set(asked).size} distinct)`,
-    owns(both) && both.recovered === true && two.n.blocks === 2 && asked.length === 600 && new Set(asked).size === 600);
+  const first = await verify(wb, H, { src: two.src, served: { [PRIM]: wb.hints, [CLAR]: wb.hints } });
+  const firstReads = asked.length;
+  const again = await verify(wb, H, { src: two.src, served: { [PRIM]: wb.hints, [CLAR]: wb.hints } });
+  check(`two records needing 598 fee sources, two servers: not verified, no address (${first.verified}, ${first.addr}, recovered ${first.recovered}; ${firstReads} source reads), then verified (${again.verified}; ${asked.length} reads over both, ${new Set(asked).size} distinct, ${two.n.blocks} block reads)`,
+    first.verified === false && first.addr === undefined && !first.recovered && /next check continues/.test(String(first.reason)) && firstReads === MAX_FEE_SOURCES + 2
+      && owns(again) && asked.length === 600 && new Set(asked).size === 600);
 
   // One server, three records of 1,199 inputs together: 1,196 fee sources beyond the authors' three. Each lookup reads 512
   // and keeps them; the third verifies, each source read once over the three.
@@ -160,45 +165,33 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
     huge.verified === false && asked.length === 5 && new RegExp(`more than the ${SOURCE_STORE_MAX} the wallet keeps`).test(String(huge.reason)));
 
   // A server that adds two other people's attests of 300 inputs each, mined from H, and a stranger's token-priced offer
-  // of the name, to an honest name's records: the proof over both servers' records reads 512 fee sources and is short;
-  // each server's own proof follows, the padded list within its own budget: it verifies, each source read once.
+  // of the name, to an honest name's records: the lookup reads 512 fee sources and is short, the name unverified with
+  // no address; the next lookup verifies (898 fee sources, within what the wallet keeps), each source read once.
   const strangerKey = "0x" + "c7".repeat(32);
   const pad = [1, 2].map((n) => attestTx({ proposalId: "0x" + String(n).repeat(64), score: 100, priv: strangerKey, extra: many(299) }));
   const bogus = proposeTx({ ...pick(offer({ give: { name: NAME }, want: { ticker: "AAA", amount: "5", payto: TARGET } })), priv: strangerKey, extra: many(299) });
   const wp = withPqCoinbase(world([{ height: H, tx: claim }, { height: H + 10, tx: nset }, { height: H + 20, tx: pad[0] }, { height: H + 21, tx: pad[1] }, { height: H + 22, tx: bogus }]), H);
   const padSrc = counted(wp);
   asked.length = 0;
-  const padded = await verify(wp, H, { src: padSrc.src, served: { [PRIM]: wp.hints, [CLAR]: wp.hints.slice(0, 2) } });
-  check(`an honest name padded by one server with two attests and a stranger's token-priced offer of it verifies (${padded.verified}, ${padded.addr}; ${padSrc.n.blocks} block reads, ${asked.length} source reads, ${new Set(asked).size} distinct: the five authors' and 898 fee sources)`,
-    owns(padded) && padSrc.n.blocks === 5 && asked.length === 903 && new Set(asked).size === 903);
+  const padServed = { [PRIM]: wp.hints, [CLAR]: wp.hints.slice(0, 2) };
+  const padded = [await verify(wp, H, { src: padSrc.src, served: padServed }), await verify(wp, H, { src: padSrc.src, served: padServed })];
+  check(`an honest name padded by one server with two attests and a stranger's token-priced offer: not verified, then verified (${padded.map((r) => `${r.verified} ${r.addr}`).join(", ")}; ${padSrc.n.blocks} block reads, ${asked.length} source reads, ${new Set(asked).size} distinct)`,
+    padded[0].verified === false && padded[0].addr === undefined && owns(padded[1]) && padSrc.n.blocks === 10 && asked.length === 903 && new Set(asked).size === 903);
 
   // A server that adds five records of 512 inputs from H that have nothing to do with the name: 2,560 fee sources, more
-  // than the wallet keeps. The proof over both servers' records and that server's own are refused before any fee read;
-  // the other server's records verify alone, read once each: the five authors' sources, the claim's and the nset's.
+  // than the wallet keeps. Refused before any fee read at every lookup: the name stays unverified, never another
+  // address; the reads are the authors' only.
   const unrelated = [1, 2, 3, 4, 5].map((n) => attestTx({ proposalId: "0x" + String(n).repeat(64), score: 100, priv: strangerKey, extra: many(511) }));
   const wu = withPqCoinbase(world([{ height: H, tx: claim }, { height: H + 10, tx: nset }, ...unrelated.map((tx, n) => ({ height: H + 30 + n, tx }))]), H);
   const unSrc = counted(wu);
   asked.length = 0;
-  const flooded = await verify(wu, H, { src: unSrc.src, served: { [PRIM]: wu.hints, [CLAR]: wu.hints.slice(0, 2) } });
-  check(`five unrelated records of 512 inputs added by one server: the name verifies through the other (${flooded.verified}, recovered ${flooded.recovered}; ${unSrc.n.blocks} block reads for 7 heights, ${asked.length} source reads)`,
-    owns(flooded) && flooded.recovered === true && unSrc.n.blocks === 7 && asked.length === 8 && new Set(asked).size === 8);
-  // Three such records (1,536 fee sources, within what the wallet keeps): the proof over both servers' records reads 512
-  // and is short; the padding server's own proof, lacking more than its budget, reads none (MUTATE_ALONE_FIRST: it reads
-  // its 512 for nothing); the other server's verifies.
-  const wt = withPqCoinbase(world([{ height: H, tx: claim }, { height: H + 10, tx: nset }, ...unrelated.slice(0, 3).map((tx, n) => ({ height: H + 30 + n, tx }))]), H);
-  asked.length = 0;
-  const three = await verify(wt, H, { src: counted(wt).src, served: { [PRIM]: wt.hints, [CLAR]: wt.hints.slice(0, 2) } });
-  check(`three unrelated records of 512 inputs added by one server: verified through the other (${three.verified}, recovered ${three.recovered}; ${asked.length} source reads: the five authors', the union's ${MAX_FEE_SOURCES}, none by the padding server's own proof)`,
-    owns(three) && three.recovered === true && asked.length <= MAX_FEE_SOURCES + 6 && new Set(asked).size === asked.length);
-  // Each server's list alone, the padded one first or second, gives that verdict; the padding server alone does not.
-  const flip = await verify(wu, H, { src: counted(wu).src, served: { [CLAR]: wu.hints.slice(0, 2), [PRIM]: wu.hints } });
-  const alone = await verify(wu, H, { src: counted(wu).src, served: { [PRIM]: wu.hints } });
-  check(`the same with the servers in the other order verifies (${flip.verified}); the padding server alone does not (${alone.verified}; ${alone.reason})`,
-    owns(flip) && alone.verified === false && /more than the 2048 the wallet keeps/.test(String(alone.reason)));
+  const flooded = [await verify(wu, H, { src: unSrc.src, served: { [PRIM]: wu.hints, [CLAR]: wu.hints.slice(0, 2) } }), await verify(wu, H, { src: unSrc.src, served: { [PRIM]: wu.hints, [CLAR]: wu.hints.slice(0, 2) } })];
+  check(`five unrelated records of 512 inputs added by one server: unverified at every lookup, no address (${flooded.map((r) => `${r.verified} ${r.addr}`).join(", ")}; ${unSrc.n.blocks} block reads for 7 heights over two lookups, ${asked.length} source reads)`,
+    flooded.every((r) => r.verified === false && r.addr === undefined && /more than the 2048 the wallet keeps/.test(String(r.reason))) && unSrc.n.blocks === 14 && asked.length === 7);
 
   // A server with a long history beside a stale one: the address moved to T2 by an nset whose records' fees need more
-  // reads than both proofs make; the stale server serves only the claim and the first nset. The stale list must not
-  // answer for the later record it left out: not verified, no address (MUTATE_SPENT_HISTORY: the stale T1 verified).
+  // reads than a lookup makes; the stale server serves only the claim and the first nset. Not verified, no address,
+  // never the stale T1.
   const T2 = "0x" + "d4".repeat(20);
   const longer = [
     { height: H + 20, tx: proposeTx({ ...pick(buildNameSet({ name: NAME, addr: T2 })), priv: keyA, extra: many(511) }) },
@@ -209,6 +202,53 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   const staleRun = await verify(wl, H, { src: counted(wl).src, served: { [PRIM]: wl.hints, [CLAR]: wl.hints.slice(0, 2) } });
   check(`a long history beside a stale server's two records: not verified, no address (${staleRun.verified}, ${staleRun.addr}; ${staleRun.reason})`,
     staleRun.verified === false && staleRun.addr === undefined && /fee of a record from H could not be proven/.test(String(staleRun.reason)));
+
+  // A coin source not served once (the claim's input 0, read by the author bind): the union proof is short, read again
+  // in the same lookup, and verifies; the block bound the first time is bound again, its author not decided
+  // (MUTATE_MEMO_OK_ONLY: the undecided bind reused, not verified).
+  const in0 = String(rpcTxToTx(claim).inputs[0].prevTxid).toLowerCase();
+  let missed = false;
+  const flakySrc = { ...source(w.blocks, H + 2000, { v2From: H }), pqHeight: H, prevoutTx: async (t) => {
+    if (!missed && String(t).toLowerCase() === in0) { missed = true; return null; }
+    return prevoutFor(t);
+  } };
+  const retried = await verify(w, H, { src: flakySrc, served: { [PRIM]: w.hints, [CLAR]: w.hints } });
+  check(`a coin source not served once: the lookup reads it again and verifies (${retried.verified}; ${retried.reason ?? ""})`, missed && owns(retried));
+}
+
+console.log("(2b) a name's commits from H:");
+{
+  // Bob commits twice to one hash from H, first under the minimum (void), then paid; Alice commits between and claims
+  // first; Bob's claim then displaces hers (his commit is earlier). A stale server lists Bob's void commit, not his paid
+  // one, so on its own list his reveal has no commit and Alice holds; it also lists a record not in its block, so the
+  // proof over both lists fails and each server's list is proven alone (M12). Bob holds, never Alice.
+  const keyB = "0x" + "b2".repeat(32), B = addrFromPriv(keyB).toLowerCase();
+  const SB = "5b".repeat(16), SA = "5a".repeat(16);
+  const commitOf = (who, salt, fee) => proposeTx({ ...pick(nameCommitRecord({ commit: nameCommit(NAME, salt, addrFromPriv(who).toLowerCase()) })), priv: who, ...(fee === undefined ? {} : { fee }) });
+  const bobVoid = commitOf(keyB, SB, MIN_P - 1), bobPaid = commitOf(keyB, SB), aliceCommit = commitOf(keyA, SA);
+  const aliceClaim = proposeTx({ ...pick(buildNameClaim({ name: NAME, salt: SA })), priv: keyA, outputs: feeOut() });
+  const bobClaim = proposeTx({ ...pick(buildNameClaim({ name: NAME, salt: SB })), priv: keyB, outputs: feeOut() });
+  const wc = withPqCoinbase(world([bobVoid, bobPaid, aliceCommit, aliceClaim, bobClaim].map((tx, n) => ({ height: H + n, tx }))), H);
+  const [hVoid, hPaid, hAlice, hAliceClaim, hBobClaim] = wc.hints;
+  const junk = { txid: "0x" + "ee".repeat(32), height: H + 3, pos: 9, kind: "name" };
+  const src = { ...source(wc.blocks, H + 2000, { v2From: H }), pqHeight: H };
+  const served = { [PRIM]: wc.hints, [CLAR]: [hVoid, hAlice, hAliceClaim, hBobClaim, junk] };
+  const fetchHistory = mkFetch(Object.fromEntries(Object.entries(served).map(([b, events]) => [b, { ok: true, events, resolve: { addr: B, owner: B, via: "owner" }, scopedReplaySufficient: true }])));
+  const r = await verifyNameUnion(NAME, Object.keys(served).map((base, i) => ({ label: `s${i}`, base })), src, fetchHistory);
+  check(`Bob's paid commit after his void one: verified to Bob through each server's own list, never Alice (${r.verified}, ${r.addr === B ? "Bob" : r.addr === A ? "Alice" : r.addr}, recovered ${r.recovered}; ${r.reason ?? ""})`,
+    r.verified === true && r.addr === B && r.recovered === true);
+  const staleOnly = { [CLAR]: [hVoid, hAlice, hAliceClaim, hBobClaim] };
+  const st = await verifyNameUnion(NAME, [{ label: "s", base: CLAR }], src, mkFetch({ [CLAR]: { ok: true, events: staleOnly[CLAR], resolve: { addr: A, owner: A, via: "owner" }, scopedReplaySufficient: true } }));
+  check(`setup: the stale list alone gives Alice (${st.addr === A ? "Alice" : st.addr})`, st.addr === A);
+  // The records the proof rests on count Bob's paid commit from H, where the void one before it decides nothing
+  // (MUTATE_COMMIT_FROM_H: only the earliest of the hash, the void one).
+  const evs = [bobVoid, bobPaid, aliceCommit, aliceClaim, bobClaim].map((tx, n) => {
+    const t = rpcTxToTx(tx);
+    return { kind: "propose", id: idOf(tx), proposer: addrFromPriv([keyB, keyB, keyA, keyA, keyB][n]).toLowerCase(), uri: t.app.uri, payloadHash: String(t.app.payloadHash).toLowerCase(), expiresEpoch: 9e9, height: H + n, pos: 1, paidTo: {} };
+  });
+  const used = new Set(usedOf(NAME, evs, H)), usedBelow = new Set(usedOf(NAME, evs, null));
+  check(`from H the name's records include both of Bob's commits (${used.has(hVoid.txid.toLowerCase())}, ${used.has(hPaid.txid.toLowerCase())}); with H null only the earliest (${usedBelow.has(hVoid.txid.toLowerCase())}, ${usedBelow.has(hPaid.txid.toLowerCase())})`,
+    used.has(hPaid.txid.toLowerCase()) && used.has(hVoid.txid.toLowerCase()) && used.has(hAlice.txid.toLowerCase()) && usedBelow.has(hVoid.txid.toLowerCase()) && !usedBelow.has(hPaid.txid.toLowerCase()));
 }
 
 console.log("(3) the offer-id lane from H:");
@@ -248,9 +288,9 @@ console.log("(4) the kept sources and the shared budget:");
   check(`a claim spending a coin of a Propose with a bigint expiry (${typeof bigSource.app.expiresEpoch}) verifies from H, below H, with H null and on a production source (${runs.map((r) => r.verified).join(", ")}; ${runs.find((r) => !r.verified)?.reason ?? ""})`,
     typeof bigSource.app.expiresEpoch === "bigint" && runs.every(owns));
 
-  // A source is kept whole, its new-form signature area (7,889 bytes) and a coinbase's included, and a later reader
-  // takes it from the store without a read (a copy stripped of its signature areas no longer hashes to a coinbase's
-  // txid, so a coinbase was never kept).
+  // A source is kept in the codec's stripped form (strippedTx: a non-coinbase input's script emptied, a coinbase's kept),
+  // whose txid is the source's, and a later check takes it from the store without a read: a source with a new-form
+  // signature area (7,889 bytes) and a coinbase (MUTATE_STORE_BOUND or a strip of the coinbase too: never kept).
   const NEW_AREA = "0x01" + "ab".repeat(32) + "cd".repeat(7856);
   const fat = { version: 1, locktime: 0, inputs: [{ prevTxid: "0x" + "e1".repeat(32), vout: 0, scriptSig: NEW_AREA }], outputs: [{ value: 5, scriptPubkey: A }, { value: 7, scriptPubkey: TARGET }], app: { type: "None" } };
   const cb = rpcTxToTx(pqCoinbase(H, []));
@@ -259,8 +299,41 @@ console.log("(4) the kept sources and the shared budget:");
   const one = { pqHeight: H, prevoutTx: async (t) => { served++; return byId.get(String(t).toLowerCase()) ?? null; } };
   for (const id of byId.keys()) await proofReader(one).prevoutTx(id);
   const again = await Promise.all([...byId.keys()].map((id) => proofReader(one).prevoutTx(id)));
-  check(`a source with a new-form signature area and a coinbase are kept whole and reused (${keptOf(one).entries} kept, ${served} reads for two lookups each; the kept area ${String(again[0].inputs[0].scriptSig).length} chars)`,
-    keptOf(one).entries === 2 && served === 2 && again[0].inputs[0].scriptSig === NEW_AREA && again[1] === cb);
+  check(`a new-form source and a coinbase are kept stripped, under their own txids, and reused (${keptOf(one).entries} kept, ${keptOf(one).bytes} bytes, ${served} reads for two checks each; the kept area ${String(again[0].inputs[0].scriptSig).length} chars, the coinbase's ${String(again[1].inputs[0].scriptSig).length})`,
+    keptOf(one).entries === 2 && served === 2 && keptOf(one).bytes < 2048 && again[0].inputs[0].scriptSig === "0x" && again[1].inputs[0].scriptSig === cb.inputs[0].scriptSig
+      && [...byId.keys()].every((id, n) => String(rawTxid(again[n])).toLowerCase() === id));
+
+  // A host can put any JSON where a non-coinbase input's script is (the txid does not cover it): a source whose script
+  // is a 1,000,011-char object is no source, neither returned nor kept (MUTATE_STORE_TYPES: kept, its object read).
+  const odd = { ...fat, inputs: [{ ...fat.inputs[0], scriptSig: { pad: "a".repeat(1_000_000) } }] };
+  const oddSrc = { pqHeight: H, prevoutTx: async () => odd };
+  const oddRead = await proofReader(oddSrc).prevoutTx(String(rawTxid(fat)).toLowerCase());
+  check(`a source whose script is a 1,000,011-char object is refused (${oddRead === null ? "no source" : "returned"}; ${keptOf(oddSrc).entries} kept)`, oddRead === null && keptOf(oddSrc).entries === 0);
+
+  // A coinbase above SOURCE_ENTRY_BYTES (a 200,000-byte script written as hex, the largest the node admits being
+  // 100,000) serves its check and is not kept (MUTATE_ENTRY_CAP: kept).
+  const hugeCb = { ...cb, inputs: [{ ...cb.inputs[0], scriptSig: "0x" + "ab".repeat(200_000) }] };
+  const hugeId = String(rawTxid(hugeCb)).toLowerCase();
+  const hugeSrc = { pqHeight: H, prevoutTx: async () => hugeCb };
+  const hugeRead = await proofReader(hugeSrc).prevoutTx(hugeId);
+  check(`a source above ${SOURCE_ENTRY_BYTES} bytes serves its check and is not kept (${hugeRead ? "read" : "not read"}; ${keptOf(hugeSrc).entries} kept)`, hugeRead !== null && keptOf(hugeSrc).entries === 0);
+
+  // Six sources of 512 inputs with new-form areas (about 8 MB each as served): six records' author binds read them and
+  // a fee proof over a record spending all six reads none again, each read once; kept stripped, under 1 MiB (the strip
+  // undone: kept whole, about 48 MB, over SOURCE_STORE_BYTES).
+  const six = new Map();
+  for (let n = 0; n < 6; n++) {
+    const tx = { version: 1, locktime: 0, inputs: Array.from({ length: 512 }, (_, k) => ({ prevTxid: "0x" + (900_000 + n * 512 + k).toString(16).padStart(64, "0"), vout: 0, scriptSig: NEW_AREA })), outputs: [{ value: 1_000_000_000, scriptPubkey: A }], app: { type: "None" } };
+    six.set(String(rawTxid(tx)).toLowerCase(), tx);
+  }
+  let sixReads = 0;
+  const sixSrc = { pqHeight: H, prevoutTx: async (t) => { sixReads++; return six.get(String(t).toLowerCase()) ?? null; } };
+  const sixReader = proofReader(sixSrc);
+  for (const id of six.keys()) await sixReader.prevoutTx(id);
+  const spendsSix = { version: 1, locktime: 0, inputs: [...six.keys()].map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })), outputs: [], app: { type: "None" } };
+  const [sixFee] = await provenFees([{ tx: spendsSix, height: H }], sixReader);
+  check(`six new-form sources of 512 inputs: bound and fee-proven in one check with ${sixReads} reads (fee ${sixFee}); ${keptOf(sixSrc).entries} kept, ${(keptOf(sixSrc).bytes / 1024).toFixed(0)} KiB`,
+    sixReads === 6 && sixFee === "6000000000" && keptOf(sixSrc).entries === 6 && keptOf(sixSrc).bytes < 1024 * 1024);
 
   // 800 sources of 512 inputs and 512 outputs each (about 75 KB apiece, so the store holds about 450): the store keeps
   // within SOURCE_STORE_BYTES, and two fee proofs of records spending all 800 converge, the second taking every source it
@@ -281,16 +354,26 @@ console.log("(4) the kept sources and the shared budget:");
   check(`800 sources of 512 inputs and outputs: ${tries.join(", ")}; ${wideReads} reads; ${k.entries} kept, ${(k.bytes / 1048576).toFixed(1)} MiB, within ${SOURCE_STORE_BYTES / 1048576} MiB`,
     tries.join() === "retry,proven" && wideReads < 1024 && k.bytes <= SOURCE_STORE_BYTES && k.entries < 800);
 
+  // A check holds what it read for its whole life: 480 of those sources read by one check (as author binds), more than
+  // the store holds in bytes, then a fee proof over ten of the first: no read again (MUTATE_HELD_FOR_CHECK: the first
+  // ones dropped from the store and read again).
+  const heldSrc = { pqHeight: H, prevoutTx: async (t) => { heldSrc.n++; return wide.get(String(t).toLowerCase()) ?? null; }, n: 0 };
+  const heldReader = proofReader(heldSrc);
+  for (const id of ids.slice(0, 480)) await heldReader.prevoutTx(id);
+  const before = heldSrc.n;
+  await provenFees([{ tx: { version: 1, locktime: 0, inputs: ids.slice(0, 10).map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H }], heldReader);
+  check(`480 large sources read by one check, ${keptOf(heldSrc).entries} kept across checks: a fee proof over ten of the first reads ${heldSrc.n - before} again`, before === 480 && heldSrc.n === before && keptOf(heldSrc).entries < 480);
+
   // A read that failed is not remembered: the reader asks again (the union's next try in one lookup), and the source a
-  // host serves then is kept (MUTATE_ASKED_IN_FLIGHT: the failed read is the answer for the reader's life).
+  // host serves then is held and kept (MUTATE_ASKED_IN_FLIGHT: the failed read is the answer for the reader's life).
   const flaky = String(rawTxid(fat)).toLowerCase();
-  let first = true;
-  const once = { pqHeight: H, prevoutTx: async (t) => { if (first) { first = false; throw new Error("timed out"); } return byId.get(String(t).toLowerCase()) ?? null; } };
+  let firstTry = true;
+  const once = { pqHeight: H, prevoutTx: async (t) => { if (firstTry) { firstTry = false; throw new Error("timed out"); } return byId.get(String(t).toLowerCase()) ?? null; } };
   const r1 = proofReader(once);
   const failed = await r1.prevoutTx(flaky).then(() => "read", () => "failed");
   const then = await r1.prevoutTx(flaky);
   check(`a read that failed once is asked again on the same reader (${failed}, then ${then ? "read" : "not read"}; ${keptOf(once).entries} kept)`,
-    failed === "failed" && then === fat && keptOf(once).entries === 1);
+    failed === "failed" && then !== null && String(rawTxid(then)).toLowerCase() === flaky && keptOf(once).entries === 1);
 
   // Three fee proofs at once on one reader, as the closed-offer check's pool runs them, each needing 400 sources: they
   // share the attempt's 512 (MUTATE_RESERVE_SHARED: each call its own budget, 1,200 reads).
