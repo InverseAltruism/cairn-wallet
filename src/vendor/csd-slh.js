@@ -1771,6 +1771,7 @@ var COINBASE_MATURITY = 100;
 var COINBASE_FIXED_BYTES_PQ = 8 + 1 + 32;
 var isHeight = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 var isPqHeight = (h) => h === null || isHeight(h) && h > 0;
+var isKeyRecordsFrom = (k) => k === null || isHeight(k) && k > 0 && k <= 4294967295;
 function bitsToTarget(bits) {
   const exp = bits >>> 24 & 255;
   const mant = bits & 16777215;
@@ -1824,8 +1825,13 @@ function sighash(tx) {
 }
 var NATIVE_OBJECT_SOURCE = Function.prototype.toString.call(Object);
 var expiryFits = (e) => typeof e === "bigint" ? e >= 0n && e <= BigInt(KEY_RECORD_EXPIRY_MAX) : isHeight(e) && e <= KEY_RECORD_EXPIRY_MAX;
-function keyRecordCommitment(tx) {
-  const app = tx.app;
+function keyRecordCommitment(tx, keyRecordsFrom) {
+  if (!isKeyRecordsFrom(keyRecordsFrom))
+    throw new RangeError(`keyRecordCommitment: K ${String(keyRecordsFrom)} must be null or a height from 1 to 2^32 - 1`);
+  if (keyRecordsFrom === null || tx.locktime !== keyRecordsFrom) return null;
+  return keyRecordShapeCommitment(tx.app);
+}
+function keyRecordShapeCommitment(app) {
   if (app.type !== "Propose" || app.domain !== KEY_RECORD_DOMAIN || app.uri !== KEY_RECORD_URI || !expiryFits(app.expiresEpoch)) return null;
   return hx(hbFixed(app.payloadHash, 32));
 }
@@ -4906,6 +4912,9 @@ var isCoin = (c) => {
 function checkContext(tx, ctx) {
   if (!isHeight(ctx?.height)) throw new Error("verifyTx: ctx.height must be a non-negative safe integer");
   if (!isPqHeight(ctx.pqHeight)) throw new Error("verifyTx: ctx.pqHeight must be null or a height above 0");
+  if (!isKeyRecordsFrom(ctx.keyRecordsFrom)) throw new Error("verifyTx: ctx.keyRecordsFrom must be null or a height from 1 to 2^32 - 1");
+  if (ctx.pqHeight !== null && (ctx.keyRecordsFrom === null || ctx.keyRecordsFrom > ctx.pqHeight))
+    throw new Error("verifyTx: a named ctx.pqHeight needs ctx.keyRecordsFrom named and at most it");
   if (!Array.isArray(ctx.coins) || ctx.coins.length !== tx.inputs.length) throw new Error("verifyTx: ctx.coins must hold one entry per input");
   for (const c of ctx.coins) if (c !== null && !isCoin(c)) throw new Error("verifyTx: a coin is { address: 0x and 40 lower-case hex digits, value: a u64 bigint, coinbase: boolean, height }, or null");
   if (typeof ctx.keys?.get !== "function") throw new Error("verifyTx: ctx.keys must be a map of address to commitment");
@@ -5019,7 +5028,7 @@ var textOk = (s) => {
   }
   return true;
 };
-function payloadRefusal(tx, pq) {
+function payloadRefusal(tx, pq, keyRecordsFrom) {
   const app = tx.app;
   if (app.type === "Attest") return isZero(app.proposalId) ? "proposal-id-zero" : null;
   if (app.type !== "Propose") return null;
@@ -5031,7 +5040,7 @@ function payloadRefusal(tx, pq) {
   if (pq && !textOk(app.uri)) return "uri-chars";
   if (pq && BigInt(app.expiresEpoch) > U32_MAX) return "expiry-too-large";
   if (isZero(app.payloadHash)) return "payload-hash-zero";
-  if (pq && app.domain === KEY_RECORD_DOMAIN && keyRecordCommitment(tx) === null) return "key-topic-not-key-record";
+  if (pq && app.domain === KEY_RECORD_DOMAIN && keyRecordCommitment(tx, keyRecordsFrom) === null) return "key-topic-not-key-record";
   return null;
 }
 function verifyTx(tx, ctx) {
@@ -5049,7 +5058,7 @@ function verifyTx(tx, ctx) {
   if (!io.ok) return io;
   const feeRefusal = pq ? null : feeRefusalBeforeH(t.app, io.fee);
   if (feeRefusal) return refuse(feeRefusal);
-  const payload = payloadRefusal(t, pq);
+  const payload = payloadRefusal(t, pq, ctx.keyRecordsFrom);
   return payload ? refuse(payload) : io;
 }
 export {

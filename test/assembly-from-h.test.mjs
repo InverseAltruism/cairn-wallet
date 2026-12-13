@@ -70,7 +70,7 @@ function nodeVerdict(s, addr, coins, height, commitment = null) {
   const tx = txOf(j);
   const byId = new Map(coins.map((c) => [`${c.coin.txid.toLowerCase()}:${c.coin.vout}`, c.coin.value]));
   const spent = tx.inputs.map((i) => ({ address: addr, value: BigInt(byId.get(`${i.prevTxid.toLowerCase()}:${i.vout}`) ?? 0), coinbase: false, height: 1 }));
-  return verifyTx(tx, { height, pqHeight: H, coins: spent, keys: new Map(commitment ? [[addr, commitment]] : []) });
+  return verifyTx(tx, { height, pqHeight: H, keyRecordsFrom: K, coins: spent, keys: new Map(commitment ? [[addr, commitment]] : []) });
 }
 const outsOf = (s) => (bodyOf(s)?.outputs ?? []).map((o) => o.value);
 const feeOf = (s, coins) => coins.reduce((t, c) => t + c.coin.value, 0) - outsOf(s).reduce((t, v) => t + v, 0);

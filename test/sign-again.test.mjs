@@ -101,7 +101,7 @@ function verdict(body, addr, coins, commitment) {
   const tx = txOf(JSON.parse(body).tx);
   const byId = new Map(coins.map((c) => [`${c.coin.txid.toLowerCase()}:${c.coin.vout}`, c.coin.value]));
   const spent = tx.inputs.map((i) => ({ address: addr, value: BigInt(byId.get(`${i.prevTxid.toLowerCase()}:${i.vout}`) ?? 0), coinbase: false, height: 1 }));
-  return verifyTx(tx, { height: H, pqHeight: H, coins: spent, keys: new Map(commitment ? [[addr, commitment]] : []) });
+  return verifyTx(tx, { height: H, pqHeight: H, keyRecordsFrom: K, coins: spent, keys: new Map(commitment ? [[addr, commitment]] : []) });
 }
 const unknown = { ok: true, state: "unknown", definite: true };
 

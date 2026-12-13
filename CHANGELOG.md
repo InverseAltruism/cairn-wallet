@@ -48,6 +48,13 @@
 - The vendored csd-sdk bundle takes csd-tx 0.1.29 and with it the change and output-floor rules from H
   (`LEAST_CHANGE`, `settleChange`, `soleOutputFloor`) and csd-codec's `MIN_OUTPUT_VALUE` and `rulesFeeFloor`. Nothing
   else in the bundle changes; with no fork height named nothing changes in what the wallet signs.
+- The vendored csd-sdk bundles are rebuilt on csd-codec 0.1.23, csd-crypto 0.1.26, csd-tx 0.1.30, csd-light 0.1.34,
+  csd-client 0.1.27, csd-slh 0.1.2 and cairnx-core 0.2.18. The bundle's entry adds csd-codec's `KEY_RECORD_URI` and
+  `keyRecordCommitment` (which now takes K and names a commitment only for a transaction whose locktime is K) and
+  csd-tx's `keyRecordTiming` and `keyRecordExpiry`, for the wallet's own key record. cairnx-core's offer and fill
+  checks take H and, from it, the fee each record paid; the wallet passes them no H, so they take the bundle's
+  `PQ_HEIGHT`, which names none, and answer as before. With no fork height named nothing changes in what the wallet
+  signs.
 - A server's `/tip` answer that is not a height (no height, 0, a string, a negative or a fraction) counts as a failed
   read at every height, so the wallet asks Cairn's next server for the tip, as when a server does not answer; before,
   the first answer was taken as height 0 or as no number. With no server giving a height, a post or a seal is not
