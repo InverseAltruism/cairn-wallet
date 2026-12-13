@@ -18,8 +18,8 @@
 //       host down entirely (its name server too) with the second host lagging: the second host's records prove A, the
 //       only records the wallet was given, as before.
 // Mutations (red): prepare not taking the main host's reply (MUTATE_MAIN_TIP) makes (1) and (3) fail; taking it also
-// while the main host is not working makes (4) fail; a record above another host's tip not short
-// (MUTATE_OTHER_TIP_SHORT) makes (4) fail.
+// while the main host is not working makes (4) fail; a record above the verified tip not short
+// (MUTATE_ABOVE_TIP_SHORT) makes (4) fail.
 // Run: npx tsx test/spv-lagging-tip.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";

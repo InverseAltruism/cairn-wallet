@@ -10,8 +10,8 @@
 //       retry: no third source, the served address unverified (0.3.5, whose old sources go on, shows B verified).
 //   (2) verifyNameUnion on a dropped source: no answer from it (one prepare) when the drop comes before the union's
 //       replay answers. (2b) a union replay that failed on a header page is read again as a whole
-//       (test/namespv-union-short.test.mjs); (2c) a record above the node's tip is refuted and the union of the rest
-//       answers in one proof, marked recovered.
+//       (test/namespv-union-short.test.mjs); (2c) so is one above the node's tip, which is unread: the drop during
+//       that retry ends it unverified.
 //   (3) the first lookup after an install (the install hook's prewarm, then create): one replay, as 0.3.5 (asking for
 //       the source drops the one built before the vault, and that is not a drop under the lookup); verified, it is
 //       cached and the Confirm reads no block.
@@ -189,7 +189,7 @@ console.log("2. verifyNameUnion on a dropped source gives no answer from it:");
   check(`(2b) the lagging server's replay below the held tip is not an answer: one union retry, no server's replay (verified ${v.verified}, ${who(v.addr)}, prepares ${prepared.join(",")})`, v.verified === false && v.addr === undefined && prepared.length === 2 && prepared.every((h) => h === at.xfer));
 }
 {
-  console.log("(2c) a record above the node's tip is refuted, and the union of the rest answers in one proof:");
+  console.log("(2c) a record above the node's tip is unread, and the source is dropped as the union is read again:");
   fresh({ second: "lag", primaryExtra: [{ txid: "0x" + "9d".repeat(32), height: TOP + 50, pos: 0, kind: "name" }] });
   const st = chain.storeTo(H);
   const stop = new AbortController();
@@ -197,7 +197,7 @@ console.log("2. verifyNameUnion on a dropped source gives no answer from it:");
   const prepared = [];
   const src = { ...s, prepare: (h) => { prepared.push(h); if (prepared.length === 2) stop.abort(); return s.prepare(h); }, prevoutTx: async (p) => prevoutFor(p) };
   const v = await C.verifyNameUnion(NM, sources, src);
-  check(`(2c) the record above the tip dropped: the union verifies the owner, recovered, in one proof (verified ${v.verified}, ${who(v.addr)}, recovered ${v.recovered}, prepares ${prepared.join(",")})`, v.verified === true && /the owner/.test(who(v.addr)) && v.recovered === true && prepared.length === 1);
+  check(`(2c) not verified, no address: one union retry, then the drop (verified ${v.verified}, ${who(v.addr)}, prepares ${prepared.join(",")})`, v.verified === false && v.addr === undefined && prepared.length === 2);
 }
 
 console.log("3. the first lookup after an install: the install hook's prewarm, create, then the Review:");

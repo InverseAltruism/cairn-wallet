@@ -95,7 +95,7 @@ export function nameRecipient(nm: string, res: any): Recipient {
 function legacyBadge(key: NameKey, sources: number | undefined, conf: string): string {
   switch (key) {
     case "A10": return "Purchased name: it can't be name-scope-proven, so confirm the address.";
-    case "A11_SOLE": return `Only one name source could prove this address, and it isn't independently corroborated: confirm it out-of-band before sending${conf}.`;
+    case "A11_SOLE": return `A name source listed records the chain does not back. Confirm the address out-of-band before sending${conf}.`;
     case "A12": return `Chain-backed, but a name source disagreed (or hasn't indexed it yet): verify the address${conf}.`;
     case "A13_LOW": return `Chain-backed, ${sources} servers agree, only${conf}: it could still reorg.`;
     case "A8": return `Chain-backed, ${sources} name servers agree (same operator)${conf}.`;

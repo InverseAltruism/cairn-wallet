@@ -2,8 +2,8 @@
 // hints the chain refutes, and the per-source recovery this file pinned (its agreed-winner rule) is gone.
 //   1. A source that leaves out the transfer and pads its list past the cap with real records, beside the honest list:
 //      the union is over the cap, not verified, whichever source is the stale one.
-//   2. Paired: a source whose list adds a hint that proves nothing (above the tip): it is dropped and the union verifies
-//      M, flagged as one source (soleSource: that source counts for no party) and as a disagreement.
+//   2. Paired: a source whose list adds a hint the chain refutes (a txid not in its block): it is dropped and the union
+//      verifies M, flagged as one source (soleSource: that source counts for no party) and as a disagreement.
 // Run: npx tsx test/namespv-recovery-agree.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { verifyNameUnion } from "../src/core/namespv.ts";
@@ -44,9 +44,9 @@ check(`setup: the stale list has ${stale.length} hints, the honest one ${full.le
   check(`1. ...whichever source is the stale one (${swap.verified}, ${who(swap.addr)})`, swap.verified === false && swap.addr === undefined);
 }
 
-// 2. Paired: a hint above the tip is dropped; the union verifies M and says only one source's list proved it.
+// 2. Paired: a txid not in its block is dropped; the union verifies M and says fewer than two sources' lists proved it.
 {
-  const junk = { txid: "0x" + "ab".repeat(32), height: 999_999, pos: 0 };
+  const junk = { txid: "0x" + "ab".repeat(32), height: h0, pos: 0 };
   const r = await verifyNameUnion(V, SOURCES, spv, mkFetch({ [PRIMARY]: body(claim(M), full), [CLARVIS]: body(claim(M), [...full, junk]) }));
   check(`2. honest: a source whose list adds an unprovable hint: the hint dropped, the union verifies M (${r.verified}, ${who(r.addr)}, soleSource ${r.soleSource}, recovered ${r.recovered}, disagree ${r.disagree})`,
     r.verified === true && r.addr === M && r.soleSource === true && r.recovered === true && r.disagree === true);

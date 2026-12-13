@@ -10,8 +10,8 @@
 //   (2) the node tip cannot be read: the same, B unverified.
 //   (3) the header route is back by Confirm: B verifies at Confirm and the first click signs B.
 //   (4) honest: the header route works: B, chain-backed, the second server flagged as disagreeing.
-//   (5) honest: a record above the node's tip (one server's junk hint) with the header route working: it is dropped
-//       and the union of the rest proves B, marked recovered.
+//   (5) a record above the node's tip (one server's junk hint) with the header route working: unread, so B is shown
+//       unverified, never the stale A (the cost of a compromised name server: it can take "verified" away).
 //   (6) the stated cost: a hostile primary host adds a record between the held tip and the node's tip and fails its
 //       header pages: the Review shows the primary's own address unverified, where without the rule the second
 //       server's records prove its answer.
@@ -195,12 +195,12 @@ console.log("4. honest: the header route works, the second server lagging:");
     r.addr === B && r.verified === true && r.disagree === true && r.soleSource !== true && sent.length === 1 && sent[0][0] === B);
 }
 
-console.log("5. honest: one server adds a record above the node's tip, the header route works:");
+console.log("5. one server adds a record above the node's tip, the header route works:");
 {
   Object.assign(net, { ...honestNet, second: [...full, junk], secondClaims: B });
   const w = await walletOn();
   const r = await w.resolveName(NM);
-  check(`(5) the junk dropped, the union proves B (${line(r)})`, r.ok === true && r.addr === B && r.verified === true && r.soleSource === true && r.disagree === true);
+  check(`(5) unread: B shown unverified, never A (${line(r)})`, r.ok === true && r.addr === B && r.verified === false);
 }
 
 console.log("6. the stated cost: a hostile primary host adds a record below the node's tip and fails its header pages:");

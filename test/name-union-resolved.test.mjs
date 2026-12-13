@@ -1,7 +1,8 @@
 // The name proof is the union of every server's listed records less the hints the chain refutes (namespv.ts
-// replayName): no smaller list answers over it. A refuted hint (no block height, above the main host's tip, a txid not
-// in its block, an author that does not bind for a reason other than an unread coin) is dropped and the result is
-// marked recovered; an unread one, or more than 256 blocks or 256 records found, leaves the name unverified.
+// replayName): no smaller list answers over it. A refuted hint (no block height, a txid not in its block, an author
+// that does not bind for a reason other than an unread coin, no cairnx record) is dropped and the result is marked
+// recovered; an unread one (above the verified tip: test/name-above-tip.test.mjs), or more than 256 blocks or 256
+// records found, leaves the name unverified.
 //   (1) Bob's earlier commit and reveal displace Alice's reservation (heights 50,000): the full list resolves to his
 //       reservation, and after its finalize window to no owner. Beside a stale server that holds only Alice's commit,
 //       reveal and finalize: unverified, never Alice; with H null and on a production source.
@@ -14,18 +15,22 @@
 //   (6) a lagging server, and a third adding a record not in its block, beside the full list: Alice verified, recovered.
 //   (7) 300 txids in no block beside the honest list: Alice verified, recovered, the 300 dropped.
 //   (8) a block's coinbase listed as a record, beside the honest list: dropped, Alice verified, recovered.
+//   (8b) a signed payment (no cairnx record) listed as a record: dropped, Alice verified, recovered; its coin is read.
 //   (9) a hint with no block height beside the honest list: dropped, Alice verified, recovered.
+//   (10) a txid not in a block above the name's newest record: the depth is the newest record's, as without it.
+//   (11) 100,000 txids in no block at the height of a block of 1,501 transactions: verified, under 2 s of CPU.
 //   Honest pair: two servers with the same finalized list verify Alice, not recovered.
-// RED-FIRST on 544f7e4: (4) gave Bob, (5) Alice, (6) unverified and (7) unverified ("too many record hints").
+// RED-FIRST on 544f7e4: (4) gave Bob, (5) Alice, (6) unverified and (7) unverified ("too many record hints"). On d8875d3:
+// (10) gave depth 3 and (11) took 32,139 ms of CPU (a scan of the block per hint).
 // Mutations (each red): MUTATE_REFUTE_ABSENT -> 6, 7; MUTATE_HEIGHT_CAP -> 2 (its block reads); MUTATE_FOUND_CAP -> 5;
-// MUTATE_BIND_LIMIT -> 5 (its coin reads); MUTATE_REFUTE_AUTHOR -> 8; MUTATE_REFUTE_HEIGHT -> 9; MUTATE_REFUTED_MARKED
-// -> 6, 7.
+// MUTATE_BIND_LIMIT -> 5 (its coin reads); MUTATE_REFUTE_AUTHOR -> 8; MUTATE_REFUTE_NOT_CAIRNX -> 8b; MUTATE_REFUTE_HEIGHT
+// -> 9; MUTATE_REFUTED_MARKED -> 6, 7; MUTATE_DEPTH_KEPT -> 10; MUTATE_ID_INDEX -> 11.
 // Run: node --import tsx test/name-union-resolved.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { verifyNameUnion } from "../src/core/namespv.ts";
 import { nameCommit, nameCommitRecord, nameFinalize } from "../src/vendor/cairnx-spv.js";
-import { proposeTx, attestTx, buildNameClaim, buildNameSet, addrFromPriv, world, withPqCoinbase, source, feeOut, pick, mkFetch, prevoutFor, ctxid, rpcTxToTx } from "./_spvrig.ts";
+import { proposeTx, attestTx, buildNameClaim, buildNameSet, addrFromPriv, world, withPqCoinbase, source, feeOut, pick, mkFetch, prevoutFor, ctxid, rpcTxToTx, newCoin, nodeTx, vSighash, signSighash, buildScriptSig } from "./_spvrig.ts";
 
 const { check, done } = checker("the union less its refuted hints answers, no subset:");
 const keyA = "0x" + "a1".repeat(32), keyB = "0x" + "b2".repeat(32);
@@ -134,10 +139,49 @@ console.log("(8) a block's coinbase listed as a record:");
   check(`dropped, Alice verified, recovered (${r.verified}, ${who(r)}, recovered ${r.recovered}; ${r.reason ?? ""})`, r.verified === true && r.addr === A && r.recovered === true);
 }
 
+console.log("(8b) a signed payment listed as a record:");
+// A payment (app None) signed by its coin's owner, in a block beside the name's finalize, and a block of fillers above it.
+const payTo = "0x" + "77".repeat(20), coin = newCoin(A);
+const filler = (i) => nodeTx({ version: 1, locktime: 0, inputs: [{ prev_txid: "0x" + "00".repeat(32), vout: 1000 + i, script_sig: "0x" }], outputs: [{ value: 1, script_pubkey: payTo }], app: { type: "None" } });
+const payBody = { version: 1, locktime: 0, inputs: [{ prevTxid: coin, vout: 0, scriptSig: "0x" }], outputs: [{ value: 1, scriptPubkey: payTo }], app: { type: "None" } };
+const { sig64, pub33 } = signSighash(vSighash(payBody), keyA);
+const pay = nodeTx({ version: 1, locktime: 0, inputs: [{ prev_txid: coin, vout: 0, script_sig: buildScriptSig(sig64, pub33) }], outputs: [{ value: 1, script_pubkey: payTo }], app: { type: "None" } });
+const wx = new Map(wf.blocks);
+wx.set(HB + 12, [...wf.blocks.get(HB + 12), pay]);
+wx.set(HB + 18, [filler(0)]);
+const payHint = { txid: ctxid(rpcTxToTx(pay)), height: HB + 12, pos: 1, kind: "name" };
+{
+  let coins = 0;
+  const src = { ...nullH(wx, HB + 20), prevoutTx: async (t) => { coins++; return prevoutFor(t); } };
+  const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF, payHint] }, src, A);
+  check(`no cairnx record: dropped, Alice verified, recovered; its coin is read (${r.verified}, ${who(r)}, recovered ${r.recovered}, ${coins} coins; ${r.reason ?? ""})`,
+    r.verified === true && r.addr === A && r.recovered === true && coins === 4);
+}
+
 console.log("(9) a hint with no block height:");
 {
   const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF, { txid: "0x" + "ad".repeat(32), height: "x", pos: 0, kind: "name" }] }, fsrc, A);
   check(`dropped, Alice verified, recovered (${r.verified}, ${who(r)}, recovered ${r.recovered})`, r.verified === true && r.addr === A && r.recovered === true);
+}
+
+console.log("(10) the depth is the newest record kept:");
+{
+  const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF, junkAt(HB + 18)] }, nullH(wx, HB + 20), A);
+  const clean = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF] }, nullH(wx, HB + 20), A);
+  check(`a txid not in the block at ${HB + 18} leaves the depth of the finalize at ${HB + 12}: ${r.depth}, as the clean pair's ${clean.depth}`, r.verified === true && r.recovered === true && r.depth === 9 && clean.depth === 9);
+}
+
+console.log("(11) 100,000 txids in no block, at the height of a block of 1,501 transactions:");
+{
+  // Each lookup in the block is one read of its index, so the cost is the hints plus the transactions (about 0.6 s
+  // here; a scan of the block per hint took 28.9 s). The bound leaves room for a loaded machine.
+  const big = new Map(wf.blocks);
+  big.set(HB + 2, [...wf.blocks.get(HB + 2), ...Array.from({ length: 1500 }, (_, i) => filler(i))]);
+  const pad = Array.from({ length: 100_000 }, (_, i) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), height: HB + 2, pos: 9, kind: "name" }));
+  const t0 = process.cpuUsage();
+  const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF, ...pad] }, nullH(big, HB + 20), A);
+  const c = process.cpuUsage(t0), ms = Math.round((c.user + c.system) / 1000);
+  check(`Alice verified, recovered, in ${ms} ms of CPU, under 2,000 (${r.verified}, ${who(r)}, recovered ${r.recovered})`, r.verified === true && r.addr === A && r.recovered === true && ms < 2000);
 }
 
 console.log("honest pair:");

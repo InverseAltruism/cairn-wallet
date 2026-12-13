@@ -87,6 +87,13 @@
   list no longer answers alone when the records together give something else: no owner, a reservation, a lapse or a
   later holder. Records together over 256 blocks or 256 records leave the name unverified. Before, when the records
   together failed to prove, each server's own list was proven and could verify an older address.
+- A record listed above the headers the wallet verified leaves the name unverified, whoever lists it and whichever host
+  gave the node's tip; before, a record above the main host's tip was set aside and the older records could verify the
+  previous holder. One name server listing such a record therefore takes "verified" away.
+- The caution for a name whose servers listed records the chain does not back now says that ("A name source listed
+  records the chain does not back"), where it said that one source alone decided the address; the "sources disagree"
+  paragraph counts a listed record as a disagreement. The depth shown is the newest record kept, and a long list of
+  records costs the check time in proportion to its length, not to its length times the block's size.
 - The wallet reads an account's key state, once a key-record height K is named: which new key spends the account from
   the fork height H, from the nodes of Cairn's main server and clarvis (`/api/rpc/key/<address>`) and from their
   block explorer's index (`/explorer/api/key/<address>`), each counted only under the heights the wallet agreed on. A

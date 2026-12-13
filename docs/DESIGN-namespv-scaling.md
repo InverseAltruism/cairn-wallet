@@ -690,13 +690,14 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   959fa25's selector serves for the 172 names of the 130,077 capture); when they decide a name, the honest source's
   `scopedReplaySufficient: false` refuses it (test/namespv-union-scope.test.mjs). Only the proof over every server's
   listed records answers, less the hints the chain refutes (`namespv.ts` `replayName`): a height that is no block
-  height, a height above the verified tip that is also above the main host's tip, a txid not in the bound block of its
-  height, a record that spends no coin (a coinbase) or has no input, a transaction that is no cairnx record. The
+  height, a txid not in the bound block of its height, a record that spends no coin (a coinbase) or has no input, a
+  transaction that is no cairnx record (a payment). The
   resolver counts none of these, so dropping one never drops a record that counts; the union is by txid and height, so
   a txid a server places at the wrong height is dropped there and kept at the right one. A result that dropped any is
   `recovered`, `disagree` (an unproven source) and `soleSource` when fewer than two machines' lists were all proven,
   and a server that listed a dropped hint counts for no party. A read the wallet could not make (`short`: `prepare`
-  threw, a record lies above the verified tip at or below the served tip or the tip was unknown, `bindBlock` threw or
+  threw, a record lies above the verified tip whoever lists it (no header proves a block there holds nothing, and a
+  node's tip is its own claim; test/name-above-tip.test.mjs), `bindBlock` threw or
   returned a body that does not bind to the verified header, a spent coin could not be read, a record whose signature
   only an altered body gives, a fee not proven) is replayed again as a whole, once per usable source when more than
   one is usable, and otherwise leaves the served address unverified; no server's list answers alone
@@ -755,9 +756,11 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   server, then the name's records through `resolveName`, waited for at most `NAME_READ_TIMEOUT_MS`
   (test/name-refusals-recheck.test.mjs, test/name-gate-recheck.test.mjs, test/approve-name-recheck-dom.test.mjs).
 - `MAX_HINTS` (256) bounds one lookup: a union over 256 block heights is refused before any block read
-  (`namespv.ts:373`), and one whose blocks hold more than 256 of its listed records is refused as soon as a block
-  passes it, its coins bound only up to the cap (`namespv.ts:409`, `:416`, `spvbind.ts:380`): unverified, since no
-  smaller list answers over records that cannot be proven (test/name-union-resolved.test.mjs).
+  (`namespv.ts:370`), and one whose blocks hold more than 256 of its listed records is refused as soon as a block
+  passes it, its coins bound only up to the cap (`namespv.ts:399`, `:406`, `spvbind.ts:382`): unverified, since no
+  smaller list answers over records that cannot be proven (test/name-union-resolved.test.mjs). A block's txids are
+  indexed once (`spvbind.ts:378`), so the hints a server lists cost their number plus the block's transactions, not
+  their product (100,000 hints at a block of 1,501 transactions: under a second of CPU, test (11)).
 - From H the name proof folds under the source's H (`folds.ts`) and each event carries the fee its transaction paid,
   proven from the source of every input (`spvbind.ts` `provenFees`): a record under the convention's minimum does not
   count. Every event of the scoped set is folded and fee-proven. One lookup reads through one reader
@@ -770,14 +773,17 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   wrong address) (test/spv-fee-from-h.test.mjs).
 - The reads of one lookup, worst case, with S usable name servers (S at most 3, the defaults; the user's server answers
   only when none did), counted as logical reads, each sent to up to four RPC hosts in turn:
-  - the union proof reads at most 256 blocks (`namespv.ts:373`) and 257 coins, the records found in them up to the cap
-    and one past it (`namespv.ts:409`, `spvbind.ts:380`); a hint the chain refutes costs no coin;
-  - each of up to S retries after a short read (`namespv.ts:553`) stops at the first block an author of which is
+  - the union proof reads at most 256 blocks (`namespv.ts:370`) and 257 coins, the records found in them up to the cap
+    and one past it (`namespv.ts:399`, `spvbind.ts:382`); a payment listed as a record counts there too, since its
+    coin is read before the record is found to be no cairnx record (test (8b)); the 257th coin ends the proof before
+    any fee read;
+  - each of up to S retries after a short read (`namespv.ts:547`) stops at the first block an author of which is
     undecided and binds that block again with its wanted coins (at most 256), the blocks bound before it reused: at
     most S more blocks and 256S more coins;
   - fee reads are 512 in all (`spvbind.ts:65`).
-  So at most 256 + S blocks, 257 + 256S coins and 512 fee sources: 1,796 reads with S = 3. Beside them: `/resolve`,
-  one `/name-history` per server and the header pages up to the tip.
+  So at most 256 + S blocks, 256 + 256S coins and 512 fee sources: 1,795 reads with S = 3. Beside them: one node tip
+  read per attempt (`prepare`, up to 1 + S), `/resolve`, one `/name-history` per server and the header pages up to
+  the tip.
 - Later, caps that predate the reads from H (in `fillspv.ts`): the trade service's fill list of a partial offer is not
   capped (`provenOfferPayto`, line 493), and each listed height is a block read (line 528); in the fclaim lane, the
   author bind of each other reservation in the scan window (line 323), of each scanned record (line 404) and one
@@ -797,7 +803,7 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   test/name-lapse-tip.test.mjs, test/resolve-lapse-corroborate.test.mjs). Headers synced only to a name's last
   record plus 12 trail the tip, so an honest lapse of an old name is a caution until the headers reach past its
   lease end. A name the replay shows decided by an offer fill or a
-  re-claim after a lapse (`viaFill`) is not shown green; the stale-seller residual above is the case the replay
+  re-claim after a lapse (`viaFill`) is not shown green; a sale every name server leaves out is the case the proof
   cannot see.
 - A long sync persists its verified progress after every window of pages, so an interrupted sync
   resumes (`syncPages`, the runner). The persisted tip floor advances only in `prepare`, once its height is reached

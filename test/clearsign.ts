@@ -535,18 +535,20 @@ ok("BIDI-1: plain text is unchanged (no false neutralization)", escapeHtml("alic
   ok("W-8: the treasury is never flagged", sendWarnings([TREASURY_ADDR], [], []).length === 0);
 }
 
-// ── NS-1 (Plan 75 P75-7) badge: a verified result whose winner was decided by a LONE source (soleSource) must
-// render the "only ONE name source" caution and NOT the multi-source "servers agree" copy. Checked BEFORE the
-// disagree / ≥2-agree branches. RED-FIRST: against the pre-fix nameCautionHtml (no soleSource branch), a
-// {verified:true, soleSource:true, sources:2, disagree:true} result renders the disagree copy, so "only ONE
-// name source" is ABSENT. ──
+// ── soleSource: a verified result that left out records a source listed and the chain refutes, with fewer than two
+// sources' records all proven, renders its own caution and NOT the multi-source "servers agree" copy. Checked BEFORE
+// the disagree / ≥2-agree branches. The proof is over every source's records, so the caution never says one source
+// alone decided the address; [A12] names a listed record as a disagreement too. ──
 {
-  const badge = nameCautionHtml("alice", true, { soleSource: true, sources: 2, disagree: true });
-  ok("NS-1 badge: a soleSource verified result renders the 'only ONE name source' copy", /only ONE name source/i.test(badge));
-  ok("NS-1 badge: ...and does NOT read as multi-source 'servers agree'", !/servers agree/i.test(badge));
+  const badge = nameCautionHtml("alice", true, { soleSource: true, sources: 0, disagree: true });
+  ok("soleSource: the caution says a source listed records the chain does not back", /a name source listed records the chain does not back/i.test(badge));
+  ok("soleSource: ...never that one source alone decided or proved it", !/alone decided|only one name source/i.test(badge));
+  ok("soleSource: ...and does NOT read as multi-source 'servers agree'", !/servers agree/i.test(badge));
+  const a12 = nameCautionHtml("alice", true, { sources: 2, disagree: true });
+  ok("[A12]: a source's answer or a record it listed did not match the chain", /answer, or a record it listed, did <b>not<\/b> match what the chain proves/.test(a12));
   // happy control: a genuine 2-source agreement (no soleSource) keeps the strong 'servers agree' badge.
   const strong = nameCautionHtml("alice", true, { sources: 2, disagree: false });
-  ok("NS-1 badge control: a real 2-source agreement still reads 'servers agree' (strong badge unchanged)", /servers agree/i.test(strong) && !/only ONE name source/i.test(strong));
+  ok("soleSource control: a real 2-source agreement still reads 'servers agree' (strong badge unchanged)", /servers agree/i.test(strong) && !/does not back/i.test(strong));
 }
 // [A11], one name server's records (the main server down and the second answering, or a second server that sent none
 // of the name's records): the paragraph says one server confirmed it, true whichever server it was, and names no

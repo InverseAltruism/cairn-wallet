@@ -613,10 +613,10 @@ Beside it:
     would set the verifier's height and buys no check), with the default RPC and a default API (a stored second-host
     API is the same list); a node on this computer is the one host of the tip, bodies and spent coins, a loopback API
     of the pages. The tip is an unprovable read; when another host's tip decided and the height `prepare` asks lies
-    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`; when
-    the tip it reports is still another host's (`tipHost` not the main host), replayName reads a record above it as
-    short (test/spv-lagging-tip.test.mjs). Header pages: one host per run of the runner (and per chunk
-    acquisition), taken from the list: the defaults, the main host last while `mainNotWorking()`, then a user's server.
+    above it, `prepare` takes the main host's reply to that read (askHosts `later()`) unless `mainNotWorking()`;
+    replayName reads any record above the verified tip as short (test/spv-lagging-tip.test.mjs). Header pages: one
+    host per run of the runner (and per chunk acquisition), taken from the list: the defaults, the main host last
+    while `mainNotWorking()`, then a user's server.
     A 429 or a 502/503 is retried on that host as with one host (Retry-After capped at 15 s, else 1.2 to 7.2 s steps,
     six retries); the run moves to the next host, for that page and the rest of the run, only when its host is not
     working (transport, timeout, redirect, a 5xx after those retries, a 4xx other than 429, or a page that is not the
@@ -873,7 +873,7 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget. From H a
   record's fee reads the sources of its inputs (16 at a time, each once per check, at most 512 network reads per
   check, sources kept across checks): a name lookup adds at most 512 reads to its block and author reads, at most
-  1,796 reads in all with the three default servers (docs/DESIGN-namespv-scaling.md), each sent to up to four RPC
+  1,795 reads in all with the three default servers (docs/DESIGN-namespv-scaling.md), each sent to up to four RPC
   hosts in turn; a hostile hint list of 256 records of 512 inputs would ask 131,072.
 - Block bodies (name proofs, fill scans) are read by the verified header's hash, `/block/<hash>` (`namespv.ts`
   `blockAt`): the front door marks a finalized one immutable for the edge and charges it no per-height budget, while

@@ -98,17 +98,14 @@ export interface NameVerification {
   // a name-scoped replay proves (not a fill, no source reporting the replay insufficient). `viaFill` is set there when
   // that holding came through a fill.
   lastAddr?: string;
-  // NS-1 (HIGH, RESIDUAL; not a closed defense): true when the union failed and only ONE source solo-
-  // recovered the winner, so a lone (possibly hostile) source alone decided the send target; NOT
-  // corroborated by another source. Surfaced so the badge stops asserting multi-source "chain-verified"; the
-  // send still goes to the PROVEN winner (vetoing would drop back to the resolver-served address = the B5e
-  // single-source DoS/trust regression). Real closure remains a genuinely-independent second source.
+  // With `recovered`: fewer than two sources' records were all proven (a source that listed a refuted record counts
+  // for no party), so the address is not corroborated; the send still goes to the proven address.
   soleSource?: boolean;
-  // 0.2.70: true only on the M12 solo-recovery path. Confirm-time hint-set skip must NEVER
-  // cache or skip merkle when this is set (advisor 2.4). Absent on a clean union success.
+  // True when the proof left out records the chain refutes. Such a result is never cached and the confirm-time skip
+  // never reuses it. Absent on a clean union success.
   recovered?: boolean;
   // Sorted (txid, height) pairs of the unioned hints that produced this verdict. Present on a
-  // clean union success so the wallet can cache them for confirm-time skip. Omitted on M12.
+  // clean union success so the wallet can cache them for confirm-time skip. Omitted with `recovered`.
   hintPairs?: { txid: string; height: number }[];
   /** With `hintPairs`: the txids of the name's events the proof used (lower case); the confirm-time skip judges each
    *  source's records by them. */
@@ -155,7 +152,7 @@ export async function fetchNameUnion(name: string, sources: ResolverSource[], fe
   // in source order, as the union and the recovery read them
   const fetched = "parties" in d ? [...d.parties].sort((a, b) => asked.indexOf(a.host) - asked.indexOf(b.host)).map((p) => p.value) : [];
   // No header below the names floor is stored or fetched, so such a hint cannot be proven. It is dropped rather
-  // than refused: a refusal would let one source push every verify into per-source recovery.
+  // than refused: a refusal would let one source leave every lookup unverified.
   let belowFloor = false;
   const results = fetched.map((r) => {
     const kept = r.hints.filter((h) => !(Number.isInteger(Number(h.height)) && Number(h.height) < SPV_FLOOR.height));
@@ -174,7 +171,8 @@ export async function fetchNameUnion(name: string, sources: ResolverSource[], fe
     const first = heightOfTxid.get(t);
     if (first === undefined) heightOfTxid.set(t, at);
     else if (first !== at) conflict = true;
-    if (!byPlace.has(placeOf(h))) byPlace.set(placeOf(h), h); // MUTATE_UNION_BY_PLACE
+    const place = placeOf(h);
+    if (!byPlace.has(place)) byPlace.set(place, h); // MUTATE_UNION_BY_PLACE
   }
   const hints = [...byPlace.values()];
   const scopeInsufficient = usable.some((r) => r.scopedReplaySufficient === false);
@@ -198,8 +196,7 @@ export interface SpvSource extends Partial<HostChecks> {
   // `servedTip`: the node tip this call read, unfloored (absent when unknown); a caller that needs burial to the tip
   // compares the verified tip with it (fillspv.ts).
   // A source the wallet dropped rejects a call it has not answered whose height lies above its verified tip.
-  // `tipHost`: the host whose answer gave `nodeTip`; absent when the tip is unknown or came from a node on this computer.
-  prepare(maxEventHeight: number): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number; tipKnown?: boolean; servedTip?: number; tipHost?: Host }>;
+  prepare(maxEventHeight: number): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number; tipKnown?: boolean; servedTip?: number }>;
   // The PoW-VERIFIED merkle root and version for `height` + that block's /block response body as text. THROWS if it
   // cannot verify.
   blockAt(height: number): Promise<BlockRead>;
@@ -253,9 +250,9 @@ type Replay =
   // verified header tip; `floorCorroborated`: the persisted floor), the last holding's address and whether that
   // holding came through a fill (`viaFill`, then no address), and the txids the replay read of the name's history
   // (`used`). Other failures leave them unset.
-  // `short`: the replay stopped on a read the wallet could not make (the sync threw, a record lies above the verified tip
-  // at or below the served tip or the tip was unknown, a block read threw or its body did not bind to the verified
-  // header, a spent coin could not be read), not on a record the chain refutes. `spent`: short on the lookup's fee read
+  // `short`: the replay stopped on a read the wallet could not make (the sync threw, a record lies above the verified
+  // tip, a block read threw or its body did not bind to the verified header, a spent coin could not be read), not on a
+  // record the chain refutes. `spent`: short on the lookup's fee read
   // budget, which asking again in the same lookup cannot help; the next lookup continues from the kept sources.
   | { ok: false; reason: string; lapsed?: boolean; floorCorroborated?: boolean; verifiedCorroborated?: boolean; lastAddr?: string; viaFill?: boolean; short?: boolean; spent?: boolean; used?: string[] };
 // Cap the blocks and the records one lookup will SPV-prove (L8 / HINTDOS): each block is a read and each record found
@@ -340,20 +337,20 @@ export function completingHeight(name: string, scoped: ChainEvent[], rec: { clai
   return last;
 }
 
-/** One lookup's reads (verifyNameUnion), shared by the union's proof, its retries and the per-server recovery: the
- *  reader (its H, the sources it read, its fee read budget) and the blocks bound with every wanted record's author,
- *  by height, so none is bound twice. */
+/** One lookup's reads (verifyNameUnion), shared by the union's proof and its retries: the reader (its H, the sources
+ *  it read, its fee read budget) and the blocks bound with every wanted record's author, by height, so none is bound
+ *  twice. */
 type Lookup = { proof: SpvSource & ProofReader; blocks: Map<number, Extract<BlockBind, { ok: true }>> };
 const lookupOf = (src: SpvSource): Lookup => ({ proof: proofReader(src), blocks: new Map() });
 
 // The name proof over every server's listed records. A hint the chain refutes is dropped and the rest is proven:
-//   refuted: a height that is not a block height; a height above the verified tip that is also above the main host's
-//   tip (no block the wallet follows is there); a txid not in the bound block of its height (a bound body is the whole
-//   block); a record whose author does not bind for a reason other than its coin not being read or its body being
-//   altered ("unsigned", "no-input", "not-owner"); a transaction that is not a cairnx record. The resolver counts none
-//   of these, so dropping one never drops a record that counts.
-//   unread (`short`, the lookup ends unverified): a height above the verified tip the main host's chain may hold, a
-//   block that could not be read or bound, a record's coin not read, a body every host altered, a fee not proven.
+//   refuted: a height that is not a block height; a txid not in the bound block of its height (a bound body is the
+//   whole block); a record whose author does not bind for a reason other than its coin not being read or its body
+//   being altered (a coinbase or no input); a transaction that is not a cairnx record. The resolver counts none of
+//   these, so dropping one never drops a record that counts.
+//   unread (`short`, the lookup ends unverified): any height above the verified tip (no header proves a block there
+//   holds nothing, and a node's tip is its own claim), a block that could not be read or bound, a record's coin not
+//   read, a body every host altered, a fee not proven.
 // Bounded: at most MAX_HINTS distinct heights (blocks) and MAX_HINTS records found in their blocks (coins); more is
 // unverified, never a subset (test/name-union-resolved.test.mjs).
 async function replayName(name: string, hints: NameHint[], src: SpvSource, look: Lookup = lookupOf(src)): Promise<Replay> {
@@ -375,17 +372,10 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
   let prepared: Awaited<ReturnType<SpvSource["prepare"]>>;
   try { prepared = await src.prepare(maxHeight); }
   catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
-  const { verifiedTip, nodeTip, floorTip, tipKnown, servedTip, tipHost } = prepared;
-  if (maxHeight > verifiedTip) {
-    // A record above the main host's tip is at a height no block the wallet follows has: refuted. Above a tip another
-    // host gave (`tipHost` not the main host) it may be a record that host's node has not reached: short, so no older
-    // records prove a holder over it (test/spv-lagging-tip.test.mjs). A node on this computer gives no `tipHost` and is
-    // its own main host; an unknown tip is short already.
-    const short = tipKnown === false || (servedTip !== undefined && maxHeight <= servedTip) || tipHost?.clearsMarks === false; // MUTATE_OTHER_TIP_SHORT
-    if (short) return { ok: false, short, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` };
-    for (const h of [...byHeight.keys()]) if (h > verifiedTip) { byHeight.get(h)!.forEach(refute); byHeight.delete(h); } // MUTATE_REFUTE_ABOVE
-    if (byHeight.size === 0) return { ok: false, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` };
-  }
+  const { verifiedTip, nodeTip, floorTip } = prepared;
+  // A record above the verified tip is unread whoever lists it, so no older records prove a holder over it
+  // (test/name-above-tip.test.mjs, test/spv-lagging-tip.test.mjs).
+  if (maxHeight > verifiedTip) return { ok: false, short: true, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` }; // MUTATE_ABOVE_TIP_SHORT
   const lapseTip = Math.max(verifiedTip, heightOf(nodeTip));
 
   const events: { ev: ChainEvent; tx: Tx }[] = [];
@@ -400,8 +390,8 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
     // A bind is reused only with every wanted record's author decided: one whose coin was not read, or whose body the
     // host altered, is bound again.
     const authored = (b: Extract<BlockBind, { ok: true }>) => want.every((t) => {
-      const pos = b.ids.findIndex((x) => x.toLowerCase() === t), a = b.signers.get(t), tx = b.rebuilt[pos];
-      if (pos < 0) return true;
+      const pos = b.at.get(t), a = b.signers.get(t), tx = pos === undefined ? undefined : b.rebuilt[pos];
+      if (pos === undefined) return true;
       return a !== undefined && tx !== undefined && (a.ok || a.kind !== "no-prevout") && !bodyAltered(tx, a); // MUTATE_MEMO_ALTERED
     });
     if (held && authored(held)) bound = held; // MUTATE_BLOCK_MEMO
@@ -411,11 +401,11 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
       if (!bound.ok) return { ok: false, short: true, reason: bound.reason }; // MUTATE_BIND_SHORT
       if (authored(bound)) look.blocks.set(height, bound); // MUTATE_MEMO_OK_ONLY
     }
-    const { ids, rebuilt } = bound;
-    found += new Set(want.filter((t) => ids.some((x) => x.toLowerCase() === t))).size;
+    const { ids, rebuilt, at } = bound;
+    found += new Set(want.filter((t) => at.has(t))).size;
     if (found > MAX_HINTS) return { ok: false, reason: tooMany }; // MUTATE_FOUND_CAP
     for (const hint of hs) {
-      const pos = ids.findIndex((x) => x.toLowerCase() === String(hint.txid).toLowerCase());
+      const pos = at.get(String(hint.txid).toLowerCase()) ?? -1;
       if (pos < 0) { refute(hint); continue; } // MUTATE_REFUTE_ABSENT
       const tx = rebuilt[pos], id = ids[pos];   // ids is rebuilt.map(ctxid): a found id has its body
       if (!tx || id === undefined) throw new Error(`block ${height}: no rebuilt body for ${hint.txid}`);
@@ -471,7 +461,11 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
   // that is only reserved, or whose promoting `nfinalize` is being withheld from the hint set, can never be a
   // send target. A finalized name is not pending (nfinalize clears the flag), so this only blocks true reserves.
   if (rec.pending) return { ok: false, reason: `${name}.csd is a reservation that has not been finalized on-chain yet; refusing to send` };
-  return { ok: true, refuted, owner: String(rec.owner).toLowerCase(), addr: String(rec.addr ?? rec.owner).toLowerCase(), via: rec.addr ? "nset" : "owner", depth: Math.max(0, verifiedTip - maxHeight + 1), viaFill: !!rec.viaFill, completedAt: completingHeight(name, scoped, rec as { claimId?: unknown; effectiveHeight?: unknown }, lapseTip, proof), used: usedOf(name, scoped, proof.pqHeight) };
+  // The depth is the newest listed record the proof kept: a refuted hint's height says nothing of the name.
+  const dropped = new Set(refuted);
+  let top = 0;
+  for (const [height, hs] of byHeight) if (height > top && hs.some((h) => !dropped.has(placeOf(h)))) top = height; // MUTATE_DEPTH_KEPT
+  return { ok: true, refuted, owner: String(rec.owner).toLowerCase(), addr: String(rec.addr ?? rec.owner).toLowerCase(), via: rec.addr ? "nset" : "owner", depth: Math.max(0, verifiedTip - top + 1), viaFill: !!rec.viaFill, completedAt: completingHeight(name, scoped, rec as { claimId?: unknown; effectiveHeight?: unknown }, lapseTip, proof), used: usedOf(name, scoped, proof.pqHeight) };
 }
 
 // D2 (register §3, 2026-09-12): the single-source verifyName twin is DELETED. It had zero production
@@ -968,10 +962,10 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   // fails throws its last host's failure (pageRun).
   const inOrder = <X>(bases: readonly string[], by: Map<string, X>): X | undefined => bases.map((b) => by.get(b)).find((x) => x !== undefined);
   const nodeBases = nodeHosts ? nodeHosts.map((h) => routeOf(h, RPC_PATH)) : [rpcBase];
-  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did. `host`: the
-  // host whose answer gave it. `mainTip`, when another host's tip decided: the main host's reply to the same read (its
-  // request still running, or one made then; askHosts later()), a height or null.
-  const readTip = async (background: boolean): Promise<{ height: number; host?: Host; mainTip?: () => Promise<number | null> }> => {
+  // The node tip, from the first host that answers a height (an unprovable read); a throw when none did. `mainTip`, when
+  // another host's tip decided: the main host's reply to the same read (its request still running, or one made then;
+  // askHosts later()), a height or null.
+  const readTip = async (background: boolean): Promise<{ height: number; mainTip?: () => Promise<number | null> }> => {
     const errors = new Map<string, unknown>();
     const got = await down<number>("unprovable", nodeHosts, rpcBase, RPC_PATH, async (base) => {
       try {
@@ -981,9 +975,9 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       } catch (e) { errors.set(base, e); return replyOfError(e); }
     });
     if (!got) throw inOrder(nodeBases, errors) ?? new Error("the node tip is not a height");
-    const later = got.later, host = got.by ? { host: got.by } : {};
-    if (!later || !got.by || got.by.clearsMarks) return { height: got.value, ...host };
-    return { height: got.value, ...host, mainTip: async () => {
+    const later = got.later;
+    if (!later || !got.by || got.by.clearsMarks) return { height: got.value };
+    return { height: got.value, mainTip: async () => {
       const main = later().find((l) => l.host.clearsMarks);
       const r = main ? await main.reply : null;
       return r && "answer" in r ? r.answer : null;
@@ -1905,15 +1899,13 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   };
   return {
     async prepare(maxEventHeight: number) {
-      let nodeTip = 0, tipHost: Host | undefined;
+      let nodeTip = 0;
       try {
         const tip = await readTip(false);
         nodeTip = tip.height;
-        tipHost = tip.host;
         // A tip another host gave does not set the verified height below the record asked for while the main host is
         // working: its own reply to the read decides then, as with the main host alone (test/spv-lagging-tip.test.mjs).
         if (tip.mainTip && maxEventHeight > Math.max(nodeTip, tipOf(LC)) && !mainNotWorking()) nodeTip = Math.max(nodeTip, (await tip.mainTip()) ?? 0); // MUTATE_MAIN_TIP
-        if (nodeTip > tip.height) tipHost = nodeHosts?.find((h) => h.clearsMarks); // the main host's reply gave it
       } catch { /* node tip unknown → lapse uses the floor / verified tip */ }
       const tipKnown = Number.isSafeInteger(nodeTip) && nodeTip > 0;
       if (tipKnown) nodeTipSeen = nodeTip;
@@ -1933,7 +1925,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       if (cand > seenFloor) { seenFloor = cand; seenRest = restAt(Math.min(cand, verifiedTip)); await saveFloor(); }
       // Report the floored tip so verifyName's lapse epoch (max(verifiedTip, nodeTip)) can only move FORWARD.
       // floorTip is the PRIOR-session high-water (WALLET-LAPSE-TIP-1), for lapse corroboration only.
-      return { verifiedTip, nodeTip: Math.max(seenFloor, tipKnown ? nodeTip : 0), floorTip: persistedFloor, tipKnown, ...(tipKnown ? { servedTip: nodeTip } : {}), ...(tipKnown && tipHost ? { tipHost } : {}) };
+      return { verifiedTip, nodeTip: Math.max(seenFloor, tipKnown ? nodeTip : 0), floorTip: persistedFloor, tipKnown, ...(tipKnown ? { servedTip: nodeTip } : {}) };
     },
     checkState,
     checkHosts,

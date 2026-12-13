@@ -36,7 +36,7 @@
 // merged into a newer write's (MUTATE_MERGE_OLDER_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
 // MUTATE_READ_SHAPE fails (7a); the Details of an unproven record never chosen (MUTATE_UNPROVEN) fails (1g) and (1h);
 // `>=` for `>` at MUTATE_FORK_EDGE fails (1a)'s fork edge;
-// the safe-integer test dropped from the recovery's hint loop fails (1g)'s 1e20 case;
+// the safe-integer test dropped from the recovery's hint loop fails (1g)'s 1e999 case;
 // the mark dropped from names.ts's served-lapsed verified return fails (1i); the catch on the restore's fact read
 // dropped fails (2g); (2c) fails on 5c1c45c, where only the adoption's own write carried the fact.
 // Run: npx tsx test/namespv-replaced.test.mjs   (offline)
@@ -236,17 +236,18 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   const one = await review(w, "hugo");
   check(`(1f) one server answering: [A13] above the paragraph (${shown(one)}, sources ${one.r.sources})`, one.r.verified === true && one.r.sources === 1 && one.r.replaced === 101 && one.warn.includes(A13) && one.warn.indexOf(A13) < one.warn.indexOf("chain-backed by 1 name server"));
   net.clarvisDown = false;
-  // A record above the node tip from the second server fails the union; each server's own records recover lena, whose
-  // holding completed below the fork, and the unioned record above the fork marks the recovered result.
-  const junk = { txid: "0x" + "9d".repeat(32), height: net.tip + 50, pos: 0, kind: "name" };
+  // The second server lists a txid not in the block at H - 50 (as a record of the replaced branch would be): it is
+  // dropped, the rest proves lena, whose holding completed below the fork, and the listed height above the fork marks
+  // the recovered result.
+  const junk = { txid: "0x" + "9d".repeat(32), height: H - 50, pos: 0, kind: "name" };
   net.second = (h) => [...h, junk];
   const rec = await review(w, "lena");
-  check(`(1g) recovered, a unioned record above the fork: [A13] above the paragraph, the Details of an unproven record (${shown(rec)}, sole source ${rec.r.soleSource}, Details ${detailsOf(rec.warn)})`, rec.r.verified === true && rec.r.soleSource === true && rec.r.replaced === 101 && rec.r.replacedUnproven === true && rec.warn.includes(A13) && rec.warn.indexOf(A13) < rec.warn.indexOf("only one name source") && detailsOf(rec.warn) === "hinted");
-  // A hint whose height is not a safe integer (here 1e20) fails the union as invalid; the recovery proves lena, and that
-  // hint, which names no block, does not mark it.
-  net.second = (h) => [...h, { ...junk, height: 1e20 }];
+  check(`(1g) recovered, a unioned record above the fork: [A13] above the paragraph, the Details of an unproven record (${shown(rec)}, sole source ${rec.r.soleSource}, Details ${detailsOf(rec.warn)})`, rec.r.verified === true && rec.r.soleSource === true && rec.r.replaced === 101 && rec.r.replacedUnproven === true && rec.warn.includes(A13) && rec.warn.indexOf(A13) < rec.warn.indexOf("listed records the chain does not back") && detailsOf(rec.warn) === "hinted");
+  // A hint whose height is no integer ("1e999" reads as Infinity) is dropped; the rest proves lena, and that hint, which
+  // names no block, does not mark it.
+  net.second = (h) => [...h, { ...junk, height: "1e999" }];
   const unsafe = await review(w, "lena");
-  check(`(1g) recovered, the only other hint at height 1e20: no mark (${shown(unsafe)}, sole source ${unsafe.r.soleSource})`, unsafe.r.verified === true && unsafe.r.soleSource === true && unsafe.r.replaced === undefined && !unsafe.warn.includes(A13));
+  check(`(1g) recovered, the only other hint at height 1e999: no mark (${shown(unsafe)}, sole source ${unsafe.r.soleSource})`, unsafe.r.verified === true && unsafe.r.soleSource === true && unsafe.r.replaced === undefined && !unsafe.warn.includes(A13));
   net.second = (h) => [...h, junk];
   const recHugo = await review(w, "hugo");
   check(`(1g) recovered, the proven holding above the fork: the first Details (${shown(recHugo)}, sole source ${recHugo.r.soleSource}, Details ${detailsOf(recHugo.warn)})`, recHugo.r.verified === true && recHugo.r.soleSource === true && recHugo.r.replaced === 101 && recHugo.r.replacedUnproven === undefined && recHugo.warn.includes(A13) && detailsOf(recHugo.warn) === "proven");
@@ -258,7 +259,7 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   const fl = await review(w, "lena");
   check(`(1h) a server flooding 140,000 hints: lena recovered from the rest, marked (${shown(fl)}, sole source ${fl.r.soleSource}, ${fl.r.verifyReason ?? ""})`, fl.r.verified === true && fl.r.addr === A && fl.r.soleSource === true && fl.r.replaced === 101 && fl.warn.includes(A13) && detailsOf(fl.warn) === "hinted");
   serve(chainA, H + 200);
-  net.second = (h) => [...h, { ...junk, height: H + 300 }];
+  net.second = (h) => [...h, junk];
   const honest = await review(await walletOn(chainA.storeTo(H)), "lena");
   check(`(1g) honest: the same recovery with no adoption: no mark (${shown(honest)}, sole source ${honest.r.soleSource})`, honest.r.verified === true && honest.r.soleSource === true && honest.r.replaced === undefined && !honest.warn.includes(A13));
 }

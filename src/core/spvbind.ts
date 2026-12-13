@@ -342,9 +342,10 @@ export interface BlockReader extends PrevoutReader {
   bodySource?: string;
 }
 
-/** `signers`: the signer bind of each requested record the body holds. `from`: the RPC base whose body was refused. */
+/** `signers`: the signer bind of each requested record the body holds. `at`: each txid's position, by lower-case id,
+ *  so a lookup costs one read whatever the block's size. `from`: the RPC base whose body was refused. */
 export type BlockBind =
-  | { ok: true; ids: string[]; rebuilt: Tx[]; signers: Map<string, SignerBind> }
+  | { ok: true; ids: string[]; rebuilt: Tx[]; signers: Map<string, SignerBind>; at: Map<string, number> }
   | { ok: false; kind: "duplicate-txid" | "body-mismatch"; reason: string; from?: string };
 
 /**
@@ -374,18 +375,19 @@ export async function bindBlock(src: BlockReader, height: number, records: reado
       return { pass: false, result: { ok: false, kind: b.kind, reason: b.kind === "body-mismatch" ? bodyMismatchReason(height, from ?? src.bodySource) : b.reason, from: from ?? src.bodySource } };
     }
     const ids = b.txs.map((t) => t.txid), rebuilt = b.txs.map((t) => t.tx);
+    const at = new Map(ids.map((x, i) => [x.toLowerCase(), i])); // MUTATE_ID_INDEX
     const signers = new Map<string, SignerBind>();
     let pass = true;
     for (const want of records) {
       if (signers.size >= limit) break; // MUTATE_BIND_LIMIT
-      const pos = ids.findIndex((x) => x.toLowerCase() === String(want).toLowerCase());
+      const pos = at.get(String(want).toLowerCase()) ?? -1;
       const tx = rebuilt[pos];
       if (pos < 0 || !tx || signers.has(ids[pos]!.toLowerCase())) continue;
       const bind = await bindSigner(tx, reader, height);
       signers.set(ids[pos]!.toLowerCase(), bind);
       if (bodyAltered(tx, bind)) { pass = false; break; } // MUTATE_ALTERED_NEXT_HOST
     }
-    return { pass, result: { ok: true, ids, rebuilt, signers } };
+    return { pass, result: { ok: true, ids, rebuilt, signers, at } };
   };
   if (src.blockFromHosts) return src.blockFromHosts(height, take);
   return (await take(await src.blockAt(height))).result;

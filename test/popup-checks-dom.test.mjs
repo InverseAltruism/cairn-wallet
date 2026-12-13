@@ -278,8 +278,8 @@ console.log("9. the send review's Name row");
 }
 
 // 9d. WL1.5 (D20): a name whose holding was completed above this release's newest table entry gets [A18], amber, in
-//     place of the plain line; one completed at or below it keeps the plain line. A bought name or a name one source
-//     alone decided keeps its own caution. RED-FIRST: drop `partly` from resolveRecipient and 9d1 fails; render the
+//     place of the plain line; one completed at or below it keeps the plain line. A bought name or a name whose
+//     sources listed records the chain does not back keeps its own caution. RED-FIRST: drop `partly` from resolveRecipient and 9d1 fails; render the
 //     name's paragraph beside the line (nameCheck without its `linesHtml` return) and the second 9d1 fails.
 console.log("9d. a name newer than this release");
 {
@@ -297,7 +297,7 @@ console.log("9d. a name newer than this release");
   check("9d3 honest: no completing height (an older background): the plain line", rows()[0]?.tier === "ok" && !rows()[0].html.includes(A18));
   resolveAns = { ok: true, addr: PAID, verified: true, sources: 2, depth: 14, soleSource: true, completedAt: SPV_NEWEST_HEIGHT + 9 };
   await review("alice.csd");
-  check("9d4 one source alone decided: its own caution, not [A18]", !rows()[0]?.html.includes(A18) && /only one name source could prove/.test(rows()[0]?.html ?? ""));
+  check("9d4 a source listed records the chain does not back: its own caution, not [A18]", !rows()[0]?.html.includes(A18) && /a name source listed records the chain does not back/.test(rows()[0]?.html ?? ""));
   resolveAns = { ok: true, addr: PAID, verified: false, viaFill: true, sources: 2, completedAt: SPV_NEWEST_HEIGHT + 9 };
   await review("alice.csd");
   check("9d5 a bought name: its purchased-name caution, not [A18]", !rows()[0]?.html.includes(A18) && /Purchased name/.test(rows()[0]?.html ?? ""));
