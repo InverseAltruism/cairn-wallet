@@ -77,9 +77,10 @@
   the fee its transaction paid, which the wallet proves from the transaction behind each of its inputs: a name record
   that paid under the minimum (0.25 CSD; 0.05 CSD for a fill) does not count for the name, and such an offer is not
   filled. When the wallet cannot read one of those transactions the answer is "couldn't verify, try again" (the name
-  stays unverified; a fill is refused `VERIFY_UNAVAILABLE`), never a refusal. Only records that can change the answer
-  are read for their fee (a name's own history and its sales; the offer being bought, its reservations and its seller's
-  cancels), one check reads at most 512 such transactions, and those read are kept, so the next check continues.
+  stays unverified; a fill is refused `VERIFY_UNAVAILABLE`), never a refusal. One check reads at most 512 such
+  transactions, and those read are kept, so the next check continues; when the records of all name servers together
+  need more, each server's records are checked alone, so one server's long list does not stop another's from verifying.
+  A fill reads the fees of its offer, its reservations and its seller's cancels only.
 - The wallet reads an account's key state, once a key-record height K is named: which new key spends the account from
   the fork height H, from the nodes of Cairn's main server and clarvis (`/api/rpc/key/<address>`) and from their
   block explorer's index (`/explorer/api/key/<address>`), each counted only under the heights the wallet agreed on. A

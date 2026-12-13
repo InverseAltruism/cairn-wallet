@@ -837,11 +837,17 @@ its fee, which takes the same answers as above (two of Cairn's machines, or a no
 the same way (test/spv-fee-from-h.test.mjs). A wallet that holds no H at all is in the same place with nobody lying:
 until a release names H, a new install or a reset holds none until two of Cairn's machines agree on `/rules`, and
 while it holds none a record mined from H counts without its fee, so one name source that adds a record which paid
-under the minimum can change a name's verdict. A release that names H ends this. The check folds and fee-proves only
-the records that can change its answer (a name's own history and its sales, all of a name's records when a sale of it
-is open to any taker or priced in a token; a lane's offer, its reservations and the seller's cancels), and reads at
-most 512 source transactions for fees per check; the sources it read are kept by txid without their signature areas,
-within 2,048 and about 32 MiB, so the next check continues where one that ran out stopped.
+under the minimum can change a name's verdict. A release that names H ends this. The name check fee-proves every
+record its servers serve for the name, a fill check its lane's (the offer, its reservations and the seller's cancels);
+a proof reads at most 512 source transactions for fees, and the sources read are kept whole by txid, within 2,048 and
+about 32 MiB, so the next check continues where one that ran out stopped.
+
+A Cairn server can pad its list for a name with records whose fees need more reads than a check makes. When the proof
+over all servers' records runs out of reads, each server's records are proven alone, each with its own reads: the
+padding server's list does not verify, and another server's list that verifies gives the name's address, unless the
+long list holds a record of the name's own history that list left out. With no other server, or with every server padding, the name shows "Not verified" with the served address in amber, as for any
+server that serves a list that does not prove; a server can make its own answer unverifiable this way, never another
+answer verified (test/spv-fee-from-h.test.mjs).
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

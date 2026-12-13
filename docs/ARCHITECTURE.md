@@ -698,16 +698,16 @@ Beside it:
   state). Both binds return their refusal; a body that does not decode throws. namespv turns a refusal into a reason
   and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
   A record's fee from H (`provenFees`): cairnx-core `feeFromSources` over the source transaction of every input, the
-  distinct sources of all the records a fold reads taken 16 at a time; none below H or while H is null. Only records
-  that can change the answer are folded and fee-proven: a name's history and its sales by keys that can hold it, the
-  whole set when a sale is priced in a token or open to any taker (`namespv.ts` `foldScope`,
-  test/name-fold-scope.test.mjs), a lane's offer, its reservations, the attests on them and its seller's cancels of
-  its asset. One check (a name lookup, a fill preflight, an offer proof) reads through one `proofReader`: the source's
-  H read once, each source read at most once by the author binds and the fee proofs together, at most
-  `MAX_FEE_SOURCES` (512) network reads for fees, reserved before the reads so fee proofs that run at once share them,
-  and the sources read kept per SPV source by txid without their signature areas (`SOURCE_STORE_MAX`, 2,048, and
-  `SOURCE_STORE_BYTES`, 32 MiB estimated, least recently used dropped), so the next check continues where one that ran
-  out stopped; a check whose fees need more than 2,048 sources is refused before any fee read. A fee that does not prove
+  distinct sources of all the records a fold reads taken 16 at a time; none below H or while H is null. The name proof
+  folds and fee-proves the whole scoped set the servers serve; a fill lane folds its offer, its reservations, the
+  attests on them and its seller's cancels of its asset. One proof (a name proof over the union or over one server's
+  records, a fill preflight, an offer proof) reads through one `proofReader`: the source's H read once, each source
+  read at most once by the author binds and the fee proofs together, at most `MAX_FEE_SOURCES` (512) network reads for
+  fees, reserved before the reads so fee proofs that run at once share them. The sources read are kept whole per SPV
+  source by the txid recomputed at the read (`SOURCE_STORE_MAX`, 2,048, and `SOURCE_STORE_BYTES`, 32 MiB counted from
+  their fields' lengths, least recently used dropped); a fee proof first takes every source it needs that is kept into
+  its own map, then reads the others, so the next check continues where one that ran out stopped. A check whose fees
+  need more than 2,048 sources is refused before any fee read. A fee that does not prove
   (a source no host serves, one without the coin, the budget spent) throws `FeeUnproven`, and a candidate fill's or
   its offer's unread first input in the closed-offer check `SourceUnread`: a name proof is short, a fill check refuses
   `VERIFY_UNAVAILABLE`, never a refusal that reads as final (test/spv-fee-from-h.test.mjs,
