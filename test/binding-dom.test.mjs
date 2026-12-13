@@ -10,6 +10,8 @@
 //       different keys: [BIND_DISPUTED] with [Try again] alone.
 //   (5) waiting, set, expired and the servers' disagreement each show their line in Settings; expired, and a record
 //       whose submit was unclear, offer [Add it again]; a record sent and waiting offers nothing.
+//   (6) [Cancel] is off while [Add key] runs; a lost reply to [Continue] says nothing was sent ([R1], not [R2]).
+//   (7) Settings opened before the opening prewarm asks bindingView only after it.
 // Run: npx tsx test/binding-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -23,13 +25,14 @@ document.createElement = (...a) => { const el = create(...a); made.push(el); ret
 const button = (label) => made.filter((b) => b.textContent === label).at(-1);
 const ME = "0x" + "ab".repeat(20);
 const OFFER = { state: "offer", h: 180_000, k: 175_000, fee: 25_000_000, least: 1 };
-let view = { state: "closed", why: "k-unknown", k: null, host: null }, balance = 100e8, forAmount = null;
+let view = { state: "closed", why: "k-unknown", k: null, host: null }, balance = 100e8, forAmount = null, held = null, addHeld = null;
+const needs = [];
 const asked = [];
 let answer = () => ({ ok: true, commitment: "0x1a2b" + "00".repeat(28) + "9f0e", fee: 25_000_000 });
 const h = {
   status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
   // A read for an amount (node.ts balance with `need`) may be answered by the other server: `forAmount`.
-  balance: (need) => ({ confirmed: need !== undefined && forAmount !== null ? forAmount : balance, utxos: [] }),
+  balance: (need) => { needs.push(need); return held ?? { confirmed: need !== undefined && forAmount !== null ? forAmount : balance, utxos: [] }; },
   pendingMerge: () => ({ pending: false, amount: 0, maybe: false }),
   cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }),
   cairnxTokens: () => ({ ok: true, tokens: [] }),
@@ -37,9 +40,9 @@ const h = {
   connectedSites: () => [], consolidatePreview: () => ({ ok: true, coins: 1 }),
   bindingView: () => view,
   keyRecordCheck: (addr, ack) => { asked.push(["check", addr, { ...ack }]); return answer(); },
-  keyRecord: (addr, ack) => { asked.push(["add", addr, { ...ack }]); return { ok: true, txid: "0x" + "7e".repeat(32), commitment: "0x", fee: 25_000_000, sighashMatch: true }; },
+  keyRecord: (addr, ack) => { asked.push(["add", addr, { ...ack }]); return addHeld ?? { ok: true, txid: "0x" + "7e".repeat(32), commitment: "0x", fee: 25_000_000, sighashMatch: true }; },
 };
-installBridge(h);
+const bridge = installBridge(h);
 globalThis.setInterval = () => 0;
 const { render } = await import("../src/popup/popup-render.ts");
 await import("../src/popup/popup.ts");
@@ -60,12 +63,12 @@ check(`(2) the offer under the balance (${line("bind-offer")}) and in Settings, 
 await button("Later").click();
 await again();
 check("(2) [Later] hides the offer for this popup; Settings keeps it", byId("bind-offer").hidden === true && line("bind-box") === "BIND_OFFER");
-balance = 25_000_000; forAmount = 100e8;
+balance = 25_000_000; forAmount = 100e8; made.length = 0; needs.length = 0;
 await again();
-check(`(2) the shown balance short, the read for the amount covering it: offered (${line("bind-box")}) with [Set up]`, line("bind-box") === "BIND_OFFER" && !!button("Set up"));
-forAmount = null;
+check(`(2) the shown balance short, the read for 0.25 CSD and 1 more (${needs.filter((n) => n !== undefined).join()}) covering it: offered (${line("bind-box")}) with [Set up]`, line("bind-box") === "BIND_OFFER" && !!button("Set up") && needs.includes(25_000_001));
+forAmount = null; made.length = 0;
 await again();
-check(`(2) a balance of exactly the fee: [BIND_LOW] in Settings (${line("bind-box")}), no [Set up] made for it`, line("bind-box") === "BIND_LOW" && byId("bind-box").textContent.startsWith(text("BIND_LOW", { fee: "0.25 CSD", least: "0.00000001 CSD", amount: "0.25 CSD" })));
+check(`(2) a balance of exactly the fee: [BIND_LOW] in Settings (${line("bind-box")}), no [Set up] made for it`, line("bind-box") === "BIND_LOW" && byId("bind-box").textContent.startsWith(text("BIND_LOW", { fee: "0.25 CSD", least: "0.00000001 CSD", amount: "0.25 CSD" })) && !button("Set up"));
 balance = 100e8;
 await again();
 // (3)
@@ -77,6 +80,44 @@ await byId("btn-bind-go").click(); await flush();
 check(`(3) [Continue] asks the checks for the account shown (${JSON.stringify(asked.at(-1))}) and shows the key and the fee`, asked.at(-1)?.[0] === "check" && asked.at(-1)[1] === ME && line("bind-note") === "BIND_CONFIRM" && byId("bind-note").textContent.startsWith("New key 0x1a2b...9f0e. Fee 0.25 CSD.") && byId("btn-bind-go").textContent === "Add key");
 await byId("btn-bind-go").click(); await flush();
 check(`(3) [Add key] asks the record for the same account (${JSON.stringify(asked.at(-1))}): [BIND_SENT]`, asked.at(-1)?.[0] === "add" && asked.at(-1)[1] === ME && line("bind-note") === "BIND_SENT" && byId("btn-bind-go").hidden === true);
+// (6) [Cancel] is off while [Add key] runs; a lost reply to [Continue] (which only checks) says nothing was sent.
+{
+  made.length = 0;
+  await again();
+  await button("Set up").click(); await flush();
+  await byId("btn-bind-go").click(); await flush();
+  let answerAdd;
+  addHeld = new Promise((ok) => { answerAdd = ok; });
+  await byId("btn-bind-go").click(); await flush();
+  const during = byId("btn-bind-cancel").disabled;
+  answerAdd({ ok: true, txid: "0x" + "7e".repeat(32), commitment: "0x", fee: 25_000_000, sighashMatch: true }); addHeld = null;
+  await flush();
+  check(`(6) [Cancel] off while [Add key] runs (${during}), on again after its answer (${line("bind-note")})`, during === true && byId("btn-bind-cancel").disabled === false && line("bind-note") === "BIND_SENT");
+  await byId("btn-bind-cancel").click(); made.length = 0;
+  await again();
+  await button("Set up").click(); await flush();
+  bridge.breakChannel.add("keyRecordCheck");
+  await byId("btn-bind-go").click(); await flush();
+  const said = String(byId("msg").textContent || "");
+  check(`(6) a lost reply to [Continue]: "${said.slice(0, 50)}", not "may have been sent"`, said.startsWith(text("R1")) && !said.includes(text("R2")));
+  await byId("btn-bind-cancel").click();
+}
+// (7) Settings opened before the opening prewarm: the new key's view waits for it.
+{
+  let answerBalance;
+  held = new Promise((ok) => { answerBalance = ok; });
+  bridge.calls.length = 0;
+  const opening = render();
+  await flush();
+  byId("btn-settings").click(); await flush();
+  const early = bridge.calls.indexOf("bindingView");
+  held = null;
+  answerBalance({ confirmed: balance, utxos: [] });
+  await opening; await flush();
+  const warm = bridge.calls.indexOf("prewarmSpv"), viewed = bridge.calls.indexOf("bindingView");
+  check(`(7) no bindingView before the prewarm (${early}); then the prewarm (${warm}) before the view (${viewed})`, early === -1 && warm !== -1 && viewed > warm);
+  byId("btn-settings").click(); await flush();
+}
 // (4)
 for (const [code, reason, key, yes] of [["BINDING_LOOKUP", undefined, "BIND_LOOKUP", "Continue anyway"], ["BINDING_OTHER_WAITING", undefined, "BIND_OTHER_WAITING", "Add mine anyway"]]) {
   answer = () => ({ ok: false, sighashMatch: false, code, error: "x", ...(reason ? { reason } : {}) });

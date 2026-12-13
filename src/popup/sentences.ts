@@ -121,7 +121,7 @@ export const SENTENCES = {
   BIND_CLOSED: { text: "New key: not available yet. It opens when the fork height is announced.", tone: "grey", details: "No height that new keys count from is named yet, so nothing is offered and nothing changes." },
   BIND_BELOW_K: { text: "New key: available from height {height}.", tone: "grey", details: "New keys count from height {height}. The wallet offers one once the headers it has checked reach that height." },
   BIND_PAUSED: { text: "Cairn's servers do not agree on the fork height ({host} differs), so new keys are paused.", tone: "amber", details: "The wallet compares the heights each server names and adds no new key while they differ." },
-  BIND_PAUSED_K: { text: "Cairn's servers now name another height for new keys, so new keys are paused.", tone: "amber", details: "The height new keys count from moved after the wallet had kept it, so it adds no new key until this is settled." },
+  BIND_PAUSED_K: { text: "Cairn's servers no longer name the height this wallet kept for new keys, so new keys are paused.", tone: "amber", details: "The height new keys count from moved, or is no longer named, after the wallet had kept it, so it adds no new key until this is settled." },
   // BIND_OFFER's Details and BIND_EXPLAIN's first sentence: drafts of 2026-12-12 for the owner's sign-off, true also of an
   // account without a new key (it keeps its current key from the fork height).
   BIND_OFFER: { text: "Protect this account for the fork.", tone: "grey", details: "Once you add a new key, from the fork height only that key, made from your recovery phrase, can spend this account." },

@@ -9,6 +9,14 @@
   no answer it stays waiting, and nothing more is signed for it. A record read back as set refuses another.
 - New key: a record whose sending was unclear can be added again at once with the same coins, so at most one of the
   two is mined; if one of its coins is no longer listed it waits. New line [BIND_UNCLEAR].
+- New key: "set" counts 6 blocks on the answer that names the key, not on a later height from elsewhere; a record
+  spends no coin whose source, read from either Cairn server, pays another address; a lock and an unlock right after
+  [Add key] stop it; no [Add it again] while the checked headers are below K; Settings shows the new key's line only
+  after the popup's opening read of the heights; [Cancel] is off while [Add key] runs, and an outcome reached after
+  the sheet closed still updates the balance and the line; a lost reply to [Continue], which only checks, says nothing
+  was sent. [BIND_PAUSED_K] now reads "Cairn's servers no longer name the height this wallet kept for new keys, so
+  new keys are paused." (draft for the owner's sign-off). With no height named, a proposal's fee under the network's
+  minimum is refused before the coins are read, as before.
 - A proposal's least fee follows its topic and the height: in CairnX's and Uplink's topics (`cairnx:v1`,
   `uplink:v1`) 0.25 CSD at every height ("the convention's minimum"); in any other 0.25 CSD below the fork height and
   while none is named ("the minimum the network takes"), and from the fork height the network's least fee for the

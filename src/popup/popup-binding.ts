@@ -4,7 +4,7 @@
 import { fmtCsd } from "./clearsign.js";
 import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
 import { $, msg } from "./popup-dom.js";
-import { sentenceHtml } from "./popup-outcome.js";
+import { sentenceHtml, sentenceOutcome } from "./popup-outcome.js";
 import { closeAllPanels, openPanel, syncNav } from "./popup-panels.js";
 import { balanceState, curAddr } from "./popup-state.js";
 import { refreshBalance } from "./popup-balance.js";
@@ -37,9 +37,13 @@ function line(el: HTMLElement, key: SentenceKey, vars: Vars, buttons: [string, (
 
 let later = "";   // the account whose offer [Later] hid in this popup
 let seq = 0;
-/** Paints the offer under the balance and the Settings line for the open account. */
+// The popup's opening prewarm (popup-render.ts), which starts the rules read the view waits for.
+let warmed: Promise<unknown> = Promise.resolve();
+export function afterPrewarm(p: Promise<unknown>): void { warmed = p.catch(() => undefined); }
+/** Paints the offer under the balance and the Settings line for the open account, once the opening prewarm ran. */
 export async function paintBinding() {
   const mine = ++seq, addr = curAddr;
+  await warmed;
   let v: View;
   try { v = await call("bindingView"); } catch (e) { console.warn("[popup] the new key's state was not read:", e); return; }
   let low = "fee" in v && balanceState.last !== null && balanceState.last < v.fee + v.least;
@@ -99,12 +103,16 @@ async function step(send: boolean) {
   const f = flow;
   if (!f || running) return;
   running = true;
+  // Once [Add key] runs, the record may be signed and sent: no [Cancel] until it answers.
+  const cancel = $("btn-bind-cancel") as HTMLButtonElement;
+  if (send) cancel.disabled = true;
   go(send ? BIND_BUTTONS.add : BIND_BUTTONS.go, true);
   note("BIND_CHECKING");
   const vars = varsOf(f.view);
   try {
     const r = await call(send ? "keyRecord" : "keyRecordCheck", f.addr, f.ack);
-    if (flow !== f) return;
+    // The sheet closed meanwhile: the balance and the new key's line still show what happened.
+    if (flow !== f) { if (send) { refreshBalance(); void paintBinding(); } return; }
     if (r?.ok) {
       if (send) { f.step = "done"; note("BIND_SENT"); go(BIND_BUTTONS.add, true, true); refreshBalance(); void paintBinding(); return; }
       f.step = "confirm";
@@ -114,11 +122,12 @@ async function step(send: boolean) {
     }
     refused(f, r, send, vars);
   } catch (e) {
-    const o = thrownCopy(e, "new key");
+    // [Continue] only checks, so a lost reply there sent nothing.
+    const o = send ? thrownCopy(e, "new key") : sentenceOutcome("R1", undefined, `(${String((e as Error)?.message ?? e)})`);
     msg(o.text, o.cls, undefined, o.details);
     note(null);
     go(send ? BIND_BUTTONS.add : BIND_BUTTONS.go, false);
-  } finally { running = false; }
+  } finally { running = false; cancel.disabled = false; }
 }
 /** A refusal: the second clicks it offers ([Continue anyway], [Add mine anyway]) and [Try again]; else its line. */
 function refused(f: NonNullable<typeof flow>, r: any, send: boolean, vars: Vars) {

@@ -130,10 +130,13 @@ export class Bindings {
     if (tip !== null && tip + 1 >= h) return { state: "none" };
     const own = this.ownOf(addr, k);
     if (own) {
-      const st = this.ownState(own, s, tip);
+      const st = this.ownState(own, s);
       if (st === "set") { if (!own.done) await this.put(addr, { ...own, done: true }); return { state: "set", h }; }
       if (st === "lost") return { state: "none" };
-      return { state: st, h, k, fee: BIND_FEE, least: BIND_LEAST, ...(st === "waiting" && own.unclear ? { unclear: true as const } : {}) };
+      // A retry ([Add it again]) is offered only where the run makes one: from a verified tip at K.
+      const can = bindsAt(tip, k);
+      if (st === "expired" && !can) return { state: "closed", why: "below-k", k, host: null };
+      return { state: st, h, k, fee: BIND_FEE, least: BIND_LEAST, ...(st === "waiting" && own.unclear && can ? { unclear: true as const } : {}) };
     }
     if (s?.key.kind === "bound") return { state: "none" };
     if (!bindsAt(tip, k)) return { state: "closed", why: "below-k", k, host: null };
@@ -154,10 +157,12 @@ export class Bindings {
   }
 
   private async runNow(acct: BindAccount, addr: string, ack: BindAck, send: boolean) {
+    // Taken before the first wait: a lock, reset or change of server from the click on refuses at the signing.
+    const gen = this.gen, stop = this.io.stop();
     await this.io.settled();
     const open = this.opening(acct);
     if ("state" in open) return CLOSED();
-    const { h, k } = open, gen = this.gen, stop = this.io.stop();
+    const { h, k } = open;
     const tip = await this.io.verifiedTip();
     if (!bindsAt(tip, k) || tip + 1 >= h) return CLOSED();
     // Look first: the account's key state read now, under the pair in use.
@@ -167,7 +172,7 @@ export class Bindings {
       if (!ack.lookup) return refusal("BINDING_LOOKUP", "could not check whether this account already has a new key; nothing was signed");
     }
     const own = this.ownOf(addr, k);
-    const ownState = own ? this.ownState(own, s, tip) : null;
+    const ownState = own ? this.ownState(own, s) : null;
     if (s?.key.kind === "bound" || ownState === "set") return refusal("BINDING_SET", "this account already has a new key; nothing was signed");
     // A record whose submit was unclear may be made again at once on the same inputs: the two spend the same coins, so
     // at most one is mined. One that a server shows waiting, or that was sent, waits.
@@ -233,14 +238,13 @@ export class Bindings {
 
   private ownOf(addr: string, k: number): Kept | null { const e = this.kept.get(addr); return e && e.k === k ? e : null; }
 
-  /** This wallet's record against the key state: set once its key is the account's at 6 deep; lost when another key is;
-   *  expired when a read names no key for the account and the next block's epoch is past its expiry (with no read that
-   *  counts, nothing is known of it: waiting); else waiting. */
-  private ownState(own: Kept, s: KeyState | null, tip: number | null): "set" | "lost" | "waiting" | "expired" {
-    const top = Math.max(s?.tip ?? -1, tip ?? -1);
-    if (s?.key.kind === "bound") return s.key.commitment !== own.commitment ? "lost" : top - s.key.height + 1 >= BIND_DEPTH ? "set" : "waiting";
+  /** This wallet's record against the key state: set once its key is the account's at 6 deep by that read's own tip;
+   *  lost when another key is; expired when a read names no key for the account and the next block after that read's
+   *  tip is in an epoch past its expiry (with no read that counts, nothing is known of it: waiting); else waiting. A
+   *  later tip from elsewhere says nothing of the read, for either. */
+  private ownState(own: Kept, s: KeyState | null): "set" | "lost" | "waiting" | "expired" {
+    if (s?.key.kind === "bound") return s.key.commitment !== own.commitment ? "lost" : s.tip !== null && s.tip - s.key.height + 1 >= BIND_DEPTH ? "set" : "waiting";
     if (own.done) return "set";
-    // Expired only on a read whose own tip has passed the expiry: a later tip from elsewhere says nothing of the read.
     return s?.key.kind === "unbound" && s.tip !== null && epochOf(s.tip + 1) > own.expiresEpoch ? "expired" : "waiting";
   }
 

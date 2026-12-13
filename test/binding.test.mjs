@@ -38,6 +38,11 @@
 //   (21) no tip read and the held tip in the window: VERIFY_UNAVAILABLE for the height, no "Send anyway".
 //   (22) a listed coin whose verified source pays another address is not spent; with only such coins nothing is.
 //   (23) from H nothing is shown, the wallet's own expired record included, where [Add key] is refused.
+//   (24) "set" counts 6 deep on the /key answer's own tip: the record 1 deep by it, the verified tip 5 higher, waits
+//       and nothing is kept as done; 6 deep by the answer it is set.
+//   (25) a lock and an unlock while the run waits for the rules read: refused, nothing signed.
+//   (26) an expired record with the verified tip below K: no [Add it again] (closed below K), as the run refuses.
+//   (27) the held verified tip moved to H - 1 during the coin read: refused at the signing, nothing signed.
 // The read back (3), (11) and (13) runs on the popup's call shape: syncSpv, then bindingView.
 // Mutations (each red, run by hand): the verified-tip check in binding.ts runNow (1); generation or kind changed in
 // makeKey (2); the record not kept (3); the in-flight set dropped (4); sameInputs returning none (6); the ack ignored
@@ -48,7 +53,8 @@
 // after the submit, or the write after it not caught (15); expired from the higher tip (16); the run's unlock or reset
 // not captured at its start (17); the assembly reading its own context (18); the later-expiry check dropped (19); a cut
 // list read as complete (20); the held height's caution passed on (21); the owner not checked (22); the view's H check
-// after the wallet's own record (23).
+// after the wallet's own record (23); set from the higher tip (24); the run's stop and generation taken after its
+// first wait (25); the retry offered below K (26); changed()'s held-tip clause dropped (27).
 // Run: npx tsx test/binding.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -466,6 +472,57 @@ try {
     const at = await w.bindingView();
     const r = await w.keyRecord(addr, {}, true);
     check(`(23) its record expired: offered again at H - 2 (${before.state}); at H - 1 nothing shown (${at.state}), [Add key] refused (${r.code})`, before.state === "expired" && at.state === "none" && r.code === "BINDING_CLOSED");
+  }
+  // (24)
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const { w, addr, store } = await restored(st);
+    await w.keyRecord(addr, {}, true);
+    const kept = (await store.get(BINDINGS_KEY))[addr];
+    st.key = () => ({ commitment: kept.commitment, txid: kept.txid, height: K + 11 });
+    st.keyTip = K + 11; st.tip = K + 16; st.verified = K + 16;
+    await popupOpen(w);
+    const v = await w.bindingView();
+    check(`(24) 1 deep by the /key answer, the verified tip 5 higher: ${v.state}, kept as done ${(await store.get(BINDINGS_KEY))[addr].done}`, v.state === "waiting" && (await store.get(BINDINGS_KEY))[addr].done === undefined);
+    st.keyTip = K + 16;
+    await popupOpen(w);
+    check(`(24) honest: 6 deep by the /key answer: ${(await w.bindingView()).state}`, (await w.bindingView()).state === "set");
+  }
+  // (25)
+  {
+    const { w, s, addr } = await restored({ tip: K + 10, verified: K + 10, key: () => null });
+    let release;
+    w.forkRulesRun = new Promise((ok) => { release = ok; });
+    const run = w.keyRecord(addr, {}, true);
+    await w.lock(); await w.unlock(PW);
+    release();
+    const r = await run;
+    check(`(25) a lock and an unlock while the run waits for the rules read: refused (${r.code}), nothing signed`, r.code === "BINDING_CLOSED" && s.submits.length === 0);
+  }
+  // (26)
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const { w, addr, store } = await restored(st);
+    await w.keyRecord(addr, {}, true);
+    st.tip = ((await store.get(BINDINGS_KEY))[addr].expiresEpoch + 1) * 30 - 1;
+    st.verified = K - 1;
+    await popupOpen(w);
+    const v = await w.bindingView();
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(26) expired, the verified tip at K - 1: ${v.state} ${v.why}, no [Add it again]; the run refuses (${r.code})`, v.state === "closed" && v.why === "below-k" && r.code === "BINDING_CLOSED");
+    st.verified = st.tip;
+    await popupOpen(w);
+    check(`(26) honest: the verified tip past it, the retry offered (${(await w.bindingView()).state})`, (await w.bindingView()).state === "expired");
+  }
+  // (27)
+  {
+    const st = { tip: H - 3, verified: H - 3, key: () => null };
+    const { w, s, addr } = await restored(st);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { if (String(url).includes("/utxos/")) st.verified = H - 1; return inner(url, init); };
+    const r = await w.keyRecord(addr, {}, true);
+    globalThis.fetch = inner;
+    check(`(27) the held tip at H - 1 by the signing: refused (${r.code}), nothing signed`, r.code === "BINDING_CLOSED" && s.submits.length === 0);
   }
   // (8)
   {

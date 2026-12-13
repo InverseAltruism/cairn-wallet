@@ -191,11 +191,11 @@ const NOT_ASKED: HostReply<number> = { busy: null };
 // A coin's source from the other hosts in the account order (askHosts, proven); the spend's host and a failed host are
 // handed back as busy with no request, so the step moves no window the base did not move. A request it does make is an
 // ordinary read.
-async function fromOthers(host: string, i: { txid: string; vout: number }, step: SourceStep): Promise<number | undefined> {
+async function fromOthers(host: string, i: { txid: string; vout: number }, step: SourceStep, owner?: string): Promise<number | undefined> {
   const d = await askHosts<number>("proven", accountOrder(), async (h) => {
     const base = routeOf(h, RPC_PATH);
     if (base === host || step.failed.has(base)) return NOT_ASKED;
-    const { reply } = await readSource(base, i);
+    const { reply } = await readSource(base, i, owner);
     if ("noAnswer" in reply) step.failed.add(base);
     return reply;
   });
@@ -249,7 +249,7 @@ async function verifyInputValues(
       if (step && "noAnswer" in own.reply) step.failed.add(host);
     }
     let v = own.verdict;
-    if (step?.on && (v === "horizon" || v === "transient") && TXID_RE.test(i.txid)) v = (await fromOthers(host, i, step)) ?? v;
+    if (step?.on && (v === "horizon" || v === "transient") && TXID_RE.test(i.txid)) v = (await fromOthers(host, i, step, owner)) ?? v;
     if (typeof v === "number") verified.set(k, v);
     return v;
   };

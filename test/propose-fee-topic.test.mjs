@@ -1,7 +1,8 @@
 // A proposal's least fee by topic and height (txvalidate.ts proposeFeeRefusal), on the wallet's own path (Wallet.propose
 // through node.ts propose) and on a page's before the queue (prequeue.ts prequeueRefusal):
 //   (1) another topic: at the node's price from H it signs; the same fee below H, and with H unnamed, is refused with
-//       "the minimum the network takes", and before the queue too while H is unnamed.
+//       "the minimum the network takes", and before the queue too while H is unnamed; with H unnamed before the coin
+//       read (no coin listed: FEE_TOO_LOW, not INSUFFICIENT).
 //   (2) the convention's topics (cairnx-core DOMAIN `cairnx:v1`, Uplink's `uplink:v1`): one unit under 0.25 CSD is
 //       refused below H and from H, with "the convention's minimum", also before the queue; 0.25 CSD signs from H.
 //   (3) with H unnamed every topic answers as before: under 0.25 CSD refused, 0.25 CSD signed.
@@ -22,8 +23,8 @@ const { check, done } = checker("a proposal's least fee by topic and height:");
 const H = 50_000, K = 40_000, MIN = 25_000_000, NODE_PRICE = 10_000;
 const post = (domain, fee) => ({ domain, payloadHash: "0x" + "ab".repeat(32), uri: "x:v1:abababababab", expiresEpoch: 9000, fee });
 
-async function walletAt(h, tip) {
-  const s = stub([mkCoin(3e8, 7)], tip);
+async function walletAt(h, tip, coins = [mkCoin(3e8, 7)]) {
+  const s = stub(coins, tip);
   globalThis.fetch = s.fetch;
   const store = memoryStore();
   const w = new Wallet(store);
@@ -45,6 +46,9 @@ try {
       const below = await at(h, tip, post("example:post", NODE_PRICE));
       check(`(1) the same ${label}: refused (${below.r.code}: ${below.r.error}), nothing sent`, below.r.code === "FEE_TOO_LOW" && /the minimum the network takes/.test(below.r.error) && below.sent === 0);
     }
+    const { w: empty, s: es } = await walletAt(null, null, []);
+    const none = await empty.propose(post("example:post", NODE_PRICE));
+    check(`(1) H unnamed and no coin listed: the fee refused first (${none.code}), as before the height was read`, none.code === "FEE_TOO_LOW" && es.submits.length === 0);
     const page = prequeueRefusal("propose", post("example:post", NODE_PRICE), "https://app.example", null);
     const named = prequeueRefusal("propose", post("example:post", NODE_PRICE), "https://app.example", H);
     check(`(1) before the queue: refused while H is unnamed (${page?.code}), left to the signing once H is named (${named?.code ?? "queued"})`, page?.code === "BAD_REQUEST" && /the minimum the network takes/.test(page.error) && named === undefined);

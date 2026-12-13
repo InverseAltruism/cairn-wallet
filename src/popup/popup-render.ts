@@ -15,7 +15,7 @@ import { renderHistory } from "./popup-history.js";
 import { renderSealed } from "./popup-publish.js";
 import { renderReceive } from "./popup-receive.js";
 import { renderNetworkSettings, showRpcMoved } from "./popup-settings.js";
-import { paintBinding } from "./popup-binding.js";
+import { afterPrewarm, paintBinding } from "./popup-binding.js";
 
 export async function render() {
   const st = await call("status");
@@ -38,7 +38,9 @@ export async function render() {
   // (invariant 10 of the WL2 design); refreshBalance settles on a failed read too. Fire-and-forget; the wallet
   // self-heals a failed warm on the real call.
   // The new key's lines after the prewarm, which starts the key state read they wait for.
-  void refreshBalance().then(() => call("prewarmSpv")).then(() => Promise.all([paintHostsNote(), paintBinding()])).catch(() => { /* best-effort */ });
+  const warm = refreshBalance().then(() => call("prewarmSpv"));
+  afterPrewarm(warm);
+  void warm.then(() => Promise.all([paintHostsNote(), paintBinding()])).catch(() => { /* best-effort */ });
   renderAssets();
   renderPending();
   void renderAgain();

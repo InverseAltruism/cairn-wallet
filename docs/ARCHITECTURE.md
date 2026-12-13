@@ -215,7 +215,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   verified), check the vault decrypted again with the held key (`Wallet.vaultAgrees`), then `node.ts` `keyRecord`
   with the expiry csd-tx `keyRecordExpiry` of the next block (its epoch plus 24) and the fee 0.25 CSD,
   coins for the fee and csd-tx `soleOutputFloor`, only coins whose verified source pays the account
-  (`coinverify.ts` `readSource`'s `owner`: a record's author is input 0's owner). One run per address at a time (`BINDING_IN_PROGRESS`). The view and
+  (`coinverify.ts` `readSource`'s `owner`, also on a source read from another host: a record's author is input 0's
+  owner). One run per address at a time (`BINDING_IN_PROGRESS`); its generation and stop signal are taken at the
+  click, before any wait. The view offers no retry below a verified K, and the popup asks for it only after its
+  opening prewarm (`popup-binding.ts` `afterPrewarm`). The view and
   the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
   the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`
   `BeforeSign`) the record is kept as possibly sent (`unclear`) and the run checks again that no reset, lock or change
@@ -223,7 +226,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   verified tip is in the window; a failed write or a change refuses `BINDING_CLOSED` with nothing sent. The submit's
   answer settles the record (sent, or unclear, kept; not sent, the record before it back); a failed write then is
   logged and leaves the answer as it was. A sent record is kept (`keyBindings`: K, the commitment, the txid, the
-  expiry, the inputs) and read back on popup opens from the key state: set at 6 deep (and [Add key] refused from
+  expiry, the inputs) and read back on popup opens from the key state: set at 6 deep by that read's own tip (and [Add key] refused from
   then); expired when a read names no key for the account and the next block after that read's own tip is in an epoch
   past its expiry (with no read that counts it stays waiting). An expired record is made again with a later expiry
   (none later: refused) on the same inputs while each is still listed as unspent (or the list cannot be read, or is

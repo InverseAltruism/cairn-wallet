@@ -346,6 +346,11 @@ async function assembleValueTx(
   const { again } = opts;
   // With no asked output the change is the one output: the coins cover the fee and csd-tx soleOutputFloor at every height.
   const needOf: NeedOf = (_u, _x, _c, _h, a) => (again ? again.total : pay + (outputs.length === 0 ? soleOutputFloor(buildAtOf(a)) : 0));
+  // A refusal by a context known at once (H unnamed: no height is read) comes before the coin read, as it did before
+  // the height was asked for; a context still being read is checked after it.
+  const now = await Promise.race([at, Promise.resolve(null)]);
+  const known = now && !("code" in now) ? opts.atRefusal?.(now) : null;
+  if (known) return { ok: false, ...known, sighashMatch: false };
   const sv = await selectVerified(rpc, addr, needOf, undefined, at, again?.inputs ?? opts.only, opts.own ? addr : undefined);
   // A kept coin no longer listed leaves the others short of the kept total.
   if ("error" in sv && again && sv.code === "INSUFFICIENT") return { ok: false, ...AGAIN_COINS, sighashMatch: false };
