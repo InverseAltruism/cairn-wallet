@@ -657,6 +657,66 @@ await test("end to end from H: fills whose fees prove let the fourth buy sign; u
   assert.equal(no.submits.length, 0);
 });
 
+// Only a hold the cap counts at the target's place has its fee or its fills read (fillspv.ts countsAtGrant): a reservation
+// of mine mined after the grant cannot change the count. Here one of three earlier reservations is voided (a unit under the
+// minimum), so the resolver grants the fourth; a later reservation whose second input no host serves must not stop it, and
+// a later one whose fill of mine cannot be read must not turn the cap's refusal into a retry. RED-FIRST:
+// MUTATE_CAP_CANDIDATES -> the first (FeeUnproven), MUTATE_CLOSED_CANDIDATES -> the second (SourceUnread). The counted
+// holds still are: the voided-reservation test below fails when countsAtGrant drops them.
+const laterClaim = (s, oid, h) => proposeTx({ ...pick(fclaim({ offer: oid })), priv: meKey, expiresEpoch: eFor(h), extra: [1] });
+await test("from H, a reservation of mine after the grant whose fee source no host serves does not stop the buy", async () => {
+  const s = fourBuys({ fills: {}, otherClaimFees: { 0: Number(CONVENTION_MIN_FEE_PROPOSE) - 1 } });
+  const later = laterClaim(s, s.offerIds[1], H_G + 2);
+  s.place(H_G + 2, later, ME);
+  const hide = new Set([String(later.inputs[1].prev_txid).toLowerCase()]);
+  const base = fillSource(s.blocks, TIP, H_C);
+  const src = { ...base, prevoutTx: async (t) => (hide.has(String(t).toLowerCase()) ? null : base.prevoutTx(t)) };
+  const io = await fourthAt(src, s);
+  assert.equal(io.myLiveHoldsAtGrant, 2);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+});
+await test("a fill of mine on a reservation after the grant that cannot be read leaves the cap's refusal final", async () => {
+  const s = fourBuys({ fills: {} });
+  const later = laterClaim(s, s.offerIds[1], H_G + 2);
+  const lid = s.place(H_G + 2, later, ME);
+  const fill = attestTx({ proposalId: lid, score: SCORE_FILL, priv: meKey, outputs: fullOutputs(s.offerIds[1]) });
+  s.place(H_G + 3, fill, ME);
+  const hide = new Set([String(fill.inputs[0].prev_txid).toLowerCase()]);
+  const base = fromHSource(s);
+  const io = await fourthAt({ ...base, prevoutTx: async (t) => (hide.has(String(t).toLowerCase()) ? null : base.prevoutTx(t)) }, s);
+  assert.equal(io.myLiveHoldsAtGrant, 3);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, false);
+});
+
+// An other-offer reservation whose first input's source no host served is counted as mine (over-count). Where it decides
+// the cap, that is a read to make again (SourceUnread, a retry), not the cap's refusal; served, it is a stranger's and the
+// fourth buy verifies; where the count is at the cap without it, the refusal stands. RED-FIRST: MUTATE_UNREAD_HOLD -> the
+// first (the final count 3, a refusal).
+const strangerHold = (s, h = H_C) => {
+  const oid = s.place(H_OFF, proposeTx({ ...pick(offerRec()), priv: sellerKey, expiresEpoch: 9e9 }), SELLER);
+  const tx = proposeTx({ ...pick(fclaim({ offer: oid })), priv: strangerKey, expiresEpoch: eFor(h) });
+  s.place(h, tx, addrFromPriv(strangerKey).toLowerCase());
+  return String(tx.inputs[0].prev_txid).toLowerCase();
+};
+const hiding = (s, hide) => { const base = fillSource(s.blocks, TIP); return { ...base, prevoutTx: async (t) => (hide.has(String(t).toLowerCase()) ? null : base.prevoutTx(t)) }; };
+await test("a stranger's reservation whose coin no host served, deciding the cap, is a retry; served, the fourth buy verifies", async () => {
+  const s = fourBuys({ count: 2, fills: {} });
+  const coin = strangerHold(s);
+  assert.equal(resolverGranted(s), true, "fixture: the resolver grants the fourth claim");
+  await assert.rejects(fourthAt(hiding(s, new Set([coin])), s), (e) => e instanceof SourceUnread && /first input was not read/.test(e.message));
+  const io = await fourthAt(hiding(s, new Set()), s);
+  assert.equal(io.myLiveHoldsAtGrant, 2);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+  // three holds of mine besides it: at the cap without it, the refusal stands
+  const s3 = fourBuys({ fills: {} });
+  const coin3 = strangerHold(s3);
+  const io3 = await fourthAt(hiding(s3, new Set([coin3])), s3);
+  assert.equal(io3.myLiveHoldsAtGrant, 4);
+});
+
 // From H the resolver voids an fclaim that paid under the minimum, so it holds nothing: three of my reservations on other
 // offers, one of them a unit under, leave room for a fourth, and the wallet signs it. RED-FIRST: the voided hold counted
 // (MUTATE_VOIDED_HOLD) and the fourth is refused on the cap the resolver did not apply.

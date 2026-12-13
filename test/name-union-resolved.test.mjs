@@ -19,10 +19,19 @@
 //   (9) a hint with no block height beside the honest list: dropped, Alice verified, recovered.
 //   (10) a txid not in a block above the name's newest record: the depth is the newest record's, as without it.
 //   (11) 100,000 txids in no block at the height of a block of 1,501 transactions: verified, under 2 s of CPU.
+//   (12) a set listed one block from where it was mined, as after a reorg the servers have not read again: unverified
+//        within REPLACED_DEPTH of the tip and above the anchor table; with one server listing its new place, verified to
+//        it; more than 100 below the tip or under the table, the place is refuted.
+//   (13) a retry whose sync adopted another chain binds a block again under the new header: a record orphaned there is
+//        in no listed place (unverified, never its address); on both chains the block is bound once per chain.
+//   (14) 256 records in one block, no coin served, three servers: 4 coin reads (1,024 before), and a coin not served
+//        once beside the name's record is read again on the retry, which verifies.
 //   Honest pair: two servers with the same finalized list verify Alice, not recovered.
 // RED-FIRST on 544f7e4: (4) gave Bob, (5) Alice, (6) unverified and (7) unverified ("too many record hints"). On d8875d3:
 // (10) gave depth 3 and (11) took 32,139 ms of CPU (a scan of the block per hint).
-// Mutations (each red): MUTATE_REFUTE_ABSENT -> 6, 7; MUTATE_HEIGHT_CAP -> 2 (its block reads); MUTATE_FOUND_CAP -> 5;
+// Mutations (each red): MUTATE_ABSENT_SETTLED (every height settled) -> 12a; its table term dropped -> 12d; `>=` for `>`
+// there -> 12c; MUTATE_ABSENT_ELSEWHERE (a txid in no listed place refuted) -> 12a; MUTATE_MEMO_HASH -> 13a;
+// MUTATE_STOP_UNREAD -> 14; MUTATE_REFUTE_ABSENT -> 6, 7; MUTATE_HEIGHT_CAP -> 2 (its block reads); MUTATE_FOUND_CAP -> 5;
 // MUTATE_BIND_LIMIT -> 5 (its coin reads); MUTATE_REFUTE_AUTHOR -> 8; MUTATE_REFUTE_NOT_CAIRNX -> 8b; MUTATE_REFUTE_HEIGHT
 // -> 9; MUTATE_REFUTED_MARKED -> 6, 7; MUTATE_DEPTH_KEPT -> 10; MUTATE_ID_INDEX -> 11.
 // Run: node --import tsx test/name-union-resolved.test.mjs   (offline)
@@ -41,6 +50,8 @@ const lookup = (name, served, src, addr) => verifyNameUnion(name, Object.keys(se
 const who = (r) => (r.addr === A ? "Alice" : r.addr === B ? "Bob" : r.addr);
 const junkAt = (height, k = 0xee) => ({ txid: "0x" + k.toString(16).padStart(2, "0").repeat(32), height, pos: 9, kind: "name" });
 const nullH = (blocks, tip) => ({ ...source(blocks, tip), pqHeight: null });
+// A source whose anchor table pins every listed block (SpvSource.settledTo), where a txid not in its block is refuted.
+const pinned = (blocks, tip) => ({ ...nullH(blocks, tip), settledTo: tip });
 
 console.log("(1) a union that resolves to a reservation or to no owner:");
 const NAME = "dispute", SA = "5a".repeat(16), SB = "5b".repeat(16), HB = 50_000;
@@ -81,7 +92,7 @@ const big = world(placed);
 
 console.log("(3) the full list, the stale list and a third with a record not in its block:");
 {
-  const r = await lookup(NAME, { [PRIM]: w.hints, [CLAR]: stale, [THIRD]: [...stale, junkAt(HB + 3)] }, nullH(w.blocks, HB + 20), A);
+  const r = await lookup(NAME, { [PRIM]: w.hints, [CLAR]: stale, [THIRD]: [...stale, junkAt(HB + 3)] }, pinned(w.blocks, HB + 20), A);
   check(`unverified, never Alice (${r.verified}, ${who(r)}; ${String(r.reason).slice(0, 70)})`, r.verified === false && r.addr === undefined);
 }
 
@@ -114,7 +125,7 @@ console.log("(6) a lagging server and a third with a record not in its block:");
 const FN = "fresh";
 const wf = world([[0, commit(keyA, SA, FN)], [2, proposeTx({ ...pick(buildNameClaim({ name: FN, salt: SA })), priv: keyA })], [12, proposeTx({ ...pick(nameFinalize({ name: FN, salt: SA })), priv: keyA, outputs: feeOut() })]]
   .map(([d, tx]) => ({ height: HB + d, tx })));
-const [fC, fN, fF] = wf.hints, fsrc = nullH(wf.blocks, HB + 20);
+const [fC, fN, fF] = wf.hints, fsrc = pinned(wf.blocks, HB + 20);
 {
   const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN], [THIRD]: [fC, fN, fF, junkAt(HB + 2)] }, fsrc, A);
   check(`Alice verified from the union, recovered (${r.verified}, ${who(r)}, recovered ${r.recovered}, disagree ${r.disagree})`, r.verified === true && r.addr === A && r.recovered === true && r.disagree === true);
@@ -166,8 +177,8 @@ console.log("(9) a hint with no block height:");
 
 console.log("(10) the depth is the newest record kept:");
 {
-  const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF, junkAt(HB + 18)] }, nullH(wx, HB + 20), A);
-  const clean = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF] }, nullH(wx, HB + 20), A);
+  const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF, junkAt(HB + 18)] }, pinned(wx, HB + 20), A);
+  const clean = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF] }, pinned(wx, HB + 20), A);
   check(`a txid not in the block at ${HB + 18} leaves the depth of the finalize at ${HB + 12}: ${r.depth}, as the clean pair's ${clean.depth}`, r.verified === true && r.recovered === true && r.depth === 9 && clean.depth === 9);
 }
 
@@ -179,9 +190,97 @@ console.log("(11) 100,000 txids in no block, at the height of a block of 1,501 t
   big.set(HB + 2, [...wf.blocks.get(HB + 2), ...Array.from({ length: 1500 }, (_, i) => filler(i))]);
   const pad = Array.from({ length: 100_000 }, (_, i) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), height: HB + 2, pos: 9, kind: "name" }));
   const t0 = process.cpuUsage();
-  const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF, ...pad] }, nullH(big, HB + 20), A);
+  const r = await lookup(FN, { [PRIM]: [fC, fN, fF], [CLAR]: [fC, fN, fF, ...pad] }, pinned(big, HB + 20), A);
   const c = process.cpuUsage(t0), ms = Math.round((c.user + c.system) / 1000);
   check(`Alice verified, recovered, in ${ms} ms of CPU, under 2,000 (${r.verified}, ${who(r)}, recovered ${r.recovered})`, r.verified === true && r.addr === A && r.recovered === true && ms < 2000);
+}
+
+console.log("(12) a record listed where a reorg can still move it:");
+// Alice claims at 33,700 and sets a new address at 33,711; every server lists the set at 33,710, where it was before a
+// one-block reorg they have not read again. Block 33,710 does not hold it. Within REPLACED_DEPTH (100) of the verified tip
+// and above the anchor table, that is unread: unverified, never Alice's own address.
+const MN = "moved", NEW = "0x" + "9a".repeat(20);
+const mClaim = proposeTx({ ...pick(buildNameClaim({ name: MN })), priv: keyA, outputs: feeOut() });
+const mSet = proposeTx({ ...pick(buildNameSet({ name: MN, addr: NEW })), priv: keyA });
+const wm = world([{ height: 33_700, tx: mClaim }, { height: 33_710, tx: filler(7) }, { height: 33_711, tx: mSet }]);
+const [mC, , mS] = wm.hints, mStale = { ...mS, height: 33_710 };
+{
+  for (const [label, src] of [["H null", nullH(wm.blocks, 33_749)], ["a production source", source(wm.blocks, 33_749)]]) {
+    const r = await lookup(MN, { [PRIM]: [mC, mStale], [CLAR]: [mC, mStale] }, src, NEW);
+    check(`(12a) both servers list the set one block early, ${label}: unverified, never Alice (${r.verified}, ${who(r)}; ${String(r.reason).slice(0, 90)})`,
+      r.verified === false && r.addr === undefined && /a reorg can still replace/.test(String(r.reason)));
+  }
+  const one = await lookup(MN, { [PRIM]: [mC, mStale] }, nullH(wm.blocks, 33_749), NEW);
+  check(`(12a) one server alone: unverified (${one.verified}, ${who(one)})`, one.verified === false && one.addr === undefined);
+  const fresh = await lookup(MN, { [PRIM]: [mC, mS], [CLAR]: [mC, mStale] }, nullH(wm.blocks, 33_749), NEW);
+  check(`(12b) one server lists the set at its new place: the old place dropped, the new address verified, recovered (${fresh.verified}, ${who(fresh)}, recovered ${fresh.recovered})`,
+    fresh.verified === true && fresh.addr === NEW && fresh.recovered === true);
+  const near = await lookup(MN, { [PRIM]: [mC, mStale], [CLAR]: [mC, mStale] }, nullH(wm.blocks, 33_810), NEW);
+  const deep = await lookup(MN, { [PRIM]: [mC, mStale], [CLAR]: [mC, mStale] }, nullH(wm.blocks, 33_811), NEW);
+  check(`(12c) 100 blocks below the tip still unread (${near.verified}); 101 below, the place is refuted and the lists left the set out: Alice, recovered (${deep.verified}, ${who(deep)}, recovered ${deep.recovered})`,
+    near.verified === false && near.addr === undefined && deep.verified === true && deep.addr === A && deep.recovered === true);
+  const table = await lookup(MN, { [PRIM]: [mC, mStale], [CLAR]: [mC, mStale] }, { ...nullH(wm.blocks, 33_749), settledTo: 33_710 }, NEW);
+  check(`(12d) at or below the anchor table's newest entry the place is refuted: Alice, recovered (${table.verified}, ${who(table)}, recovered ${table.recovered})`,
+    table.verified === true && table.addr === A && table.recovered === true);
+}
+
+console.log("(13) a retry that adopted another chain binds its blocks again:");
+// Chain 1 holds Alice's set to NEW at 33,710; chain 2, adopted by the retry's sync, holds another transaction there. The
+// first attempt binds 33,700 and 33,710 and fails reading 33,720 once. Its bind of 33,710 belongs to chain 1: on chain 2 the
+// set is in no listed place, so the lookup is unverified, never NEW from the orphaned block.
+const RN = "rechain";
+const rClaim = proposeTx({ ...pick(buildNameClaim({ name: RN })), priv: keyA, outputs: feeOut() });
+const rSet = proposeTx({ ...pick(buildNameSet({ name: RN, addr: NEW })), priv: keyA });
+const rOther = commit(keyB, SB, "elsewhere");
+const r1 = world([{ height: 33_700, tx: rClaim }, { height: 33_710, tx: rSet }, { height: 33_720, tx: rOther }]);
+const chainSrc = (second) => {
+  const c1 = nullH(r1.blocks, 33_749), c2 = nullH(second, 33_749), reads = new Map();
+  let chain = 1, prepares = 0, failed = false;
+  return {
+    reads, pqHeight: null,
+    async prepare() { if (++prepares > 1) chain = 2; return c1.prepare(); },
+    async hashAt(h) { return "0x" + String(chain).repeat(2) + h.toString(16).padStart(62, "0"); },
+    async blockAt(h) {
+      reads.set(h, (reads.get(h) ?? 0) + 1);
+      if (h === 33_720 && !failed) { failed = true; throw new Error("timed out"); }
+      return (chain === 1 ? c1 : c2).blockAt(h);
+    },
+    prevoutTx: c1.prevoutTx,
+  };
+};
+{
+  const orphaned = new Map(r1.blocks);
+  orphaned.set(33_710, [filler(8)]);
+  const r = await lookup(RN, { [PRIM]: r1.hints, [CLAR]: r1.hints }, chainSrc(orphaned), NEW);
+  check(`(13a) the set orphaned by the retry's chain: unverified, never NEW (${r.verified}, ${who(r)}; ${String(r.reason).slice(0, 90)})`, r.verified === false && r.addr === undefined);
+  const kept = chainSrc(r1.blocks), honest = await lookup(RN, { [PRIM]: r1.hints, [CLAR]: r1.hints }, kept, NEW);
+  check(`(13b) honest: the set on both chains: NEW verified, 33,710 bound once per chain (${honest.verified}, ${who(honest)}, ${kept.reads.get(33_710)} reads)`,
+    honest.verified === true && honest.addr === NEW && kept.reads.get(33_710) === 2);
+}
+
+console.log("(14) a block of 256 listed records whose coins no host serves:");
+// Each attempt reads the coins of a block's records up to the first one not served (spvbind.ts bindBlock), so three
+// servers' four attempts read four coins, where reading every record's coin each time read 1,024.
+{
+  const pads = Array.from({ length: 256 }, (_, i) => ({ height: HB + 30, tx: attestTx({ proposalId: "0x" + (i + 1).toString(16).padStart(64, "0"), score: 100, priv: keyB }) }));
+  const wp = world(pads);
+  let coins = 0, blocks = 0;
+  const base = nullH(wp.blocks, HB + 40);
+  const src = { ...base, blockAt: (h) => { blocks++; return base.blockAt(h); }, prevoutTx: async () => { coins++; return null; } };
+  const r = await lookup(NAME, { [PRIM]: wp.hints, [CLAR]: wp.hints, [THIRD]: wp.hints }, src, A);
+  check(`unverified, ${coins} coin reads and ${blocks} block reads over four attempts (${r.verified}; ${String(r.reason).slice(0, 60)})`, r.verified === false && coins === 4 && blocks === 4);
+  // honest: two records beside the name's reveal in its block, the first whose coin is not served once: the retry verifies
+  const att = (k) => attestTx({ proposalId: "0x" + k.repeat(64), score: 100, priv: keyB });
+  const a1 = att("1"), a2 = att("2");
+  const wb = new Map(wf.blocks);
+  wb.set(HB + 2, [a1, ...wf.blocks.get(HB + 2), a2]);
+  const id = (tx, pos) => ({ txid: ctxid(rpcTxToTx(tx)), height: HB + 2, pos, kind: "name" });
+  const coinOf = String(a1.inputs[0].prev_txid).toLowerCase();
+  let missed = false;
+  const once = { ...pinned(wb, HB + 20), prevoutTx: async (t) => { if (!missed && String(t).toLowerCase() === coinOf) { missed = true; return null; } return prevoutFor(t); } };
+  const listed = [id(a1, 0), fC, { ...fN, pos: 1 }, fF, id(a2, 2)];
+  const ok = await lookup(FN, { [PRIM]: listed, [CLAR]: listed }, once, A);
+  check(`honest: a coin not served once: the retry verifies Alice (${ok.verified}, ${who(ok)}; ${ok.reason ?? ""})`, missed && ok.verified === true && ok.addr === A && !ok.recovered);
 }
 
 console.log("honest pair:");

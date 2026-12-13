@@ -708,8 +708,11 @@ Beside it:
   of the type the codec writes; the store per SPV source is the cache across checks (`SOURCE_STORE_MAX`, 2,048,
   `SOURCE_STORE_BYTES`, 32 MiB, one entry at most `SOURCE_ENTRY_BYTES`, 256 KiB, least recently used dropped), so the
   next check continues where one that ran out stopped. From H, when the fill check's count of my other reservations
-  would refuse, those from H are fee-proven and the ones the resolver voids for their fee left out. A check whose fees
-  need more than 2,048 sources is refused before any fee read. A fee that does not prove
+  would refuse, those of them the cap counts at the buy's place are fee-proven and the ones the resolver voids for
+  their fee left out; an other-offer reservation counted only because its coin was not read is `SourceUnread` where it
+  decides the cap. A check whose fees need more than 2,048 sources, or whose records spend more than 2,048 inputs
+  (`MAX_FEE_INPUTS`), is refused before any fee read, as is one that holds no more of a set than the last check that
+  ran out of reads for it (the next check reads again). A fee that does not prove
   (a source no host serves, one without the coin, the budget spent) throws `FeeUnproven`, and a candidate fill's or
   its offer's unread first input in the closed-offer check `SourceUnread`: a name proof is short, a fill check refuses
   `VERIFY_UNAVAILABLE`, never a refusal that reads as final (test/spv-fee-from-h.test.mjs,
@@ -873,7 +876,7 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget. From H a
   record's fee reads the sources of its inputs (16 at a time, each once per check, at most 512 network reads per
   check, sources kept across checks): a name lookup adds at most 512 reads to its block and author reads, at most
-  1,795 reads in all with the three default servers (docs/DESIGN-namespv-scaling.md), each sent to up to four RPC
+  1,032 reads in all with the three default servers (docs/DESIGN-namespv-scaling.md), each sent to up to four RPC
   hosts in turn; a hostile hint list of 256 records of 512 inputs would ask 131,072.
 - Block bodies (name proofs, fill scans) are read by the verified header's hash, `/block/<hash>` (`namespv.ts`
   `blockAt`): the front door marks a finalized one immutable for the edge and charges it no per-height budget, while

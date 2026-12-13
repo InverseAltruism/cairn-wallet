@@ -502,7 +502,8 @@ and a merged fact counts from the earliest fork to the latest held tip. Nothing 
   replaced there; a fact a build with an older table wrote can have its fork below this table's newest entry,
   test/namespv-replaced-table.test.mjs) while the verified tip is below `until` (`recentlyReplaced`, memory only); on a recovered result (one whose union
   had hints the chain refutes, dropped) also when a listed record lies above the fork, since a record of a replaced
-  branch is refuted now and the proof over the rest gives an older holding. When only such an unproven record lies above the fork the result also carries
+  branch listed at its old place is refuted when the chain holds it at another listed place, or more than
+  `REPLACED_DEPTH` below the tip, and the proof over the rest gives an older holding. When only such an unproven record lies above the fork the result also carries
   `replacedUnproven`, and the Details read "The chain changed recently and up to N blocks were replaced. A record for
   this name may be newer than that change." (`A13_HINT`, proposed 2026-11-28 and not yet in the owner's sheet), since
   the proven holding is older than the change. `names.ts` carries both to the popup, which shows `[A13]` in place of
@@ -690,14 +691,18 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   959fa25's selector serves for the 172 names of the 130,077 capture); when they decide a name, the honest source's
   `scopedReplaySufficient: false` refuses it (test/namespv-union-scope.test.mjs). Only the proof over every server's
   listed records answers, less the hints the chain refutes (`namespv.ts` `replayName`): a height that is no block
-  height, a txid not in the bound block of its height, a record that spends no coin (a coinbase) or has no input, a
-  transaction that is no cairnx record (a payment). The
-  resolver counts none of these, so dropping one never drops a record that counts; the union is by txid and height, so
-  a txid a server places at the wrong height is dropped there and kept at the right one. A result that dropped any is
+  height, a txid not in the bound block of its height where no reorg can move it (at or below the anchor table's
+  newest entry, `SpvSource.settledTo`, or more than `REPLACED_DEPTH` (100) below the verified tip, `namespv.ts:384`)
+  or one found at another listed place, a record that spends no coin (a coinbase) or has no input, a transaction that
+  is no cairnx record (a payment). None of these is a record of the chain at the place listed; the union is by txid and
+  height, so a txid a server places at the wrong height is dropped there and kept at the right one. A txid in no listed
+  place whose listed block a reorg can still replace is unread (`namespv.ts:447`): after a reorg the servers have not
+  read again, a record that moved by a block would otherwise be dropped and an older address verified
+  (test/name-union-resolved.test.mjs (12)). A result that dropped any is
   `recovered`, `disagree` (an unproven source) and `soleSource` when fewer than two machines' lists were all proven,
   and a server that listed a dropped hint counts for no party. A read the wallet could not make (`short`: `prepare`
   threw, a record lies above the verified tip whoever lists it (no header proves a block there holds nothing, and a
-  node's tip is its own claim; test/name-above-tip.test.mjs), `bindBlock` threw or
+  node's tip is its own claim; test/name-above-tip.test.mjs), a txid in no listed place as above, `bindBlock` threw or
   returned a body that does not bind to the verified header, a spent coin could not be read, a record whose signature
   only an altered body gives, a fee not proven) is replayed again as a whole, once per usable source when more than
   one is usable, and otherwise leaves the served address unverified; no server's list answers alone
@@ -756,10 +761,10 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   server, then the name's records through `resolveName`, waited for at most `NAME_READ_TIMEOUT_MS`
   (test/name-refusals-recheck.test.mjs, test/name-gate-recheck.test.mjs, test/approve-name-recheck-dom.test.mjs).
 - `MAX_HINTS` (256) bounds one lookup: a union over 256 block heights is refused before any block read
-  (`namespv.ts:370`), and one whose blocks hold more than 256 of its listed records is refused as soon as a block
-  passes it, its coins bound only up to the cap (`namespv.ts:399`, `:406`, `spvbind.ts:382`): unverified, since no
+  (`namespv.ts:374`), and one whose blocks hold more than 256 of its listed records is refused as soon as a block
+  passes it, its coins bound only up to the cap (`namespv.ts:409`, `:416`, `spvbind.ts:421`): unverified, since no
   smaller list answers over records that cannot be proven (test/name-union-resolved.test.mjs). A block's txids are
-  indexed once (`spvbind.ts:378`), so the hints a server lists cost their number plus the block's transactions, not
+  indexed once (`spvbind.ts:417`), so the hints a server lists cost their number plus the block's transactions, not
   their product (100,000 hints at a block of 1,501 transactions: under a second of CPU, test (11)).
 - From H the name proof folds under the source's H (`folds.ts`) and each event carries the fee its transaction paid,
   proven from the source of every input (`spvbind.ts` `provenFees`): a record under the convention's minimum does not
@@ -767,21 +772,31 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   (`namespv.ts` `lookupOf`): the union's proof and its retries share it, each source read
   once and held for the lookup, at most `MAX_FEE_SOURCES` (512, `spvbind.ts:65`) network reads for fees; the sources
   read are kept stripped by txid on the SPV source (2,048, 32 MiB) for the next lookup, and a block bound with every
-  wanted author decided is kept for the lookup. A fee that does not prove, the budget spent included, is short: no
+  wanted author decided is kept for the lookup with the hash of the verified header it was bound under, so a retry
+  whose sync adopted another chain there binds it again (`namespv.ts:398`, test/name-union-resolved.test.mjs (13)).
+  A fee that does not prove, the budget spent included, is short: no
   server's subset answers for the record; the name is unverified and the next lookup
   continues from the kept sources. A name whose fees need more than 2,048 sources stays unverified (a warning, never a
-  wrong address) (test/spv-fee-from-h.test.mjs).
+  wrong address). The store's 32 MiB hold about 460 sources of 512 outputs, so a set larger than that and one check's
+  512 reads together gets no closer after its second attempt: a check that holds no more of a set than the last check
+  that ran out of reads for it is refused before any read ("the proof cannot complete here"), and the next check reads
+  again (`spvbind.ts:247`). The store and that record live in the service worker's memory, which a worker restart
+  empties. One check fee-hashes at most `MAX_FEE_INPUTS` (2,048) inputs summed over its records (`spvbind.ts:79`),
+  since each input's source is hashed again (2,560 inputs over sources of 512 outputs took 9 s of CPU without the
+  cap); beyond it the check is refused before any read (test/spv-fee-from-h.test.mjs).
 - The reads of one lookup, worst case, with S usable name servers (S at most 3, the defaults; the user's server answers
   only when none did), counted as logical reads, each sent to up to four RPC hosts in turn:
-  - the union proof reads at most 256 blocks (`namespv.ts:370`) and 257 coins, the records found in them up to the cap
-    and one past it (`namespv.ts:399`, `spvbind.ts:382`); a payment listed as a record counts there too, since its
-    coin is read before the record is found to be no cairnx record (test (8b)); the 257th coin ends the proof before
-    any fee read;
-  - each of up to S retries after a short read (`namespv.ts:547`) stops at the first block an author of which is
-    undecided and binds that block again with its wanted coins (at most 256), the blocks bound before it reused: at
-    most S more blocks and 256S more coins;
-  - fee reads are 512 in all (`spvbind.ts:65`).
-  So at most 256 + S blocks, 256 + 256S coins and 512 fee sources: 1,795 reads with S = 3. Beside them: one node tip
+  - blocks: at most 256 heights (`namespv.ts:374`); each of up to S retries after a short read (`namespv.ts:566`)
+    reuses every block bound before with its authors decided under the same header and binds again the one block
+    where the last attempt stopped: at most 256 + S blocks on one chain (a retry whose sync adopted another chain reads
+    the blocks above the fork again);
+  - coins: a coin read is held for the lookup and read once; the records found are bound up to the cap and one past it
+    (`namespv.ts:409`, `spvbind.ts:421`), 257 coins, a payment listed as a record among them, since its coin is read
+    before the record is found to be no cairnx record (test (8b)); a block's binds stop at the first coin not served
+    (`spvbind.ts:430`) and the attempt ends there, so each of the 1 + S attempts reads at most one coin that fails:
+    258 + S coins (test (14): 256 records in one block whose coins no host serves, three servers, 4 coin reads);
+  - fee reads are 512 in all (`spvbind.ts:65`), a failed one counted again when asked again.
+  So at most 256 + S blocks, 258 + S coins and 512 fee sources: 1,032 reads with S = 3. Beside them: one node tip
   read per attempt (`prepare`, up to 1 + S), `/resolve`, one `/name-history` per server and the header pages up to
   the tip.
 - Later, caps that predate the reads from H (in `fillspv.ts`): the trade service's fill list of a partial offer is not

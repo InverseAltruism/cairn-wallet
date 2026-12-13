@@ -835,17 +835,26 @@ under the minimum can change a name's verdict. A release that names H ends this.
 record its servers serve for the name, a fill check its lane's (the offer, its reservations, the attests naming either
 and the seller's cancels);
 a check reads at most 512 source transactions for fees, and the sources read are kept by txid in the codec's stripped
-form, within 2,048 and 32 MiB, so the next check continues where one that ran out stopped.
+form, within 2,048 sources and 32 MiB (about 460 sources of 512 outputs), so the next check continues where one that
+ran out stopped. They are kept in the memory of the wallet's background process, which a restart of it empties. A
+set of sources the store cannot hold beside one check's reads does not complete: a check that holds no more of it
+than the last one that ran out of reads is refused before reading, with text that says the proof cannot complete on
+this device, and the next check reads again. One check fee-proves records spending at most 2,048 inputs in all.
 
 From H, a name whose records need more source reads than one check makes is unverified at that lookup, and one whose
-records need more sources than the wallet keeps (2,048) stays unverified: the served address shows in amber, "Not
+records need more sources than the wallet keeps (2,048, or fewer large ones within 32 MiB) or spend more than 2,048
+inputs stays unverified: the served address shows in amber, "Not
 verified", never a wrong address. Only the proof over every server's records answers; no subset of them answers for a
 record it could not read. Any Cairn server can bring a name there by adding records to its list, which is the
 host-compromise class: it can make the answer unverifiable, not make another one verified
 (test/spv-fee-from-h.test.mjs). The same holds at every height: the name proof is the union of every server's listed
-records, less the hints the chain refutes (a txid not in the block its height names, a height that is no block
-height, a record that spends no coin, a transaction that is no cairnx record); a record that counts is never dropped,
-and no server's list answers alone. A result that dropped such a hint says so (the recovered caution), and a union
+records, less the hints the chain refutes (a txid not in the block its height names where no reorg can move it, at or
+below the release's anchor table or more than 100 blocks below the verified tip, or one found at another listed place;
+a height that is no block height; a record that spends no coin; a transaction that is no cairnx record); a record
+listed at its place is dropped only where CairnX would not count it, and no server's list answers alone. A txid in no
+listed place whose listed block a reorg can still replace is unread and the name unverified: after a reorg the servers
+have not read again it can be a record that moved, and dropping it could verify an older address
+(test/name-union-resolved.test.mjs (12)). A result that dropped such a hint says so (the recovered caution), and a union
 over 256 blocks or 256 records is unverified (test/name-union-resolved.test.mjs). A record listed above the verified
 tip is unread, never dropped, so one name server that lists a record at a height no block has yet (or ever) leaves
 the name unverified, the served address shown in amber: the accepted cost of a compromised name server, which can

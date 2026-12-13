@@ -45,9 +45,10 @@ check(`setup: the stale list has ${stale.length} hints, the honest one ${full.le
 }
 
 // 2. Paired: a txid not in its block is dropped; the union verifies M and says fewer than two sources' lists proved it.
+// The block is one the anchor table pins (settledTo), so no reorg can move a record out of it.
 {
   const junk = { txid: "0x" + "ab".repeat(32), height: h0, pos: 0 };
-  const r = await verifyNameUnion(V, SOURCES, spv, mkFetch({ [PRIMARY]: body(claim(M), full), [CLARVIS]: body(claim(M), [...full, junk]) }));
+  const r = await verifyNameUnion(V, SOURCES, source(all.blocks, TIP, { settledTo: TIP }), mkFetch({ [PRIMARY]: body(claim(M), full), [CLARVIS]: body(claim(M), [...full, junk]) }));
   check(`2. honest: a source whose list adds an unprovable hint: the hint dropped, the union verifies M (${r.verified}, ${who(r.addr)}, soleSource ${r.soleSource}, recovered ${r.recovered}, disagree ${r.disagree})`,
     r.verified === true && r.addr === M && r.soleSource === true && r.recovered === true && r.disagree === true);
 }

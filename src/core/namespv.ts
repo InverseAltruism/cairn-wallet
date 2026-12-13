@@ -229,6 +229,9 @@ export interface SpvSource extends Partial<HostChecks> {
   /** A read of memory only: the held blocks a recent adoption replaced when `height` lies above its fork and the
    *  verified tip below its `until` (core/headerstore.ts ReplacedFact), else null. */
   recentlyReplaced?(height: number): number | null;
+  /** The newest height no reorg can replace: the release table's newest entry, whose headers the table pins. Absent on a
+   *  source with no table, where only depth settles a block. */
+  readonly settledTo?: number;
   /** Rule H's comparison of the default hosts' headers with the held chain, once per unlock (Wallet.syncSpv); once
    *  `stop` is aborted it starts no request and writes no host. */
   compareHosts?(stop?: AbortSignal): Promise<void>;
@@ -338,19 +341,20 @@ export function completingHeight(name: string, scoped: ChainEvent[], rec: { clai
 }
 
 /** One lookup's reads (verifyNameUnion), shared by the union's proof and its retries: the reader (its H, the sources
- *  it read, its fee read budget) and the blocks bound with every wanted record's author, by height, so none is bound
- *  twice. */
-type Lookup = { proof: SpvSource & ProofReader; blocks: Map<number, Extract<BlockBind, { ok: true }>> };
+ *  it read, its fee read budget) and the blocks bound with every wanted record's author, by height with the verified
+ *  header's hash they were bound under (null on a source that reads no hashes), so none is bound twice on one chain. */
+type Lookup = { proof: SpvSource & ProofReader; blocks: Map<number, { bind: Extract<BlockBind, { ok: true }>; hash: string | null }> };
 const lookupOf = (src: SpvSource): Lookup => ({ proof: proofReader(src), blocks: new Map() });
 
 // The name proof over every server's listed records. A hint the chain refutes is dropped and the rest is proven:
-//   refuted: a height that is not a block height; a txid not in the bound block of its height (a bound body is the
-//   whole block); a record whose author does not bind for a reason other than its coin not being read or its body
-//   being altered (a coinbase or no input); a transaction that is not a cairnx record. The resolver counts none of
-//   these, so dropping one never drops a record that counts.
+//   refuted: a height that is not a block height; a txid not in the bound block of its height where no reorg can
+//   replace that block (at or below the table's newest entry, or more than REPLACED_DEPTH below the verified tip), or
+//   one found at another listed place; a record whose author does not bind for a reason other than its coin not being
+//   read or its body being altered (a coinbase or no input); a transaction that is not a cairnx record.
 //   unread (`short`, the lookup ends unverified): any height above the verified tip (no header proves a block there
-//   holds nothing, and a node's tip is its own claim), a block that could not be read or bound, a record's coin not
-//   read, a body every host altered, a fee not proven.
+//   holds nothing, and a node's tip is its own claim), a txid in no listed place whose listed block a reorg can still
+//   replace (a record that may have moved since the servers read it: test/name-union-resolved.test.mjs (12)), a block
+//   that could not be read or bound, a record's coin not read, a body every host altered, a fee not proven.
 // Bounded: at most MAX_HINTS distinct heights (blocks) and MAX_HINTS records found in their blocks (coins); more is
 // unverified, never a subset (test/name-union-resolved.test.mjs).
 async function replayName(name: string, hints: NameHint[], src: SpvSource, look: Lookup = lookupOf(src)): Promise<Replay> {
@@ -377,15 +381,21 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
   // (test/name-above-tip.test.mjs, test/spv-lagging-tip.test.mjs).
   if (maxHeight > verifiedTip) return { ok: false, short: true, reason: `a record at height ${maxHeight} is above the verified tip (${verifiedTip})` }; // MUTATE_ABOVE_TIP_SHORT
   const lapseTip = Math.max(verifiedTip, heightOf(nodeTip));
+  const settled = (height: number) => height <= (src.settledTo ?? -1) || verifiedTip - height > REPLACED_DEPTH; // MUTATE_ABSENT_SETTLED
 
   const events: { ev: ChainEvent; tx: Tx }[] = [];
   let found = 0;
+  const foundIds = new Set<string>(), unsettled: NameHint[] = [];
   for (const [height, hs] of byHeight) {
     // FULL-block bind of the body the node serves for the verified header's hash; the hint names only the height. A body
     // that does not bind (another root, a field not as the node writes it, a repeated txid) is a block the wallet asked
     // for and did not get, so it is short like a failed read (test/namespv-union-short.test.mjs 10).
     const want = hs.map((h) => String(h.txid).toLowerCase());
-    const held = look.blocks.get(height);
+    // A bind is kept with the verified header's hash it was made under: a retry whose sync adopted another chain at
+    // this height binds the block again (test/name-union-resolved.test.mjs (13)).
+    const hash = (await src.hashAt?.(height)) ?? null;
+    const kept = look.blocks.get(height);
+    const held = kept && kept.hash === hash ? kept.bind : undefined; // MUTATE_MEMO_HASH
     let bound: Awaited<ReturnType<typeof bindBlock>>;
     // A bind is reused only with every wanted record's author decided: one whose coin was not read, or whose body the
     // host altered, is bound again.
@@ -399,14 +409,19 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
       try { bound = await bindBlock(proof, height, want, MAX_HINTS - found + 1); }
       catch (e) { return { ok: false, short: true, reason: `couldn't verify on-chain (fail-closed): ${(e as Error)?.message ?? e}` }; }
       if (!bound.ok) return { ok: false, short: true, reason: bound.reason }; // MUTATE_BIND_SHORT
-      if (authored(bound)) look.blocks.set(height, bound); // MUTATE_MEMO_OK_ONLY
+      if (authored(bound)) look.blocks.set(height, { bind: bound, hash }); // MUTATE_MEMO_OK_ONLY
     }
     const { ids, rebuilt, at } = bound;
     found += new Set(want.filter((t) => at.has(t))).size;
     if (found > MAX_HINTS) return { ok: false, reason: tooMany }; // MUTATE_FOUND_CAP
     for (const hint of hs) {
       const pos = at.get(String(hint.txid).toLowerCase()) ?? -1;
-      if (pos < 0) { refute(hint); continue; } // MUTATE_REFUTE_ABSENT
+      if (pos < 0) {
+        if (settled(height)) refute(hint); // MUTATE_REFUTE_ABSENT
+        else unsettled.push(hint);
+        continue;
+      }
+      foundIds.add(String(hint.txid).toLowerCase());
       const tx = rebuilt[pos], id = ids[pos];   // ids is rebuilt.map(ctxid): a found id has its body
       if (!tx || id === undefined) throw new Error(`block ${height}: no rebuilt body for ${hint.txid}`);
       // NSPV-SIGSUB-1 (H3): the signer must own the coin the record spends; each refusal keeps its own reason. A
@@ -427,6 +442,10 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
       if (!ev) { refute(hint); continue; } // MUTATE_REFUTE_NOT_CAIRNX
       events.push({ ev, tx });
     }
+  }
+  for (const hint of unsettled) {
+    if (!foundIds.has(String(hint.txid).toLowerCase())) return { ok: false, short: true, reason: `record ${hint.txid} is not in verified block ${hint.height}, which a reorg can still replace` }; // MUTATE_ABSENT_ELSEWHERE
+    refute(hint);
   }
   // From H the resolver decides an event only on its proven fee, so each event of the scoped set carries it. One that
   // does not prove (a source not served, the fee budget spent) is a read the wallet could not make: short, so no
@@ -1951,6 +1970,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
       return f && height > Math.max(f.fork, newest) ? f.heldTip - f.fork : null; // MUTATE_FORK_EDGE MUTATE_TABLE_PINS
     },
     async hashAt(height: number) { return (await headerOrNull(height))?.hash ?? null; },
+    settledTo: newest,
     heldTip: () => tipOf(LC),
     async merkleAt(height: number) { return (await headerOrNull(height))?.merkle ?? null; },
     // A spent coin's source tx, read like verifyInputValues (TXB-1) reads one: its consensus txid must recompute to

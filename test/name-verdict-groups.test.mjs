@@ -110,9 +110,11 @@ console.log("5. a verdict on the user's server alone");
   check(`(5a) no default answered: ${JSON.stringify(silent.r.userAlone)}`, silent.r.verified === true && silent.r.userAlone?.origin === U.origin);
   const outvoted = await run([A1, A2, U], { [A1.origin]: { __status: 404 }, [A2.origin]: "throw", [U.origin]: honest });
   check(`(5b) A1 says not registered: the user's server is not asked, no verdict on its records (${JSON.stringify(outvoted.r.userAlone)}, ${outvoted.r.verified})`, outvoted.r.verified !== true && outvoted.r.userAlone === undefined && !(outvoted.r.parties ?? []).some((p) => p.role === "user"));
-  const junk = { txid: "0x" + "ab".repeat(32), height: nova.hints[0].height, pos: 0 };
+  // A1 lists nova's reveal again at the commit's height, a place the chain refutes since the reveal is proven at its own
+  // (a txid in no listed place this near the tip is unread instead: test/name-union-resolved.test.mjs (12)).
+  const junk = { ...nova.hints[1], height: nova.hints[0].height };
   const rec = await run([A1, U], { [A1.origin]: body(OTHER, [...nova.hints, junk]), [U.origin]: honest });
-  // A1's txid not in its block is dropped and its other records verify nova, a recovered result on which A1 counts for no party
+  // A1's misplaced record is dropped and its other records verify nova, a recovered result on which A1 counts for no party
   check(`(5c) A1 lists a record the chain refutes: the user's server is still not asked, no verdict on its records (${JSON.stringify(rec.r.userAlone)}, ${rec.r.verified}, sole source ${rec.r.soleSource})`, rec.r.userAlone === undefined && !(rec.r.parties ?? []).some((p) => p.role === "user") && rec.r.verified === true && rec.r.soleSource === true);
   const all = await run([A1, A2, U], { [A1.origin]: honest, [A2.origin]: honest, [U.origin]: honest });
   check(`(5d) honest: the defaults agree: the user's server is no party, two machines (${all.r.userAlone}, ${all.r.sources})`, all.r.verified === true && all.r.userAlone === undefined && all.r.sources === 2 && !all.r.parties.some((p) => p.role === "user"));

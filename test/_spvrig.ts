@@ -176,12 +176,14 @@ export function world(placements: Placement[]): { blocks: Map<number, RpcTxJson[
 // A synthetic SpvSource: blocks keyed by height, each merkle root computed over its txs (so the verifier's
 // merkle-bind genuinely passes), tip fixed. `tamperMerkle` flips one block's root to simulate a lying node;
 // `verifiedTip`/`nodeTip` decouple the PoW-verified tip from the (untrusted) node-reported tip (the NAME-4
-// tip-deflation case: verifiedTip pinned near the records while nodeTip varies).
+// tip-deflation case: verifiedTip pinned near the records while nodeTip varies). `settledTo`: the anchor table's newest
+// entry of a production source (namespv.ts SpvSource.settledTo); omitted, only depth settles a block.
 export function source(
   blocks: Map<number, RpcTxJson[]>,
   tip: number,
-  opts: { tamperMerkle?: number | null; verifiedTip?: number; nodeTip?: number; floorTip?: number; v2From?: number } = {},
+  opts: { tamperMerkle?: number | null; verifiedTip?: number; nodeTip?: number; floorTip?: number; v2From?: number; settledTo?: number } = {},
 ): {
+  settledTo?: number;
   prepare(): Promise<{ verifiedTip: number; nodeTip: number; floorTip?: number }>;
   blockAt(height: number): Promise<{ merkle: string; version: number; body: string }>;
   prevoutTx(prevTxid: string): Promise<Tx | null>;
@@ -189,8 +191,9 @@ export function source(
   // floorTip (WALLET-LAPSE-TIP-1): the persisted, trusted-across-sessions tip high-water used ONLY to
   // corroborate a lease-lapse verdict. Omitted ⇒ uncorroborated (a single-source lapse degrades to caution).
   // v2From: the height from which the verified headers carry version 2 (none by default).
-  const { tamperMerkle = null, verifiedTip = tip, nodeTip = tip, floorTip, v2From = Infinity } = opts;
+  const { tamperMerkle = null, verifiedTip = tip, nodeTip = tip, floorTip, v2From = Infinity, settledTo } = opts;
   return {
+    ...(settledTo !== undefined ? { settledTo } : {}),
     async prepare() { return { verifiedTip, nodeTip, ...(floorTip !== undefined ? { floorTip } : {}) }; },
     async blockAt(height: number) {
       const txs = blocks.get(height);

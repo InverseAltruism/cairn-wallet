@@ -342,8 +342,11 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // From H the resolver voids an fclaim that paid under the minimum before it holds anything: when the plain count would
   // refuse, my counted holds from H are fee-proven (within the check's fee reads) and those it voids left out.
   const h = spv.pqHeight;
+  // Only a hold the cap counts at the target's place (cairnx-core countOtherHoldsAtGrant over that hold alone) has its fee
+  // or its fills read below: a reservation after the grant cannot change the count (test/fill-holds-v29.test.mjs).
+  const countsAtGrant = (x: HoldCandidate) => { const c = countOtherHoldsAtGrant([x], target, me); return c.ok && c.count === 1; }; // MUTATE_CAP_CANDIDATES
   if (rawCount >= MAX_ACTIVE_CLAIMS && h !== null) {
-    const mineFromH = held.filter((x) => x.height >= h).map((x) => x.id.toLowerCase()).filter((id) => bodyOf.has(id) && boundSigner.get(id)?.toLowerCase() === me);
+    const mineFromH = held.filter((x) => x.height >= h && countsAtGrant(x)).map((x) => x.id.toLowerCase()).filter((id) => bodyOf.has(id) && boundSigner.get(id)?.toLowerCase() === me);
     if (mineFromH.length > 0) {
       await proveFees(mineFromH);
       const evs = mineFromH.map((id) => withFee(proven.get(id)!, feeOf.get(id)) as ProvenEvent);
@@ -372,7 +375,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
       for (const a of fills) if (fillClosedOfferAt(spv, await feeEventAt(a.id, a.height), c, offerEv, me, grantHeight)) return true;
       return false;
     };
-    const counted = liveOthers.filter((c) => held.some((h) => h.id === c.id && h.proposer.toLowerCase() === me));
+    const counted = liveOthers.filter((c) => held.some((h) => h.id === c.id && h.proposer.toLowerCase() === me && countsAtGrant(h))); // MUTATE_CLOSED_CANDIDATES
     // A source no host served (a fee's, or a candidate fill's or its offer's first input's) leaves its hold undecided:
     // the preflight's retry when the holds proven closed do not bring the count under the cap; any other failure, a
     // proven non-match among them, leaves the hold counted.
@@ -381,6 +384,11 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
     await mapPool(counted, SCAN_POOL, async (c) => { if (await provenClosed(c).catch(decided)) closed.add(c.id); });
     if (undecided.first && holdsAtGrant(closed) >= MAX_ACTIVE_CLAIMS) throw undecided.first; // MUTATE_UNREAD_DECIDES
   }
+  // A hold counted as mine only because its first input's source was not read is a read to make again where it decides
+  // the cap, never the cap's refusal (test/fill-holds-v29.test.mjs).
+  const unreadHolds = held.map((x) => x.id.toLowerCase()).filter((id) => unread.has(id));
+  if (unreadHolds.length > 0 && holdsAtGrant(closed) >= MAX_ACTIVE_CLAIMS && holdsAtGrant(new Set([...closed, ...unreadHolds])) < MAX_ACTIVE_CLAIMS) // MUTATE_UNREAD_HOLD
+    throw new SourceUnread(`the source of ${unreadHolds[0]!.slice(0, 12)}…'s first input was not read`);
   const myLiveHoldsAtGrant = closed.size === 0 ? rawCount : holdsAtGrant(closed);
   // Legacy SCORE_CLAIM holds are not scanned: the grants one can still reach (below LEGACY_HOLD_SUNSET_HEIGHT)
   // are refused by countOtherHoldsAtGrant above.

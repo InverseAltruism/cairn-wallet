@@ -300,6 +300,8 @@ const spv = (states = {}, opts = {}) => {
   const s = source(nova.blocks, F + 40);
   return withHostChecks({ ...s, blockAt: (h) => { blockReads++; return s.blockAt(h); }, hashAt: async (h) => "0x" + h.toString(16).padStart(64, "0") }, states, opts);
 };
+// The anchor table's newest entry at the tip (SpvSource.settledTo): a txid not in its listed block is refuted there.
+const pinnedAt = { settledTo: F + 40 };
 const key = (r) => nameKeyOf({ verified: r.verified, userAlone: r.userAlone, soleSource: r.soleSource, disagree: r.disagree, sources: r.sources });
 const origFetch = globalThis.fetch;
 const w = new Wallet(memoryStore());
@@ -435,9 +437,9 @@ try {
     // A1 lists a record that is not in its block: the union less it verifies, a recovered result, and A1 counts for
     // no party; A2 and B corroborate
     const junk1 = { txid: "0x" + "ab".repeat(32), height: F + 2, pos: 1 };
-    const refuted = await verifyNameUnion("nova", [A1, A2, B].map(srcOf), withHostChecks(source(big.blocks, F + 40), {}), serve({ [A1.origin]: body(A, [...base, junk1]), [A2.origin]: body(A, base), [B.origin]: body(A, base) }));
+    const refuted = await verifyNameUnion("nova", [A1, A2, B].map(srcOf), withHostChecks(source(big.blocks, F + 40, pinnedAt), {}), serve({ [A1.origin]: body(A, [...base, junk1]), [A2.origin]: body(A, base), [B.origin]: body(A, base) }));
     check(`(NEW-4b refuted) a record not in its block dropped: verified, recovered, a disagreement, A1 no party (A2 and B: two machines) (${refuted.recovered}, ${refuted.disagree}, ${refuted.sources})`, refuted.verified === true && refuted.recovered === true && refuted.disagree === true && refuted.sources === 2);
-    const servedOther = await verifyNameUnion("nova", [A1, A2].map(srcOf), withHostChecks(source(big.blocks, F + 40), {}), serve({ [A1.origin]: body(A, [...base, junk1]), [A2.origin]: body(A, base) }), undefined, () => [{ addr: OTHER }]);
+    const servedOther = await verifyNameUnion("nova", [A1, A2].map(srcOf), withHostChecks(source(big.blocks, F + 40, pinnedAt), {}), serve({ [A1.origin]: body(A, [...base, junk1]), [A2.origin]: body(A, base) }), undefined, () => [{ addr: OTHER }]);
     check(`(NEW-4b served) /resolve served another address beside a refuted hint: a disagreement (${servedOther.disagree})`, servedOther.verified === true && servedOther.recovered === true && servedOther.disagree === true);
     setUserHost(null);
   }
@@ -515,9 +517,9 @@ try {
   {
     const twin = { origin: "https://b.test", zone: "b.example", machine: "clarvis", role: "default", clearsMarks: false };
     const junk = { txid: "0x" + "ab".repeat(32), height: C + 5, pos: 1 };
-    const r = await verifyNameUnion("nova", [A1, A2, twin].map(srcOf), spv(), serve({ [A1.origin]: body(A, [...hints, junk]), [A2.origin]: body(A, hints), [twin.origin]: body(A, hints) }));
+    const r = await verifyNameUnion("nova", [A1, A2, twin].map(srcOf), { ...spv(), ...pinnedAt }, serve({ [A1.origin]: body(A, [...hints, junk]), [A2.origin]: body(A, hints), [twin.origin]: body(A, hints) }));
     check(`(S4a) A1 lists a record not in its block (dropped, A1 no party), A2 and a host on A2's machine: one machine, a sole source, [A11_SOLE] (${r.sources}, ${r.soleSource}, ${key(r)})`, r.verified === true && r.recovered === true && r.sources === 1 && r.soleSource === true && key(r) === "A11_SOLE");
-    const two = await verifyNameUnion("nova", [A1, A2, B].map(srcOf), spv(), serve({ [A1.origin]: body(A, [...hints, junk]), [A2.origin]: body(A, hints), [B.origin]: body(A, hints) }));
+    const two = await verifyNameUnion("nova", [A1, A2, B].map(srcOf), { ...spv(), ...pinnedAt }, serve({ [A1.origin]: body(A, [...hints, junk]), [A2.origin]: body(A, hints), [B.origin]: body(A, hints) }));
     check(`(S4b) honest: beside A1's dropped record, two machines' lists: no sole source (${two.sources}, ${two.soleSource}, ${key(two)})`, two.verified === true && two.recovered === true && two.sources === 2 && two.soleSource === false);
   }
 

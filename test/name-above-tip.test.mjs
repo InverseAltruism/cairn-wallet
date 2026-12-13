@@ -6,9 +6,11 @@
 //   (2) a claim at 33,700, a set to T1 at 33,710 and a set to T2 at 33,720; the tip is 33,715. (a) one server lists all
 //       three, (b) two servers list all three, (c) one lists all three and the other lags at T1: unverified, never T1.
 //   (3) a server lists a record at height 9,999,999 beside an honest list: unverified, never the address it claims.
-//   Honest: with the tip above every record, (1) verifies Bob and (2) T2.
+//   Honest: with the tip above every record, (1) verifies Bob and (2) T2; with the verified tip at the transfer's own
+//   height (33,750, where a sync lands for a transfer in the newest block), Bob verifies at depth 1.
 // RED-FIRST on d8875d3, which dropped a record above the main host's tip: (1) gave Alice, (2a), (2b) and (2c) T1, (3)
-// Alice. Mutation (red): a record above the verified tip not short (MUTATE_ABOVE_TIP_SHORT) fails (1), (2) and (3).
+// Alice. Mutations (red): a record above the verified tip not short (MUTATE_ABOVE_TIP_SHORT) fails (1), (2) and (3); `>=` for
+// `>` there fails (1)'s record at the tip.
 // Run: node --import tsx test/name-above-tip.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -36,6 +38,8 @@ const wx = world([{ height: 33_700, tx: proposeTx({ ...pick(buildNameClaim({ nam
   check(`one server lists it: unverified, never Alice (${one.verified}, ${who(one)})`, one.verified === false && one.addr === undefined);
   const honest = await lookup(XN, { [PRIM]: wx.hints, [CLAR]: wx.hints }, nullH(wx.blocks, 33_800), B);
   check(`honest: the tip above it: Bob verified, not recovered (${honest.verified}, ${who(honest)}, recovered ${honest.recovered})`, honest.verified === true && honest.addr === B && !honest.recovered);
+  const atTip = await lookup(XN, { [PRIM]: wx.hints, [CLAR]: wx.hints }, nullH(wx.blocks, 33_750), B);
+  check(`honest: the verified tip at the transfer's height: Bob verified, depth 1 (${atTip.verified}, ${who(atTip)}, depth ${atTip.depth})`, atTip.verified === true && atTip.addr === B && atTip.depth === 1 && !atTip.recovered);
 }
 
 console.log("(2) the newest set above the tip:");

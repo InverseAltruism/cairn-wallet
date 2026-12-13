@@ -17,18 +17,21 @@
 //   (4) the kept sources: a source whose record's expiry is a bigint is read and kept at every height; sources are kept
 //       stripped, a coinbase whole, and reused; a source with a field of the wrong type is refused; an entry over
 //       SOURCE_ENTRY_BYTES is not kept; a check holds what it read; the store keeps within SOURCE_STORE_BYTES and a full
-//       store converges over attempts; a failed read is asked again; fee proofs that run at once share MAX_FEE_SOURCES.
+//       store converges over attempts, and a set it cannot hold beside one check's reads is refused once an attempt gets no
+//       closer, then read again at the next; a failed read is asked again; fee proofs that run at once share
+//       MAX_FEE_SOURCES; a check fee-hashes at most MAX_FEE_INPUTS inputs, refused before any read beyond them.
 // Mutations (each red): MUTATE_FEE_SHORT (an unproven fee not short) -> 2; MUTATE_FEE_BUDGET (no budget) -> 2;
 // the name's events without their fees (withFee returning `ev`) -> 1; the fee proof over input 0's source only -> 2;
 // MUTATE_MEMO_OK_ONLY (with the reuse test), MUTATE_BLOCK_MEMO and MUTATE_STORE_BOUND -> 2; MUTATE_COMMIT_FROM_H -> 2b;
 // the size from JSON.stringify, the strip undone, MUTATE_STORE_TYPES, MUTATE_ENTRY_CAP, MUTATE_HELD_FOR_CHECK,
-// MUTATE_STORE_BYTES, MUTATE_ASKED_IN_FLIGHT and MUTATE_RESERVE_SHARED -> 4.
+// MUTATE_STORE_BYTES, MUTATE_ASKED_IN_FLIGHT, MUTATE_RESERVE_SHARED, MUTATE_NO_PROGRESS, MUTATE_NO_PROGRESS_VALVE and
+// MUTATE_FEE_INPUTS -> 4.
 // Run: npx tsx test/spv-fee-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { verifyNameUnion, usedOf } from "../src/core/namespv.ts";
 import { provenOfferPayto } from "../src/core/fillspv.ts";
-import { MAX_FEE_SOURCES, SOURCE_STORE_MAX, SOURCE_STORE_BYTES, SOURCE_ENTRY_BYTES, keptOf, proofReader, provenFees, FeeUnproven } from "../src/core/spvbind.ts";
+import { MAX_FEE_INPUTS, MAX_FEE_SOURCES, SOURCE_STORE_MAX, SOURCE_STORE_BYTES, SOURCE_ENTRY_BYTES, keptOf, proofReader, provenFees, FeeUnproven } from "../src/core/spvbind.ts";
 import { DEFAULT_API, DEFAULT_RPC } from "../src/core/sources.ts";
 import { feeFromSources, offer, nameRenew, nameCommit, nameCommitRecord, txid as rawTxid, parseJsonExact, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
 import {
@@ -372,12 +375,13 @@ console.log("(4) the kept sources and the shared budget:");
   check(`six new-form sources of 512 inputs: bound and fee-proven in one check with ${sixReads} reads (fee ${sixFee}); ${keptOf(sixSrc).entries} kept, ${(keptOf(sixSrc).bytes / 1024).toFixed(0)} KiB`,
     sixReads === 6 && sixFee === "6000000000" && keptOf(sixSrc).entries === 6 && keptOf(sixSrc).bytes < 1024 * 1024);
 
-  // 800 sources of 512 inputs and 512 outputs each (about 75 KB apiece, so the store holds about 450): the store keeps
+  // 1,000 sources of 512 inputs and 512 outputs each (about 75 KB apiece, so the store holds about 460); the first 800
+  // here: the store keeps
   // within SOURCE_STORE_BYTES, and two fee proofs of records spending all 800 converge, the second taking every source it
   // needs that is kept before it reads one, each source read once (MUTATE_STORE_BYTES: all 800 kept; reading the
   // misses before taking the kept ones evicts them, and the proof never converges).
   const wide = new Map();
-  for (let n = 0; n < 800; n++) {
+  for (let n = 0; n < 1000; n++) {
     const tx = { version: 1, locktime: 0, inputs: Array.from({ length: 512 }, (_, k) => ({ prevTxid: "0x" + (n * 512 + k).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" })), outputs: Array.from({ length: 512 }, () => ({ value: 1, scriptPubkey: A })), app: { type: "None" } };
     wide.set(String(rawTxid(tx)).toLowerCase(), tx);
   }
@@ -390,6 +394,48 @@ console.log("(4) the kept sources and the shared budget:");
   const k = keptOf(big);
   check(`800 sources of 512 inputs and outputs: ${tries.join(", ")}; ${wideReads} reads; ${k.entries} kept, ${(k.bytes / 1048576).toFixed(1)} MiB, within ${SOURCE_STORE_BYTES / 1048576} MiB`,
     tries.join() === "retry,proven" && wideReads < 1024 && k.bytes <= SOURCE_STORE_BYTES && k.entries < 800);
+
+  // Two records spending all 1,000: one check reads 512, the store keeps about 460, so every attempt after the first is
+  // 27 short. The third, holding no more of the set than the second did, is refused before any read with text that says
+  // the proof cannot complete here, and drops its record, so the fourth reads again (MUTATE_NO_PROGRESS: the third reads
+  // 512 and says the next check continues; MUTATE_NO_PROGRESS_VALVE: the fourth refused too). The 800 above converge with
+  // this check in place: their second attempt holds more of the set than their first.
+  const stuckSpends = [0, 1].map((h) => ({ tx: { version: 1, locktime: 0, inputs: ids.slice(h * 500, h * 500 + 500).map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H }));
+  let stuckReads = 0;
+  const stuck = { pqHeight: H, prevoutTx: async (t) => { stuckReads++; return wide.get(String(t).toLowerCase()) ?? null; } };
+  const steps = [];
+  for (let k = 0; k < 4; k++) {
+    const at = stuckReads;
+    const out = await provenFees(stuckSpends, proofReader(stuck)).then(() => "proven", (e) => (e instanceof FeeUnproven ? (/cannot complete here/.test(e.message) ? "refused" : "retry") : String(e)));
+    steps.push(`${out} (${stuckReads - at} reads)`);
+  }
+  check(`1,000 sources the store cannot hold beside a check's reads: ${steps.join(", ")}`,
+    steps[0] === "retry (512 reads)" && steps[1] === "retry (512 reads)" && steps[2] === "refused (0 reads)" && steps[3] === "retry (512 reads)");
+
+  // MAX_FEE_INPUTS: five records each spending one output of the same 512 large sources, 2,560 inputs, are refused before
+  // any read, in little CPU; proven, each input's source hashes again (MUTATE_FEE_INPUTS: read and proven, 9,083 ms of
+  // CPU in its run). Honest: four records of 512 inputs over small sources, 2,048 in all, prove in one check, and
+  // one input more in that check is refused.
+  const fiveOuts = [0, 1, 2, 3, 4].map((v) => ({ tx: { version: 1, locktime: 0, inputs: ids.slice(0, 512).map((prevTxid) => ({ prevTxid, vout: v, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H }));
+  let capReads = 0;
+  const capSrc = { pqHeight: H, prevoutTx: async (t) => { capReads++; return wide.get(String(t).toLowerCase()) ?? null; } };
+  const t0 = process.cpuUsage();
+  const capped = await provenFees(fiveOuts, proofReader(capSrc)).then(() => "proven", (e) => (e instanceof FeeUnproven ? e.message : String(e)));
+  const cpu = process.cpuUsage(t0), capMs = Math.round((cpu.user + cpu.system) / 1000);
+  const overCap = new RegExp(`more than ${MAX_FEE_INPUTS} inputs`);
+  check(`records spending 2,560 inputs: refused with ${capReads} reads in ${capMs} ms of CPU, under 500 (${capped})`, overCap.test(capped) && capReads === 0 && capMs < 500);
+  const small = new Map();
+  for (let n = 0; n < 512; n++) {
+    const tx = { version: 1, locktime: 0, inputs: [{ prevTxid: "0x" + (5_000_000 + n).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" }], outputs: Array.from({ length: 4 }, () => ({ value: 1, scriptPubkey: A })), app: { type: "None" } };
+    small.set(String(rawTxid(tx)).toLowerCase(), tx);
+  }
+  const sids = [...small.keys()];
+  const spending = (inputs) => ({ tx: { version: 1, locktime: 0, inputs, outputs: [], app: { type: "None" } }, height: H });
+  const atCap = proofReader({ pqHeight: H, prevoutTx: async (t) => small.get(String(t).toLowerCase()) ?? null });
+  const capFees = await provenFees([0, 1, 2, 3].map((v) => spending(sids.map((prevTxid) => ({ prevTxid, vout: v, scriptSig: "0x" })))), atCap);
+  const oneMore = await provenFees([spending([{ prevTxid: sids[0], vout: 0, scriptSig: "0x" }])], atCap).then(() => "proven", (e) => (e instanceof FeeUnproven ? e.message : String(e)));
+  check(`honest: four records of 512 inputs (2,048) prove in one check (fees ${capFees.join(", ")}); one input more there: ${oneMore}`,
+    capFees.every((f) => f === "512") && overCap.test(oneMore));
 
   // A check holds what it read for its whole life: 480 of those sources read by one check (as author binds), more than
   // the store holds in bytes, then a fee proof over ten of the first: no read again (MUTATE_HELD_FOR_CHECK: the first

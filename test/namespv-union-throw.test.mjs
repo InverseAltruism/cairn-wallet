@@ -35,7 +35,9 @@ const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLA
 let n = 0;
 const test = async (name, fn) => { await fn(); n++; console.log("  ok " + name); };
 
-// A txid that block 33,700 does not hold: the block binds and the record is refuted.
+// A txid that block 33,700 does not hold, a block the anchor table pins (settledTo): the block binds and the record is
+// refuted. Within REPLACED_DEPTH of the tip with no table over it, such a txid is unread (test/name-union-resolved.test.mjs
+// (12)).
 const refutedHint = { txid: "0x" + "9d".repeat(32), height: 33700, pos: 0, kind: "name" };
 // Height 33750 is below the verified tip (33800), and the rig source throws for a block it holds no header for: the
 // stand-in for a block read that fails.
@@ -43,7 +45,7 @@ const throwingHint = { txid: "0x" + "9d".repeat(32), height: 33750, pos: 0, kind
 
 await test("a source whose hint the chain refutes does not abort the union: dropped, the rest proves the honest winner", async () => {
   const poison = { ...history, events: [...hints, refutedHint] };
-  const r = await verifyNameUnion(NAME, sources, source(blocks, 33800), mkFetch({ [PRIM]: history, [CLAR]: poison }));
+  const r = await verifyNameUnion(NAME, sources, source(blocks, 33800, { settledTo: 33800 }), mkFetch({ [PRIM]: history, [CLAR]: poison }));
   assert.equal(r.verified, true, `expected the honest winner, got: ${r.reason}`);
   assert.equal(r.addr, TARGET);
   assert.equal(r.recovered, true);

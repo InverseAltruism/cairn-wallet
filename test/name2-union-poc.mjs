@@ -22,6 +22,7 @@ const evilHistory = { ok: true, events: hints, resolve: { addr: ATTACKER, owner:
 const PRIM = "https://cairn-substrate.com/trade/api";
 const CLAR = "https://clarvis.cairn-substrate.com/trade/api";
 const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLAR }];
+const settled = { settledTo: 33800 };   // the anchor table's newest entry at the tip: no reorg replaces a listed block
 
 // [C] one apex/CDN serves the SAME records from BOTH hostnames (fake "2 independent sources"). The union
 // still routes to the SPV-PROVEN on-chain owner (ATTACKER genuinely registered it in this world); the only
@@ -35,7 +36,8 @@ const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLA
 
 // [B] clarvis (the 2nd source) is COMPROMISED and adds one bogus hint. Above the verified tip it is unread, so the name
 // is unverified (the accepted cost of a compromised name server: it can take "verified" away, never set an address).
-// A bogus hint the chain refutes (a txid not in the block its height names) is dropped and the union of the rest
+// A bogus hint the chain refutes (a txid not in the block its height names, a block the anchor table pins: `settled`;
+// nearer the tip such a hint is unread, test/name-union-resolved.test.mjs (12)) is dropped and the union of the rest
 // proves the true on-chain winner, flagged (disagree, soleSource: the poisoner counts for no party). The green never
 // comes from the poisoner's claim: it is the SPV proof of the real chain state.
 {
@@ -43,7 +45,7 @@ const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLA
   const up = await verifyNameUnion(NAME, sources, source(blocks, 33800), mkFetch({ [PRIM]: evilHistory, [CLAR]: above }));
   check("[B] a bogus hint above the tip: unverified, no address", up.verified === false && up.addr === undefined);
   const poison = { ok: true, events: [...hints, { txid: "0x" + "ab".repeat(32), height: 33700, pos: 0, kind: "name" }], resolve: { addr: ATTACKER, owner: EVIL, via: "nset" } };
-  const r = await verifyNameUnion(NAME, sources, source(blocks, 33800), mkFetch({ [PRIM]: evilHistory, [CLAR]: poison }));
+  const r = await verifyNameUnion(NAME, sources, source(blocks, 33800, settled), mkFetch({ [PRIM]: evilHistory, [CLAR]: poison }));
   console.log("[B] clarvis poisons the union: verified=%s addr=%s sources=%s disagree=%s", r.verified, r.addr, r.sources, r.disagree);
   check("[B] M12: the union less the refuted hint RECOVERS the true on-chain winner (no DoS-downgrade)", r.verified === true && r.addr === ATTACKER);
   check("[B] M12: a poisoning 2nd source is FLAGGED (disagree), never a silent green", r.disagree === true);
@@ -57,7 +59,7 @@ const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLA
 {
   const RIVAL = "0x" + "d1".repeat(20);   // never registered on-chain; only the poisoner CLAIMS it
   const poisonLie = { ok: true, events: [...hints, { txid: "0x" + "ac".repeat(32), height: 33700, pos: 0, kind: "name" }], resolve: { addr: RIVAL, owner: RIVAL, via: "nset" } };
-  const r = await verifyNameUnion(NAME, sources, source(blocks, 33800), mkFetch({ [PRIM]: evilHistory, [CLAR]: poisonLie }));
+  const r = await verifyNameUnion(NAME, sources, source(blocks, 33800, settled), mkFetch({ [PRIM]: evilHistory, [CLAR]: poisonLie }));
   console.log("[B2] poisoner lies addr=RIVAL: verified=%s addr=%s disagree=%s", r.verified, r.addr, r.disagree);
   check("[B2] the recovered winner is the PROVEN addr, never the poisoner's served claim", r.addr === ATTACKER && r.addr !== RIVAL);
   check("[B2] and the poisoner's disagreement is flagged", r.verified === true && r.disagree === true);
@@ -90,7 +92,7 @@ const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLA
   const primHints = [...w2.hints, { txid: "0x" + "ba".repeat(32), height: 33700, pos: 0, kind: "name" }];   // primary poisons its OWN hints
   const primPoison = { ok: true, events: primHints, resolve: { addr: FINAL, owner: EVIL, via: "nset" } };
   const clarStale = { ok: true, events: w2.hints.slice(0, 2), resolve: { addr: ATTACKER, owner: EVIL, via: "nset" }, scopedReplaySufficient: true };   // clean but STALE subset
-  const r = await verifyNameUnion(NAME, sources, source(w2.blocks, 33800), mkFetch({ [PRIM]: primPoison, [CLAR]: clarStale }));
+  const r = await verifyNameUnion(NAME, sources, source(w2.blocks, 33800, settled), mkFetch({ [PRIM]: primPoison, [CLAR]: clarStale }));
   console.log("[E] hostile lone survivor: verified=%s addr=%s soleSource=%s disagree=%s", r.verified, r.addr, r.soleSource, r.disagree);
   check("[E] NS-1: the stale list no longer decides: the union less the junk proves the true FINAL", r.verified === true && r.addr === FINAL && r.addr !== ATTACKER);
   check("[E] NS-1: and the result is FLAGGED soleSource (one source's list fully proven)", r.soleSource === true);
