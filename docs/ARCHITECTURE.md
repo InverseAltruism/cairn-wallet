@@ -78,7 +78,11 @@ test/readonly-no-touch.test.mjs).
   types, their consensus byte caps and surrogates, the fee checks that need no coins and the proposal minimum, the
   outputs and the zero address), and a `sealClaim` by `signfields.ts` `sealFields`, which `wallet.sealClaim` signs
   from, and `proposeFeeRefusal`; one the signer would refuse is answered `BAD_REQUEST` with no window and no queue
-  slot (test/propose-prequeue.test.mjs). A proposal or a seal in the key-record domain `csd.key` is the one pre-queue
+  slot (test/propose-prequeue.test.mjs). The proposal minimum is by topic and height: the convention's topics
+  (cairnx-core `DOMAIN`, Uplink's `uplink:v1`) keep 0.25 CSD at every height; any other keeps it below H and while H
+  is unnamed and from H takes the rules' floor of the signed bytes. Before the queue only whether H is named is known
+  (`prequeueRefusal`'s `h`, from background.ts), so with H named another topic's minimum is checked at the signing,
+  where `node.propose` checks it on the spend's context (`AssembleOpts.atRefusal`, test/propose-fee-topic.test.mjs). A proposal or a seal in the key-record domain `csd.key` is the one pre-queue
   refusal with its own code, `KEY_RECORD_REFUSED` (no parameter fixes it), from `txvalidate.ts` `keyRecordRefusal`,
   which the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields`
   gives and `wallet.sealClaim` signs; `wallet.sealClaim` and `wallet.cairnPost` refuse it before any read
@@ -200,6 +204,48 @@ test/provider-discovery.test.mjs pins the discovery part.
   with the curve key. A read asked while one for the address runs is folded into one more read after it, on the RPC of
   that moment. A spend's key lookup and read stay on the RPC it was built with (`captureSigner`); from H a spend whose
   RPC changed before it signs refuses `SIGN_FAILED` with nothing signed.
+- `binding.ts`: the account's own key record, popup-only (`bindingView`, `keyRecordCheck`, `keyRecord` in
+  background.ts, none in `DAPP_METHODS`). Every existing address binds the kind-2 key of its address, generation 0,
+  from the vault's phrase; an imported account or a vault with no phrase is not offered one here. Offered from a
+  verified tip (the light client's held tip) at K (csd-tx `keyRecordTiming` of the next block), with K from `forkrules.ts` `offerK` (the release's, the agreed
+  kept one, or a loopback node's; none while the hosts disagree or another K is paused), up to the block before H.
+  The flow: look first (a fresh key state read: none read asks a second click, a dispute refuses, a key already set
+  refuses, this wallet's own record waiting refuses, another record waiting asks a second click), make the key
+  (`makeKey`: the pinned derivation vector of `keyrecord.ts`, the key derived twice alike, a test digest signed and
+  verified), check the vault decrypted again with the held key (`Wallet.vaultAgrees`), then `node.ts` `keyRecord`
+  with the expiry csd-tx `keyRecordExpiry` of the next block (its epoch plus 24) and the fee 0.25 CSD,
+  coins for the fee and csd-tx `soleOutputFloor`, only coins whose verified source pays the account
+  (`coinverify.ts` `readSource`'s `owner`, also on a source read from another host: a record's author is input 0's
+  owner). One run per address at a time (`BINDING_IN_PROGRESS`); its generation and stop signal are taken at the
+  click, before any wait. One pure function (`decide`, of the kept record, the key state, the verified tip, H and K)
+  gives both what the view shows and whether the run may go (a first record, or its own again: expired, or unclear,
+  with no key mined for it and no server showing it pending, from a verified K), and the run's checks at the signing
+  call it again on the tips read then; the one input the view cannot know is this wallet's key waiting with no record
+  kept, which the run finds once it made the key (`BINDING_WAITING`). Servers naming different keys at the highest tip
+  pause binding whatever the kept record (the view "closed", `disputed`; the run `BINDING_LOOKUP` `DISPUTED`). Outside
+  the window (no verified tip, below K, from H - 1) the run refuses before it reads the key state. The popup asks for the view only after its
+  opening prewarm (`popup-binding.ts` `afterPrewarm`). The view and
+  the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
+  the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`
+  `BeforeSign`) the record is kept as possibly sent (`unclear`) and the run checks again that no reset, lock or change
+  of server came since it began (`Wallet.syncStop`), that H, K and the RPC are those of the checks and that the held
+  verified tip is in the window; a failed write or a change refuses `BINDING_CLOSED` with nothing sent. The submit's
+  answer settles the record (sent, or unclear, kept; not sent, the record before it back); a failed write then is
+  logged and leaves the answer as it was. A sent record is kept (`keyBindings`: K, the commitment, the txid, the
+  expiry, the inputs) and read back on popup opens from the key state: set at 6 deep by that read's own tip (and [Add key] refused from
+  then); expired when a read names no key for the account and the next block after that read's own tip is in an epoch
+  past its expiry (with no read that counts it stays waiting). An expired record is made again with a later expiry
+  (none later: refused) on the same inputs while each is still listed as unspent (or the list cannot be read, or is
+  cut), on a fresh selection once one is spent; the old one is never sent again. From H the view shows nothing of
+  this slice. A record whose submit was unclear
+  (`SUBMIT_MAYBE_INFLIGHT`, kept `unclear`) may be made again at once, on its own inputs only (at most one of the two
+  is mined); once one of them is not listed it waits. The record's next block is the higher of the server's tip and
+  the light client's tip, plus 1 (`signer.ts` `spendContext`), and is checked again against both sides of the window:
+  the light client read for the window may be gone by the spend (a server change or a lock drops it), leaving the
+  server's tip alone. A held tip below H - 1 with no tip read (`HEIGHT_UNCONFIRMED`, whose "Send anyway" a record
+  cannot take) answers `VERIFY_UNAVAILABLE` for the height. Reset deletes the kept records.
+- `keyrecord.ts`: the record the signer checks (`isOwnKeyRecord`, csd-codec `keyRecordCommitment` with its K) and the
+  pinned derivation vector. The record's text, timing (csd-tx `keyRecordTiming`) and expiry come from the bundle.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
@@ -223,9 +269,12 @@ test/provider-discovery.test.mjs pins the discovery part.
   `key_record` (topic, text and the locktime a key record's transaction carries, an older node's missing one as null); `max_block_bytes`, `next_height`, `new_rules`, the prices and unknown keys are not. H and K must be
   exact safe integers with 0 < K <= H. A 404, a failed read or a body that is not the route's is no answer, and a read
   with no answer changes nothing read before (a loopback node's last answer, the last read's disagreement); a null or
-  another value from a host that answers is a disagreement naming it. A new K is taken only while the highest next
+  another value from a host that answers is a disagreement naming it, and only an agreement lifts it: one machine
+  answering alone leaves it standing. The disagreement (`differs`, its hosts) and the pause for another K (`kPaused`)
+  are kept in the stored record with the pair and restored by `load()`, so a new worker in the same unlock keeps them
+  until an agreement lifts them. A new K is taken only while the highest next
   block named is below the kept K; after that another K pauses binding offers (`offerK` null) and changes nothing
-  else. The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
+  else, as does two machines agreeing on no pair while one is kept (the kept pair stays for signing). The kept pair is fixed (`fixed` in the record) in a read where two machines name it at a verified tip that has
   reached its H; from then no answer of any number of hosts moves it (another pair is a disagreement).
   Before that an H the hosts moved, also while the wallet was closed, is taken. A disagreement pauses binding offers
   and leaves the kept H in the view: a spend measures its next block against it as against an agreed H (signer.ts), so a server's tip
@@ -452,10 +501,11 @@ tx, in this order:
 4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only.
    From H (the next block at or above H, `coinverify.ts` `fromH`) the rules from H apply with csd-tx's pieces from the
    bundle: a payment under csd-codec `MIN_OUTPUT_VALUE` refuses `BAD_OUTPUTS`; change under `LEAST_CHANGE` (110,000
-   base units) is added to the fee within the cap (`settleChange`, its stranded case `FEE_CAP`); a transaction with no
-   asked output selects for the fee plus `soleOutputFloor`, its change being its one output, and the merge refuses a
-   merged coin under it; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the signed bytes before
-   anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs). A plain payment
+   base units) is added to the fee within the cap (`settleChange`, its stranded case `FEE_CAP`); the merge refuses a
+   merged coin under `soleOutputFloor`; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the
+   signed bytes before anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs).
+   At every height a transaction with no asked output selects for the fee plus `soleOutputFloor` (1 below H), its
+   change being its one output. A plain payment
    signed in the form before H for one of the last `AGAIN_KEEP_BLOCKS` (30) blocks below H keeps its coins, outputs
    and fee on its history row (`again`); once the tip reaches H and the main host does not hold it, the popup offers
    to sign it again (`Wallet.notMinedBeforeH`, `node.ts` `signAgain`, every recipient in full), which spends exactly
@@ -487,7 +537,11 @@ Beside it:
 - `signer.ts` signs every value tx (`signTx`, through `signSubmit`, the tail `assembleValueTx` and `consolidate`
   share). Every transaction it signs carries locktime 0 (`signableLocktime`, checked in `signSubmit` before the
   spender derives a key and again in `signTx`; another refuses `SIGN_FAILED`, test/sign-locktime.test.mjs); the one
-  exception to come, the wallet's own key record with K, opens in that function. A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
+  exception, opened in that function alone, is the wallet's own key record with K: `node.ts` `keyRecord` passes the
+  record `binding.ts` made (`OwnKeyRecord`: K and the commitment), and the transaction must be exactly that record
+  (`keyrecord.ts` `isOwnKeyRecord`: csd-codec `keyRecordCommitment` with that K names the commitment, so K in the
+  locktime, a Propose in `csd.key` with the record's text, the commitment as its payload, a 32-bit expiry). No other caller passes one. The node's refusal of an old-key spend
+  (`old_key`) reads as the reason `OLD_KEY` and starts a key state read at once (`Spender.keyRefused`). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip`
   (`tipAt` refuses an answer that is not a height, so the next host is asked) plus 1 (an answer that is not a height
   or has no next height, chainbound.ts `nextHeightOf`, counts as none, a held tip likewise) and the held tip plus 1 of

@@ -16,7 +16,7 @@ import { keyCommitment } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("the wallet's check agrees with csd-slh verifyTx:");
 
-const H = 50_000, RCPT = "0x" + "11".repeat(20);
+const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20);
 const { privkey, addr } = deriveAccount(PHRASE, 0);
 const A = addr.toLowerCase();
 const keyOf = (generation) => deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(A.slice(2)), generation });
@@ -29,7 +29,7 @@ const txOf = (inputs) => ({
   inputs: Array.from({ length: inputs }, (_, k) => ({ prevTxid: "0x" + (k + 1).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" })),
   outputs: [{ value: 2e8 * inputs, scriptPubkey: RCPT }],
 });
-const ctx = (inputs) => ({ height: H, pqHeight: H, coins: Array.from({ length: inputs }, () => ({ address: A, value: 3n * 10n ** 8n, coinbase: false, height: 10 })), keys: new Map([[A, c0]]) });
+const ctx = (inputs) => ({ height: H, pqHeight: H, keyRecordsFrom: K, coins: Array.from({ length: inputs }, () => ({ address: A, value: 3n * 10n ** 8n, coinbase: false, height: 10 })), keys: new Map([[A, c0]]) });
 const flip = (a) => a.slice(0, a.length - 2) + (a.endsWith("00") ? "01" : "00");
 
 // [name, inputs, areas from the honest ones (digest, n), the refusal verifyTx gives (null: accepted)]

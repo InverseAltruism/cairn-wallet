@@ -502,6 +502,8 @@ var SCRIPTSIG_NEW_TAG = 1;
 var SCRIPTSIG_NEW_BYTES = 1 + SLH_PUB_BYTES + SLH_SIG_BYTES;
 var isNewSigArea = (area) => isBytesOf(area, SCRIPTSIG_NEW_BYTES) && area[0] === SCRIPTSIG_NEW_TAG;
 var KEY_RECORD_DOMAIN = "csd.key";
+var KEY_RECORD_URI = "slh-dsa-sha2-128s";
+var KEY_RECORD_EXPIRY_MAX = 4294967295;
 var KEY_COMMIT_TAG = "CSD/key/v1";
 var HEADER_VERSION_PQ = 2;
 var MAX_FUTURE_DRIFT_SECS_PQ = 10 * 60;
@@ -516,6 +518,7 @@ var COINBASE_FIXED_BYTES_PQ = 8 + 1 + 32;
 var MAX_COINBASE_SCRIPTSIG_BYTES_PQ = 256;
 var isHeight = (n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 var isPqHeight = (h) => h === null || isHeight(h) && h > 0;
+var isKeyRecordsFrom = (k) => k === null || isHeight(k) && k > 0 && k <= 4294967295;
 function blockReward(height) {
   const halvings = Math.floor(height / HALVING_INTERVAL);
   if (halvings >= MAX_HALVINGS) return 0;
@@ -726,6 +729,17 @@ function canonicalJson(v, depth = 0) {
 function payloadHash(content) {
   return "0x" + bytesToHex(sha2562(utf8ToBytes(canonicalJson(content))));
 }
+var expiryFits = (e) => typeof e === "bigint" ? e >= 0n && e <= BigInt(KEY_RECORD_EXPIRY_MAX) : isHeight(e) && e <= KEY_RECORD_EXPIRY_MAX;
+function keyRecordCommitment(tx, keyRecordsFrom) {
+  if (!isKeyRecordsFrom(keyRecordsFrom))
+    throw new RangeError(`keyRecordCommitment: K ${String(keyRecordsFrom)} must be null or a height from 1 to 2^32 - 1`);
+  if (keyRecordsFrom === null || tx.locktime !== keyRecordsFrom) return null;
+  return keyRecordShapeCommitment(tx.app);
+}
+function keyRecordShapeCommitment(app) {
+  if (app.type !== "Propose" || app.domain !== KEY_RECORD_DOMAIN || app.uri !== KEY_RECORD_URI || !expiryFits(app.expiresEpoch)) return null;
+  return hx(hbFixed(app.payloadHash, 32));
+}
 
 // node_modules/@inversealtruism/csd-client/dist/index.js
 var exactIntReviver = (_key, value, context) => typeof value === "number" && !Number.isSafeInteger(value) && typeof context?.source === "string" && /^-?\d+$/.test(context.source) ? BigInt(context.source) : value;
@@ -784,6 +798,43 @@ async function errorBody(r, ms) {
     clearTimeout(timer);
   }
 }
+async function readCappedText(r, max, tooLarge) {
+  if (!Number.isSafeInteger(max) || max < 1) throw new RangeError(`readCappedText: max ${String(max)} is not a safe integer >= 1`);
+  const cl = r.headers.get("content-length");
+  if (cl && Number(cl) > max) {
+    await r.body?.cancel().catch(() => void 0);
+    throw tooLarge(cl, false);
+  }
+  const body = r.body;
+  if (!body || typeof body.getReader !== "function") {
+    const t = await r.text();
+    const byteLen = new TextEncoder().encode(t).length;
+    if (byteLen > max) throw tooLarge(String(byteLen), false);
+    return t;
+  }
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (; ; ) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.length;
+      if (total > max) {
+        await reader.cancel().catch(() => void 0);
+        throw tooLarge(String(total), true);
+      }
+      chunks.push(value);
+    }
+  }
+  const buf = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    buf.set(c, off);
+    off += c.length;
+  }
+  return new TextDecoder().decode(buf);
+}
 var CsdClient = class {
   base;
   f;
@@ -793,7 +844,7 @@ var CsdClient = class {
   parseJson;
   constructor(opts) {
     this.base = opts.baseUrl.replace(/\/+$/, "");
-    this.maxBytes = Math.max(1, finiteOr(opts.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES));
+    this.maxBytes = Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(finiteOr(opts.maxResponseBytes, DEFAULT_MAX_RESPONSE_BYTES))));
     this.parseJson = opts.parseJson ?? parseJsonExact;
     const gf = globalThis.fetch;
     this.f = opts.fetch ?? (gf ? gf.bind(globalThis) : gf);
@@ -824,49 +875,10 @@ var CsdClient = class {
       void lastErr;
     }
   }
-  /**
-   * Read a response body as JSON with a hard byte ceiling (`maxResponseBytes`). Rejects an
-   * oversized `Content-Length` up front, and otherwise streams the body and aborts the moment
-   * it exceeds the cap: so a malicious node cannot make us buffer a giant body and OOM before
-   * we ever validate it (audit M2). Falls back to a size-checked `text()` on runtimes without a
-   * streaming body (older MV3/Node), preserving the cap as a best effort.
-   */
+  /** The response body as JSON under the byte ceiling `maxResponseBytes` (readCappedText), parsed with `parseJson`. */
   async readCapped(r, path) {
     const max = this.maxBytes;
-    const cl = r.headers.get("content-length");
-    if (cl && Number(cl) > max) throw new Error(`GET ${path} \u2192 response too large (${cl} > ${max} bytes)`);
-    const body = r.body;
-    if (!body || typeof body.getReader !== "function") {
-      const t = await r.text();
-      const byteLen = new TextEncoder().encode(t).length;
-      if (byteLen > max) throw new Error(`GET ${path} \u2192 response too large (${byteLen} > ${max} bytes)`);
-      return this.parseJson(t);
-    }
-    const reader = body.getReader();
-    const chunks = [];
-    let total = 0;
-    for (; ; ) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      if (value) {
-        total += value.length;
-        if (total > max) {
-          try {
-            await reader.cancel();
-          } catch {
-          }
-          throw new Error(`GET ${path} \u2192 response exceeded ${max} bytes`);
-        }
-        chunks.push(value);
-      }
-    }
-    const buf = new Uint8Array(total);
-    let off = 0;
-    for (const c of chunks) {
-      buf.set(c, off);
-      off += c.length;
-    }
-    return this.parseJson(new TextDecoder().decode(buf));
+    return this.parseJson(await readCappedText(r, max, (seen, streamed) => new Error(streamed ? `GET ${path} \u2192 response exceeded ${max} bytes` : `GET ${path} \u2192 response too large (${seen} > ${max} bytes)`)));
   }
   get(path) {
     return this.req(path);
@@ -3839,6 +3851,25 @@ var MAX_FEE_INPUT_FRACTION = 0.1;
 function feeCap(inTotal) {
   return Math.max(MAX_FEE_BACKSTOP, Math.floor(inTotal * MAX_FEE_INPUT_FRACTION));
 }
+function keyRecordTiming(next) {
+  const height = next?.height, k = next?.keyRecordsFrom;
+  if (!next || !isHeight(height) || !(k === null || isHeight(k)))
+    return { ok: false, error: "key record: next.height must be the next block's height and next.keyRecordsFrom a height or null" };
+  if (k === 0)
+    return { ok: false, error: "next.keyRecordsFrom is 0, which no node names (an unnamed height reads as null): a record made now may bind nothing. Nothing was signed." };
+  if (k === null)
+    return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
+  if (!isKeyRecordsFrom(k))
+    return { ok: false, error: `next.keyRecordsFrom ${k} does not fit a transaction's 32-bit locktime, which a key record carries it in. Nothing was signed.` };
+  if (height <= k)
+    return { ok: false, error: `key records count from block ${k} and the next block is ${height}: a key record signs only once the tip has reached block ${k}. Nothing was signed.` };
+  return { ok: true, keyRecordsFrom: k, height };
+}
+var KEY_RECORD_EXPIRY_EPOCHS = 24;
+function keyRecordExpiry(nextHeight) {
+  if (!isHeight(nextHeight)) throw new RangeError(`keyRecordExpiry: ${String(nextHeight)} is not a height`);
+  return epochOf(nextHeight) + KEY_RECORD_EXPIRY_EPOCHS;
+}
 
 // node_modules/@inversealtruism/cairnx-core/dist/index.js
 var DOMAIN = "cairnx:v1";
@@ -3924,6 +3955,7 @@ var makerRebate = (value) => REBATE_FLAT + (value * BigInt(REBATE_BPS) + 9999n) 
 var TICKER_RE = /^[A-Z][A-Z0-9]{2,11}$/;
 var ADDR_RE = /^0x[0-9a-f]{40}$/;
 var AMOUNT_RE = /^(0|[1-9][0-9]*)$/;
+var isFee = (v) => typeof v === "string" && v.length <= 20 && AMOUNT_RE.test(v) && BigInt(v) < 1n << 64n;
 var NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 var HASH_RE = /^0x[0-9a-f]{64}$/;
 var SALT_RE = /^[0-9a-fA-F]{16,128}$/;
@@ -5659,14 +5691,15 @@ var pqHeightOf = (opts) => {
   if (!isPqHeight(h)) throw new Error(`resolve: pqHeight ${String(h)} is neither null nor a height above 0`);
   return h;
 };
+function feeVerdict(fee, kind, height, pqHeight) {
+  if (fee === void 0) return pqHeight === null || height < pqHeight ? null : "absent";
+  if (!isFee(fee)) return "malformed";
+  return BigInt(fee) < (kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST) ? "below" : null;
+}
 function feeBelowMinimum(ev, pqHeight) {
-  const fee = ev.fee;
-  if (fee === void 0) {
-    if (pqHeight === null || ev.height < pqHeight) return false;
-    throw new FeeUnknownError("absent", String(eventId(ev)), ev.height);
-  }
-  if (typeof fee !== "string" || !AMOUNT_RE.test(fee) || BigInt(fee) >= 1n << 64n) throw new FeeUnknownError("malformed", String(eventId(ev)), ev.height);
-  return BigInt(fee) < (ev.kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST);
+  const v = feeVerdict(ev.fee, ev.kind, ev.height, pqHeight);
+  if (v === "absent" || v === "malformed") throw new FeeUnknownError(v, String(eventId(ev)), ev.height);
+  return v === "below";
 }
 function resolve(events, tipHeight, opts = {}) {
   return replay(events, tipHeight, { pqHeight: opts.pqHeight });
@@ -5875,6 +5908,35 @@ function u64Of(v, what) {
   if (typeof v === "number" && Number.isInteger(v) && v > 2 ** 53) return fail(`${what} above 2^53 must be passed as a bigint`);
   return fail(`${what} is not a u64`);
 }
+function amountOf(v, what) {
+  if (typeof v === "number" && v > Number.MAX_SAFE_INTEGER) fail(`${what} above 2^53 - 1 must be passed as a bigint`);
+  return u64Of(v, what);
+}
+function feeOfTx(tx, spent) {
+  if (!Array.isArray(tx?.inputs) || !Array.isArray(tx.outputs)) fail("the transaction has no input and output lists");
+  if (!Array.isArray(spent) || spent.length !== tx.inputs.length) fail(`${tx.inputs.length} inputs, not ${spent?.length} spent values`);
+  let inSum = 0n, outSum = 0n;
+  for (const v of spent) inSum += BigInt(amountOf(v, "spent value"));
+  if (inSum >= 1n << 64n) fail("the inputs' values exceed 2^64 - 1");
+  for (const o of tx.outputs) outSum += BigInt(amountOf(o?.value, "output value"));
+  if (outSum > inSum) fail("the outputs exceed the inputs");
+  return String(inSum - outSum);
+}
+function feeFromSources(tx, sources) {
+  if (!Array.isArray(tx?.inputs) || !Array.isArray(sources)) fail("the transaction has no input list, or its sources are not a list");
+  const byId = /* @__PURE__ */ new Map();
+  for (const s of sources) byId.set(txid(s), s);
+  const seen = /* @__PURE__ */ new Set();
+  const spent = tx.inputs.map((input, i) => {
+    if (isCoinbaseInput(input)) fail(`input ${i} is a coinbase input, which spends no coin`);
+    const id = hexOf(input?.prevTxid, 32, `input ${i}'s prevTxid`), vout = u32Of(input.vout, `input ${i}'s vout`), at = `${id}:${vout}`;
+    if (seen.has(at)) fail(`input ${i} spends ${at}, which an earlier input spends`);
+    seen.add(at);
+    const source = byId.get(id) ?? fail(`input ${i} spends ${id}, and no source given recomputes to it`);
+    return (source.outputs[vout] ?? fail(`input ${i} spends output ${vout} of ${id}, which it does not hold`)).value;
+  });
+  return feeOfTx(tx, spent);
+}
 function u32Of(v, what) {
   return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 4294967295 ? v : fail(`${what} is not a u32`);
 }
@@ -5898,7 +5960,7 @@ function paidToOf(outputs) {
   }
   return paidToFromOutputs(counted);
 }
-function eventOfTx(t, height, author, rule = CAIRNX_EVENT_RULE) {
+function eventOfTx(t, height, author, rule = CAIRNX_EVENT_RULE, fee) {
   checkRule(rule);
   if (!isIndex(height)) fail("height is not a safe integer >= 0");
   if (!isIndex(t?.pos)) fail("pos is not a safe integer >= 0");
@@ -5909,6 +5971,8 @@ function eventOfTx(t, height, author, rule = CAIRNX_EVENT_RULE) {
   if (t.pos === 0) fail("position 0 is the coinbase, which carries no app payload");
   if (kind === "propose" && domainOf(app) !== rule.domain) return null;
   const paidTo = paidToOf(t.tx.outputs), who = hexOf(author, 20, "author");
+  if (fee !== void 0 && !isFee(fee)) fail("fee is not a decimal u64");
+  const feeField = fee === void 0 ? {} : { fee };
   if (kind === "propose") {
     const p = app;
     const uri = p.uri;
@@ -5923,7 +5987,8 @@ function eventOfTx(t, height, author, rule = CAIRNX_EVENT_RULE) {
       expiresEpoch: e <= Number.MAX_SAFE_INTEGER ? Number(e) : 2 ** 53,
       height,
       pos: t.pos,
-      paidTo
+      paidTo,
+      ...feeField
     };
   }
   const a = app;
@@ -5936,7 +6001,8 @@ function eventOfTx(t, height, author, rule = CAIRNX_EVENT_RULE) {
     confidence: u32Of(a.confidence, "confidence"),
     height,
     pos: t.pos,
-    paidTo
+    paidTo,
+    ...feeField
   };
 }
 function blockMembers(height, txs, sofar, rule = CAIRNX_EVENT_RULE) {
@@ -5964,10 +6030,11 @@ function blockMembers(height, txs, sofar, rule = CAIRNX_EVENT_RULE) {
   }
   return read.filter((r) => r.kind === "propose" || !sofar.eventIds.has(r.id) && (sofar.proposeIds.has(r.proposal) || proposals.has(r.proposal))).map((r) => ({ kind: r.kind, item: r.item }));
 }
-function blockEvents(height, txs, sofar, authors, rule = CAIRNX_EVENT_RULE) {
+function blockEvents(height, txs, sofar, authors, rule = CAIRNX_EVENT_RULE, fees) {
   const members = blockMembers(height, txs, sofar, rule);
   if (!Array.isArray(authors) || authors.length !== members.length) fail(`the block has ${members.length} members, not ${authors?.length} authors`);
-  const events = members.map((m, i) => eventOfTx(m.item, height, authors[i], rule) ?? fail("a member mapped to no event"));
+  if (fees !== void 0 && (!Array.isArray(fees) || fees.length !== members.length)) fail(`the block has ${members.length} members, not ${fees?.length} fees`);
+  const events = members.map((m, i) => eventOfTx(m.item, height, authors[i], rule, fees?.[i]) ?? fail("a member mapped to no event"));
   return [...events.filter((e) => e.kind === "propose"), ...events.filter((e) => e.kind === "attest")];
 }
 var ReplayContextRefusal = class extends Error {
@@ -6260,7 +6327,7 @@ function nameView(names, name) {
   if (r.lapsed) return { name, state: "lapsed", ...none, owner: n.owner, paidThroughEpoch };
   return { name, state: "held", owner: n.owner, addr: r.addr, profile: { ...n.profile }, paidThroughEpoch };
 }
-var CAIRNX_CORE_VERSION = "0.2.14";
+var CAIRNX_CORE_VERSION = "0.2.18";
 var GATE_HEIGHTS = Object.freeze({
   ACTIVATION_HEIGHT,
   V11_HEIGHT,
@@ -6293,9 +6360,9 @@ function bindRecord(ev) {
   if (payloadHash(rec).toLowerCase() !== String(ev.payloadHash).toLowerCase()) return null;
   return rec;
 }
-function replayLiveHold(proven, offerId, fclaimTxid, me, evalHeight) {
+function replayLiveHold(proven, offerId, fclaimTxid, me, evalHeight, opts = {}) {
   const events = proven.map(({ depth: _depth, ...e }) => e);
-  const state = resolve(events, evalHeight);
+  const state = resolve(events, evalHeight, opts);
   const offer2 = state.offers[offerId.toLowerCase()] ?? state.offers[offerId];
   const granted = state.fclaims[fclaimTxid.toLowerCase()] !== void 0 || state.fclaims[fclaimTxid] !== void 0;
   const routed = !!offer2 && offer2.claimTxid !== void 0 && offer2.claimTxid.toLowerCase() === fclaimTxid.toLowerCase();
@@ -6304,6 +6371,12 @@ function replayLiveHold(proven, offerId, fclaimTxid, me, evalHeight) {
 }
 async function verifyFillSpv(offerId, fclaimTxid, me, io, opts) {
   const no = (reason) => ({ safe: false, reason });
+  let pqHeight;
+  try {
+    pqHeight = pqHeightOf(opts);
+  } catch {
+    return no("invalid pqHeight: a height above 0, or null while H is unnamed");
+  }
   let tip;
   try {
     tip = Number(await io.tip());
@@ -6360,7 +6433,7 @@ async function verifyFillSpv(offerId, fclaimTxid, me, io, opts) {
   }
   let r;
   try {
-    r = replayLiveHold(proven, offerId, fclaimTxid, me, tip);
+    r = replayLiveHold(proven, offerId, fclaimTxid, me, tip, { pqHeight });
   } catch (e) {
     if (e instanceof FeeUnknownError) return no(`the fee of a proven event is unknown (${e.reason}), so the hold is not decided - refusing`);
     throw e;
@@ -6503,12 +6576,14 @@ function eventsHash(events) {
   return value;
 }
 var lc = (v) => String(v).toLowerCase();
-function myProvenFillClosedOffer(fill, fclaim2, offerEv, me, grantHeight) {
+function myProvenFillClosedOffer(fill, fclaim2, offerEv, me, grantHeight, opts = {}) {
+  const pq = pqHeightOf(opts);
   if (!(grantHeight >= V29_HEIGHT)) return false;
   if (!fill || fill.kind !== "attest" || fill.score !== SCORE_FILL) return false;
   if (lc(fill.attester) !== lc(me) || lc(fill.proposalId) !== lc(fclaim2.id)) return false;
   if (!(fill.height > fclaim2.height && fill.height < grantHeight)) return false;
   if (!offerEv || offerEv.kind !== "propose" || lc(offerEv.id) !== lc(fclaim2.offer)) return false;
+  if (feeVerdict(fill.fee, "attest", fill.height, pq) !== null || feeVerdict(offerEv.fee, "propose", offerEv.height, pq) !== null) return false;
   const bound = bindProvenOffer(offerEv);
   const value = bound?.terms.value;
   if (!bound || value === void 0) return false;
@@ -6537,9 +6612,13 @@ function myProvenFillClosedOffer(fill, fclaim2, offerEv, me, grantHeight) {
   if (!need) return false;
   return need.every((leg) => ptAmt(fill.paidTo?.[lc(leg.to)]) >= leg.value);
 }
-function provenOfferRefusal(rec, tx) {
+function provenOfferRefusal(rec, tx, opts = {}) {
   if (tx.domain !== DOMAIN) return `not a ${DOMAIN} Propose (domain ${JSON.stringify(String(tx.domain))})`;
   if (beforeActivation(tx.height)) return `anchored before CairnX activation (block ${ACTIVATION_HEIGHT})`;
+  const fee = feeVerdict(tx.fee, "propose", tx.height, pqHeightOf(opts));
+  if (fee === "below") return `its transaction paid under the convention's minimum fee (${CONVENTION_MIN_FEE_PROPOSE} base units)`;
+  if (fee === "absent") return "its fee is not proven, and from H an offer is admitted only on its proven fee";
+  if (fee === "malformed") return "its fee is not a decimal u64";
   const ee = typeof tx.expiresEpoch === "bigint" ? Number(tx.expiresEpoch) : tx.expiresEpoch;
   return offerEnvelopeRefusal(rec, String(tx.seller).toLowerCase(), tx.height, ee)?.note ?? null;
 }
@@ -6707,6 +6786,7 @@ export {
   INITIAL_REWARD,
   KEY_RECORDS_FROM,
   KEY_RECORD_DOMAIN,
+  KEY_RECORD_URI,
   LEAST_CHANGE,
   LEGACY_HOLD_SUNSET_HEIGHT,
   LWMA_WINDOW,
@@ -6815,6 +6895,8 @@ export {
   fclaimHoldEnd,
   feeBpsAt,
   feeCap,
+  feeFromSources,
+  feeOfTx,
   fillEndorsement,
   fillIsSafe,
   fillOutputPlan,
@@ -6822,6 +6904,7 @@ export {
   finalizeWinnerCheck,
   hasLiveClaim,
   isChainHeight,
+  isFee,
   isIndex,
   isName,
   isNameGive,
@@ -6830,6 +6913,9 @@ export {
   isTokenWant,
   isWellFormedUtf16,
   keyCommitment,
+  keyRecordCommitment,
+  keyRecordExpiry,
+  keyRecordTiming,
   makerRebate,
   merkleRoot,
   mint,

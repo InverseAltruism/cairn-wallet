@@ -5,7 +5,7 @@
 // update here. The duplicate rule couples to the node's wording, so it stays pinned: a conflict must never read as a
 // duplicate (that would tell the user a payment that never settles "is already pending").
 // End to end through Wallet.send, with the red cases against 0.3.4: test/submit-answers.test.mjs.
-// The node's `code` (upstream's TxSubmitResp: duplicate, conflict, node_price) decides over the text when present.
+// The node's `code` (upstream's TxSubmitResp: duplicate, conflict, node_price, old_key) decides over the text when present.
 // RED-FIRST: without byCode in classifyAnswer the K rows fail (node_price reads UNKNOWN, a conflict carrying the old
 // combined text reads as a duplicate); with the NODE_PRICE pick in decideSubmit undone, P2 fails. Paired: an answer
 // without a code, or with one the wallet does not know, reads exactly by its text (K5, K6).
@@ -141,6 +141,10 @@ check("K1: code node_price is refused NODE_PRICE with the node's text (its text 
 check("K2: code conflict is refused CONFLICT, whatever the text: the old combined text no longer reads as a duplicate",
   [NODE_CONFLICT, NODE_DUPLICATE_UPSTREAM, "a reworded conflict"].every((t) => { const v = coded(t, "conflict"); return v.kind === "refused" && v.reason === "CONFLICT"; }));
 check("K3: code duplicate is a duplicate, whatever the text", [NODE_DUPLICATE, "a reworded duplicate"].every((t) => coded(t, "duplicate").kind === "duplicate"));
+// upstream cfaf602 src/api/mod.rs: an old-form spend of an address with a key record
+const OLD_KEY_TEXT = "this address has a key record: its old key signs nothing for it";
+check("K7: code old_key is refused OLD_KEY with the node's text (its text alone reads UNKNOWN)",
+  (() => { const v = coded(OLD_KEY_TEXT, "old_key"); return v.kind === "refused" && v.reason === "OLD_KEY" && v.text === OLD_KEY_TEXT; })() && refusalReason(OLD_KEY_TEXT) === "UNKNOWN");
 check("K4: a code on an acceptance, on a non-2xx or without the node's err text is not read",
   classifyAnswer(ans(200, { ok: true, code: "node_price" })).kind === "accepted"
   && classifyAnswer(ans(400, { ok: false, error: "bad body", code: "duplicate" })).reason === "PROXY"

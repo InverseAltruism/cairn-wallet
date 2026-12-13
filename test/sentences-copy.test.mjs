@@ -15,7 +15,7 @@ const sentences = (t) => t.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean).lengt
 // A line with variable parts is checked as shown with the sheet's example values and with long ones.
 // A host over 59 characters takes [A20] past 160; how a long name is shown is the server field's to decide. The example
 // host is not the sheet's node.example.org, whose "node" is a word the rule keeps out of the wallet's own text.
-const EXAMPLES = [{ amount: "12.5 CSD", cap: "1 CSD", name: "alice.csd", pct: "", blocks: "240", host: "my-server.example.org", day: "12 March 2027" }, { amount: "92,233,720,368.54775807 CSD", cap: "100 CSD", name: "a".repeat(32) + ".csd", pct: " 100%", blocks: "11,233", host: "a-long-server-name.example-hosting-provider.org", day: "30 September 2027" }];
+const EXAMPLES = [{ amount: "12.5 CSD", cap: "1 CSD", name: "alice.csd", pct: "", blocks: "240", host: "my-server.example.org", day: "12 March 2027", height: "180,000", fee: "0.25 CSD", least: "0.00000001 CSD", key: "0x1a2b...9f0e" }, { amount: "92,233,720,368.54775807 CSD", cap: "100 CSD", name: "a".repeat(32) + ".csd", pct: " 100%", blocks: "11,233", host: "a-long-server-name.example-hosting-provider.org", day: "30 September 2027", height: "4,294,967,295", fee: "100 CSD", least: "0.0011 CSD", key: "0x1a2b...9f0e" }];
 // The owner's decided words, held to the rule except where named: [X19], the question on every save, decided
 // 2026-11-28 (design note section 9, item 2), and [X20], the question before the user's server goes first (a
 // draft for the owner, as the question it replaces was), have three sentences each, and the host is shown in full
@@ -40,13 +40,18 @@ for (const [k, s] of entries) {
 }
 const over120 = entries.filter(([, s]) => s.text.length > 120).map(([k, s]) => `${k} ${s.text.length}`);
 console.log(`  (lines over the 120-character aim, under the 160 limit: ${over120.join(", ") || "none"})`);
-const REASONS = ["FEE", "BUSY", "SPENT", "CONFLICT", "PROXY", "INVALID", "NODE_PRICE", "UNKNOWN"];
+const REASONS = ["FEE", "BUSY", "SPENT", "CONFLICT", "PROXY", "INVALID", "NODE_PRICE", "OLD_KEY", "UNKNOWN"];
 for (const reason of REASONS) {
   check(`(2) SUBMIT_REJECTED ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_REJECTED", reason })})`, !!sentenceKeyOf({ code: "SUBMIT_REJECTED", reason }));
   check(`(2) SUBMIT_MAYBE_INFLIGHT with the main server's ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })})`, String(sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })).startsWith("MR_"));
 }
 for (const code of ["SUBMIT_MAYBE_INFLIGHT", "SUBMIT_DUPLICATE", "USER_REJECTED", "WALLET_LOCKED", "ACCOUNT_CHANGED", "FIRST_PARTY_ONLY", "VERIFY_UNAVAILABLE", "VERIFY_TAMPER", "VERIFY_HORIZON", "VERIFY_UNREPRESENTABLE", "GHOST_INPUTS_SKIPPED"])
   check(`(2) ${code} has a key (${sentenceKeyOf({ code })})`, !!sentenceKeyOf({ code }));
+check("(2) the node's old-key refusal reads [KEY_OLD], not [R6], in a send and elsewhere", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "OLD_KEY" }, "send") === "KEY_OLD" && sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "OLD_KEY" }) === "KEY_OLD");
+// The binding's refusals (core/binding.ts) each read as their own line; servers naming different keys as [BIND_DISPUTED].
+for (const [code, key] of Object.entries({ BINDING_LOOKUP: "BIND_LOOKUP", BINDING_WAITING: "BIND_WAITING", BINDING_OTHER_WAITING: "BIND_OTHER_WAITING", BINDING_SET: "BIND_SET", BINDING_IN_PROGRESS: "BIND_IN_PROGRESS", BINDING_CHECK_FAILED: "BIND_CHECK_FAILED", BINDING_CLOSED: "BIND_NOT_NOW" }))
+  check(`(2) ${code} reads ${key}`, sentenceKeyOf({ ok: false, code }) === key);
+check("(2) BINDING_LOOKUP with the reason DISPUTED reads [BIND_DISPUTED]", sentenceKeyOf({ ok: false, code: "BINDING_LOOKUP", reason: "DISPUTED" }) === "BIND_DISPUTED");
 check("(2) a refusal for the servers' own price reads [R4_PRICE], not the network's refusal [R6]", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "NODE_PRICE" }, "send") === "R4_PRICE");
 check("(2) a code this slice does not word has no key (it keeps the engine's own text)", sentenceKeyOf({ code: "FILL_UNSAFE" }) === null && sentenceKeyOf({}) === null);
 check("(3) Details carries the code, not a served text", sentenceOf("R6", "SUBMIT_REJECTED").details.endsWith("(SUBMIT_REJECTED)"));

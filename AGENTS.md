@@ -77,8 +77,12 @@ Signing and funds:
 
 - Local signing only. The wallet never signs a digest a server handed it. Inputs are always wallet-selected; change
   only returns to the wallet's own address. A dApp can pass outputs, never UTXOs, a change address or a transaction
-  (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 (`signer.ts`
-  `signableLocktime`, test/sign-locktime.test.mjs).
+  (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 but its own key record, which
+  carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`binding.ts`) is
+  popup-only, takes no commitment, topic or locktime from the popup, is offered only from a verified tip at K below
+  H, one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
+  expired one is made again on the same inputs while they are unspent, never sent again
+  (test/binding.test.mjs).
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,
   never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs). With Cairn's two
@@ -271,7 +275,8 @@ hardware 2FA, and a post-publish CRX check against the attested zip (commands in
   `SECURITY.md`, "The second domain").
   Related public surfaces: the csd-sdk packages on npm (@inversealtruism/*) and the csd-indexer block explorer.
 - Consensus math arrives only via the vendored csd-sdk bundle (csd-tx is bundled like the other packages, for its
-  `selectInputs`, its fee cap and its change and output-floor rules from H); there is no dependency on cairn-sdk.
+  `selectInputs`, its fee cap, its change and output-floor rules from H and the key record's timing and expiry);
+  there is no dependency on cairn-sdk.
 - Downstream: cairn-sdk (`mapProviderError`) and the cairn site's trade UI consume the machine error codes.
 - The chain: Rust node, 120 s blocks, UTXO P2PKH, no script VM, no finality below app-layer confirmation depths.
 

@@ -70,7 +70,7 @@ function nodeVerdict(s, addr, coins, height, commitment = null) {
   const tx = txOf(j);
   const byId = new Map(coins.map((c) => [`${c.coin.txid.toLowerCase()}:${c.coin.vout}`, c.coin.value]));
   const spent = tx.inputs.map((i) => ({ address: addr, value: BigInt(byId.get(`${i.prevTxid.toLowerCase()}:${i.vout}`) ?? 0), coinbase: false, height: 1 }));
-  return verifyTx(tx, { height, pqHeight: H, coins: spent, keys: new Map(commitment ? [[addr, commitment]] : []) });
+  return verifyTx(tx, { height, pqHeight: H, keyRecordsFrom: K, coins: spent, keys: new Map(commitment ? [[addr, commitment]] : []) });
 }
 const outsOf = (s) => (bodyOf(s)?.outputs ?? []).map((o) => o.value);
 const feeOf = (s, coins) => coins.reduce((t, c) => t + c.coin.value, 0) - outsOf(s).reduce((t, v) => t + v, 0);
@@ -231,6 +231,10 @@ try {
     const q = await walletAt({ h, coins: short, tipHeight });
     const rq = await q.w.propose(POST);
     check(`(6) ${label}: a post whose coins leave 5,000 is signed with it (${rq.ok ? "ok" : rq.code}; ${outsOf(q.s).join(", ")})`, rq.ok === true && outsOf(q.s)[0] === 5_000);
+    // A coin of exactly the fee leaves no output: the selection takes another coin for the one output (soleOutputFloor).
+    const exact = await walletAt({ h, coins: [mkCoin(POST.fee, 18), mkCoin(5_000, 19)], tipHeight });
+    const re = await exact.w.propose(POST);
+    check(`(6) ${label}: a post with a coin of exactly the fee and another: both spent, the other back (${re.ok ? "ok" : re.code}; ${outsOf(exact.s).join(", ")})`, re.ok === true && outsOf(exact.s).length === 1 && outsOf(exact.s)[0] === 5_000);
     const small = [mkCoin(FEE / 2, 15), mkCoin(FEE / 2 + 5_000, 16)];
     const m = await walletAt({ h, coins: small, tipHeight });
     const rm = await m.w.consolidate(FEE);

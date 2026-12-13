@@ -8,13 +8,14 @@ import { currentRpc, currentExplorer } from "./popup-state.js";
 import { openPanel } from "./popup-panels.js";
 import { forgetTokenMeta } from "./popup-assets.js";
 import { renderCoinsInfo } from "./popup-coins.js";
+import { paintBinding } from "./popup-binding.js";
 import { render } from "./popup-render.js";
 import { DEFAULT_API, isLoopbackUrl, serverOrigin } from "../core/sources.js";
 import { SERVER_BUTTONS, SERVER_FIELD, TONE_CLASS, hostOf, sentenceOf, type SentenceKey } from "./sentences.js";
 import type { ServerCheck } from "../core/userserver.js";
 import type { ServerStatus } from "../core/wallet.js";
 
-$("btn-settings").addEventListener("click", () => { if (openPanel("settings")) { renderConnectedSites(); renderCoinsInfo(); } });
+$("btn-settings").addEventListener("click", () => { if (openPanel("settings")) { renderConnectedSites(); renderCoinsInfo(); void paintBinding(); } });
 
 // Connected sites: list the origins the user has granted address-visibility to, each
 // with an instant Revoke. Revoking means that origin must prompt again on its next

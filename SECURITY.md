@@ -55,9 +55,10 @@ From a fork height that is named, history rows can be signing input: a payment s
 blocks before the upgrade and not mined before it is kept on its row, its coins, recipients and fee, so that the
 main screen can offer to sign it again. That record is read from the wallet's own storage, so whoever can write the
 browser profile can plant one and have the wallet offer it. It is accepted under the same rule as the rest of the
-profile: such a party controls the computer the wallet runs on. What limits it: only a payment signed for those 30
-blocks is kept, the offer ends about a day (720 blocks) after the upgrade, the offer shows every recipient in full
-with its amount and the fee, and nothing is signed without the user's click on "Sign again".
+profile: such a party controls the computer the wallet runs on. The wallet itself keeps only a payment signed for
+those 30 blocks; a planted record is not held to them. What limits a planted record: the offer ends about a day (720
+blocks) after the upgrade, where "Sign again" also refuses, the offer shows every recipient in full with its amount
+and the fee, and nothing is signed without the user's click on "Sign again".
 
 ## What the wallet trusts the RPC for
 
@@ -786,6 +787,16 @@ proposal's `csd.key ` with a space are other topics to the node, bind nothing, a
 (test/key-record-refused.test.mjs). Wallets up to 0.3.6 sign a proposal in `csd.key` like any other domain, with the
 line that it cannot change CairnX names, tokens or offers.
 
+The one record in `csd.key` the wallet signs is its own, from the popup only (`src/core/binding.ts`; no page method
+reaches it): the kind-2 key of the account's address made from the vault's recovery phrase, its commitment made inside
+the background process and never taken from the popup or a server. A key record counts only when its transaction's
+locktime is K, the height key records count from, so this record carries K: the release's, the one Cairn's machines
+agree on (never one of their servers' answer alone), or, with a node on this computer set as the RPC, that node's
+answer alone; it is the one transaction the signer signs with a locktime other than 0
+(`signer.ts` `signableLocktime`). It is offered from the light client's verified tip at K up to the block before the
+switch-on height, expires about a day after it is signed, and one that expires unmined is made again on the same coins
+while they are unspent, so that at most one of the two is mined.
+
 Which form a payment is signed in is decided by the height of the block it is built for: once the switch-on height H
 is named (by the release, or by the `/rules` record two machines agree on, `src/core/forkrules.ts`), a spend takes
 that next block as the higher of the first server's `/tip` plus 1 and the light client's verified tip plus 1 (that tip
@@ -796,7 +807,7 @@ wrong, within this wallet's own keys: the key state (`src/core/keystate.ts`) tak
 among the answers that count, so one host it asks (a Cairn node, the saved server when asked, an index whose key
 counts) can make an address read as unbound or bound to another commitment by naming a higher tip. The signer then
 signs with the curve key or with a key of this wallet's own phrase whose commitment matches, checked before anything
-is sent; a key it does not make is `KEY_NOT_FOUND`, after a search of 20 keys (about 6 s). Each case ends in a
+is sent; a key it does not make is `KEY_NOT_FOUND`, after a search of 20 keys, which takes seconds. Each case ends in a
 refusal with nothing moved, for as long as that host's answer stands; every spend from H reads the key state again.
 A host that names a commitment one of this wallet's own keys makes (seen in a waiting record or one that does not
 count) gets a new-form payment the network refuses now and may take once the address is bound to that key: the
