@@ -67,6 +67,10 @@ export const MAX_FEE_SOURCES = 512;
  *  stale), the least recently used dropped first: four attempts' fee reads, so a proof that needs up to this many
  *  sources finishes over at most four attempts; one that needs more is refused before any read. */
 export const SOURCE_STORE_MAX = 2048;
+/** The kept sources' estimated memory per SPV source (keptWeight): 2,048 ordinary sources take about 1.5 MiB and 2,048
+ *  of a pool payout's size (80 outputs) about 22 MiB, so this binds only on sources someone made large, where it holds
+ *  the service worker's share at a few tens of MiB instead of the several hundred 2,048 of them would take. */
+export const SOURCE_STORE_BYTES = 32 * 1024 * 1024;
 /** Distinct sources a fee proof reads at a time. */
 const FEE_CHUNK = 16;
 
@@ -81,12 +85,22 @@ export class FeeUnproven extends SourceUnread {
   constructor(message: string, readonly again = true) { super(message); this.name = "FeeUnproven"; }
 }
 
-const stores = new WeakMap<object, Map<string, Tx>>();
+/** A kept source's estimated size in memory: a fixed part and about 128 bytes an input or output without its signature
+ *  area (measured on node: 0.7 KiB for one input and two outputs, 128 KiB for 512 of each), plus its text. */
+const keptWeight = (tx: Tx): number => 400 + 128 * ((tx.inputs?.length ?? 0) + (tx.outputs?.length ?? 0))
+  + (tx.inputs ?? []).reduce((n, i) => n + String(i.scriptSig ?? "").length, 0) + JSON.stringify(tx.app ?? null).length;
+type Store = { txs: Map<string, { tx: Tx; weight: number }>; bytes: number };
+const stores = new WeakMap<object, Store>();
 /** The sources kept for `src`, bound by their recomputed txid. */
-function storeOf(src: object): Map<string, Tx> {
+function storeOf(src: object): Store {
   let kept = stores.get(src);
-  if (!kept) stores.set(src, (kept = new Map()));
+  if (!kept) stores.set(src, (kept = { txs: new Map(), bytes: 0 }));
   return kept;
+}
+/** How many sources are kept for `src` and their estimated bytes (tests and diagnostics). */
+export function keptOf(src: object): { entries: number; bytes: number } {
+  const kept = storeOf(src);
+  return { entries: kept.txs.size, bytes: kept.bytes };
 }
 
 /** One attempt's reader over `src`: its H read once, each distinct source read at most once whoever asks (an author bind
@@ -95,39 +109,54 @@ function storeOf(src: object): Map<string, Tx> {
 export interface ProofReader extends PrevoutReader {
   readonly pqHeight: number | null;
   feeSource(prevTxid: string): Promise<Tx | null>;
-  /** Whether `prevTxid`'s source is kept or already asked in this attempt (no network read for it). */
-  held(prevTxid: string): boolean;
-  /** Fee-proof reads this attempt may still make (provenFees keeps to it). */
-  feeLeft(): number;
+  /** Of `ids`, the sources a fee proof may read now: those kept or already asked, and new ones while the attempt's
+   *  MAX_FEE_SOURCES last, each counted when reserved; `short` counts the rest. */
+  reserve(ids: readonly string[]): { take: string[]; short: number };
 }
 export function proofReader<T extends PrevoutReader>(src: T): T & ProofReader {
   const kept = storeOf(src);
   const asked = new Map<string, Promise<Tx | null>>();
-  let counted = 0;
+  const reserved = new Set<string>();
   const keep = (k: string, tx: Tx | null): Tx | null => {
-    if (tx && String(ctxid(tx)).toLowerCase() === k) { // MUTATE_STORE_BOUND
-      kept.delete(k);
-      kept.set(k, tx);
-      if (kept.size > SOURCE_STORE_MAX) kept.delete(kept.keys().next().value!);
+    // Kept without its signature areas: the txid does not commit them, and the author bind and the fee read only the
+    // outputs, so a source new-form areas made 16 KiB is kept at under 1 KiB.
+    const lean = tx ? { ...tx, inputs: (tx.inputs ?? []).map((i) => ({ ...i, scriptSig: "0x" })) } : null; // MUTATE_STORE_LEAN
+    if (lean && String(ctxid(lean)).toLowerCase() === k) { // MUTATE_STORE_BOUND
+      const old = kept.txs.get(k);
+      if (old) { kept.txs.delete(k); kept.bytes -= old.weight; }
+      const weight = keptWeight(lean);
+      kept.txs.set(k, { tx: lean, weight });
+      kept.bytes += weight;
+      for (const [id, e] of kept.txs) { // the least recently used first
+        if (kept.txs.size <= SOURCE_STORE_MAX && kept.bytes <= SOURCE_STORE_BYTES) break; // MUTATE_STORE_BYTES
+        kept.txs.delete(id); kept.bytes -= e.weight;
+      }
     } else asked.delete(k);
     return tx;
   };
-  const read = (t: string, fee: boolean): Promise<Tx | null> => {
+  const read = (t: string): Promise<Tx | null> => {
     const k = String(t).toLowerCase();
-    const hit = kept.get(k);
-    if (hit) { kept.delete(k); kept.set(k, hit); return Promise.resolve(hit); }
+    const hit = kept.txs.get(k);
+    if (hit) { kept.txs.delete(k); kept.txs.set(k, hit); return Promise.resolve(hit.tx); }
     let got = asked.get(k);
-    if (!got) {
-      if (fee) counted++;
-      asked.set(k, (got = src.prevoutTx(t).then((tx) => keep(k, tx), (e: unknown) => { asked.delete(k); throw e; })));
-    }
+    if (!got) asked.set(k, (got = src.prevoutTx(t).then((tx) => keep(k, tx), (e: unknown) => { asked.delete(k); throw e; })));
     return got;
   };
-  const held = (t: string) => kept.has(String(t).toLowerCase()) || asked.has(String(t).toLowerCase());
+  const held = (t: string) => kept.txs.has(String(t).toLowerCase()) || asked.has(String(t).toLowerCase());
+  // Synchronous, so calls that run at once (the closed-offer check's pool) share one budget.
+  const reserve = (ids: readonly string[]): { take: string[]; short: number } => {
+    const take: string[] = [];
+    let short = 0;
+    for (const id of ids) {
+      if (held(id) || reserved.has(id)) take.push(id);
+      else if (reserved.size < MAX_FEE_SOURCES) { reserved.add(id); take.push(id); } // MUTATE_FEE_BUDGET
+      else short++;
+    }
+    return { take, short };
+  };
   // The source's other members (prepare, blockAt, its hosts) are its own, reached through the prototype.
   return Object.create(src, {
-    pqHeight: { value: sourceH(src) }, prevoutTx: { value: (t: string) => read(t, false) }, feeSource: { value: (t: string) => read(t, true) },
-    held: { value: held }, feeLeft: { value: () => MAX_FEE_SOURCES - counted },
+    pqHeight: { value: sourceH(src) }, prevoutTx: { value: read }, feeSource: { value: read }, reserve: { value: reserve },
   }) as T & ProofReader;
 }
 
@@ -144,11 +173,10 @@ export async function provenFees(records: readonly { tx: Tx; height: number }[],
   const inputsOf = (tx: Tx) => (tx.inputs ?? []).map((i) => String(i.prevTxid).toLowerCase());
   const ids = [...new Set(records.flatMap((r) => (fromH(r.height) ? inputsOf(r.tx) : [])))];
   if (ids.length > SOURCE_STORE_MAX) throw new FeeUnproven(`the fees need ${ids.length} source transactions, more than the ${SOURCE_STORE_MAX} the wallet keeps`, false); // MUTATE_STORE_PRECHECK
-  const unread = ids.filter((id) => !proof.held(id)), left = proof.feeLeft(); // MUTATE_FEE_BUDGET
-  const short = unread.length > left;
+  // Reserved before any read, so calls that run at once cannot pass the budget together; as many unread sources as the
+  // attempt has left are read, and the next attempt finds them kept.
+  const { take: order, short } = proof.reserve(ids);
   const sources = new Map<string, Tx>();
-  // Held sources first, then as many unread ones as the attempt has left, which the next attempt finds kept.
-  const order = [...ids.filter((id) => proof.held(id)), ...unread.slice(0, left)];
   for (let i = 0; i < order.length; i += FEE_CHUNK) {
     const chunk = order.slice(i, i + FEE_CHUNK);
     const got = await Promise.all(chunk.map((id) => proof.feeSource(id).catch((e: unknown) => {
@@ -159,7 +187,7 @@ export async function provenFees(records: readonly { tx: Tx; height: number }[],
       sources.set(chunk[n]!, tx);
     });
   }
-  if (short) throw new FeeUnproven(`the fees need ${unread.length} source transactions not yet read, more than this check reads (${MAX_FEE_SOURCES}); the next check continues`, false);
+  if (short > 0) throw new FeeUnproven(`the fees need ${short} more source transactions than this check reads (${MAX_FEE_SOURCES}); the next check continues`, false);
   return records.map(({ tx, height }) => {
     if (!fromH(height)) return undefined;
     try { return feeFromSources(tx, inputsOf(tx).flatMap((id) => sources.get(id) ?? [])); }

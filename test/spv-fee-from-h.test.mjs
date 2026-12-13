@@ -12,16 +12,19 @@
 //       each at most once, and one more is a retry too.
 //   (3) the offer-id lane from H: an offer that paid the minimum proves its seller; one a unit under is refused as not
 //       admitted; one whose fee source is not served is the lane's could-not-read answer (null).
+//   (4) the kept sources: a source is kept without its signature areas; the store keeps within SOURCE_STORE_BYTES; fee
+//       proofs that run at once on one reader share its MAX_FEE_SOURCES.
 // Mutations (each red): MUTATE_FEE_SHORT (an unproven fee not short) -> 2; MUTATE_FEE_BUDGET (no budget) -> 2;
-// the name's events without their fees (withFee returning `ev`) -> 1; the fee proof over input 0's source only -> 2.
+// the name's events without their fees (withFee returning `ev`) -> 1; the fee proof over input 0's source only -> 2;
+// MUTATE_STORE_LEAN, MUTATE_STORE_BYTES and MUTATE_RESERVE_SHARED -> 4.
 // Run: npx tsx test/spv-fee-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { verifyNameUnion } from "../src/core/namespv.ts";
 import { provenOfferPayto } from "../src/core/fillspv.ts";
-import { MAX_FEE_SOURCES, SOURCE_STORE_MAX } from "../src/core/spvbind.ts";
+import { MAX_FEE_SOURCES, SOURCE_STORE_MAX, SOURCE_STORE_BYTES, keptOf, proofReader, provenFees, FeeUnproven } from "../src/core/spvbind.ts";
 import { DEFAULT_API, DEFAULT_RPC } from "../src/core/sources.ts";
-import { feeFromSources, offer, nameRenew, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
+import { feeFromSources, offer, nameRenew, txid as rawTxid, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
 import {
   proposeTx, attestTx, buildNameClaim, buildNameSet, addrFromPriv, rpcTxToTx, ctxid, prevoutFor, world, withPqCoinbase, source, feeOut, pick, mkFetch,
 } from "./_spvrig.ts";
@@ -146,11 +149,14 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   // cannot change the name's verdict, so the proof neither folds them nor reads their fees; the name verifies.
   const strangerKey = "0x" + "c7".repeat(32);
   const pad = [1, 2].map((n) => attestTx({ proposalId: "0x" + String(n).repeat(64), score: 100, priv: strangerKey, extra: many(299) }));
-  const wp = withPqCoinbase(world([{ height: H, tx: claim }, { height: H + 10, tx: nset }, { height: H + 20, tx: pad[0] }, { height: H + 21, tx: pad[1] }]), H);
+  // With them, the stranger's own offer of the name priced in a token: a key that never holds the name, so it does not
+  // make the whole set count.
+  const bogus = proposeTx({ ...pick(offer({ give: { name: NAME }, want: { ticker: "AAA", amount: "5", payto: TARGET } })), priv: strangerKey, extra: many(299) });
+  const wp = withPqCoinbase(world([{ height: H, tx: claim }, { height: H + 10, tx: nset }, { height: H + 20, tx: pad[0] }, { height: H + 21, tx: pad[1] }, { height: H + 22, tx: bogus }]), H);
   asked.length = 0;
   const padded = await verify(wp, H, { prevoutTx: reads(new Set()), served: { [PRIM]: wp.hints, [CLAR]: wp.hints.slice(0, 2) } });
-  check(`an honest name with two padded attests from one server verifies (${padded.verified}, ${padded.addr}; ${asked.length} source reads: the four authors' and the nset's second input)`,
-    owns(padded) && asked.length === 5);
+  check(`an honest name padded by one server with two attests and a stranger's token-priced offer of it verifies (${padded.verified}, ${padded.addr}; ${asked.length} source reads: the five authors' and the nset's second input)`,
+    owns(padded) && asked.length === 6);
 }
 
 console.log("(3) the offer-id lane from H:");
@@ -173,6 +179,43 @@ console.log("(3) the offer-id lane from H:");
   check(`one whose fee source is not served is the could-not-read answer (${JSON.stringify(unread)})`, unread === null);
   const read = await lane(offerAt({ extra: [MIN_P] }));
   check(`and with that source served it proves its seller (${read?.seller})`, read?.seller === SELLER);
+}
+
+console.log("(4) the kept sources and the shared budget:");
+{
+  // A source whose input carries a new-form signature area (7,889 bytes) is kept without it: the txid, the author bind
+  // and the fee read none of it (MUTATE_STORE_LEAN: kept as read, about 16 KiB).
+  const NEW_AREA = "0x01" + "ab".repeat(32) + "cd".repeat(7856);
+  const fat = { version: 1, locktime: 0, inputs: [{ prevTxid: "0x" + "e1".repeat(32), vout: 0, scriptSig: NEW_AREA }], outputs: [{ value: 5, scriptPubkey: A }, { value: 7, scriptPubkey: TARGET }], app: { type: "None" } };
+  const fatId = String(rawTxid(fat)).toLowerCase();
+  const one = { pqHeight: H, prevoutTx: async (t) => (String(t).toLowerCase() === fatId ? fat : null) };
+  const read = await proofReader(one).prevoutTx(fatId);
+  const again = await proofReader(one).prevoutTx(fatId);
+  check(`a source with a new-form signature area is kept without it (${keptOf(one).bytes} bytes kept; served whole the first time, ${String(read.inputs[0].scriptSig).length} chars; the kept copy ${String(again.inputs[0].scriptSig).length})`,
+    keptOf(one).entries === 1 && keptOf(one).bytes < 1024 && read.inputs[0].scriptSig === NEW_AREA && again.inputs[0].scriptSig === "0x" && String(rawTxid(again)).toLowerCase() === fatId);
+
+  // 600 sources of 512 outputs each (about 64 KiB kept apiece): the store keeps them within SOURCE_STORE_BYTES, dropping
+  // the least recently used (MUTATE_STORE_BYTES: all 600 kept, about 38 MiB).
+  const wide = new Map();
+  for (let n = 0; n < 600; n++) {
+    const tx = { version: 1, locktime: 0, inputs: [{ prevTxid: "0x" + n.toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" }], outputs: Array.from({ length: 512 }, () => ({ value: 1, scriptPubkey: A })), app: { type: "None" } };
+    wide.set(String(rawTxid(tx)).toLowerCase(), tx);
+  }
+  const big = { pqHeight: H, prevoutTx: async (t) => wide.get(String(t).toLowerCase()) ?? null };
+  const reader = proofReader(big);
+  for (const id of wide.keys()) await reader.prevoutTx(id);
+  const k = keptOf(big);
+  check(`600 sources of 512 outputs: ${k.entries} kept, ${(k.bytes / 1048576).toFixed(1)} MiB, within ${SOURCE_STORE_BYTES / 1048576} MiB`, k.bytes <= SOURCE_STORE_BYTES && k.entries < 600 && k.entries > 400);
+
+  // Three fee proofs at once on one reader, as the closed-offer check's pool runs them, each needing 400 sources: they
+  // share the attempt's 512 (MUTATE_RESERVE_SHARED: each call its own budget, 1,200 reads).
+  const recs = [1, 2, 3].map(() => proposeTx({ ...pick(nameRenew({ name: NAME })), priv: keyA, extra: Array.from({ length: 399 }, () => 1) }));
+  let reads = 0;
+  const counting = { pqHeight: H, prevoutTx: async (t) => { reads++; return prevoutFor(t); } };
+  const shared = proofReader(counting);
+  const outcomes = await Promise.allSettled(recs.map((t) => provenFees([{ tx: rpcTxToTx(t), height: H }], shared)));
+  check(`three concurrent fee proofs of 400 sources each on one reader: ${reads} reads (${outcomes.map((o) => (o.status === "fulfilled" ? "proven" : o.reason instanceof FeeUnproven ? "retry" : "other")).join(", ")})`,
+    reads <= MAX_FEE_SOURCES && outcomes.some((o) => o.status === "rejected" && o.reason instanceof FeeUnproven && o.reason.again === false));
 }
 
 done("spv-fee-from-h");

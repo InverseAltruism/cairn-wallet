@@ -762,8 +762,10 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
 - From H the name proof folds under the source's H (`folds.ts`) and each event carries the fee its transaction paid,
   proven from the source of every input (`spvbind.ts` `provenFees`): a record under the convention's minimum does not
   count. Only the events that can change the name's owner, address or expiry are folded and fee-proven (`foldScope`:
-  its history, the commits it reveals, its offers, bids, their fclaims, attests and its sellers' cancels), so records a
-  server adds beside them cost no fee read (test/name-fold-scope.test.mjs). The fee reads are bounded per lookup: one
+  its history, the commits it reveals, its offers by keys that can hold it, bids, their fclaims, attests and its
+  sellers' cancels; the whole scoped set when such an offer is priced in a token or open to any taker, whose fill
+  depends on balances or reservations outside the name), so records a server adds beside them cost no fee read
+  (test/name-fold-scope.test.mjs). The fee reads are bounded per lookup: one
   reader for all of the lookup's proofs, each source read once, at most `MAX_FEE_SOURCES` (512) network reads for
   fees, the sources kept by txid on the SPV source (2,048) for the next lookup. A lookup short on that budget is not
   run again for its other servers, so it makes at most 256 block reads, 256 author reads and 512 fee reads (1,024

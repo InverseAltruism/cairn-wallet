@@ -296,7 +296,8 @@ await test("from H, a fill whose fee source no host serves is a retry, not a cou
 // here. Fee reads an attempt makes are capped (spvbind.ts MAX_FEE_SOURCES) and the sources it read are kept for the
 // next attempt. RED-FIRST: every scanned ocancel folded (MUTATE_LANE_OCANCEL) -> the first; no source kept -> the
 // second's second attempt; the eager fee batch removed -> the third (verifyFillSpv refuses instead of a retry); a
-// candidate fill whose first input is unread read as no event (MUTATE_UNREAD_RETRY) -> the fourth.
+// candidate fill whose first input is unread read as no event (MUTATE_UNREAD_RETRY) -> the fourth and fifth; its offer
+// proven without that check -> the fifth.
 const many = (n) => Array.from({ length: n }, () => 1);
 const strangerTx = (tx, at) => ({ tx, at });
 const withExtra = (s, extra) => { for (const { tx, at } of extra) (s.blocks.get(at) ?? s.blocks.set(at, []).get(at)).push(tx); return s; };
@@ -332,6 +333,16 @@ await test("from H, a prior fill whose first input's source no host serves is a 
   const s = fourBuys();
   const hide = new Set((s.blocks.get(H_F) ?? []).slice(0, 1).map((tx) => String(tx.inputs[0].prev_txid).toLowerCase()));
   await assert.rejects(fourthAt(fromHSource(s, hide), s), (e) => e instanceof SourceUnread);
+  const r = await fillEndToEnd(s, fromHSource(s, hide));
+  assert.equal(r.r?.code, "VERIFY_UNAVAILABLE", String(r.r?.error));
+  assert.equal(r.submits.length, 0);
+});
+
+await test("from H, a prior fill's offer whose first input's source no host serves is a retry, not a count; end to end VERIFY_UNAVAILABLE", async () => {
+  const s = fourBuys();
+  const first = (s.blocks.get(H_OFF) ?? []).find((tx) => ctxid(rpcTxToTx(tx)).toLowerCase() === s.offerIds[0]);
+  const hide = new Set([String(first.inputs[0].prev_txid).toLowerCase()]);
+  await assert.rejects(fourthAt(fromHSource(s, hide), s), (e) => e instanceof SourceUnread && /first input was not read/.test(e.message));
   const r = await fillEndToEnd(s, fromHSource(s, hide));
   assert.equal(r.r?.code, "VERIFY_UNAVAILABLE", String(r.r?.error));
   assert.equal(r.submits.length, 0);

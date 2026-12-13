@@ -312,24 +312,44 @@ export function usedOf(name: string, scoped: readonly ChainEvent[]): string[] {
 }
 
 /** The events of a name's scoped set that can change its owner, address or expiry: usedOf's (its history and the commits
- *  that history reveals) and its market: the offers giving the name, the bids wanting it, the fclaims on those offers,
- *  the attests on those offers, bids and fclaims, and the ocancels of those offers' sellers that name it or no asset.
- *  Only these are folded and fee-proven. Each other event changes none of the three: a token record, a token offer and
- *  its fills, an fclaim or attest on another proposal, the name's profile, a commit no record of the name reveals
- *  (test/name-fold-scope.test.mjs). An offer of the name priced in a token makes a fill depend on token balances, so
- *  then the whole set is kept. */
+ *  that history reveals) and its market: the offers giving the name made by a key that can hold it, the bids wanting it,
+ *  the fclaims on those offers, the attests on those offers, bids and fclaims, and the ocancels of those offers'
+ *  sellers that name it or no asset. Only these are folded and fee-proven. Each other event changes none of the three:
+ *  a token record, a token offer and its fills, an fclaim or attest on another proposal, the name's profile, a commit no
+ *  record of the name reveals, an offer of the name by a key that never holds it (refused) (test/name-fold-scope.test.mjs).
+ *  A sale whose fill depends on state outside the name keeps the whole set: an offer priced in a token (the buyer's
+ *  balance) or open to any taker (the buyer's reservations on other offers, the claim cap). */
 export function foldScope(name: string, scoped: ChainEvent[]): ChainEvent[] {
   const used = new Set(usedOf(name, scoped));
   const recs = new Map(scoped.map((e) => [e, e.kind === "propose" ? parseRecord(e.uri, e.payloadHash) : null] as const));
+  // The keys that can hold the name: its claimers and its history's writers, a transfer's receiver, and from each sale
+  // by such a key its taker, its fillers and its reservations' makers, to a fixed point.
+  const holders = new Set<string>();
+  for (const [e, rec] of recs) {
+    if (e.kind !== "propose" || !rec || !NAME_HISTORY.has(rec.t) || (rec as { name?: unknown }).name !== name || rec.t === "nrenew") continue;
+    holders.add(e.proposer.toLowerCase());
+    if (rec.t === "nxfer") holders.add(String(rec.to).toLowerCase());
+  }
   const offers = new Set<string>(), sellers = new Set<string>(), market = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [e, rec] of recs) {
+      if (e.kind !== "propose" || rec?.t !== "offer" || !isNameGive(rec.give) || rec.give.name !== name || offers.has(e.id) || !holders.has(e.proposer.toLowerCase())) continue; // MUTATE_SCOPE_HOLDERS
+      if ("ticker" in rec.want || rec.taker === undefined) return scoped; // MUTATE_TOKEN_WANT_ALL MUTATE_OPEN_LANE_ALL
+      offers.add(e.id); sellers.add(e.proposer.toLowerCase()); market.add(e.id); holders.add(rec.taker.toLowerCase());
+      grew = true;
+    }
+    for (const [e, rec] of recs) {
+      const on = e.kind === "attest" ? e.proposalId.toLowerCase() : rec?.t === "fclaim" ? String(rec.offer).toLowerCase() : "";
+      const who = e.kind === "attest" ? e.attester : e.proposer;
+      if (offers.has(on) && !holders.has(who.toLowerCase())) { holders.add(who.toLowerCase()); grew = true; }
+    }
+  }
   for (const [e, rec] of recs) {
     if (e.kind !== "propose" || !rec) continue;
-    if (rec.t === "offer" && isNameGive(rec.give) && rec.give.name === name) {
-      if ("ticker" in rec.want) return scoped; // MUTATE_TOKEN_WANT_ALL
-      offers.add(e.id); sellers.add(e.proposer.toLowerCase()); market.add(e.id);
-    } else if (rec.t === "bid" && "name" in rec.want && rec.want.name === name) market.add(e.id);
+    if (rec.t === "bid" && "name" in rec.want && rec.want.name === name) market.add(e.id);
+    if (rec.t === "fclaim" && offers.has(String(rec.offer).toLowerCase())) market.add(e.id);
   }
-  for (const [e, rec] of recs) if (e.kind === "propose" && rec?.t === "fclaim" && offers.has(String(rec.offer).toLowerCase())) market.add(e.id);
   return scoped.filter((e) => {
     if (e.kind === "attest") return market.has(e.proposalId.toLowerCase()); // MUTATE_SCOPE_ATTEST
     if (used.has(e.id) || market.has(e.id)) return true;
