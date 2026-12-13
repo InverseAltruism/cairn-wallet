@@ -159,7 +159,7 @@ function newFormHolds(digest: string, areas: readonly string[], commitment: stri
 /** Whether this wallet may sign `tx` for its locktime: every transaction it builds carries 0, but its own key record,
  *  which carries K. That one exception is opened here, in this function, and nowhere else: `own` is what the binding
  *  flow made (binding.ts), and the transaction must be exactly that record (keyrecord.ts isOwnKeyRecord). */
-export function signableLocktime(tx: Pick<Tx, "locktime" | "app">, own?: OwnKeyRecord): boolean {
+export function signableLocktime(tx: Tx, own?: OwnKeyRecord): boolean {
   return tx.locktime === 0 || (own !== undefined && isOwnKeyRecord(tx, own));
 }
 

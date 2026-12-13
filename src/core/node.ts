@@ -6,7 +6,7 @@
 import { serialize, signSighash, txid as codecTxid, loginDigest, type App, type Tx } from "./csdtx.js";
 import { fmtCsd } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
-import { feeCap, txToNodeJson, settleChange, soleOutputFloor, rulesFeeFloor, MAX_TX_INPUTS, MIN_OUTPUT_VALUE, KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
+import { feeCap, txToNodeJson, settleChange, soleOutputFloor, rulesFeeFloor, MAX_TX_INPUTS, MIN_OUTPUT_VALUE, KEY_RECORD_DOMAIN, KEY_RECORD_URI } from "../vendor/cairnx-spv.js";
 import { firstAnswer, firstAnswerUnless, mainBase, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
 import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
@@ -16,7 +16,7 @@ import { buildAtOf, fromH, AGAIN_KEEP_BLOCKS, AGAIN_OFFER_BLOCKS, ghostSeen, hor
 import { SIGN_FAILED, signTx, signableLocktime, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
 import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
 import { heightOf } from "./chainbound.js";
-import { KEY_RECORD_TEXT, type OwnKeyRecord } from "./keyrecord.js";
+import type { OwnKeyRecord } from "./keyrecord.js";
 
 // Every request here ends at netFetch's timeout (net.ts: 12 s for a read, 20 s for a submit) unless the call names its
 // own, so a node that accepts the connection and never answers reaches the fail-closed paths: get() throws to its
@@ -483,7 +483,7 @@ export function attest(rpc: string, p: { proposalId: unknown; score: number; con
 export function keyRecord(rpc: string, p: { own: OwnKeyRecord; expiresEpoch: number; fee: number; only?: readonly string[] }, key: Spender): Promise<SubmitResult> {
   const badFee = feeTypeRefusal(p.fee);
   if (badFee) return Promise.resolve({ ok: false, ...badFee, sighashMatch: false });
-  const app: App = { type: "Propose", domain: KEY_RECORD_DOMAIN, payloadHash: p.own.commitment, uri: KEY_RECORD_TEXT, expiresEpoch: p.expiresEpoch };
+  const app: App = { type: "Propose", domain: KEY_RECORD_DOMAIN, payloadHash: p.own.commitment, uri: KEY_RECORD_URI, expiresEpoch: p.expiresEpoch };
   return assembleValueTx(rpc, [], p.fee, app, key, { own: p.own, ...(p.only ? { only: new Set(p.only) } : {}) });
 }
 

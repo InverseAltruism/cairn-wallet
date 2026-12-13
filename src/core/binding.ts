@@ -10,8 +10,8 @@ import { opKey } from "./coinverify.js";
 import type { ForkView } from "./forkrules.js";
 import type { KeyState } from "./keystate.js";
 import type { Spender } from "./signer.js";
-import { derivationHolds, keyRecordExpiry, type OwnKeyRecord } from "./keyrecord.js";
-import { epochOf, keyCommitment, KEY_RECORD_DOMAIN, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
+import { derivationHolds, type OwnKeyRecord } from "./keyrecord.js";
+import { epochOf, keyCommitment, keyRecordExpiry, keyRecordTiming, KEY_RECORD_DOMAIN, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
 import { deriveKey, signTxDigest, verifyTxDigest, KIND_ADDRESS } from "../vendor/csd-slh.js";
 
 /** The stored key: per address, the record this wallet sent and has not yet seen 6 deep, or saw so (`done`). */
@@ -63,6 +63,8 @@ const CLOSED = () => refusal("BINDING_CLOSED", "a new key cannot be added for th
 const CHECK_FAILED = () => refusal("BINDING_CHECK_FAILED", "the new key did not pass the wallet's checks; nothing was signed");
 const WAITING = () => refusal("BINDING_WAITING", "a new key for this account is waiting to be mined; nothing was signed");
 const HASH = /^0x[0-9a-f]{64}$/;
+/** Whether a record signed at the tip `tip` binds under K: csd-tx keyRecordTiming of the next block. */
+const bindsAt = (tip: number | null, k: number): tip is number => tip !== null && keyRecordTiming({ height: tip + 1, keyRecordsFrom: k }).ok;
 const obj = (x: unknown): Record<string, unknown> | null => (x !== null && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : null);
 const keptOf = (x: unknown): Kept | null => {
   const e = obj(x);
@@ -122,7 +124,7 @@ export class Bindings {
       return { state: st, h, k, fee: BIND_FEE, least: BIND_LEAST, ...(st === "waiting" && own.unclear ? { unclear: true as const } : {}) };
     }
     if (s?.key.kind === "bound") return { state: "none" };
-    if (tip === null || tip < k) return { state: "closed", why: "below-k", k, host: null };
+    if (!bindsAt(tip, k)) return { state: "closed", why: "below-k", k, host: null };
     if (tip + 1 >= h) return { state: "none" };
     return { state: "offer", h, k, fee: BIND_FEE, least: BIND_LEAST };
   }
@@ -145,7 +147,7 @@ export class Bindings {
     if ("state" in open) return CLOSED();
     const { h, k } = open;
     const tip = await this.io.verifiedTip();
-    if (tip === null || tip < k || tip + 1 >= h) return CLOSED();
+    if (!bindsAt(tip, k) || tip + 1 >= h) return CLOSED();
     // Look first: the account's key state read now, under the pair in use.
     const s = await this.io.keyState(addr, true);
     if (!s || s.key.kind === "unavailable") {
@@ -174,7 +176,7 @@ export class Bindings {
     // The spend's next block is the higher of the server's tip and the light client's tip, plus 1 (signer.ts
     // spendContext); the light client read above may be gone by now (a server change or a lock drops it), leaving the
     // server's tip alone, so both sides of the window are checked again on it.
-    if (at.next === null || at.next <= k || at.next >= h) return CLOSED();
+    if (at.next === null || !bindsAt(at.next - 1, k) || at.next >= h) return CLOSED();
     let only: string[] | undefined;
     if (own && (retry || ownState === "expired")) {
       only = await this.sameInputs(addr, own);

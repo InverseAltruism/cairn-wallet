@@ -13,7 +13,7 @@
 //       the binding's own record with K signs, through signTx and through the engine (node.ts keyRecord), the spender
 //       asked once.
 //   (5) the key record's vector with K 700: 279 bytes, txid and sighash through the wallet's codec and signTx.
-// RED-FIRST: the record's text not checked in isOwnKeyRecord and (4) fails; drop the check in signTx and (1) fails; drop the one in signSubmit and (2) fails (signTx still refuses, but
+// RED-FIRST: isOwnKeyRecord comparing K and the payload alone (not through csd-codec keyRecordCommitment) and (4) fails; drop the check in signTx and (1) fails; drop the one in signSubmit and (2) fails (signTx still refuses, but
 // after the spender derived its key); let signableLocktime take any locktime with a record, or any record with K, and
 // (4) fails.
 // Run: npx tsx test/sign-locktime.test.mjs   (offline)
@@ -24,9 +24,9 @@ import { checker } from "./helpers/check.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
 import { PRIV } from "./helpers/fillworld.mjs";
 import { SIGN_FAILED, curveSigner, signTx, signableLocktime } from "../src/core/signer.ts";
-import { KEY_RECORD_TEXT } from "../src/core/keyrecord.ts";
 import { addrFromPriv, serialize, sighash, txid } from "../src/core/csdtx.ts";
 import { bytesToHex } from "@noble/hashes/utils";
+import { KEY_RECORD_URI } from "../src/vendor/cairnx-spv.js";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
 
@@ -77,7 +77,7 @@ const txAt = (locktime) => ({ version: 1, locktime, app: { type: "None" }, input
 // (4) the key record's exception
 {
   const K = 40_000, mine = "0x" + "5a".repeat(32), theirs = "0x" + "e7".repeat(32);
-  const record = (locktime, payloadHash = mine, domain = "csd.key") => ({ ...txAt(locktime), app: { type: "Propose", domain, payloadHash, uri: KEY_RECORD_TEXT, expiresEpoch: 1357 } });
+  const record = (locktime, payloadHash = mine, domain = "csd.key") => ({ ...txAt(locktime), app: { type: "Propose", domain, payloadHash, uri: KEY_RECORD_URI, expiresEpoch: 1357 } });
   const own = { k: K, commitment: mine };
   const cases = [
     ["a record with K and no record of the binding (a page's path)", record(K), undefined],
@@ -116,7 +116,7 @@ const txAt = (locktime) => ({ version: 1, locktime, app: { type: "None" }, input
   const priv = "0x" + "00".repeat(31) + "01", author = "0x751e76e8199196d454941c45d1b3a323f1433bd6";
   const commitment = "0x1dff318c4115043acd991f5f299e0883fcecc829c526ba24ce55ae8682dffeda";
   const own = { k: 700, commitment };
-  const make = () => ({ version: 1, locktime: 700, app: { type: "Propose", domain: "csd.key", payloadHash: commitment, uri: KEY_RECORD_TEXT, expiresEpoch: 10_000_000 },
+  const make = () => ({ version: 1, locktime: 700, app: { type: "Propose", domain: "csd.key", payloadHash: commitment, uri: KEY_RECORD_URI, expiresEpoch: 10_000_000 },
     inputs: [{ prevTxid: "0x" + "11".repeat(32), vout: 0, scriptSig: "0x" }], outputs: [{ value: 75_000_000, scriptPubkey: author }] });
   const tx = make();
   check("(5) the vector's author is the key 1's address", addrFromPriv(priv) === author);
