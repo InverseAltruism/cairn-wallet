@@ -15,12 +15,21 @@ export const histKey = (addr: string) => "txHistory:" + addr;
 // mined; past this an unlisted fill no longer refuses the next one, so a fill that never landed cannot block the offer
 // for good.
 export const OWN_FILL_INDEX_WAIT_MS = 30 * 60_000;
+/** The outputs a send row paid, as a sorted key ("to:value" per output): its `outputs` (a payment to several
+ *  recipients, Wallet.sendMany), else its one recipient and amount; null for a row that names neither. */
+function paidKey(outs: readonly { to?: unknown; value?: unknown }[] | null): string | null {
+  if (!outs || !outs.length) return null;
+  return outs.map((o) => `${String(o?.to).toLowerCase()}:${Number(o?.value)}`).sort().join(",");
+}
+const paidOf = (x: any): string | null =>
+  paidKey(Array.isArray(x?.outputs) ? x.outputs : /^0x[0-9a-fA-F]{40}$/.test(String(x?.to)) ? [{ to: x.to, value: x.amount }] : null);
 /** Whether a send listed before the kept row `kept` in `rows` (a history, newest first; `kept` one of its rows; node.ts
- *  Again) pays its first recipient its amount: the payment was made again by hand, so the kept one is no longer offered
- *  to be signed again (Wallet.notMinedBeforeH). */
+ *  Again) pays the same outputs, every recipient with the same amount: the payment was made again by hand, so the kept
+ *  one is no longer offered to be signed again (Wallet.notMinedBeforeH, signAgain). */
 export function sentAgainAfter(rows: readonly any[], kept: any): boolean {
-  const to = String(kept?.to ?? "").toLowerCase(), i = rows.indexOf(kept);
-  return rows.slice(0, Math.max(0, i)).some((x) => x?.type === "send" && x.txid !== kept?.txid && String(x.to ?? "").toLowerCase() === to && Number(x.amount) === Number(kept?.amount));
+  const want = paidKey(Array.isArray(kept?.again?.outputs) ? kept.again.outputs : null), i = rows.indexOf(kept);
+  if (want === null) return false;
+  return rows.slice(0, Math.max(0, i)).some((x) => x?.type === "send" && x.txid !== kept?.txid && paidOf(x) === want);
 }
 // When this wallet last submitted a row's transaction: its first record (`ts`) or a later submit of the same txid
 // (`resent`). Only recentFillsOf reads it; `ts` stays the first record's time.

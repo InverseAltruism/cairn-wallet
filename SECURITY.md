@@ -51,7 +51,7 @@ under the next vault's key and no session pin. Whoever holds the unlocked vault 
 in session storage while unlocked) can seal headers of their choice that a later restore trusts;
 that party can already spend.
 
-From a fork height that is named, one history row can be signing input: a payment signed for one of the last 30
+From a fork height that is named, history rows can be signing input: a payment signed for one of the last 30
 blocks before the upgrade and not mined before it is kept on its row, its coins, recipients and fee, so that the
 main screen can offer to sign it again. That record is read from the wallet's own storage, so whoever can write the
 browser profile can plant one and have the wallet offer it. It is accepted under the same rule as the rest of the

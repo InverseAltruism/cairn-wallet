@@ -26,11 +26,13 @@
   and a disagreement between Cairn's servers stays as it was (a later read that a server answers decides again). A
   node on this computer is read again after the wallet's background process restarts, where its heights were lost
   until the next unlock. No height is named yet, so nothing changes today.
+- A fill (`fillOffer`, or a token fill through `attest`) whose fee is under 0.05 CSD is refused before signing
+  (`FEE_TOO_LOW`), since CairnX counts no such fill; the node refuses one below H already. The default fee is 0.05 CSD.
 - From the fork height H (none is named in this release, so nothing changes yet) the wallet's own assembly applies the
   network's rules from H: change under 0.0011 CSD is added to the fee instead of kept, a payment under 0.0001 CSD is
   refused (`BAD_OUTPUTS`), a fee under the network's least fee for the signed transaction is refused before it is sent
   (`FEE_TOO_LOW`), and a post, a vote or a merge whose one output would fall under 0.0001 CSD needs more coins or is
-  refused (`INSUFFICIENT`). The send review and the approval window say "From the upgrade, change under 0.0011 CSD is
+  refused (`INSUFFICIENT`); a merge whose coins on the first server fall short of it is made from the other server. The send review and the approval window say "From the upgrade, change under 0.0011 CSD is
   added to the fee." once a height is named, and the history row records the fee signed. Below H every transaction is
   built as before.
 - A payment signed in the form before H for one of the last 30 blocks below it, which the network has not mined when
@@ -40,7 +42,8 @@
   coins, so at most one of the two can be mined; with no change moved it is the same transaction in the new form. A
   new code, `SIGN_AGAIN_REFUSED`, refuses it when the network's height is below the upgrade or cannot be read, or once
   a coin is spent. The offer ends once the copy is sent, once a refusal comes from the payment itself (its coins,
-  outputs or fee), and once a later payment pays its recipient the same amount. Popup-only. The offer is a record in
+  outputs or fee), once a later payment pays the same recipients the same amounts, and once the network is 720 blocks
+  past the upgrade, which "Sign again" also refuses (`SIGN_AGAIN_REFUSED` with the reason `LATE`). Popup-only. The offer is a record in
   the wallet's own storage; `SECURITY.md` states what that allows and what limits it.
 - The vendored csd-sdk bundle takes csd-tx 0.1.29 and with it the change and output-floor rules from H
   (`LEAST_CHANGE`, `settleChange`, `soleOutputFloor`) and csd-codec's `MIN_OUTPUT_VALUE` and `rulesFeeFloor`. Nothing

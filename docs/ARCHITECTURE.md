@@ -461,9 +461,12 @@ tx, in this order:
    to sign it again (`Wallet.notMinedBeforeH`, `node.ts` `signAgain`, every recipient in full), which spends exactly
    those coins and refuses `SIGN_AGAIN_REFUSED` otherwise, so the two copies cannot both be mined. The row stops
    being kept when it is mined, when a copy may have reached a host, when a refusal comes from the payment itself
-   (`againEnds`: its coins, outputs or fee), when a later send pays its first recipient its amount
-   (`history.ts` `sentAgainAfter`), and for every kept row once the tip reaches H + `AGAIN_OFFER_BLOCKS` (720)
-   (test/sign-again.test.mjs). Then `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
+   (`againEnds`: its coins, outputs or fee, or the tip at H + `AGAIN_OFFER_BLOCKS`, 720, checked by `signAgain` too),
+   when a later send pays the same outputs, every recipient with the same amount (`history.ts` `sentAgainAfter`; a
+   send to several recipients keeps them on its row), and for every kept row once the tip reaches H + 720
+   (test/sign-again.test.mjs). From H a merge holds its one output to `soleOutputFloor` in `mergeOnHost`, so a host
+   whose coins leave less after the fee counts as short and the merge is made from the other host
+   (test/merge-floor-hosts.test.mjs). Then `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
    read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear; a node's `code`,
    `duplicate`, `conflict` or `node_price`, decides over its text, test/submit-node-code.test.mjs) and the outcome
    by `decideSubmit`: sent at the first acceptance, else once every host answered (after the main host's refusal the

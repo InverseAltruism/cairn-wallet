@@ -11,6 +11,9 @@
 // lane never checked. The guard REFUSES a non-empty CSD output set on a token fill (a lying resolver/dApp
 // smuggling CSD through a "token" fill the clear-sign renders as token-only).
 //
+// FEE floor: a fill (and a token fill routed through attest) with a fee under MIN_FEE_ATTEST is refused FEE_TOO_LOW
+// with nothing submitted; a fill at exactly it submits. RED-FIRST: drop the floor in txvalidate.ts fillChecks.
+//
 // RED-FIRST: each guard's mutation (source-line removal of its MUTATE_ marker) makes the matching attack
 // SUBMIT. PAIRED HAPPY-PATH: a score-OMITTED fill and a score:100 fill both submit; an honest token fill
 // (outputs:[]) submits (that last one is also covered by fill-token-content.test.mjs).
@@ -19,7 +22,8 @@
 import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { requiredFillOutputs } from "../src/core/cairnx.js";
+import { requiredFillOutputs, CONF_TOKEN_FILL } from "../src/core/cairnx.js";
+import { MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { withWalletMutant } from "./helpers/mutant.mjs";
 
@@ -104,6 +108,25 @@ console.log("XR-1/FL-1 - fill score guard + token-lane CSD-output (N26) guard:\n
   const r = await w.fillOffer({ proposalId: TOID, outputs: [{ to: ATTACKER, value: 5_00000000 }] , tokenQuote: TOK_Q });
   check(`a token fill carrying an ATTACKER CSD output is REFUSED with FILL_UNSAFE (${r?.error})`, r?.ok === false && r?.code === "FILL_UNSAFE" && /token purchase is paid in tokens/i.test(String(r?.error)));
   check("...and nothing was submitted (no CSD smuggled through a token fill)", s.submits.length === 0);
+}
+
+// ── 3. FEE floor: a fill under MIN_FEE_ATTEST (0.05 CSD) is REFUSED at every height (CairnX counts none). ──
+{
+  const { w, addr, s } = await freshWallet("pw-fee-under-123");
+  const r = await w.fillOffer({ proposalId: OID, outputs: csdOuts(addr), fee: MIN_FEE_ATTEST - 1 });
+  check(`a fill with a fee of 0.05 CSD less one base unit is REFUSED with FEE_TOO_LOW (${r?.error})`, r?.ok === false && r?.code === "FEE_TOO_LOW");
+  check("...and nothing was submitted", s.submits.length === 0);
+}
+{
+  const { w, s } = await freshWallet("pw-fee-tok-123");
+  const r = await w.attest({ proposalId: TOID, score: 100, confidence: CONF_TOKEN_FILL, fee: MIN_FEE_ATTEST - 1, tokenQuote: TOK_Q });
+  check(`a token fill through attest with a fee of 0.05 CSD less one base unit is REFUSED with FEE_TOO_LOW (${r?.error})`, r?.ok === false && r?.code === "FEE_TOO_LOW" && s.submits.length === 0);
+}
+{
+  const { w, addr, s } = await freshWallet("pw-fee-at-123");
+  const r = await w.fillOffer({ proposalId: OID, outputs: csdOuts(addr), fee: MIN_FEE_ATTEST });
+  const paid = (s.submits[0]?.tx?.outputs ?? []).reduce((t, o) => t + Number(o.value), 0);
+  check(`a fill with a fee of exactly 0.05 CSD submits, and signs that fee (${r?.error ?? "ok"}; ${coin.coin.value - paid})`, r?.ok === true && s.submits.length === 1 && coin.coin.value - paid === MIN_FEE_ATTEST);
 }
 
 // ── PAIRED HAPPY-PATH (MANDATORY): the exact live-site call shapes still submit. ──

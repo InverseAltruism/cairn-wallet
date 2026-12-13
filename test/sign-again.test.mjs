@@ -11,8 +11,8 @@
 //       and, with no change moved, the same txid; it is signed in the new form and the node's rules take it at H. The
 //       offer is gone after it.
 //   (4) refusals with nothing submitted: the next block below H (SIGN_AGAIN_REFUSED, HEIGHT), no tip read and a held
-//       tip below H - 1 (HEIGHT, not the caution that asks "Send anyway"), a txid not kept; a refusal by height keeps
-//       the offer.
+//       tip below H - 1 (HEIGHT, not the caution that asks "Send anyway"), no tip read and no held tip (HEIGHT), a txid
+//       not kept; a refusal by height keeps the offer.
 //   (5) an address with no key record and a change of 5,000: the old copy is refused from H for its output; the copy
 //       adds the change to the fee (shown in the offer), spends the same coin, takes its own row, and the old row names
 //       it; the node's rules take it.
@@ -24,11 +24,21 @@
 //   (9) a payment is kept only when signed for a block from H - AGAIN_KEEP_BLOCKS (30) to H - 1.
 //  (10) it is offered while the tip is below H + AGAIN_OFFER_BLOCKS (720) and dropped from there.
 //  (11) only a plain payment is kept: a record with a payout signed for H - 1 is not.
+//  (8b) "Sign again" on a band drawn before the payment by hand: refused, nothing signed, no longer kept.
+//  (12) the RPC changed while "Sign again" reads the history: no request to the new RPC, nothing signed, still kept.
+//  (13) a status that could not look (definite false): no offer, still kept.
+//  (14) SUBMIT_DUPLICATE keeps the row kept; SUBMIT_MAYBE_INFLIGHT ends it.
+//  (15) a worker restart on the same storage offers the kept payment and not one ended before; the new worker signs.
+//  (16) a payment to two recipients through the offer and "Sign again"; a later payment of the same outputs in another
+//       order ends the offer, one to the first recipient alone does not.
+//  (17) "Sign again" refuses LATE from the tip at H + 720 and drops the row; at H + 719 it signs.
 // Mutations (each red, run by hand): nothing kept (`keep` false) (1, 2); the offer from the tip at H - 1 (2); the
 // selection not held to the kept coins (`only` ignored) (3); that and the same-coins check removed (3); the height
 // check of signAgain removed (4); the held-height caution passed through (4); againEnds false (7); sentAgainAfter
 // false (8); the keep window removed, or `>` for `>=` (9); the offer window removed (10); the `app.type` check removed
-// (11).
+// (11); the second sentAgainAfter check in signAgain removed (8b); signAgain reading `this.rpc` after its await (12);
+// `definite === true` dropped (13); the duplicate test dropped (14); the outputs compared as the row's summary (16);
+// signAgain's window check removed (17); VERIFY_UNAVAILABLE HEIGHT passed through (4).
 // Run: npx tsx test/sign-again.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -46,7 +56,7 @@ import { AGAIN_KEEP_BLOCKS, AGAIN_OFFER_BLOCKS } from "../src/core/coinverify.ts
 
 const { check, done } = checker("a payment not mined before H, signed again:");
 
-const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20), OTHER = "0x" + "22".repeat(20), FEE = 1_000_000;
+const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20), OTHER = "0x" + "22".repeat(20), FEE = 1_000_000, LOOPBACK = "http://127.0.0.1:8789";
 const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
 const txOf = (j) => ({
   version: j.version, locktime: j.locktime, app: { type: "None" },
@@ -57,17 +67,23 @@ const ins = (j) => j.inputs.map((i) => `${hex(i.prevout.txid)}:${i.prevout.vout}
 
 /** The main host: `st.tip`, `st.coins` (listed), `st.status` (txid -> the status answer), every submit captured. */
 function rig(st) {
-  const submits = [];
+  const submits = [], log = [];
   const fetch = async (url, init) => {
     const u = String(url);
-    if (u.endsWith("/tx/submit")) { submits.push(String(init?.body ?? "")); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
+    log.push(u);
+    if (u.endsWith("/tx/submit")) {
+      submits.push(String(init?.body ?? ""));
+      const a = st.submitAnswer;   // undefined: accepted; else { status, body }
+      return a ? { ok: a.status < 300, status: a.status, json: async () => a.body } : { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+    if (u.startsWith(LOOPBACK) && u.includes("/utxos/")) return { ok: true, status: 200, json: async () => ({ confirmed_balance: 0, utxos: [] }) };
     if (u.includes("/utxos/")) return { ok: true, status: 200, json: async () => ({ confirmed_balance: st.coins.reduce((s, c) => s + c.coin.value, 0), utxos: st.coins.map((c) => c.coin) }) };
     if (/\/tip$/.test(u)) return { ok: true, status: 200, json: async () => ({ height: st.tip }) };
     const m = u.match(/\/tx\/(0x[0-9a-f]{64})\/status$/i);
     if (m) { const a = st.status.get(m[1].toLowerCase()); return a ? { ok: true, status: 200, json: async () => a } : { ok: false, status: 404, json: async () => ({}) }; }
     return txReply(u, st.all) ?? { ok: false, status: 404, json: async () => ({}) };
   };
-  return { fetch, submits };
+  return { fetch, submits, log };
 }
 async function walletOn(st, { h = H, bound = null } = {}) {
   const r = rig(st);
@@ -78,6 +94,7 @@ async function walletOn(st, { h = H, bound = null } = {}) {
   w.nameSpvForTest = { heldTip: () => null };
   w.keyBinding = () => bound;
   const { addr } = await w.restore(PHRASE, "super-secret-pw");
+  r.store = store;
   return { w, r, addr: addr.toLowerCase() };
 }
 function verdict(body, addr, coins, commitment) {
@@ -126,8 +143,13 @@ try {
     const held = await w.signAgain(sent.txid);
     check(`(4) no tip read and a held tip below H - 1: refused HEIGHT, not the held-height caution (${held.code} ${held.reason})`, held.code === "SIGN_AGAIN_REFUSED" && held.reason === "HEIGHT" && r.submits.length === 1);
     w.nameSpvForTest = { heldTip: () => null };
+    const noTip = await w.signAgain(sent.txid);
+    check(`(4) no tip read and no held tip: refused HEIGHT, not the height read's own refusal (${noTip.code} ${noTip.reason})`, noTip.code === "SIGN_AGAIN_REFUSED" && noTip.reason === "HEIGHT" && r.submits.length === 1);
     st.tip = H;
     check("(4) a refusal by height keeps the offer", (await w.notMinedBeforeH()).length === 1);
+    st.status.set(sent.txid.toLowerCase(), { ok: true, state: "unknown", definite: false });
+    check("(13) a status that could not look (definite false): no offer, and the row stays kept", (await w.notMinedBeforeH()).length === 0 && !!(await w.history()).find((x) => x.txid === sent.txid)?.again);
+    st.status.set(sent.txid.toLowerCase(), unknown);
     const none = await w.signAgain("0x" + "77".repeat(32));
     check(`(4) a txid not kept: refused, nothing submitted (${none.code})`, none.code === "SIGN_AGAIN_REFUSED" && r.submits.length === 1);
 
@@ -215,6 +237,127 @@ try {
     const offers = await w.notMinedBeforeH();
     const again = await w.signAgain(sent.txid);
     check(`(8) paid again by hand: no offer, and "Sign again" signs nothing (${byHand.ok ? "ok" : byHand.code}; ${offers.length}; ${again.code}; ${r.submits.length} submits)`, byHand.ok === true && offers.length === 0 && again.ok === false && r.submits.length === 3);
+  }
+
+  // (8b) the same, with "Sign again" clicked on a band drawn before the payment by hand: refused, nothing signed.
+  {
+    const a = mkCoin(300_000_000, 14), big = mkCoin(900_000_000, 15);
+    const st = { tip: H - 2, coins: [a], all: [a, big], status: new Map() };
+    const { w, r } = await walletOn(st);
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    st.tip = H; st.status.set(sent.txid.toLowerCase(), unknown);
+    st.coins = [big, a];
+    await w.send(RCPT, 100_000_000, FEE);
+    st.coins = [a];
+    const again = await w.signAgain(sent.txid);
+    check(`(8b) "Sign again" after the payment by hand, no offer read between: refused, nothing more submitted, no longer kept (${again.code}; ${r.submits.length})`, again.code === "SIGN_AGAIN_REFUSED" && r.submits.length === 2 && !(await w.history()).find((x) => x.txid === sent.txid)?.again);
+  }
+
+  // (12) the RPC changed while "Sign again" reads the history: the copy reads the RPC it began with, not the new one,
+  //      signs nothing there, and the row stays kept.
+  {
+    const a = mkCoin(300_000_000, 16);
+    const st = { tip: H - 2, coins: [a], all: [a], status: new Map() };
+    const { w, r } = await walletOn(st);
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    st.tip = H; st.status.set(sent.txid.toLowerCase(), unknown);
+    const before = r.log.length;
+    const pending = w.signAgain(sent.txid);
+    await w.setRpc(LOOPBACK);
+    const res = await pending;
+    const local = r.log.slice(before).filter((u) => u.startsWith(LOOPBACK));
+    check(`(12) no request to the new RPC (${local.length}: ${local.slice(0, 2).join(", ")}), nothing submitted (${res.code})`, local.length === 0 && r.submits.length === 1 && res.ok === false);
+    check("(12) the row stays kept", !!(await w.history()).find((x) => x.txid === sent.txid)?.again);
+  }
+
+  // (14) a copy a server says it already holds keeps the row; one that may be in flight ends it.
+  {
+    const a = mkCoin(300_000_000, 17);
+    const st = { tip: H - 2, coins: [a], all: [a], status: new Map() };
+    const { w } = await walletOn(st);
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    st.tip = H; st.status.set(sent.txid.toLowerCase(), unknown);
+    st.submitAnswer = { status: 200, body: { ok: false, code: "duplicate", err: "already present" } };
+    const dup = await w.signAgain(sent.txid);
+    check(`(14) SUBMIT_DUPLICATE: the row stays kept (${dup.code})`, dup.code === "SUBMIT_DUPLICATE" && !!(await w.history()).find((x) => x.txid === sent.txid)?.again);
+    st.submitAnswer = { status: 503, body: {} };
+    const maybe = await w.signAgain(sent.txid);
+    check(`(14) SUBMIT_MAYBE_INFLIGHT: no longer kept (${maybe.code})`, maybe.code === "SUBMIT_MAYBE_INFLIGHT" && !(await w.history()).find((x) => x.txid === sent.txid)?.again);
+  }
+
+  // (15) a worker restart on the same storage: the kept payment is offered by the new worker; one dropped stays dropped.
+  {
+    const a = mkCoin(300_000_000, 18), b = mkCoin(200_000_000, 19);
+    const st = { tip: H - 2, coins: [a, b], all: [a, b], status: new Map() };
+    const { w, r } = await walletOn(st);
+    const one = await w.send(RCPT, 100_000_000, FEE);
+    st.coins = [b];
+    const two = await w.send(OTHER, 100_000_000, FEE);
+    st.tip = H; st.status.set(one.txid.toLowerCase(), unknown); st.status.set(two.txid.toLowerCase(), unknown);
+    st.coins = [a];
+    const gone = await w.signAgain(two.txid);
+    const w2 = new Wallet(r.store);
+    w2.forkRules = new ForkRules(r.store, { release: { h: H, k: K } });
+    w2.nameSpvForTest = { heldTip: () => null };
+    w2.keyBinding = () => null;
+    await w2.init();
+    await w2.unlock("super-secret-pw");
+    const offers = await w2.notMinedBeforeH();
+    check(`(15) after a restart: the kept payment is offered, the one ended before the restart is not (${gone.code}; ${offers.map((o) => o.txid.slice(0, 8)).join(",")})`, gone.reason === "COINS" && offers.length === 1 && offers[0].txid === one.txid);
+    const again = await w2.signAgain(one.txid);
+    check(`(15) the new worker signs it again (${again.ok ? "ok" : again.code})`, again.ok === true && again.txid === one.txid);
+  }
+
+  // (16) a payment to two recipients: offered with both, signed again with the same outputs; a later payment of the
+  //      same outputs in another order ends the offer, a later payment to the first recipient alone does not.
+  {
+    const a = mkCoin(300_000_000, 20), big = mkCoin(900_000_000, 21);
+    const st = { tip: H - 2, coins: [a], all: [a, big], status: new Map() };
+    const { w, r } = await walletOn(st);
+    const outs = [{ to: RCPT, value: 100_000_000 }, { to: OTHER, value: 50_000_000 }];
+    const sent = await w.sendMany({ outputs: outs, fee: FEE });
+    st.tip = H; st.status.set(sent.txid.toLowerCase(), unknown);
+    const offers = await w.notMinedBeforeH();
+    check(`(16) offered with both recipients (${JSON.stringify(offers[0]?.outputs)})`, offers.length === 1 && JSON.stringify(offers[0].outputs) === JSON.stringify(outs));
+    st.coins = [big, a];
+    await w.send(RCPT, 100_000_000, FEE);
+    check("(16) a later payment to the first recipient alone keeps the offer", (await w.notMinedBeforeH()).length === 1);
+    st.coins = [a];
+    const again = await w.signAgain(sent.txid);
+    const copy = r.submits.at(-1) ? JSON.parse(r.submits.at(-1)).tx : null;
+    check(`(16) signed again: the same txid and both outputs (${again.ok ? "ok" : again.code})`, again.ok === true && again.txid === sent.txid && copy?.outputs.length === 3);
+    const b = mkCoin(300_000_000, 22), big2 = mkCoin(900_000_000, 23);
+    const sb = { tip: H - 2, coins: [b], all: [b, big2], status: new Map() };
+    const wb = await walletOn(sb);
+    const kept = await wb.w.sendMany({ outputs: outs, fee: FEE });
+    sb.tip = H; sb.status.set(kept.txid.toLowerCase(), unknown);
+    sb.coins = [big2, b];
+    await wb.w.sendMany({ outputs: [{ to: RCPT, value: 120_000_000 }, { to: OTHER, value: 30_000_000 }], fee: FEE });
+    check("(16) a later payment to the same two recipients with other amounts, the same total, keeps the offer", (await wb.w.notMinedBeforeH()).length === 1);
+    sb.coins = [big2, b];
+    await wb.w.sendMany({ outputs: [outs[1], outs[0]], fee: FEE });
+    check("(16) a later payment of the same two outputs in another order ends the offer", (await wb.w.notMinedBeforeH()).length === 0);
+  }
+
+  // (17) "Sign again" itself holds the offer's end: from the tip at H + 720 it is refused LATE and no longer kept; at
+  //      H + 719 it signs.
+  {
+    const a = mkCoin(300_000_000, 24);
+    const st = { tip: H - 2, coins: [a], all: [a], status: new Map() };
+    const { w, r } = await walletOn(st);
+    const sent = await w.send(RCPT, 100_000_000, FEE);
+    st.status.set(sent.txid.toLowerCase(), unknown);
+    st.tip = H + AGAIN_OFFER_BLOCKS;
+    const late = await w.signAgain(sent.txid);
+    check(`(17) at H + 720: refused LATE, nothing submitted, no longer kept (${late.code} ${late.reason})`, late.code === "SIGN_AGAIN_REFUSED" && late.reason === "LATE" && r.submits.length === 1 && !(await w.history())[0]?.again);
+    const b = mkCoin(300_000_000, 25);
+    const sb = { tip: H - 2, coins: [b], all: [b], status: new Map() };
+    const wb = await walletOn(sb);
+    const kept = await wb.w.send(RCPT, 100_000_000, FEE);
+    sb.status.set(kept.txid.toLowerCase(), unknown);
+    sb.tip = H + AGAIN_OFFER_BLOCKS - 1;
+    const ok = await wb.w.signAgain(kept.txid);
+    check(`(17) at H + 719: signed again (${ok.ok ? "ok" : ok.code})`, ok.ok === true && wb.r.submits.length === 2);
   }
 
   // (9) only a payment signed for a block from H - AGAIN_KEEP_BLOCKS to H - 1 is kept.

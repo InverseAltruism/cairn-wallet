@@ -6,8 +6,11 @@
 //       [AGAIN_UNBOUND]; a refused copy reads its own line ([AGAIN_COINS]).
 //   (2) the send review shows [FEE_FOLD] while the wallet names a fork height and not without one; the approval
 //       window's cost block does the same for a request that pays CSD out and not for one that pays nothing out.
-// RED-FIRST: renderAgain not called from render() (1); the band showing the first recipient cut and the sum (1);
-// foldNote ignoring the height (2).
+//   (3) an account switch empties the band at once, and a read for the account left that answers after the switch
+//       paints nothing.
+// RED-FIRST: renderAgain not called from render() (1); the band showing the first recipient cut and the sum (1); the
+// line without its Details (1); foldNote ignoring the height (2); clearAgain not called at a switch (3); the
+// viewCurrent check after the read removed (3).
 // Run: npx tsx test/sign-again-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -19,10 +22,13 @@ const { byId } = installFakeDom({ autoCreate: true });
 const ME = "0x" + "ab".repeat(20), RCPT = "0x" + "31".repeat(20), RCPT2 = "0x" + "4c".repeat(20), TXID = "0x" + "7e".repeat(32), H = 50_000;
 let offers = [{ txid: TXID, outputs: [{ to: RCPT, value: 400_000_000 }, { to: RCPT2, value: 150_000_000 }], fee: 1_005_000, bound: true }];
 let pqHeight = H;
+const ME2 = "0x" + "cd".repeat(20);
+let me = ME, slow = null;
+const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 const asked = [];
 let answer = { ok: true, txid: TXID, sighashMatch: true };
 const h = {
-  status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true, pqHeight }),
+  status: () => ({ hasVault: true, unlocked: true, addr: me, accounts: [{ label: "A1", addr: ME }, { label: "A2", addr: ME2 }], active: me === ME ? 0 : 1, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true, pqHeight }),
   balance: () => ({ confirmed: 100e8, utxos: [] }),
   pendingMerge: () => ({ pending: false, amount: 0, maybe: false }),
   cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }),
@@ -33,7 +39,7 @@ const h = {
   sealedClaims: () => [],
   defaultsNotice: () => null,
   hostsOff: () => false,
-  notMinedBeforeH: () => offers,
+  notMinedBeforeH: () => (slow ? slow.promise : offers),
   signAgain: (txid) => { asked.push(txid); offers = []; return answer; },
 };
 const { calls } = installBridge(h);
@@ -45,6 +51,7 @@ await flush();
 const band = byId("again");
 check(`(1) the offer shows [AGAIN] and the fee (${band.innerHTML.slice(0, 120)})`, band.hidden === false && band.innerHTML.includes(SENTENCES.AGAIN.text) && band.innerHTML.includes("0.01005 CSD"));
 const shown = (to, amount) => band.innerHTML.includes(`${amount} to <code class="addr">${groupedAddr(to)}</code>`);
+check("(1) the line's Details shown, as the popup's other sentences show theirs", band.innerHTML.includes(SENTENCES.AGAIN.details) && band.innerHTML.includes("<details"));
 check("(1) every recipient in full with its own amount", shown(RCPT, "4 CSD") && shown(RCPT2, "1.5 CSD") && !band.innerHTML.includes("5.5 CSD"));
 check("(1) nothing signed before the click", !calls.includes("signAgain") && asked.length === 0);
 const btn = band.querySelectorAll("[data-again]")[0];
@@ -85,4 +92,27 @@ const post = { method: "propose", params: { domain: "cairn.post", payloadHash: "
 check("(2) the approval's cost block for a send names it while H is named", costBlock(send, H).includes("change under 0.0011 CSD is added to the fee"));
 check("(2) not without a named height", !costBlock(send, null).includes("is added to the fee"));
 check("(2) not for a request that pays nothing out", !costBlock(post, H).includes("is added to the fee"));
+
+// (3) an account switch: the band of the account left goes at once, and a read for it that answers after the switch
+//     paints nothing.
+offers = [{ txid: TXID, outputs: [{ to: RCPT, value: 1e8 }], fee: 1e6, bound: false }];
+await renderAgain(); await flush();
+check("(3) the band shown for the first account", band.hidden === false);
+slow = deferred();
+me = ME2;
+await render(); await flush();
+check(`(3) after the switch the band is empty while the new account's read waits (${band.hidden}, ${band.innerHTML.length})`, band.hidden === true && band.innerHTML === "");
+slow.resolve([]); await flush();
+slow = deferred();
+me = ME;
+await render(); await flush();
+const late = renderAgain();
+me = ME2;
+const later = slow;
+slow = null;
+offers = [];
+await render(); await flush();
+later.resolve([{ txid: TXID, outputs: [{ to: RCPT, value: 1e8 }], fee: 1e6, bound: false }]);
+await late; await flush();
+check(`(3) a read for the first account answering after the switch paints nothing (${band.hidden}, ${band.innerHTML.length})`, band.hidden === true && band.innerHTML === "");
 done();

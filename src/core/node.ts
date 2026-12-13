@@ -12,7 +12,7 @@ import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
-import { buildAtOf, fromH, AGAIN_KEEP_BLOCKS, ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
+import { buildAtOf, fromH, AGAIN_KEEP_BLOCKS, AGAIN_OFFER_BLOCKS, ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
 import { SIGN_FAILED, signTx, signableLocktime, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
 import { attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE } from "./txvalidate.js";
 import { heightOf } from "./chainbound.js";
@@ -202,7 +202,7 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
 // host answered "accepted" or "already present") are internal; background.ts strips them before a result reaches a page.
 // So is `again`: a plain payment signed in the form before H while H is named, kept for signAgain. `fee`: the fee signed
 // where it is not the fee asked (from H, change under csd-tx LEAST_CHANGE added to it).
-export interface SubmitResult { ok: boolean; txid?: string; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"] | "COINS"; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number; again?: Again }
+export interface SubmitResult { ok: boolean; txid?: string; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"] | "COINS" | "LATE"; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number; again?: Again }
 
 /** A plain payment kept to be signed again from H (signAgain): its coins (opKey) and their verified total, its outputs
  *  as asked, its fee as asked, and H as it was named when it was signed. */
@@ -379,6 +379,7 @@ async function assembleValueTx(
 const sameCoins = (sv: { inputs: SelectedInput[]; total: number }, again: { inputs: ReadonlySet<string>; total: number }): boolean =>
   sv.total === again.total && sv.inputs.length === again.inputs.size && sv.inputs.every((i) => again.inputs.has(opKey(i.txid, i.vout)));
 const AGAIN_COINS = { code: "SIGN_AGAIN_REFUSED", reason: "COINS" as const, error: "this payment's coins are spent or no longer listed as they were, so it cannot be signed again; nothing was signed" };
+const AGAIN_LATE = { code: "SIGN_AGAIN_REFUSED", reason: "LATE" as const, error: "the network has passed the end of the window for signing this payment again; nothing was signed" };
 const AGAIN_HEIGHT = { code: "SIGN_AGAIN_REFUSED", reason: "HEIGHT" as const, error: "the network's height read now is below the upgrade height or could not be read, so this payment is not signed again; nothing was signed" };
 // The refusals of signAgain that come from the kept payment itself (its coins, outputs or fee), which no later attempt
 // changes; any other (a read that failed, the height, the key, a lock, a server's answer) may pass later.
@@ -386,7 +387,7 @@ const OF_THE_PAYMENT: ReadonlySet<string> = new Set(["BAD_OUTPUTS", "BAD_FEE", "
 /** Whether `r`, an answer of signAgain, is a refusal a later attempt would meet again (test/sign-again.test.mjs (7)). */
 export function againEnds(r: SubmitResult): boolean {
   if (r.ok || r.txid) return false;
-  return (r.code === "SIGN_AGAIN_REFUSED" && r.reason === "COINS") || OF_THE_PAYMENT.has(String(r.code));
+  return (r.code === "SIGN_AGAIN_REFUSED" && (r.reason === "COINS" || r.reason === "LATE")) || OF_THE_PAYMENT.has(String(r.code));
 }
 
 /** The fee signAgain signs for `again` with the next block at or above H: the fee asked, with change under csd-tx
@@ -412,9 +413,13 @@ export async function signAgain(rpc: string, again: Again, key: Spender): Promis
   if (!Number.isSafeInteger(again.total) || !(again.total > 0) || coins.size !== again.inputs.length || coins.size > MAX_TX_INPUTS)
     return { ok: false, ...AGAIN_COINS, sighashMatch: false };
   const at = await spendAtOf(rpc, key);
-  // A held tip below H - 1 with no tip read (HEIGHT_UNCONFIRMED) cannot put the next block at H: no caution to answer.
-  if ("code" in at) return { ok: false, ...(at.code === "HEIGHT_UNCONFIRMED" ? AGAIN_HEIGHT : at), sighashMatch: false };
+  // No height read (VERIFY_UNAVAILABLE, HEIGHT), or a held tip below H - 1 (HEIGHT_UNCONFIRMED): the next block is not
+  // known to be at H, and there is no caution to answer.
+  const noHeight = "code" in at && (at.code === "HEIGHT_UNCONFIRMED" || (at.code === "VERIFY_UNAVAILABLE" && at.reason === "HEIGHT"));
+  if ("code" in at) return { ok: false, ...(noHeight ? AGAIN_HEIGHT : at), sighashMatch: false };
   if (!fromH(at)) return { ok: false, ...AGAIN_HEIGHT, sighashMatch: false };
+  // The offer's window (coinverify.ts AGAIN_OFFER_BLOCKS): the tip below H + 720, so the next block at most H + 720.
+  if (at.h !== null && at.next !== null && at.next > at.h + AGAIN_OFFER_BLOCKS) return { ok: false, ...AGAIN_LATE, sighashMatch: false };
   return assembleValueTx(rpc, chk.outputs, again.fee, { type: "None" }, { addr: key.addr, context: async () => at, signing: (a) => key.signing(a) }, { again: { inputs: coins, total: again.total } });
 }
 /** The spend's next block and H (Spender.context) with the RPC's tip, for a spend, the merge, Max and the merge's
@@ -535,9 +540,6 @@ export async function consolidate(rpc: string, p: { fee: number }, key: string |
   // preview shows. No honest merge approaches it (the popup hardcodes 0.01 CSD).
   const propCap = feeCap(total);
   if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
-  // From H the merged coin is the transaction's one output, held to the output floor (csd-tx soleOutputFloor).
-  if (fromH(at) && total - fee < soleOutputFloor(buildAtOf(at)))
-    return { ok: false, error: `the coins this merge takes leave ${fmtCsd(Math.max(0, total - fee))} after the fee, under the network's least output of ${fmtCsd(soleOutputFloor(buildAtOf(at)))}; nothing was signed`, sighashMatch: false, code: "INSUFFICIENT" };
   const r = await signSubmit(rpc, spender, at, pool, [{ value: total - fee, scriptPubkey: addr }], { type: "None" }, undefined, fromH(at) ? fee : undefined);
   return { ...r, merged: pool.length, remaining, truncated, total };
 }
@@ -563,9 +565,10 @@ function mergePreviewOf({ utxos, truncated }: Balance, fee: number, at: SpendAt)
 export async function consolidatePreview(rpc: string, addr: string, fee: number, forMerge = false, at: Promise<SpendAt | SignRefusal> = Promise.resolve(NO_H)): Promise<MergePreview> {
   const spendAt = at.then((a) => ("code" in a ? NO_H : a));
   try {
-    const read = async (h: string, stop?: AbortSignal) => { const [b, a] = await Promise.all([balanceAt(h, addr, stop), spendAt]); return { b, preview: mergePreviewOf(b, fee, a) }; };
+    // `floor`: the least the merged coin holds at the merge's height (csd-tx soleOutputFloor), as mergeOnHost holds it
+    const read = async (h: string, stop?: AbortSignal) => { const [b, a] = await Promise.all([balanceAt(h, addr, stop), spendAt]); return { b, preview: mergePreviewOf(b, fee, a), floor: soleOutputFloor(buildAtOf(a)) }; };
     if (!forMerge) return (await firstAnswer(rpc, read, accountOrder())).value.preview;
-    const merges = ({ preview: m }: { preview: MergePreview }) => m.ok && Number(m.coins) >= 2 && Number(m.out) > 0;
+    const merges = ({ preview: m, floor }: { preview: MergePreview; floor: number }) => m.ok && Number(m.coins) >= 2 && Number(m.out) >= floor;
     return (await firstAnswerUnless(rpc, read, merges, HEDGE_MS, accountOrder(), (f, stop) => othersMayServe(rpc, addr, { host: f.host, value: f.value.b }, stop))).value.preview;
   } catch { return { ok: false, error: "node unreachable" }; }
 }

@@ -3,7 +3,7 @@
 // coin lists and runs a spend across the hosts on these.
 import { txid as codecTxid, type App, type Tx } from "./csdtx.js";
 import { fmtCsd } from "./cairnx.js";
-import { selectInputs, strip0x, MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
+import { selectInputs, soleOutputFloor, strip0x, MAX_TX_INPUTS } from "../vendor/cairnx-spv.js";
 import { askHosts, replyOfError, type HostReply } from "./hosts.js";
 import { first as accountOrder, routeOf, DEFAULT_RPC, RPC_PATH } from "./sources.js";
 import { foregroundFetch } from "./netgate.js";
@@ -485,8 +485,11 @@ export async function mergeOnHost(host: string, utxos: any[], fee: number, verif
       for (const g of ver.ghosts) { const k = opKey(g.txid, g.vout); exclude.add(k); rememberSkip(ghostSeen, host, k, now); }
       continue;
     }
-    const outValue = ver.total - fee; // ver.total is CHAIN-VERIFIED and safe-integer-guarded by the fold
-    if (!(outValue > 0)) return { error: "these coins are too small to cover the fee: nothing to gain by merging them", code: "INSUFFICIENT" };
+    // ver.total is CHAIN-VERIFIED and safe-integer-guarded by the fold. The merged coin is the transaction's one output:
+    // at least 1 below H, csd-codec MIN_OUTPUT_VALUE from H (csd-tx soleOutputFloor), so a short list from one host is
+    // refused here and the merge is made again from the other host (node.ts consolidate).
+    const outValue = ver.total - fee;
+    if (outValue < soleOutputFloor(buildAtOf(at))) return { error: "these coins are too small to cover the fee and the least output the network takes: nothing to gain by merging them", code: "INSUFFICIENT" };
     return { pool, total: ver.total, remaining: spendableCoins(utxos, exclude, at).length - pool.length };
   }
   let skipped = 0, skippedValue = 0;

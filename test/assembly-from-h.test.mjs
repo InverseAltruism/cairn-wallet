@@ -13,9 +13,17 @@
 //   (6) below H and with H null the same calls submit what they submit today: the change of 5,000 stays an output,
 //       the fee of 5,000 and the 9,999 payment are signed, the record and the merge with 5,000 left are signed, and the
 //       send's bytes with the next block at H - 1 are those with H null.
+//   (7) the next block exactly at H: the rules from H apply.
+//   (8) the rules' floor of the signed bytes on the popup's call: a 74-input transaction over 10,000 bytes, its fee one
+//       under its size refused, its fee at its size signed.
+//   (9) a merge's fee under the rules' floor from H refused; below H signed.
+//  (10) stranded change (under the output floor, past the cap once added to the fee) refused FEE_CAP; change of
+//       15,000 there kept as an output.
 // Mutations (each red, run by hand): settleChange not applied (1); the output floor check removed (2); the fee floor
 // check removed (3); the sole output's floor left out of the selection's need (4); the merge's floor check removed (5);
-// the rules from H applied below H (`fromH` true whenever H is named) (6).
+// the rules from H applied below H (`fromH` true whenever H is named) (6); `next > h` in assembleValueTx (7); the floor
+// of the unsigned bytes, a fixed 10,000, or `<=` (8); the merge's fee not held to the floor (9); stranded change
+// signed (10).
 // Run: npx tsx test/assembly-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -28,6 +36,7 @@ import { ForkRules } from "../src/core/forkrules.ts";
 import { seedOf } from "../src/core/account.ts";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
+import { serialize } from "../src/core/csdtx.ts";
 import { deriveKey, verifyTx, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment, LEAST_CHANGE, MIN_OUTPUT_VALUE } from "../src/vendor/cairnx-spv.js";
 
@@ -149,6 +158,61 @@ try {
     const b = await walletAt({ h: H, coins: big, tipHeight: H });
     const rb = await b.w.consolidate(FEE);
     check(`(5) a merge leaving the output floor, from H: signed, and the node's rules take it (${rb.ok ? "ok" : rb.code}; ${nodeVerdict(b.s, b.addr, big, H + 1).code ?? "ok"})`, rb.ok === true && nodeVerdict(b.s, b.addr, big, H + 1).ok === true);
+  }
+
+  // (7) the next block exactly at H (the server's tip at H - 1): the rules from H apply.
+  {
+    const coins = [mkCoin(COIN, 30)];
+    const { w, s, addr } = await walletAt({ h: H, coins, tipHeight: H - 1 });
+    const r = await w.send(RCPT, COIN - FEE - 5_000, FEE);
+    const v = nodeVerdict(s, addr, coins, H);
+    check(`(7) the next block H: the change of 5,000 added to the fee, and the node's rules take it at H (${r.ok ? "ok" : r.code}; ${outsOf(s).join(", ")}; ${v.ok ? "ok" : v.code})`, r.ok === true && outsOf(s).length === 1 && v.ok === true);
+    const p = await walletAt({ h: H, coins, tipHeight: H - 1 });
+    const rp = await p.w.send(RCPT, MIN_OUTPUT_VALUE - 1, FEE);
+    check(`(7) the next block H: a payment of ${MIN_OUTPUT_VALUE - 1} refused BAD_OUTPUTS, nothing submitted (${rp.code})`, rp.code === "BAD_OUTPUTS" && p.s.submits.length === 0);
+  }
+
+  // (8) the rules' floor of the signed bytes, on the popup's call (Wallet.send): a transaction of 74 inputs, over 10,000
+  //     bytes once signed, so its floor is its size; the fee one under it is refused with nothing submitted, the fee at
+  //     it is signed and the node's rules take it.
+  {
+    const coins = Array.from({ length: 75 }, (_, i) => mkCoin(1_000_000, 40 + i));
+    const probe = await walletAt({ h: H, coins, tipHeight: H });
+    const rp = await probe.w.send(RCPT, 73_000_000, 20_000);
+    const bytes = bodyOf(probe.s) ? serialize(txOf(bodyOf(probe.s))).length : 0;
+    check(`(8) the signed transaction is ${bytes} bytes, over 10,000, with ${bodyOf(probe.s)?.inputs.length} inputs (${rp.ok ? "ok" : rp.code})`, rp.ok === true && bytes > 10_000);
+    const low = await walletAt({ h: H, coins, tipHeight: H });
+    const rl = await low.w.send(RCPT, 73_000_000, bytes - 1);
+    check(`(8) a fee of ${bytes - 1}: FEE_TOO_LOW, nothing submitted (${rl.code})`, rl.ok === false && rl.code === "FEE_TOO_LOW" && low.s.submits.length === 0);
+    const at = await walletAt({ h: H, coins, tipHeight: H });
+    const ra = await at.w.send(RCPT, 73_000_000, bytes);
+    const signed = bodyOf(at.s) ? serialize(txOf(bodyOf(at.s))).length : 0;
+    const v = nodeVerdict(at.s, at.addr, coins, H + 1);
+    check(`(8) a fee of ${bytes}: signed at ${signed} bytes, and the node's rules take it (${ra.ok ? "ok" : ra.code}; ${v.ok ? "ok" : v.code})`, ra.ok === true && signed === bytes && v.ok === true);
+  }
+
+  // (9) a merge's fee under the rules' floor from H: refused with nothing submitted; below H it is signed.
+  {
+    const coins = [mkCoin(FEE, 31), mkCoin(FEE, 32)];
+    const { w, s } = await walletAt({ h: H, coins, tipHeight: H });
+    const r = await w.consolidate(5_000);
+    check(`(9) a merge's fee of 5,000 from H: FEE_TOO_LOW, nothing submitted (${r.code})`, r.ok === false && r.code === "FEE_TOO_LOW" && s.submits.length === 0);
+    const b = await walletAt({ h: H, coins, tipHeight: H - 2 });
+    const rb = await b.w.consolidate(5_000);
+    check(`(9) the same merge below H: signed (${rb.ok ? "ok" : rb.code})`, rb.ok === true && b.s.submits.length === 1);
+  }
+
+  // (10) change under the output floor that, added to the fee, passes the fee cap (10% of the coins, at least 1 CSD):
+  //      FEE_CAP with the cap, nothing submitted; change of 15,000 there stays an output and is signed.
+  {
+    const coins = [mkCoin(COIN, 33)];
+    const fee = 100_000_000 - 100;
+    const { w, s } = await walletAt({ h: H, coins, tipHeight: H });
+    const r = await w.send(RCPT, COIN - fee - 5_000, fee);
+    check(`(10) change of 5,000 past the cap: FEE_CAP with the cap, nothing submitted (${r.code}, ${r.feeCap})`, r.ok === false && r.code === "FEE_CAP" && r.feeCap === 100_000_000 && s.submits.length === 0);
+    const k = await walletAt({ h: H, coins, tipHeight: H });
+    const rk = await k.w.send(RCPT, COIN - fee - 15_000, fee);
+    check(`(10) change of 15,000 there: kept as an output (${rk.ok ? "ok" : rk.code}; ${outsOf(k.s).join(", ")})`, rk.ok === true && outsOf(k.s)[1] === 15_000);
   }
 
   // (6) below H and with H null: as today.

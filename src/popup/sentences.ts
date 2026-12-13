@@ -105,6 +105,7 @@ export const SENTENCES = {
   AGAIN_UNBOUND: { text: "This payment was not mined before the upgrade. Sign the same payment again?", tone: "amber", details: "The copy spends the same coins, so at most one of the two can ever be mined. Change too small to keep is added to the fee shown." },
   AGAIN_COINS: { text: "This payment's coins can no longer be used for it, so nothing was signed. To pay, send it again.", tone: "red", details: "SIGN_AGAIN_REFUSED: a coin the payment spent is spent, pending, not listed, or a mining reward that must wait longer after the upgrade." },
   AGAIN_HEIGHT: { text: "Could not confirm that the upgrade has started, so nothing was signed. Try again in a few minutes.", tone: "grey", details: "SIGN_AGAIN_REFUSED: the copy is signed in the rules from the upgrade, and the network's height read now is below it or could not be read." },
+  AGAIN_LATE: { text: "This payment is too old to sign again, so nothing was signed. To pay, send it again.", tone: "grey", details: "SIGN_AGAIN_REFUSED: a payment not mined before the upgrade is offered for about a day after it (720 blocks)." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
@@ -166,7 +167,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
   if (code === "KEY_NOT_FOUND" && reason === "NO_PHRASE") return "SIGN_KEY_NO_PHRASE";
-  if (code === "SIGN_AGAIN_REFUSED") return reason === "COINS" ? "AGAIN_COINS" : reason === "HEIGHT" ? "AGAIN_HEIGHT" : "R1";
+  if (code === "SIGN_AGAIN_REFUSED") return reason === "COINS" ? "AGAIN_COINS" : reason === "HEIGHT" ? "AGAIN_HEIGHT" : reason === "LATE" ? "AGAIN_LATE" : "R1";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;
   // S12 names the cap, so a FEE_CAP without one (none reaches a send) reads as R1

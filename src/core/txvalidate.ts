@@ -1,7 +1,7 @@
 // The checks of a request that need no coins: its outputs, its fee, the zero address, a proposal's fields and an
 // attest's id. node.ts runs them before it selects a coin, and prequeue.ts before a page's request is queued.
 import { fmtCsd, csdBase } from "./cairnx.js";
-import { MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
+import { MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_ATTEST, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
 import type { SubmitResult } from "./node.js";
 
@@ -98,7 +98,14 @@ export function fillChecks(p: { proposalId: unknown; outputs: unknown; fee: unkn
   // CSD payment; the tx is attest + change only.
   const chk = validateOutputs(Array.isArray(p.outputs) ? p.outputs : [], { max: 100, minOne: false });
   if (!("sumOut" in chk)) return chk;
-  return sumFits(chk.sumOut, p.fee) ? coinFree(p.fee as number, chk) : sumRange();
+  if (!sumFits(chk.sumOut, p.fee)) return sumRange();
+  const free = coinFree(p.fee as number, chk);
+  if (!("sumOut" in free)) return free;
+  // CairnX counts no fill under MIN_FEE_ATTEST at any height; below H the node refuses one too, from H it mines it and
+  // the payment moves for nothing.
+  return (p.fee as number) < MIN_FEE_ATTEST
+    ? { ok: false, error: `a fill's fee must be at least ${fmtCsd(MIN_FEE_ATTEST)}, the least CairnX counts a fill with`, sighashMatch: false, code: "FEE_TOO_LOW" }
+    : free;
 }
 /** Why the engine refuses a page's send on its parameters alone, or null. `s` is signfields.ts sendFields: `outputs`
  *  (signed by sendMany) when the page passed an array, else the one output from `to` and `amount` (signed by send). */

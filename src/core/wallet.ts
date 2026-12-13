@@ -89,7 +89,7 @@ export const RULES_GAP_MS = 10 * 60_000;
 
 // The frozen signing context captured before a flow's first await: the account slot, its address, its spender and the
 // history key entries must file under. A later switchAccount cannot change what was captured.
-interface SignerCtx { active: number; addr: string; spender: Spender; histKey: string }
+interface SignerCtx { active: number; addr: string; spender: Spender; histKey: string; rpc: string }
 // Shared refusal for a signer mismatch detected at the sign tick (mirrors the background's
 // pre-dispatch M5 guard copy; same machine code, WALLET-ERROR-CODES.md).
 // The name a popup send resolved its recipient from, for its history row: a plain .csd name, lower-cased, else nothing.
@@ -736,7 +736,7 @@ export class Wallet {
   // signerUnchanged re-asserts it at the sign tick. Refusal-only: it can never widen what signs.
   private captureSigner(): SignerCtx {
     const a = this.must(), rpc = this.rpc;
-    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(a.addr) };
+    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(a.addr), rpc };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     const a = this.accts?.[ctx.active];
@@ -1023,7 +1023,7 @@ export class Wallet {
     const notKept = { ok: false, error: "this payment is not kept to be signed again; nothing was signed", sighashMatch: false, code: "SIGN_AGAIN_REFUSED" };
     if (!row) return notKept;
     if (sentAgainAfter(all, row)) { await this.hist.annotate(ctx.histKey, row.txid, { again: null }); return notKept; }
-    const r = await node.signAgain(this.rpc, row.again, ctx.spender);
+    const r = await node.signAgain(ctx.rpc, row.again, ctx.spender);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to: row.to, amount: row.amount, fee: row.again.fee });
     if (r.txid && r.code !== "SUBMIT_DUPLICATE")
       await this.hist.annotate(ctx.histKey, row.txid, { again: null, ...(r.txid.toLowerCase() !== id ? { signedAgain: r.txid } : {}) });
@@ -1055,7 +1055,9 @@ export class Wallet {
     if (early) return early;
     const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender);
     const { total, to } = this.summarizeOutputs(p.outputs);
-    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee });
+    // A payment to several recipients keeps them on its row, which history.ts sentAgainAfter compares.
+    const outputs = p.outputs.length > 1 ? { outputs: p.outputs.map((o) => ({ to: String(o?.to), value: Number(o?.value) })) } : {};
+    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee, ...outputs });
     return r;
   }
 
