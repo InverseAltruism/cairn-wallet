@@ -607,8 +607,8 @@ Beside it:
     chain below the holding is a disagreement; a verdict the user's server alone stands behind carries `userAlone`
     (`[A20]`; `DESIGN-namespv-scaling.md`, "Name verification on top of the store"). These attributes of a
     proven verdict are derived in one function, `nameverdict.ts` `verdictOf`, from one description of who answered
-    what (each source's answer, the records of its list the proof used, its host's check); the union, the per-server
-    recovery and the confirm-time skip all call it.
+    what (each source's answer, the records of its list the proof used, its host's check); the union (with any hint the
+    chain refutes dropped) and the confirm-time skip call it.
   - The source's reads go down `hostList()` in the default order whatever the user chooses (a user's server first
     would set the verifier's height and buys no check), with the default RPC and a default API (a stored second-host
     API is the same list); a node on this computer is the one host of the tip, bodies and spent coins, a loopback API
@@ -873,7 +873,7 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget. From H a
   record's fee reads the sources of its inputs (16 at a time, each once per check, at most 512 network reads per
   check, sources kept across checks): a name lookup adds at most 512 reads to its block and author reads, at most
-  2,048 reads in all with the three default servers (docs/DESIGN-namespv-scaling.md), each sent to up to four RPC
+  1,796 reads in all with the three default servers (docs/DESIGN-namespv-scaling.md), each sent to up to four RPC
   hosts in turn; a hostile hint list of 256 records of 512 inputs would ask 131,072.
 - Block bodies (name proofs, fill scans) are read by the verified header's hash, `/block/<hash>` (`namespv.ts`
   `blockAt`): the front door marks a finalized one immutable for the edge and charges it no per-height budget, while

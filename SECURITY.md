@@ -848,9 +848,11 @@ records need more sources than the wallet keeps (2,048) stays unverified: the se
 verified", never a wrong address. Only the proof over every server's records answers; no subset of them answers for a
 record it could not read. Any Cairn server can bring a name there by adding records to its list, which is the
 host-compromise class: it can make the answer unverifiable, not make another one verified
-(test/spv-fee-from-h.test.mjs). The same holds where every record proves: a list whose records fold to no owner or a
-reservation is the answer, and a server whose own list is over 256 records stops the per-server recovery, so no
-smaller list verifies over it (test/name-union-resolved.test.mjs).
+(test/spv-fee-from-h.test.mjs). The same holds at every height: the name proof is the union of every server's listed
+records, less the hints the chain refutes (a txid not in the block its height names, a height no block the wallet
+follows has, a record that spends no coin); a record that counts is never dropped, and no server's list answers alone.
+A result that dropped such a hint says so (the recovered caution), and a union over 256 blocks or 256 records is
+unverified (test/name-union-resolved.test.mjs).
 
 Anyone on the chain can do the same from H without a server, and no coin is at risk. Attests naming an offer or one of
 its reservations are fee-proven with the lane, so four of them with 512 inputs each, paying the attest minimum (under

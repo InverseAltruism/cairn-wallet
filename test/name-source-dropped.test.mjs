@@ -8,11 +8,10 @@
 //       Review shows B with the disagree line, as 0.3.5 does (whose old source went on to verify), never A as verified.
 //       (1b) the same with both servers current; (1c) no change (the honest path); (1d) a second change during the
 //       retry: no third source, the served address unverified (0.3.5, whose old sources go on, shows B verified).
-//   (2) verifyNameUnion on a dropped source: no per-server recovery runs on it (one prepare), whether the drop comes
-//       before the union's replay answers or during the recovery after a failed one. (2b) a union replay that failed on
-//       a header page is read again as a whole and runs no recovery (test/namespv-union-short.test.mjs); (2c) one that
-//       failed on a record
-//       above the node's tip recovers, and a drop during that recovery leaves no answer.
+//   (2) verifyNameUnion on a dropped source: no answer from it (one prepare) when the drop comes before the union's
+//       replay answers. (2b) a union replay that failed on a header page is read again as a whole
+//       (test/namespv-union-short.test.mjs); (2c) a record above the node's tip is refuted and the union of the rest
+//       answers in one proof, marked recovered.
 //   (3) the first lookup after an install (the install hook's prewarm, then create): one replay, as 0.3.5 (asking for
 //       the source drops the one built before the vault, and that is not a drop under the lookup); verified, it is
 //       cached and the Confirm reads no block.
@@ -158,7 +157,7 @@ console.log("1. the endpoint changes while a name's Review waits for its headers
   check(`(1d) two sources asked (${built.join(" then ")}), the served B unverified (${line(r)})`, built.join(",") === `${API_A},${API_B}` && r.ok === true && r.addr === B && r.verified === false);
 }
 
-console.log("2. verifyNameUnion on a dropped source runs no per-server recovery on it:");
+console.log("2. verifyNameUnion on a dropped source gives no answer from it:");
 {
   fresh({ second: "lag" });
   const st = chain.storeTo(H);
@@ -190,7 +189,7 @@ console.log("2. verifyNameUnion on a dropped source runs no per-server recovery 
   check(`(2b) the lagging server's replay below the held tip is not an answer: one union retry, no server's replay (verified ${v.verified}, ${who(v.addr)}, prepares ${prepared.join(",")})`, v.verified === false && v.addr === undefined && prepared.length === 2 && prepared.every((h) => h === at.xfer));
 }
 {
-  console.log("(2c) the union replay fails on a record above the node's tip, and the source is dropped during the recovery:");
+  console.log("(2c) a record above the node's tip is refuted, and the union of the rest answers in one proof:");
   fresh({ second: "lag", primaryExtra: [{ txid: "0x" + "9d".repeat(32), height: TOP + 50, pos: 0, kind: "name" }] });
   const st = chain.storeTo(H);
   const stop = new AbortController();
@@ -198,7 +197,7 @@ console.log("2. verifyNameUnion on a dropped source runs no per-server recovery 
   const prepared = [];
   const src = { ...s, prepare: (h) => { prepared.push(h); if (prepared.length === 2) stop.abort(); return s.prepare(h); }, prevoutTx: async (p) => prevoutFor(p) };
   const v = await C.verifyNameUnion(NM, sources, src);
-  check(`(2c) the lagging server's replay on the dropped source is not an answer (verified ${v.verified}, ${who(v.addr)}, prepares ${prepared.join(",")})`, v.verified === false && v.addr === undefined && prepared.length === 3);
+  check(`(2c) the record above the tip dropped: the union verifies the owner, recovered, in one proof (verified ${v.verified}, ${who(v.addr)}, recovered ${v.recovered}, prepares ${prepared.join(",")})`, v.verified === true && /the owner/.test(who(v.addr)) && v.recovered === true && prepared.length === 1);
 }
 
 console.log("3. the first lookup after an install: the install hook's prewarm, create, then the Review:");

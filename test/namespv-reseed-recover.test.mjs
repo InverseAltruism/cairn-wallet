@@ -91,12 +91,5 @@ check("classifier: Chrome's 'network error' is TRANSIENT", isTransientSyncError(
 check("classifier: Node's 'terminated' is TRANSIENT", isTransientSyncError("terminated"));
 check("classifier: a prev-link break thrown as an Error is STRUCTURAL", !transientSync(new Error("header 40123 prev-link mismatch (reorg)")));
 
-// M12 source-shape pin (behavioral coverage is name2-union-poc [B]/[B2]).
-console.log("M12 (B5e) - union per-source recovery:");
-const union = src.slice(src.indexOf("export async function verifyNameUnion"));
-check("M12: per-source recovery only runs after the unioned replay failed (usable.length > 1 branch)", /if \(usable\.length > 1\) \{[\s\S]*replayName\(name, r\.hints, src(?:, look)?\)/.test(union));
-check("M12: recovery honors ONLY an agreed single winner (addrs.size === 1)", /addrs\.size === 1/.test(union));
-check("M12: a recovery flags disagree when a source's own records did not prove the winner (poisoner surfaced, never a silent green; every other cause: test/name-verdict-derive.test.mjs)", /recovered: \{ unproven: recovered\.length < usable\.length \}/.test(union));
-check("M12: a viaFill solo replay refuses the recovery as the success path does, never drops its source (behaviour: namespv-union-scope case 4)", /if \(solo\.viaFill\) return \{ \.\.\.fail\(viaFillReason\(name\)\)/.test(union));
 
 t.done("namespv-reseed-recover");

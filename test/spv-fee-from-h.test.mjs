@@ -11,7 +11,7 @@
 //       record verifies. One lookup's fee proofs read at most MAX_FEE_SOURCES sources beyond the author binds', each at
 //       most once; a union short on that budget is unverified, never answered by a server's subset, and the next lookup
 //       continues from the kept sources; a name needing more than the wallet keeps stays unverified.
-//   (2b) a name's commits from H: Bob's paid commit after his void one, through the per-server recovery.
+//   (2b) a name's commits from H: Bob's paid commit after his void one, with a server's record not in its block dropped.
 //   (3) the offer-id lane from H: an offer that paid the minimum proves its seller; one a unit under is refused as not
 //       admitted; one whose fee source is not served is the lane's could-not-read answer (null).
 //   (4) the kept sources: a source whose record's expiry is a bigint is read and kept at every height; sources are kept
@@ -20,9 +20,9 @@
 //       store converges over attempts; a failed read is asked again; fee proofs that run at once share MAX_FEE_SOURCES.
 // Mutations (each red): MUTATE_FEE_SHORT (an unproven fee not short) -> 2; MUTATE_FEE_BUDGET (no budget) -> 2;
 // the name's events without their fees (withFee returning `ev`) -> 1; the fee proof over input 0's source only -> 2;
-// MUTATE_MEMO_OK_ONLY (with the reuse test) and MUTATE_STORE_BOUND -> 2; MUTATE_COMMIT_FROM_H -> 2b; the size from
-// JSON.stringify, the strip undone, MUTATE_STORE_TYPES, MUTATE_ENTRY_CAP, MUTATE_HELD_FOR_CHECK, MUTATE_STORE_BYTES,
-// MUTATE_ASKED_IN_FLIGHT and MUTATE_RESERVE_SHARED -> 4.
+// MUTATE_MEMO_OK_ONLY (with the reuse test), MUTATE_BLOCK_MEMO and MUTATE_STORE_BOUND -> 2; MUTATE_COMMIT_FROM_H -> 2b;
+// the size from JSON.stringify, the strip undone, MUTATE_STORE_TYPES, MUTATE_ENTRY_CAP, MUTATE_HELD_FOR_CHECK,
+// MUTATE_STORE_BYTES, MUTATE_ASKED_IN_FLIGHT and MUTATE_RESERVE_SHARED -> 4.
 // Run: npx tsx test/spv-fee-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -204,10 +204,11 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   check(`a long history beside a stale server's two records: not verified, no address (${staleRun.verified}, ${staleRun.addr}; ${staleRun.reason})`,
     staleRun.verified === false && staleRun.addr === undefined && /fee of a record from H could not be proven/.test(String(staleRun.reason)));
 
-  // A coin source not served once (the claim's input 0, read by the author bind): the union proof is short, read again
-  // in the same lookup, and verifies; the claim's block, its author not decided, is bound again, the nset's is not
-  // (MUTATE_MEMO_OK_ONLY: the undecided bind reused, not verified; MUTATE_BLOCK_MEMO off: the nset's bound twice).
-  const in0 = String(rpcTxToTx(claim).inputs[0].prevTxid).toLowerCase();
+  // A coin source not served once (the nset's input 0, read by the author bind): the union proof is short, read again
+  // in the same lookup, and verifies; the nset's block, its author not decided, is bound again, the claim's (bound first,
+  // decided) is reused (MUTATE_MEMO_OK_ONLY: the undecided bind reused, not verified; MUTATE_BLOCK_MEMO off: the claim's
+  // bound twice).
+  const in0 = String(rpcTxToTx(nset).inputs[0].prevTxid).toLowerCase();
   let missed = false;
   const byH = new Map(), flakyBase = source(w.blocks, H + 2000, { v2From: H });
   const flakySrc = { ...flakyBase, pqHeight: H, blockAt: (h) => { byH.set(h, (byH.get(h) ?? 0) + 1); return flakyBase.blockAt(h); }, prevoutTx: async (t) => {
@@ -216,7 +217,7 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   } };
   const retried = await verify(w, H, { src: flakySrc, served: { [PRIM]: w.hints, [CLAR]: w.hints } });
   check(`a coin source not served once: the lookup reads it again and verifies (${retried.verified}; the claim's block read ${byH.get(H)} times, the nset's ${byH.get(H + 10)})`,
-    missed && owns(retried) && byH.get(H) === 2 && byH.get(H + 10) === 1);
+    missed && owns(retried) && byH.get(H) === 1 && byH.get(H + 10) === 2);
 
   // Below H: the nset's block served once with its scripts emptied (a body its host altered: an unsigned spend of a real
   // coin), then served right. The retry binds it again and verifies (MUTATE_MEMO_ALTERED: the altered bind reused).
@@ -242,8 +243,8 @@ console.log("(2b) a name's commits from H:");
 {
   // Bob commits twice to one hash from H, first under the minimum (void), then paid; Alice commits between and claims
   // first; Bob's claim then displaces hers (his commit is earlier). A stale server lists Bob's void commit, not his paid
-  // one, so on its own list his reveal has no commit and Alice holds; it also lists a record not in its block, so the
-  // proof over both lists fails and each server's list is proven alone (M12). Bob holds, never Alice.
+  // one, so on its own list his reveal has no commit and Alice holds; it also lists a record not in its block, which the
+  // proof drops. Bob holds, never Alice.
   const keyB = "0x" + "b2".repeat(32), B = addrFromPriv(keyB).toLowerCase();
   const SB = "5b".repeat(16), SA = "5a".repeat(16);
   const commitOf = (who, salt, fee) => proposeTx({ ...pick(nameCommitRecord({ commit: nameCommit(NAME, salt, addrFromPriv(who).toLowerCase()) })), priv: who, ...(fee === undefined ? {} : { fee }) });
@@ -258,11 +259,10 @@ console.log("(2b) a name's commits from H:");
   const served = { [PRIM]: wc.hints, [CLAR]: [hVoid, hAlice, hAliceClaim, hBobClaim, junk] };
   const fetchHistory = mkFetch(Object.fromEntries(Object.entries(served).map(([b, events]) => [b, { ok: true, events, resolve: { addr: B, owner: B, via: "owner" }, scopedReplaySufficient: true }])));
   const r = await verifyNameUnion(NAME, Object.keys(served).map((base, i) => ({ label: `s${i}`, base })), src, fetchHistory);
-  check(`Bob's paid commit after his void one: verified to Bob through each server's own list, never Alice (${r.verified}, ${r.addr === B ? "Bob" : r.addr === A ? "Alice" : r.addr}, recovered ${r.recovered}; ${r.reason ?? ""})`,
+  check(`Bob's paid commit after his void one: verified to Bob from the union less the dropped record, never Alice (${r.verified}, ${r.addr === B ? "Bob" : r.addr === A ? "Alice" : r.addr}, recovered ${r.recovered}; ${r.reason ?? ""})`,
     r.verified === true && r.addr === B && r.recovered === true);
-  // The recovery reads through the lookup's reader and blocks: each of the five blocks bound once over the union's proof
-  // and both servers' own (MUTATE_RECOVERY_FRESH_LOOKUP: bound again per server).
-  check(`the union's proof and the recovery bind each block once (${[...bobReads.values()].join(", ")})`, bobReads.size === 5 && [...bobReads.values()].every((n) => n === 1));
+  // One proof over the union: each of the five blocks bound once, the dropped record's block included.
+  check(`the union's proof binds each block once (${[...bobReads.values()].join(", ")})`, bobReads.size === 5 && [...bobReads.values()].every((n) => n === 1));
   const staleOnly = { [CLAR]: [hVoid, hAlice, hAliceClaim, hBobClaim] };
   const st = await verifyNameUnion(NAME, [{ label: "s", base: CLAR }], src, mkFetch({ [CLAR]: { ok: true, events: staleOnly[CLAR], resolve: { addr: A, owner: A, via: "owner" }, scopedReplaySufficient: true } }));
   check(`setup: the stale list alone gives Alice (${st.addr === A ? "Alice" : st.addr})`, st.addr === A);

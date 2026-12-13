@@ -82,9 +82,11 @@
   keeps stays unverified. From H a reservation of yours that paid under the minimum no longer counts toward the
   reservation cap of a later buy, as CairnX counts none.
   A fill reads the fees of its offer, its reservations, the attests naming either and its seller's cancels only.
-- A name whose servers' records, all read, give it no owner or only a reservation is shown as such, and a server whose
-  list of the name's records is over 256 leaves the name unverified: before, another server's shorter list could
-  verify an older address beside them.
+- A name is proven from all its servers' records together, less any record the chain shows is not where a server put
+  it (such a record is dropped, and the name carries the caution that a source's list did not prove). One server's
+  list no longer answers alone when the records together give something else: no owner, a reservation, a lapse or a
+  later holder. Records together over 256 blocks or 256 records leave the name unverified. Before, when the records
+  together failed to prove, each server's own list was proven and could verify an older address.
 - The wallet reads an account's key state, once a key-record height K is named: which new key spends the account from
   the fork height H, from the nodes of Cairn's main server and clarvis (`/api/rpc/key/<address>`) and from their
   block explorer's index (`/explorer/api/key/<address>`), each counted only under the heights the wallet agreed on. A

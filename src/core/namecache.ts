@@ -1,5 +1,5 @@
 // Confirm-time hint-set cache helpers. The first review always runs full SPV (verifyNameUnion).
-// Confirm may skip merkle/prevout IFF a CLEAN union (never M12 sole-recovery) was cached AND the
+// Confirm may skip merkle/prevout IFF a CLEAN union (never a recovered one) was cached AND the
 // freshly fetched sorted (txid, height) pairs match AND no source served lapsed:true or
 // scopedReplaySufficient:false (the full verify refuses on that flag, whatever the review saw) AND the local
 // header hash at each hinted height is unchanged AND the short TTL / tip-epoch bound still holds.

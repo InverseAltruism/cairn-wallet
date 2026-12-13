@@ -263,8 +263,8 @@ export async function verifyName(wallet: NameIo, name: string, served?: () => re
   const first = await verifyOn(wallet, nm, served);
   // An endpoint or vault change dropped the source under this lookup, so its answer is not the current source's: the
   // current source is asked once more, as 0.3.5's old source went on to verify. A dropped source's failed union replay
-  // runs no per-server recovery (verifyNameUnion); here, an answer given while the generation moved is kept only when it
-  // is a clean union success (all the unioned records verified, nothing recovered). A buy keeps the refusal
+  // gives no answer (verifyNameUnion); here, an answer given while the generation moved is kept only when it is a clean
+  // union success (all the unioned records verified, none dropped). A buy keeps the refusal
   // (liveFillSpvSource; test/fill-dropped-source.test.mjs). test/name-source-dropped.test.mjs,
   // test/spv-endpoint-race.test.mjs (5), (5b), (5c).
   if (first.gen === wallet.spvGen() || (first.res.verified && !first.res.recovered)) return first.res; // MUTATE_NAME_KEEP
@@ -293,7 +293,7 @@ async function verifyOn(wallet: NameIo, nm: string, served?: () => readonly Serv
   }
 }
 
-// Confirm-time cheap path (0.2.70): skip merkle/prevout only when a clean (non-M12) review
+// Confirm-time cheap path (0.2.70): skip merkle/prevout only when a clean (nothing dropped) review
 // cache exists AND the freshly fetched hint pairs + header hashes + TTL/epoch still match AND no
 // source now reports scopedReplaySufficient:false. Else fall through to resolveName (full SPV).
 // Re-point still refuses via reresolveUnchanged.
@@ -318,7 +318,7 @@ function nameSources(wallet: NameIo): ResolverSource[] {
 // `src` and `gen` are the ones `res` was verified with: the cached hashes come from that source, and a
 // verification superseded by an endpoint change caches nothing.
 async function rememberHintSet(wallet: NameIo, nm: string, res: NameVerification, src: SpvSource, gen: number): Promise<void> {
-  // Advisor 2.4: cache ONLY a clean union success. Never M12 recovered / soleSource / viaFill / lapse. A verdict resting on
+  // Advisor 2.4: cache ONLY a clean union success. Never recovered (hints dropped) / soleSource / viaFill / lapse. A verdict resting on
   // the user's server alone is cached with that state.
   if (!res.verified || !res.addr || res.recovered || res.soleSource || res.viaFill || res.lapsed === true || !res.used) return;
   const pairs = res.hintPairs && res.hintPairs.length ? sortHintPairs(res.hintPairs) : null;
@@ -342,8 +342,8 @@ async function rememberHintSet(wallet: NameIo, nm: string, res: NameVerification
 const keptOf = (res: NameVerification): KeptVerdict => ({ disagree: res.disagree === true, ...(res.userAlone ? { userAlone: res.userAlone } : {}), sources: res.sources ?? 1, ...marksOf(res) });
 
 // The skip derives the verdict again over the fresh answers (nameverdict.ts verdictOf, each source's records judged by the
-// reviewed proof's) and shows the more cautious of it and the reviewed one, attribute by attribute. A recovery is never
-// cached, so a skip is never one source's recovery.
+// reviewed proof's) and shows the more cautious of it and the reviewed one, attribute by attribute. A recovered result is
+// never cached, so a skip never rests on one.
 async function tryConfirmHintSet(wallet: NameIo, nm: string): Promise<NameResolution & { ok: true } | null> {
   const gen = wallet.spvGen();
   const cache = wallet.nameHints().get(nm);

@@ -358,9 +358,9 @@ export type BlockBind =
  * the body holds is bound too, and a body that binds while one of them is `bodyAltered` is no proof either. Both run on
  * each host's body inside the source's host loop, so a body that fails them is taken from the next host. A failed
  * read or a body that does not decode throws; a body that fails the bind is returned as a refusal; one whose records
- * every host altered is returned bound, with those signer binds.
+ * every host altered is returned bound, with those signer binds. At most `limit` signers are bound.
  */
-export async function bindBlock(src: BlockReader, height: number, records: readonly string[] = []): Promise<BlockBind> {
+export async function bindBlock(src: BlockReader, height: number, records: readonly string[] = [], limit = Infinity): Promise<BlockBind> {
   // A spent coin's source is the same whichever host's body asks, so one bind reads each source once.
   const sources = new Map<string, Promise<Tx | null>>();
   const pqHeight = sourceH(src);
@@ -377,6 +377,7 @@ export async function bindBlock(src: BlockReader, height: number, records: reado
     const signers = new Map<string, SignerBind>();
     let pass = true;
     for (const want of records) {
+      if (signers.size >= limit) break; // MUTATE_BIND_LIMIT
       const pos = ids.findIndex((x) => x.toLowerCase() === String(want).toLowerCase());
       const tx = rebuilt[pos];
       if (pos < 0 || !tx || signers.has(ids[pos]!.toLowerCase())) continue;

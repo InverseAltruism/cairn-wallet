@@ -112,7 +112,8 @@ console.log("5. a verdict on the user's server alone");
   check(`(5b) A1 says not registered: the user's server is not asked, no verdict on its records (${JSON.stringify(outvoted.r.userAlone)}, ${outvoted.r.verified})`, outvoted.r.verified !== true && outvoted.r.userAlone === undefined && !(outvoted.r.parties ?? []).some((p) => p.role === "user"));
   const junk = { txid: "0x" + "ab".repeat(32), height: 999_999, pos: 0 };
   const rec = await run([A1, U], { [A1.origin]: body(OTHER, [...nova.hints, junk]), [U.origin]: honest });
-  check(`(5c) A1's records fail their replay: the user's server is still not asked, no verdict on its records (${JSON.stringify(rec.r.userAlone)}, ${rec.r.verified})`, rec.r.verified !== true && rec.r.userAlone === undefined && !(rec.r.parties ?? []).some((p) => p.role === "user"));
+  // A1's hint above the tip is dropped and its other records verify nova, a recovered result on which A1 counts for no party
+  check(`(5c) A1 lists a record the chain refutes: the user's server is still not asked, no verdict on its records (${JSON.stringify(rec.r.userAlone)}, ${rec.r.verified}, sole source ${rec.r.soleSource})`, rec.r.userAlone === undefined && !(rec.r.parties ?? []).some((p) => p.role === "user") && rec.r.verified === true && rec.r.soleSource === true);
   const all = await run([A1, A2, U], { [A1.origin]: honest, [A2.origin]: honest, [U.origin]: honest });
   check(`(5d) honest: the defaults agree: the user's server is no party, two machines (${all.r.userAlone}, ${all.r.sources})`, all.r.verified === true && all.r.userAlone === undefined && all.r.sources === 2 && !all.r.parties.some((p) => p.role === "user"));
   const recA = await run([A1, A2], { [A1.origin]: body(OTHER, [...nova.hints, junk]), [A2.origin]: honest });

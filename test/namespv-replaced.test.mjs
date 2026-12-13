@@ -10,7 +10,7 @@
 //       recovered result, where a unioned record above the fork marks it too, with Details that say a record may be
 //       newer when only that unproven record lies above it, and a hint at a height that is not a safe integer marks
 //       nothing; (1i) a verified answer on the served-lapsed branch carries the mark; (1h) one server flooding 140,000 hints
-//       leaves the name unverified (no smaller list verifies over a list that cannot be proven), with no throw.
+//       that are in no block: they are dropped and the union of the rest verifies, marked, with no throw.
 //   (2) a new source over the same store keeps the fact; a source dropped during its reseed writes nothing and the
 //       next source re-adopts and writes it; (2c) the adoption's write refused once, the next write carries the fact
 //       and a restart marks; (2d) refused and stopped there, the next start re-adopts; (2e), (2f) a dropped source's
@@ -34,7 +34,7 @@
 // (1b) and (1a)'s Details; `until` ignored (MUTATE_UNTIL) fails (3b). On 5c1c45c (1h) (the spread of every hint into
 // Math.max throws) and (3d) failed; an expired fact merged anyway (MUTATE_EXPIRED_MERGES) fails (3c); the older fact
 // merged into a newer write's (MUTATE_MERGE_OLDER_FACT) fails (3d); readReplaced's 5c1c45c order check in place of
-// MUTATE_READ_SHAPE fails (7a); the Details of an unproven record never chosen (MUTATE_UNPROVEN) fails (1g);
+// MUTATE_READ_SHAPE fails (7a); the Details of an unproven record never chosen (MUTATE_UNPROVEN) fails (1g) and (1h);
 // `>=` for `>` at MUTATE_FORK_EDGE fails (1a)'s fork edge;
 // the safe-integer test dropped from the recovery's hint loop fails (1g)'s 1e20 case;
 // the mark dropped from names.ts's served-lapsed verified return fails (1i); the catch on the restore's fact read
@@ -251,13 +251,12 @@ console.log("1. a branch over 101 held blocks, and the honest cases beside it:")
   const recHugo = await review(w, "hugo");
   check(`(1g) recovered, the proven holding above the fork: the first Details (${shown(recHugo)}, sole source ${recHugo.r.soleSource}, Details ${detailsOf(recHugo.warn)})`, recHugo.r.verified === true && recHugo.r.soleSource === true && recHugo.r.replaced === 101 && recHugo.r.replacedUnproven === undefined && recHugo.warn.includes(A13) && detailsOf(recHugo.warn) === "proven");
   // More distinct hints from one server than a call takes as spread arguments (Node's limit lies between 125,000 and
-  // 130,000): the union fails on the hint cap, and so would that server's own list, which no smaller list answers over
-  // (namespv.ts MUTATE_SOLO_OVER_CAP): lena is unverified, with no throw. 140,000 keeps the body (16.2 MB) under
-  // netFetch's 16 MiB cap, which refuses a larger one whole.
+  // 130,000), all at one height and in no block: the proof drops them and the union of the rest recovers lena, marked,
+  // with no throw. 140,000 keeps the body (16.2 MB) under netFetch's 16 MiB cap, which refuses a larger one whole.
   const flood = Array.from({ length: 140_000 }, (_, i) => ({ txid: "0x" + (i + 1).toString(16).padStart(64, "0"), height: H - 50, pos: 0, kind: "name" }));
   net.second = (h) => [...h, ...flood];
   const fl = await review(w, "lena");
-  check(`(1h) a server flooding 140,000 hints: lena unverified, no throw (${shown(fl)}, ${fl.r.verifyReason ?? ""})`, fl.r.verified === false && /too many record hints/.test(String(fl.r.verifyReason)));
+  check(`(1h) a server flooding 140,000 hints: lena recovered from the rest, marked (${shown(fl)}, sole source ${fl.r.soleSource}, ${fl.r.verifyReason ?? ""})`, fl.r.verified === true && fl.r.addr === A && fl.r.soleSource === true && fl.r.replaced === 101 && fl.warn.includes(A13) && detailsOf(fl.warn) === "hinted");
   serve(chainA, H + 200);
   net.second = (h) => [...h, { ...junk, height: H + 300 }];
   const honest = await review(await walletOn(chainA.storeTo(H)), "lena");

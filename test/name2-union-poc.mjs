@@ -35,15 +35,15 @@ const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLA
 
 // [B] clarvis (the 2nd source) is COMPROMISED and poisons the union with one bogus hint above the tip.
 // M12 (B5e) CHANGE (was: hard VETO -> caution): a single poisoning source can no longer DoS-downgrade a
-// name the honest source independently PROVES. The union replay fails on the junk hint, then per-source
-// recovery replays the HONEST primary's own complete history to the true on-chain winner and honors it as
-// a single-source result. The poisoner is not trusted: disagree is flagged (the badge stays cautious). The
+// name the honest source independently PROVES. Since 0.4.0 the proof drops the junk hint the chain refutes and the
+// union of the rest proves the true on-chain winner, a single-source result (the poisoner counts for no party). The
+// poisoner is not trusted: disagree is flagged (the badge stays cautious). The
 // green never comes from the poisoner's claim - it is the primary's OWN SPV proof of the real chain state.
 {
   const poison = { ok: true, events: [...hints, { txid: "0x" + "ab".repeat(32), height: 999999, pos: 0, kind: "name" }], resolve: { addr: ATTACKER, owner: EVIL, via: "nset" } };
   const r = await verifyNameUnion(NAME, sources, source(blocks, 33800), mkFetch({ [PRIM]: evilHistory, [CLAR]: poison }));
   console.log("[B] clarvis poisons the union: verified=%s addr=%s sources=%s disagree=%s", r.verified, r.addr, r.sources, r.disagree);
-  check("[B] M12: the honest source's proof RECOVERS the true on-chain winner (no DoS-downgrade)", r.verified === true && r.addr === ATTACKER);
+  check("[B] M12: the union less the junk RECOVERS the true on-chain winner (no DoS-downgrade)", r.verified === true && r.addr === ATTACKER);
   check("[B] M12: a poisoning 2nd source is FLAGGED (disagree), never a silent green", r.disagree === true);
   check("[B] NS-1: a lone-source recovery is flagged soleSource (badge stops asserting multi-source verified)", r.soleSource === true);
 }
@@ -76,13 +76,11 @@ const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLA
   check("[D] identical bases de-dup to a single source (no phantom independence)", r.sources === 1);
 }
 
-// [E] NS-1 (HIGH residual): a HOSTILE LONE survivor. The name's FULL history repoints alice -> FINAL, but the
-// honest primary poisons its OWN hints (a junk above-tip hint) so its solo replay fails, while the hostile
-// clarvis serves a CLEAN but STALE subset (omitting the later nset) that solo-replays to the older ATTACKER.
-// With the honest source out, the lone hostile source ALONE decides the send target. NS-1 keeps verified:true
-// + the PROVEN winner (never dropping to the resolver-served addr = the B5e single-source DoS/trust regression)
-// but FLAGS soleSource so the badge stops asserting multi-source "chain-verified". This closes NOTHING: the
-// send still goes to the lone source's chosen (stale) address -- mitigation by disclosure, the recorded residual.
+// [E] NS-1 (the residual that the per-source recovery left): the name's FULL history repoints alice -> FINAL; the
+// primary's list carries a junk above-tip hint, and clarvis serves a CLEAN but STALE subset (omitting the later nset)
+// that alone proves the older ATTACKER. Since 0.4.0 the proof is the union less the refuted hint: it holds the
+// later nset, so FINAL, flagged soleSource (the primary listed the junk and counts for no party). Before, with the
+// primary's list out, the stale list alone decided the send target.
 {
   const FINAL = "0x" + "f0".repeat(20);   // the TRUE current target the FULL history proves
   const laterNset = proposeTx({ ...pick(buildNameSet({ name: NAME, addr: FINAL })), priv: keyEvil });
@@ -92,8 +90,8 @@ const sources = [{ label: "primary", base: PRIM }, { label: "clarvis", base: CLA
   const clarStale = { ok: true, events: w2.hints.slice(0, 2), resolve: { addr: ATTACKER, owner: EVIL, via: "nset" }, scopedReplaySufficient: true };   // clean but STALE subset
   const r = await verifyNameUnion(NAME, sources, source(w2.blocks, 33800), mkFetch({ [PRIM]: primPoison, [CLAR]: clarStale }));
   console.log("[E] hostile lone survivor: verified=%s addr=%s soleSource=%s disagree=%s", r.verified, r.addr, r.soleSource, r.disagree);
-  check("[E] NS-1: the lone hostile survivor decides the target (addr = stale ATTACKER, not the true FINAL)", r.verified === true && r.addr === ATTACKER && r.addr !== FINAL);
-  check("[E] NS-1: and the lone-source recovery is FLAGGED soleSource (the send still goes there — recorded residual)", r.soleSource === true);
+  check("[E] NS-1: the stale list no longer decides: the union less the junk proves the true FINAL", r.verified === true && r.addr === FINAL && r.addr !== ATTACKER);
+  check("[E] NS-1: and the result is FLAGGED soleSource (one source's list fully proven)", r.soleSource === true);
 }
 
 done("name2-union");

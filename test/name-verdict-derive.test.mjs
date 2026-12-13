@@ -418,7 +418,7 @@ try {
     check(`(NEW-4a no server added, honest) both serve the name's records: two machines, [A8] (${both.sources}, ${key(both)})`, both.verified === true && both.sources === 2 && key(both) === "A8");
   }
 
-  console.log("11. the recovery keeps every cause (NEW-4b)");
+  console.log("11. a union over the cap is unverified; one with a refuted hint keeps every cause (NEW-4b)");
   {
     const pad = [];
     for (let i = 0; i < 130; i++) {
@@ -430,14 +430,15 @@ try {
     const h1 = [...base, ...big.hints.slice(3, 133)], h2 = [...base, ...big.hints.slice(133, 263)];
     const run = (states, extra) => verifyNameUnion("nova", [A1, A2, ...(extra ? [B] : [])].map(srcOf), withHostChecks(source(big.blocks, F + 40), states), serve({ [A1.origin]: body(A, h1), [A2.origin]: body(A, h2), ...(extra ? { [B.origin]: extra } : {}) }));
     setUserHost(U);
-    const honest = await run({});
-    check(`(NEW-4b honest) the union is over the cap, both recover alone: verified, no disagreement (${honest.recovered}, ${honest.disagree})`, honest.verified === true && honest.recovered === true && honest.disagree === false && honest.sources === 2);
-    const off = await run({ [A1.origin]: { off: F - 10 } });
-    check(`(NEW-4b off) A1 off the held chain below the holding: a disagreement (${off.disagree})`, off.verified === true && off.recovered === true && off.disagree === true);
-    const other = await run({}, body(OTHER, []));
-    check(`(NEW-4b another address) a server without records names another address: a disagreement (${other.disagree})`, other.verified === true && other.recovered === true && other.disagree === true);
-    const servedOther = await verifyNameUnion("nova", [A1, A2].map(srcOf), withHostChecks(source(big.blocks, F + 40), {}), serve({ [A1.origin]: body(A, h1), [A2.origin]: body(A, h2) }), undefined, () => [{ addr: OTHER }]);
-    check(`(NEW-4b served) /resolve served another address on a recovery: a disagreement (${servedOther.disagree})`, servedOther.verified === true && servedOther.recovered === true && servedOther.disagree === true);
+    const over = await run({});
+    check(`(NEW-4b over) the union is over the cap: unverified, no list alone answers (${over.verified}; ${over.reason})`, over.verified === false && over.addr === undefined);
+    // A1 lists a record that is not in its block: the union less it verifies, a recovered result, and A1 counts for
+    // no party; A2 and B corroborate
+    const junk1 = { txid: "0x" + "ab".repeat(32), height: F + 2, pos: 1 };
+    const refuted = await verifyNameUnion("nova", [A1, A2, B].map(srcOf), withHostChecks(source(big.blocks, F + 40), {}), serve({ [A1.origin]: body(A, [...base, junk1]), [A2.origin]: body(A, base), [B.origin]: body(A, base) }));
+    check(`(NEW-4b refuted) a record not in its block dropped: verified, recovered, a disagreement, A1 no party (A2 and B: two machines) (${refuted.recovered}, ${refuted.disagree}, ${refuted.sources})`, refuted.verified === true && refuted.recovered === true && refuted.disagree === true && refuted.sources === 2);
+    const servedOther = await verifyNameUnion("nova", [A1, A2].map(srcOf), withHostChecks(source(big.blocks, F + 40), {}), serve({ [A1.origin]: body(A, [...base, junk1]), [A2.origin]: body(A, base) }), undefined, () => [{ addr: OTHER }]);
+    check(`(NEW-4b served) /resolve served another address beside a refuted hint: a disagreement (${servedOther.disagree})`, servedOther.verified === true && servedOther.recovered === true && servedOther.disagree === true);
     setUserHost(null);
   }
 
@@ -515,9 +516,9 @@ try {
     const twin = { origin: "https://b.test", zone: "b.example", machine: "clarvis", role: "default", clearsMarks: false };
     const junk = { txid: "0x" + "ab".repeat(32), height: C + 5, pos: 1 };
     const r = await verifyNameUnion("nova", [A1, A2, twin].map(srcOf), spv(), serve({ [A1.origin]: body(A, [...hints, junk]), [A2.origin]: body(A, hints), [twin.origin]: body(A, hints) }));
-    check(`(S4a) A1 poisoned, A2 and a host on A2's machine recover alone: one machine, a sole source, [A11_SOLE] (${r.sources}, ${r.soleSource}, ${key(r)})`, r.verified === true && r.recovered === true && r.sources === 1 && r.soleSource === true && key(r) === "A11_SOLE");
+    check(`(S4a) A1 lists a record not in its block (dropped, A1 no party), A2 and a host on A2's machine: one machine, a sole source, [A11_SOLE] (${r.sources}, ${r.soleSource}, ${key(r)})`, r.verified === true && r.recovered === true && r.sources === 1 && r.soleSource === true && key(r) === "A11_SOLE");
     const two = await verifyNameUnion("nova", [A1, A2, B].map(srcOf), spv(), serve({ [A1.origin]: body(A, [...hints, junk]), [A2.origin]: body(A, hints), [B.origin]: body(A, hints) }));
-    check(`(S4b) honest: two machines recover alone: no sole source (${two.sources}, ${two.soleSource}, ${key(two)})`, two.verified === true && two.recovered === true && two.sources === 2 && two.soleSource === false);
+    check(`(S4b) honest: beside A1's dropped record, two machines' lists: no sole source (${two.sources}, ${two.soleSource}, ${key(two)})`, two.verified === true && two.recovered === true && two.sources === 2 && two.soleSource === false);
   }
 
   console.log("16. an unconfirmed lapse on the user's server's records alone keeps its mark (the fallback's mark beside [A4])");

@@ -1,7 +1,7 @@
 // 0.2.70 hint-set confirm (advisor 2.4): skip merkle/prevout only on a clean cached union
 // when sorted (txid,height) pairs match, no source served lapsed:true, header hashes are
 // unchanged, and the short TTL / tip-epoch bound still holds. The skip's disagree and sources are the verdict derived
-// again over the fresh answers (nameverdict.ts), checked through confirmName below. Never cache/skip M12 recovered /
+// again over the fresh answers (nameverdict.ts), checked through confirmName below. Never cache/skip a recovered result (hints dropped) /
 // soleSource (pinned at the write site).
 import "./helpers/backup-host.mjs";
 import { evaluateHintSetSkip, hintPairsEqual, sortHintPairs, HINTSET_TTL_MS } from "../src/core/namecache.ts";
@@ -145,13 +145,13 @@ console.log("Wallet.confirmName skip (no merkle on the cheap path):");
   } finally { globalThis.fetch = origFetch; }
 }
 
-console.log("write-site pins (never cache M12 / soleSource):");
+console.log("write-site pins (never cache a recovered result / soleSource):");
 const walletSrc = readFileSync(new URL("../src/core/names.ts", import.meta.url), "utf8");
-ok("rememberHintSet refuses recovered (M12)", /res\.recovered/.test(walletSrc) && /rememberHintSet/.test(walletSrc));
+ok("rememberHintSet refuses a recovered result", /res\.recovered/.test(walletSrc) && /rememberHintSet/.test(walletSrc));
 ok("rememberHintSet refuses soleSource", /res\.soleSource/.test(walletSrc));
 ok("verifyName fail-softs rememberHintSet (own try/catch; cache throw cannot downgrade a green verify)",
   /try\s*\{\s*await rememberHintSet\(wallet, nm, res, src, gen\);\s*\}\s*catch/.test(walletSrc));
-ok("verifyNameUnion marks M12 recovered:true", /recovered: true/.test(readFileSync(new URL("../src/core/namespv.ts", import.meta.url), "utf8")));
+ok("verifyNameUnion marks a result that dropped hints recovered:true", /recovered: true/.test(readFileSync(new URL("../src/core/namespv.ts", import.meta.url), "utf8")));
 ok("popup confirm path calls confirmName (not resolveName)", /call\("confirmName"/.test(scriptSource("popup.ts")));
 
 console.log(`\nhintset-confirm: ${pass} passed, ${fail} failed`);
