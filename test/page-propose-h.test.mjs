@@ -6,6 +6,7 @@
 //   (3) H unnamed: refused BAD_REQUEST before the queue, a Propose and a seal.
 // Mutation (red, run by hand): background.ts not passing H to prequeueRefusal (1). From RF21's PoC.
 // Run: npx tsx test/page-propose-h.test.mjs   (offline)
+// routes the second host itself (only the main host answers)
 import { checker } from "./helpers/check.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";

@@ -5,7 +5,8 @@
 //   (2) the main host answers that source with a horizon and the second host serves it: not spent, nothing signed.
 //   (3) honest: the same horizon for a coin that pays the account, the second host serving its source: signed.
 // Mutation (red, run by hand): fromOthers not passing `owner` on (2).
-// Run: npx tsx test/keyrecord-owner-source.test.mjs   (offline; no helper answers for the second host)
+// Run: npx tsx test/keyrecord-owner-source.test.mjs   (offline)
+// routes the second host itself (the second host serves the source after a horizon)
 import { checker } from "./helpers/check.mjs";
 import { mkCoin } from "./_coin.ts";
 import { curveSigner } from "../src/core/signer.ts";
