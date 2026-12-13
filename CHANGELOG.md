@@ -95,13 +95,14 @@
   unverified. A result that dropped a listed place whose txid is none of the records the check used (a copy of a used
   record at another height does not count), with no server's list free of every dropped place and no server naming
   the address the rest prove, is unverified too. A lapse shown by records beside such a dropped place is the "may have
-  lapsed" caution with the last address, not the refusal, and a server that listed a dropped place counts for no party
+  lapsed" caution with the last address the remaining records prove, not the refusal, and a server that listed a
+  dropped place counts for no party
   there either. One server's
   list no longer answers alone when the records together give something else: no owner, a reservation, a lapse or a
   later holder. Records together over 256 blocks or 256 records leave the name unverified. Before, when the records
   together failed to prove, each server's own list was proven and could verify an older address.
   These name changes apply now, with no H named. Against the last release the name check's verdict differs in these
-  cases, and no others that the tests and the reviews found:
+  cases among others:
   - unverified now, where the last release verified an older address: one server's list proved alone over records
     that together give no owner, a reservation, a lapse or a later holder through a sale; a record above the verified
     tip beside the older ones; one server leaving the newest record out and another listing it one block early, within
@@ -118,11 +119,13 @@
   - verified with the recovered caution and one source now, where the last release verified it from two sources with a
     disagreement: one server listing a record where it is and another listing the same record at another height (one
     server listing a record at two heights: the caution and no source now, one source before);
-  - the "may have lapsed" caution with the last address now, where the last release left the name unverified: every
-    server listing the newest renewal at a block that does not hold it, more than 100 blocks below the tip or under the
-    anchor table;
-  - the "may have lapsed" caution now, where the last release refused, with no kept floor past the lease end: a lapse
-    two servers show, one of them also listing a record at another height.
+  - the "may have lapsed" caution with the last address the remaining records prove now, where the last release left
+    the name unverified: a lapse shown by the records beside a dropped place, as when every server lists the newest
+    renewal at a block that does not hold it, more than 100 blocks below the tip or under the anchor table, or one
+    server lists a txid that is in no block. That address can be the one before the dropped record;
+  - the "may have lapsed" caution now, where the last release refused: a lapse two servers show, one of them also
+    listing a record at another height, with no kept floor past the lease end, or a record the check does not use (a
+    profile) with the floor as well.
   A retry of the name check reads again only the coin that failed, not every coin of its block.
 - A record listed above the headers the wallet verified leaves the name unverified, whoever lists it and whichever host
   gave the node's tip; before, a record above the main host's tip was set aside and the older records could verify the
