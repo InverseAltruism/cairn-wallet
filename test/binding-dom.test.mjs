@@ -13,7 +13,8 @@
 //   (6) [Cancel] is off while [Add key] runs; a lost reply to [Continue] says nothing was sent ([R1], not [R2]).
 //   (7) Settings opened before the opening prewarm asks bindingView only after it.
 //   (8) the sheet closed by a tab while [Add key] runs: its outcome goes to the status line (sent, and a refusal);
-//       an error after the sheet was opened again leaves the new sheet as it is. A lock answering [Continue]: [R8].
+//       the sheet opened again meanwhile has [Cancel] on, and an error after that leaves the new sheet as it is. A lock
+//       answering [Continue]: [R8].
 // Run: npx tsx test/binding-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -144,8 +145,10 @@ check(`(3) [Add key] asks the record for the same account (${JSON.stringify(aske
   await byId("btn-bind-go").click(); await flush();
   byId("nav-home").click(); await flush();
   made.length = 0; await again(); await button("Set up").click(); await flush();
+  const reopened = byId("btn-bind-cancel").disabled;
   failAdd(new Error("boom")); addHeld = null;
   await flush();
+  check(`(8) the sheet opened again while the first [Add key] runs: [Cancel] on (${!reopened})`, reopened === false);
   check(`(8) an error after the sheet was opened again: the new sheet keeps [Continue] (${byId("btn-bind-go").textContent})`, byId("bind-form").hidden === false && byId("btn-bind-go").textContent === "Continue" && byId("btn-bind-go").disabled === false);
   await byId("btn-bind-cancel").click();
   answer = () => { throw new Error("locked"); };

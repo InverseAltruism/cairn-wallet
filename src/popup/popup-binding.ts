@@ -87,6 +87,7 @@ function openBinding(v: View) {
   }
   note(null);
   go(BIND_BUTTONS.go, false);
+  ($("btn-bind-cancel") as HTMLButtonElement).disabled = false;
 }
 function go(label: string, disabled: boolean, hidden = false) {
   const b = $("btn-bind-go") as HTMLButtonElement;

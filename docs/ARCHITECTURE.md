@@ -217,8 +217,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   coins for the fee and csd-tx `soleOutputFloor`, only coins whose verified source pays the account
   (`coinverify.ts` `readSource`'s `owner`, also on a source read from another host: a record's author is input 0's
   owner). One run per address at a time (`BINDING_IN_PROGRESS`); its generation and stop signal are taken at the
-  click, before any wait. One function (`mayRetry`: expired, or unclear and waiting, and no server shows it pending)
-  decides a retry for the view and the run; the view offers it only from a verified K, and the popup asks for it only after its
+  click, before any wait. One pure function (`decide`, of the kept record, the key state, the verified tip, H and K)
+  gives both what the view shows and whether the run may go (a first record, or its own again: expired, or unclear,
+  with no key mined for it and no server showing it pending, from a verified K), and the run's checks at the signing
+  call it again on the tips read then; the one input the view cannot know is this wallet's key waiting with no record
+  kept, which the run finds once it made the key (`BINDING_WAITING`). The popup asks for the view only after its
   opening prewarm (`popup-binding.ts` `afterPrewarm`). The view and
   the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
   the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`

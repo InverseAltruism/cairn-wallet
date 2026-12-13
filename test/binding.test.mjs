@@ -57,8 +57,8 @@
 // not captured at its start (17); the assembly reading its own context (18); the later-expiry check dropped (19); a cut
 // list read as complete (20); the held height's caution passed on (21); the owner not checked (22); the view's H check
 // after the wallet's own record (23); set from the higher tip (24); the run's stop and generation taken after its
-// first wait (25); the retry offered below K (26); changed()'s held-tip clause dropped (27); the view not asking
-// mayRetry, or mayRetry not looking at the pending records (28).
+// first wait (25); the retry offered below K (26); changed()'s held-tip clause dropped (27); the pending check
+// dropped from decide (28). Every row of decide's inputs: test/binding-table.test.mjs.
 // Run: npx tsx test/binding.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
