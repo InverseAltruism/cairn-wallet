@@ -468,7 +468,7 @@ export function spendableCoins(utxos: any[], exclude?: ReadonlySet<string>, at: 
 // that host. Same ghost handling as selectVerified: known-unprovable outpoints are pre-excluded, fresh
 // ghosts exclude-and-retry within the same bounded round budget, and no coin is EVER spent
 // unverified. tamper/transient verdicts refuse exactly as a send would.
-export async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Map<string, number>, step?: SourceStep, at: SpendAt = NO_H): Promise<{ pool: SelectedInput[]; total: number; remaining: number } | { error: string; code: string }> {
+export async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Map<string, number>, step: SourceStep | undefined, at: SpendAt): Promise<{ pool: SelectedInput[]; total: number; remaining: number } | { error: string; code: string }> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
   for (let round = 0; round < MAX_SELECT_ROUNDS; round++) {

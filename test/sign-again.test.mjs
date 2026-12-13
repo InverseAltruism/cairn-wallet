@@ -19,8 +19,8 @@
 //   (6) nothing is kept with H null, nor for a payment signed from H.
 //   (7) a refusal of the payment itself ends the offer: a kept coin no longer listed (COINS), a payment under the
 //       output floor (BAD_OUTPUTS); nothing submitted, and the next read offers nothing.
-//   (8) the payment made again by hand from H with another coin: no longer offered, and "Sign again" signs nothing; a
-//       payment to another recipient keeps the offer.
+//   (8) the payment made again by hand from H with another coin (its recipient in upper case): no longer offered, and
+//       "Sign again" signs nothing; a payment to another recipient keeps the offer.
 //   (9) a payment is kept only when signed for a block from H - AGAIN_KEEP_BLOCKS (30) to H - 1.
 //  (10) it is offered while the tip is below H + AGAIN_OFFER_BLOCKS (720) and dropped from there.
 //  (11) only a plain payment is kept: a record with a payout signed for H - 1 is not.
@@ -38,7 +38,7 @@
 // check of signAgain removed (4); the held-height caution passed through (4); againEnds false (7); sentAgainAfter
 // false (8); the keep window removed, or `>` for `>=` (9); the offer window removed (10); the `app.type` check removed
 // (11); the second sentAgainAfter check in signAgain removed (8b); signAgain reading `this.rpc` after its await (12);
-// `definite === true` dropped (13); the duplicate test dropped (14); the outputs compared as the row's summary (16);
+// `definite === true` dropped (13); the recipient's case not folded in history.ts paidKey (8); the duplicate test dropped (14); the outputs compared as the row's summary (16);
 // signAgain's window check removed (17); VERIFY_UNAVAILABLE HEIGHT passed through (4); node.ts atOnly not passing
 // keyRefused on (18).
 // Run: npx tsx test/sign-again.test.mjs   (offline)
@@ -229,12 +229,13 @@ try {
     const a = mkCoin(300_000_000, 9), big = mkCoin(900_000_000, 10);
     const st = { tip: H - 2, coins: [a], all: [a, big], status: new Map() };
     const { w, r } = await walletOn(st);
-    const sent = await w.send(RCPT, 100_000_000, FEE);
+    // The recipient in lower case here and in upper case by hand: the comparison folds the case of an address.
+    const sent = await w.send("0x" + "ab".repeat(20), 100_000_000, FEE);
     st.tip = H; st.status.set(sent.txid.toLowerCase(), unknown);
     st.coins = [big, a];
     const other = await w.send(OTHER, 100_000_000, FEE);
     check(`(8) a payment to another recipient keeps the offer (${other.ok ? "ok" : other.code})`, other.ok === true && (await w.notMinedBeforeH()).length === 1);
-    const byHand = await w.send(RCPT, 100_000_000, FEE);
+    const byHand = await w.send("0x" + "AB".repeat(20), 100_000_000, FEE);
     st.coins = [a];
     const offers = await w.notMinedBeforeH();
     const again = await w.signAgain(sent.txid);
