@@ -4,7 +4,7 @@
 import { fmtCsd } from "./clearsign.js";
 import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
 import { $, msg } from "./popup-dom.js";
-import { sentenceHtml, sentenceOutcome } from "./popup-outcome.js";
+import { AnsweredError, sentenceHtml, sentenceOutcome } from "./popup-outcome.js";
 import { closeAllPanels, openPanel, syncNav } from "./popup-panels.js";
 import { balanceState, curAddr } from "./popup-state.js";
 import { refreshBalance } from "./popup-balance.js";
@@ -98,6 +98,8 @@ function note(key: SentenceKey | null, vars: Vars = {}, buttons: [string, () => 
   if (key) line(el, key, vars, buttons);
 }
 
+/** Whether the sheet still shows the flow `f`: not closed by any path, not opened again for another. */
+const open = (f: NonNullable<typeof flow>): boolean => flow === f && !($("bind-form") as HTMLElement).hidden;
 /** One step for the account the sheet opened for: the checks ([Continue]) or the record ([Add key]). */
 async function step(send: boolean) {
   const f = flow;
@@ -111,8 +113,16 @@ async function step(send: boolean) {
   const vars = varsOf(f.view);
   try {
     const r = await call(send ? "keyRecord" : "keyRecordCheck", f.addr, f.ack);
-    // The sheet closed meanwhile: the balance and the new key's line still show what happened.
-    if (flow !== f) { if (send) { refreshBalance(); void paintBinding(); } return; }
+    // The sheet closed meanwhile (its close button, the backdrop, Escape or a tab): the outcome goes to the status line,
+    // and the balance and the new key's line still show what happened.
+    if (!open(f)) {
+      if (send) {
+        const key = r?.ok ? "BIND_SENT" : sentenceKeyOf(r);
+        const o = key?.startsWith("BIND_") ? sentenceOutcome(key, r?.code, undefined, vars) : refusedCopy(r, "new key");
+        msg(o.text, o.cls, undefined, o.details); refreshBalance(); void paintBinding();
+      }
+      return;
+    }
     if (r?.ok) {
       if (send) { f.step = "done"; note("BIND_SENT"); go(BIND_BUTTONS.add, true, true); refreshBalance(); void paintBinding(); return; }
       f.step = "confirm";
@@ -122,9 +132,10 @@ async function step(send: boolean) {
     }
     refused(f, r, send, vars);
   } catch (e) {
-    // [Continue] only checks, so a lost reply there sent nothing.
-    const o = send ? thrownCopy(e, "new key") : sentenceOutcome("R1", undefined, `(${String((e as Error)?.message ?? e)})`);
+    // [Continue] only checks, so a lost reply there sent nothing (a lock keeps its own line).
+    const o = send || e instanceof AnsweredError ? thrownCopy(e, "new key") : sentenceOutcome("R1", undefined, `(${String((e as Error)?.message ?? e)})`);
     msg(o.text, o.cls, undefined, o.details);
+    if (!open(f)) return;
     note(null);
     go(send ? BIND_BUTTONS.add : BIND_BUTTONS.go, false);
   } finally { running = false; cancel.disabled = false; }

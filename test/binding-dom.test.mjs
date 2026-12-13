@@ -12,6 +12,8 @@
 //       whose submit was unclear, offer [Add it again]; a record sent and waiting offers nothing.
 //   (6) [Cancel] is off while [Add key] runs; a lost reply to [Continue] says nothing was sent ([R1], not [R2]).
 //   (7) Settings opened before the opening prewarm asks bindingView only after it.
+//   (8) the sheet closed by a tab while [Add key] runs: its outcome goes to the status line (sent, and a refusal);
+//       an error after the sheet was opened again leaves the new sheet as it is. A lock answering [Continue]: [R8].
 // Run: npx tsx test/binding-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -117,6 +119,41 @@ check(`(3) [Add key] asks the record for the same account (${JSON.stringify(aske
   const warm = bridge.calls.indexOf("prewarmSpv"), viewed = bridge.calls.indexOf("bindingView");
   check(`(7) no bindingView before the prewarm (${early}); then the prewarm (${warm}) before the view (${viewed})`, early === -1 && warm !== -1 && viewed > warm);
   byId("btn-settings").click(); await flush();
+}
+// (8)
+{
+  const add = async () => { made.length = 0; await again(); await button("Set up").click(); await flush(); await byId("btn-bind-go").click(); await flush(); };
+  let answerAdd;
+  await add();
+  addHeld = new Promise((ok) => { answerAdd = ok; });
+  await byId("btn-bind-go").click(); await flush();
+  byId("nav-home").click(); await flush();
+  answerAdd({ ok: true, txid: "0x" + "7e".repeat(32), commitment: "0x", fee: 25_000_000, sighashMatch: true }); addHeld = null;
+  await flush();
+  check(`(8) closed by a tab while [Add key] ran, then sent: "${String(byId("msg").textContent).slice(0, 40)}"`, String(byId("msg").textContent).startsWith(text("BIND_SENT")));
+  await add();
+  addHeld = new Promise((ok) => { answerAdd = ok; });
+  await byId("btn-bind-go").click(); await flush();
+  byId("nav-home").click(); await flush();
+  answerAdd({ ok: false, sighashMatch: false, code: "BINDING_LOOKUP", error: "x" }); addHeld = null;
+  await flush();
+  check(`(8) closed, then refused: the refusal on the status line ("${String(byId("msg").textContent).slice(0, 140)}")`, String(byId("msg").textContent).startsWith(text("BIND_LOOKUP", { fee: "0.25 CSD" })));
+  await add();
+  let failAdd;
+  addHeld = new Promise((_, no) => { failAdd = no; });
+  await byId("btn-bind-go").click(); await flush();
+  byId("nav-home").click(); await flush();
+  made.length = 0; await again(); await button("Set up").click(); await flush();
+  failAdd(new Error("boom")); addHeld = null;
+  await flush();
+  check(`(8) an error after the sheet was opened again: the new sheet keeps [Continue] (${byId("btn-bind-go").textContent})`, byId("bind-form").hidden === false && byId("btn-bind-go").textContent === "Continue" && byId("btn-bind-go").disabled === false);
+  await byId("btn-bind-cancel").click();
+  answer = () => { throw new Error("locked"); };
+  made.length = 0; await again(); await button("Set up").click(); await flush();
+  await byId("btn-bind-go").click(); await flush();
+  check(`(8) a lock answering [Continue]: "${String(byId("msg").textContent).slice(0, 40)}"`, String(byId("msg").textContent).startsWith(text("R8")));
+  answer = () => ({ ok: true, commitment: "0x1a2b" + "00".repeat(28) + "9f0e", fee: 25_000_000 });
+  await byId("btn-bind-cancel").click();
 }
 // (4)
 for (const [code, reason, key, yes] of [["BINDING_LOOKUP", undefined, "BIND_LOOKUP", "Continue anyway"], ["BINDING_OTHER_WAITING", undefined, "BIND_OTHER_WAITING", "Add mine anyway"]]) {

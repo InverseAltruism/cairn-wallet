@@ -133,10 +133,12 @@ export class Bindings {
       const st = this.ownState(own, s);
       if (st === "set") { if (!own.done) await this.put(addr, { ...own, done: true }); return { state: "set", h }; }
       if (st === "lost") return { state: "none" };
-      // A retry ([Add it again]) is offered only where the run makes one: from a verified tip at K.
-      const can = bindsAt(tip, k);
-      if (st === "expired" && !can) return { state: "closed", why: "below-k", k, host: null };
-      return { state: st, h, k, fee: BIND_FEE, least: BIND_LEAST, ...(st === "waiting" && own.unclear && can ? { unclear: true as const } : {}) };
+      // [Add it again] only where the run makes it again (mayRetry, from a verified tip at K); a record a server shows
+      // waiting is plain waiting.
+      const again = this.mayRetry(own, st, s), can = bindsAt(tip, k);
+      if (st === "expired" && again && !can) return { state: "closed", why: "below-k", k, host: null };
+      if (st === "expired" && !again) return { state: "waiting", h, k, fee: BIND_FEE, least: BIND_LEAST };
+      return { state: st, h, k, fee: BIND_FEE, least: BIND_LEAST, ...(st === "waiting" && again && can ? { unclear: true as const } : {}) };
     }
     if (s?.key.kind === "bound") return { state: "none" };
     if (!bindsAt(tip, k)) return { state: "closed", why: "below-k", k, host: null };
@@ -176,8 +178,9 @@ export class Bindings {
     if (s?.key.kind === "bound" || ownState === "set") return refusal("BINDING_SET", "this account already has a new key; nothing was signed");
     // A record whose submit was unclear may be made again at once on the same inputs: the two spend the same coins, so
     // at most one is mined. One that a server shows waiting, or that was sent, waits.
-    const retry = ownState === "waiting" && own?.unclear === true;
-    if ((ownState === "waiting" && !retry) || s?.waiting.some((w) => w.commitment === own?.commitment)) return WAITING();
+    const again = own !== null && ownState !== null && this.mayRetry(own, ownState, s);
+    const retry = again && ownState === "waiting";
+    if ((ownState === "waiting" || ownState === "expired") && !again) return WAITING();
     const seed = this.io.seed();
     if (!seed) return CLOSED();
     let commitment: string | null;
@@ -196,7 +199,7 @@ export class Bindings {
     // server's tip alone, so both sides of the window are checked again on it.
     if (at.next === null || !bindsAt(at.next - 1, k) || at.next >= h) return CLOSED();
     let only: string[] | undefined;
-    if (own && (retry || ownState === "expired")) {
+    if (own && again) {
       only = await this.sameInputs(addr, own);
       if (retry && !only) return WAITING();   // an unclear record's coins are gone: it may be the one mined
     }
@@ -237,6 +240,12 @@ export class Bindings {
   }
 
   private ownOf(addr: string, k: number): Kept | null { const e = this.kept.get(addr); return e && e.k === k ? e : null; }
+
+  /** Whether this wallet's own record in state `st` may be made again now: expired, or unclear and waiting, while no
+   *  server shows it waiting. The view and the run both ask it. */
+  private mayRetry(own: Kept, st: "set" | "lost" | "waiting" | "expired", s: KeyState | null): boolean {
+    return (st === "expired" || (st === "waiting" && own.unclear === true)) && !s?.waiting.some((w) => w.commitment === own.commitment);
+  }
 
   /** This wallet's record against the key state: set once its key is the account's at 6 deep by that read's own tip;
    *  lost when another key is; expired when a read names no key for the account and the next block after that read's

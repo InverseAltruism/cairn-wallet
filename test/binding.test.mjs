@@ -43,6 +43,9 @@
 //   (25) a lock and an unlock while the run waits for the rules read: refused, nothing signed.
 //   (26) an expired record with the verified tip below K: no [Add it again] (closed below K), as the run refuses.
 //   (27) the held verified tip moved to H - 1 during the coin read: refused at the signing, nothing signed.
+//   (28) the view offers [Add it again] only where the run makes it again: an unclear record a server shows pending,
+//       an expired one a server still shows pending, and an unclear one below a verified K read plain waiting, and
+//       the run refuses; with none pending the unclear record is offered again and made.
 // The read back (3), (11) and (13) runs on the popup's call shape: syncSpv, then bindingView.
 // Mutations (each red, run by hand): the verified-tip check in binding.ts runNow (1); generation or kind changed in
 // makeKey (2); the record not kept (3); the in-flight set dropped (4); sameInputs returning none (6); the ack ignored
@@ -54,7 +57,8 @@
 // not captured at its start (17); the assembly reading its own context (18); the later-expiry check dropped (19); a cut
 // list read as complete (20); the held height's caution passed on (21); the owner not checked (22); the view's H check
 // after the wallet's own record (23); set from the higher tip (24); the run's stop and generation taken after its
-// first wait (25); the retry offered below K (26); changed()'s held-tip clause dropped (27).
+// first wait (25); the retry offered below K (26); changed()'s held-tip clause dropped (27); the view not asking
+// mayRetry, or mayRetry not looking at the pending records (28).
 // Run: npx tsx test/binding.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -523,6 +527,35 @@ try {
     const r = await w.keyRecord(addr, {}, true);
     globalThis.fetch = inner;
     check(`(27) the held tip at H - 1 by the signing: refused (${r.code}), nothing signed`, r.code === "BINDING_CLOSED" && s.submits.length === 0);
+  }
+  // (28)
+  {
+    const st = { tip: K + 10, verified: K + 10, key: () => null };
+    const { w, s, addr, store } = await restored(st);
+    let down = true;
+    submits(() => (down ? new Response("bad gateway", { status: 503 }) : null));
+    await w.keyRecord(addr, {}, true);
+    down = false;
+    const kept = (await store.get(BINDINGS_KEY))[addr];
+    st.pending = () => ({ commitment: kept.commitment, txid: kept.txid });
+    await popupOpen(w);
+    const v = await w.bindingView();
+    const n = s.submits.length;
+    const r = await w.keyRecord(addr, {}, true);
+    check(`(28) unclear and shown pending: ${v.state}, unclear ${v.unclear}; the run refuses (${r.code}), nothing more signed`, v.state === "waiting" && v.unclear === undefined && r.code === "BINDING_WAITING" && s.submits.length === n);
+    st.tip = (kept.expiresEpoch + 1) * 30 - 1; st.verified = st.tip;
+    await popupOpen(w);
+    const ve = await w.bindingView();
+    check(`(28) expired by the read and still shown pending: ${ve.state}, no [Add it again]`, ve.state === "waiting" && ve.unclear === undefined);
+    st.pending = () => null; st.tip = K + 10; st.verified = K - 1;
+    await popupOpen(w);
+    const vb = await w.bindingView();
+    check(`(28) unclear below a verified K: ${vb.state}, unclear ${vb.unclear}`, vb.state === "waiting" && vb.unclear === undefined);
+    st.verified = K + 10;
+    await popupOpen(w);
+    const vo = await w.bindingView();
+    const ro = await w.keyRecord(addr, {}, true);
+    check(`(28) honest: unclear, none pending, in the window: [Add it again] (${vo.state}, unclear ${vo.unclear}) and made (${ro.ok ? "ok" : ro.code})`, vo.state === "waiting" && vo.unclear === true && ro.ok === true);
   }
   // (8)
   {
