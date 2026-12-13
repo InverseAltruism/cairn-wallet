@@ -692,15 +692,16 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   `scopedReplaySufficient: false` refuses it (test/namespv-union-scope.test.mjs). Only the proof over every server's
   listed records answers, less the hints the chain refutes (`namespv.ts` `replayName`): a height that is no block
   height, a txid not in the bound block of its height where no reorg can move it (at or below the anchor table's
-  newest entry, `SpvSource.settledTo`, or more than `REPLACED_DEPTH` (100) below the verified tip, `namespv.ts:384`)
+  newest entry, `SpvSource.settledTo`, or more than `REPLACED_DEPTH` (100) below the verified tip, `namespv.ts:387`)
   or one found at another listed place, a record that spends no coin (a coinbase) or has no input, a transaction that
   is no cairnx record (a payment). None of these is a record of the chain at the place listed; the union is by txid and
   height, so a txid a server places at the wrong height is dropped there and kept at the right one. A txid in no listed
-  place whose listed block a reorg can still replace is unread (`namespv.ts:448`): after a reorg the servers have not
+  place whose listed block a reorg can still replace is unread (`namespv.ts:451`): after a reorg the servers have not
   read again, a record that moved by a block would otherwise be dropped and an older address verified
   (test/name-union-resolved.test.mjs (12)). Deeper, the same stale place every server keeps would still give the older
-  address, so a result that dropped a txid it proved nowhere, with no list free of dropped hints and no server's stated
-  address equal to the proven one, is unverified (`namespv.ts:621`, (12c), (12d)); a clean list or a server naming the
+  address, so a result that dropped a place whose txid is none of the records the proof used (`usedOf`, the txid cut
+  at the last "@"), with no list free of dropped hints and no server's stated
+  address equal to the proven one, is unverified (`namespv.ts:630`, (12c), (12d)); a clean list or a server naming the
   proven address keeps it verified (12e), and a dropped copy of a record proven at its own place counts as no loss. A result that dropped any is
   `recovered`, `disagree` (an unproven source) and `soleSource` when fewer than two machines' lists were all proven,
   and a server that listed a dropped hint counts for no party. A read the wallet could not make (`short`: `prepare`
@@ -764,8 +765,8 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   server, then the name's records through `resolveName`, waited for at most `NAME_READ_TIMEOUT_MS`
   (test/name-refusals-recheck.test.mjs, test/name-gate-recheck.test.mjs, test/approve-name-recheck-dom.test.mjs).
 - `MAX_HINTS` (256) bounds one lookup: a union over 256 block heights is refused before any block read
-  (`namespv.ts:374`), and one whose blocks hold more than 256 of its listed records is refused as soon as a block
-  passes it, its coins bound only up to the cap (`namespv.ts:409`, `:417`, `spvbind.ts:426`): unverified, since no
+  (`namespv.ts:377`), and one whose blocks hold more than 256 of its listed records is refused as soon as a block
+  passes it, its coins bound only up to the cap (`namespv.ts:412`, `:420`, `spvbind.ts:426`): unverified, since no
   smaller list answers over records that cannot be proven (test/name-union-resolved.test.mjs). A block's txids are
   indexed once (`spvbind.ts:422`), so the hints a server lists cost their number plus the block's transactions, not
   their product (100,000 hints at a block of 1,501 transactions: under a second of CPU, test (11)).
@@ -776,7 +777,7 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   once and held for the lookup, at most `MAX_FEE_SOURCES` (512, `spvbind.ts:65`) network reads for fees; the sources
   read are kept stripped by txid on the SPV source (2,048, 32 MiB) for the next lookup, and a block bound with every
   wanted author decided is kept for the lookup with the hash of the verified header it was bound under, so a retry
-  whose sync adopted another chain there binds it again (`namespv.ts:398`, test/name-union-resolved.test.mjs (13)).
+  whose sync adopted another chain there binds it again (`namespv.ts:401`, test/name-union-resolved.test.mjs (13)).
   A fee that does not prove, the budget spent included, is short: no
   server's subset answers for the record; the name is unverified and the next lookup
   continues from the kept sources. A name whose fees need more than 2,048 sources stays unverified (a warning, never a
@@ -790,12 +791,12 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   cap); beyond it the check is refused before any read (test/spv-fee-from-h.test.mjs).
 - The reads of one lookup, worst case, with S usable name servers (S at most 3, the defaults; the user's server answers
   only when none did), counted as logical reads, each sent to up to four RPC hosts in turn:
-  - blocks: at most 256 heights (`namespv.ts:374`); each of up to S retries after a short read (`namespv.ts:567`)
+  - blocks: at most 256 heights (`namespv.ts:377`); each of up to S retries after a short read (`namespv.ts:570`)
     reuses every block bound before with its authors decided under the same header and binds again the one block
     where the last attempt stopped: at most 256 + S blocks on one chain (a retry whose sync adopted another chain reads
     the blocks above the fork again);
   - coins: a coin read is held for the lookup and read once; the records found are bound up to the cap and one past it
-    (`namespv.ts:409`, `spvbind.ts:426`), 257 coins, a payment listed as a record among them, since its coin is read
+    (`namespv.ts:412`, `spvbind.ts:426`), 257 coins, a payment listed as a record among them, since its coin is read
     before the record is found to be no cairnx record (test (8b)); a block's binds stop at the first coin not served
     (`spvbind.ts:435`) and the attempt ends there, so each of the 1 + S attempts reads at most one coin that fails:
     258 + S coins (test (14): 256 records in one block whose coins no host serves, three servers, 4 coin reads);

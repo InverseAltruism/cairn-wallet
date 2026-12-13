@@ -92,17 +92,22 @@
   it (such a record is dropped, and the name carries the caution that a source's list did not prove). A record listed
   in a block that does not hold it is dropped only where no reorg can move it (at or below the release's anchor table,
   or more than 100 blocks below the verified tip) or when it is found at another listed place; otherwise the name is
-  unverified. A result that dropped a record it found nowhere, with no list free of such a record and no server
-  naming the address the rest prove, is unverified too. One server's
+  unverified. A result that dropped a listed place whose txid is none of the records the check used (a copy of a used
+  record at another height does not count), with no server's list free of every dropped place and no server naming
+  the address the rest prove, is unverified too. A lapse shown by records beside such a dropped place is the "may have
+  lapsed" caution with the last address, not the refusal, and a server that listed a dropped place counts for no party
+  there either. One server's
   list no longer answers alone when the records together give something else: no owner, a reservation, a lapse or a
   later holder. Records together over 256 blocks or 256 records leave the name unverified. Before, when the records
   together failed to prove, each server's own list was proven and could verify an older address.
   These name changes apply now, with no H named. Against the last release the name check's verdict differs in these
   cases, and no others that the tests and the reviews found:
   - unverified now, where the last release verified an older address: one server's list proved alone over records
-    that together give no owner, a reservation, a lapse or a later holder; a record above the verified tip beside the
-    older ones; one server leaving the newest record out and another listing it one block early, within 100 blocks of
-    the tip;
+    that together give no owner, a reservation, a lapse or a later holder through a sale; a record above the verified
+    tip beside the older ones; one server leaving the newest record out and another listing it one block early, within
+    100 blocks of the tip;
+  - verified with the recovered caution to the later holder now, where the last release verified the older address
+    from one list: a later set or transfer in a list that also holds a record the chain refutes, beside a stale list;
   - unverified now, where the last release verified the honest list's address (with the recovered caution, or one list
     proven alone): records together over 256 blocks or 256 records; one server listing a txid that is in no block,
     within 100 blocks of the tip and above the anchor table, beside a clean list. One name server can do this, as it can
@@ -111,7 +116,13 @@
     a record the chain refutes beside records that prove the name, with a server naming the proven address or a list
     free of it;
   - verified with the recovered caution and one source now, where the last release verified it from two sources with a
-    disagreement: one server listing a record where it is and another listing the same record at another height.
+    disagreement: one server listing a record where it is and another listing the same record at another height (one
+    server listing a record at two heights: the caution and no source now, one source before);
+  - the "may have lapsed" caution with the last address now, where the last release left the name unverified: every
+    server listing the newest renewal at a block that does not hold it, more than 100 blocks below the tip or under the
+    anchor table;
+  - the "may have lapsed" caution now, where the last release refused, with no kept floor past the lease end: a lapse
+    two servers show, one of them also listing a record at another height.
   A retry of the name check reads again only the coin that failed, not every coin of its block.
 - A record listed above the headers the wallet verified leaves the name unverified, whoever lists it and whichever host
   gave the node's tip; before, a record above the main host's tip was set aside and the older records could verify the

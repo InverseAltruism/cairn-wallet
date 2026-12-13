@@ -856,9 +856,11 @@ listed place whose listed block a reorg can still replace is unread and the name
 have not read again it can be a record that moved, and dropping it could verify an older address
 (test/name-union-resolved.test.mjs (12)). So one name server that lists a txid in no block, at a height within 100
 blocks of the verified tip and above the anchor table, leaves the name unverified beside a clean list, as one that
-lists a record above the tip does. A result that dropped a txid found nowhere, with no list free of such a hint and no
-server naming the address the rest prove, is unverified as well: a stale height every server keeps would otherwise
-give the address before the newest record (test (12c), (12d)). A result that dropped such a hint says so (the recovered caution), and a union
+lists a record above the tip does. A result that dropped a place whose txid is none of the records the check used,
+with no list free of dropped places and no server naming the address the rest prove, is unverified as well: a stale
+height every server keeps would otherwise give the address before the newest record (test (12c), (12d)); a lapse
+beside such a dropped place is the "may have lapsed" caution, never the refusal, since the dropped record can be the
+renewal (test (15)). A result that dropped such a hint says so (the recovered caution), and a union
 over 256 blocks or 256 records is unverified (test/name-union-resolved.test.mjs). A record listed above the verified
 tip is unread, never dropped, so one name server that lists a record at a height no block has yet (or ever) leaves
 the name unverified, the served address shown in amber: the accepted cost of a compromised name server, which can

@@ -48,7 +48,7 @@ import { askHosts, mainNotWorking, nameRouteNotFound, replyOfError, setOffCheck,
 import { DEFAULT_RPC, FAMILIES, RPC_PATH, hostList, isLoopbackUrl, routeOf, serving, type Host } from "./sources.js";
 import type { HostChecks } from "./hostcheck.js";
 import { patchRuleH, type HostCheckState, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
-import { answersOf, askLift, groupOf, machinesOf, marksOf, routeKey, usedBy, verdictOf, type Answers, type LiftOutcome, type NameParty, type Served, type UserAlone } from "./nameverdict.js";
+import { answersOf, askLift, claimsAddr, groupOf, machinesOf, marksOf, routeKey, usedBy, verdictOf, type Answers, type LiftOutcome, type NameParty, type Served, type UserAlone } from "./nameverdict.js";
 
 
 export interface NameVerification {
@@ -140,6 +140,9 @@ export interface NameUnionFetch {
 
 /** A hint's place: its txid (lower case) and height. */
 const placeOf = (h: NameHint): string => `${String(h.txid).toLowerCase()}@${Number(h.height)}`;
+/** Whether any of the dropped `places` (placeOf) names a txid that is none of the records the proof `used`: the txid is
+ *  cut at the last "@", since a server's txid text can hold one. */
+const lost = (places: readonly string[], used: ReadonlySet<string>): boolean => places.some((p) => !used.has(p.slice(0, p.lastIndexOf("@")))); // MUTATE_LOST_ONLY MUTATE_LOST_LAST
 
 /** Fetch + union name-history hints (no merkle). Shared by verifyNameUnion and confirm-time skip. */
 export async function fetchNameUnion(name: string, sources: ResolverSource[], fetchImpl: NetFetch = foregroundFetch): Promise<NameUnionFetch> {
@@ -257,7 +260,7 @@ type Replay =
   // tip, a block read threw or its body did not bind to the verified header, a spent coin could not be read), not on a
   // record the chain refutes. `spent`: short on the lookup's fee read
   // budget, which asking again in the same lookup cannot help; the next lookup continues from the kept sources.
-  | { ok: false; reason: string; lapsed?: boolean; floorCorroborated?: boolean; verifiedCorroborated?: boolean; lastAddr?: string; viaFill?: boolean; short?: boolean; spent?: boolean; used?: string[] };
+  | { ok: false; reason: string; lapsed?: boolean; floorCorroborated?: boolean; verifiedCorroborated?: boolean; lastAddr?: string; viaFill?: boolean; short?: boolean; spent?: boolean; used?: string[]; refuted?: string[] };
 // Cap the blocks and the records one lookup will SPV-prove (L8 / HINTDOS): each block is a read and each record found
 // in its block a coin read, so an attacker-chosen hint list cannot fan out. A real name has a handful of records; 256
 // is far above any honest history.
@@ -474,7 +477,7 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
     const floorCorroborated = floor > 0 && expiredAt(floor);
     const verifiedCorroborated = expiredAt(verifiedTip);
     const lastAddr = rec.viaFill ? undefined : String(rec.addr ?? rec.owner).toLowerCase();
-    return { ok: false, lapsed: true, floorCorroborated, verifiedCorroborated, lastAddr, viaFill: !!rec.viaFill, used: usedOf(name, scoped, proof.pqHeight), reason: `${name}.csd lease has lapsed (per the chain); refusing to send` };
+    return { ok: false, lapsed: true, floorCorroborated, verifiedCorroborated, lastAddr, viaFill: !!rec.viaFill, used: usedOf(name, scoped, proof.pqHeight), refuted, reason: `${name}.csd lease has lapsed (per the chain); refusing to send` };
   }
   // v2.5: a `pending` reservation is a payment-free registration/recapture reserve that has NOT been finalized:
   // it confers no address and is not an owned name yet. Fail CLOSED (never resolve it to the owner) so a name
@@ -577,16 +580,22 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
       if (rep.lapsed) {
         const atVerifiedHeight = rep.verifiedCorroborated === true || rep.floorCorroborated === true;
         const read = new Set(rep.used ?? []);
-        const answers = answersOf(results, (r) => usedBy(r, read), src);
+        // As on a verified result, a server that listed a place the chain refutes counts for no party, and a dropped txid
+        // the proof did not use (`lost`) can be the renewal itself, so no refusal rests on the lists then
+        // (test/name-union-resolved.test.mjs (15)).
+        const dropped = new Set(rep.refuted ?? []);
+        const answers = answersOf(results, (r) => (r.hints.some((h) => dropped.has(placeOf(h))) ? new Set<string>() : usedBy(r, read)), src); // MUTATE_LAPSE_REFUTER
+        const lostDrop = lost(rep.refuted ?? [], read); // MUTATE_LAPSE_LOST
         const corroborated = machinesOf(answers) >= 2 || rep.floorCorroborated === true; // MUTATE_LAPSE_MACHINES
-        const confident = atVerifiedHeight && corroborated;
+        const confident = atVerifiedHeight && corroborated && !lostDrop;
         if (confident) return { ...fail(rep.reason), sources: machines, disagree: false, lapsed: true };
         // A source reporting the replay insufficient leaves no proven address: the caller shows the served one, unverified.
         const lastAddr = !scopeInsufficient && rep.lastAddr ? { lastAddr: rep.lastAddr } : {};
         // the last holding's address rests on the user's server alone when it answered (the fallback), as the derivation gives it
         const alone = lastAddr.lastAddr ? verdictOf({ answers, conflict, existenceDisagree, belowFloor }, lastAddr.lastAddr, 0, src).userAlone : undefined; // MUTATE_LAPSE_ALONE
-        const why = atVerifiedHeight ? "its lease ends at or below the headers the wallet verified, but only one name source answered and it could leave out a renewal"
-          : "its lease ends below the served tip, above the headers the wallet verified";
+        const why = !atVerifiedHeight ? "its lease ends below the served tip, above the headers the wallet verified"
+          : lostDrop ? "its lease ends at or below the headers the wallet verified, but a name source listed a record that is not where it said, which could be a renewal"
+          : "its lease ends at or below the headers the wallet verified, but the records of only one name source back it, and that source could leave out a renewal";
         return { ...fail(`${name}.csd may have lapsed: ${why}`), sources: machines, disagree: false, lapsed: false, lapseUnconfirmed: true, viaFill: rep.viaFill === true, ...lastAddr, ...(alone ? { userAlone: alone } : {}) };
       }
       return { ...fail(rep.reason), sources: machines, disagree: false };
@@ -613,12 +622,12 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
     // hint count is the servers'.
     const refuted = new Set(rep.refuted);
     const counts = (r: SourceResult) => !r.hints.some((h) => refuted.has(placeOf(h))); // MUTATE_REFUTER_NO_PARTY
-    // A recovered result that dropped a txid it proved nowhere, which no list free of refuted hints backs and no server's
-    // stated address names, rests on the refutations alone: a stale height every server keeps would give the address
-    // before the newest record. Unverified, with the served address (test/name-union-resolved.test.mjs (12c), (12d)). A
-    // dropped copy of a record proven at its own place loses nothing (test/name-verdict-groups.test.mjs (5c)).
-    const lost = rep.refuted.some((p) => !used.has(p.slice(0, p.indexOf("@")))); // MUTATE_LOST_ONLY
-    if (lost && !usable.some(counts) && !usable.some((r) => String(r.claim?.addr ?? "").toLowerCase() === rep.addr)) // MUTATE_NO_CLEAN_LIST
+    // A recovered result that dropped a place whose txid is none of the records the proof used (`lost`), which no list
+    // free of refuted places backs and no server's stated address names, rests on the refutations: a stale height every
+    // server keeps would give the address before the newest record. Unverified, with the served address
+    // (test/name-union-resolved.test.mjs (12c), (12d)). A dropped copy of a used record does not count
+    // (test/name-verdict-groups.test.mjs (5c)).
+    if (lost(rep.refuted, used) && !usable.some(counts) && !usable.some((r) => claimsAddr(r, rep.addr))) // MUTATE_NO_CLEAN_LIST
       return { ...fail(`every name source's list holds records the chain does not back, and none names the address the other records prove`), sources: machines, disagree: false };
     let hinted = 0;
     if (refuted.size > 0) for (const h of hints) { const n = Number(h.height); if (Number.isSafeInteger(n) && n > hinted) hinted = n; } // MUTATE_HINT_SPREAD

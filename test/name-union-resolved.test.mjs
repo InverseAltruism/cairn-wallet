@@ -28,18 +28,23 @@
 //        adopted during a bind leaves that bind unkept, so the retry back on the first chain binds it again (13c).
 //   (14) 256 records in one block, no coin served, three servers: 4 coin reads (1,024 before), and a coin not served
 //        once beside the name's record is read again on the retry, which verifies.
+//   (15) a renewal every server lists one block early, deep: the lapse caution on the last address, not the refusal,
+//        also with the kept floor; listed where it is, verified; a real lapse with clean lists still refuses; one of two
+//        servers listing a refuted copy counts for no party there, so the lapse is the caution (15e).
 //   Honest pair: two servers with the same finalized list verify Alice, not recovered.
 // RED-FIRST on 544f7e4: (4) gave Bob, (5) Alice, (6) unverified and (7) unverified ("too many record hints"). On d8875d3:
 // (10) gave depth 3 and (11) took 32,139 ms of CPU (a scan of the block per hint).
 // Mutations (each red): MUTATE_ABSENT_SETTLED (every height settled) -> 12a; its table term dropped -> 12d; `>=` for `>`
 // there -> 12c; MUTATE_NO_CLEAN_LIST -> 12c, 12d; its clean-list or named-address term dropped -> 12e; MUTATE_ABSENT_ELSEWHERE (a txid in no listed place refuted) -> 12a; MUTATE_MEMO_HASH -> 13a; MUTATE_MEMO_AFTER -> 13c;
-// MUTATE_STOP_UNREAD -> 14; MUTATE_REFUTE_ABSENT -> 6, 7; MUTATE_HEIGHT_CAP -> 2 (its block reads); MUTATE_FOUND_CAP -> 5;
+// MUTATE_STOP_UNREAD -> 14; MUTATE_LOST_ONLY (every) -> 12f; MUTATE_LOST_LAST -> 12g; MUTATE_LAPSE_LOST -> 15a, 15b;
+// MUTATE_LAPSE_REFUTER -> 15e; MUTATE_REFUTE_ABSENT -> 6, 7; MUTATE_HEIGHT_CAP -> 2 (its block reads); MUTATE_FOUND_CAP -> 5;
 // MUTATE_BIND_LIMIT -> 5 (its coin reads); MUTATE_REFUTE_AUTHOR -> 8; MUTATE_REFUTE_NOT_CAIRNX -> 8b; MUTATE_REFUTE_HEIGHT
 // -> 9; MUTATE_REFUTED_MARKED -> 6, 7; MUTATE_DEPTH_KEPT -> 10; MUTATE_ID_INDEX -> 11.
 // Run: node --import tsx test/name-union-resolved.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { verifyNameUnion } from "../src/core/namespv.ts";
+import { buildNameRenew } from "../src/core/cairnx.ts";
 import { nameCommit, nameCommitRecord, nameFinalize } from "../src/vendor/cairnx-spv.js";
 import { proposeTx, attestTx, buildNameClaim, buildNameSet, addrFromPriv, world, withPqCoinbase, source, feeOut, pick, mkFetch, prevoutFor, ctxid, rpcTxToTx, newCoin, nodeTx, vSighash, signSighash, buildScriptSig } from "./_spvrig.ts";
 
@@ -238,6 +243,17 @@ const [mC, , mS] = wm.hints, mStale = { ...mS, height: 33_710 };
   const junkDeep = await lookup(MN, { [PRIM]: [mC, mS], [CLAR]: [mC, mS, junkAt(33_710)] }, nullH(wm.blocks, 33_811), B);
   check(`(12e) honest: a clean list beside a txid in no block, servers naming Bob: NEW verified, recovered (${junkDeep.verified}, ${who(junkDeep)}, recovered ${junkDeep.recovered})`,
     junkDeep.verified === true && junkDeep.addr === NEW && junkDeep.recovered === true);
+  // (12f) any dropped place whose txid the proof did not use is enough: (12c) with a copy of the claim listed at 33,711
+  // beside it is unverified too (a test over every dropped place would let the copy hide the lost set).
+  const copy = { ...mC, height: 33_711 };
+  const withCopy = await lookup(MN, { [PRIM]: [mC, mStale, copy], [CLAR]: [mC, mStale, copy] }, nullH(wm.blocks, 33_811), NEW);
+  check(`(12f) (12c) with a dropped copy of the claim beside the lost set: unverified (${withCopy.verified}, ${who(withCopy)}; ${withCopy.reason})`,
+    withCopy.verified === false && withCopy.addr === undefined && noClean.test(String(withCopy.reason)));
+  // (12g) a hint whose txid text is a used txid followed by "@" and more names no record: the place is cut at its last
+  // "@", so it counts as lost and the set left out leaves the name unverified.
+  const atJunk = { txid: `${mC.txid}@ab`, height: 33_710, pos: 0, kind: "name" };
+  const at = await lookup(MN, { [PRIM]: [mC, atJunk], [CLAR]: [mC, atJunk] }, nullH(wm.blocks, 33_811), NEW);
+  check(`(12g) a txid text holding "@" after a used txid: lost, unverified (${at.verified}, ${who(at)}; ${at.reason})`, at.verified === false && at.addr === undefined && noClean.test(String(at.reason)));
 }
 
 console.log("(13) a retry that adopted another chain binds its blocks again:");
@@ -315,6 +331,37 @@ console.log("(14) a block of 256 listed records whose coins no host serves:");
   const listed = [id(a1, 0), fC, { ...fN, pos: 1 }, fF, id(a2, 2)];
   const ok = await lookup(FN, { [PRIM]: listed, [CLAR]: listed }, once, A);
   check(`honest: a coin not served once: the retry verifies Alice (${ok.verified}, ${who(ok)}; ${ok.reason ?? ""})`, missed && ok.verified === true && ok.addr === A && !ok.recovered);
+}
+
+console.log("(15) a renewal every server lists one block early, deep:");
+// Alice claims at 33,700, sets NEW at 33,710 and renews at 300,000 (in grace, so the lease runs past 320,000); both
+// servers list the renewal at 299,999, which does not hold it, and the tip is 320,000. The place is refuted and the
+// rest shows a lapse; since the dropped txid is none the proof used and both servers listed a refuted place, no
+// refusal rests on it: the "may have lapsed" caution with NEW, also with the kept floor past the old lease end.
+const LN15 = "renewed";
+const lClaim = proposeTx({ ...pick(buildNameClaim({ name: LN15 })), priv: keyA, outputs: feeOut() });
+const lSet = proposeTx({ ...pick(buildNameSet({ name: LN15, addr: NEW })), priv: keyA });
+const lRenew = proposeTx({ ...pick(buildNameRenew({ name: LN15 })), priv: keyA, outputs: feeOut() });
+const wr = world([{ height: 33_700, tx: lClaim }, { height: 33_710, tx: lSet }, { height: 299_999, tx: filler(9) }, { height: 300_000, tx: lRenew }]);
+const [rC, rS, , rR] = wr.hints, rStale = { ...rR, height: 299_999 };
+{
+  const atTip = (floorTip) => ({ ...source(wr.blocks, 320_000, floorTip ? { floorTip } : {}), pqHeight: null });
+  const r = await lookup(LN15, { [PRIM]: [rC, rS, rStale], [CLAR]: [rC, rS, rStale] }, atTip(), NEW);
+  check(`(15a) the caution, not the refusal, on NEW (${r.verified}, lapsed ${r.lapsed}, unconfirmed ${r.lapseUnconfirmed}, ${who({ addr: r.lastAddr })}; ${r.reason})`,
+    r.verified === false && r.lapsed !== true && r.lapseUnconfirmed === true && r.lastAddr === NEW && /not where it said/.test(String(r.reason)));
+  const f = await lookup(LN15, { [PRIM]: [rC, rS, rStale], [CLAR]: [rC, rS, rStale] }, atTip(320_000), NEW);
+  check(`(15b) with the kept floor past the old lease end: the caution (${f.verified}, lapsed ${f.lapsed}, unconfirmed ${f.lapseUnconfirmed})`, f.verified === false && f.lapsed !== true && f.lapseUnconfirmed === true);
+  const live = await lookup(LN15, { [PRIM]: [rC, rS, rR], [CLAR]: [rC, rS, rR] }, atTip(), NEW);
+  check(`(15c) honest: the renewal listed where it is: NEW verified (${live.verified}, ${who(live)})`, live.verified === true && live.addr === NEW);
+  const wl = world([{ height: 33_700, tx: lClaim }, { height: 33_710, tx: lSet }]);
+  const gone = await lookup(LN15, { [PRIM]: wl.hints, [CLAR]: wl.hints }, { ...source(wl.blocks, 320_000), pqHeight: null }, NEW);
+  check(`(15d) honest: a lapse with clean lists from two servers still refuses (${gone.verified}, lapsed ${gone.lapsed}; ${gone.reason})`, gone.verified === false && gone.lapsed === true);
+  // (15e) the same lapse, one server also listing a copy of the claim at the set's height: as on a verified result that
+  // server counts for no party, so one machine's records show the lapse and it is the caution (no floor kept).
+  const cp = { ...wl.hints[0], height: 33_710 };
+  const one = await lookup(LN15, { [PRIM]: wl.hints, [CLAR]: [...wl.hints, cp] }, { ...source(wl.blocks, 320_000), pqHeight: null }, NEW);
+  check(`(15e) a lapse where one of two servers lists a refuted copy: the caution (${one.verified}, lapsed ${one.lapsed}, unconfirmed ${one.lapseUnconfirmed}; ${one.reason})`,
+    one.verified === false && one.lapsed !== true && one.lapseUnconfirmed === true);
 }
 
 console.log("honest pair:");
