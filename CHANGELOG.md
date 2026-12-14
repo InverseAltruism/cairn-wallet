@@ -156,7 +156,9 @@
   - the "may have lapsed" caution with the last address the remaining records prove now, where the last release left
     the name unverified: a lapse shown by the records beside a dropped place, as when every server lists the newest
     renewal at a block that does not hold it, more than 100 blocks below the tip or under the anchor table, or one
-    server lists a txid that is in no block. That address can be the one before the dropped record;
+    server lists a txid that is in no block. That address can be the one before the dropped record; where every list
+    holds the dropped place and no server names that address, the caution shows the served address, unverified, as a
+    verified result does there;
   - the "may have lapsed" caution now, where the last release refused: a lapse two servers show, one of them also
     listing a record at another height, with no kept floor past the lease end, or a record the check does not use (a
     profile) with the floor as well.

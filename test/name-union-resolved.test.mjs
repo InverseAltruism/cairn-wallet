@@ -30,13 +30,15 @@
 //        once beside the name's record is read again on the retry, which verifies.
 //   (15) a renewal every server lists one block early, deep: the lapse caution on the last address, not the refusal,
 //        also with the kept floor; listed where it is, verified; a real lapse with clean lists still refuses; one of two
-//        servers listing a refuted copy counts for no party there, so the lapse is the caution (15e).
+//        servers listing a refuted copy counts for no party there, so the lapse is the caution (15e); with every list
+//        holding the refuted place and no server naming the last address the rest prove, the caution carries no
+//        address of its own (15f).
 //   Honest pair: two servers with the same finalized list verify Alice, not recovered.
 // RED-FIRST on 544f7e4: (4) gave Bob, (5) Alice, (6) unverified and (7) unverified ("too many record hints"). On d8875d3:
 // (10) gave depth 3 and (11) took 32,139 ms of CPU (a scan of the block per hint).
 // Mutations (each red): MUTATE_ABSENT_SETTLED (every height settled) -> 12a; its table term dropped -> 12d; `>=` for `>`
 // there -> 12c; MUTATE_NO_CLEAN_LIST -> 12c, 12d; its clean-list or named-address term dropped -> 12e; MUTATE_ABSENT_ELSEWHERE (a txid in no listed place refuted) -> 12a; MUTATE_MEMO_HASH -> 13a; MUTATE_MEMO_AFTER -> 13c;
-// MUTATE_STOP_UNREAD -> 14; MUTATE_LOST_ONLY (every) -> 12f; MUTATE_LOST_LAST -> 12g; MUTATE_LAPSE_LOST -> 15a, 15b;
+// MUTATE_STOP_UNREAD -> 14; MUTATE_LOST_ONLY (every) -> 12f; MUTATE_LOST_LAST -> 12g; MUTATE_LAPSE_LOST -> 15a, 15b; MUTATE_LAPSE_NO_CLEAN_LIST -> 15f;
 // MUTATE_LAPSE_REFUTER -> 15e; MUTATE_REFUTE_ABSENT -> 6, 7; MUTATE_HEIGHT_CAP -> 2 (its block reads); MUTATE_FOUND_CAP -> 5;
 // MUTATE_BIND_LIMIT -> 5 (its coin reads); MUTATE_REFUTE_AUTHOR -> 8; MUTATE_REFUTE_NOT_CAIRNX -> 8b; MUTATE_REFUTE_HEIGHT
 // -> 9; MUTATE_REFUTED_MARKED -> 6, 7; MUTATE_DEPTH_KEPT -> 10; MUTATE_ID_INDEX -> 11.
@@ -362,6 +364,11 @@ const [rC, rS, , rR] = wr.hints, rStale = { ...rR, height: 299_999 };
   const one = await lookup(LN15, { [PRIM]: wl.hints, [CLAR]: [...wl.hints, cp] }, { ...source(wl.blocks, 320_000), pqHeight: null }, NEW);
   check(`(15e) a lapse where one of two servers lists a refuted copy: the caution (${one.verified}, lapsed ${one.lapsed}, unconfirmed ${one.lapseUnconfirmed}; ${one.reason})`,
     one.verified === false && one.lapsed !== true && one.lapseUnconfirmed === true);
+  // (15f) (15a) with both servers naming Bob: the dropped record may be the one that moved the name to him, so the
+  // address before it is no proven address; the caution carries none (names.ts then shows the served one, unverified).
+  const moved = await lookup(LN15, { [PRIM]: [rC, rS, rStale], [CLAR]: [rC, rS, rStale] }, atTip(), B);
+  check(`(15f) the same lapse with both servers naming another address: the caution with no address of its own (${moved.lapseUnconfirmed}, ${who({ addr: moved.lastAddr })})`,
+    moved.verified === false && moved.lapseUnconfirmed === true && moved.lastAddr === undefined);
 }
 
 console.log("honest pair:");

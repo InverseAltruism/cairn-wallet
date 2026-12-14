@@ -590,7 +590,11 @@ export async function verifyNameUnion(name: string, sources: ResolverSource[], s
         const confident = atVerifiedHeight && corroborated && !lostDrop;
         if (confident) return { ...fail(rep.reason), sources: machines, disagree: false, lapsed: true };
         // A source reporting the replay insufficient leaves no proven address: the caller shows the served one, unverified.
-        const lastAddr = !scopeInsufficient && rep.lastAddr ? { lastAddr: rep.lastAddr } : {};
+        let proven = !scopeInsufficient && !!rep.lastAddr;
+        // So does a dropped record the proof did not use (it may have moved the name) with no list free of refuted places
+        // and no server naming the last address, as on a verified result (test/name-union-resolved.test.mjs (15f)).
+        if (lostDrop && !usable.some((r) => !r.hints.some((h) => dropped.has(placeOf(h)))) && !usable.some((r) => claimsAddr(r, rep.lastAddr!))) proven = false; // MUTATE_LAPSE_NO_CLEAN_LIST
+        const lastAddr = proven && rep.lastAddr ? { lastAddr: rep.lastAddr } : {};
         // the last holding's address rests on the user's server alone when it answered (the fallback), as the derivation gives it
         const alone = lastAddr.lastAddr ? verdictOf({ answers, conflict, existenceDisagree, belowFloor }, lastAddr.lastAddr, 0, src).userAlone : undefined; // MUTATE_LAPSE_ALONE
         const why = !atVerifiedHeight ? "its lease ends below the served tip, above the headers the wallet verified"
