@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Buying a name reserved through CairnX: the wallet's proof of the offer now gives the name the lease renewals the
+  offer's window needs. Before, it gave every name the lease a name registered before v1.5 has by default, which ends
+  at epoch 9,826, so the proof refused an honest offer of a renewed name, and from block 294,809 it would have refused
+  every new name offer.
 - "Sign again" reads the history again just before it signs: a payment made again by hand while it read its coins
   ends it with nothing signed, and a later payment, or one still being sent, to a recipient of the kept payment asks
   first. New line [AGAIN_PAID] "You have sent another payment to this recipient since, so both may arrive. Sign this

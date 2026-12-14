@@ -16,10 +16,12 @@
 import {
   parseRecord,
   fclaimHoldEnd, MAX_SCAN, FCLAIM_MAX_HOLD_SPAN,
-  deploy, mint, nameClaim, isNameGive, MAX_AMOUNT, DEPLOY_FEE, TREASURY_ADDR, DOMAIN, V11_HEIGHT, ACTIVATION_HEIGHT,
+  deploy, mint, nameClaim, nameRenew, isNameGive, epochOf, MAX_AMOUNT, DEPLOY_FEE, TREASURY_ADDR, DOMAIN, V11_HEIGHT, V15_HEIGHT, NAME_TERM_EPOCHS, ACTIVATION_HEIGHT,
   provenOfferTerms, MAX_ACTIVE_CLAIMS, countOtherHoldsAtGrant,
   type Tx, type FillSpvIo, type ProvenEvent, type ProvenPropose, type MintedProvenOfferTerms, type OfferRecord, type HoldCandidate,
 } from "../vendor/cairnx-spv.js";
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
 import { liveSpvSource, type LiveSpvOpts, type SpvSource } from "./namespv.js";
 import { BodyMismatchError, bindBlock, bindSigner, bodyAltered, coinAloneAt, FeeUnproven, proofReader, provenFees, recoverSigner, SourceUnread, toChainEvent, withFee, type SignerBind } from "./spvbind.js";
 import { fillClosedOfferAt, offerRefusalAt, resolveAt } from "./folds.js";
@@ -35,6 +37,8 @@ import { OfferNotAdmittedError } from "./fillpreflight.js";
 // import site; the re-export is a POINTER, never a re-declaration.
 export { feeBpsAt, type ProvenOfferTerms, type MintedProvenOfferTerms } from "../vendor/cairnx-spv.js";
 
+/** The most renewals the synthesized name backing carries (giveBacking): about a century of terms. */
+const GIVE_RENEWALS_MAX = 100;
 // GIVE-BACKING SYNTHESIS (accepted N1 residual): a proof that starts at the offer cannot reach the offer's give-backing
 // (a token's deploy and mint, or a name's registration), which is arbitrarily old, so without it resolve() would hit
 // "unknown ticker" / "you don't own this name" and refuse every honest fill. A minimal, generous backing is synthesized
@@ -42,19 +46,25 @@ export { feeBpsAt, type ProvenOfferTerms, type MintedProvenOfferTerms } from "..
 // resolver's whole answer) and materializes the give only: the synthetic ids are never scanned, eager-authed or
 // cap-counted, so no grant, denial, holder, cancel or progress verdict rides on them. A forged give (a seller who never
 // owned it) is the same N1 residual, no worse. Shared by the fclaim scan and the offer-id lane's progress proof.
-function giveBacking(offerRec: OfferRecord | null, seller: string, verifiedTip: number): ProvenPropose[] {
+function giveBacking(offerRec: OfferRecord | null, seller: string, verifiedTip: number, expiresEpoch: number): ProvenPropose[] {
   const out: ProvenPropose[] = [];
-  const synth = (built: { uri: string; payloadHash: string }, height: number, paidTo: Record<string, string>) => {
-    const sid = String(built.payloadHash).toLowerCase();   // the record's own payload_hash: a stable, unique id
-    out.push({ kind: "propose", id: sid, proposer: seller, uri: built.uri, payloadHash: sid, expiresEpoch: 9_000_000_000, height, pos: 0, paidTo, depth: verifiedTip - height + 1 } as ProvenPropose);
+  // `n`: the k-th record of the same body (a renewal repeated) takes its own id, derived from the record's hash.
+  const synth = (built: { uri: string; payloadHash: string }, height: number, paidTo: Record<string, string>, n = 0) => {
+    const ph = String(built.payloadHash).toLowerCase();   // the record's own payload_hash: a stable, unique id
+    const sid = n === 0 ? ph : `0x${bytesToHex(sha256(utf8ToBytes(`${ph}:${n}`)))}`;
+    out.push({ kind: "propose", id: sid, proposer: seller, uri: built.uri, payloadHash: ph, expiresEpoch: 9_000_000_000, height, pos: n, paidTo, depth: verifiedTip - height + 1 } as ProvenPropose);
   };
   if (offerRec && offerRec.t === "offer" && offerRec.give) {
     if (isNameGive(offerRec.give)) {
-      // a pre-V15 direct name registration by the seller: effHeight ~ V11 out-ages the sale embargo, and the
-      // no-lease default paidThrough (V15_EPOCH + NAME_TERM) covers any realistic near-tip offer window. (A name
-      // offer with an unusually far-future expiresEpoch beyond that default fail-safe REFUSES, never burns; the
-      // deferred lifecycle scan is the full fix.) Fee generously overpaid so the registration always clears.
-      synth(nameClaim({ name: offerRec.give.name }), V11_HEIGHT + 1, { [TREASURY_ADDR]: String(MAX_AMOUNT) });
+      // A pre-V15 direct name registration by the seller (effHeight ~ V11 out-ages the sale embargo) with the no-lease
+      // default paidThrough (V15_EPOCH + NAME_TERM), then as many renewals at V15 + 1 as the convention needs for the
+      // lease to reach the proven offer's expiry (an offer whose window passes the lease is refused,
+      // OFFER_LEASE_TOO_SHORT). More than GIVE_RENEWALS_MAX are not made: such an offer fails safe, refused before
+      // anything is signed. Fees generously overpaid so every record clears (test/fill-name-lease.test.mjs).
+      const fee = { [TREASURY_ADDR]: String(MAX_AMOUNT) };
+      synth(nameClaim({ name: offerRec.give.name }), V11_HEIGHT + 1, fee);
+      const renewals = Math.ceil((expiresEpoch - (epochOf(V15_HEIGHT) + NAME_TERM_EPOCHS)) / NAME_TERM_EPOCHS);
+      if (renewals > 0 && renewals <= GIVE_RENEWALS_MAX) for (let k = 1; k <= renewals; k++) synth(nameRenew({ name: offerRec.give.name }), V15_HEIGHT + 1, fee, k);
     } else if ((offerRec.give as { ticker?: string }).ticker) {
       // deploy (just above ACTIVATION_HEIGHT, below v1.1 so no fee gate; resolve() ignores anything below the
       // activation floor) + an issuer mint of the max supply to the seller, so any give amount is available.
@@ -451,7 +461,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // payment moved = pay-without-delivery burn).
   // A null or non-offer record throws or mints terms the replay then refuses; either way nothing is signed.
   const provenTerms: MintedProvenOfferTerms = provenOfferTerms(offerRec as OfferRecord, offerEv.height); // MUTATE_LIVE_PROVEN_TERMS
-  const synthetic = new Map<string, ProvenEvent>(giveBacking(offerRec, offerEv.proposer, verifiedTip).map((e) => [e.id, e]));
+  const synthetic = new Map<string, ProvenEvent>(giveBacking(offerRec, offerEv.proposer, verifiedTip, Number(offerEv.expiresEpoch)).map((e) => [e.id, e]));
 
   return {
     myLiveHoldsAtGrant,
@@ -534,7 +544,7 @@ export async function provenOfferPayto(
     const heights = [...new Set(fills.map((f) => f.height))].filter((h) => h !== offerHeight);
     const bound = new Map<number, Bound>([[offerHeight, { ids: bids, rebuilt, signers }]]);
     await mapPool(heights, SCAN_POOL, async (h) => { bound.set(h, await bindBlockOrThrow(spv, h, fills.filter((f) => f.height === h).map((f) => f.txid))); });
-    const events: ProvenEvent[] = [...giveBacking(rec as OfferRecord, seller, verifiedTip), { ...offerEv, depth: verifiedTip - offerHeight + 1 } as ProvenEvent];
+    const events: ProvenEvent[] = [...giveBacking(rec as OfferRecord, seller, verifiedTip, Number(app.expiresEpoch)), { ...offerEv, depth: verifiedTip - offerHeight + 1 } as ProvenEvent];
     for (const f of fills) {
       const b = bound.get(f.height)!;
       const at = b.ids.findIndex((x) => x.toLowerCase() === f.txid);

@@ -210,7 +210,10 @@ The fill is an Attest with no CSD outputs (`attest` with `CONF_TOKEN_FILL` rerou
 ## What stays resolver-trusted
 
 - The offer's give-backing (a token's deploy and mint, a name's ownership) is synthesized from the proven offer record
-  and never affects the grant, denial, holder or cancel verdict.
+  and never affects the grant, denial, holder or cancel verdict. A name's backing is a registration before v1.5 and as
+  many renewals as the convention needs for its lease to reach the proven offer's expiry (at most 100 terms; past
+  that the proof refuses), whether the seller paid them or not: a name the resolver does not list as offered is
+  refused before the proof (test/fill-name-lease.test.mjs).
 - On the offer-id CSD lane the completeness of a partial offer's served fill list: a listed fill is proven, but an
   unlisted one is seen only when it is this account's own and recent (the 30-minute history check). Past that window,
   or for a fill made from another device, a resolver that withholds the taker's earlier fill can still have the
