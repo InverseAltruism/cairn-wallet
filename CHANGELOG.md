@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- From the fork height, a new key for the account that this wallet cannot make (none of its recovery phrase's first 20
+  keys, or a vault with no phrase) refuses the payment (`KEY_NOT_FOUND`) only when answers from two machines name that
+  key; named by one server alone, the payment is signed with the old key and the network decides, refusing it with
+  nothing moved if the account does have that key. Before, one server's answer at a higher height refused every
+  payment of the account for as long as it stood.
+- A lock or a reset while a payment reads its coins now ends it with nothing signed (`WALLET_LOCKED`), also when the
+  wallet is unlocked again before the signing; the key is read at the signing from the unlocked session the payment
+  began in. Before, a payment signed with the old key went out after a lock.
 - New key: a pause on new keys (Cairn's servers disagreeing on the heights, or naming another height for new keys
   too late to take it) is kept with the stored heights, so it lasts across a restart of the wallet's background
   process until the servers agree again; before, a new background process in the same unlock offered the key again.

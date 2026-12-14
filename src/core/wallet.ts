@@ -9,7 +9,7 @@ import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
-import { spendContext, spenderOf, type Binding, type Spender, type SpenderHost } from "./signer.js";
+import { accountSpender, spendContext, type Binding, type Spender, type SpenderHost } from "./signer.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
 import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
@@ -200,6 +200,8 @@ export class Wallet {
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
   private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.hostFor(() => this.rpc), { acceptHeld: true }) };
+  // Bumped by lock() (and so by reset()): a spend captured under an older value signs nothing (captureSigner).
+  private sessionGen = 0;
   // The user's "Send anyway" after HEIGHT_UNCONFIRMED, set only while spendByHeldHeight starts one spend.
   private heldAck = false;
   /** Starts `run`, a spend method (HELD_SPENDS), with the user's "Send anyway" after HEIGHT_UNCONFIRMED: a spend
@@ -624,6 +626,7 @@ export class Wallet {
   }
 
   async lock(): Promise<void> {
+    this.sessionGen++;
     this.stopSyncReads();
     this.accts = null; this.vaultKey = null; this.salt = ""; this.iter = 0; this.mnemonic = null; this.nextIndex = 0;
     this.servedNames.clear(); this.liftWatches.clear();
@@ -751,9 +754,12 @@ export class Wallet {
   // signed and paid (pay-without-delivery on a taker-bound offer; whole-payment loss on the
   // open-CSD lane). captureSigner freezes the reviewed signer BEFORE the first await;
   // signerUnchanged re-asserts it at the sign tick. Refusal-only: it can never widen what signs.
+  // The key itself is read at the signing, from the session the spend began in: a lock or a reset since (sessionGen),
+  // an unlock after it included, leaves the spend no key (test/sign-lock.test.mjs).
   private captureSigner(): SignerCtx {
-    const a = this.must(), rpc = this.rpc;
-    return { active: this.active, addr: a.addr, spender: spenderOf(a.privkey, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(a.addr), rpc };
+    const a = this.must(), rpc = this.rpc, gen = this.sessionGen, addr = a.addr;
+    const keyNow = () => (gen === this.sessionGen ? this.accts?.find((x) => x.addr === addr)?.privkey ?? null : null);
+    return { active: this.active, addr, spender: accountSpender(addr, keyNow, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     const a = this.accts?.[ctx.active];
