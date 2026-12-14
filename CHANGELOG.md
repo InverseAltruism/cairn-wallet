@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- An attest of score 0 (a CairnX cancellation) needs a fee of at least 0.05 CSD, the convention's minimum, at every
+  height, and any attest needs the network's 0.05 CSD below the fork height and while none is named; both are checked
+  before a page's request is queued and at the signing. Before, a cancellation under that fee was signed, and from the
+  fork height it paid its fee and left the offer open.
 - From the fork height, a new key for the account that this wallet cannot make (none of its recovery phrase's first 20
   keys, or a vault with no phrase) refuses the payment (`KEY_NOT_FOUND`) only when answers from two machines name that
   key; named by one server alone, the payment is signed with the old key and the network decides, refusing it with

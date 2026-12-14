@@ -91,8 +91,10 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   an all-zero payload hash (nested `SUBMIT_REJECTED`, nothing spent), rules csd-sdk does not carry and the wallet
   does not repeat.
 - `attest`: `proposalId` is `0x` and 64 hex digits; `score` and `confidence` are signed as u32 (`>>> 0`); `fee`
-  defaults to 5,000,000 (0.05 CSD) and is an integer number above zero and at most 100 CSD. An attest with any other
-  proposalId or fee is answered `BAD_REQUEST` before any window opens, by the checks the signer applies (nested at the
+  defaults to 5,000,000 (0.05 CSD) and is an integer number above zero and at most 100 CSD; a score of 0 (CairnX's
+  cancellation) at least 0.05 CSD at every height, and any attest at least 0.05 CSD below the fork height H and while
+  H is unnamed. An attest with any other proposalId or fee is answered `BAD_REQUEST` before any window opens (while H
+  is named, an attest that is not a cancellation has its least fee checked at the signing), by the checks the signer applies (nested at the
   signer: `BAD_REQUEST`, `BAD_FEE`, `FEE_TOO_LOW` or `FEE_CAP`). An attest never carries outputs. At confidence
   1,000,000 it is signed as a token-priced fill and runs the fill checks below.
 - `send`: `to` is `0x` and 40 hex digits and not the zero address, and `amount` a positive safe integer (a number);
@@ -150,7 +152,8 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   (nested `BAD_OUTPUTS` at the signer). An output to the zero address is refused (`ZERO_ADDR_REFUSED`; from a page,
   `BAD_REQUEST` before the window). A transaction spends at most 512 inputs (`TOO_MANY_INPUTS`).
 - Fees: above zero (`FEE_TOO_LOW`), at least 0.25 CSD on a proposal or a seal (from H outside the convention's and
-  Uplink's topics, the network's least fee) and 0.05 CSD on a fill (`FEE_TOO_LOW`),
+  Uplink's topics, the network's least fee), 0.05 CSD on a fill and on a cancellation (an attest of score 0), and 0.05
+  CSD on any attest below H and while H is unnamed (`FEE_TOO_LOW`),
   at most 100 CSD, and at most the larger of 1 CSD and 10% of the verified inputs the wallet selects for that
   transaction (`FEE_CAP`). On a
   proposal, a seal, a send, a fill or an attest every fee rule but the last is answered `BAD_REQUEST` before the

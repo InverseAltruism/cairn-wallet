@@ -10,8 +10,9 @@ const keyCoded = (r: { code: string; error: string }): PrequeueRefusal => ({ cod
 
 /** Why the wallet refuses a page's request before it is queued, or undefined: the refusal the signer gives it after
  *  approval, from the same function. A function of the method, the parameters, (for a sign-in) the origin and (for a
- *  proposal's least fee) whether H is named (`h`), alone: no read, no wait and no other wallet state. With H named the
- *  height is not known here, so a proposal outside the convention's topics has its least fee checked at the signing. What needs coins or reads
+ *  proposal's or an attest's least fee) whether H is named (`h`), alone: no read, no wait and no other wallet state. With
+ *  H named the height is not known here, so a proposal outside the convention's topics, and an attest that is not a
+ *  cancellation, has its least fee checked at the signing. What needs coins or reads
  *  (the proportional fee cap, the balance, the fill preflight, the stored seal) stays at signing. Every method whose
  *  request the window paints is here or takes no parameters, and the window paints every request that passes
  *  (test/request-shape-fuzz.test.mjs). The code is BAD_REQUEST (fix the parameter), except a proposal or a seal in the
@@ -30,7 +31,7 @@ export function prequeueRefusal(method: string, params: unknown, origin: string,
     }
     case "send": return badRequest(sendRefusal(sendFields(params))?.error);
     case "fillOffer": return badRequest(fillRefusal(fillFields(params))?.error);
-    case "attest": return badRequest(attestRequestRefusal(attestFields(params))?.error);
+    case "attest": return badRequest(attestRequestRefusal(attestFields(params), fromH)?.error);
     case "revealClaim": return badRequest(revealFields(params).shape);
     default: return undefined;
   }

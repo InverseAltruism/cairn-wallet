@@ -120,10 +120,10 @@ export function fillRefusal(f: { proposalId: unknown; outputs: readonly unknown[
 }
 /** Why the signer refuses a page's attest on its parameters alone, or null: as a fill (fillRefusal) at the token-fill
  *  confidence, else a score or confidence that is not a scalar (wallet.ts attest), then the engine's checks
- *  (txvalidate.ts attestRefusal). background.ts asks it before it queues an attest. */
-export function attestRequestRefusal(a: AttestFields): { code: string; error: string } | null {
+ *  (txvalidate.ts attestRefusal, `fromH` as there). background.ts asks it before it queues an attest. */
+export function attestRequestRefusal(a: AttestFields, fromH: boolean | null): { code: string; error: string } | null {
   if (a.route === "fill") return fillRefusal(a.fill);
-  return a.shape ? { code: "BAD_REQUEST", error: a.shape } : attestRefusal(a);
+  return a.shape ? { code: "BAD_REQUEST", error: a.shape } : attestRefusal(a, fromH);
 }
 /** The target a dApp request would fill, lowercased as the preflight compares it, or null when the request is not a
  *  fill or names a malformed target (which the preflight refuses with BAD_REQUEST before any read). */
