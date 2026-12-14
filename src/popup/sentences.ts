@@ -110,6 +110,9 @@ export const SENTENCES = {
   // The caution before signing again when a later payment, sent or being sent, pays a recipient of this one
   // (core/wallet.ts signAgain); AGAIN_PAID_BUTTONS. A draft for the owner.
   AGAIN_PAID: { text: "You have sent another payment to this recipient since, so both may arrive. Sign this one again anyway?", tone: "amber", details: "SIGN_AGAIN_REFUSED: a later payment from this account, sent or being sent, pays a recipient of this one. Sign again anyway signs the copy; Cancel signs nothing." },
+  // The caution before a payment when "Sign again" signed a copy to one of its recipients while it was being prepared
+  // (core/wallet.ts paying); HELD_BUTTONS. A draft for the owner.
+  AGAIN_SENT: { text: "A payment to this recipient was just signed again, so both may arrive. Send this one anyway?", tone: "amber", details: "COPY_SIGNED: while this payment was being prepared, Sign again signed a copy of an earlier payment to one of its recipients. Send anyway sends this one; Cancel sends nothing." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
@@ -151,7 +154,7 @@ export type SentenceKey = keyof typeof SENTENCES;
 export const REDIRECT_BUTTONS = { confirm: "Send to new address", back: "Cancel" } as const;
 /** [A4]'s two buttons, the same way; [A15]'s at Confirm too. */
 export const LAPSE_BUTTONS = { confirm: "Send anyway", back: "Cancel" } as const;
-/** [SIGN_HELD]'s two buttons, in the popup's status line and the approval window. */
+/** [SIGN_HELD]'s and [AGAIN_SENT]'s two buttons, in the popup's status line and the approval window. */
 export const HELD_BUTTONS = LAPSE_BUTTONS;
 /** [A17]'s: Back is "Wait", which goes back to the check still running. */
 export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as const;
@@ -184,7 +187,7 @@ export const TONE_CLASS = { grey: "callout", amber: "callout caution", red: "cal
 const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
-  SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
+  SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD", COPY_SIGNED: "AGAIN_SENT",
   BINDING_LOOKUP: "BIND_LOOKUP", BINDING_WAITING: "BIND_WAITING", BINDING_OTHER_WAITING: "BIND_OTHER_WAITING", BINDING_SET: "BIND_SET",
   BINDING_IN_PROGRESS: "BIND_IN_PROGRESS", BINDING_CHECK_FAILED: "BIND_CHECK_FAILED", BINDING_CLOSED: "BIND_NOT_NOW",
 };

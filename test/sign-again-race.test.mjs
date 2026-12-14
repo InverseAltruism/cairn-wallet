@@ -9,8 +9,18 @@
 //   (3) a later payment by hand to the same recipient with another amount: the same caution, and with the user's
 //       answer the copy is signed.
 //   (4) honest: with no later payment, or a later payment to another recipient only, the copy is signed at once.
+//   (5) the other way: a payment by hand to the same recipient, or a page's payment to several with it among them,
+//       begun while the copy's submit runs: the caution COPY_SIGNED, nothing submitted by it; the user's "Send anyway"
+//       (sendPastCopy) signs it.
+//   (6) a payment by hand begun while the copy's submit runs that reaches its signing after the copy's row is recorded:
+//       the same caution.
+//   (7) honest: during the copy's submit, a payment to another recipient is signed at once; after the copy's row is
+//       recorded, a payment to the same recipient is too; a payment under way that "Sign again anyway" was asked about
+//       is not asked again.
 // Mutations (each red, run by hand): the history check before the signing dropped (beforeSign) (1); the payments in
-// flight not counted (2); the recipients of later rows not compared (3).
+// flight not counted (2); the recipients of later rows not compared (3); the send's check not passed to node.send
+// (5); the copy not counted among the payments under way (5); a payment begun during the copy not marked at its end
+// (6); the payments the copy's caution covered asked again (7).
 // Run: npx tsx test/sign-again-race.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -124,6 +134,78 @@ try {
     o.st.coins = [o.a];
     const ro = await o.w.signAgain(o.sent.txid);
     check(`(4) honest: a later payment to another recipient only: signed at once (${other.ok ? "ok" : other.code}; ${ro.ok ? "ok" : ro.code})`, other.ok === true && ro.ok === true && o.r.submits.length === 3);
+  }
+  // (5)
+  {
+    const { w, r, st, sent, a } = await kept(40);
+    st.coins = [a];
+    const g = gate();
+    st.holdSubmit = g.p;
+    const again = w.signAgain(sent.txid);   // the copy signed, its submit held
+    await tick();
+    st.coins = [st.all[1]];
+    const byHand = await w.send(RCPT, 100_000_000, FEE);
+    check(`(5) a payment to the same recipient begun during the copy's submit: the caution, nothing submitted by it (${byHand.code}; ${r.submits.length} submits)`, byHand.ok === false && byHand.code === "COPY_SIGNED" && r.submits.length === 1);
+    const many = await w.sendMany({ outputs: [{ to: OTHER, value: 10_000_000 }, { to: RCPT, value: 10_000_000 }], fee: FEE });
+    check(`(5) a page's payment to several with the recipient among them: the same caution (${many.code})`, many.ok === false && many.code === "COPY_SIGNED" && r.submits.length === 1);
+    const anyway = await w.sendPastCopy(() => w.send(RCPT, 100_000_000, FEE));
+    check(`(5) with the user's "Send anyway": signed (${anyway.ok ? "ok" : anyway.code})`, anyway.ok === true && r.submits.length === 2);
+    g.open();
+    const ra = await again;
+    check(`(5) the copy is sent (${ra.ok ? "ok" : ra.code}; ${r.submits.length} submits)`, ra.ok === true && r.submits.length === 3);
+  }
+  // (6)
+  {
+    const { w, r, st, sent, a } = await kept(42);
+    st.coins = [a];
+    const g = gate();
+    st.holdSubmit = g.p;
+    const again = w.signAgain(sent.txid);
+    await tick();
+    const coins = gate();
+    st.holdCoins = coins.p;
+    st.coins = [st.all[1]];
+    const byHand = w.send(RCPT, 100_000_000, FEE);   // begun during the copy's submit, its coin read held
+    await tick();
+    g.open();
+    const ra = await again;
+    coins.open();
+    const rb = await byHand;
+    check(`(6) begun during the copy's submit, signing after its row is recorded: the caution (${ra.ok ? "ok" : ra.code}; ${rb.code}; ${r.submits.length} submits)`, ra.ok === true && rb.ok === false && rb.code === "COPY_SIGNED" && r.submits.length === 2);
+  }
+  // (7)
+  {
+    const { w, r, st, sent, a } = await kept(44);
+    st.coins = [a];
+    const g = gate();
+    st.holdSubmit = g.p;
+    const again = w.signAgain(sent.txid);
+    await tick();
+    st.coins = [st.all[1]];
+    const other = await w.send(OTHER, 100_000_000, FEE);
+    check(`(7) honest: during the copy's submit, a payment to another recipient: signed at once (${other.ok ? "ok" : other.code})`, other.ok === true && r.submits.length === 2);
+    g.open();
+    await again;
+    const later = await w.send(RCPT, 100_000_000, FEE);
+    check(`(7) honest: after the copy's row is recorded, a payment to the same recipient: signed at once (${later.ok ? "ok" : later.code}; ${r.submits.length} submits)`, later.ok === true && r.submits.length === 4);
+    // a payment by hand reading its coins when "Sign again anyway" signs: it signs while the copy's submit runs, and
+    // after the copy's row is recorded
+    for (const [n, copyOut] of [[46, true], [48, false]]) {
+      const o = await kept(n);
+      const coins = gate(), sub = gate();
+      o.st.holdCoins = coins.p;
+      const byHand = o.w.send(RCPT, 100_000_000, FEE);   // under way, its coin read held
+      await tick();
+      if (copyOut) o.st.holdSubmit = sub.p;
+      const again = o.w.signAgain(o.sent.txid, true);
+      await tick();
+      if (!copyOut) await again;
+      coins.open();
+      const rh = await byHand;
+      sub.open();
+      const ro = await again;
+      check(`(7) honest: a payment under way that "Sign again anyway" was asked about is not asked again, the copy ${copyOut ? "being sent" : "recorded"} (${ro.ok ? "ok" : ro.code}; ${rh.ok ? "ok" : rh.code})`, ro.ok === true && rh.ok === true && o.r.submits.length === 3);
+    }
   }
 } finally {
   globalThis.fetch = origFetch;

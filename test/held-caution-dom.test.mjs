@@ -2,7 +2,9 @@
 // msgChoice), on the real popup.ts against a fake DOM and a scripted background: a spend answered HEIGHT_UNCONFIRMED
 // shows [SIGN_HELD] in the status line with "Send anyway" and "Cancel" and signs nothing until "Send anyway", which
 // starts the same call through "heldHeight"; "Cancel", or any other write to the status line while it is open, reads
-// [R7]. A CSD send and a token send take the same path.
+// [R7]. A CSD send and a token send take the same path. A send answered COPY_SIGNED (a copy "Sign again" signed to its
+// recipient meanwhile) asks [AGAIN_SENT] the same way and starts again through "pastCopy"; a send asked both cautions
+// is started through both.
 // RED-FIRST: call() returning the first answer as it is shows the caution as a refusal with no button and never calls
 // heldHeight; endChoice answering yes by default signs on any other status write.
 // Run: npx tsx test/held-caution-dom.test.mjs   (offline)
@@ -36,6 +38,8 @@ const h = {
   hostsOff: () => false,
   heldHeight: (method, ...args) => { held.push([method, ...args]); return { ok: true, txid: TXID, sighashMatch: true }; },
 };
+const copied = [];
+const COPY = { ok: false, sighashMatch: false, code: "COPY_SIGNED", error: "a payment to a recipient of this one was signed again" };
 const { calls } = installBridge(h);
 globalThis.setInterval = () => 0;
 await import("../src/popup/popup.ts");
@@ -81,5 +85,34 @@ for (const [label, write] of [["a msg() line", () => msg("Copied")], ["a busy() 
   check(`${label} while the caution is open: the caution shown first (${text().slice(0, 30)})`, text().includes(SENTENCES.SIGN_HELD.text));
   write(); await flush(); await flush();
   check(`${label} while the caution is open: the send reads [R7], heldHeight never called (${text().slice(0, 30)})`, text().includes(SENTENCES.R7.text) && held.length === before && calls.filter((c) => c === "heldHeight").length === asked);
+}
+// a CSD send answered COPY_SIGNED: [AGAIN_SENT], and "Send anyway" starts it again through pastCopy
+h.pastCopy = (method, ...args) => { copied.push([method, ...args]); return { ok: true, txid: TXID, sighashMatch: true }; };
+{
+  const before = held.length;
+  h.send = () => COPY;
+  byId("s-to").value = EXTERNAL; byId("s-amt").value = "1";
+  await byId("btn-send").click(); await flush();
+  void byId("btn-send-confirm").click(); await flush(); await flush();
+  check(`COPY_SIGNED: [AGAIN_SENT] with "Send anyway" and "Cancel", no second call (${text().slice(0, 60)})`,
+    text().includes(SENTENCES.AGAIN_SENT.text) && !!button("Send anyway") && !calls.includes("pastCopy") && held.length === before);
+  await button("Send anyway").click(); await flush(); await flush();
+  check(`COPY_SIGNED: "Send anyway" starts the same send through pastCopy, and it is sent (${JSON.stringify(copied.at(-1))})`,
+    copied.length === 1 && copied[0][0] === "send" && copied[0][1] === EXTERNAL && /^Sent /.test(String(byId("msg").textContent)));
+}
+// asked both: the held height after the copy's caution is started through both answers
+{
+  h.pastCopy = (method, ...args) => { copied.push([method, ...args]); return CAUTION; };
+  h.heldHeight = (method, ...args) => { held.push([method, ...args]); return { ok: true, txid: TXID, sighashMatch: true }; };
+  const before = held.length;
+  h.send = () => COPY;
+  byId("s-to").value = EXTERNAL; byId("s-amt").value = "1";
+  await byId("btn-send").click(); await flush();
+  void byId("btn-send-confirm").click(); await flush(); await flush();
+  await button("Send anyway").click(); await flush(); await flush();
+  check(`asked both: [SIGN_HELD] after the copy's "Send anyway" (${text().slice(0, 40)})`, text().includes(SENTENCES.SIGN_HELD.text));
+  await button("Send anyway").click(); await flush(); await flush();
+  check(`asked both: started through heldHeight and pastCopy (${JSON.stringify(held.at(-1)?.slice(0, 2))})`,
+    held.length === before + 1 && held.at(-1)[0] === "pastCopy" && held.at(-1)[1] === "send" && /^Sent /.test(String(byId("msg").textContent)));
 }
 done();

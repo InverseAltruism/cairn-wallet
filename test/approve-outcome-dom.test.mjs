@@ -16,6 +16,8 @@
 //        the acknowledgement for that request; the first click carries none.
 //   (11) a reveal the wallet could not check (SEAL_UNPROVEN) asks "Reveal anyway", whose click carries the
 //        acknowledgement; red on 25b3c12.
+//   (13) a send that "Sign again" signed a copy to a recipient of while it was prepared (COPY_SIGNED) asks [AGAIN_SENT]
+//        with "Send anyway", whose click carries that acknowledgement; asked the held height next, both.
 // A "Failed" on an ambiguous submit invites the site's retry, which pays twice when the first transaction lands.
 // Run: npx tsx test/approve-outcome-dom.test.mjs   (offline)
 import { SENTENCES } from "../src/popup/sentences.ts";
@@ -155,6 +157,29 @@ check(`(5) honest: an answered throw on any other request keeps its own text unt
   registry.get("btn-approve")._listeners.click(); await flush(20);
   check(`(12b) "Send anyway" sends the acknowledgement for this request (${JSON.stringify(args[1]?.[4])})`,
     JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "h1", heldHeight: true }) && String(msgEl().textContent).startsWith("Sent "));
+}
+
+// (13) a send the worker found a copy signed again for meanwhile (COPY_SIGNED, src/core/wallet.ts paying): the same
+// confirm step with [AGAIN_SENT]; its click carries `copySigned` for this request, and a held height asked after it is
+// acknowledged with it.
+{
+  const args = [];
+  state.pending = [send("c1")];
+  await tick(); await armed();
+  const answers = [{ done: false, ok: false, code: "COPY_SIGNED", error: "copy" }, { done: false, ok: false, code: "HEIGHT_UNCONFIRMED", error: "unconfirmed" }];
+  handlers.resolve = (...a) => { args.push(a); const next = answers.shift(); if (next) return next; state.pending = []; return { done: true, ok: true, txid: TXID }; };
+  registry.get("btn-approve")._listeners.click(); await flush(20);
+  await armed();
+  const shown = String(registry.get("req").innerHTML).includes(SENTENCES.AGAIN_SENT.text.replace(/'/g, "&#39;"));
+  check(`(13a) COPY_SIGNED: [AGAIN_SENT] on the request, "Send anyway" and "Cancel", and the first click sent no acknowledgement (${registry.get("btn-approve").textContent}, ${registry.get("btn-reject").textContent})`,
+    shown && registry.get("btn-approve").textContent === "Send anyway" && registry.get("btn-reject").textContent === "Cancel" && args[0].length === 4 && args[0][4] === undefined);
+  registry.get("btn-approve")._listeners.click(); await flush(20);
+  check(`(13b) "Send anyway" sends the acknowledgement for this request (${JSON.stringify(args[1]?.[4])})`,
+    JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "c1", copySigned: true }));
+  await armed();
+  registry.get("btn-approve")._listeners.click(); await flush(20);
+  check(`(13c) the held height asked next: both acknowledgements, and it is sent (${JSON.stringify(args[2]?.[4])})`,
+    JSON.stringify(args[2]?.[4]) === JSON.stringify({ requestId: "c1", heldHeight: true, copySigned: true }) && String(msgEl().textContent).startsWith("Sent "));
 }
 
 done("approve-outcome-dom");

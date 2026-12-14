@@ -515,10 +515,11 @@ export function keyRecord(rpc: string, p: { own: OwnKeyRecord; expiresEpoch: num
 // Plain CSD transfer (app:None). Built + signed entirely client-side; sighash via
 // our golden-vector-validated codec, so no node template is needed; /tx/submit
 // validates the signature against the node's own (identical) sighash.
-export async function send(rpc: string, p: { to: string; amount: number; fee: number }, key: string | Spender): Promise<SubmitResult> {
+// `beforeSign`: as signAgain's (wallet.ts send: a copy signed again meanwhile to a recipient of this one).
+export async function send(rpc: string, p: { to: string; amount: number; fee: number }, key: string | Spender, beforeSign?: BeforeSign): Promise<SubmitResult> {
   const chk = sendChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key, beforeSign ? { beforeSign } : {});
 }
 
 // Multi-output transfer (app:None). Same single-key / single-signature model as
@@ -526,10 +527,10 @@ export async function send(rpc: string, p: { to: string; amount: number; fee: nu
 // guarded, inputs are selected INTERNALLY (never supplied by a caller/dApp), and the
 // change always returns to this account's own address. Used by the Console's send card
 // for 1→many payments; send() above is the single-recipient convenience wrapper.
-export async function sendMany(rpc: string, p: { outputs: { to: string; value: number }[]; fee: number }, key: string | Spender): Promise<SubmitResult> {
+export async function sendMany(rpc: string, p: { outputs: { to: string; value: number }[]; fee: number }, key: string | Spender, beforeSign?: BeforeSign): Promise<SubmitResult> {
   const chk = sendManyChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key, beforeSign ? { beforeSign } : {});
 }
 
 // Merge many small coins into ONE output back to the wallet's own address, so a later large send

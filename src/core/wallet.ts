@@ -119,6 +119,13 @@ const SET_PRIMARY_EXPIRY_EPOCHS = 100000; // set-primary nset; a long-lived iden
 /** The popup's spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other
  *  method is refused that way. */
 export const HELD_SPENDS: ReadonlySet<string> = new Set(["send", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);
+/** The popup's spend methods "Send anyway" may start after COPY_SIGNED (Wallet.sendPastCopy). */
+export const COPY_SPENDS: ReadonlySet<string> = new Set(["send"]);
+/** A payment under way (Wallet.paying), by history key, with its recipients, from the click until its row is recorded;
+ *  `before`, on a copy "Sign again" signed, from its signing: the payments under way then, which its caution covered;
+ *  `copied`: a copy to one of its recipients was signed while it was under way and ended before its signing. */
+type Paying = { k: string; to: ReadonlySet<string>; before?: ReadonlySet<Paying>; copied: boolean };
+const overlaps = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => [...a].some((x) => b.has(x));
 
 export class Wallet {
   // Unlocked state (memory only): the decrypted accounts, the active index, and the
@@ -204,6 +211,14 @@ export class Wallet {
   private sessionGen = 0;
   // The user's "Send anyway" after HEIGHT_UNCONFIRMED, set only while spendByHeldHeight starts one spend.
   private heldAck = false;
+  // The user's "Send anyway" after COPY_SIGNED, set only while sendPastCopy starts one send.
+  private copyAck = false;
+  /** Starts `run`, a send (COPY_SPENDS, or a page's send in the approval window), with the user's "Send anyway" after
+   *  COPY_SIGNED; the send reads it before its first await, so the choice reaches that one send. */
+  sendPastCopy<T>(run: () => Promise<T>): Promise<T> {
+    this.copyAck = true;
+    try { return run(); } finally { this.copyAck = false; }
+  }
   /** Starts `run`, a spend method (HELD_SPENDS), with the user's "Send anyway" after HEIGHT_UNCONFIRMED: a spend
    *  captures its signer before its first await (captureSigner), so the choice reaches that one spend and no other. */
   spendByHeldHeight<T>(run: () => Promise<T>): Promise<T> {
@@ -1003,22 +1018,27 @@ export class Wallet {
   // kept on the history row only (namedRow), so the next review of that name can see where it pointed when paid.
   async send(to: string, amount: number, fee?: number, expectSigner?: string, name?: unknown) {
     const f = fee ?? defaultFeeFor("send"); // B9: the table, not a local literal (was a param default)
-    const ctx = this.captureSigner();
+    const ctx = this.captureSigner(), ack = this.copyAck;
     const early = this.expectSignerRefusal(expectSigner, ctx.addr);
     if (early) return early;
-    return this.paying(ctx.histKey, [{ to }], async () => {
-      const r = await node.send(this.rpc, { to, amount, fee: f }, ctx.spender);
+    return this.paying(ctx.histKey, [{ to }], ack, async (beforeSign) => {
+      const r = await node.send(this.rpc, { to, amount, fee: f }, ctx.spender, beforeSign);
       await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount, fee: f, ...namedRow(name) });
       return r;
     });
   }
-  // The sends under way, by history key, with their recipients, from the click until their row is recorded: what
-  // signAgain does not find in the history yet.
-  private readonly sending = new Set<{ k: string; to: ReadonlySet<string> }>();
-  private async paying<T>(k: string, outs: readonly { to?: unknown }[], run: () => Promise<T>): Promise<T> {
-    const entry = { k, to: recipientsOf(outs) };
+  // The payments under way (Paying): sends, and copies signAgain signed, until their rows are recorded, which signAgain
+  // does not find in the history yet. Both directions ask it just before signing: signAgain cautions on a payment under
+  // way to a recipient of its copy (PAID_SIMILAR), a send on a copy signed since it began, to one of its recipients,
+  // whose row it may not see (COPY_SIGNED); the user's answer to either signs (test/sign-again-race.test.mjs).
+  private readonly sending = new Set<Paying>();
+  private static readonly COPY_SIGNED = { code: "COPY_SIGNED", error: "a payment to a recipient of this one was signed again (Sign again) while this one was being prepared, so both may be mined; nothing was signed. Send anyway sends it" };
+  private async paying<T>(k: string, outs: readonly { to?: unknown }[], ack: boolean, run: (beforeSign: node.BeforeSign) => Promise<T>): Promise<T> {
+    const entry: Paying = { k, to: recipientsOf(outs), copied: false };
     this.sending.add(entry);
-    try { return await run(); } finally { this.sending.delete(entry); }
+    const copySince = () => entry.copied || [...this.sending].some((c) => c.before && !c.before.has(entry) && c.k === k && overlaps(c.to, entry.to));
+    const beforeSign = () => (!ack && copySince() ? { ok: false, ...Wallet.COPY_SIGNED, sighashMatch: false } : null);
+    try { return await run(beforeSign); } finally { this.sending.delete(entry); }
   }
   // Merge small coins into one self-output (see node.consolidate for the full posture note).
   // Popup-only; deliberately NOT reachable from the dApp channel (not in DAPP_METHODS).
@@ -1094,19 +1114,34 @@ export class Wallet {
     const first = await keptNow();
     if (!("row" in first)) return first;
     const { row } = first;
+    // The copy among the payments under way, from its signing until its row is recorded.
+    let copy: Paying | null = null;
     const beforeSign: node.BeforeSign = async () => {
       const now = await keptNow();
       if (!("row" in now)) return now;
       const to = recipientsOf(now.row.again.outputs);
-      const underWay = [...this.sending].some((e) => e.k === ctx.histKey && [...e.to].some((a) => to.has(a)));
-      return similarAck !== true && (underWay || paidToAfter(now.all, now.row)) ? { ok: false, ...Wallet.PAID_SIMILAR, sighashMatch: false } : null;
+      const underWay = [...this.sending].some((e) => e.k === ctx.histKey && overlaps(e.to, to));
+      if (similarAck !== true && (underWay || paidToAfter(now.all, now.row))) return { ok: false, ...Wallet.PAID_SIMILAR, sighashMatch: false };
+      copy = { k: ctx.histKey, to, before: new Set(this.sending), copied: false };
+      this.sending.add(copy);
+      return null;
     };
-    const r = await node.signAgain(ctx.rpc, row.again, ctx.spender, beforeSign);
-    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to: row.to, amount: row.amount, fee: row.again.fee });
-    if (r.txid && r.code !== "SUBMIT_DUPLICATE")
-      await this.hist.annotate(ctx.histKey, row.txid, { again: null, ...(r.txid.toLowerCase() !== id ? { signedAgain: r.txid } : {}) });
-    else if (node.againEnds(r)) await this.hist.annotate(ctx.histKey, row.txid, { again: null });
-    return r;
+    let r: node.SubmitResult | undefined;
+    try {
+      r = await node.signAgain(ctx.rpc, row.again, ctx.spender, beforeSign);
+      await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to: row.to, amount: row.amount, fee: row.again.fee });
+      if (r.txid && r.code !== "SUBMIT_DUPLICATE")
+        await this.hist.annotate(ctx.histKey, row.txid, { again: null, ...(r.txid.toLowerCase() !== id ? { signedAgain: r.txid } : {}) });
+      else if (node.againEnds(r)) await this.hist.annotate(ctx.histKey, row.txid, { again: null });
+      return r;
+    } finally {
+      const c = copy as Paying | null;
+      if (c) {
+        this.sending.delete(c);
+        // A payment begun while the copy was out and not signed yet: its signing asks (paying's copySince).
+        if (r?.txid) for (const e of this.sending) if (!c.before?.has(e) && !e.before && e.k === c.k && overlaps(e.to, c.to)) e.copied = true;
+      }
+    }
   }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
@@ -1128,11 +1163,11 @@ export class Wallet {
   // recipient (single-output sends record identically to send()).
   async sendMany(p: { outputs: { to: string; value: number }[]; fee?: number; expectSigner?: string }) {
     const fee = p.fee ?? defaultFeeFor("send");
-    const ctx = this.captureSigner();
+    const ctx = this.captureSigner(), ack = this.copyAck;
     const early = this.expectSignerRefusal(p.expectSigner, ctx.addr);
     if (early) return early;
-    return this.paying(ctx.histKey, Array.isArray(p.outputs) ? p.outputs : [], async () => {
-      const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender);
+    return this.paying(ctx.histKey, Array.isArray(p.outputs) ? p.outputs : [], ack, async (beforeSign) => {
+      const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender, beforeSign);
       const { total, to } = this.summarizeOutputs(p.outputs);
       // A payment to several recipients keeps them on its row, which history.ts sentAgainAfter compares.
       const outputs = p.outputs.length > 1 ? { outputs: p.outputs.map((o) => ({ to: String(o?.to), value: Number(o?.value) })) } : {};
