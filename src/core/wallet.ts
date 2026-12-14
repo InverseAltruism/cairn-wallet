@@ -44,7 +44,7 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
   return r && typeof r === "object" && typeof r.ran === "boolean" && typeof r.at === "number" && Number.isFinite(r.at) ? { ran: r.ran, at: r.at } : null;
 };
 import type { HintSetEntry } from "./namecache.js";
-import { TxHistory, histKey, sentAgainAfter, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
+import { TxHistory, histKey, paidToAfter, recipientsOf, sentAgainAfter, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { AGAIN_OFFER_BLOCKS } from "./coinverify.js";
 import { INCLUSION_READS_MAX } from "./inclusion.js";
 import { mainBase } from "./hosts.js";
@@ -1005,9 +1005,19 @@ export class Wallet {
     const ctx = this.captureSigner();
     const early = this.expectSignerRefusal(expectSigner, ctx.addr);
     if (early) return early;
-    const r = await node.send(this.rpc, { to, amount, fee: f }, ctx.spender);
-    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount, fee: f, ...namedRow(name) });
-    return r;
+    return this.paying(ctx.histKey, [{ to }], async () => {
+      const r = await node.send(this.rpc, { to, amount, fee: f }, ctx.spender);
+      await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount, fee: f, ...namedRow(name) });
+      return r;
+    });
+  }
+  // The sends under way, by history key, with their recipients, from the click until their row is recorded: what
+  // signAgain does not find in the history yet.
+  private readonly sending = new Set<{ k: string; to: ReadonlySet<string> }>();
+  private async paying<T>(k: string, outs: readonly { to?: unknown }[], run: () => Promise<T>): Promise<T> {
+    const entry = { k, to: recipientsOf(outs) };
+    this.sending.add(entry);
+    try { return await run(); } finally { this.sending.delete(entry); }
   }
   // Merge small coins into one self-output (see node.consolidate for the full posture note).
   // Popup-only; deliberately NOT reachable from the dApp channel (not in DAPP_METHODS).
@@ -1061,19 +1071,36 @@ export class Wallet {
     }
     return offers;
   }
+  private static readonly PAID_SIMILAR = { code: "SIGN_AGAIN_REFUSED", reason: "PAID_SIMILAR" as const, error: "a later payment from this account, sent or being sent, pays a recipient of this one, so both may be mined; nothing was signed. Sign again anyway signs it" };
   // Signs again, from H, a payment notMinedBeforeH offered: the same coins and outputs (node.ts signAgain). Once a copy
   // may have reached a host, or a refusal comes from the payment itself (node.ts againEnds), or it was paid again by
   // hand, the row is no longer kept; a copy with another txid (its change added to the fee) gets its own row and the old
-  // row names it. Popup-only (not in DAPP_METHODS).
-  async signAgain(txid: unknown) {
+  // row names it. The history is read again just before the signing; a later payment, or one under way, to a recipient
+  // of this one is a caution (PAID_SIMILAR) that `similarAck`, the user's "Sign again anyway", passes
+  // (test/sign-again-race.test.mjs). Popup-only (not in DAPP_METHODS).
+  async signAgain(txid: unknown, similarAck?: unknown) {
     const ctx = this.captureSigner();
     const id = String(txid).toLowerCase();
-    const all = await this.hist.history();
-    const row = all.find((r) => String(r?.txid).toLowerCase() === id && r?.again);
     const notKept = { ok: false, error: "this payment is not kept to be signed again; nothing was signed", sighashMatch: false, code: "SIGN_AGAIN_REFUSED" };
-    if (!row) return notKept;
-    if (sentAgainAfter(all, row)) { await this.hist.annotate(ctx.histKey, row.txid, { again: null }); return notKept; }
-    const r = await node.signAgain(ctx.rpc, row.again, ctx.spender);
+    // The kept row as the history holds it now, or the refusal: not kept, or paid again by hand (the row then ends).
+    const keptNow = async (): Promise<{ all: any[]; row: any } | node.SubmitResult> => {
+      const all = await this.hist.history();
+      const row = all.find((r) => String(r?.txid).toLowerCase() === id && r?.again);
+      if (!row) return notKept;
+      if (sentAgainAfter(all, row)) { await this.hist.annotate(ctx.histKey, row.txid, { again: null }); return notKept; }
+      return { all, row };
+    };
+    const first = await keptNow();
+    if (!("row" in first)) return first;
+    const { row } = first;
+    const beforeSign: node.BeforeSign = async () => {
+      const now = await keptNow();
+      if (!("row" in now)) return now;
+      const to = recipientsOf(now.row.again.outputs);
+      const underWay = [...this.sending].some((e) => e.k === ctx.histKey && [...e.to].some((a) => to.has(a)));
+      return similarAck !== true && (underWay || paidToAfter(now.all, now.row)) ? { ok: false, ...Wallet.PAID_SIMILAR, sighashMatch: false } : null;
+    };
+    const r = await node.signAgain(ctx.rpc, row.again, ctx.spender, beforeSign);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to: row.to, amount: row.amount, fee: row.again.fee });
     if (r.txid && r.code !== "SUBMIT_DUPLICATE")
       await this.hist.annotate(ctx.histKey, row.txid, { again: null, ...(r.txid.toLowerCase() !== id ? { signedAgain: r.txid } : {}) });
@@ -1103,12 +1130,14 @@ export class Wallet {
     const ctx = this.captureSigner();
     const early = this.expectSignerRefusal(p.expectSigner, ctx.addr);
     if (early) return early;
-    const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender);
-    const { total, to } = this.summarizeOutputs(p.outputs);
-    // A payment to several recipients keeps them on its row, which history.ts sentAgainAfter compares.
-    const outputs = p.outputs.length > 1 ? { outputs: p.outputs.map((o) => ({ to: String(o?.to), value: Number(o?.value) })) } : {};
-    await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee, ...outputs });
-    return r;
+    return this.paying(ctx.histKey, Array.isArray(p.outputs) ? p.outputs : [], async () => {
+      const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender);
+      const { total, to } = this.summarizeOutputs(p.outputs);
+      // A payment to several recipients keeps them on its row, which history.ts sentAgainAfter compares.
+      const outputs = p.outputs.length > 1 ? { outputs: p.outputs.map((o) => ({ to: String(o?.to), value: Number(o?.value) })) } : {};
+      await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee, ...outputs });
+      return r;
+    });
   }
 
   // A post or a seal in the planned key-record topic is refused before any read or key use, with node.propose's own

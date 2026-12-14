@@ -107,6 +107,9 @@ export const SENTENCES = {
   AGAIN_COINS: { text: "This payment's coins can no longer be used for it, so nothing was signed. To pay, send it again.", tone: "red", details: "SIGN_AGAIN_REFUSED: a coin the payment spent is spent, pending, not listed, or a mining reward that must wait longer after the upgrade." },
   AGAIN_HEIGHT: { text: "Could not confirm that the upgrade has started, so nothing was signed. Try again in a few minutes.", tone: "grey", details: "SIGN_AGAIN_REFUSED: the copy is signed in the rules from the upgrade, and the network's height read now is below it or could not be read." },
   AGAIN_LATE: { text: "This payment is too old to sign again, so nothing was signed. To pay, send it again.", tone: "grey", details: "SIGN_AGAIN_REFUSED: a payment not mined before the upgrade is offered for about a day after it (720 blocks)." },
+  // The caution before signing again when a later payment, sent or being sent, pays a recipient of this one
+  // (core/wallet.ts signAgain); AGAIN_PAID_BUTTONS. A draft for the owner.
+  AGAIN_PAID: { text: "You have sent another payment to this recipient since, so both may arrive. Sign this one again anyway?", tone: "amber", details: "SIGN_AGAIN_REFUSED: a later payment from this account, sent or being sent, pays a recipient of this one. Sign again anyway signs the copy; Cancel signs nothing." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
@@ -158,6 +161,8 @@ export const REVEAL_ANYWAY = "Reveal anyway";
 export const SKIP_CHECK = "Send without check";
 /** [AGAIN]'s button. */
 export const AGAIN_BUTTON = "Sign again";
+/** [AGAIN_PAID]'s two buttons. A draft for the owner. */
+export const AGAIN_PAID_BUTTONS = { confirm: "Sign again anyway", back: "Cancel" } as const;
 /** [X14], the server field, and the buttons of the server lines in Settings. */
 /** A server's host for {host}, from its origin: its name and its port when it has one (a server on another port is
  *  another server). */
@@ -201,7 +206,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
   if (code === "KEY_NOT_FOUND" && reason === "NO_PHRASE") return "SIGN_KEY_NO_PHRASE";
-  if (code === "SIGN_AGAIN_REFUSED") return reason === "COINS" ? "AGAIN_COINS" : reason === "HEIGHT" ? "AGAIN_HEIGHT" : reason === "LATE" ? "AGAIN_LATE" : "R1";
+  if (code === "SIGN_AGAIN_REFUSED") return reason === "COINS" ? "AGAIN_COINS" : reason === "HEIGHT" ? "AGAIN_HEIGHT" : reason === "LATE" ? "AGAIN_LATE" : reason === "PAID_SIMILAR" ? "AGAIN_PAID" : "R1";
   if (code === "BINDING_LOOKUP" && reason === "DISPUTED") return "BIND_DISPUTED";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;

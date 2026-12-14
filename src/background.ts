@@ -244,7 +244,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "consolidatePreview": return wallet.consolidatePreview(args[0], args[1] === true); // args[1]: the merge sheet's read (node.ts)
     case "maxSendable": return wallet.maxSendable(args[0]); // the send sheet's Max (popup-only; verifies coins, signs nothing)
     case "notMinedBeforeH": return wallet.notMinedBeforeH(); // payments to sign again from H (popup-only; reads, signs nothing)
-    case "signAgain": return wallet.signAgain(args[0]); // popup-only: signs again, from H, a payment notMinedBeforeH offered
+    case "signAgain": return wallet.signAgain(args[0], args[1]); // popup-only: signs again, from H, a payment notMinedBeforeH offered; args[1] the user's "Sign again anyway"
     case "pendingMerge": return wallet.pendingMerge(args[0], args[1], args[2]); // merge-in-flight probe (feeds the popup pending line); writes only its own bookkeeping latches; in READ_ONLY_METHODS because it must never extend the idle lock
     case "cairnPost": return wallet.cairnPost(args[0]);
     case "cairnxAssets": return wallet.cairnxAssets();

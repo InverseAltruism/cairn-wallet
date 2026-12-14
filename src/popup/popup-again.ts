@@ -3,10 +3,10 @@
 import { fmtCsd } from "../core/cairnx.js";
 import { escapeHtml, groupedAddr } from "./clearsign.js";
 import { call } from "./popup-bridge.js";
-import { $, msg, msgOutcome } from "./popup-dom.js";
+import { $, msg, msgChoice, msgOutcome } from "./popup-dom.js";
 import { refusedCopy, sentenceHtml, thrownCopy } from "./popup-outcome.js";
 import { bindView, viewCurrent } from "./popup-state.js";
-import { AGAIN_BUTTON, sentenceOf } from "./sentences.js";
+import { AGAIN_BUTTON, AGAIN_PAID_BUTTONS, sentenceOf } from "./sentences.js";
 
 type Offer = { txid: string; outputs: { to: string; value: number }[]; fee: number; bound: boolean };
 
@@ -40,10 +40,16 @@ export async function renderAgain(): Promise<void> {
   el.querySelectorAll<HTMLButtonElement>("[data-again]").forEach((b) => { b.onclick = () => signAgain(b); });
 }
 
+// A later payment to a recipient of this one ([AGAIN_PAID]) asks first: "Sign again anyway" calls again with that answer,
+// Cancel signs nothing (USER_REJECTED, as the height's caution in popup-bridge.ts call).
 async function signAgain(b: HTMLButtonElement): Promise<void> {
   b.disabled = true;
   try {
-    const r = await call("signAgain", b.dataset.again);
+    let r = await call("signAgain", b.dataset.again);
+    if (r?.code === "SIGN_AGAIN_REFUSED" && r.reason === "PAID_SIMILAR") {
+      const s = sentenceOf("AGAIN_PAID", r.code);
+      r = (await msgChoice(s.text, s.details, AGAIN_PAID_BUTTONS)) ? await call("signAgain", b.dataset.again, true) : { ok: false, sighashMatch: false, code: "USER_REJECTED", error: "not signed again; nothing was signed" };
+    }
     if (r?.ok) msg("Sent.", "ok");
     else msgOutcome(refusedCopy(r, "payment", "send"));
   } catch (e) { msgOutcome(thrownCopy(e, "payment", "send")); }

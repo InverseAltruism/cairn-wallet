@@ -30,7 +30,8 @@
 //  (14) SUBMIT_DUPLICATE keeps the row kept; SUBMIT_MAYBE_INFLIGHT ends it.
 //  (15) a worker restart on the same storage offers the kept payment and not one ended before; the new worker signs.
 //  (16) a payment to two recipients through the offer and "Sign again"; a later payment of the same outputs in another
-//       order ends the offer, one to the first recipient alone does not.
+//       order ends the offer, one to the first recipient alone does not (its "Sign again" asks first,
+//       test/sign-again-race.test.mjs).
 //  (17) "Sign again" refuses LATE from the tip at H + 720 and drops the row; at H + 719 it signs.
 //  (18) the node's old_key refusal of a payment signed again starts another key state read (Spender.keyRefused).
 // Mutations (each red, run by hand): nothing kept (`keep` false) (1, 2); the offer from the tip at H - 1 (2); the
@@ -326,9 +327,11 @@ try {
     await w.send(RCPT, 100_000_000, FEE);
     check("(16) a later payment to the first recipient alone keeps the offer", (await w.notMinedBeforeH()).length === 1);
     st.coins = [a];
-    const again = await w.signAgain(sent.txid);
+    const caution = await w.signAgain(sent.txid);
+    check(`(16) that later payment shares a recipient: the caution first (${caution.code} ${caution.reason})`, caution.code === "SIGN_AGAIN_REFUSED" && caution.reason === "PAID_SIMILAR");
+    const again = await w.signAgain(sent.txid, true);
     const copy = r.submits.at(-1) ? JSON.parse(r.submits.at(-1)).tx : null;
-    check(`(16) signed again: the same txid and both outputs (${again.ok ? "ok" : again.code})`, again.ok === true && again.txid === sent.txid && copy?.outputs.length === 3);
+    check(`(16) with the user's "Sign again anyway", signed again: the same txid and both outputs (${again.ok ? "ok" : again.code})`, again.ok === true && again.txid === sent.txid && copy?.outputs.length === 3);
     const b = mkCoin(300_000_000, 22), big2 = mkCoin(900_000_000, 23);
     const sb = { tip: H - 2, coins: [b], all: [b, big2], status: new Map() };
     const wb = await walletOn(sb);

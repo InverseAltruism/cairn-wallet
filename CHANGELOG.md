@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- "Sign again" reads the history again just before it signs: a payment made again by hand while it read its coins
+  ends it with nothing signed, and a later payment, or one still being sent, to a recipient of the kept payment asks
+  first. New line [AGAIN_PAID] "You have sent another payment to this recipient since, so both may arrive. Sign this
+  one again anyway?" with "Sign again anyway" and "Cancel" (draft for the owner's sign-off). Before, a payment made by
+  hand during the click and the copy could both be mined.
 - The check that makes the new key twice compares the two secrets as bytes, which are zeroed after it; before, it
   compared hex strings of them, which cannot be zeroed.
 - From the fork height a block reward needs 100 confirmations also when the server's coin list does not mark it as
