@@ -152,8 +152,9 @@ export function keyRecordRefusal(domain: unknown): Refusal | null {
  *  in u64() (a signed "never expires"); a domain or uri of the wrong type throws there, and one past the consensus byte
  *  caps or with an unpaired surrogate signs a transaction the node rejects. `outputs` is what proposeFields reads (an
  *  array, or none). What it cannot judge stays at signing: the proportional fee cap and the balance need the selected
- *  coins. The node's other Propose rules (an empty domain or uri, an all-zero payload hash) are not in csd-sdk, and the
- *  wallet does not re-declare consensus: the node refuses those at submit, with nothing spent. */
+ *  coins. The node's other Propose rules (an empty domain or uri, an all-zero payload hash, and from H the characters
+ *  of the domain and the uri and an expiry above u32) are in csd-slh's verifyTx, which does not export them alone, and
+ *  the wallet does not re-declare consensus: the node refuses those at submit, with nothing spent. */
 export function proposeRefusal(p: { domain: unknown; payloadHash: unknown; uri: unknown; expiresEpoch: unknown; fee: unknown; outputs: { to: string; value: number }[] }, fromH: boolean | null): Refusal | null {
   const key = keyRecordRefusal(p.domain);
   if (key) return key;

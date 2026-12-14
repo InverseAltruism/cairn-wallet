@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The check that makes the new key twice compares the two secrets as bytes, which are zeroed after it; before, it
+  compared hex strings of them, which cannot be zeroed.
 - From the fork height a block reward needs 100 confirmations also when the server's coin list does not mark it as
   one: the wallet knows it by the source transaction it reads to verify the coin, and a send, Max and the merge leave
   it out until then. Before, such a coin could be signed into a payment the network refuses.
