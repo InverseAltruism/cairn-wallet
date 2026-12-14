@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- New key: from the fork height the new-key lines show nothing and [Continue] answers that new keys are not offered
+  now, also while the headers the wallet holds are still below the fork height; the server's tip, which can only
+  close the offer, is read beside them. Before, a fresh install or an upgrade after the fork showed the offer until
+  its headers caught up, and only [Add key] refused.
 - With a node on this computer as the server, the account's key state it gave is kept in the browser session's
   storage, so the first payment after Chrome restarts the wallet's background process signs with the new key at
   once; before, that payment was refused by the node with nothing moved and the next one went through. A key read for

@@ -238,6 +238,7 @@ export class Wallet {
       fork: () => ({ view: this.forkRules.view(this.rpc), offerK: this.forkRules.offerK(this.rpc) }),
       verifiedTip: () => this.spvSource().then((src) => src.heldTip?.() ?? null, () => null),
       heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, settled: () => this.forkRulesRun, stop: () => this.syncStop.signal,
+      spendNext: () => node.spendAtOf(this.rpc, this.spendHeight).then((at) => ("code" in at ? null : at.next), () => null),
       keyState: (a, fresh) => this.keyStateOf(a, fresh), seed: () => this.seedNow(),
       vaultAgrees: (a) => this.vaultAgrees(a), record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
     });

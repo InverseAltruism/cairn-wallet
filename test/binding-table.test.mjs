@@ -91,7 +91,7 @@ async function bindingsOf(kept, s, tip, make = () => MINE) {
   const b = new Bindings({
     store, rpc: () => "http://127.0.0.1:9", settled: () => Promise.resolve(), stop: () => new AbortController().signal,
     fork: () => ({ view: { h: H, k: K, kPaused: false, status: { kind: "agree" } }, offerK: K }),
-    verifiedTip: async () => tip, heldTip: () => tip,
+    verifiedTip: async () => tip, heldTip: () => tip, spendNext: async () => (tip === null ? null : tip + 1),
     keyState: async (_a, fresh) => { if (fresh) probe.reads++; return s; },
     seed: () => SEED.slice(),
     vaultAgrees: async () => { throw new Error("not reached in this table"); },
