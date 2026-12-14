@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The publish runbook says what a rollback from 0.4.0 to 0.3.x does after the fork height (an account with a new key
+  cannot spend until 0.4.x is back; nothing moves) and what 0.3.x makes of 0.4.0's stored data.
 - New key: from the fork height the new-key lines show nothing and [Continue] answers that new keys are not offered
   now, also while the headers the wallet holds are still below the fork height; the server's tip, which can only
   close the offer, is read beside them. Before, a fresh install or an upgrade after the fork showed the offer until
