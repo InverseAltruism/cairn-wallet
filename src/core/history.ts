@@ -31,9 +31,10 @@ export function sentAgainAfter(rows: readonly any[], kept: any): boolean {
   if (want === null) return false;
   return rows.slice(0, Math.max(0, i)).some((x) => x?.type === "send" && x.txid !== kept?.txid && paidOf(x) === want);
 }
-/** The recipients (lower case) a send row pays: its `outputs`, else its one recipient. */
+/** The recipients (lower case) a send row pays: its `outputs`, else its one recipient. Only a string is read: a page's
+ *  recipient that is not one is the engine's to refuse, never a throw here (test/request-shape-prequeue.test.mjs). */
 export const recipientsOf = (outs: readonly { to?: unknown }[] | null | undefined): Set<string> =>
-  new Set((outs ?? []).map((o) => String(o?.to).toLowerCase()));
+  new Set((Array.isArray(outs) ? outs : []).flatMap((o) => (typeof o?.to === "string" ? [o.to.toLowerCase()] : [])));
 const rowRecipients = (x: any): Set<string> => recipientsOf(Array.isArray(x?.outputs) ? x.outputs : [{ to: x?.to }]);
 /** Whether a send listed before the kept row `kept` in `rows` (newest first) pays a recipient the kept payment pays: a
  *  payment made by hand that may overlap it. Rows kept to be signed again themselves, and copies signed again
