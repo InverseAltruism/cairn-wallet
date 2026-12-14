@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- From the fork height a block reward needs 100 confirmations also when the server's coin list does not mark it as
+  one: the wallet knows it by the source transaction it reads to verify the coin, and a send, Max and the merge leave
+  it out until then. Before, such a coin could be signed into a payment the network refuses.
 - From the fork height, change too small to keep is added to the fee only while the fee stays within the 100 CSD cap
   as well as the cap of 10% of the coins; past it the change is kept, or, under the network's least output, the payment
   is refused (`FEE_CAP`). Before, a fee could come to just over 100 CSD. The send sheet's Max from the fork height

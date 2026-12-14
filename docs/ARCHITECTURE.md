@@ -553,7 +553,9 @@ Beside it:
   (`Wallet.spendByHeldHeight`, through the popup's `heldHeight` or the approval window's acknowledgement for that
   request; the merge's preview and Max, which sign nothing, count by it at once); with H null nothing is read. The
   same next block and H go to csd-tx's `selectInputs` (from H a block reward needs 100 confirmations); the merge, its
-  preview and Max select at that height too. Below H, while H is null, and from H for an address with no key record,
+  preview and Max select at that height too. From H a listed coin whose source transaction, read to verify it, is a
+  coinbase counts as a reward whether the coin list marks it or not, and a selection that took one unmarked is made
+  again (`coinverify.ts` `rewardsMarked`, test/reward-from-source.test.mjs). Below H, while H is null, and from H for an address with no key record,
   every input carries the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins seven
   bodies). From H an address bound to a key record (`Wallet.keyBinding`, the key state `KeyStates` kept, keystate.ts)
   signs in the new form; an address whose key state no read gave signs as an unbound one, with its curve key. Every

@@ -11,7 +11,7 @@ import { RELEASE_PAIR } from "./forkrules.js";
 // authenticating input looks like one has no prevout owner to bind against. Kept local because the vendored
 // bundle does not export its own `isCoinbaseInput`.
 const COINBASE_TXID = "0x" + "00".repeat(32);
-const isCoinbaseInput = (i: { prevTxid: string; vout: number }) =>
+export const isCoinbaseInput = (i: { prevTxid: string; vout: number }) =>
   String(i.prevTxid).toLowerCase() === COINBASE_TXID && Number(i.vout) === 0xffffffff;
 
 // outputs to the resolver's `paidTo` (addr to summed value). The aggregation is the vendored paidToFromOutputs,

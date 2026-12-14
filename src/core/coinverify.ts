@@ -9,6 +9,7 @@ import { first as accountOrder, routeOf, DEFAULT_RPC, RPC_PATH } from "./sources
 import { foregroundFetch } from "./netgate.js";
 import { TXID_RE } from "./txvalidate.js";
 import type { SignRefusal } from "./signer.js";
+import { isCoinbaseInput } from "./spvbind.js";
 
 /** Where a spend is built: `next`, the block it is built for, and `h`, H, the fork height (null while unknown; `next`
  *  is then not read). From H a block reward needs csd-codec COINBASE_MATURITY confirmations to be selected (csd-tx
@@ -179,7 +180,33 @@ async function readSource(base: string, i: { txid: string; vout: number }, owner
   const v = Number(out.value);
   if (!Number.isFinite(v) || v <= 0 || !Number.isSafeInteger(v)) return proof("tamper");
   if (owner !== undefined && String(out.scriptPubkey).toLowerCase() !== owner.toLowerCase()) return miss("notfound");
+  if (tx.inputs.length === 1 && isCoinbaseInput(tx.inputs[0]!)) provenReward(i.txid);
   return { verdict: v, reply: { answer: v } };
+}
+// Block rewards known by their source transaction (one coinbase input), by txid. From H a reward waits
+// COINBASE_MATURITY confirmations and selectInputs reads that from the coin list's `coinbase` mark, so a listed coin
+// whose source is a reward is read as marked from H (rewardsMarked), whatever the list says. A txid commits to its
+// body, so the fact holds for the worker's life; the set is emptied when it reaches REWARDS_KEPT, and a coin read again
+// is learned again.
+const provenRewards = new Set<string>();
+const REWARDS_KEPT = 4096;
+const txKey = (txid: unknown) => strip0x(String(txid).toLowerCase());
+function provenReward(txid: string): void {
+  if (provenRewards.size >= REWARDS_KEPT) provenRewards.clear();
+  provenRewards.add(txKey(txid));
+}
+/** `utxos` with every coin whose source is a known reward marked `coinbase`, from H; below H and with H unknown as
+ *  listed. */
+function rewardsMarked(utxos: any[], at: SpendAt): any[] {
+  if (!fromH(at) || !provenRewards.size) return utxos;
+  return utxos.map((u) => (u && !u.coinbase && provenRewards.has(txKey(u.txid)) ? { ...u, coinbase: true } : u));
+}
+/** Whether `inputs`, selected from `listed`, take a reward the list did not mark and its source read showed: the
+ *  selection is made again with it marked. */
+function unmarkedReward(inputs: readonly { txid: string; vout: number }[], listed: any[], at: SpendAt): boolean {
+  if (!fromH(at)) return false;
+  const marked = new Set(listed.filter((u) => u?.coinbase).map((u) => opKey(u.txid, u.vout)));
+  return inputs.some((i) => provenRewards.has(txKey(i.txid)) && !marked.has(opKey(i.txid, i.vout)));
 }
 // The second step of one spend, the default RPC's only (a node on this computer has no other host). `own`: every source
 // read's verdict and reply in this spend by skipKey, kept for the whole spend; `failed`: the hosts that failed a source
@@ -362,10 +389,12 @@ export async function selectOnHost(host: string, { utxos, truncated, confirmed }
   let selExhausted = false;                 // loop left because selection failed (vs ghost-round budget spent)
   let need = typeof needOf === "number" ? needOf : 0;
   for (let round = 0; round < MAX_SELECT_ROUNDS; round++) {
-    if (typeof needOf === "function") need = needOf(utxos, exclude, truncated, host, at);
-    const sel = selectInputs(utxos, need, exclude, at.next ?? undefined, at.h);
+    const listed = rewardsMarked(utxos, at);
+    if (typeof needOf === "function") need = needOf(listed, exclude, truncated, host, at);
+    const sel = selectInputs(listed, need, exclude, at.next ?? undefined, at.h);
     if (!sel) { selExhausted = true; break; } // remaining verifiable coins can't cover `need`, or can't within the input cap (diagnosed below)
     const ver = await verifyInputValues(host, sel.inputs, verified, step, owner);
+    if (ver.ok && unmarkedReward(sel.inputs, listed, at)) continue;
     if (ver.ok) {
       if (ver.total < need || !Number.isSafeInteger(ver.total) || !Number.isSafeInteger(ver.total - need)) return { error: "insufficient confirmed balance", code: "INSUFFICIENT" };
       return { inputs: sel.inputs, total: ver.total };
@@ -452,7 +481,7 @@ export interface SelectedInput { txid: string; vout: number; value: number }
 export function spendableCoins(utxos: any[], exclude?: ReadonlySet<string>, at: SpendAt = NO_H): SelectedInput[] {
   const seen = new Set<string>();
   const out: SelectedInput[] = [];
-  for (const x of utxos ?? []) {
+  for (const x of rewardsMarked(utxos ?? [], at)) {
     if (x == null) continue;
     const key = opKey(x.txid, x.vout);
     if (seen.has(key)) continue;
@@ -475,6 +504,7 @@ export async function mergeOnHost(host: string, utxos: any[], fee: number, verif
     const pool = spendableCoins(utxos, exclude, at).sort((a, b) => a.value - b.value).slice(0, MAX_TX_INPUTS);
     if (pool.length < 2) return { error: "nothing to consolidate: fewer than two spendable coins", code: "NOTHING_TO_CONSOLIDATE" };
     const ver = await verifyInputValues(host, pool, verified, step);
+    if (ver.ok && unmarkedReward(pool, rewardsMarked(utxos, at), at)) continue;
     if (!ver.ok) {
       if (ver.kind === "tamper") return { error: "could not verify selected coins against the chain (refusing to risk a burned fee)", code: "VERIFY_TAMPER" };
       if (ver.kind === "transient") return { error: "couldn't fetch source transactions to verify coin values (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" };
