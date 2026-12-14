@@ -501,7 +501,8 @@ tx, in this order:
 4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only.
    From H (the next block at or above H, `coinverify.ts` `fromH`) the rules from H apply with csd-tx's pieces from the
    bundle: a payment under csd-codec `MIN_OUTPUT_VALUE` refuses `BAD_OUTPUTS`; change under `LEAST_CHANGE` (110,000
-   base units) is added to the fee within the cap (`settleChange`, its stranded case `FEE_CAP`); the merge refuses a
+   base units) is added to the fee within both caps, 100 CSD and the proportional one (`settleChange`, its stranded
+   case `FEE_CAP`; test/send-floors-from-h.test.mjs); the merge refuses a
    merged coin under `soleOutputFloor`; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the
    signed bytes before anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs).
    At every height a transaction with no asked output selects for the fee plus `soleOutputFloor` (1 below H), its
@@ -575,8 +576,8 @@ Beside it:
 - `maxSendable()` is the send sheet's Max, two passes of `selectVerified`: the first with a target that each round is
   the reported total of the 512 largest coins still eligible, the second the send's own numeric call with that figure,
   from the session caches the first filled. Max answers only when the second succeeds, so the figure (minus the fee,
-  under both fee caps) is one the send's selection accepted at that moment; after the caches expire a send can take
-  one retry. Popup-only, signs nothing (test/maxsendable.test.mjs sends exactly it and one base unit more).
+  under both fee caps) is one the send's selection accepted at that moment; from H a figure under csd-codec
+  `MIN_OUTPUT_VALUE`, which the send refuses, is given as 0; after the caches expire a send can take one retry. Popup-only, signs nothing (test/maxsendable.test.mjs sends exactly it and one base unit more).
 - `consolidate()` merges dust: up to 512 smallest coins into one self-output, verified like a send, both fee caps
   apply (popup-only, not in `DAPP_METHODS`; `consolidatePreview()` feeds the settings ▸ coins UI). From a `/utxos`
   list the node cut (`truncated`) its `remaining` counts only listed coins, so the popup shows it as a floor; under

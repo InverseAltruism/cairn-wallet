@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- From the fork height, change too small to keep is added to the fee only while the fee stays within the 100 CSD cap
+  as well as the cap of 10% of the coins; past it the change is kept, or, under the network's least output, the payment
+  is refused (`FEE_CAP`). Before, a fee could come to just over 100 CSD. The send sheet's Max from the fork height
+  gives 0 where what is left after the fee is under the network's least output, which a send refuses.
 - An attest of score 0 (a CairnX cancellation) needs a fee of at least 0.05 CSD, the convention's minimum, at every
   height, and any attest needs the network's 0.05 CSD below the fork height and while none is named; both are checked
   before a page's request is queued and at the signing. Before, a cancellation under that fee was signed, and from the

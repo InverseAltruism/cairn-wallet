@@ -374,9 +374,10 @@ async function assembleValueTx(
   if (pq && outputs.some((o) => o.value < MIN_OUTPUT_VALUE))
     return { ok: false, error: `from the upgrade height a payment must be at least ${fmtCsd(MIN_OUTPUT_VALUE)}, or the network refuses it; nothing was signed`, sighashMatch: false, code: "BAD_OUTPUTS" };
   // CHAIN-VERIFIED input total, not the RPC's report
-  const settled = settleChange({ change: sv.total - pay, fee, cap: propCap, outputs: outputs.length }, buildAtOf(spendAt));
+  const foldCap = feeCapOf(sv.total);
+  const settled = settleChange({ change: sv.total - pay, fee, cap: foldCap, outputs: outputs.length }, buildAtOf(spendAt));
   if (!settled)
-    return { ok: false, error: `the change of ${fmtCsd(sv.total - pay)} is under the network's least output, and added to the fee it passes ${fmtCsd(propCap)}; nothing was signed`, sighashMatch: false, code: "FEE_CAP", feeCap: propCap };
+    return { ok: false, error: `the change of ${fmtCsd(sv.total - pay)} is under the network's least output, and added to the fee it passes ${fmtCsd(foldCap)}; nothing was signed`, sighashMatch: false, code: "FEE_CAP", feeCap: foldCap };
   const outs = [...outputs];
   if (settled.change > 0) outs.push({ value: settled.change, scriptPubkey: addr }); // change back to self
   if (outs.length === 0) return { ok: false, error: opts.emptyError ?? "tx would have no outputs", sighashMatch: false, code: "NO_OUTPUTS" };
@@ -391,6 +392,9 @@ async function assembleValueTx(
     : {};
   return { ...r, ...paid, ...kept };
 }
+/** The most a fee may come to once change is added to it (settleChange): both caps, MAX_FEE and csd-tx feeCap of the
+ *  verified total. */
+const feeCapOf = (total: number): number => Math.min(MAX_FEE, feeCap(total));
 /** Whether a selection spends exactly the kept coins, at their kept total. */
 const sameCoins = (sv: { inputs: SelectedInput[]; total: number }, again: { inputs: ReadonlySet<string>; total: number }): boolean =>
   sv.total === again.total && sv.inputs.length === again.inputs.size && sv.inputs.every((i) => again.inputs.has(opKey(i.txid, i.vout)));
@@ -412,7 +416,7 @@ export function againFee(again: Again): number | null {
   const outs = Array.isArray(again?.outputs) ? again.outputs : [];
   const pay = outs.reduce((t, o) => t + Number(o?.value), 0) + Number(again?.fee);
   if (!Number.isSafeInteger(pay) || !Number.isSafeInteger(again?.total) || !Number.isSafeInteger(again?.h) || again.total < pay) return null;
-  try { return settleChange({ change: again.total - pay, fee: again.fee, cap: feeCap(again.total), outputs: outs.length }, { height: again.h, pqHeight: again.h })?.fee ?? null; }
+  try { return settleChange({ change: again.total - pay, fee: again.fee, cap: feeCapOf(again.total), outputs: outs.length }, { height: again.h, pqHeight: again.h })?.fee ?? null; }
   catch { return null; } // a kept number that is not a non-negative safe integer: not a payment signAgain signs
 }
 
@@ -673,6 +677,9 @@ export async function maxSendable(rpc: string, addr: string, fee: number, at: Pr
     return { ok: false, error: `the most one transaction can send could not be confirmed against the chain just now. Nothing was signed; ${next}`, code: sv.code };
   }
   if (fee > feeCap(sv.total)) return { ok: false, error: `fee exceeds ${fmtCsd(feeCap(sv.total))} (10% of the coins this spend uses); refusing`, code: "FEE_CAP" };
+  // From H a payment under the output floor is refused (assembleValueTx): such a Max sends nothing.
+  const spendAt = await at;
+  if (!("code" in spendAt) && fromH(spendAt) && target - fee < MIN_OUTPUT_VALUE) return { ok: true, amount: 0, fee, inputs: 0, eligible, skipped, capped: false, truncated };
   return { ok: true, amount: target - fee, fee, inputs: sv.inputs.length, eligible, skipped, capped: eligible > MAX_TX_INPUTS, truncated };
 }
 
