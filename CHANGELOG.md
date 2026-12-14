@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- With a node on this computer as the server, the account's key state it gave is kept in the browser session's
+  storage, so the first payment after Chrome restarts the wallet's background process signs with the new key at
+  once; before, that payment was refused by the node with nothing moved and the next one went through. A key read for
+  [Continue] that a lock or a server change ended keeps nothing.
 - Buying a name reserved through CairnX: the wallet's proof of the offer now gives the name the lease renewals the
   offer's window needs. Before, it gave every name the lease a name registered before v1.5 has by default, which ends
   at epoch 9,826, so the proof refused an honest offer of a renewed name, and from block 294,809 it would have refused

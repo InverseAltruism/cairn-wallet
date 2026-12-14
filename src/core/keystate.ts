@@ -205,10 +205,19 @@ const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone
 export const KEY_STATES_KEY = "keyStates";
 type Kept = { k: number; c: string | null; b?: true };
 
+/** A node on this computer's key per RPC and address, in the browser session's storage (chrome.storage.session). */
+export const KEY_STATES_LOCAL_KEY = "keyStatesLocal";
+const keptOf = (raw: Record<string, unknown>, lower: (k: string) => string): Map<string, Kept> =>
+  new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
+    const e = obj(v), c = e?.c === null ? null : hash(e?.c);
+    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}) }]] : [];
+  }));
+
 /**
- * The last key each address was read with, for the signer: kept in `store` for Cairn's hosts and the saved server, in
- * memory only for a node on this computer (as forkrules.ts keeps its pair). A read with no answer that counts changes
- * nothing that was read before. Reset deletes the stored key (wallet.ts doReset).
+ * The last key each address was read with, for the signer: kept in `store` for Cairn's hosts and the saved server, and
+ * for a node on this computer in `session` (the browser session's storage, which a restart of the background worker
+ * keeps and the browser's close empties) or, with none, in memory. A read with no answer that counts changes nothing
+ * that was read before. Reset deletes both (wallet.ts reset, doReset).
  */
 export class KeyStates {
   private kept = new Map<string, Kept>();
@@ -218,15 +227,15 @@ export class KeyStates {
   /** Every write of the stored key runs on this chain; reset waits for it. */
   chain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly store: Store, private readonly opts: KeyReadOpts = {}) {}
+  constructor(private readonly store: Store, private readonly opts: KeyReadOpts = {}, private readonly session: Store | null = null) {}
 
   async load(): Promise<void> {
     const gen = this.gen, raw = obj(await this.store.get(KEY_STATES_KEY)) ?? {};
+    const local = obj(await this.session?.get(KEY_STATES_LOCAL_KEY)) ?? {};
     if (gen !== this.gen) return;
-    this.kept = new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
-      const e = obj(v), c = e?.c === null ? null : hash(e?.c);
-      return e && height(e.k) && (c !== null || e.c === null) ? [[a.toLowerCase(), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}) }]] : [];
-    }));
+    this.kept = keptOf(raw, (a) => a.toLowerCase());
+    // keyed "<rpc> <address>" as read() writes them, the address in lower case
+    this.local = keptOf(local, (k) => k);
   }
 
   /** What the signer takes for `addr` under `k` on `rpc`: the binding, null for unbound, "unknown" when no read under
@@ -244,7 +253,13 @@ export class KeyStates {
     const live = () => gen === this.gen && !signal?.aborted;
     if (!live() || !pair || s.signWith === "unknown") return s;
     const e: Kept = { k: pair.k, c: s.signWith?.commitment ?? null, ...(s.signWith?.backed === true ? { b: true as const } : {}) }, a = addr.toLowerCase();
-    if (isLocal(rpc)) { this.local.set(`${rpc} ${a}`, e); return s; }
+    if (isLocal(rpc)) {
+      this.local.set(`${rpc} ${a}`, e);
+      const next = Object.fromEntries(this.local);
+      try { await this.session?.set(KEY_STATES_LOCAL_KEY, next); }
+      catch (err) { console.warn("[keystate] a node on this computer's key not kept for a worker restart:", err); }
+      return s;
+    }
     const run = this.chain.then(async () => {
       if (!live()) return;
       const next = new Map(this.kept).set(a, e);

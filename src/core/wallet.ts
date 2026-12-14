@@ -33,7 +33,7 @@ import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } fr
 import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, isLoopbackUrl, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
-import { KeyStates, KEY_STATES_KEY, type KeyState } from "./keystate.js";
+import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
 import { Bindings, BINDINGS_KEY, type BindAck, type BindingView } from "./binding.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
@@ -232,7 +232,7 @@ export class Wallet {
   }
   constructor(private store: Store, private session: Store | null = null) {
     this.forkRules = new ForkRules(store);
-    this.keyStates = new KeyStates(store);
+    this.keyStates = new KeyStates(store, {}, session);
     this.bindings = new Bindings({
       store, rpc: () => this.rpc,
       fork: () => ({ view: this.forkRules.view(this.rpc), offerK: this.forkRules.offerK(this.rpc) }),
@@ -1354,8 +1354,10 @@ export class Wallet {
     const a = addr.toLowerCase(), rpc = this.rpc, v = this.forkRules.view(rpc);
     if (v.h === null || v.k === null) return null;
     if (fresh) {
-      const s = await this.keyStates.read(a, { h: v.h, k: v.k }, rpc, this.syncStop.signal);
-      this.keyStateNow.set(a, s);
+      const stop = this.syncStop.signal;
+      const s = await this.keyStates.read(a, { h: v.h, k: v.k }, rpc, stop);
+      // A read a lock, a reset or a server change ended is kept for nothing, as readKeyState keeps none.
+      if (!stop.aborted) this.keyStateNow.set(a, s);
       return s;
     }
     await this.forkRulesRun;
@@ -1571,6 +1573,7 @@ export class Wallet {
     await this.rulesOpen();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
     try { await this.session?.del("spvRuleH"); } catch (e) { console.warn("[wallet] rule H record not cleared at reset:", e); }
+    try { await this.session?.del(KEY_STATES_LOCAL_KEY); } catch (e) { console.warn("[wallet] a local node's key states not cleared at reset:", e); }
     const wallets: PubAcct[] = (await this.store.get("wallets")) || [];
     await this.lock();
     // A rules read in flight ends first: rulesOpen above aborted it, so it starts no request and writes nothing.

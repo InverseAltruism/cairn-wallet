@@ -198,8 +198,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   unknown, no answer that counts, or a dispute at that tip naming the hosts); waiting records come from the nodes
   alone, less any the chain holds; the history is the readable indexer's at its tip, marked missing up to the highest
   tip. `KeyStates` keeps per address the K and the commitment the signer takes (in a dispute the first node's), in
-  `chrome.storage.local` (`keyStates`) for Cairn's hosts and the saved server and in memory for a loopback node; a
-  read with no answer that counts changes nothing; reset deletes it. The Wallet reads the active account's after each
+  `chrome.storage.local` (`keyStates`) for Cairn's hosts and the saved server (with `b` when two machines named the
+  commitment) and in `chrome.storage.session` (`keyStatesLocal`, per RPC and address) for a loopback node, so a
+  worker restart keeps it and the browser's close empties it (test/keystate-restart.test.mjs); a read with no answer
+  that counts changes nothing; reset deletes both. The Wallet reads the active account's after each
   rules read on popup open (`syncSpv`) and at every spend from H (not awaited); a state never read signs as unbound,
   with the curve key. A read asked while one for the address runs is folded into one more read after it, on the RPC of
   that moment. A spend's key lookup and read stay on the RPC it was built with (`captureSigner`); from H a spend whose
@@ -894,7 +896,8 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
   the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`), the
   block it rests on (`spvNodeTipFloorRest`, one height and one hash), H and K (`forkRules`) and each address's last
-  key state (`keyStates`: its K and commitment, null for unbound).
+  key state (`keyStates`: its K and commitment, null for unbound, and whether two machines named it); a loopback
+  node's key states are in `chrome.storage.session` (`keyStatesLocal`).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.
