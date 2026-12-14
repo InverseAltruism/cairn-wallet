@@ -6,7 +6,14 @@
 //   (2) from H, Max and the merge leave it out.
 //   (3) honest: below H and with H unnamed the same reward is spent (no maturity rule there); from H one with 100
 //       confirmations is spent.
-// Mutations (each red, run by hand): the source's coinbase input not read (1, 2).
+//   (4) honest: from H, twelve mature rewards listed without the mark: a send is signed on its first attempt and Max
+//       counts every one.
+//   (5) from H, 99 rewards not yet mature (1 to 99 confirmations) listed without the mark above an ordinary coin: a send
+//       spends the ordinary coin on its first attempt.
+// Every reward has its own txid, so no case starts from a source another case read (the set of known rewards lives as
+// long as the module).
+// Mutations (each red, run by hand): the source's coinbase input not read (1, 2); the selection made again for a
+// mature reward too (4); the merge's check removed (2); the selections made again counted in MAX_SELECT_ROUNDS (5).
 // Run: npx tsx test/reward-from-source.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -21,12 +28,15 @@ const { check, done } = checker("a reward known from its source waits from H:");
 
 const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20);
 const ZERO = "0x" + "00".repeat(32);
-/** A coin whose source is a coinbase transaction, listed with `confirmations` and no `coinbase` mark. */
+let rewardsMade = 0;
+/** A coin whose source is a coinbase transaction of its own (a txid no other call makes), listed with `confirmations`
+ *  and no `coinbase` mark. */
 function reward(value, confirmations) {
   const owner = "0x" + "cd".repeat(20);
-  const src = { version: 1, locktime: 0, app: { type: "None" }, inputs: [{ prevTxid: ZERO, vout: 0xffffffff, scriptSig: "0x0102" }], outputs: [{ value, scriptPubkey: owner }] };
+  const scriptSig = "0x01" + (++rewardsMade).toString(16).padStart(4, "0");
+  const src = { version: 1, locktime: 0, app: { type: "None" }, inputs: [{ prevTxid: ZERO, vout: 0xffffffff, scriptSig }], outputs: [{ value, scriptPubkey: owner }] };
   const id = txid(src);
-  const body = { version: 1, locktime: 0, app: { type: "None" }, txid: id, inputs: [{ prev_txid: ZERO, vout: 0xffffffff, script_sig: "0x0102" }], outputs: [{ value, script_pubkey: owner }] };
+  const body = { version: 1, locktime: 0, app: { type: "None" }, txid: id, inputs: [{ prev_txid: ZERO, vout: 0xffffffff, script_sig: scriptSig }], outputs: [{ value, script_pubkey: owner }] };
   return { coin: { txid: id, vout: 0, value, confirmations }, body };
 }
 async function walletAt({ h, tipHeight, coins }) {
@@ -73,6 +83,24 @@ try {
       const r = await w.send(RCPT, 1e8, 1e6);
       check(`(3) honest: ${label}: the reward is spent (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits.length === 1 && spent(s.submits[0])[0] === coin.coin.txid.toLowerCase());
     }
+  }
+  // (4)
+  {
+    const coins = Array.from({ length: 12 }, (_, i) => reward(50e8 + i, 150 + i));
+    const { w, s } = await walletAt({ h: H, tipHeight: H, coins });
+    const r = await w.send(RCPT, 1e8, 1e6);
+    check(`(4) honest: from H, twelve mature unmarked rewards: a 1 CSD send is signed on its first attempt (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits.length === 1 && spent(s.submits[0]).length === 1);
+    const max = await walletAt({ h: H, tipHeight: H, coins: Array.from({ length: 12 }, (_, i) => reward(50e8 + i, 150 + i)) });
+    const m = await max.w.maxSendable(1e6);
+    check(`(4) honest: from H, Max counts the twelve (${m.ok ? m.amount : m.code})`, m.ok === true && m.amount === 12 * 50e8 + 66 - 1e6);
+  }
+  // (5)
+  {
+    const young = Array.from({ length: 99 }, (_, i) => reward(50e8 + i, 1 + i)), plain = mkCoin(3e8, 5);
+    const { w, s } = await walletAt({ h: H, tipHeight: H, coins: [...young, plain] });
+    const r = await w.send(RCPT, 1e8, 1e6);
+    const ins = s.submits[0] ? spent(s.submits[0]) : [];
+    check(`(5) from H, 99 young unmarked rewards above an ordinary coin: the ordinary coin is spent on the first attempt (${r.ok ? "ok" : r.code})`, r.ok === true && ins.length === 1 && ins[0] === plain.coin.txid.toLowerCase());
   }
 } finally {
   globalThis.fetch = origFetch;
