@@ -17,8 +17,8 @@
   at epoch 9,826, so the proof refused an honest offer of a renewed name, and from block 294,809 it would have refused
   every new name offer.
 - "Sign again" reads the history again just before it signs: a payment made again by hand while it read its coins
-  ends it with nothing signed, and a later payment, or one still being sent, to a recipient of the kept payment asks
-  first. New line [AGAIN_PAID] "You have sent another payment to this recipient since, so both may arrive. Sign this
+  ends it with nothing signed, and a later payment, or one by hand still being sent, to a recipient of the kept payment
+  asks first. New line [AGAIN_PAID] "You have sent another payment to this recipient since, so both may arrive. Sign this
   one again anyway?" with "Sign again anyway" and "Cancel" (draft for the owner's sign-off). The other way, a payment,
   or a page's payment, begun while the copy was being sent to one of its recipients asks first too (`COPY_SIGNED`):
   new line [AGAIN_SENT] "A payment to this recipient was just signed again, so both may arrive. Send this one

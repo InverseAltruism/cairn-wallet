@@ -1028,9 +1028,10 @@ export class Wallet {
     });
   }
   // The payments under way (Paying): sends, and copies signAgain signed, until their rows are recorded, which signAgain
-  // does not find in the history yet. Both directions ask it just before signing: signAgain cautions on a payment under
-  // way to a recipient of its copy (PAID_SIMILAR), a send on a copy signed since it began, to one of its recipients,
-  // whose row it may not see (COPY_SIGNED); the user's answer to either signs (test/sign-again-race.test.mjs).
+  // does not find in the history yet. Both directions ask it just before signing: signAgain cautions on a send under way
+  // to a recipient of its copy (PAID_SIMILAR; another copy is not a payment made by hand), a send on a copy signed
+  // since it began, to one of its recipients, whose row it may not see (COPY_SIGNED); the user's answer to either signs
+  // (test/sign-again-race.test.mjs).
   private readonly sending = new Set<Paying>();
   private static readonly COPY_SIGNED = { code: "COPY_SIGNED", error: "a payment to a recipient of this one was signed again (Sign again) while this one was being prepared, so both may be mined; nothing was signed. Send anyway sends it" };
   private async paying<T>(k: string, outs: readonly { to?: unknown }[], ack: boolean, run: (beforeSign: node.BeforeSign) => Promise<T>): Promise<T> {
@@ -1100,6 +1101,9 @@ export class Wallet {
   // of this one is a caution (PAID_SIMILAR) that `similarAck`, the user's "Sign again anyway", passes
   // (test/sign-again-race.test.mjs). Popup-only (not in DAPP_METHODS).
   async signAgain(txid: unknown, similarAck?: unknown) {
+    // The payments under way at the click, before any await: the ones the user's answer to PAID_SIMILAR covers. A send
+    // begun later, during the coin read, is not among them, so its signing asks (COPY_SIGNED).
+    const seen = new Set(this.sending);
     const ctx = this.captureSigner();
     const id = String(txid).toLowerCase();
     const notKept = { ok: false, error: "this payment is not kept to be signed again; nothing was signed", sighashMatch: false, code: "SIGN_AGAIN_REFUSED" };
@@ -1120,9 +1124,9 @@ export class Wallet {
       const now = await keptNow();
       if (!("row" in now)) return now;
       const to = recipientsOf(now.row.again.outputs);
-      const underWay = [...this.sending].some((e) => e.k === ctx.histKey && overlaps(e.to, to));
+      const underWay = [...this.sending].some((e) => !e.before && e.k === ctx.histKey && overlaps(e.to, to));
       if (similarAck !== true && (underWay || paidToAfter(now.all, now.row))) return { ok: false, ...Wallet.PAID_SIMILAR, sighashMatch: false };
-      copy = { k: ctx.histKey, to, before: new Set(this.sending), copied: false };
+      copy = { k: ctx.histKey, to, before: seen, copied: false };
       this.sending.add(copy);
       return null;
     };

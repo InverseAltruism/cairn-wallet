@@ -38,7 +38,8 @@ export type History =
   | { kind: "waiting"; why: "k-unknown" | "unread" | "other-rules" | "unreadable" };
 /** What a lookup gives. `signWith`: what the signer takes from it (signer.ts Binding, null for unbound, "unknown");
  *  in a dispute the key the first node in host order names, which the node refuses if it is wrong, with nothing moved.
- *  A binding is `backed` when the answers that name its commitment come from two machines or more. */
+ *  A binding is `backed` when the answers that name its commitment come from two machines or more, or from a node on
+ *  this computer set as the RPC alone (readKeyState). */
 export type KeyState = { k: number | null; tip: number | null; key: KeyNow; signWith: Binding | null | "unknown"; waiting: Waiting[]; history: History };
 
 const HASH = /^0x[0-9a-f]{64}$/;
@@ -204,7 +205,7 @@ const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
 const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone: "local", machine: "local", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] });
 
 /** The stored key: per address, the K it was read under, the commitment the signer takes (null: unbound) and `b` true
- *  when two machines named it (absent: not). */
+ *  when it was backed: two machines named it, or a node on this computer alone (absent: not). */
 export const KEY_STATES_KEY = "keyStates";
 type Kept = { k: number; c: string | null; b?: true };
 
