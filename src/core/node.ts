@@ -205,7 +205,7 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
 // host answered "accepted" or "already present") are internal; background.ts strips them before a result reaches a page.
 // So is `again`: a plain payment signed in the form before H while H is named, kept for signAgain. `fee`: the fee signed
 // where it is not the fee asked (from H, change under csd-tx LEAST_CHANGE added to it).
-export interface SubmitResult { ok: boolean; txid?: string; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"] | "COINS" | "LATE"; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number; again?: Again }
+export interface SubmitResult { ok: boolean; txid?: string; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"] | "COINS" | "LATE" | "PAID_SIMILAR"; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number; again?: Again }
 
 /** A plain payment kept to be signed again from H (signAgain): its coins (opKey) and their verified total, its outputs
  *  as asked, its fee as asked, and H as it was named when it was signed. */
@@ -424,9 +424,10 @@ export function againFee(again: Again): number | null {
  * A plain payment kept by assembleValueTx (`again`), signed again in the rules from H: the same coins, every one of
  * them, at the same verified total, the same outputs and fee as asked, and the change and fee as the rules from H
  * settle them. With no change moved it is the same unsigned transaction, so the same txid; either way the two copies
- * spend the same coins, so at most one is mined. Refused unless the next block is at or above H.
+ * spend the same coins, so at most one is mined. Refused unless the next block is at or above H. `beforeSign`: the
+ * caller's checks just before the signing (Wallet.signAgain: the history read again).
  */
-export async function signAgain(rpc: string, again: Again, key: Spender): Promise<SubmitResult> {
+export async function signAgain(rpc: string, again: Again, key: Spender, beforeSign?: BeforeSign): Promise<SubmitResult> {
   const chk = sendManyChecks({ outputs: again.outputs, fee: again.fee });
   if (!("sumOut" in chk)) return chk;
   const coins = new Set(again.inputs);
@@ -440,7 +441,7 @@ export async function signAgain(rpc: string, again: Again, key: Spender): Promis
   if (!fromH(at)) return { ok: false, ...AGAIN_HEIGHT, sighashMatch: false };
   // The offer's window (coinverify.ts AGAIN_OFFER_BLOCKS): the tip below H + 720, so the next block at most H + 720.
   if (at.h !== null && at.next !== null && at.next > at.h + AGAIN_OFFER_BLOCKS) return { ok: false, ...AGAIN_LATE, sighashMatch: false };
-  return assembleValueTx(rpc, chk.outputs, again.fee, { type: "None" }, atOnly(key, at), { again: { inputs: coins, total: again.total } });
+  return assembleValueTx(rpc, chk.outputs, again.fee, { type: "None" }, atOnly(key, at), { again: { inputs: coins, total: again.total }, ...(beforeSign ? { beforeSign } : {}) });
 }
 /** `key` with its spend context fixed to `at`, which the caller read and checked: the assembly selects, prices and signs
  *  at that one context. */
@@ -514,10 +515,11 @@ export function keyRecord(rpc: string, p: { own: OwnKeyRecord; expiresEpoch: num
 // Plain CSD transfer (app:None). Built + signed entirely client-side; sighash via
 // our golden-vector-validated codec, so no node template is needed; /tx/submit
 // validates the signature against the node's own (identical) sighash.
-export async function send(rpc: string, p: { to: string; amount: number; fee: number }, key: string | Spender): Promise<SubmitResult> {
+// `beforeSign`: as signAgain's (wallet.ts send: a copy signed again meanwhile to a recipient of this one).
+export async function send(rpc: string, p: { to: string; amount: number; fee: number }, key: string | Spender, beforeSign?: BeforeSign): Promise<SubmitResult> {
   const chk = sendChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key, beforeSign ? { beforeSign } : {});
 }
 
 // Multi-output transfer (app:None). Same single-key / single-signature model as
@@ -525,10 +527,10 @@ export async function send(rpc: string, p: { to: string; amount: number; fee: nu
 // guarded, inputs are selected INTERNALLY (never supplied by a caller/dApp), and the
 // change always returns to this account's own address. Used by the Console's send card
 // for 1→many payments; send() above is the single-recipient convenience wrapper.
-export async function sendMany(rpc: string, p: { outputs: { to: string; value: number }[]; fee: number }, key: string | Spender): Promise<SubmitResult> {
+export async function sendMany(rpc: string, p: { outputs: { to: string; value: number }[]; fee: number }, key: string | Spender, beforeSign?: BeforeSign): Promise<SubmitResult> {
   const chk = sendManyChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key, beforeSign ? { beforeSign } : {});
 }
 
 // Merge many small coins into ONE output back to the wallet's own address, so a later large send

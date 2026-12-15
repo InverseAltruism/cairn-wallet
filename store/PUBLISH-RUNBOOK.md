@@ -150,6 +150,16 @@ name makes a stale local file self-evident.
    install differs from them by `update_url` and `_metadata/`, so a user checks the store build with step 8's CRX
    comparison, not with the sha256 alone. The website links the release and restates neither (cairn 0.5.43).
 
+## Rolling back from 0.4.0 to 0.3.x
+The Chrome Web Store can roll the listing back to the version before. From the fork height H a 0.3.x wallet signs
+every payment with the account's old key: for an address with a key record the network refuses it with nothing
+moved, so such an account cannot spend until 0.4.x is back; an address with no key record sends as before. 0.3.x
+does not read what 0.4.0 stores (`forkRules`, `keyStates`, `keyBindings`, the history rows' `again` and
+`signedAgain`, and `keyStatesLocal` in the session), and reads the header pin and seals 0.4.0 writes once H is
+named as absent, so it checks the headers from its anchor table again; going forward to 0.4.x finds them as they
+were. Before H a
+rollback changes no payment.
+
 ## If a credential is suspected leaked
 Immediately: unpublish/withdraw the listing, rotate the CWS account credentials + any API keys, audit recent
 versions for an unauthorized upload, and notify users to verify their installed version hash against the last

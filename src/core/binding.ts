@@ -54,6 +54,8 @@ export interface BindingIo {
   verifiedTip(): Promise<number | null>;
   /** The verified tip of a light client already built, null when none is; no request and no wait. */
   heldTip(): number | null;
+  /** The next block a spend would be built for (signer.ts spendContext, with no key), null when none is read. */
+  spendNext(): Promise<number | null>;
   /** Ends once the rules read the popup's open started (H and K) has ended. */
   settled(): Promise<void>;
   /** Aborted by a lock, a reset or a change of server after it was taken. */
@@ -171,13 +173,16 @@ export class Bindings {
   /** Forgets the kept records and stops every write begun before it; the caller deletes the stored key. */
   clear(): void { this.gen++; this.kept = new Map(); }
 
-  /** What the popup shows for `acct`; asks no server but the key state read the popup's open started. */
+  /** What the popup shows for `acct`: the key state the popup's open read, and, while H is named, the spend height
+   *  (one `/tip` read per call). */
   async view(acct: Pick<BindAccount, "addr" | "imported">): Promise<BindingView> {
     await this.io.settled();
     const open = this.opening(acct);
     if ("state" in open) return open;
     const { h, k } = open, addr = acct.addr.toLowerCase();
-    const [s, tip] = await Promise.all([this.io.keyState(addr, false), this.io.verifiedTip()]);
+    const [s, tip, next] = await Promise.all([this.io.keyState(addr, false), this.io.verifiedTip(), this.io.spendNext()]);
+    // A spend height from H closes the window whatever headers are held; a height read can only close it.
+    if (next !== null && next >= h) return { state: "none" }; // MUTATE_VIEW_SPEND_NEXT
     const own = this.ownOf(addr, k), { view } = decide(own, s, tip, h, k);
     if (view.state === "set" && own && !own.done) await this.put(addr, { ...own, done: true });
     return view;
@@ -222,7 +227,11 @@ export class Bindings {
     const d = decide(own, s, tip, h, k, commitment);
     if ("code" in d.run) return d.run;
     if (d.run.other && !ack.other) return OTHER_WAITING();
-    if (!send) return { ok: true as const, commitment, fee: BIND_FEE };
+    if (!send) {
+      const next = await this.io.spendNext();
+      if (next !== null && next >= h) return CLOSED(); // MUTATE_CONTINUE_SPEND_NEXT
+      return { ok: true as const, commitment, fee: BIND_FEE };
+    }
     // An unclear record may be made again at once on the same inputs: the two spend the same coins, so at most one is
     // mined. An expired one is made again on them while they are unspent.
     const again = d.run.go === "again", expired = d.view.state === "expired";

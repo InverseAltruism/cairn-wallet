@@ -53,10 +53,12 @@ console.log("3. what still refuses, with today's text");
 }
 
 {
+  // Date.now() is wall-clock milliseconds; a timer of NAME_READ_TIMEOUT_MS can read as 1 ms short of it (CI saw
+  // 5999), so the floor has the same 50 ms margin as (3d).
   const t0 = Date.now();
   const hung = await readNameRecordChecked(host("main", notFound), host("other", notFound), () => new Promise((_resolve) => undefined), "nova");
   const ms = Date.now() - t0;
-  check(`(3c) a name check that does not end: the 404 stands at NAME_READ_TIMEOUT_MS (${ms} ms)`, hung.record === null && ms >= NAME_READ_TIMEOUT_MS && ms < NAME_READ_TIMEOUT_MS + 1_000);
+  check(`(3c) a name check that does not end: the 404 stands at NAME_READ_TIMEOUT_MS (${ms} ms)`, hung.record === null && ms >= NAME_READ_TIMEOUT_MS - 50 && ms < NAME_READ_TIMEOUT_MS + 1_000);
 }
 {
   // one deadline over the other host's read and the records: an other host silent until its own 6 s timeout leaves

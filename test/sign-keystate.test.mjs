@@ -22,6 +22,9 @@
 //       not at all once the wallet locked (no request after the lock, nothing kept).
 //   (7) the node's refusal of an old-key spend (its code `old_key`) is its own reason, OLD_KEY, and starts another
 //       key state read at once: with the spend's own read unanswered, the next send signs with the key it gives.
+//   (8) a node on this computer as the RPC naming a key no key of this phrase makes: KEY_NOT_FOUND, nothing submitted
+//       (that node is the only host the payment goes to, so its answer backs the key alone). Paired: (5)'s honest path,
+//       that node naming this phrase's key, signs with it.
 // Mutations (each red, run by hand): a key not made signed with the curve key also when two machines name it, or refused
 // also when one does (3); or signed as bound with no commitment, in signer.ts (1); the
 // spend's read not started, or started only for an unread or unbound state (1); syncSpv not reading the key state
@@ -317,6 +320,14 @@ try {
     const again = await w.send(RCPT, 5e8, 1e6);
     const area = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
     check(`(7) the next send signs with the new key that read gave (${again.ok ? "ok" : again.code})`, again.ok === true && area?.form === "new" && keyCommitment(hex(area.pub)).toLowerCase() === mine);
+  }
+  // (8)
+  {
+    const { w, s } = await walletAt({ tip: H - 1, key: () => "0x" + "ee".repeat(32) });
+    await w.setRpc(LOCAL);
+    w.syncSpv(); await w.forkRulesRun; await w.keyStateRun;
+    const r = await w.send(RCPT, 5e8, 1e6);
+    check(`(8) a node on this computer naming a key this phrase does not make: KEY_NOT_FOUND, nothing submitted (${r.ok ? "ok" : r.code})`, r.ok === false && r.code === "KEY_NOT_FOUND" && s.submits.length === 0);
   }
 } finally {
   globalThis.fetch = origFetch;

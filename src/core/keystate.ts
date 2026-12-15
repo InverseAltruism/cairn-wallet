@@ -38,7 +38,8 @@ export type History =
   | { kind: "waiting"; why: "k-unknown" | "unread" | "other-rules" | "unreadable" };
 /** What a lookup gives. `signWith`: what the signer takes from it (signer.ts Binding, null for unbound, "unknown");
  *  in a dispute the key the first node in host order names, which the node refuses if it is wrong, with nothing moved.
- *  A binding is `backed` when the answers that name its commitment come from two machines or more. */
+ *  A binding is `backed` when the answers that name its commitment come from two machines or more, or from a node on
+ *  this computer set as the RPC alone (readKeyState). */
 export type KeyState = { k: number | null; tip: number | null; key: KeyNow; signWith: Binding | null | "unknown"; waiting: Waiting[]; history: History };
 
 const HASH = /^0x[0-9a-f]{64}$/;
@@ -188,7 +189,10 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
   const machines = (got: Answered<unknown>) => new Set(got.map((g) => g.host.machine)).size < 2;
   if (isLocal(rpc)) {
     const g = await nodeAt(rpc);
-    return keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
+    const s = keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
+    // That node is the only host a payment goes to (hosts.ts submitEach), so a key it names refuses the curve key
+    // there: its answer backs the key alone.
+    return s.signWith && s.signWith !== "unknown" ? { ...s, signWith: { ...s.signWith, backed: true } } : s;
   }
   const nodes = askMachines(serving("rpc", (opts.hosts ?? hostList)()), (opts.first ?? first)(), (host) => nodeAt(routeOf(host, RPC_PATH)), machines, signal);
   const indexers = askMachines(opts.indexerHosts ?? INDEXER_HOSTS, "defaults", (host) =>
@@ -201,32 +205,41 @@ const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
 const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone: "local", machine: "local", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] });
 
 /** The stored key: per address, the K it was read under, the commitment the signer takes (null: unbound) and `b` true
- *  when two machines named it (absent: not). */
+ *  when it was backed: two machines named it, or a node on this computer alone (absent: not). */
 export const KEY_STATES_KEY = "keyStates";
 type Kept = { k: number; c: string | null; b?: true };
 
+/** A node on this computer's key per RPC and address, in the browser session's storage (chrome.storage.session). */
+export const KEY_STATES_LOCAL_KEY = "keyStatesLocal";
+const keptOf = (raw: Record<string, unknown>, lower: (k: string) => string): Map<string, Kept> =>
+  new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
+    const e = obj(v), c = e?.c === null ? null : hash(e?.c);
+    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}) }]] : [];
+  }));
+
 /**
- * The last key each address was read with, for the signer: kept in `store` for Cairn's hosts and the saved server, in
- * memory only for a node on this computer (as forkrules.ts keeps its pair). A read with no answer that counts changes
- * nothing that was read before. Reset deletes the stored key (wallet.ts doReset).
+ * The last key each address was read with, for the signer: kept in `store` for Cairn's hosts and the saved server, and
+ * for a node on this computer in `session` (the browser session's storage, which a restart of the background worker
+ * keeps and the browser's close empties) or, with none, in memory. A read with no answer that counts changes nothing
+ * that was read before. Reset deletes both once `chain` has settled (wallet.ts doReset).
  */
 export class KeyStates {
   private kept = new Map<string, Kept>();
   private local = new Map<string, Kept>();
   // Bumped by clear(): a read or write begun before a reset changes nothing after it.
   private gen = 0;
-  /** Every write of the stored key runs on this chain; reset waits for it. */
+  /** Every write of the kept keys (the wallet's storage and the session's) runs on this chain; reset waits for it. */
   chain: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly store: Store, private readonly opts: KeyReadOpts = {}) {}
+  constructor(private readonly store: Store, private readonly opts: KeyReadOpts = {}, private readonly session: Store | null = null) {}
 
   async load(): Promise<void> {
     const gen = this.gen, raw = obj(await this.store.get(KEY_STATES_KEY)) ?? {};
+    const local = obj(await this.session?.get(KEY_STATES_LOCAL_KEY)) ?? {};
     if (gen !== this.gen) return;
-    this.kept = new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
-      const e = obj(v), c = e?.c === null ? null : hash(e?.c);
-      return e && height(e.k) && (c !== null || e.c === null) ? [[a.toLowerCase(), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}) }]] : [];
-    }));
+    this.kept = keptOf(raw, (a) => a.toLowerCase());
+    // keyed "<rpc> <address>" as read() writes them, the address in lower case
+    this.local = keptOf(local, (k) => k);
   }
 
   /** What the signer takes for `addr` under `k` on `rpc`: the binding, null for unbound, "unknown" when no read under
@@ -244,9 +257,14 @@ export class KeyStates {
     const live = () => gen === this.gen && !signal?.aborted;
     if (!live() || !pair || s.signWith === "unknown") return s;
     const e: Kept = { k: pair.k, c: s.signWith?.commitment ?? null, ...(s.signWith?.backed === true ? { b: true as const } : {}) }, a = addr.toLowerCase();
-    if (isLocal(rpc)) { this.local.set(`${rpc} ${a}`, e); return s; }
     const run = this.chain.then(async () => {
       if (!live()) return;
+      if (isLocal(rpc)) {
+        this.local.set(`${rpc} ${a}`, e);
+        try { await this.session?.set(KEY_STATES_LOCAL_KEY, Object.fromEntries(this.local)); }
+        catch (err) { console.warn("[keystate] a node on this computer's key not kept for a worker restart:", err); }
+        return;
+      }
       const next = new Map(this.kept).set(a, e);
       await this.store.set(KEY_STATES_KEY, Object.fromEntries(next));
       if (gen === this.gen) this.kept = next;

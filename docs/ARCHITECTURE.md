@@ -198,8 +198,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   unknown, no answer that counts, or a dispute at that tip naming the hosts); waiting records come from the nodes
   alone, less any the chain holds; the history is the readable indexer's at its tip, marked missing up to the highest
   tip. `KeyStates` keeps per address the K and the commitment the signer takes (in a dispute the first node's), in
-  `chrome.storage.local` (`keyStates`) for Cairn's hosts and the saved server and in memory for a loopback node; a
-  read with no answer that counts changes nothing; reset deletes it. The Wallet reads the active account's after each
+  `chrome.storage.local` (`keyStates`) for Cairn's hosts and the saved server (with `b` when two machines named the
+  commitment) and in `chrome.storage.session` (`keyStatesLocal`, per RPC and address) for a loopback node, so a
+  worker restart keeps it and the browser's close empties it (test/keystate-restart.test.mjs); a read with no answer
+  that counts changes nothing; reset deletes both. The Wallet reads the active account's after each
   rules read on popup open (`syncSpv`) and at every spend from H (not awaited); a state never read signs as unbound,
   with the curve key. A read asked while one for the address runs is folded into one more read after it, on the RPC of
   that moment. A spend's key lookup and read stay on the RPC it was built with (`captureSigner`); from H a spend whose
@@ -223,7 +225,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   call it again on the tips read then; the one input the view cannot know is this wallet's key waiting with no record
   kept, which the run finds once it made the key (`BINDING_WAITING`). Servers naming different keys at the highest tip
   pause binding whatever the kept record (the view "closed", `disputed`; the run `BINDING_LOOKUP` `DISPUTED`). Outside
-  the window (no verified tip, below K, from H - 1) the run refuses before it reads the key state. The popup asks for the view only after its
+  the window (no verified tip, below K, from H - 1) the run refuses before it reads the key state. The window's
+  closing side also takes the spend height a server's tip gives (`spendNext`, the key-less spend context), which can
+  only close it: from H the view shows nothing and [Continue] is `BINDING_CLOSED` whatever headers are held
+  (test/binding-after-h.test.mjs). The popup asks for the view only after its
   opening prewarm (`popup-binding.ts` `afterPrewarm`). The view and
   the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
   the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`
@@ -515,7 +520,14 @@ tx, in this order:
    (`againEnds`: its coins, outputs or fee, or the tip at H + `AGAIN_OFFER_BLOCKS`, 720, checked by `signAgain` too),
    when a later send pays the same outputs, every recipient with the same amount (`history.ts` `sentAgainAfter`; a
    send to several recipients keeps them on its row), and for every kept row once the tip reaches H + 720
-   (test/sign-again.test.mjs). From H a merge holds its one output to `soleOutputFloor` in `mergeOnHost`, so a host
+   (test/sign-again.test.mjs). The history is read again just before the copy is signed (`beforeSign`): a payment
+   made again by hand meanwhile refuses it, and a later payment, or one by hand still being sent (another copy being
+   sent is not counted), to a recipient of the kept one is the caution `SIGN_AGAIN_REFUSED` `PAID_SIMILAR` ([AGAIN_PAID]), which the user's "Sign again anyway" passes
+   (`history.ts` `paidToAfter`, `Wallet` `sending`, test/sign-again-race.test.mjs). The other way, a send or a page's
+   send asks the same set just before it signs: a copy signed since it began, to one of its recipients, and not yet
+   recorded when it began, is the caution `COPY_SIGNED` ([AGAIN_SENT]), which "Send anyway" passes (the popup's
+   `pastCopy`, the approval window's `copySigned` acknowledgement, `Wallet.sendPastCopy`); a send the copy's own
+   caution covered, one under way when "Sign again" was clicked, is not asked again (test/copy-caution.test.mjs). From H a merge holds its one output to `soleOutputFloor` in `mergeOnHost`, so a host
    whose coins leave less after the fee counts as short and the merge is made from the other host
    (test/merge-floor-hosts.test.mjs). Then `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
    read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear; a node's `code`,
@@ -554,8 +566,9 @@ Beside it:
   request; the merge's preview and Max, which sign nothing, count by it at once); with H null nothing is read. The
   same next block and H go to csd-tx's `selectInputs` (from H a block reward needs 100 confirmations); the merge, its
   preview and Max select at that height too. From H a listed coin whose source transaction, read to verify it, is a
-  coinbase counts as a reward whether the coin list marks it or not, and a selection that took one unmarked is made
-  again (`coinverify.ts` `rewardsMarked`, test/reward-from-source.test.mjs). Below H, while H is null, and from H for an address with no key record,
+  coinbase counts as a reward whether the coin list marks it or not, and a selection, or a merge's pool, that took one
+  no longer spendable once so read (not yet mature) is made again without it, outside the three rounds of the other
+  checks (`coinverify.ts` `rewardsMarked`, `rewardLeftOut`, test/reward-from-source.test.mjs). Below H, while H is null, and from H for an address with no key record,
   every input carries the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins seven
   bodies). From H an address bound to a key record (`Wallet.keyBinding`, the key state `KeyStates` kept, keystate.ts)
   signs in the new form; an address whose key state no read gave signs as an unbound one, with its curve key. Every
@@ -563,8 +576,9 @@ Beside it:
   kept state gone stale) the node refuses the old key (`old_key`, a `SUBMIT_REJECTED` with the node's text) with
   nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from the vault phrase's
   seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then 0 to 19
-  (when none does, or the vault holds no phrase: `KEY_NOT_FOUND` if answers from two machines name the commitment,
-  else the curve key, which the node refuses with nothing moved for a bound address), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
+  (when none does, or the vault holds no phrase: `KEY_NOT_FOUND` if answers from two machines name the commitment, or
+  a node on this computer set as the RPC does, the only host its payment goes to (keystate.ts `readKeyState`), else
+  the curve key, which the node refuses with nothing moved for a bound address), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
   input. The seed and the secret are
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every
@@ -891,7 +905,8 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
   the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`), the
   block it rests on (`spvNodeTipFloorRest`, one height and one hash), H and K (`forkRules`) and each address's last
-  key state (`keyStates`: its K and commitment, null for unbound).
+  key state (`keyStates`: its K and commitment, null for unbound, and whether two machines named it); a loopback
+  node's key states are in `chrome.storage.session` (`keyStatesLocal`).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.

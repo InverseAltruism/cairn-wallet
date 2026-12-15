@@ -30,16 +30,19 @@
 //  (14) SUBMIT_DUPLICATE keeps the row kept; SUBMIT_MAYBE_INFLIGHT ends it.
 //  (15) a worker restart on the same storage offers the kept payment and not one ended before; the new worker signs.
 //  (16) a payment to two recipients through the offer and "Sign again"; a later payment of the same outputs in another
-//       order ends the offer, one to the first recipient alone does not.
+//       order ends the offer, one to the first recipient alone does not (its "Sign again" asks first,
+//       test/sign-again-race.test.mjs).
 //  (17) "Sign again" refuses LATE from the tip at H + 720 and drops the row; at H + 719 it signs.
 //  (18) the node's old_key refusal of a payment signed again starts another key state read (Spender.keyRefused).
+//  (19) a kept row whose total is below its coins' total (a planted row): the selection takes some of its coins only,
+//       and nothing is signed.
 // Mutations (each red, run by hand): nothing kept (`keep` false) (1, 2); the offer from the tip at H - 1 (2); the
 // selection not held to the kept coins (`only` ignored) (3); that and the same-coins check removed (3); the height
 // check of signAgain removed (4); the held-height caution passed through (4); againEnds false (7); sentAgainAfter
 // false (8); the keep window removed, or `>` for `>=` (9); the offer window removed (10); the `app.type` check removed
 // (11); the second sentAgainAfter check in signAgain removed (8b); signAgain reading `this.rpc` after its await (12);
 // `definite === true` dropped (13); the recipient's case not folded in history.ts paidKey (8); the duplicate test dropped (14); the outputs compared as the row's summary (16);
-// signAgain's window check removed (17); VERIFY_UNAVAILABLE HEIGHT passed through (4); node.ts atOnly not passing
+// signAgain's window check removed (17); sameCoins always true (19); VERIFY_UNAVAILABLE HEIGHT passed through (4); node.ts atOnly not passing
 // keyRefused on (18).
 // Run: npx tsx test/sign-again.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -48,6 +51,7 @@ import { checker } from "./helpers/check.mjs";
 import { PHRASE } from "./helpers/signrig.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
+import { histKey } from "../src/core/history.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { seedOf } from "../src/core/account.ts";
@@ -326,9 +330,11 @@ try {
     await w.send(RCPT, 100_000_000, FEE);
     check("(16) a later payment to the first recipient alone keeps the offer", (await w.notMinedBeforeH()).length === 1);
     st.coins = [a];
-    const again = await w.signAgain(sent.txid);
+    const caution = await w.signAgain(sent.txid);
+    check(`(16) that later payment shares a recipient: the caution first (${caution.code} ${caution.reason})`, caution.code === "SIGN_AGAIN_REFUSED" && caution.reason === "PAID_SIMILAR");
+    const again = await w.signAgain(sent.txid, true);
     const copy = r.submits.at(-1) ? JSON.parse(r.submits.at(-1)).tx : null;
-    check(`(16) signed again: the same txid and both outputs (${again.ok ? "ok" : again.code})`, again.ok === true && again.txid === sent.txid && copy?.outputs.length === 3);
+    check(`(16) with the user's "Sign again anyway", signed again: the same txid and both outputs (${again.ok ? "ok" : again.code})`, again.ok === true && again.txid === sent.txid && copy?.outputs.length === 3);
     const b = mkCoin(300_000_000, 22), big2 = mkCoin(900_000_000, 23);
     const sb = { tip: H - 2, coins: [b], all: [b, big2], status: new Map() };
     const wb = await walletOn(sb);
@@ -407,6 +413,22 @@ try {
     const res = await w.signAgain(sent.txid);
     await w.keyStateRun;
     check(`(18) old_key on signing again: OLD_KEY (${res.code} ${res.reason}), a key read after the refusal (${reads() - before} reads)`, res.reason === "OLD_KEY" && reads() - before === 2);
+  }
+
+  // (19) a kept row whose total is not its coins' total (planted in the history, which an OS-level reader can write):
+  //      the selection can take some of its coins only; nothing is signed (node.ts sameCoins).
+  {
+    const a = mkCoin(300_000_000, 24), b = mkCoin(200_000_000, 25);
+    const st = { tip: H - 2, coins: [a, b], all: [a, b], status: new Map() };
+    const { w, r, addr } = await walletOn(st);
+    const sent = await w.send(RCPT, 400_000_000, FEE);
+    const key = histKey(addr), rows = await r.store.get(key);
+    const op = (c) => `${c.coin.txid.toLowerCase()}:${c.coin.vout}`;
+    rows[0].again = { h: H, inputs: [op(a), op(b)], total: 300_000_000, outputs: [{ to: RCPT, value: 100_000_000 }], fee: FEE };
+    await r.store.set(key, rows);
+    st.tip = H; st.status.set(sent.txid.toLowerCase(), unknown);
+    const res = await w.signAgain(sent.txid);
+    check(`(19) a kept total below its coins' total: SIGN_AGAIN_REFUSED, COINS, nothing submitted (${res.code} ${res.reason}; ${r.submits.length} submits)`, res.code === "SIGN_AGAIN_REFUSED" && res.reason === "COINS" && r.submits.length === 1);
   }
 
   // (6) nothing kept with H null or from H.

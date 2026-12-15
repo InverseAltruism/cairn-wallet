@@ -201,13 +201,20 @@ function rewardsMarked(utxos: any[], at: SpendAt): any[] {
   if (!fromH(at) || !provenRewards.size) return utxos;
   return utxos.map((u) => (u && !u.coinbase && provenRewards.has(txKey(u.txid)) ? { ...u, coinbase: true } : u));
 }
-/** Whether `inputs`, selected from `listed`, take a reward the list did not mark and its source read showed: the
- *  selection is made again with it marked. */
-function unmarkedReward(inputs: readonly { txid: string; vout: number }[], listed: any[], at: SpendAt): boolean {
+/** Whether a coin of `inputs`, selected from `utxos` less `exclude`, is no longer spendable at `at` once the sources
+ *  read for them are known (spendableCoins over their list rows: a reward the list did not mark and not yet mature).
+ *  The selection is then made again without it; a reward that is mature stays selected. */
+function rewardLeftOut(inputs: readonly { txid: string; vout: number }[], utxos: any[], exclude: ReadonlySet<string>, at: SpendAt): boolean {
   if (!fromH(at)) return false;
-  const marked = new Set(listed.filter((u) => u?.coinbase).map((u) => opKey(u.txid, u.vout)));
-  return inputs.some((i) => provenRewards.has(txKey(i.txid)) && !marked.has(opKey(i.txid, i.vout)));
+  const picked = new Set(inputs.map((i) => opKey(i.txid, i.vout)));
+  const rows = utxos.filter((u) => u && picked.has(opKey(u.txid, u.vout)));
+  const still = new Set(spendableCoins(rows, exclude, at).map((c) => opKey(c.txid, c.vout)));
+  return [...picked].some((k) => !still.has(k));
 }
+// Selections made again for rewardLeftOut, apart from MAX_SELECT_ROUNDS. Each learns at least one reward the list did
+// not mark and that is not mature, and an address holds those of fewer than 100 blocks (csd-codec COINBASE_MATURITY),
+// so an honest host's list stays within it; it bounds the source reads a list of made-up rewards can ask for.
+const REWARD_ROUNDS = 100;
 // The second step of one spend, the default RPC's only (a node on this computer has no other host). `own`: every source
 // read's verdict and reply in this spend by skipKey, kept for the whole spend; `failed`: the hosts that failed a source
 // read by not working, asked for no further source in this spend; `on`: set by lastResort, only once the base's own
@@ -324,7 +331,7 @@ async function verifyInputValues(
 // answered not-found are pre-excluded for a short TTL so an immediate user retry doesn't burn a round;
 // module state dies with the MV3 service worker (~30s idle), which is desirable; after a node repair
 // or endpoint switch the coins are re-checked from scratch.
-const MAX_SELECT_ROUNDS = 3;      // bounds /tx traffic: at most 3 selections per spend attempt
+const MAX_SELECT_ROUNDS = 3;      // bounds /tx traffic: at most 3 selections per spend attempt, besides REWARD_ROUNDS
 const GHOST_TTL_MS = 120_000;
 export const ghostSeen = new Map<string, number>(); // skipKey(host, outpoint) -> expiry
 // BN0w: horizon outpoints (real coins the node's bounded scan could not reach; see verifyInputValues)
@@ -388,13 +395,13 @@ export async function selectOnHost(host: string, { utxos, truncated, confirmed }
   }
   let selExhausted = false;                 // loop left because selection failed (vs ghost-round budget spent)
   let need = typeof needOf === "number" ? needOf : 0;
-  for (let round = 0; round < MAX_SELECT_ROUNDS; round++) {
+  for (let round = 0, rewards = 0; round < MAX_SELECT_ROUNDS; round++) {
     const listed = rewardsMarked(utxos, at);
     if (typeof needOf === "function") need = needOf(listed, exclude, truncated, host, at);
     const sel = selectInputs(listed, need, exclude, at.next ?? undefined, at.h);
     if (!sel) { selExhausted = true; break; } // remaining verifiable coins can't cover `need`, or can't within the input cap (diagnosed below)
     const ver = await verifyInputValues(host, sel.inputs, verified, step, owner);
-    if (ver.ok && unmarkedReward(sel.inputs, listed, at)) continue;
+    if (ver.ok && rewardLeftOut(sel.inputs, utxos, exclude, at)) { if (rewards++ < REWARD_ROUNDS) round--; continue; }
     if (ver.ok) {
       if (ver.total < need || !Number.isSafeInteger(ver.total) || !Number.isSafeInteger(ver.total - need)) return { error: "insufficient confirmed balance", code: "INSUFFICIENT" };
       return { inputs: sel.inputs, total: ver.total };
@@ -500,11 +507,11 @@ export function spendableCoins(utxos: any[], exclude?: ReadonlySet<string>, at: 
 export async function mergeOnHost(host: string, utxos: any[], fee: number, verified: Map<string, number>, step: SourceStep | undefined, at: SpendAt): Promise<{ pool: SelectedInput[]; total: number; remaining: number } | { error: string; code: string }> {
   const now = Date.now();
   const exclude = sessionExclusions(host, now);
-  for (let round = 0; round < MAX_SELECT_ROUNDS; round++) {
+  for (let round = 0, rewards = 0; round < MAX_SELECT_ROUNDS; round++) {
     const pool = spendableCoins(utxos, exclude, at).sort((a, b) => a.value - b.value).slice(0, MAX_TX_INPUTS);
     if (pool.length < 2) return { error: "nothing to consolidate: fewer than two spendable coins", code: "NOTHING_TO_CONSOLIDATE" };
     const ver = await verifyInputValues(host, pool, verified, step);
-    if (ver.ok && unmarkedReward(pool, rewardsMarked(utxos, at), at)) continue;
+    if (ver.ok && rewardLeftOut(pool, utxos, exclude, at)) { if (rewards++ < REWARD_ROUNDS) round--; continue; }
     if (!ver.ok) {
       if (ver.kind === "tamper") return { error: "could not verify selected coins against the chain (refusing to risk a burned fee)", code: "VERIFY_TAMPER" };
       if (ver.kind === "transient") return { error: "couldn't fetch source transactions to verify coin values (node unreachable or erroring); nothing was signed, try again in a moment", code: "VERIFY_UNAVAILABLE" };

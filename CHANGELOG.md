@@ -2,11 +2,33 @@
 
 ## Unreleased
 
+- The publish runbook says what a rollback from 0.4.0 to 0.3.x does after the fork height (an account with a new key
+  cannot spend until 0.4.x is back; nothing moves) and what 0.3.x makes of 0.4.0's stored data.
+- New key: from the fork height the new-key lines show nothing and [Continue] answers that new keys are not offered
+  now, also while the headers the wallet holds are still below the fork height; the server's tip, which can only
+  close the offer, is read beside them. Before, a fresh install or an upgrade after the fork showed the offer until
+  its headers caught up, and only [Add key] refused.
+- With a node on this computer as the server, the account's key state it gave is kept in the browser session's
+  storage, so the first payment after Chrome restarts the wallet's background process signs with the new key at
+  once; before, that payment was refused by the node with nothing moved and the next one went through. A key read for
+  [Continue] that a lock or a server change ended keeps nothing.
+- Buying a name reserved through CairnX: the wallet's proof of the offer now gives the name the lease renewals the
+  offer's window needs. Before, it gave every name the lease a name registered before v1.5 has by default, which ends
+  at epoch 9,826, so the proof refused an honest offer of a renewed name, and from block 294,809 it would have refused
+  every new name offer.
+- "Sign again" reads the history again just before it signs: a payment made again by hand while it read its coins
+  ends it with nothing signed, and a later payment, or one by hand still being sent, to a recipient of the kept payment
+  asks first. New line [AGAIN_PAID] "You have sent another payment to this recipient since, so both may arrive. Sign this
+  one again anyway?" with "Sign again anyway" and "Cancel" (draft for the owner's sign-off). The other way, a payment,
+  or a page's payment, begun while the copy was being sent to one of its recipients asks first too (`COPY_SIGNED`):
+  new line [AGAIN_SENT] "A payment to this recipient was just signed again, so both may arrive. Send this one
+  anyway?" with "Send anyway" and "Cancel" (draft for the owner's sign-off). Before, a payment made by hand during the
+  click, or begun while the copy was being sent, and the copy could both be mined.
 - The check that makes the new key twice compares the two secrets as bytes, which are zeroed after it; before, it
   compared hex strings of them, which cannot be zeroed.
 - From the fork height a block reward needs 100 confirmations also when the server's coin list does not mark it as
   one: the wallet knows it by the source transaction it reads to verify the coin, and a send, Max and the merge leave
-  it out until then. Before, such a coin could be signed into a payment the network refuses.
+  it out until then and spend it as any coin after. Before, such a coin could be signed into a payment the network refuses.
 - From the fork height, change too small to keep is added to the fee only while the fee stays within the 100 CSD cap
   as well as the cap of 10% of the coins; past it the change is kept, or, under the network's least output, the payment
   is refused (`FEE_CAP`). Before, a fee could come to just over 100 CSD. The send sheet's Max from the fork height
@@ -17,7 +39,7 @@
   fork height it paid its fee and left the offer open.
 - From the fork height, a new key for the account that this wallet cannot make (none of its recovery phrase's first 20
   keys, or a vault with no phrase) refuses the payment (`KEY_NOT_FOUND`) only when answers from two machines name that
-  key; named by one server alone, the payment is signed with the old key and the network decides, refusing it with
+  key, or a node on this computer set as the server does (the only host the payment goes to); named by one server alone, the payment is signed with the old key and the network decides, refusing it with
   nothing moved if the account does have that key. Before, one server's answer at a higher height refused every
   payment of the account for as long as it stood.
 - A lock or a reset while a payment reads its coins now ends it with nothing signed (`WALLET_LOCKED`), also when the
@@ -143,7 +165,9 @@
   - the "may have lapsed" caution with the last address the remaining records prove now, where the last release left
     the name unverified: a lapse shown by the records beside a dropped place, as when every server lists the newest
     renewal at a block that does not hold it, more than 100 blocks below the tip or under the anchor table, or one
-    server lists a txid that is in no block. That address can be the one before the dropped record;
+    server lists a txid that is in no block. That address can be the one before the dropped record; where every list
+    holds the dropped place and no server names that address, the caution shows the served address, unverified, as a
+    verified result does there;
   - the "may have lapsed" caution now, where the last release refused: a lapse two servers show, one of them also
     listing a record at another height, with no kept floor past the lease end, or a record the check does not use (a
     profile) with the floor as well.

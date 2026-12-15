@@ -107,6 +107,12 @@ export const SENTENCES = {
   AGAIN_COINS: { text: "This payment's coins can no longer be used for it, so nothing was signed. To pay, send it again.", tone: "red", details: "SIGN_AGAIN_REFUSED: a coin the payment spent is spent, pending, not listed, or a mining reward that must wait longer after the upgrade." },
   AGAIN_HEIGHT: { text: "Could not confirm that the upgrade has started, so nothing was signed. Try again in a few minutes.", tone: "grey", details: "SIGN_AGAIN_REFUSED: the copy is signed in the rules from the upgrade, and the network's height read now is below it or could not be read." },
   AGAIN_LATE: { text: "This payment is too old to sign again, so nothing was signed. To pay, send it again.", tone: "grey", details: "SIGN_AGAIN_REFUSED: a payment not mined before the upgrade is offered for about a day after it (720 blocks)." },
+  // The caution before signing again when a later payment, sent or being sent, pays a recipient of this one
+  // (core/wallet.ts signAgain); AGAIN_PAID_BUTTONS. A draft for the owner.
+  AGAIN_PAID: { text: "You have sent another payment to this recipient since, so both may arrive. Sign this one again anyway?", tone: "amber", details: "SIGN_AGAIN_REFUSED: a later payment from this account, sent or being sent, pays a recipient of this one. Sign again anyway signs the copy; Cancel signs nothing." },
+  // The caution before a payment when "Sign again" signed a copy to one of its recipients while it was being prepared
+  // (core/wallet.ts paying); HELD_BUTTONS. A draft for the owner.
+  AGAIN_SENT: { text: "A payment to this recipient was just signed again, so both may arrive. Send this one anyway?", tone: "amber", details: "COPY_SIGNED: while this payment was being prepared, Sign again signed a copy of an earlier payment to one of its recipients. Send anyway sends this one; Cancel sends nothing." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
@@ -148,7 +154,7 @@ export type SentenceKey = keyof typeof SENTENCES;
 export const REDIRECT_BUTTONS = { confirm: "Send to new address", back: "Cancel" } as const;
 /** [A4]'s two buttons, the same way; [A15]'s at Confirm too. */
 export const LAPSE_BUTTONS = { confirm: "Send anyway", back: "Cancel" } as const;
-/** [SIGN_HELD]'s two buttons, in the popup's status line and the approval window. */
+/** [SIGN_HELD]'s and [AGAIN_SENT]'s two buttons, in the popup's status line and the approval window. */
 export const HELD_BUTTONS = LAPSE_BUTTONS;
 /** [A17]'s: Back is "Wait", which goes back to the check still running. */
 export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as const;
@@ -158,6 +164,8 @@ export const REVEAL_ANYWAY = "Reveal anyway";
 export const SKIP_CHECK = "Send without check";
 /** [AGAIN]'s button. */
 export const AGAIN_BUTTON = "Sign again";
+/** [AGAIN_PAID]'s two buttons. A draft for the owner. */
+export const AGAIN_PAID_BUTTONS = { confirm: "Sign again anyway", back: "Cancel" } as const;
 /** [X14], the server field, and the buttons of the server lines in Settings. */
 /** A server's host for {host}, from its origin: its name and its port when it has one (a server on another port is
  *  another server). */
@@ -179,7 +187,7 @@ export const TONE_CLASS = { grey: "callout", amber: "callout caution", red: "cal
 const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
-  SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
+  SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD", COPY_SIGNED: "AGAIN_SENT",
   BINDING_LOOKUP: "BIND_LOOKUP", BINDING_WAITING: "BIND_WAITING", BINDING_OTHER_WAITING: "BIND_OTHER_WAITING", BINDING_SET: "BIND_SET",
   BINDING_IN_PROGRESS: "BIND_IN_PROGRESS", BINDING_CHECK_FAILED: "BIND_CHECK_FAILED", BINDING_CLOSED: "BIND_NOT_NOW",
 };
@@ -201,7 +209,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
   if (code === "KEY_NOT_FOUND" && reason === "NO_PHRASE") return "SIGN_KEY_NO_PHRASE";
-  if (code === "SIGN_AGAIN_REFUSED") return reason === "COINS" ? "AGAIN_COINS" : reason === "HEIGHT" ? "AGAIN_HEIGHT" : reason === "LATE" ? "AGAIN_LATE" : "R1";
+  if (code === "SIGN_AGAIN_REFUSED") return reason === "COINS" ? "AGAIN_COINS" : reason === "HEIGHT" ? "AGAIN_HEIGHT" : reason === "LATE" ? "AGAIN_LATE" : reason === "PAID_SIMILAR" ? "AGAIN_PAID" : "R1";
   if (code === "BINDING_LOOKUP" && reason === "DISPUTED") return "BIND_DISPUTED";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;

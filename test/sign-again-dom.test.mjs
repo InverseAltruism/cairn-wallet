@@ -8,9 +8,11 @@
 //       window's cost block does the same for a request that pays CSD out and not for one that pays nothing out.
 //   (3) an account switch empties the band at once, and a read for the account left that answers after the switch
 //       paints nothing.
+//   (4) a copy answered PAID_SIMILAR shows [AGAIN_PAID] with "Sign again anyway" and "Cancel" and asks nothing more
+//       until "Sign again anyway", which asks signAgain again with that answer; "Cancel" reads [R7].
 // RED-FIRST: renderAgain not called from render() (1); the band showing the first recipient cut and the sum (1); the
 // line without its Details (1); foldNote ignoring the height (2); clearAgain not called at a switch (3); the
-// viewCurrent check after the read removed (3).
+// viewCurrent check after the read removed (3); popup-again.ts reading PAID_SIMILAR as a refusal (4).
 // Run: npx tsx test/sign-again-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -19,6 +21,10 @@ import { costBlock, groupedAddr } from "../src/popup/clearsign.ts";
 
 const { check, done } = checker("the popup offers to sign again, and the reviews say where small change goes:");
 const { byId } = installFakeDom({ autoCreate: true });
+const made = [];
+const create = document.createElement;
+document.createElement = (...a) => { const el = create(...a); made.push(el); return el; };
+const button = (label) => made.filter((b) => b.textContent === label).at(-1);
 const ME = "0x" + "ab".repeat(20), RCPT = "0x" + "31".repeat(20), RCPT2 = "0x" + "4c".repeat(20), TXID = "0x" + "7e".repeat(32), H = 50_000;
 let offers = [{ txid: TXID, outputs: [{ to: RCPT, value: 400_000_000 }, { to: RCPT2, value: 150_000_000 }], fee: 1_005_000, bound: true }];
 let pqHeight = H;
@@ -40,7 +46,7 @@ const h = {
   defaultsNotice: () => null,
   hostsOff: () => false,
   notMinedBeforeH: () => (slow ? slow.promise : offers),
-  signAgain: (txid) => { asked.push(txid); offers = []; return answer; },
+  signAgain: (txid, ack) => { asked.push(ack === true ? `${txid} anyway` : txid); if (typeof answer === "function") return answer(ack); offers = []; return answer; },
 };
 const { calls } = installBridge(h);
 globalThis.setInterval = () => 0;
@@ -115,4 +121,23 @@ await render(); await flush();
 later.resolve([{ txid: TXID, outputs: [{ to: RCPT, value: 1e8 }], fee: 1e6, bound: false }]);
 await late; await flush();
 check(`(3) a read for the first account answering after the switch paints nothing (${band.hidden}, ${band.innerHTML.length})`, band.hidden === true && band.innerHTML === "");
+
+// (4) a later payment to a recipient of this one: [AGAIN_PAID] with "Sign again anyway" and "Cancel"; nothing more is
+//     asked until "Sign again anyway", which asks signAgain again with the answer; "Cancel" reads [R7].
+me = ME;
+await render(); await flush();
+const PAID = { ok: false, sighashMatch: false, code: "SIGN_AGAIN_REFUSED", reason: "PAID_SIMILAR", error: "paid since" };
+for (const [label, yes] of [["Sign again anyway", true], ["Cancel", false]]) {
+  offers = [{ txid: TXID, outputs: [{ to: RCPT, value: 1e8 }], fee: 1e6, bound: false }];
+  answer = (ack) => (ack === true ? { ok: true, txid: TXID, sighashMatch: true } : PAID);
+  await renderAgain(); await flush();
+  asked.length = 0;
+  void band.querySelectorAll("[data-again]")[0]?.onclick?.(); await flush(); await flush();
+  const shownNow = String(byId("msg").innerHTML || "");
+  check(`(4) [AGAIN_PAID] with its two buttons, nothing more asked (${asked.join(",")})`, shownNow.includes(SENTENCES.AGAIN_PAID.text) && !!button("Sign again anyway") && !!button("Cancel") && asked.length === 1 && asked[0] === TXID);
+  await button(label).click(); await flush(); await flush();
+  const after = String(byId("msg").textContent || "") + String(byId("msg").innerHTML || "");
+  if (yes) check(`(4) "Sign again anyway" asks signAgain again with the answer and reads Sent (${asked.join(",")})`, asked.length === 2 && asked[1] === `${TXID} anyway` && after.includes("Sent."));
+  else check(`(4) "Cancel" asks nothing more and reads [R7] (${asked.join(",")}; ${after.slice(0, 60)})`, asked.length === 1 && after.includes(SENTENCES.R7.text));
+}
 done();

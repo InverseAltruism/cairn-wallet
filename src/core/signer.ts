@@ -11,7 +11,8 @@ import { nextHeightOf } from "./chainbound.js";
 import { isOwnKeyRecord, type OwnKeyRecord } from "./keyrecord.js";
 
 /** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state).
- *  `backed`: two machines name that commitment (keystate.ts). */
+ *  `backed`: two machines name that commitment, or a node on this computer set as the RPC names it alone
+ *  (keystate.ts). */
 export type Binding = { readonly commitment: string; readonly backed?: boolean };
 /** How one transaction is signed: its signer, and the commitment a new-form area must carry (null for the old form). */
 export type Signing = { readonly signer: TxSigner; readonly commitment: string | null };
@@ -143,8 +144,9 @@ export function accountSpender(addr: string, keyNow: () => string | null, host?:
       // the curve key with nothing moved (test/sign-keystate.test.mjs (1)).
       const curve: Signing = { signer: curveSigner(priv), commitment: null };
       if (!bound || bound === "unknown") return curve;
-      // A key this wallet cannot make that two machines do not name signs as unbound too: the node refuses the curve key
-      // of a bound address with nothing moved (test/sign-keystate.test.mjs (3)).
+      // A key this wallet cannot make that is not backed (two machines, or a node on this computer alone) signs as
+      // unbound too: the node refuses the curve key of a bound address with nothing moved
+      // (test/sign-keystate.test.mjs (3)).
       const seed = host?.seed() ?? null;
       if (!seed) return host?.locked() ? LOCKED : bound.backed === true ? NO_PHRASE : curve;
       let key: SlhKeyPair | null;
