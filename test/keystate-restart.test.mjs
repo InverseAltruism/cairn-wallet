@@ -6,8 +6,11 @@
 //   (2) reset deletes it from the session's storage.
 //   (3) a key state read for [Continue] that a lock ends keeps nothing for the binding's view.
 //   (4) honest: Cairn's hosts' key states stay in the wallet's storage as before.
+//   (5) a read of the local node's key whose session write is still running when reset starts: reset leaves no key in
+//       the session's storage.
 // Mutations (each red, run by hand): the session write in KeyStates.read dropped (1); the session read in load()
-// dropped (1); reset not deleting it (2); keyStateOf keeping an ended read (3).
+// dropped (1); reset not deleting it (2); keyStateOf keeping an ended read (3); the session write off
+// KeyStates.chain, or reset deleting before the chains settle (5).
 // Run: npx tsx test/keystate-restart.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -99,6 +102,26 @@ try {
     open();
     await cont;
     check(`(3) a read for [Continue] that a lock ended keeps nothing (${w.keyStateNow.size}; ${n.keyReads.length} read)`, n.keyReads.length >= 1 && w.keyStateNow.size === 0);
+  }
+  // (5)
+  {
+    const n = net(() => null);
+    globalThis.fetch = n.fetch;
+    const local = memoryStore(), base = memoryStore();
+    let open, entered = false;
+    const gate = new Promise((res) => { open = res; });
+    const session = { ...base, set: async (k, v) => { if (k === KEY_STATES_LOCAL_KEY) { entered = true; await gate; } return base.set(k, v); } };
+    const w = walletOn(local, session);
+    await w.init();
+    const { addr } = await w.restore(PHRASE, PW);
+    await w.setRpc(LOCAL);
+    const read = w.keyStates.read(addr, { h: H, k: K }, LOCAL);   // a read no run of the wallet's waits for
+    for (let i = 0; i < 50 && !entered; i++) await new Promise((res) => setTimeout(res, 5));
+    const reset = w.reset();
+    await new Promise((res) => setTimeout(res, 20));
+    open();
+    await reset; await read;
+    check(`(5) a session write running when reset starts: no key left in the session's storage (${entered}; ${JSON.stringify(await base.get(KEY_STATES_LOCAL_KEY))})`, entered && (await base.get(KEY_STATES_LOCAL_KEY)) == null);
   }
 } finally {
   globalThis.fetch = origFetch;
