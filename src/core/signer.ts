@@ -10,8 +10,9 @@ import { NO_H, fromH, type SpendAt } from "./coinverify.js";
 import { nextHeightOf } from "./chainbound.js";
 import { isOwnKeyRecord, type OwnKeyRecord } from "./keyrecord.js";
 
-/** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state). */
-export type Binding = { readonly commitment: string };
+/** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state).
+ *  `backed`: two machines name that commitment (keystate.ts). */
+export type Binding = { readonly commitment: string; readonly backed?: boolean };
 /** How one transaction is signed: its signer, and the commitment a new-form area must carry (null for the old form). */
 export type Signing = { readonly signer: TxSigner; readonly commitment: string | null };
 /** A refusal before anything is signed. `reason` "HEIGHT" marks the VERIFY_UNAVAILABLE of an unread next block, so the
@@ -120,25 +121,35 @@ export function spendContext(host?: SpenderHost, opts: SpendOptions = {}): Spend
   };
 }
 
-/** The spender of a wallet account. A key alone (`host` absent) signs the old form and reads no height. */
+/** The spender of the key `priv`. A key alone (`host` absent) signs the old form and reads no height. */
 export function spenderOf(priv: string, host?: SpenderHost, opts: SpendOptions = {}): Spender {
-  const addr = addrFromPriv(priv);
+  return accountSpender(addrFromPriv(priv), () => priv, host, opts);
+}
+
+/** The spender of the account `addr`: `keyNow` gives its curve key at the signing, or null once the unlocked session the
+ *  spend began in has ended (a lock or a reset, an unlock after it included), and then nothing is signed (LOCKED). */
+export function accountSpender(addr: string, keyNow: () => string | null, host?: SpenderHost, opts: SpendOptions = {}): Spender {
   return {
     addr,
     context: spendContext(host, opts),
     keyRefused: () => host?.keyRefused?.(addr),
     signing(at) {
+      const priv = keyNow();
+      if (priv === null) return LOCKED;
       // From H a spend overtaken by a change of RPC signs nothing: its key state is that of the RPC it was built with.
       if (host && newFormAt(at) && host.current?.() === false) return SIGN_FAILED;
       const bound = host && newFormAt(at) ? host.binding(addr) : null;
       // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
       // the curve key with nothing moved (test/sign-keystate.test.mjs (1)).
-      if (!bound || bound === "unknown") return { signer: curveSigner(priv), commitment: null };
+      const curve: Signing = { signer: curveSigner(priv), commitment: null };
+      if (!bound || bound === "unknown") return curve;
+      // A key this wallet cannot make that two machines do not name signs as unbound too: the node refuses the curve key
+      // of a bound address with nothing moved (test/sign-keystate.test.mjs (3)).
       const seed = host?.seed() ?? null;
-      if (!seed) return host?.locked() ? LOCKED : NO_PHRASE;
+      if (!seed) return host?.locked() ? LOCKED : bound.backed === true ? NO_PHRASE : curve;
       let key: SlhKeyPair | null;
       try { key = keyFor(seed, addr, bound.commitment); } finally { seed.fill(0); }
-      if (!key) return KEY_NOT_FOUND;
+      if (!key) return bound.backed === true ? KEY_NOT_FOUND : curve;
       const slh = slhTxSigner(key, addr), secret = key.secretKey;
       const signer: TxSigner = { addr, signInputs: (digest, inputs) => { try { return slh.signInputs(digest, inputs); } finally { secret.fill(0); } } };
       return { signer, commitment: bound.commitment.toLowerCase() };

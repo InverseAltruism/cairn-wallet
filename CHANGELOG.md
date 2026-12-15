@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- The check that makes the new key twice compares the two secrets as bytes, which are zeroed after it; before, it
+  compared hex strings of them, which cannot be zeroed.
+- From the fork height a block reward needs 100 confirmations also when the server's coin list does not mark it as
+  one: the wallet knows it by the source transaction it reads to verify the coin, and a send, Max and the merge leave
+  it out until then. Before, such a coin could be signed into a payment the network refuses.
+- From the fork height, change too small to keep is added to the fee only while the fee stays within the 100 CSD cap
+  as well as the cap of 10% of the coins; past it the change is kept, or, under the network's least output, the payment
+  is refused (`FEE_CAP`). Before, a fee could come to just over 100 CSD. The send sheet's Max from the fork height
+  gives 0 where what is left after the fee is under the network's least output, which a send refuses.
+- An attest of score 0 (a CairnX cancellation) needs a fee of at least 0.05 CSD, the convention's minimum, at every
+  height, and any attest needs the network's 0.05 CSD below the fork height and while none is named; both are checked
+  before a page's request is queued and at the signing. Before, a cancellation under that fee was signed, and from the
+  fork height it paid its fee and left the offer open.
+- From the fork height, a new key for the account that this wallet cannot make (none of its recovery phrase's first 20
+  keys, or a vault with no phrase) refuses the payment (`KEY_NOT_FOUND`) only when answers from two machines name that
+  key; named by one server alone, the payment is signed with the old key and the network decides, refusing it with
+  nothing moved if the account does have that key. Before, one server's answer at a higher height refused every
+  payment of the account for as long as it stood.
+- A lock or a reset while a payment reads its coins now ends it with nothing signed (`WALLET_LOCKED`), also when the
+  wallet is unlocked again before the signing; the key is read at the signing from the unlocked session the payment
+  began in. Before, a payment signed with the old key went out after a lock.
 - New key: a pause on new keys (Cairn's servers disagreeing on the heights, or naming another height for new keys
   too late to take it) is kept with the stored heights, so it lasts across a restart of the wallet's background
   process until the servers agree again; before, a new background process in the same unlock offered the key again.

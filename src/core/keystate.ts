@@ -37,7 +37,8 @@ export type History =
   | { kind: "read"; records: HistoryRecord[]; through: number; missing: { from: number; to: number } | null; cut: boolean }
   | { kind: "waiting"; why: "k-unknown" | "unread" | "other-rules" | "unreadable" };
 /** What a lookup gives. `signWith`: what the signer takes from it (signer.ts Binding, null for unbound, "unknown");
- *  in a dispute the key the first node in host order names, which the node refuses if it is wrong, with nothing moved. */
+ *  in a dispute the key the first node in host order names, which the node refuses if it is wrong, with nothing moved.
+ *  A binding is `backed` when the answers that name its commitment come from two machines or more. */
 export type KeyState = { k: number | null; tip: number | null; key: KeyNow; signWith: Binding | null | "unknown"; waiting: Waiting[]; history: History };
 
 const HASH = /^0x[0-9a-f]{64}$/;
@@ -102,7 +103,9 @@ function indexerKeyCounts(x: IndexerKey, k: number): boolean {
 }
 
 const sameKey = (a: KeyRef | null, b: KeyRef | null) => (a?.commitment ?? null) === (b?.commitment ?? null) && (a?.txid ?? null) === (b?.txid ?? null);
-const bindingOf = (r: KeyRef | null): Binding | null => (r ? { commitment: r.commitment } : null);
+// `backed`: the parties that name the commitment, at any tip, stand on two machines or more.
+const bindingOf = (r: KeyRef | null, parties: readonly { host: Host; key: KeyRef | null }[]): Binding | null =>
+  r ? { commitment: r.commitment, backed: new Set(parties.filter((p) => p.key?.commitment === r.commitment).map((p) => p.host.machine)).size >= 2 } : null;
 
 /**
  * The key state of one address under `pair` (null: K unknown) from the answers of the nodes and of the indexer, each
@@ -133,10 +136,10 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
     if (differ.length) {
       key = { kind: "unavailable", why: "disputed", hosts: differ.map((p) => p.host.origin) };
       const node = atTop.find((p) => p.node);
-      signWith = node ? bindingOf(node.key) : "unknown";
+      signWith = node ? bindingOf(node.key, parties) : "unknown";
     } else {
       key = ref.key ? { kind: "bound", ...ref.key } : { kind: "unbound" };
-      signWith = bindingOf(ref.key);
+      signWith = bindingOf(ref.key, parties);
     }
   }
   // An index with unreadable rows gives no history: its list would read as the address's whole record.
@@ -197,9 +200,10 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
 const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
 const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone: "local", machine: "local", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] });
 
-/** The stored key: per address, the K it was read under and the commitment the signer takes (null: unbound). */
+/** The stored key: per address, the K it was read under, the commitment the signer takes (null: unbound) and `b` true
+ *  when two machines named it (absent: not). */
 export const KEY_STATES_KEY = "keyStates";
-type Kept = { k: number; c: string | null };
+type Kept = { k: number; c: string | null; b?: true };
 
 /**
  * The last key each address was read with, for the signer: kept in `store` for Cairn's hosts and the saved server, in
@@ -221,7 +225,7 @@ export class KeyStates {
     if (gen !== this.gen) return;
     this.kept = new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
       const e = obj(v), c = e?.c === null ? null : hash(e?.c);
-      return e && height(e.k) && (c !== null || e.c === null) ? [[a.toLowerCase(), { k: e.k, c }]] : [];
+      return e && height(e.k) && (c !== null || e.c === null) ? [[a.toLowerCase(), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}) }]] : [];
     }));
   }
 
@@ -230,7 +234,7 @@ export class KeyStates {
   binding(addr: string, k: number | null, rpc: string): Binding | null | "unknown" {
     const e = (isLocal(rpc) ? this.local.get(`${rpc} ${addr.toLowerCase()}`) : this.kept.get(addr.toLowerCase()));
     if (k === null || !e || e.k !== k) return "unknown";
-    return e.c === null ? null : { commitment: e.c };
+    return e.c === null ? null : { commitment: e.c, backed: e.b === true };
   }
 
   /** Reads the key state of `addr` and keeps its key; a read `signal` ended or a clear() overtook keeps nothing. */
@@ -239,7 +243,7 @@ export class KeyStates {
     const s = await readKeyState(addr, pair, rpc, this.opts, signal);
     const live = () => gen === this.gen && !signal?.aborted;
     if (!live() || !pair || s.signWith === "unknown") return s;
-    const e: Kept = { k: pair.k, c: s.signWith?.commitment ?? null }, a = addr.toLowerCase();
+    const e: Kept = { k: pair.k, c: s.signWith?.commitment ?? null, ...(s.signWith?.backed === true ? { b: true as const } : {}) }, a = addr.toLowerCase();
     if (isLocal(rpc)) { this.local.set(`${rpc} ${a}`, e); return s; }
     const run = this.chain.then(async () => {
       if (!live()) return;

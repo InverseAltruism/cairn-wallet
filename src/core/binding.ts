@@ -1,9 +1,11 @@
 // Binding: the wallet's own key record, which hands an account's address to a new key made from the recovery phrase
 // (kind 2, generation 0, for every existing address). Offered from a verified tip at K up to the block before H, with K
-// from forkrules.ts offerK and never from a server answer alone; one binding per address at a time; the record is kept
+// from forkrules.ts offerK (the release's, the one two of Cairn's machines agree on, or with a node on this computer
+// set as the RPC that node's answer alone); one binding per address at a time; the record is kept
 // in storage once sent and read back at 6 deep on popup opens; a record that expired unmined is made again with a fresh
 // expiry on the same inputs while they are unspent, never sent again as it was. Popup-only (background.ts).
 import { bytesToHex, hexToBytes, randomBytes } from "@noble/hashes/utils";
+import { equalBytes } from "@noble/curves/utils";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { opKey } from "./coinverify.js";
@@ -12,7 +14,7 @@ import type { KeyState } from "./keystate.js";
 import { HEIGHT_UNKNOWN, HELD_BELOW_H, type Spender } from "./signer.js";
 import { derivationHolds, type OwnKeyRecord } from "./keyrecord.js";
 import { epochOf, keyCommitment, keyRecordExpiry, keyRecordTiming, KEY_RECORD_DOMAIN, MIN_FEE_PROPOSE } from "../vendor/cairnx-spv.js";
-import { deriveKey, signTxDigest, verifyTxDigest, KIND_ADDRESS } from "../vendor/csd-slh.js";
+import { deriveKey, signTxDigest, verifyTxDigest, KIND_ADDRESS, type SlhKeyPair } from "../vendor/csd-slh.js";
 
 /** The stored key: per address, the record this wallet sent and has not yet seen 6 deep, or saw so (`done`). */
 export const BINDINGS_KEY = "keyBindings";
@@ -137,14 +139,16 @@ function ownState(own: Kept, s: KeyState | null): "set" | "lost" | "waiting" | "
 export function makeKey(seed: Uint8Array, addr: string): string | null {
   if (!derivationHolds()) return null;
   const slot = { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation: 0 } as const;
-  const a = deriveKey(seed, slot), b = deriveKey(seed, slot);
+  let a: SlhKeyPair | undefined, b: SlhKeyPair | undefined;
   try {
-    if (bytesToHex(a.publicKey) !== bytesToHex(b.publicKey) || bytesToHex(a.secretKey) !== bytesToHex(b.secretKey)) return null;
+    a = deriveKey(seed, slot); b = deriveKey(seed, slot);
+    // Compared as bytes: a string of the secret could not be zeroed (test/secret-no-text.test.mjs).
+    if (!equalBytes(a.publicKey, b.publicKey) || !equalBytes(a.secretKey, b.secretKey)) return null;
     const digest = randomBytes(32);
     if (!verifyTxDigest(digest, signTxDigest(digest, a.secretKey), a.publicKey)) return null;
     const c = keyCommitment(`0x${bytesToHex(a.publicKey)}`).toLowerCase();
     return HASH.test(c) ? c : null;
-  } finally { a.secretKey.fill(0); b.secretKey.fill(0); }
+  } finally { a?.secretKey.fill(0); b?.secretKey.fill(0); }
 }
 
 /** The binding flow of one wallet, and its kept records. */

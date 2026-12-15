@@ -8,8 +8,10 @@
 //       through on the curve key.
 //   (2) honest paths after the popup's read: a binding to this phrase's key signs in the new form with its commitment;
 //       an unbound answer signs in the old form; below H the binding is not asked and nothing is read for it.
-//   (3) an address restored here whose key was bound by another wallet (a commitment no key of this phrase makes):
-//       KEY_NOT_FOUND, nothing submitted; the wallet says what it found, it does not sign with the curve key.
+//   (3) a key no key of this phrase makes: named by one machine (a host at a higher tip than the other machine's
+//       index), the spend signs with the curve key and lets the node decide (sent for an unbound address, refused
+//       OLD_KEY with nothing moved for a bound one); named by two machines, KEY_NOT_FOUND, nothing submitted. Paired:
+//       two machines naming this phrase's key sign with it.
 //   (4) a read that gives no answer that counts (the node under another K) keeps what the last read gave; reset
 //       forgets it.
 //   (5) a spend keeps the RPC it was built with: overtaken by a change of RPC it signs nothing (SIGN_FAILED) and asks
@@ -20,7 +22,8 @@
 //       not at all once the wallet locked (no request after the lock, nothing kept).
 //   (7) the node's refusal of an old-key spend (its code `old_key`) is its own reason, OLD_KEY, and starts another
 //       key state read at once: with the spend's own read unanswered, the next send signs with the key it gives.
-// Mutations (each red, run by hand): "unknown" refused, or signed as bound with no commitment, in signer.ts (1); the
+// Mutations (each red, run by hand): a key not made signed with the curve key also when two machines name it, or refused
+// also when one does (3); or signed as bound with no commitment, in signer.ts (1); the
 // spend's read not started, or started only for an unread or unbound state (1); syncSpv not reading the key state
 // (2); reset keeping the stored key (4); the change of RPC not refused, and the refusal at every height (5) (the
 // spend's key lookup on the wallet's current RPC passes alone and is red only with the refusal dropped as well); a read
@@ -37,7 +40,7 @@ import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { KEY_STATES_KEY } from "../src/core/keystate.ts";
 import { seedOf } from "../src/core/account.ts";
-import { A1, DEFAULT_RPC } from "../src/core/sources.ts";
+import { A1, A2, DEFAULT_RPC } from "../src/core/sources.ts";
 import { deriveKey, parseSigArea, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment } from "../src/vendor/cairnx-spv.js";
 
@@ -49,7 +52,7 @@ const areasOf = (body) => JSON.parse(body).tx.inputs.map((i) => Uint8Array.from(
 
 /** A wallet of PHRASE whose release names H and K, on the main host's stub at `tip`, whose node answers `/key` with
  *  `key()` (a commitment, null, or a Response) and whose explorer route is a 404. */
-async function walletAt({ tip, key, k = () => K, hold = () => null }) {
+async function walletAt({ tip, key, k = () => K, hold = () => null, index, indexTip = tip, indexHost = A2 }) {
   const s = stub(two(), tip);
   const keyReads = [];
   globalThis.fetch = async (url, init) => {
@@ -60,6 +63,12 @@ async function walletAt({ tip, key, k = () => K, hold = () => null }) {
       const addr = u.slice(u.lastIndexOf("/") + 1);
       const body = { ok: true, address: addr, tip: "0x" + "7a".repeat(32), tip_height: tip, key_records_from: k(), key: c ? { commitment: c, txid: "0x" + "a1".repeat(32), height: K + 1 } : null, pending: null };
       await hold();
+      return new Response(JSON.stringify(body), { status: 200 });
+    }
+    // `index`: `indexHost`'s index answers `/key/:a` with that key (a commitment or null) at `indexTip`.
+    if (index && u.startsWith(`${indexHost.origin}/explorer/api/key/`)) {
+      const addr = u.slice(u.lastIndexOf("/") + 1), c = index(), ref = c ? { commitment: c, txid: "0x" + "a1".repeat(32), height: K + 1 } : null;
+      const body = { ok: true, address: addr, tip_height: indexTip, key_records_from: K, pq_height: H, key: ref, records: ref ? [{ ...ref, binds: true, locktime: K }] : [], records_cut: false, records_unreadable: 0 };
       return new Response(JSON.stringify(body), { status: 200 });
     }
     if (u.includes("/explorer/api/")) return new Response("{}", { status: 404 });
@@ -152,12 +161,37 @@ try {
   // (3)
   {
     const elsewhere = "0x" + "e7".repeat(32);
-    const { w, s } = await walletAt({ tip: H - 1, key: () => elsewhere });
-    w.syncSpv();
-    await w.forkRulesRun;
-    await w.keyStateRun;
-    const r = await w.send(RCPT, 5e8, 1e6);
-    check(`(3) bound by another wallet: KEY_NOT_FOUND, nothing submitted (${r.code})`, r.ok === false && r.code === "KEY_NOT_FOUND" && s.submits.length === 0);
+    const read = async (w) => { w.syncSpv(); await w.forkRulesRun; await w.keyStateRun; };
+    // One host names a higher tip and a key no key of this phrase makes; the other machine's index, a block behind,
+    // names none. The address is in fact unbound: the curve key signs and the payment goes.
+    const one = await walletAt({ tip: H - 1, key: () => elsewhere, index: () => null, indexTip: H - 2 });
+    await read(one.w);
+    const r1 = await one.w.send(RCPT, 5e8, 1e6);
+    check(`(3) one machine names a key this wallet does not make: signed with the curve key and sent (${r1.ok ? "ok" : r1.code})`, r1.ok === true && one.s.submits.length === 1 && areasOf(one.s.submits[0]).every((a) => a.length === 99));
+    // Two hosts of one machine (A1's node and A1's index) are one machine.
+    const oneMachine = await walletAt({ tip: H - 1, key: () => elsewhere, index: () => elsewhere, indexHost: A1 });
+    await read(oneMachine.w);
+    const r1b = await oneMachine.w.send(RCPT, 5e8, 1e6);
+    check(`(3) A1's node and A1's index name it, one machine: signed with the curve key and sent (${r1b.ok ? "ok" : r1b.code})`, r1b.ok === true && oneMachine.s.submits.length === 1 && areasOf(oneMachine.s.submits[0]).every((a) => a.length === 99));
+    // The same answer for an address bound elsewhere: the node refuses the curve key, nothing moved.
+    const bound = await walletAt({ tip: H - 1, key: () => elsewhere });
+    await read(bound.w);
+    globalThis.fetch = nodeOf(() => elsewhere, globalThis.fetch);
+    const r2 = await bound.w.send(RCPT, 5e8, 1e6);
+    check(`(3) one machine, the address bound elsewhere: the node refuses the old key, nothing moved (${r2.code}, ${r2.reason})`, r2.ok === false && r2.code === "SUBMIT_REJECTED" && r2.reason === "OLD_KEY" && bound.s.submits.length === 0);
+    // Two machines (A1's node and A2's index) name that key: KEY_NOT_FOUND, the curve key is not tried.
+    const both = await walletAt({ tip: H - 1, key: () => elsewhere, index: () => elsewhere });
+    await read(both.w);
+    const r3 = await both.w.send(RCPT, 5e8, 1e6);
+    check(`(3) bound by another wallet, two machines name it: KEY_NOT_FOUND, nothing submitted (${r3.code})`, r3.ok === false && r3.code === "KEY_NOT_FOUND" && both.s.submits.length === 0);
+    // Paired: two machines name this phrase's key: signed with it.
+    let mine = null;
+    const own = await walletAt({ tip: H - 1, key: () => mine, index: () => mine });
+    mine = commitmentOf(own.addr, 0);
+    await read(own.w);
+    const r4 = await own.w.send(RCPT, 5e8, 1e6);
+    const f4 = own.s.submits[0] ? parseSigArea(areasOf(own.s.submits[0])[0]) : null;
+    check(`(3) honest: two machines name this wallet's key: signed with it (${r4.ok ? "ok" : r4.code})`, r4.ok === true && f4?.form === "new" && keyCommitment(hex(f4.pub)).toLowerCase() === mine);
   }
   // (4)
   {

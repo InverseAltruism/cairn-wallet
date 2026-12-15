@@ -801,8 +801,11 @@ wrong, within this wallet's own keys: the key state (`src/core/keystate.ts`) tak
 among the answers that count, so one host it asks (a Cairn node, the saved server when asked, an index whose key
 counts) can make an address read as unbound or bound to another commitment by naming a higher tip. The signer then
 signs with the curve key or with a key of this wallet's own phrase whose commitment matches, checked before anything
-is sent; a key it does not make is `KEY_NOT_FOUND`, after a search of 20 keys, which takes seconds. Each case ends in a
-refusal with nothing moved, for as long as that host's answer stands; every spend from H reads the key state again.
+is sent. A commitment the wallet does not make (none of the phrase's first 20 keys, a search that takes seconds, or a
+vault with no phrase) is refused `KEY_NOT_FOUND` only when answers from two machines name it; named by one machine, the
+payment is signed with the curve key, and if the address does have a key record the network refuses it with nothing
+moved. Each case ends at worst in a refusal with nothing moved, for as long as that host's answer stands; every spend
+from H reads the key state again.
 A host that names a commitment one of this wallet's own keys makes (seen in a waiting record or one that does not
 count) gets a new-form payment the network refuses now and may take once the address is bound to that key: the
 height case above, accepted the same way. One case is accepted:

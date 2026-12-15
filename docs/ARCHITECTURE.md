@@ -501,7 +501,8 @@ tx, in this order:
 4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only.
    From H (the next block at or above H, `coinverify.ts` `fromH`) the rules from H apply with csd-tx's pieces from the
    bundle: a payment under csd-codec `MIN_OUTPUT_VALUE` refuses `BAD_OUTPUTS`; change under `LEAST_CHANGE` (110,000
-   base units) is added to the fee within the cap (`settleChange`, its stranded case `FEE_CAP`); the merge refuses a
+   base units) is added to the fee within both caps, 100 CSD and the proportional one (`settleChange`, its stranded
+   case `FEE_CAP`; test/send-floors-from-h.test.mjs); the merge refuses a
    merged coin under `soleOutputFloor`; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the
    signed bytes before anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs).
    At every height a transaction with no asked output selects for the fee plus `soleOutputFloor` (1 below H), its
@@ -552,7 +553,9 @@ Beside it:
   (`Wallet.spendByHeldHeight`, through the popup's `heldHeight` or the approval window's acknowledgement for that
   request; the merge's preview and Max, which sign nothing, count by it at once); with H null nothing is read. The
   same next block and H go to csd-tx's `selectInputs` (from H a block reward needs 100 confirmations); the merge, its
-  preview and Max select at that height too. Below H, while H is null, and from H for an address with no key record,
+  preview and Max select at that height too. From H a listed coin whose source transaction, read to verify it, is a
+  coinbase counts as a reward whether the coin list marks it or not, and a selection that took one unmarked is made
+  again (`coinverify.ts` `rewardsMarked`, test/reward-from-source.test.mjs). Below H, while H is null, and from H for an address with no key record,
   every input carries the curve area `csdtx.ts` writes, byte for byte as before (test/sign-golden.test.mjs pins seven
   bodies). From H an address bound to a key record (`Wallet.keyBinding`, the key state `KeyStates` kept, keystate.ts)
   signs in the new form; an address whose key state no read gave signs as an unbound one, with its curve key. Every
@@ -560,7 +563,8 @@ Beside it:
   kept state gone stale) the node refuses the old key (`old_key`, a `SUBMIT_REJECTED` with the node's text) with
   nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from the vault phrase's
   seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then 0 to 19
-  (`KEY_NOT_FOUND` when none does), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
+  (when none does, or the vault holds no phrase: `KEY_NOT_FOUND` if answers from two machines name the commitment,
+  else the curve key, which the node refuses with nothing moved for a bound address), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
   input. The seed and the secret are
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every
@@ -568,12 +572,14 @@ Beside it:
   (test/sign-check-parity.test.mjs). Sign-in stays on the curve key. Measured on the build host (2026-12-08, load
   average 8, under nice 10): the seed 16 ms, one key 282 ms, one signature 2.1 s for one input and 2.0 s for ten
   (csd-slh's own verify included), the wallet's check 2.9 ms and 2.5 ms; a binding no key of the first 20 generations
-  makes costs 20 keys, about 6 s, before `KEY_NOT_FOUND`.
+  makes costs 20 keys, about 6 s, before `KEY_NOT_FOUND` or the curve key. The key itself is read at the signing from
+  the unlocked session the spend began in: after a lock or a reset, an unlock after it included, the spend signs
+  nothing (`WALLET_LOCKED`, test/sign-lock.test.mjs).
 - `maxSendable()` is the send sheet's Max, two passes of `selectVerified`: the first with a target that each round is
   the reported total of the 512 largest coins still eligible, the second the send's own numeric call with that figure,
   from the session caches the first filled. Max answers only when the second succeeds, so the figure (minus the fee,
-  under both fee caps) is one the send's selection accepted at that moment; after the caches expire a send can take
-  one retry. Popup-only, signs nothing (test/maxsendable.test.mjs sends exactly it and one base unit more).
+  under both fee caps) is one the send's selection accepted at that moment; from H a figure under csd-codec
+  `MIN_OUTPUT_VALUE`, which the send refuses, is given as 0; after the caches expire a send can take one retry. Popup-only, signs nothing (test/maxsendable.test.mjs sends exactly it and one base unit more).
 - `consolidate()` merges dust: up to 512 smallest coins into one self-output, verified like a send, both fee caps
   apply (popup-only, not in `DAPP_METHODS`; `consolidatePreview()` feeds the settings ▸ coins UI). From a `/utxos`
   list the node cut (`truncated`) its `remaining` counts only listed coins, so the popup shows it as a floor; under

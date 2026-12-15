@@ -1,7 +1,7 @@
 // The checks of a request that need no coins: its outputs, its fee, the zero address, a proposal's fields and an
 // attest's id. node.ts runs them before it selects a coin, and prequeue.ts before a page's request is queued.
 import { fmtCsd, csdBase } from "./cairnx.js";
-import { CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, DOMAIN, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
+import { CONVENTION_MIN_FEE_ATTEST, CONVENTION_MIN_FEE_PROPOSE, DOMAIN, MAX_DOMAIN_BYTES, MAX_URI_BYTES, MIN_FEE_ATTEST, MIN_FEE_PROPOSE, KEY_RECORD_DOMAIN, SCORE_CANCEL } from "../vendor/cairnx-spv.js";
 import { byteCapRefusal } from "./signfields.js";
 import type { SubmitResult } from "./node.js";
 
@@ -152,8 +152,9 @@ export function keyRecordRefusal(domain: unknown): Refusal | null {
  *  in u64() (a signed "never expires"); a domain or uri of the wrong type throws there, and one past the consensus byte
  *  caps or with an unpaired surrogate signs a transaction the node rejects. `outputs` is what proposeFields reads (an
  *  array, or none). What it cannot judge stays at signing: the proportional fee cap and the balance need the selected
- *  coins. The node's other Propose rules (an empty domain or uri, an all-zero payload hash) are not in csd-sdk, and the
- *  wallet does not re-declare consensus: the node refuses those at submit, with nothing spent. */
+ *  coins. The node's other Propose rules (an empty domain or uri, an all-zero payload hash, and from H the characters
+ *  of the domain and the uri and an expiry above u32) are in csd-slh's verifyTx, which does not export them alone, and
+ *  the wallet does not re-declare consensus: the node refuses those at submit, with nothing spent. */
 export function proposeRefusal(p: { domain: unknown; payloadHash: unknown; uri: unknown; expiresEpoch: unknown; fee: unknown; outputs: { to: string; value: number }[] }, fromH: boolean | null): Refusal | null {
   const key = keyRecordRefusal(p.domain);
   if (key) return key;
@@ -167,10 +168,23 @@ export function proposeRefusal(p: { domain: unknown; payloadHash: unknown; uri: 
   return "sumOut" in chk ? zeroAddrRefusal(chk.outputs) : { code: "BAD_OUTPUTS", error: String(chk.error) };
 }
 
+/** An attest's least fee by its score and height: a score of zero (CairnX's cancellation, which the convention counts
+ *  only at its minimum) at least CONVENTION_MIN_FEE_ATTEST at every height; any attest the node's MIN_FEE_ATTEST below
+ *  H and while H is unnamed (`fromH` false); from H nothing more here (the signed bytes pay the rules' floor, node.ts
+ *  signAndSubmit). `fromH` null: the height is not known yet, so the node's minimum is checked at the signing. The fee
+ *  is one feeTypeRefusal passed. */
+export function attestFeeRefusal(fee: number, score: unknown, fromH: boolean | null): Refusal | null {
+  if (typeof score === "number" && score >>> 0 === SCORE_CANCEL && fee < FILL_MIN_FEE)
+    return { code: "FEE_TOO_LOW", error: `a cancellation's fee must be at least ${fmtCsd(FILL_MIN_FEE)}, the least CairnX counts it with` };
+  if (fromH === false && fee < CHAIN_ATTEST_FEE) return { code: "FEE_TOO_LOW", error: `an attest's fee must be at least ${fmtCsd(CHAIN_ATTEST_FEE)}, the minimum the network takes` };
+  return null;
+}
+const CHAIN_ATTEST_FEE = Number(MIN_FEE_ATTEST);
 /** Why the engine refuses an attest on its parameters alone, before it selects a coin, or null: the proposalId (a txid;
  *  a malformed one would otherwise throw in the codec), then the coin-free fee checks buildSignSubmit and
- *  assembleValueTx run. background.ts asks it before it queues a page's attest (test/request-shape-prequeue.test.mjs). */
-export function attestRefusal(p: { proposalId: unknown; fee: unknown }): Refusal | null {
+ *  assembleValueTx run and the least fee (attestFeeRefusal, `fromH` as there). background.ts asks it before it queues a
+ *  page's attest (test/request-shape-prequeue.test.mjs, test/attest-fee.test.mjs). */
+export function attestRefusal(p: { proposalId: unknown; fee: unknown; score?: unknown }, fromH: boolean | null): Refusal | null {
   if (!isText(p.proposalId, TXID_RE)) return { code: "BAD_REQUEST", error: "proposalId must be a 0x… 32-byte txid" };
-  return feeTypeRefusal(p.fee) ?? feeBoundsRefusal(p.fee as number);
+  return feeTypeRefusal(p.fee) ?? feeBoundsRefusal(p.fee as number) ?? attestFeeRefusal(p.fee as number, p.score, fromH);
 }

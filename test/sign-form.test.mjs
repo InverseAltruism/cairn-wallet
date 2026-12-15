@@ -5,8 +5,9 @@
 //   (2) one block below H, and from H for an unbound address, the same send submits the bytes of the send with H null;
 //       the next block is the higher of the `/tip` answer and the held tip, plus 1, whichever source is higher.
 //   (3) a stale key cache: after the binding moves to generation 1 the next send finds it and signs with it; a binding
-//       no key of the phrase's first 20 generations makes refuses KEY_NOT_FOUND with nothing submitted, and so does a
-//       vault with no phrase; a lock during the spend refuses WALLET_LOCKED.
+//       two machines name and no key of the phrase's first 20 generations makes refuses KEY_NOT_FOUND with nothing
+//       submitted, and so does a vault with no phrase; named by one machine, both sign with the curve key; a lock
+//       during the spend refuses WALLET_LOCKED.
 //   (4) the wallet's own check before a submit: a new-form area whose signature does not verify, whose key commits to
 //       another key, or whose later input is not the same form refuses SIGN_FAILED with nothing submitted; the honest
 //       signer's areas pass on the same call.
@@ -131,10 +132,13 @@ try {
     const r = await w.send(RCPT, 1e8, 1e6);
     const first = s.submits[0] ? parseSigArea(areasOf(s.submits[0])[0]) : null;
     check(`(3) the binding moved to generation 1: sent with that key (${r.ok ? "ok" : r.code})`, r.ok === true && first?.form === "new" && commitmentOf({ publicKey: first.pub }) === c1);
-    binding = { commitment: "0x" + "ee".repeat(32) };
+    binding = { commitment: "0x" + "ee".repeat(32), backed: true };
     const t0 = Date.now();
     const r2 = await w.send(RCPT, 1e8, 1e6);
-    check(`(3) a binding no key of the phrase makes: KEY_NOT_FOUND, nothing submitted (${r2.code}, ${Date.now() - t0} ms)`, r2.ok === false && r2.code === "KEY_NOT_FOUND" && s.submits.length === 1);
+    check(`(3) a binding two machines name and no key of the phrase makes: KEY_NOT_FOUND, nothing submitted (${r2.code}, ${Date.now() - t0} ms)`, r2.ok === false && r2.code === "KEY_NOT_FOUND" && s.submits.length === 1);
+    binding = { commitment: "0x" + "ee".repeat(32) };
+    const r2b = await w.send(RCPT, 1e8, 1e6);
+    check(`(3) the same binding named by one machine: signed with the curve key (${r2b.ok ? "ok" : r2b.code})`, r2b.ok === true && s.submits.length === 2 && areasOf(s.submits[1]).every((a) => a.length === 99));
     binding = { commitment: c0 };
   }
   // (3) a lock while the spend reads its coins: WALLET_LOCKED, not KEY_NOT_FOUND; a vault with no phrase: KEY_NOT_FOUND
@@ -149,10 +153,13 @@ try {
     const store = memoryStore(), kw = new Wallet(store);
     kw.forkRules = new ForkRules(store, { release: { h: H, k: K } });
     kw.nameSpvForTest = { heldTip: () => null };
-    kw.keyBinding = () => binding;
+    kw.keyBinding = () => ({ ...binding, backed: true });
     await kw.importKey(deriveAccount(PHRASE, 0).privkey, "super-secret-pw");
     const rk = await kw.send(RCPT, 5e8, 1e6);
-    check(`(3) honest: an unlocked vault with no phrase: KEY_NOT_FOUND, its reason NO_PHRASE, nothing submitted (${rk.code}, ${rk.reason})`, rk.ok === false && rk.code === "KEY_NOT_FOUND" && rk.reason === "NO_PHRASE" && k.submits.length === 0);
+    check(`(3) honest: an unlocked vault with no phrase, a binding two machines name: KEY_NOT_FOUND, its reason NO_PHRASE, nothing submitted (${rk.code}, ${rk.reason})`, rk.ok === false && rk.code === "KEY_NOT_FOUND" && rk.reason === "NO_PHRASE" && k.submits.length === 0);
+    kw.keyBinding = () => ({ ...binding, backed: false });
+    const rk1 = await kw.send(RCPT, 5e8, 1e6);
+    check(`(3) the same vault, the binding named by one machine: signed with the curve key (${rk1.ok ? "ok" : rk1.code})`, rk1.ok === true && k.submits.length === 1 && areasOf(k.submits[0]).every((a) => a.length === 99));
   }
   // (4) the engine's own call shape with a spender whose signer the test controls
   {

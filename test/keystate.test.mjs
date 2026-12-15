@@ -27,7 +27,10 @@
 //       only with its consistent binding record (commitment, txid, height, the binding mark, K in the locktime, no
 //       later binding record), a null index key only with no binding record; a route's answer without its key field is
 //       no answer and does not overwrite a kept binding.
-// Mutations (each in a copy, each red): the indexer's K or H check dropped (2); the node's K check dropped (3); the
+//  (13) `backed`: the answers that name the signer's commitment come from two machines (two hosts of one machine are
+//       one; a node and an index count, at any tip); kept in the store with the key and read back after a restart.
+// Mutations (each in a copy, each red): `backed` counted over hosts, or over the answers at the highest tip only, or not
+// stored (13); the indexer's K or H check dropped (2); the node's K check dropped (3); the
 // lowest tip taken (4); the dispute check dropped (5); the waiting records of the first node only, the K filter on them
 // dropped, the mined filter dropped (6); a missing indexer read as an empty history, B among the explorer hosts (7);
 // `>= k` for `=== k`, the height below K not checked, the unreadable rows not read, the locktime check of every record
@@ -324,6 +327,31 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   check("(11) clear() forgets every key, and a read in flight writes nothing after it", ks.binding(ADDR, K, DEFAULT_RPC) === "unknown" && (await store.get(KEY_STATES_KEY))?.[ADDR]?.c === null);
   const pure = keyStateOf(PAIR, [], []);
   check("(11) no answers at all: unavailable and unknown to the signer", pure.key.kind === "unavailable" && pure.signWith === "unknown");
+}
+
+// (13) `backed`: the answers that name the signer's commitment stand on two machines or more.
+{
+  const nk = (tip, key) => nodeKeyOf(nodeBody({ tip, key }), ADDR);
+  const ik = (tip, key) => indexerKeyOf(idxBody({ tip, key, records: key ? [rec(key.commitment, key.txid, key.height, true)] : [] }), ADDR);
+  const kc = keyAt(C1, T1, 175_500);
+  const two = keyStateOf(PAIR, [{ host: A1, reply: nk(TIP, kc) }, { host: A2, reply: nk(TIP, kc) }], []);
+  check(`(13) A1's and A2's nodes name it: backed (${JSON.stringify(two.signWith)})`, two.signWith?.commitment === C1 && two.signWith.backed === true);
+  const sameMachine = keyStateOf(PAIR, [{ host: A2, reply: nk(TIP, kc) }, { host: B, reply: nk(TIP, kc) }], []);
+  check(`(13) A2's and B's nodes name it, one machine: not backed (${JSON.stringify(sameMachine.signWith)})`, sameMachine.signWith?.commitment === C1 && sameMachine.signWith.backed === false);
+  const nodeAndIndex = keyStateOf(PAIR, [{ host: A1, reply: nk(TIP, kc) }], [{ host: A2, reply: ik(TIP - 1, kc) }]);
+  check(`(13) A1's node and A2's index a block behind name it: backed (${JSON.stringify(nodeAndIndex.signWith)})`, nodeAndIndex.signWith?.backed === true);
+  const higher = keyStateOf(PAIR, [{ host: A1, reply: nk(TIP + 1, kc) }, { host: A2, reply: nk(TIP, null) }], [{ host: A2, reply: ik(TIP, null) }]);
+  check(`(13) one host at a higher tip names it, the other machine none: bound, not backed (${JSON.stringify(higher.signWith)})`, higher.key.kind === "bound" && higher.signWith?.commitment === C1 && higher.signWith.backed === false);
+  const store = memoryStore(), ks = new KeyStates(store, { hosts: () => [A1, A2, B], first: () => "defaults", indexerHosts: [A1, A2], fetchImpl: net(both(nodeBody({ key: kc }))).f });
+  await ks.read(ADDR, PAIR, DEFAULT_RPC);
+  const again = new KeyStates(store);
+  await again.load();
+  check(`(13) a backed binding is kept as backed, after a worker restart too (${JSON.stringify(await store.get(KEY_STATES_KEY))})`, ks.binding(ADDR, K, DEFAULT_RPC)?.backed === true && again.binding(ADDR, K, DEFAULT_RPC)?.backed === true);
+  const oneStore = memoryStore(), one = new KeyStates(oneStore, { hosts: () => [A1, A2, B], first: () => "defaults", indexerHosts: [A1, A2], fetchImpl: net({ [`${A1.origin} rpc`]: ok(nodeBody({ key: kc })) }).f });
+  await one.read(ADDR, PAIR, DEFAULT_RPC);
+  const oneAgain = new KeyStates(oneStore);
+  await oneAgain.load();
+  check(`(13) one machine's binding is kept as not backed (${JSON.stringify(await oneStore.get(KEY_STATES_KEY))})`, one.binding(ADDR, K, DEFAULT_RPC)?.backed === false && oneAgain.binding(ADDR, K, DEFAULT_RPC)?.backed === false);
 }
 
 done("keystate");
