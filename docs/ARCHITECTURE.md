@@ -576,8 +576,9 @@ Beside it:
   kept state gone stale) the node refuses the old key (`old_key`, a `SUBMIT_REJECTED` with the node's text) with
   nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from the vault phrase's
   seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then 0 to 19
-  (when none does, or the vault holds no phrase: `KEY_NOT_FOUND` if answers from two machines name the commitment,
-  else the curve key, which the node refuses with nothing moved for a bound address), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
+  (when none does, or the vault holds no phrase: `KEY_NOT_FOUND` if answers from two machines name the commitment, or
+  a node on this computer set as the RPC does, the only host its payment goes to (keystate.ts `readKeyState`), else
+  the curve key, which the node refuses with nothing moved for a bound address), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
   input. The seed and the secret are
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every

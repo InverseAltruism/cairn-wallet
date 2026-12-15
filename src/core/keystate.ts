@@ -188,7 +188,10 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
   const machines = (got: Answered<unknown>) => new Set(got.map((g) => g.host.machine)).size < 2;
   if (isLocal(rpc)) {
     const g = await nodeAt(rpc);
-    return keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
+    const s = keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
+    // That node is the only host a payment goes to (hosts.ts submitEach), so a key it names refuses the curve key
+    // there: its answer backs the key alone.
+    return s.signWith && s.signWith !== "unknown" ? { ...s, signWith: { ...s.signWith, backed: true } } : s;
   }
   const nodes = askMachines(serving("rpc", (opts.hosts ?? hostList)()), (opts.first ?? first)(), (host) => nodeAt(routeOf(host, RPC_PATH)), machines, signal);
   const indexers = askMachines(opts.indexerHosts ?? INDEXER_HOSTS, "defaults", (host) =>

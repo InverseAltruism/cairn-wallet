@@ -39,7 +39,7 @@
   fork height it paid its fee and left the offer open.
 - From the fork height, a new key for the account that this wallet cannot make (none of its recovery phrase's first 20
   keys, or a vault with no phrase) refuses the payment (`KEY_NOT_FOUND`) only when answers from two machines name that
-  key; named by one server alone, the payment is signed with the old key and the network decides, refusing it with
+  key, or a node on this computer set as the server does (the only host the payment goes to); named by one server alone, the payment is signed with the old key and the network decides, refusing it with
   nothing moved if the account does have that key. Before, one server's answer at a higher height refused every
   payment of the account for as long as it stood.
 - A lock or a reset while a payment reads its coins now ends it with nothing signed (`WALLET_LOCKED`), also when the

@@ -173,7 +173,8 @@ export class Bindings {
   /** Forgets the kept records and stops every write begun before it; the caller deletes the stored key. */
   clear(): void { this.gen++; this.kept = new Map(); }
 
-  /** What the popup shows for `acct`; asks no server but the key state read the popup's open started. */
+  /** What the popup shows for `acct`: the key state the popup's open read, and, while H is named, the spend height
+   *  (one `/tip` read per call). */
   async view(acct: Pick<BindAccount, "addr" | "imported">): Promise<BindingView> {
     await this.io.settled();
     const open = this.opening(acct);
