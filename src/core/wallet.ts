@@ -9,7 +9,7 @@ import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
-import { accountSpender, spendContext, type Binding, type Spender, type SpenderHost } from "./signer.js";
+import { accountSpender, canMakeKey, spendContext, type Binding, type Spender, type SpenderHost } from "./signer.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
 import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
@@ -34,6 +34,7 @@ import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAl
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
+import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecords.js";
 import { Bindings, BINDINGS_KEY, type BindAck, type BindingView } from "./binding.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
@@ -183,6 +184,8 @@ export class Wallet {
   forkRules: ForkRules;
   /** The key each address was last read with (keystate.ts): the signer's binding, read on popup open (syncSpv). */
   readonly keyStates: KeyStates;
+  /** Which accounts were given a new key this wallet cannot make, from the network's list of key records. */
+  readonly keyRecords: KeyRecordWatch;
   /** The wallet's own key records (binding.ts): the binding flow and the records it sent. */
   readonly bindings: Bindings;
   /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
@@ -248,6 +251,17 @@ export class Wallet {
   constructor(private store: Store, private session: Store | null = null) {
     this.forkRules = new ForkRules(store);
     this.keyStates = new KeyStates(store, {}, session);
+    this.keyRecords = new KeyRecordWatch(store, {
+      keyNow: async (a, signal) => {
+        const rpc = this.rpc, v = this.forkRules.view(rpc);
+        const s = await this.keyStates.read(a, v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null, rpc, signal);
+        return s.key.kind === "bound" ? s.key.commitment : s.key.kind === "unbound" ? null : undefined;
+      },
+      holds: async (a, commitment, signal) => {
+        if (this.bindings.commitmentOf(a) === commitment) return true;
+        return this.accts && !this.mnemonic ? false : canMakeKey(() => this.seedNow(), a, commitment, signal);
+      },
+    });
     this.bindings = new Bindings({
       store, rpc: () => this.rpc,
       fork: () => ({ view: this.forkRules.view(this.rpc), offerK: this.forkRules.offerK(this.rpc) }),
@@ -310,6 +324,7 @@ export class Wallet {
     else if (saved) await this.writeServer();
     if (await this.forkRules.load()) this.endpointChanged();
     await this.keyStates.load();
+    await this.keyRecords.load();
     await this.bindings.load();
     await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
   }
@@ -1359,6 +1374,21 @@ export class Wallet {
     // The active account's key state, after the rules read, under the pair it leaves.
     const addr = this.addr();
     void this.forkRulesRun.then(() => { if (current()) this.readKeyState(addr); });
+    this.keyRecordsRun = Promise.all([this.keyRecordsRun, this.forkRulesRun]).then(async () => {
+      const k = this.forkRules.view(this.rpc).k, at = this.rpc;
+      // A node on this computer set as the RPC is asked alone (keystate.ts): it answers for each account by its address.
+      if (current() && k !== null) await this.keyRecords.refresh((this.accts ?? []).map((a) => a.addr), k, stop, at === DEFAULT_RPC || !isLoopbackUrl(at));
+    }).catch((e: unknown) => console.warn("[wallet] the list of key records not read:", e));
+  }
+  /** The readings of the list of key records, one after another; reset waits for the one in flight, and a test for any. */
+  keyRecordsRun: Promise<void> = Promise.resolve();
+  /** The accounts that were given a new key this wallet cannot make, as last read; `fresh`: once the reading the popup's
+   *  prewarm started has ended. `h`: the height from which only that key spends them; `now`: it is reached. */
+  async keysElsewhere(fresh: unknown): Promise<{ accounts: { addr: string; label: string }[]; h: number | null; now: boolean }> {
+    if (fresh === true) await this.keyRecordsRun;
+    const v = this.forkRules.view(this.rpc), tip = this.spvBuilt()?.heldTip?.() ?? null, accts = this.accts ?? [];
+    const away = new Set(this.keyRecords.elsewhere(accts.map((a) => a.addr), v.k));
+    return { accounts: accts.filter((a) => away.has(a.addr)).map((a) => ({ addr: a.addr, label: a.label })), h: v.h, now: v.h !== null && tip !== null && tip + 1 >= v.h };
   }
   /** The key state reads, one after another; reset waits for the one in flight, and a test for any. */
   keyStateRun: Promise<void> = Promise.resolve();
@@ -1607,6 +1637,7 @@ export class Wallet {
     this.applyServer();
     this.forkRules.clear();
     this.keyStates.clear();
+    this.keyRecords.clear();
     this.keyStateNow.clear();
     this.bindings.clear();
     this.endpointChanged();
@@ -1619,10 +1650,11 @@ export class Wallet {
     // Awaited here, not with the chains below: the refresh queues its write on forkRules.chain, which is replaced there.
     await this.forkRulesRun;
     await this.keyStateRun;
+    await this.keyRecordsRun;
     const wipe = () => this.doReset(wallets);
-    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain, this.bindings.chain]).then(wipe);
+    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain, this.keyRecords.chain, this.bindings.chain]).then(wipe);
     const settled = run.then(() => undefined, () => undefined);
-    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled; this.keyStates.chain = settled; this.bindings.chain = settled;
+    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled; this.keyStates.chain = settled; this.keyRecords.chain = settled; this.bindings.chain = settled;
     return run;
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
@@ -1631,6 +1663,6 @@ export class Wallet {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
-    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY, BINDINGS_KEY]) await this.store.del(k);
+    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY, KEY_RECORDS_KEY, BINDINGS_KEY]) await this.store.del(k);
   }
 }

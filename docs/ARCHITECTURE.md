@@ -206,6 +206,18 @@ test/provider-discovery.test.mjs pins the discovery part.
   with the curve key. A read asked while one for the address runs is folded into one more read after it, on the RPC of
   that moment. A spend's key lookup and read stay on the RPC it was built with (`captureSigner`); from H a spend whose
   RPC changed before it signs refuses `SIGN_FAILED` with nothing signed.
+- `keyrecords.ts`: which of the wallet's accounts, open or not, were given a new key this wallet cannot make.
+  `readRecordList` reads the network's whole list of key records from a host's explorer feed (`/proposals` of topic
+  `csd.key`, 1,000 a page, every page on the block the first answer names), so the reading names no address; a reorg
+  under the pages, a cursor that does not move on or a server that does not answer gives no list, and a page waits
+  while a request the user waits on is in flight (`netgate.ts`). `KeyRecordWatch` reads the main host and clarvis and
+  takes an account named by one alone. A record there is a hint: the key is the one `keystate.ts` reads, asked for the
+  listed accounts only, and `signer.ts` `canMakeKey` says whether the vault's phrase makes it. An account with its own
+  key is asked for again only after a newer record, one upgraded elsewhere at each reading. Read on popup open after
+  the rules read (`syncSpv`), at most every 10 minutes, from 100 blocks below the last end, from K again when an
+  account is new to it; a loopback RPC reads no list and asks that node for each account. The popup's lines under the
+  balance and in Receive: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
+  (test/keyrecords.test.mjs, test/elsewhere-dom.test.mjs).
 - `binding.ts`: the account's own key record, popup-only (`bindingView`, `keyRecordCheck`, `keyRecord` in
   background.ts, none in `DAPP_METHODS`). Every existing address binds the kind-2 key of its address, generation 0,
   from the vault's phrase; an imported account or a vault with no phrase is not offered one here. Offered from a
@@ -893,6 +905,9 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   `/api/rpc/key/<a>` on the main host and clarvis (B when clarvis is not working, the saved server by `machines.ts`'s
   rule) and `/explorer/api/key/<a>` on both, at once, or a loopback RPC's `/key` alone (GET 12 s; a background read,
   like the rules read, outside the foreground gate); and one such read at every spend from H.
+- The list of key records (`keyrecords.ts`), only once K is named: after the rules read on popup open, at most every 10
+  minutes, `/explorer/api/proposals?domain=csd.key` on the main host and clarvis, one request and then one per 1,000
+  records that are new, each waiting for the foreground gate; then the key state reads above for the listed accounts.
 - Rate limits: the front door rate-limits per IP; the wallet's fan-out is bounded (send-path input verify at 8
   concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget. From H a
   record's fee reads the sources of its inputs (16 at a time, each once per check, at most 512 network reads per
@@ -906,8 +921,9 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
   the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`), the
   block it rests on (`spvNodeTipFloorRest`, one height and one hash), H and K (`forkRules`) and each address's last
-  key state (`keyStates`: its K and commitment, null for unbound, and whether two machines named it); a loopback
-  node's key states are in `chrome.storage.session` (`keyStatesLocal`).
+  key state (`keyStates`: its K and commitment, null for unbound, and whether two machines named it) and what the list of key
+  records said of the accounts (`keyRecords`: the block it was read to, the accounts, the height each was last listed at,
+  its key's commitment and whether this wallet makes it); a loopback node's key states are in `chrome.storage.session` (`keyStatesLocal`).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.

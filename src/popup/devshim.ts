@@ -64,6 +64,7 @@ function dispatch(w: Wallet, spends: { held: ReadonlySet<string>; copy: Readonly
     case "defaultsNotice": return null;
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
+    case "keysElsewhere": return w.keysElsewhere(args[0]);
     case "bindingView": return w.bindingView();
     case "keyRecordCheck": return w.keyRecord(args[0], args[1], false);
     case "keyRecord": return w.keyRecord(args[0], args[1], true);

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The wallet says when one of its accounts, open or not, was upgraded somewhere else, that is, given a new key its
+  recovery phrase does not make: under the balance, and above the address in Receive. It finds them in the network's
+  public list of key records, which it reads whole, and asks for an account's key only when the list names it.
 - The purchase check keeps at most 64 MiB of the blocks it reads, and none that hold payments alone; a block it needs
   again is read again. Before, it kept all 224 whole, so a stretch of full blocks could exhaust the wallet's memory.
 - When both of Cairn's servers refuse a payment for their node's price and your own server is asked next, it has its own

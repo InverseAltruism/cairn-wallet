@@ -46,8 +46,11 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   Once the network names the height new keys count from: each time the wallet's main screen is shown, with each
   payment from the fork height on, when you add a new key (as you continue and again when you add it), and once more
   after a payment the network refuses because the account has a new key, the open account's address in two requests
-  for its new key (to its node and to its block explorer), as `cairn-substrate.com` gets them too. With a node on your computer as the RPC, neither
-  server gets these requests; only your node does.
+  for its new key (to its node and to its block explorer), as `cairn-substrate.com` gets them too. Also when the main screen is
+  shown, at most every 10 minutes: the network's public list of new keys, a request that carries nothing of yours, and
+  for each of your accounts that is in that list the same two requests with its address, once after each change there,
+  or each time while this wallet does not have its key. With a node on your computer as the RPC, neither
+  server gets these requests; only your node does, for each account.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
   the same operator under another domain; its requests reach another host of the same operator first, which ends the
   encrypted connection and passes them on. It gets the names you look up, as the other two servers do; each time you

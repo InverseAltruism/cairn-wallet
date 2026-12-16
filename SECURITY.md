@@ -815,6 +815,13 @@ before H, a server that answers a tip at or above H - 1 makes an address with a 
 honest servers refuse it, the transaction pays the recipient the user chose, and it becomes valid from H, so that
 server holds a payment it can submit then.
 
+The accounts upgraded elsewhere (`src/core/keyrecords.ts`). The wallet reads the network's whole list of key records
+from the main host and clarvis, so that reading names none of its addresses. Only an account the list names is then
+asked for by its address, as the key state above is: one whose key the wallet makes once after each new record, one
+upgraded elsewhere at each reading, so a server can see that the listed accounts are asked for from one connection. The
+line is a notice and stops nothing. One of the two servers is enough to have an account asked for; the two, which share
+an operator, can hide a record together, and then the account reads as not upgraded until a payment is refused.
+
 The light client reads blocks by the same H (`src/core/namespv.ts`, `src/core/spvbind.ts`): from H a header's version
 must be 2, a block's coinbase must carry the signature root of its transactions, and a record whose first input is in
 the new form takes its author from the coin it spends. A record whose first input is in the old form is credited to

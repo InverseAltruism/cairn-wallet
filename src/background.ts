@@ -242,6 +242,8 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "send": return wallet.send(args[0], args[1], args[2], args[3], args[4]); // args[3] = expectSigner (A1 popup snapshot), args[4] = the name
     // popup-only coin maintenance (deliberately NOT in DAPP_METHODS; a dApp must not restructure the user's coins)
     case "consolidate": return wallet.consolidate(args[0]);
+    // the accounts given a new key this wallet cannot make (keyrecords.ts), popup-only, READ_ONLY
+    case "keysElsewhere": return wallet.keysElsewhere(args[0]);
     // the account's new key (binding.ts), popup-only (never in DAPP_METHODS): the view (READ_ONLY), the checks before
     // [Add key], and the record itself; args: the account the popup shows, the user's second clicks
     case "bindingView": return wallet.bindingView();
@@ -489,7 +491,7 @@ const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd"
 // defeating the 15-min idle lock (WL-1/R19). Genuine user actions (unlock/send/propose/…)
 // still touch(). The DENY-list is intentionally conservative; anything NOT listed here
 // (i.e. any write/sign/settings method) keeps extending the unlock as before.
-const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "notMinedBeforeH", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "bindingView"]);
+const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "notMinedBeforeH", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "bindingView", "keysElsewhere"]);
 
 // dApp request → queue for approval and pop a MetaMask-style approval window.
 let approveWinId: number | null = null; // track the approval popup so we can raise it for queued requests

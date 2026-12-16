@@ -4,6 +4,7 @@ import { drawQr } from "./qr/draw.js";
 import { call } from "./popup-bridge.js";
 import { $, copyText } from "./popup-dom.js";
 import { openPanel } from "./popup-panels.js";
+import { paintReceiveElsewhere } from "./popup-elsewhere.js";
 
 // ── Receive: QR + full address in a panel. Re-rendered on open AND on every render() while
 // open (account switches must never leave a previous account's address/QR on screen). The QR
@@ -19,6 +20,7 @@ export async function renderReceive() {
     // Groups of four for comparing by eye; the spans hold no spaces, so textContent (what Copy copies) is the address.
     const addr = String(st.addr || "");
     $("receive-addr").innerHTML = groupedAddr(addr);
+    paintReceiveElsewhere();
     // The name line under the address is written by setIdentity (popup-assets.ts), never copied from the header.
     if (!st.addr || !canvas) throw new Error("no address");
     drawQr(canvas, st.addr);

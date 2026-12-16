@@ -173,6 +173,9 @@ export class Bindings {
   /** Forgets the kept records and stops every write begun before it; the caller deletes the stored key. */
   clear(): void { this.gen++; this.kept = new Map(); }
 
+  /** The commitment of the key record this wallet made for `addr` and keeps, or null. */
+  commitmentOf(addr: string): string | null { return this.kept.get(addr.toLowerCase())?.commitment ?? null; }
+
   /** What the popup shows for `acct`: the key state the popup's open read, and, while H is named, the spend height
    *  (one `/tip` read per call). */
   async view(acct: Pick<BindAccount, "addr" | "imported">): Promise<BindingView> {

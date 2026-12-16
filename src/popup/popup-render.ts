@@ -16,6 +16,7 @@ import { renderSealed } from "./popup-publish.js";
 import { renderReceive } from "./popup-receive.js";
 import { renderNetworkSettings, showRpcMoved } from "./popup-settings.js";
 import { afterPrewarm, paintBinding } from "./popup-binding.js";
+import { paintElsewhere } from "./popup-elsewhere.js";
 
 export async function render() {
   const st = await call("status");
@@ -40,7 +41,7 @@ export async function render() {
   // The new key's lines after the prewarm, which starts the key state read they wait for.
   const warm = refreshBalance().then(() => call("prewarmSpv"));
   afterPrewarm(warm);
-  void warm.then(() => Promise.all([paintHostsNote(), paintBinding()])).catch(() => { /* best-effort */ });
+  void warm.then(() => Promise.all([paintHostsNote(), paintBinding(), paintElsewhere()])).catch(() => { /* best-effort */ });
   renderAssets();
   renderPending();
   void renderAgain();
