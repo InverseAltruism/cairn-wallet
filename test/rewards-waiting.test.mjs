@@ -7,6 +7,7 @@
 //   (2) the real popup.ts: the line with its amount, beside the balance and not before it; none for 0 or an unanswered
 //       read; gone at once at an account switch, and the old account's late answer does not paint.
 // Run: npx tsx test/rewards-waiting.test.mjs   (offline)
+// routes the second host itself (no submit: each read is checked for the host it went to)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
 import { Wallet } from "../src/core/wallet.ts";

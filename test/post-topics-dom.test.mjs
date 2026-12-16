@@ -2,6 +2,7 @@
 // served topics in the served order, at most 100 of them, the new-category entry last; the built-in ones when the server
 // does not answer within four seconds or answers with something else.
 // Run: npx tsx test/post-topics-dom.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
 
