@@ -28,12 +28,13 @@
 import { checker } from "./helpers/check.mjs";
 import { serveFixture, memStore, legacyOf, records, hashOf, headerOf, forge, rehash, FIX_TOP, FIX_ANCHORS, NEWEST } from "./helpers/spvfixture.mjs";
 import { liveSpvSource, flushSpvStoreWrites, syncPages, SPV_CHECKPOINTS } from "../src/core/namespv.ts";
-import { parsePin, walkToPin, latestTimeHolds } from "../src/core/spvpin.ts";
+import { parsePin, pinOf, walkToPin, latestTimeHolds } from "../src/core/spvpin.ts";
 import { SPV_ANCHORS } from "../src/core/spvanchors.ts";
 import { createHash } from "node:crypto";
 import { LightClient, deserializeHeader, serializeHeader } from "../src/vendor/cairnx-spv.js";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
+import { RELEASE_H } from "../src/core/forkrules.ts";
 
 const { check, done } = checker("session pin: a worker restart walks the stored suffix to the pin");
 const API = "http://127.0.0.1:1";
@@ -88,7 +89,7 @@ async function firstSession(tip = FIX_TOP, anchors = FIX_ANCHORS) {
 console.log("1. the pin is written after a full restore, and a restart restores by the walk:");
 {
   const { st, pin } = await firstSession();
-  check(`the pin is the verified tip (${pin.value?.tip}), its hash and the anchor it counts from`, pin.value?.v === 1 && pin.value.tip === FIX_TOP && pin.value.hash === hashOf(FIX_TOP) && pin.value.newest === NEWEST);
+  check(`the pin is the verified tip (${pin.value?.tip}), its hash and the anchor it counts from`, pin.value?.v === 2 && pin.value.h === RELEASE_H && pin.value.tip === FIX_TOP && pin.value.hash === hashOf(FIX_TOP) && pin.value.newest === NEWEST);
   check("  its work is the vendored chainwork from the anchor seed", pin.value?.work === await workAt(FIX_TOP));
   reset();
   const { out: { src, p, error }, path } = await restorePath(() => restart(opts(st, pin)));
@@ -178,7 +179,7 @@ console.log("5. a release checkpoint between the anchor and the pin runs the ful
 console.log("6. headers stored above the pin are restored with every check:");
 {
   const { st } = await firstSession();
-  const pin = slot({ v: 1, newest: NEWEST, tip: 115000, hash: hashOf(115000), work: await workAt(115000) });
+  const pin = slot(pinOf({ newest: NEWEST, tip: 115000, hash: hashOf(115000), work: await workAt(115000) }, RELEASE_H));
   reset();
   const { src, p } = await restart(opts(st, pin));
   check(`a pin below the stored tip restores the rest from the store: tip ${p.verifiedTip}, zero requests (${net.log.length})`, p.verifiedTip === FIX_TOP && net.log.length === 0 && !!src && (await src.hashAt(115100)) === hashOf(115100));
@@ -186,7 +187,7 @@ console.log("6. headers stored above the pin are restored with every check:");
   chunk[at + 40] ^= 1;
   st.chunks.set(k, chunk);
   reset();
-  const { src: src2, p: p2 } = await restart(opts(st, slot({ v: 1, newest: NEWEST, tip: 115000, hash: hashOf(115000), work: await workAt(115000) })));
+  const { src: src2, p: p2 } = await restart(opts(st, slot(pinOf({ newest: NEWEST, tip: 115000, hash: hashOf(115000), work: await workAt(115000) }, RELEASE_H))));
   check(`  a changed record above the pin stops the restore there and is refetched (${net.log.join(" ")})`, p2.verifiedTip === FIX_TOP && net.log.length > 0 && !!src2 && (await src2.merkleAt(115100)) === headerOf(115100).merkle);
 }
 
@@ -246,7 +247,7 @@ console.log("9 and 10. a sync after a pin restore writes the real records and th
 console.log("11. a malformed or unreadable pin runs the full restore:");
 {
   const { st } = await firstSession();
-  for (const [what, value] of [["work not a number", { v: 1, newest: NEWEST, tip: FIX_TOP, hash: hashOf(FIX_TOP), work: "12x" }], ["no version", { newest: NEWEST, tip: FIX_TOP, hash: hashOf(FIX_TOP), work: "1" }], ["a string", "pin"]]) {
+  for (const [what, value] of [["work not a number", pinOf({ newest: NEWEST, tip: FIX_TOP, hash: hashOf(FIX_TOP), work: "12x" }, RELEASE_H)], ["no version", { newest: NEWEST, tip: FIX_TOP, hash: hashOf(FIX_TOP), work: "1" }], ["a string", "pin"]]) {
     reset();
     const { p } = await restart(opts(st, slot(value)));
     check(`${what}: the full restore runs and reaches the tip (${p.verifiedTip})`, p.verifiedTip === FIX_TOP);
@@ -255,7 +256,8 @@ console.log("11. a malformed or unreadable pin runs the full restore:");
   const throwing = { get: async () => { throw new Error("session storage unavailable"); }, set: async () => undefined };
   const { p } = await restart(opts(st, throwing));
   check(`a slot that throws on read: the full restore runs (${p.verifiedTip})`, p.verifiedTip === FIX_TOP);
-  check("parsePin keeps only the five fields", JSON.stringify(parsePin({ v: 1, newest: 1, tip: 2, hash: hashOf(FIX_TOP), work: "7", x: 1 })) === JSON.stringify({ v: 1, newest: 1, tip: 2, hash: hashOf(FIX_TOP), work: "7" }));
+  check("parsePin keeps only the five fields", JSON.stringify(parsePin({ v: 1, newest: 1, tip: 2, hash: hashOf(FIX_TOP), work: "7", x: 1 })) === JSON.stringify({ v: 1, newest: 1, tip: 2, hash: hashOf(FIX_TOP), work: "7" })
+    && JSON.stringify(parsePin({ ...pinOf({ newest: 1, tip: 2, hash: hashOf(FIX_TOP), work: "7" }, RELEASE_H), x: 1 }, RELEASE_H)) === JSON.stringify(pinOf({ newest: 1, tip: 2, hash: hashOf(FIX_TOP), work: "7" }, RELEASE_H)));
 }
 
 console.log("12. the walk yields once per 4,096-record run:");
@@ -290,7 +292,7 @@ console.log("13. the Wallet hands the light client its session storage as the pi
   w.spvBuildForTest = async (o) => { seen = o; return { prepare: async () => ({}) }; };
   w.prewarmSpv();
   await new Promise((r) => setTimeout(r, 0));
-  const pin = { v: 1, newest: NEWEST, tip: FIX_TOP, hash: hashOf(FIX_TOP), work: "1" };
+  const pin = pinOf({ newest: NEWEST, tip: FIX_TOP, hash: hashOf(FIX_TOP), work: "1" }, RELEASE_H);
   await seen?.pin?.set(pin);
   check("spvOpts carries a pin slot over chrome.storage.session key spvPin", JSON.stringify(await session.get("spvPin")) === JSON.stringify(pin) && JSON.stringify(await seen.pin.get()) === JSON.stringify(pin));
   const w2 = new Wallet(memoryStore(), null);

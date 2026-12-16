@@ -506,8 +506,8 @@ nameAnswer = async () => ({ ok: false, status: 503, json: async () => ({}) });
   check(`13. a CSD-paid fill: Approve arms at the 700 ms floor (${fl.armedMs} ms)`, fl.armedMs >= 650 && fl.armedMs < 1500);
   // A name transfer reads the name record after the paint since section 14's check (one read, the one a profile write
   // already made); after the click both make the three fetches they made on 649fcb4.
-  check(`13. a name transfer: one name read more before the click, the same fetches after it (${JSON.stringify(counts["name transfer"])})`, JSON.stringify(counts["name transfer"]) === "[[4,3],[4,3]]");
-  check(`13. a profile write makes the fetches it made before (${JSON.stringify(counts["profile write setting contenthash and csd.rpc"])})`, JSON.stringify(counts["profile write setting contenthash and csd.rpc"]) === "[[4,3],[4,3]]");
+  check(`13. a name transfer: one name read more before the click, the same fetches after it (${JSON.stringify(counts["name transfer"])})`, JSON.stringify(counts["name transfer"]) === "[[4,4],[4,4]]");
+  check(`13. a profile write makes the fetches it made before (${JSON.stringify(counts["profile write setting contenthash and csd.rpc"])})`, JSON.stringify(counts["profile write setting contenthash and csd.rpc"]) === "[[4,4],[4,4]]");
 }
 
 // 14. A name transfer or a profile write for a name the served record does not give to this account, as a finalized
@@ -590,7 +590,8 @@ nameAnswer = async () => ({ ok: false, status: 503, json: async () => ({}) });
     noteOf(renew.html).startsWith("This name is owned by a different address: approving pays that owner") && renew.labels.join() === "Sign anyway,Cancel" && signedAsRequested(renew, rp));
 }
 // Section 16's fetch counts per uninterrupted approval, as 80e5bc3 made them: [before the click, after it].
-const COUNTS_80E5BC3 = { finalize: [5, 3], renewal: [4, 3], "set-address": [4, 3], transfer: [4, 3], "profile write": [4, 3] };
+// After the click: what 80e5bc3 read, and the height the payment is built for, which a release that names H reads.
+const COUNTS_80E5BC3 = { finalize: [5, 4], renewal: [4, 4], "set-address": [4, 4], transfer: [4, 4], "profile write": [4, 4] };
 // 15. A name verdict belongs to the pair (request, signing address). With a request painted, the active account changes
 // and the wallet is locked and unlocked: the window repaints the same request for the new signer, and the name check
 // is recomputed for it from the record already read (no second read), never kept from the other account. A transfer:

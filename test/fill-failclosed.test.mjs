@@ -119,9 +119,11 @@ console.log("\nOffer expiry on the offer-id CSD lane:");
   check(`tip ${n(LAST - 4)}, last live block ${n(LAST)} at tip + 4: signs and submits (${ok25.r?.code ?? "ok"})`, ok25.r?.ok === true && ok25.submits === 1);
   const deflated = await run(H0 - 1_000, LAST - 2);
   check(`a deflated tip (${n(H0 - 1_000)}) with the stored floor at ${n(LAST - 2)}: refused (${deflated.r?.code})`, deflated.r?.ok === false && deflated.r?.code === "FILL_UNSAFE" && deflated.submits === 0);
-  // With no readable tip and no floor the release anchor alone is compared: an offer that expires after it signs.
+  // With no readable tip and no floor the release anchor alone is compared, and an offer that expires after it passes
+  // that check. A release that names H still signs nothing then: which rules the payment is built for is not known.
   const noTip = await run(null);
-  check(`no readable tip and no floor, offer live past the anchor: the fill signs (${noTip.r?.code ?? "ok"})`, noTip.r?.ok === true && noTip.submits === 1);
+  check(`no readable tip and no floor, offer live past the anchor: not refused for its expiry, and nothing signed (${noTip.r?.code ?? "ok"}: ${noTip.r?.error ?? ""})`,
+    noTip.r?.ok === false && noTip.r?.code === "VERIFY_UNAVAILABLE" && /chain's height/.test(noTip.r?.error ?? "") && noTip.submits === 0);
 }
 
 // A served tip below the release anchor with floor 0: an offer anchored at 47,000 (above V22) whose last live block is

@@ -254,7 +254,7 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
-  `KEY_RECORDS_FROM`, null in this release), which no server answer replaces and which
+  `KEY_RECORDS_FROM`, 168,000 and 165,000), which no server answer replaces and which
   replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
   unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its

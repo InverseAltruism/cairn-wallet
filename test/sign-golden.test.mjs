@@ -2,8 +2,9 @@
 // output, an attest and a consolidate submit through the real Wallet, and an offer fill through the engine's fillOffer
 // with the Wallet's spender (the Wallet's fill runs a preflight against the offer service first), from one recovery
 // phrase and one set of coins, hashed. The digests were recorded on the engine before the post-quantum signer
-// (src/core/signer.ts) existed; with no fork height named every spend must still submit those bytes, and the signer
-// adds no request (no `/tip` read while H is null).
+// (src/core/signer.ts) existed. With no fork height named every spend must still submit those bytes, and the signer adds
+// no request (no `/tip` read). With the release's height named and the next block below it, the same bytes, and the
+// height is read.
 // Run: npx tsx test/sign-golden.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { createHash } from "node:crypto";
@@ -12,6 +13,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { mkCoin } from "./_coin.ts";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
+import { ForkRules, RELEASE_H, RELEASE_PAIR } from "../src/core/forkrules.ts";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
 
@@ -44,16 +46,19 @@ try {
     // the Wallet's own spender (its private captureSigner, as fillOffer captures it), with no offer preflight
     fill: [[mkCoin(9e8, 10), mkCoin(2e8, 11)], (w) => node.fillOffer(DEFAULT_RPC, { proposalId: PID, score: 100, confidence: 1, outputs: [{ to: RCPT, value: 10e8 }, { to: RCPT3, value: 1e7 }], fee: 5_000_000 }, w.captureSigner().spender, () => null)],
   };
-  for (const [name, [coins, act]] of Object.entries(runs)) {
+  const eras = [["H null", null], [`H ${RELEASE_H}, the next block below it`, RELEASE_PAIR]];
+  for (const [era, pair] of eras) for (const [name, [coins, act]] of Object.entries(runs)) {
     const s = stub(coins);
-    globalThis.fetch = s.fetch;
-    const w = new Wallet(memoryStore());
+    globalThis.fetch = async (url, init) => (pair && String(url).endsWith("/tip") ? (s.log.push(String(url)), { ok: true, status: 200, json: async () => ({ height: pair.h - 2 }) }) : s.fetch(url, init));
+    const store = memoryStore();
+    const w = new Wallet(store);
+    w.forkRules = new ForkRules(store, { release: pair });
     await w.restore(PHRASE, "super-secret-pw");
     const r = await act(w);
     seen[name] = s.submits.length === 1 ? digest(s.submits[0]) : `submits: ${s.submits.length}`;
-    check(`${name}: signed and submitted once (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits.length === 1);
-    check(`${name}: the submitted body is the recorded one (${seen[name]})`, seen[name] === GOLDEN[name]);
-    check(`${name}: no height read while H is null`, !s.log.some((u) => /\/tip$/.test(u)));
+    check(`${era}: ${name}: signed and submitted once (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits.length === 1);
+    check(`${era}: ${name}: the submitted body is the recorded one (${seen[name]})`, seen[name] === GOLDEN[name]);
+    check(`${era}: ${name}: the height is read only when one is named`, s.log.some((u) => /\/tip$/.test(u)) === (pair !== null));
   }
 } finally {
   globalThis.fetch = origFetch;

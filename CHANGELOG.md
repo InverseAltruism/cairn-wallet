@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The bundled csd-sdk packages name the network's fork height, 168,000, and the height from which key records count,
+  165,000, so the wallet knows both without asking a server. The bytes it signs below the fork height are the ones it
+  signed before (`test/sign-golden.test.mjs`). A payment now always reads the network's height first; when no server
+  gives it, the wallet says so before anything is signed. After the update the headers an earlier version stored are
+  verified once more from the start.
 - The publish runbook says what a rollback from 0.4.0 to 0.3.x does after the fork height (an account with a new key
   cannot spend until 0.4.x is back; nothing moves) and what 0.3.x makes of 0.4.0's stored data.
 - New key: from the fork height the new-key lines show nothing and [Continue] answers that new keys are not offered

@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { serveFixture, memStore, records, hashOf, headerOf, SEAL_NEWEST } from "./helpers/spvfixture.mjs";
+import { RELEASE_H } from "../src/core/forkrules.ts";
 
 const { check, done } = checker("the session pin after a reset belongs to the next vault only");
 const C = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts"; export { sealRecord, checkSeals } from "./src/core/spvseal.ts"; export { LightClient, serializeHeader } from "./src/vendor/cairnx-spv.js"; export { Wallet } from "./src/core/wallet.ts"; export { memoryStore } from "./src/core/storage.ts";', { powList: true });
@@ -47,7 +48,7 @@ const honestWork = (h) => { let w = 0n; for (let x = SEAL_NEWEST - SEED + 1; x <
 
 const net = { tip: X_TIP };
 serveFixture(net);   // the header source serves the real chain throughout
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
+const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST), pqHeight: RELEASE_H };
 const H = 141500;
 const which = (got) => (got === null ? "none" : got === xHash(H) ? "X" : got === hashOf(H) ? "real" : "other");
 

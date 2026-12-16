@@ -70,7 +70,7 @@ import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { ForkRules } from "../src/core/forkrules.ts";
+import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 import { BINDINGS_KEY } from "../src/core/binding.ts";
 import { KEY_STATES_KEY } from "../src/core/keystate.ts";
 import { derivationHolds } from "../src/core/keyrecord.ts";
@@ -80,7 +80,8 @@ import { deriveKey, KIND_ADDRESS, KIND_NEW_ADDRESS } from "../src/vendor/csd-slh
 import { keyCommitment, epochOf } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("the wallet's own key record: offered from a verified K, kept, read back, made again when it expired:");
-const H = 50_000, K = 40_000, PW = "super-secret-pw";
+// The heights of this release: csd-tx signs a key record for no other K (keyRecordTiming).
+const H = RELEASE_H, K = RELEASE_K, PW = "super-secret-pw";
 // A coin of the account the rig restores (a key record spends only the account's own coins).
 const ME = deriveAccount(PHRASE, 0).addr.toLowerCase();
 const coin = (value, vout) => mkCoin(value, vout, {}, ME);

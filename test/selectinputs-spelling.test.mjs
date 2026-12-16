@@ -26,6 +26,7 @@ function mkStub(list, served) {
       stats.submits.push(JSON.parse(init?.body ?? "{}"));
       return { ok: true, status: 200, json: async () => ({ ok: true, txid: "0x" + "aa".repeat(32) }) };
     }
+    if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
     if (u.includes("/utxos/")) {
       const utxos = list();
       return { ok: true, status: 200, json: async () => ({ confirmed_balance: utxos.reduce((s, x) => s + x.value, 0), utxos }) };

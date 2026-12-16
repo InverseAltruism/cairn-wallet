@@ -118,7 +118,7 @@ try {
     route(nodeOf([c], { src: on(c, "horizon") }), nodeOf([c]));
     const r = await w.send(RCPT, 1e8, 1e6);
     check(`(1) one input, a horizon on A1, nothing pending: ${said(r)} by the whole-spend retry on A2 (${reads()})`,
-      r.ok === true && reads() === "A1 list, A1 tx, A1 mined, A2 list, B list, A2 tx");
+      r.ok === true && reads() === "A1 tip, A1 list, A1 tx, A1 mined, A2 list, B list, A2 tx");
     nextMinute();
     const c1 = coin(), c2 = coin();
     route(nodeOf([c1, c2], { src: on(c2, 502) }), nodeOf([c1, c2]));

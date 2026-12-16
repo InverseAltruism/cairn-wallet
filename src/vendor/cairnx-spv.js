@@ -494,8 +494,8 @@ var MAX_BLOCK_BYTES_PQ = 8 * 1024 * 1024;
 var MAX_DOMAIN_BYTES = 128;
 var MAX_URI_BYTES = 512;
 var MAX_U128 = (1n << 128n) - 1n;
-var PQ_HEIGHT = null;
-var KEY_RECORDS_FROM = null;
+var PQ_HEIGHT = 168e3;
+var KEY_RECORDS_FROM = 165e3;
 var SLH_PUB_BYTES = 32;
 var SLH_SIG_BYTES = 7856;
 var SCRIPTSIG_NEW_TAG = 1;
@@ -3851,7 +3851,7 @@ var MAX_FEE_INPUT_FRACTION = 0.1;
 function feeCap(inTotal) {
   return Math.max(MAX_FEE_BACKSTOP, Math.floor(inTotal * MAX_FEE_INPUT_FRACTION));
 }
-function keyRecordTiming(next) {
+function keyRecordTiming(next, keyRecordsFrom = KEY_RECORDS_FROM) {
   const height = next?.height, k = next?.keyRecordsFrom;
   if (!next || !isHeight(height) || !(k === null || isHeight(k)))
     return { ok: false, error: "key record: next.height must be the next block's height and next.keyRecordsFrom a height or null" };
@@ -3859,6 +3859,10 @@ function keyRecordTiming(next) {
     return { ok: false, error: "next.keyRecordsFrom is 0, which no node names (an unnamed height reads as null): a record made now may bind nothing. Nothing was signed." };
   if (k === null)
     return { ok: false, error: "no height that key records count from is named, so a record made now may bind nothing. Nothing was signed." };
+  if (!isKeyRecordsFrom(keyRecordsFrom))
+    return { ok: false, error: `key record: keyRecordsFrom must be a height from 1 to 2^32 - 1 or null, not ${String(keyRecordsFrom)}. Nothing was signed.` };
+  if (keyRecordsFrom !== null && k !== keyRecordsFrom)
+    return { ok: false, error: `next.keyRecordsFrom is ${k} and this build counts key records from block ${keyRecordsFrom}: a record carries only the height this build names. Nothing was signed.` };
   if (!isKeyRecordsFrom(k))
     return { ok: false, error: `next.keyRecordsFrom ${k} does not fit a transaction's 32-bit locktime, which a key record carries it in. Nothing was signed.` };
   if (height <= k)
@@ -5686,12 +5690,13 @@ var FeeUnknownError = class extends Error {
     this.height = height;
   }
 };
-var pqHeightOf = (opts) => {
-  const h = opts.pqHeight === void 0 ? PQ_HEIGHT : opts.pqHeight;
+var pqHeightOf = (opts) => checkedPqHeight(opts.pqHeight === void 0 ? PQ_HEIGHT : opts.pqHeight);
+var checkedPqHeight = (h) => {
   if (!isPqHeight(h)) throw new Error(`resolve: pqHeight ${String(h)} is neither null nor a height above 0`);
   return h;
 };
 function feeVerdict(fee, kind, height, pqHeight) {
+  checkedPqHeight(pqHeight);
   if (fee === void 0) return pqHeight === null || height < pqHeight ? null : "absent";
   if (!isFee(fee)) return "malformed";
   return BigInt(fee) < (kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST) ? "below" : null;
@@ -6327,7 +6332,7 @@ function nameView(names, name) {
   if (r.lapsed) return { name, state: "lapsed", ...none, owner: n.owner, paidThroughEpoch };
   return { name, state: "held", owner: n.owner, addr: r.addr, profile: { ...n.profile }, paidThroughEpoch };
 }
-var CAIRNX_CORE_VERSION = "0.2.18";
+var CAIRNX_CORE_VERSION = "0.2.20";
 var GATE_HEIGHTS = Object.freeze({
   ACTIVATION_HEIGHT,
   V11_HEIGHT,
@@ -6897,6 +6902,7 @@ export {
   feeCap,
   feeFromSources,
   feeOfTx,
+  feeVerdict,
   fillEndorsement,
   fillIsSafe,
   fillOutputPlan,

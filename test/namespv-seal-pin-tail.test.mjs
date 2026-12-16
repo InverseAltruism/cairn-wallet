@@ -9,6 +9,8 @@ import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { serveFixture, memStore, records, hashOf, SEAL_ANCHORS, SEAL_NEWEST, SEAL_TOP } from "./helpers/spvfixture.mjs";
 import { deserializeHeader } from "../src/vendor/cairnx-spv.js";
+import { RELEASE_H } from "../src/core/forkrules.ts";
+import { pinOf } from "../src/core/spvpin.ts";
 
 const t = checker("seal restore with a session pin above the next sealable top (table cut to 131,071)");
 const C = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts"; export { sealKeyGetter, sealRecord, checkSeals } from "./src/core/spvseal.ts"; export { importKeyRaw } from "./src/core/keystore.ts"; export { LightClient } from "./src/vendor/cairnx-spv.js";');
@@ -17,7 +19,7 @@ const API = "http://127.0.0.1:1";
 const net = { tip: SEAL_TOP };
 serveFixture(net);
 const CH = 4096, SEED = 46;
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
+const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST), pqHeight: RELEASE_H };
 const topOf = (k) => k * CH + CH - 1;
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const workOfBits = (bits) => { const exp = bits >>> 24, mant = BigInt(bits & 0xffffff); const tg = exp <= 3 ? mant >> BigInt(8 * (3 - exp)) : mant << BigInt(8 * (exp - 3)); return (1n << 256n) / (tg + 1n); };
@@ -33,7 +35,7 @@ function store(sealed) {
   st.seals = C.sealRecord(K, TABLE, tops.slice(0, sealed));
   return st;
 }
-const pinAtTip = () => { const s = { value: { v: 1, newest: SEAL_NEWEST, tip: SEAL_TOP, hash: hashOf(SEAL_TOP), work: workAt(SEAL_TOP).toString() }, get: async () => s.value, set: async (p) => { s.value = p; } }; return s; };
+const pinAtTip = () => { const s = { value: pinOf({ newest: SEAL_NEWEST, tip: SEAL_TOP, hash: hashOf(SEAL_TOP), work: workAt(SEAL_TOP).toString() }, RELEASE_H), get: async () => s.value, set: async (p) => { s.value = p; } }; return s; };
 async function restart(st) {
   const orig = C.LightClient.fromRecords, calls = [];
   C.LightClient.fromRecords = function (recs, at, ...rest) { calls.push({ anchor: at.anchorHeight, n: recs.length / 84 }); return orig.call(this, recs, at, ...rest); };

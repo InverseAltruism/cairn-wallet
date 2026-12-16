@@ -12,13 +12,14 @@ import { liveSpvSource, flushSpvStoreWrites } from "../src/core/namespv.ts";
 import { checkSeals, sealKeyGetter, sealRecord } from "../src/core/spvseal.ts";
 import { importKeyRaw } from "../src/core/keystore.ts";
 import { deserializeHeader, verifyLinkedRecords } from "../src/vendor/cairnx-spv.js";
+import { RELEASE_H } from "../src/core/forkrules.ts";
 
 const { check, done } = checker("seal heal: a seal mismatch never refuses and heals without help (invariant 1)");
 const API = "http://127.0.0.1:1";
 const net = { tip: SEAL_TOP };
 serveFixture(net);
 const CH = 4096, SEED = 46, NEWEST_K = 31;
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
+const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST), pqHeight: RELEASE_H };
 const topOf = (k) => k * CH + CH - 1;
 
 // The chainwork at h counted from the light client's seed below the table's newest entry, computed here from the

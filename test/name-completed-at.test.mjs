@@ -14,11 +14,13 @@ import "./helpers/backup-host.mjs";
 import { verifyNameUnion } from "../src/core/namespv.ts";
 import { resolveName } from "../src/core/names.ts";
 import { SPV_NEWEST_HEIGHT } from "../src/core/spvnewest.ts";
-import { buildNameClaim, buildNameSet, buildNameXfer, addrFromPriv, proposeTx, world, source, feeOut, pick, mkFetch } from "./_spvrig.ts";
+import { buildNameClaim, buildNameSet, buildNameXfer, addrFromPriv, proposeTx, world, source as rigSource, feeOut, pick, mkFetch } from "./_spvrig.ts";
 import { nameCommit, nameCommitRecord, nameFinalize, REG_COMMIT_MAX_BLOCKS, expiredClaimFee, epochOf } from "../src/vendor/cairnx-spv.js";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== the height that completed a name's holding ===");
+// These worlds lie far above the fork height and their blocks have the form from before it, so their source names no H.
+const source = (...args) => ({ ...rigSource(...args), pqHeight: null });
 const keyA = "0x" + "11".repeat(32), keyB = "0x" + "22".repeat(32);
 const A = addrFromPriv(keyA).toLowerCase(), B = addrFromPriv(keyB).toLowerCase();
 const TARGET = "0x" + "cd".repeat(20);

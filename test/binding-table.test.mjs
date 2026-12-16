@@ -27,14 +27,16 @@ import { memoryStore } from "../src/core/storage.ts";
 import { deriveAccount, seedOf } from "../src/core/account.ts";
 import { deriveKey, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { epochOf, keyCommitment } from "../src/vendor/cairnx-spv.js";
+import { RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 
 const { check, done } = checker("the new key: one decision for the view and the run, over every row:");
-const H = 50_000, K = 40_000;
+// The heights of this release: csd-tx signs a key record for no other K (keyRecordTiming).
+const H = RELEASE_H, K = RELEASE_K;
 const SEED = seedOf(PHRASE), ADDR = deriveAccount(PHRASE, 0).addr.toLowerCase();
 const MINE = keyCommitment("0x" + bytesToHex(deriveKey(SEED, { kind: KIND_ADDRESS, address: hexToBytes(ADDR.slice(2)), generation: 0 }).publicKey)).toLowerCase();
 const OTHER = "0x" + "0c".repeat(32), OWN_TX = "0x" + "a1".repeat(32), OTHER_TX = "0x" + "b2".repeat(32);
 // The mid tip and the tip 6 below it fall in two epochs, so a record live by the key read is expired by the verified tip.
-const TIPS = { "K-1": K - 1, K, mid: 45_002, "H-2": H - 2, "H-1": H - 1, "H+720": H + 720 };
+const TIPS = { "K-1": K - 1, K, mid: 166_502, "H-2": H - 2, "H-1": H - 1, "H+720": H + 720 };
 const KEYS = ["none", "own1", "own2", "own5", "own6", "own7", "other", "disputed"];
 const PENDING = ["none", "own-first", "own-second", "other"];
 const KEPT = ["none", "sent", "unclear", "expired", "done"];

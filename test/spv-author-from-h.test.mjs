@@ -1,9 +1,10 @@
 // A record's author from H (cairn docs/Plans/94 section 3.2): the owner of the coin input 0 spends, through csd-crypto
 // recordAuthor with the block's height and H. Below H, or while H is null, the owner's 99-byte signature is still
 // required, so a record that carries anything else there is one whose body a host altered.
-//   (1) the release names no height: forkrules.ts RELEASE_H is null, and a production source (no pqHeight) applies it.
+//   (1) a production source (no pqHeight) applies the release's height, forkrules.ts RELEASE_H.
 //   (2) bindSigner: a record whose input 0 carries a 7,889-byte new-form area and spends A's coin is A's from H; below
-//       H, with H null and on a production source, the same record has no author and is an altered body.
+//       H, with H null and on a production source below the release's H, the same record has no author and is an
+//       altered body.
 //   (3) an old-form input 0 is checked at every height (csd-crypto recordAuthor): a body re-signed by another key is
 //       not-owner, an altered body, from H as below it; only a new-form area takes the coin alone, and from H the
 //       single byte 01 and a tag-02 area of the new form's length name nobody.
@@ -42,9 +43,9 @@ const reader = (pqHeight) => ({ ...(pqHeight === undefined ? {} : { pqHeight }),
 const withSig = (tx, scriptSig) => ({ ...tx, inputs: tx.inputs.map((i, n) => (n === 0 ? { ...i, scriptSig } : i)) });
 
 // (1)
-check(`(1) the release names no height (RELEASE_H ${RELEASE_H})`, RELEASE_H === null);
-check("(1) a production source (no pqHeight) takes the record's author from its signature at any height",
-  !coinAloneAt(reader(), 0) && !coinAloneAt(reader(), 10_000_000) && coinAloneAt(reader(H), H) && !coinAloneAt(reader(H), H - 1));
+check(`(1) the release names H ${RELEASE_H}`, RELEASE_H === 168_000);
+check("(1) a production source (no pqHeight) takes the record's author from its signature below the release's H and from the coin at it",
+  !coinAloneAt(reader(), 0) && !coinAloneAt(reader(), RELEASE_H - 1) && coinAloneAt(reader(), RELEASE_H) && !coinAloneAt(reader(null), 10_000_000) && coinAloneAt(reader(H), H) && !coinAloneAt(reader(H), H - 1));
 
 // (2)
 const honest = rpcTxToTx(proposeTx({ ...pick(offer({ give: { ticker: "AAA", amount: "10" }, want: { value: "5000000" } })), priv: keyA, expiresEpoch: 9e9 }));
@@ -54,7 +55,7 @@ for (const at of [H, H + 10]) {
   const b = await bindSigner(newForm, reader(H), at);
   check(`(2) from H (height ${at}): the new-form record spending A's coin is A's, and no altered body (${JSON.stringify(b)})`, b.ok && b.signer === A && !bodyAltered(newForm, b));
 }
-for (const [label, r, at] of [["below H", reader(H), H - 1], ["H null", reader(null), H], ["a production source", reader(), H]]) {
+for (const [label, r, at] of [["below H", reader(H), H - 1], ["H null", reader(null), H], ["a production source below the release's H", reader(), RELEASE_H - 1]]) {
   const b = await bindSigner(newForm, r, at);
   check(`(2) ${label}: the same record has no author and is an altered body (${JSON.stringify(b)})`, !b.ok && b.kind === "unsigned" && bodyAltered(newForm, b));
 }

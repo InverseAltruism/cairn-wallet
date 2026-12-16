@@ -39,7 +39,7 @@ import { checkSeals, sealKeyGetter, sealRecord, noSeals } from "../src/core/spvs
 import { parsePin, pinOf } from "../src/core/spvpin.ts";
 import { bindBlock } from "../src/core/spvbind.ts";
 import { importKeyRaw } from "../src/core/keystore.ts";
-import { FORK_RULES_KEY } from "../src/core/forkrules.ts";
+import { ForkRules, FORK_RULES_KEY } from "../src/core/forkrules.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { LightClient } from "../src/vendor/cairnx-spv.js";
@@ -67,6 +67,7 @@ console.log("(1) from a server H, an old-form record is checked against its sign
   const store = memoryStore();
   await store.set(FORK_RULES_KEY, { v: 1, h: HS, k: HS });   // as two of Cairn's machines agreeing write it
   const w = new Wallet(store, memoryStore());
+  w.forkRules = new ForkRules(store, { release: null });   // a release that names no pair takes the kept one
   await w.init();
   let built = null;
   w.spvBuildForTest = async (o) => { built = o; return source(new Map(), 0); };

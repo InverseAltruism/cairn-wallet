@@ -26,6 +26,7 @@ async function sendWith(submit) {
   globalThis.fetch = async (url) => {
     const u = String(url);
     if (u.includes("/tx/submit")) return submit();
+    if (u.endsWith("/tip")) return json(200, { height: 160_000 });
     if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [COIN.coin] });
     const tr = txReply(u, [COIN]); if (tr) return tr;
     return json(404, {});

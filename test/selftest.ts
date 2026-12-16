@@ -8,7 +8,9 @@ import { seal, open, importKeyRaw } from "../src/core/keystore.js";
 import { Wallet, explorerLink } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { send } from "../src/core/node.js";
-import { selectInputs } from "../src/vendor/cairnx-spv.js";
+import { selectInputs as selectAt } from "../src/vendor/cairnx-spv.js";
+// The bare selection under the rules from before H; a release that names H takes no selection without its height.
+const selectInputs = (utxos: any[], need: number, exclude?: ReadonlySet<string>) => selectAt(utxos, need, exclude, undefined, null);
 import { mkCoin, txReply } from "./_coin.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -222,6 +224,7 @@ async function main() {
   const CS = mkCoin(100e8); const COIN = CS.coin;
   const txStub = (submitOk: boolean, fixedTxid?: string) => { let n = 0; return async (url: any) => {
     const u = String(url);
+    if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
     if (u.includes("/utxos/")) return { ok: true, status: 200, json: async () => ({ confirmed_balance: 100e8, utxos: [COIN] }) };
     const tr = txReply(u, [CS]); if (tr) return tr;
     if (u.includes("/tx/submit")) { n++; return { ok: true, status: 200, json: async () => (submitOk ? { ok: true, txid: fixedTxid ?? ("0x" + String(n).padStart(64, "0")) } : { ok: false, err: "rejected" }) }; }
@@ -263,6 +266,7 @@ async function main() {
     w = new Wallet(memoryStore()); await w.create("super-secret-pw");
     (globalThis as any).fetch = (async (url: any) => {
       const u = String(url);
+      if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
       if (u.includes("/utxos/")) return { ok: true, status: 200, json: async () => ({ confirmed_balance: 100e8, utxos: [COIN] }) };
       const tr = txReply(u, [CS]); if (tr) return tr;
       if (u.includes("/tx/submit")) return { ok: true, status: 200, json: async () => ({ ok: false, err: "nope", maybeInflight: true }) };

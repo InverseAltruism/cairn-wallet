@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { memStore, records, hashOf, headerOf, has, row, SEAL_NEWEST, SEAL_TOP } from "./helpers/spvfixture.mjs";
+import { RELEASE_H } from "../src/core/forkrules.ts";
 
 const { check, done } = checker("the reseed: seeds, the bounded background reseed, the adoption");
 const C = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites, BOUNDED_PAGES, RESEED_BOUND, IN_FLIGHT, RESEED_BACKOFF_MS, RESEED_BACKOFF_MAX_MS, BACKGROUND_GAP_MS } from "./src/core/namespv.ts"; export { sealKeyGetter, checkSeals } from "./src/core/spvseal.ts"; export { importKeyRaw } from "./src/core/keystore.ts"; export { LightClient, serializeHeader } from "./src/vendor/cairnx-spv.js";', { powList: true });
@@ -94,7 +95,7 @@ const serve = (chain, tip, extra = {}) => Object.assign(net, { chain, tip, garba
 const vk = await C.importKeyRaw("0a".repeat(32));
 const sealKey = C.sealKeyGetter(() => vk);
 const K = await sealKey();
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
+const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST), pqHeight: RELEASE_H };
 const opts = (st, extra = {}) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, store: async () => st, sealKey, unlocked: () => Promise.resolve(), ...extra });
 const listOf = (st) => C.checkSeals(K, st.seals, TABLE) ?? [];
 async function seeds(fn) {

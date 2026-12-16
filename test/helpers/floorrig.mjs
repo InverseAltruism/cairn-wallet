@@ -6,6 +6,7 @@ import "./backup-host.mjs";
 import { cutTableBundle } from "./cuttable.mjs";
 import { genChain } from "./genchain.mjs";
 import { memStore, records, hashOf, headerOf, row, forge, rehash, SEAL_NEWEST, SEAL_TOP } from "./spvfixture.mjs";
+import { RELEASE_H } from "../../src/core/forkrules.ts";
 export { memStore, records, hashOf, headerOf, row, forge, rehash, SEAL_NEWEST, SEAL_TOP, genChain, cutTableBundle };
 
 export const C = await cutTableBundle([
@@ -57,7 +58,7 @@ let currentVk = vk;
 export const setVk = (k) => { currentVk = k; };
 export const sealKey = C.sealKeyGetter(() => currentVk);
 const K = await sealKey();
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
+const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST), pqHeight: RELEASE_H };
 export const opts = (st, extra = {}) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, store: async () => st, sealKey, unlocked: () => Promise.resolve(), ...extra });
 export const listOf = (st) => (C.checkSeals(K, st.seals, TABLE) ?? []).map((e) => e.k).join(",");
 // The floor and the block it rests on (namespv.ts FloorRest), as the Wallet's two local keys; `failGets` and

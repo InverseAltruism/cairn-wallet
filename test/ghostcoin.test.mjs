@@ -27,6 +27,7 @@ function mkStub({ coins, served, overrides = {} }) {
   const stats = { tx: 0, txByIds: {}, submits: [] };
   const stub = async (url) => {
     const u = String(url);
+    if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
     if (u.includes("/utxos/")) {
       return { ok: true, status: 200, json: async () => ({ confirmed_balance: coins.reduce((s, c) => s + c.coin.value, 0), utxos: coins.map((c) => c.coin) }) };
     }
@@ -139,11 +140,11 @@ try {
     const u = (txid, value) => ({ txid, vout: 0, value, confirmations: 5 });
     const A = "0x" + "aa".repeat(32), B = "0x" + "bb".repeat(32);
     const pool = [u(A, 5e8), u(B, 5e8)];
-    const selAll = selectInputs(pool, 4e8);
+    const selAll = selectInputs(pool, 4e8, undefined, undefined, null);
     check("selectInputs 2-arg unchanged (largest-first pick)", !!selAll && selAll.inputs.length === 1);
-    const sel = selectInputs(pool, 4e8, new Set([`${A}:0`]));
+    const sel = selectInputs(pool, 4e8, new Set([`${A}:0`]), undefined, null);
     check("excluded outpoint never selected", !!sel && sel.inputs.length === 1 && sel.inputs[0].txid === B);
-    check("exclusion can exhaust the pool", selectInputs(pool, 4e8, new Set([`${A}:0`, `${B}:0`])) === null);
+    check("exclusion can exhaust the pool", selectInputs(pool, 4e8, new Set([`${A}:0`, `${B}:0`]), undefined, null) === null);
   }
 
   // ── 8. session ghost cache: an immediate retry pre-excludes the known ghost (0 refetches) ──

@@ -14,13 +14,15 @@ import { DB_VERSION } from "../src/core/headerstore.ts";
 import { LightClient, deserializeHeader } from "../src/vendor/cairnx-spv.js";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
+import { RELEASE_H } from "../src/core/forkrules.ts";
+import { pinOf } from "../src/core/spvpin.ts";
 
 const { check, done } = checker("sealed restore: reads, work, the locked wait, stale lists, wiring");
 const API = "http://127.0.0.1:1";
 const net = { tip: SEAL_TOP };
 serveFixture(net);
 const CH = 4096, SEED = 46, NEWEST_K = 31;
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
+const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST), pqHeight: RELEASE_H };
 const topOf = (k) => k * CH + CH - 1;
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -106,7 +108,7 @@ console.log("2. the work in a seal counts from the seed below the table's newest
   // A worker restart in the same session with its pin at 143,000, above seal 33 (the walk from 139,263 crosses no
   // table entry): the client is seeded at the pin, and the pin it writes at the tip carries the work counted here.
   const st3 = honestStore();
-  pinSlot.value = { v: 1, newest: SEAL_NEWEST, tip: 143000, hash: hashOf(143000), work: workAt(143000).toString() };
+  pinSlot.value = pinOf({ newest: SEAL_NEWEST, tip: 143000, hash: hashOf(143000), work: workAt(143000).toString() }, RELEASE_H);
   const { calls } = await seeds(async () => { const s3 = await liveSpvSource(opts(st3, { pin: pinSlot })); await s3.prepare(SEAL_TOP - 12); });
   check(`pin-seeded client (seeded at ${calls.map((c) => c.anchor).join(",")}): the pin it writes at ${pinSlot.value?.tip} carries the work counted here`,
     calls.some((c) => c.anchor === 143000 && c.first === 143000 - SEED + 1) && pinSlot.value?.tip === SEAL_TOP && BigInt(pinSlot.value.work) === workAt(SEAL_TOP));
@@ -374,7 +376,7 @@ console.log("9. a pin exactly at the sealed top:");
 {
   // A pin 0 above the restore's base is not walked: the restore seeds at the seal.
   const st3 = honestStore();
-  const pinSlot = { value: { v: 1, newest: SEAL_NEWEST, tip: topOf(33), hash: hashOf(topOf(33)), work: workAt(topOf(33)).toString() }, get: async () => pinSlot.value, set: async (p) => { pinSlot.value = p; } };
+  const pinSlot = { value: pinOf({ newest: SEAL_NEWEST, tip: topOf(33), hash: hashOf(topOf(33)), work: workAt(topOf(33)).toString() }, RELEASE_H), get: async () => pinSlot.value, set: async (p) => { pinSlot.value = p; } };
   const { out: s3, calls: c3 } = await seeds(async () => { const s = await liveSpvSource(opts(st3, { pin: pinSlot })); await s.prepare(SEAL_TOP - 12); return s; });
   check(`one client seeded at the seal (${c3.map((c) => `${c.anchor}/${c.n}`).join(",")}), honest headers`, c3.length === 1 && c3[0].anchor === topOf(33) && (await s3.hashAt(topOf(33))) === hashOf(topOf(33)) && (await s3.hashAt(SEAL_TOP)) === hashOf(SEAL_TOP));
 }

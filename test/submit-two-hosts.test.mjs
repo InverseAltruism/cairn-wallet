@@ -67,6 +67,7 @@ globalThis.fetch = async (url, init) => {
   const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(B_RPC + "/") ? "b" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
   if (u.endsWith("/tx/submit")) { submits.push({ host, body: init.body, t: realNow() }); return answer(plan[host === "b" ? (plan.b ? "b" : "backup") : host], init); }
   if (host === "backup" || host === "b") throw new TypeError("reads stay on the main host in this file");
+  if (u.endsWith("/tip")) return json(200, { height: 160_000 });
   if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [COIN.coin] });
   return txReply(u, [COIN]) ?? json(404, {});
 };

@@ -26,6 +26,7 @@ const seller = addrFromPriv(sellerKey).toLowerCase(), ME = addrFromPriv(meKey).t
 
 function fillSource(blocks, tip) {
   return {
+    pqHeight: null,   // these blocks lie above the fork height in the form from before it
     async prepare() { return { verifiedTip: tip, nodeTip: tip }; },
     async blockAt(height) {
       const txs = blocks.get(height) ?? [FILLER];
@@ -45,7 +46,7 @@ async function both(name, expires, renewals, base = B) {
   const loid = ctxid(rpcTxToTx(offTx)).toLowerCase(), fid = ctxid(rpcTxToTx(fcTx)).toLowerCase();
   const blocks = new Map([[OFFER_AT, [offTx]], [FC_AT, [fcTx]]]);
   const io = await liveFillSpvSource({ rpcBase: "http://x", headersBase: "http://x", spvSource: fillSource(blocks, TIP), hints: { offerId: loid, fclaimTxid: fid, me: ME, offerHeight: OFFER_AT } });
-  const wallet = await verifyFillSpv(loid, fid, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant, pay: V });
+  const wallet = await verifyFillSpv(loid, fid, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant, pay: V, pqHeight: io.pqHeight });
   let n = 0;
   const id = () => "0x" + (++n).toString(16).padStart(64, "0");
   const reg = nameClaim({ name }), ren = nameRenew({ name });
@@ -55,7 +56,7 @@ async function both(name, expires, renewals, base = B) {
     { kind: "propose", id: loid, proposer: seller, uri: offRec.uri, payloadHash: offRec.payloadHash, expiresEpoch: expires, height: OFFER_AT, pos: 0, paidTo: {} },
     { kind: "propose", id: fid, proposer: ME, uri: fclaim({ offer: loid }).uri, payloadHash: fclaim({ offer: loid }).payloadHash, expiresEpoch: epochOf(FC_AT) + 2, height: FC_AT, pos: 0, paidTo: {} },
   ];
-  const full = resolve(events, { tip: TIP });
+  const full = resolve(events, TIP, { pqHeight: null });
   const codes = (full.log ?? full.events ?? []).filter?.((e) => [loid, fid].includes(String(e.id ?? e.txid).toLowerCase())).map((e) => e.code) ?? [];
   return { wallet, full, codes, loid, fid };
 }
