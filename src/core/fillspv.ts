@@ -108,6 +108,32 @@ export async function mapPool<T>(items: readonly T[], limit: number, fn: (item: 
 
 export interface FillSpvHints { offerId: string; fclaimTxid: string; me: string; offerHeight: number; }
 
+/** The bytes of bound blocks a fill check keeps at once. 2 MiB blocks are about 4 MiB each in hex. */
+export const BLOCK_MEMO_BYTES = 64 * 1024 * 1024;
+/** What a bound block holds in memory, near enough for the cap: its strings, and a fixed size for each object. */
+const boundBytes = (b: Bound): number => b.rebuilt.reduce((n, tx) => n + 300
+  + tx.inputs.reduce((m, i) => m + 250 + String(i.scriptSig ?? "").length, 0) + tx.outputs.length * 150
+  + (tx.app?.type === "Propose" ? String(tx.app.uri).length + String(tx.app.domain).length : 0), 0);
+
+/** A record of a bound block the scan reads: the offer, an ocancel or fclaim of the cairnx domain, or an attest. */
+type BlockRecord = { id: string; pos: number; app:
+  | { type: "Propose"; rec: { t?: string; offer?: string; ticker?: string; name?: string }; uri: string; payloadHash: string; expiresEpoch: number }
+  | { type: "Attest"; proposalId: string } };
+function recordsOf(h: number, { ids, rebuilt }: Bound, offerId: string): BlockRecord[] {
+  const out: BlockRecord[] = [];
+  for (const [pos, { app }] of rebuilt.entries()) {
+    if (!app || app.type === "None") continue;
+    const bid = ids[pos];
+    if (bid === undefined) throw new Error(`block ${h}: no txid for body ${pos}`);   // ids is rebuilt.map(ctxid)
+    const id = bid.toLowerCase();
+    if (app.type !== "Propose") { out.push({ id, pos, app: { type: "Attest", proposalId: String(app.proposalId).toLowerCase() } }); continue; }
+    const rec = id === offerId ? {} : app.domain === DOMAIN ? parseRecord(app.uri, String(app.payloadHash)) as { t?: string } | null : null;
+    if (rec && (id === offerId || rec.t === "ocancel" || rec.t === "fclaim"))
+      out.push({ id, pos, app: { type: "Propose", rec, uri: app.uri, payloadHash: String(app.payloadHash), expiresEpoch: Number(app.expiresEpoch) } });
+  }
+  return out;
+}
+
 /**
  * Build the live FillSpvIo over the wallet's PoW light client. Fails CLOSED (throws or yields null) on any
  * unverifiable read, so a preflight that awaits it refuses rather than proceeds. `opts.spvSource` injects the
@@ -191,21 +217,32 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   const add = (id: string, h: number) => { const k = id.toLowerCase(); if (!heightOf.has(k)) heightOf.set(k, h); ids.add(k); };
   const markScanned = (id: string, h: number) => { scannedIds.add(id.toLowerCase()); add(id, h); };
 
-  // Per-HEIGHT bind memo (BP4/N11): bindBlock (fetch + merkle-verify a whole block) is the scan's cost. The
-  // scan populates this once per height; proveEventAt and step 3 then reuse those bodies instead of re-fetching,
-  // so no block is bound twice per preflight. A tamper still THROWS (fail-closed) on first bind, verified once.
+  // Per-HEIGHT bind memo (BP4/N11): bindBlock (fetch + merkle-verify a whole block) is the scan's cost. The scan keeps
+  // the blocks that hold any record here, not those of payments alone, and proveEventAt reuses those bodies instead of
+  // re-fetching, within BLOCK_MEMO_BYTES: past it the first kept go and are bound again when asked for, so a window of full blocks
+  // costs reads and not memory (test/fill-holds-v29.test.mjs). A tamper still THROWS (fail-closed) on each bind.
   const blockMemo = new Map<number, Bound>();
-  async function bindBlockMemo(height: number): Promise<Bound> {
-    const hit = blockMemo.get(height);
-    if (hit) return hit;
-    const b = await bindBlockOrThrow(spv, height);
+  let memoBytes = 0;
+  function keepBlock(height: number, b: Bound): void {
+    const old = blockMemo.get(height);
+    if (old) { memoBytes -= boundBytes(old); blockMemo.delete(height); }
     blockMemo.set(height, b);
-    return b;
+    memoBytes += boundBytes(b);
+    for (const [h, x] of blockMemo) { if (memoBytes <= BLOCK_MEMO_BYTES || h === height) break; memoBytes -= boundBytes(x); blockMemo.delete(h); } // MUTATE_MEMO_BYTES
+  }
+  const binding = new Map<number, Promise<Bound>>();   // reads that run at once for one block share one
+  async function bindBlockMemo(height: number): Promise<Bound> {
+    const hit = blockMemo.get(height) ?? binding.get(height);
+    if (hit) return hit;
+    const reading = bindBlockOrThrow(spv, height).then((b) => { keepBlock(height, b); return b; }).finally(() => binding.delete(height));
+    binding.set(height, reading);
+    return reading;
   }
 
   const proven = new Map<string, ProvenEvent | null>();   // memoize per id; blockMemo binds each block once
   const boundSigner = new Map<string, string>();         // id -> its prevout-bound author, event or not
   const bodyOf = new Map<string, Tx>();                  // id -> the bound body of its proven event
+  const bodyApp = new Map<string, Tx["app"]>();          // id -> the app of its bound body, event or not
   const unread = new Set<string>();                      // ids whose input 0 source no host served
   async function proveEventAt(id: string, height: number): Promise<ProvenEvent | null> {
     const k = id.toLowerCase();
@@ -223,13 +260,14 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
       // altered it), and the scan goes on with that body.
       if (bodyAltered(tx, author)) {
         const again = await bindBlockOrThrow(spv, height, [k]);
-        blockMemo.set(height, again);
+        keepBlock(height, again);
         ({ ids: bids, rebuilt } = again);
         pos = bids.findIndex((x) => x.toLowerCase() === k);
         tx = rebuilt[pos]; bid = bids[pos];
         if (!tx || bid === undefined) throw new Error(`block ${height}: no rebuilt body for ${k}`);
         author = again.signers.get(k) ?? await bindSigner(tx, spv, height);
       }
+      if (k === offerId) bodyApp.set(k, tx.app);
       if (author.ok) boundSigner.set(k, author.signer);
       else if (author.kind === "no-prevout") unread.add(k);
       const base = author.ok ? toChainEvent(tx, bid, height, pos, author.signer) : null;
@@ -274,15 +312,15 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // to its PoW-verified merkle root inside bindBlock, and the RESULTS are then processed STRICTLY in ascending
   // height order below, so the first-set semantics (heightOf/markScanned) and every buffer are byte-identical to
   // the old sequential walk. A tamper throws inside a worker and rejects the pool -> the preflight fails closed.
-  await mapPool(heights, SCAN_POOL, async (h) => { await bindBlockMemo(h); });
+  const found = new Map<number, BlockRecord[]>();
+  await mapPool(heights, SCAN_POOL, async (h) => {
+    const b = await bindBlockOrThrow(spv, h);
+    found.set(h, recordsOf(h, b, offerId));
+    if (b.rebuilt.some((tx) => tx.app && tx.app.type !== "None")) keepBlock(h, b); // MUTATE_KEEP_PAYMENTS
+  });
+  const posOf = new Map<string, number>();
   for (const h of heights) {
-    const { ids: bids, rebuilt } = blockMemo.get(h)!;   // populated by the pool above; present or the pool threw
-    for (const [pos, tx] of rebuilt.entries()) {
-      const app = tx.app;
-      if (!app || app.type === "None") continue;
-      const bid = bids[pos];
-      if (bid === undefined) throw new Error(`block ${h}: no txid for body ${pos}`);   // bids is rebuilt.map(ctxid)
-      const id = bid.toLowerCase();
+    for (const { id, pos, app } of found.get(h)!) {   // populated by the pool above; present or the pool threw
       if (app.type === "Propose") {
         if (id === offerId) { markScanned(id, h); continue; }   // the offer, if it anchored in-window
         // F8 (wallet-vs-site parity): only cairnx-domain Proposes bind the resolver's replay, mirroring the site
@@ -290,9 +328,8 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
         // Propose to no event, so collecting a SELLER-signed one whose uri parses as a cairnx ocancel/fclaim would
         // fail the eager authorship check below and refuse an honest, open offer the resolver and the /trade site
         // fill. The offer itself is exempt (the id === offerId continue above), exactly as the site exempts it.
-        if (app.domain !== DOMAIN) continue;
-        const rec = parseRecord(app.uri, String(app.payloadHash)) as { t?: string; offer?: string } | null;
-        if (!rec) continue;
+        // recordsOf leaves the others out, and every record that parses to none.
+        const { rec } = app;
         // F8 (wallet-vs-site divergence fix): an ocancel (bulk offer-cancel-all) is a Propose resolve() ACTS on
         // -- it cancels the seller's matching open offers (resolve.ts). An ocancel landing BEFORE the fclaim grant
         // is a REAL cancellation the replay MUST see (Correction-2 only freezes an ocancel DURING a live hold), so
@@ -300,14 +337,10 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
         // replay (ids) AND eager-auth-bind it (scannedIds), mirroring the site swapguard.js:707. A hostile-INJECTED
         // ocancel cannot false-refuse: resolve() applies it only when o.seller === ocancel.proposer (prevout-bound),
         // so a foreign/forged or wrong-ticker ocancel is simply ignored.
-        if (rec.t === "ocancel") { ocancels.set(id, rec as { ticker?: string; name?: string }); markScanned(id, h); continue; } // MUTATE_OCANCEL_SCAN
-        if (rec.t !== "fclaim") continue;
-        if (String(rec.offer).toLowerCase() === offerId) { laneProposals.add(id); markScanned(id, h); }
-        else otherFclaims.push({ id, height: h, pos, offer: String(rec.offer).toLowerCase(), uri: app.uri, payloadHash: String(app.payloadHash), expiresEpoch: Number(app.expiresEpoch) });
-      } else {
-        const proposalId = String(app.proposalId).toLowerCase();
-        attestBuf.push({ id, height: h, proposalId });
-      }
+        if (rec.t === "ocancel") { ocancels.set(id, rec); markScanned(id, h); continue; } // MUTATE_OCANCEL_SCAN
+        if (String(rec.offer).toLowerCase() === offerId) { laneProposals.add(id); posOf.set(id, pos); markScanned(id, h); }
+        else otherFclaims.push({ id, height: h, pos, offer: String(rec.offer).toLowerCase(), uri: app.uri, payloadHash: app.payloadHash, expiresEpoch: app.expiresEpoch });
+      } else attestBuf.push({ id, height: h, proposalId: app.proposalId });
     }
   }
   // Second pass: keep only the attests (fills / cancels) that reference the offer or a lane fclaim.
@@ -319,7 +352,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // fclaim being filled was not merkle-proven in-window (an inflated hint or a non-mined target).
   if (!scannedIds.has(fclaimTxid)) throw new Error("fill-SPV: the fclaim being filled was not merkle-proven in the scan window");
   const grantHeight = heightOf.get(fclaimTxid)!;
-  const grantPos = blockMemo.get(grantHeight)?.ids.findIndex((x) => x.toLowerCase() === fclaimTxid) ?? -1;
+  const grantPos = posOf.get(fclaimTxid) ?? -1;
   if (grantPos < 0) throw new Error("fill-SPV: the fclaim being filled has no position in its proven block");
 
   // DEFECT-2 fix: authenticate each in-window OTHER-offer fclaim's proposer with the prevout-ownership bind
@@ -371,9 +404,8 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
     // the new form names no curve signer, so every candidate is proven (one coin read) before the resolver is asked.
     const signerIsMe = async (id: string, height: number): Promise<boolean> => {
       if (coinAloneAt(spv, height)) { const ev = await readEventAt(id, height); return ev?.kind === "attest" && ev.attester.toLowerCase() === me; } // MUTATE_FILL_MINE_FROM_H
-      const b = blockMemo.get(height);
-      const pos = b ? b.ids.findIndex((x) => x.toLowerCase() === id) : -1;
-      return pos >= 0 && String(recoverSigner(b!.rebuilt[pos]!) ?? "").toLowerCase() === me;
+      const b = await bindBlockMemo(height), pos = b.ids.findIndex((x) => x.toLowerCase() === id);
+      return pos >= 0 && String(recoverSigner(b.rebuilt[pos]!) ?? "").toLowerCase() === me;
     };
     const provenClosed = async (c: (typeof liveOthers)[number]): Promise<boolean> => {
       const fills: typeof attestBuf = [];
@@ -431,9 +463,7 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // not on the event, and a foreign-domain offer maps to no event at all, so it is refused here by name.
   const offerHeight0 = heightOf.get(offerId)!;
   const offerEv = await feeEventAt(offerId, offerHeight0);
-  const ob = blockMemo.get(offerHeight0);
-  const opos = ob ? ob.ids.findIndex((x) => x.toLowerCase() === offerId) : -1;
-  const offerApp = opos >= 0 ? ob!.rebuilt[opos]?.app : undefined;
+  const offerApp = bodyApp.get(offerId);
   const offerSeller = boundSigner.get(offerId);
   if (!offerApp || offerApp.type !== "Propose" || !offerSeller) throw new Error("fill-SPV: the offer could not be merkle-proven");
   const offerRec = parseRecord(offerApp.uri, String(offerApp.payloadHash)) as OfferRecord | null;

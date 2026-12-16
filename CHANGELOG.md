@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The purchase check keeps at most 64 MiB of the blocks it reads, and none that hold payments alone; a block it needs
+  again is read again. Before, it kept all 224 whole, so a stretch of full blocks could exhaust the wallet's memory.
+- When both of Cairn's servers refuse a payment for their node's price and your own server is asked next, it has its own
+  four seconds to answer. Before, the wait that began with the first refusal could end it early with "may have been sent".
 - From the fork height the purchase check and the name check prove the fee of a record only where that fee can change
   the answer (cairnx-core 0.2.21). Before, every record naming an offer or a name had its fee proven, so a stranger's
   few large records, for under 1 CSD, could keep a buyer from an offer for about 7.5 hours ("try again").

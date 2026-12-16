@@ -439,7 +439,7 @@ const definite = (v: HostVerdict | undefined): boolean => !!v && v.kind !== "unc
  * one the user reviewed and signed. `answers` holds the verdicts known at that moment, in host order. A host that
  * answers later is passed to `onLate` with the whole vector so far: it never changes the outcome. A `send` that
  * rejects counts as that host's unclear answer. Once the main host (`clearsMarks`) has refused, the others get
- * `capMs`: then the outcome is unclear, carrying the main host's refusal, and `capped`.
+ * `capMs`, and the hosts of the price round their own `capMs` from when they are sent it: then the outcome is unclear, carrying the main host's refusal, and `capped`.
  */
 export function submitEach(rpc: string, send: (host: string) => Promise<HostVerdict>, first: First, onLate?: (a: HostAnswer, capped: boolean, all: SubmitVector) => void, capMs = MAIN_REFUSED_WAIT_MS, list: readonly Host[] = hostList()): Promise<{ outcome: SubmitOutcome; answers: HostAnswer[]; capped: boolean }> {
   const own = rpc !== DEFAULT_RPC;
@@ -476,16 +476,17 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
       const outcome = decideSubmit(counted(), verdicts.get(main));
       if (outcome) finish(outcome, false);
     };
+    function startCap(refusal: Extract<HostVerdict, { kind: "refused" }>): void {
+      clearTimeout(cap);
+      cap = setTimeout(() => { if (!decided) finish(mainRefusedOr(refusal, { kind: "unclear", text: refusal.text }), true); }, capMs);
+    }
     function sendTo(b: string): void {
       sent.add(b);
       // a send that rejects is that host's unclear answer, so no failure can leave its slot empty and the send waiting
       void send(b).catch((): HostVerdict => ({ kind: "unclear", text: "/tx/submit -> unreadable response" })).then((v) => {
         verdicts.set(b, v);
         if (decided) { onLate?.({ host: b, verdict: v }, capped, vector()); return; }
-        if (b === main && v.kind === "refused") cap = setTimeout(() => {
-          if (decided) return;
-          finish(mainRefusedOr(v, { kind: "unclear", text: v.text }), true);
-        }, capMs);
+        if (b === main && v.kind === "refused") startCap(v);
         // every default of the main host's zone answered unclear: the defaults outside it are sent it now
         if (zoneBases.includes(b) && zoneSilent() && laterBases.some((x) => !sent.has(x))) { for (const x of laterBases) if (!sent.has(x)) sendTo(x); return; }
         // every default answered unclear: the user's server is sent it now, and decides with them
@@ -493,7 +494,12 @@ export function submitEach(rpc: string, send: (host: string) => Promise<HostVerd
         // every host sent it refused for its own price alone: the hosts not sent it yet, on a machine not asked, now
         const asked = new Set([...sent].map((x) => machineOf.get(x)));
         const unsent = bases.filter((x) => !sent.has(x) && !asked.has(machineOf.get(x))); // MUTATE_PRICE_MACHINE
-        if (unsent.length && priceOnly(counted())) { for (const x of unsent) sendTo(x); return; } // MUTATE_PRICE_ROUND
+        if (unsent.length && priceOnly(counted())) { // MUTATE_PRICE_ROUND
+          const mainRefusal = verdicts.get(main);
+          if (mainRefusal?.kind === "refused") startCap(mainRefusal); // MUTATE_PRICE_CAP
+          for (const x of unsent) sendTo(x);
+          return;
+        }
         decide();
       });
     }

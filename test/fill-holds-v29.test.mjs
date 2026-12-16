@@ -9,7 +9,7 @@
 // Run: npx tsx test/fill-holds-v29.test.mjs
 import "./helpers/backup-host.mjs";
 import assert from "node:assert/strict";
-import { liveFillSpvSource } from "../src/core/fillspv.ts";
+import { liveFillSpvSource, BLOCK_MEMO_BYTES } from "../src/core/fillspv.ts";
 import { verifyFillAt } from "../src/core/folds.ts";
 import { FeeUnproven, SourceUnread } from "../src/core/spvbind.ts";
 import { OfferNotAdmittedError } from "../src/core/fillpreflight.ts";
@@ -336,6 +336,30 @@ await test("from H, my own reservation whose second input's source no host serve
   const io = await fourthAt(fromHSource(s), s);
   const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
   assert.equal(v.safe, true, v.reason);
+});
+// Blocks filled by others do not fill the wallet's memory (fillspv.ts BLOCK_MEMO_BYTES): one of payments alone is not
+// kept, and past the cap the first kept go and are read again when a lane record needs them, with the same verdict. The
+// blocks' weight is a signature area, which the txid leaves out. RED-FIRST: payments kept (MUTATE_KEEP_PAYMENTS) -> the
+// first; no cap (MUTATE_MEMO_BYTES) -> the second.
+const heavy = (tx) => ({ ...tx, inputs: tx.inputs.map((i) => ({ ...i, script_sig: "0x" + "00".repeat(4_500_000) })) });
+const PER_BLOCK = 9_000_000, FULL = Math.ceil(BLOCK_MEMO_BYTES / PER_BLOCK) + 1;
+async function amongFullBlocks(fullTx) {
+  const s = withExtra(fourBuys(), Array.from({ length: FULL }, (_, n) => strangerTx(fullTx(n), H_G + 1 + n)));
+  assert.ok(H_G + FULL < TIP, "fixture: the full blocks lie inside the window");
+  const base = fillSource(s.blocks, TIP), reads = new Map();
+  const io = await fourthAt({ ...base, blockAt: (h) => { reads.set(h, (reads.get(h) ?? 0) + 1); return base.blockAt(h); } }, s);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+  const again = [...reads.values()].reduce((n, r) => n + r - 1, 0);
+  console.log(`    ${FULL} blocks of ${PER_BLOCK} bytes: ${reads.size} heights read, ${again} read again`);
+  return again;
+}
+await test("a window of full blocks of payments: none is kept, so no block is read twice and the buy verifies", async () => {
+  assert.equal(await amongFullBlocks(() => heavy({ ...FILLER })), 0);
+});
+await test("a window of full blocks of records: the kept ones stay within the cap, the lane's are read again and the buy verifies", async () => {
+  const again = await amongFullBlocks((n) => heavy(attestTx({ proposalId: "0x" + "ee".repeat(32), score: 0, priv: "0x" + String(n % 9 + 1).repeat(64) })));
+  assert.ok(again > 0 && again <= 12, `${again} blocks read again`);
 });
 // The hidden hold is the one that decides: with only it filled, it alone can bring the count under the cap. Where the
 // holds proven closed already do, an unread one changes nothing and the buy verifies, as before this check read fees
