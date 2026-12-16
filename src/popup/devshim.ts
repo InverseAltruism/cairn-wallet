@@ -73,6 +73,7 @@ function dispatch(w: Wallet, spends: { held: ReadonlySet<string>; copy: Readonly
     case "notMinedBeforeH": return w.notMinedBeforeH();
     case "signAgain": return w.signAgain(args[0], args[1]);
     case "pendingMerge": return w.pendingMerge(args[0], args[1], args[2]);
+    case "rewardsWaiting": return w.rewardsWaiting(args[0], args[1]);
     case "cairnPost": return w.cairnPost(args[0]);
     case "cairnxAssets": return w.cairnxAssets();
     case "cairnxTokens": return w.cairnxTokens();

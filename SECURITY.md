@@ -161,7 +161,9 @@ for the other host (test/hosts-short-answer.test.mjs). Neither applies while the
 of this account's coins: after a short or refused answer from the main host the wallet also reads the main host's
 mined coin set (for a gate beside the other host's read, inside the same 1.5 s), and a coin there that the main host's
 available list leaves out, or a set it cannot read within 1.5 s, keeps the main host's answer, as with one host,
-because a host that did not take that payment lists its coins as free (test/hosts-pending-spend.test.mjs). So this
+because a host that did not take that payment lists its coins as free (test/hosts-pending-spend.test.mjs). From the
+fork height that list also leaves out the block rewards no block can spend yet; their sum is the `waiting_balance` the
+main host's node names, and coins that make up exactly that sum are not read as a pending spend. So this
 serves a spend when one default host is stale or wrong in one answer; a main host that lies in both of its reads, or
 whose mined set cannot be read, still keeps Confirm down: the price of not signing, after a short answer from the main
 host, on a coin it holds as pending. When the main host is slower than the hedge and the other host answers first, the

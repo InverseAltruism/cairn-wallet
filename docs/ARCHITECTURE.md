@@ -439,7 +439,8 @@ gate past it (test/hosts-weigh-abort.test.mjs). `proposalReads` (and
 `getProposal` on it) asks the other host before "no such proposal" counts and hands a reveal the other hosts'
 proposals. After a short or refused answer from the main host, `node.ts`
 `othersMayServe` reads the main host's mined set (aborted at HEDGE_MS; for a gate beside the other host's read): a coin
-its pending pool holds, or a set it cannot read, keeps the main host's answer. Only the main host's readings clear a history row's maybe mark or set
+its pending pool holds, or a set it cannot read, keeps the main host's answer; the rewards the node names as waiting
+(`waiting_balance`, from H) are no such coins. Only the main host's readings clear a history row's maybe mark or set
 `gone` (`history.ts`); `balance()` names the answering host (`host`, the Host as it was asked, never looked up again),
 and the reconcile reads its `clearsMarks` and `role`: a row that is maybe or carries the notice is settled only by the
 main host's coin set or reading, or by a proof; another default's set settles only a plain row and holds a row open
@@ -927,6 +928,9 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.
+- `rewardsWaiting()` (popup-only): the mined rewards the balance leaves out, since from H a reward waits 100 blocks.
+  One read of `/utxos-all` beside each balance the popup shows, at the host that gave it, only for an account whose
+  coins hold a reward or that has none; the node's own sum, display only (test/rewards-waiting.test.mjs).
 - `pendingMerge()` (popup-only) settles open history rows (an unconfirmed merge, a `maybe: true` row) from chain
   state, not the clock, and submits nothing; the rules are in `docs/DESIGN-inclusion-reconcile.md`
   (`src/core/inclusion.ts`, test/inclusion-chain.test.mjs).

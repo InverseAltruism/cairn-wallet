@@ -30,7 +30,7 @@ import { readNameRecordChecked, otherDefaultTrade, nameActSignVerdict, CONFIRM_O
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
-import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, fixedHostAllowed, isLoopbackUrl, setUserHost, userServerHost } from "./sources.js";
+import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, RPC_PATH, fixedHostAllowed, hostList, isLoopbackUrl, routeOf, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
@@ -1170,6 +1170,15 @@ export class Wallet {
     const h = host && typeof host === "object" ? (host as { clearsMarks?: unknown; role?: unknown }) : undefined;
     const named = h ? { clearsMarks: h.clearsMarks === true, role: h.role === "default" ? "default" : "user" } : undefined;
     return this.hist.pendingMerge(utxos, via === "backup" ? "backup" : undefined, named);
+  }
+  /** The account's mined rewards that cannot be spent yet and that its balance leaves out (node.ts rewardsWaiting), asked
+   *  of the host that gave the balance. `utxos` and `host` are that balance's: an account with coins and no reward among
+   *  them is asked for nothing. 0: none, or not known. Display only. */
+  async rewardsWaiting(utxos: unknown, host: unknown): Promise<number> {
+    if (!Array.isArray(utxos) || (utxos.length > 0 && !utxos.some((u) => u?.coinbase === true))) return 0; // MUTATE_WAITING_ASKS_ALL
+    const from = hostList().find((h) => h.origin === (host as { origin?: unknown } | null)?.origin);
+    const base = from ? routeOf(from, RPC_PATH) : this.rpc !== DEFAULT_RPC ? this.rpc : null;
+    return base === null ? 0 : (await node.rewardsWaiting(base, this.addr())) ?? 0;
   }
   // The light client's proof that `txid` is in the verified block at `height` (spvbind.ts txidInBlock); a source that
   // cannot be built proves nothing.

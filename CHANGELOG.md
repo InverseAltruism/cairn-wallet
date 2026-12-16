@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- From the fork height a block reward can be spent 100 blocks after it was mined, and the servers leave it out of the
+  balance until then. The wallet shows the sum that waits under the balance. When the main server cannot serve a miner's
+  payment, such a reward no longer reads as a payment under way, so the second server is asked.
 - The wallet says when one of its accounts, open or not, was upgraded somewhere else, that is, given a new key its
   recovery phrase does not make: under the balance, and above the address in Receive. It finds them in the network's
   public list of key records, which it reads whole, and asks for an account's key only when the list names it.

@@ -79,6 +79,15 @@ async function updateMergePending(utxos: unknown, via: unknown, host: unknown) {
   // the reconcile may have settled history rows: repaint their markers if the list is on screen
   if (!($("activity") as HTMLElement).hidden) void renderHistory();
 }
+// The rewards the balance leaves out because no block can spend them yet (Wallet.rewardsWaiting): asked beside the
+// balance just read, which shows without waiting for it. An unanswered read leaves no line.
+async function paintRewards(seq: number, utxos: unknown, host: unknown) {
+  const waiting = Number(await call("rewardsWaiting", utxos, host ?? null).catch(() => 0));
+  if (seq !== balSeq) return;
+  const line = $("rewards-waiting") as HTMLElement;
+  line.hidden = !(waiting > 0);
+  line.textContent = waiting > 0 ? `+${fmtBalance(waiting)} CSD in new mining rewards. Each is added after 100 blocks, about 3 hours.` : "";
+}
 // The USD line under the amount (core/market.ts): display only, read again with every balance refresh. It is absent
 // without a rate (the market route off or unreachable), without a balance, and while the amount shown is an earlier
 // read after a failed refresh.
@@ -108,6 +117,7 @@ export async function refreshBalance(settleIn = 0) {
     const b = await call("balance");
     if (seq !== balSeq) return;                // a newer refresh superseded this one
     void updateMergePending(b.utxos, b.via, b.host);   // piggybacks the utxos this fetch already carried
+    void paintRewards(seq, b.utxos, b.host);
     el.classList.remove("loading", "stale", "failed");
     const note = $("bal-note") as HTMLElement;
     const noteKey = balanceNoteKey(b);
@@ -198,14 +208,15 @@ export async function paintHostsNote() {
 }
 
 export function supersedeBalance() { balSeq++; }
-// At an account switch: the old account's amount, its failed state and caption go, and the amount shimmers until the
-// new account's read lands.
+// At an account switch: the old account's amount, its failed state, caption and waiting rewards go, and the amount
+// shimmers until the new account's read lands.
 export function resetBalanceView() {
   const el = $("balance"), row = $("csd-row-amt");
   el.classList.remove("stale", "failed"); el.classList.add("loading");
   row.textContent = ""; row.classList.remove("stale");
   ($("bal-note") as HTMLElement).hidden = true;
   ($("bal-usd") as HTMLElement).hidden = true;
+  ($("rewards-waiting") as HTMLElement).hidden = true; // MUTATE_REWARDS_SWITCH
 }
 // No repaint here: the send sheet computes its estimate when it opens, and no path that changes the account leaves it
 // open (a switch closes every sheet; a removal runs from the Accounts sheet, one sheet at a time).

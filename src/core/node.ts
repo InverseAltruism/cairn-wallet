@@ -126,7 +126,8 @@ export async function balance(rpc: string, addr: string, need?: number, order: "
 // Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
 // Yes when the first came from another host than the main host. When it came from the main host, only if that host
 // holds no pending spend of this address: no coin in its mined set (`/utxos-all`, which keeps the coins its pending pool
-// spends) is missing from its available list. A main host short for that reason holds this account's own payment in
+// spends) is missing from its available list, but the rewards it names as waiting: from H that list leaves them out too,
+// and nothing can be spending them yet. A main host short for that reason holds this account's own payment in
 // flight, and a host that did not take that payment lists its coins as free, so a second payment of them would be
 // signed (SECURITY.md, "The second Cairn server"). A mined set it cannot read within HEDGE_MS (the read is then
 // aborted), a malformed one, or one its node cut, keeps the main host's answer, as with one host. One read, on a
@@ -136,22 +137,28 @@ async function othersMayServe(rpc: string, addr: string, first: { host: string; 
   const mined = await confirmedUtxos(first.host, addr, HEDGE_MS, stop);
   if (!mined || !mined.complete || first.value.truncated) return false;
   const free = new Set(first.value.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
-  return !mined.utxos.some((u) => u && u.txid != null && !free.has(opKey(u.txid, u.vout)));
+  const missing = mined.utxos.filter((u) => u && u.txid != null && !free.has(opKey(u.txid, u.vout)));
+  return missing.reduce((n, u) => n + Number(u.value ?? 0), 0) === mined.waiting; // MUTATE_WAITING_IS_PENDING
 }
+/** The mined rewards of `addr` that no block can spend yet, as `host`'s node names them: from H a reward waits 100
+ *  blocks (csd-codec COINBASE_MATURITY) and the balance leaves it out. 0 below H and from a node that names none; null
+ *  when not read. Display only. */
+export const rewardsWaiting = async (host: string, addr: string): Promise<number | null> => (await confirmedUtxos(host, addr))?.waiting ?? null;
 // Reads one host. The mined utxo set, coins held by the mempool included (balance() leaves those out). The proxy serves it
 // at /utxos-all/:addr; its /utxos/:addr is mempool-filtered, so only a bare node origin falls back to the
 // node's own /utxos/:addr. null: not readable, and no caller may conclude anything from it. `complete` is false
-// when the node's bound cut the list: a coin in it is mined, a coin missing from it proves nothing.
+// when the node's bound cut the list: a coin in it is mined, a coin missing from it proves nothing. `waiting`: the sum
+// of its rewards that no block can spend yet, as the node names it (`waiting_balance`, the whole sum of a cut list too).
 // `timeoutMs` ends the read (and aborts its request) earlier for a caller that waits on it (othersMayServe); `stop`
 // aborts it once that caller no longer needs it.
-export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<{ utxos: { txid: string; vout: number }[]; complete: boolean } | null> {
+export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<{ utxos: { txid: string; vout: number; value?: number }[]; complete: boolean; waiting: number } | null> {
   try {
     const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: stop, timeoutMs });
     let j: any;
     if (r.ok) j = await r.json();
     else if (r.status === 404 && new URL(host).pathname.replace(/\/+$/, "") === "") j = await get(host, `/utxos/${addr}`, timeoutMs, stop);
     else return null;
-    return j && typeof j === "object" && Array.isArray(j.utxos) ? { utxos: j.utxos, complete: j.truncated !== true } : null;
+    return j && typeof j === "object" && Array.isArray(j.utxos) ? { utxos: j.utxos, complete: j.truncated !== true, waiting: Number.isSafeInteger(j.waiting_balance) ? Math.max(0, j.waiting_balance) : 0 } : null;
   } catch { return null; }   // unreachable or unreadable: no "gone" verdict this pass
 }
 
