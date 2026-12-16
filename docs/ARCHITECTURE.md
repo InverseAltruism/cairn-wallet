@@ -315,7 +315,7 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
   `credentials: "omit"`, `redirect: "error"` whatever the caller asks (a refused redirect rejects as a lost connection
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
-  read, 20 s for a POST, unless the caller names one; Infinity sets none, as for `/api/domains`), the answer returned
+  read, 20 s for a POST, unless the caller names one; none is endless), the answer returned
   with its headers as `fetch` returns it, its body a stream that errors `NetError` cap past 16 MiB from a remote host (a
   node on this computer has no cap unless the caller names one; a block body is named `BLOCK_CAP_BYTES`, csd-client's
   `DEFAULT_MAX_RESPONSE_BYTES`, 32 MiB, which holds the node's JSON of an 8 MiB block from H) and that the timer and the caller's signal cover until
@@ -895,7 +895,7 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   no submit, rule H's one header per unlock and, beside A2, the
   second-opinion reads above (`later()`: a short gate's balance, a refused selection, a missing proposal), nothing
   else (test/second-domain-requests.test.mjs). A loopback RPC has no second host and no B. A seal's reveal reads the headers to the commit's height and one block body.
-- Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains, /api/headers at 15 s with
+- Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains (4 s, the first 100 topics), /api/headers at 15 s with
   Retry-After-aware 429 and 502/503 backoff, the second host's /api/headers for a run whose host stopped working (or
   first while the main host is not working), at most five header pages in flight per sync of a source (`IN_FLIGHT`,
   adapting to the link), one background header run per 60 s (`BACKGROUND_GAP_MS`), none offline or with Save-Data,

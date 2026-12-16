@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Post sheet lists at most the first 100 topics the site serves and waits four seconds for them, then shows the
+  built-in ones. Before, it waited without an end, and a topic costs little from the fork height. Every request of the
+  wallet now has a time limit.
 - From the fork height a block reward can be spent 100 blocks after it was mined, and the servers leave it out of the
   balance until then. The wallet shows the sum that waits under the balance. When the main server cannot serve a miner's
   payment, such a reward no longer reads as a payment under way, so the second server is asked.
