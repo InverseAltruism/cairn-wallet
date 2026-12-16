@@ -23,8 +23,8 @@ import {
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
 import { liveSpvSource, type LiveSpvOpts, type SpvSource } from "./namespv.js";
-import { BodyMismatchError, bindBlock, bindSigner, bodyAltered, coinAloneAt, FeeUnproven, proofReader, provenFees, recoverSigner, SourceUnread, toChainEvent, withFee, type SignerBind } from "./spvbind.js";
-import { fillClosedOfferAt, offerRefusalAt, resolveAt } from "./folds.js";
+import { BodyMismatchError, bindBlock, bindSigner, bodyAltered, coinAloneAt, eventTxid, FeeUnproven, proofReader, provenFees, recoverSigner, SourceUnread, toChainEvent, withFee, type SignerBind } from "./spvbind.js";
+import { decidingFeesAt, fillClosedOfferAt, offerRefusalAt, resolveAt, resolveByRuleAt } from "./folds.js";
 import { heightOf as servedHeight } from "./chainbound.js";
 import { OfferNotAdmittedError } from "./fillpreflight.js";
 
@@ -450,9 +450,6 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
     const asset = rec.ticker !== undefined ? (give && !isNameGive(give) && give.ticker === rec.ticker) : rec.name !== undefined ? (give && isNameGive(give) && give.name === rec.name) : true;
     if (!mine || !asset) ids.delete(id); // MUTATE_LANE_OCANCEL
   }
-  // Each event verifyFillSpv folds, with its fee from H, in one batch of reads, before the verdict: a fee that does not
-  // prove is then the preflight's retry, never verifyFillSpv's refusal of an event it could not read.
-  await proveFees([...ids]);
   // The payment recipients are bound by verifyFillSpv's sums option (the caller's planned per-address legs must
   // equal the need-map of the replayed proven offer), so this source carries no separate payto or seller field.
   // F2 (amount leg): the fee/rebate-relevant fields from the merkle-proven offer, via the ONE vendored
@@ -462,6 +459,19 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
   // A null or non-offer record throws or mints terms the replay then refuses; either way nothing is signed.
   const provenTerms: MintedProvenOfferTerms = provenOfferTerms(offerRec as OfferRecord, offerEv.height); // MUTATE_LIVE_PROVEN_TERMS
   const synthetic = new Map<string, ProvenEvent>(giveBacking(offerRec, offerEv.proposer, verifiedTip, Number(offerEv.expiresEpoch)).map((e) => [e.id, e]));
+  // The fees that decide the replay verifyFillSpv makes at `reportedTip` over these events, read before the verdict: one
+  // that does not prove is then the preflight's retry, never verifyFillSpv's refusal. A stranger's record the rules
+  // refuse is none of them, so no number of such records costs a read or holds up a fill (test/spv-fee-from-h.test.mjs).
+  const lane: ProvenEvent[] = [...synthetic.values()];
+  for (const k of ids) {
+    const at = heightOf.get(k), ev = at === undefined ? null : await readEventAt(k, at);
+    if (ev) lane.push(withFee(ev, feeOf.get(k)));
+  }
+  await decidingFeesAt(spv, lane, reportedTip, async (need) => { // MUTATE_LANE_DECIDING
+    const keys = need.map(eventTxid);
+    await proveFees(keys);
+    return keys.map((k) => feeOf.get(k));
+  });
 
   return {
     myLiveHoldsAtGrant,
@@ -473,8 +483,8 @@ export async function liveFillSpvSource(opts: LiveSpvOpts & { hints: FillSpvHint
     async provenEvent(id: string) {
       const k = String(id).toLowerCase();
       if (synthetic.has(k)) return synthetic.get(k)!;
-      const h = heightOf.get(k);
-      return h === undefined ? null : await feeEventAt(id, h);
+      const h = heightOf.get(k), ev = h === undefined ? null : await readEventAt(k, h);
+      return ev && withFee(ev, feeOf.get(k)); // MUTATE_PROVEN_EVENT_FEE
     },
   };
 }
@@ -545,6 +555,7 @@ export async function provenOfferPayto(
     const bound = new Map<number, Bound>([[offerHeight, { ids: bids, rebuilt, signers }]]);
     await mapPool(heights, SCAN_POOL, async (h) => { bound.set(h, await bindBlockOrThrow(spv, h, fills.filter((f) => f.height === h).map((f) => f.txid))); });
     const events: ProvenEvent[] = [...giveBacking(rec as OfferRecord, seller, verifiedTip, Number(app.expiresEpoch)), { ...offerEv, depth: verifiedTip - offerHeight + 1 } as ProvenEvent];
+    const fillTx = new Map<string, Tx>();
     for (const f of fills) {
       const b = bound.get(f.height)!;
       const at = b.ids.findIndex((x) => x.toLowerCase() === f.txid);
@@ -555,15 +566,17 @@ export async function provenOfferPayto(
       if (!author.ok) return { ...base, progress: { kind: "unbound", unproven: `listed fill ${f.txid.slice(0, 12)}… could not be bound to the coin it spends` } };
       const ev = toChainEvent(ftx, f.txid, f.height, at, author.signer);
       if (!ev || ev.kind !== "attest" || ev.proposalId !== offerId) return { ...base, progress: { kind: "not-this-offer", unproven: `listed fill ${f.txid.slice(0, 12)}… is not a fill of this offer` } };
-      let ffee: string | undefined;
-      try { [ffee] = await provenFees([{ tx: ftx, height: f.height }], spv); }
-      catch (e) {
-        if (!(e instanceof FeeUnproven)) throw e;
-        return { ...base, progress: { kind: "unavailable", unproven: `the fee of listed fill ${f.txid.slice(0, 12)}… could not be proven (${e.message})` } };
-      }
-      events.push({ ...withFee(ev, ffee), depth: verifiedTip - f.height + 1 } as ProvenEvent);
+      fillTx.set(eventTxid(ev), ftx);
+      events.push({ ...ev, depth: verifiedTip - f.height + 1 } as ProvenEvent);
     }
-    const st = resolveAt(spv, events, verifiedTip).offers[offerId];
+    let decided: ProvenEvent[];
+    try {
+      decided = await decidingFeesAt(spv, events, verifiedTip, (need) => provenFees(need.map((e) => ({ tx: fillTx.get(eventTxid(e))!, height: e.height })), spv));
+    } catch (e) {
+      if (!(e instanceof FeeUnproven)) throw e;
+      return { ...base, progress: { kind: "unavailable", unproven: `the fees of the listed fills could not be proven (${e.message})` } };
+    }
+    const st = resolveByRuleAt(spv, decided, verifiedTip).offers[offerId];
     if (!st) return { ...base, progress: { kind: "unresolved", unproven: "the offer does not resolve from its proven record" } };
     return { ...base, progress: { paid: String(st.paid ?? "0"), delivered: String(st.delivered ?? "0") } };
   } catch { return null; }

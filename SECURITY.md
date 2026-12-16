@@ -836,9 +836,11 @@ its fee, which takes the same answers as above (two of Cairn's machines, or a no
 the same way (test/spv-fee-from-h.test.mjs). A wallet that holds no H at all is in the same place with nobody lying:
 until a release names H, a new install or a reset holds none until two of Cairn's machines agree on `/rules`, and
 while it holds none a record mined from H counts without its fee, so one name source that adds a record which paid
-under the minimum can change a name's verdict. A release that names H ends this. The name check fee-proves every
-record its servers serve for the name, a fill check its lane's (the offer, its reservations, the attests naming either
-and the seller's cancels);
+under the minimum can change a name's verdict. A release that names H ends this. The name check
+folds every record its servers serve for the name, a fill check its lane's (the offer, its reservations, the attests
+naming either and the seller's cancels), and each fee-proves those that decide: a record the rules refuse whatever it
+paid changes nothing a later rule reads, so it is folded without its fee, and a record that would apply without a
+proven fee stops the check (`src/core/folds.ts` `decidingFeesAt`, test/folds-one-door.test.mjs (3));
 a check reads at most 512 source transactions for fees, and the sources read are kept by txid in the codec's stripped
 form, within 2,048 sources and 32 MiB (about 460 sources of 512 inputs and 512 outputs), so the next check continues where one that
 ran out stopped. They are kept in the memory of the wallet's background process, which a restart of it empties. A
@@ -873,13 +875,13 @@ tip is unread, never dropped, so one name server that lists a record at a height
 the name unverified, the served address shown in amber: the accepted cost of a compromised name server, which can
 take "verified" away but not make another address verified (test/name-above-tip.test.mjs (3)).
 
-Anyone on the chain can do the same from H without a server, and no coin is at risk. Attests naming an offer or one of
-its reservations are fee-proven with the lane, so four of them with 512 inputs each, paying the attest minimum (under
-1 CSD in all), keep a buy of that offer unverifiable ("try again") while they sit in the fill scan's window, 223
-blocks, about 7.5 hours. A renewal of a live lease is accepted from anyone, so five renewals of 512 inputs (about 3
-CSD each for a long name) keep that name unverified for as long as the servers' lists carry them. Whether to prove
-only the records that can apply (for a lane, attests by its seller, taker and reservation holders) is decided before
-the release that names H.
+Anyone on the chain can do the same from H without a server, only with records that apply, and no coin is at risk. A
+stranger's attest naming an offer or its reservation is refused whatever it paid and costs the check its block and one
+coin read (test/fill-holds-v29.test.mjs). A reservation that held the offer before the buyer's does decide: four of 512
+inputs, 0.25 CSD each, keep a buy of that offer unverifiable ("try again") while they sit in the fill scan's window,
+223 blocks, about 7.5 hours; for the same money the same person can hold the offer itself. A renewal of a live lease is
+accepted from anyone and pays the name's fee to the treasury, so five renewals of 512 inputs (about 3 CSD each for a
+long name) keep that name unverified for as long as the servers' lists carry them.
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

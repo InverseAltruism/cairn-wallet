@@ -113,9 +113,10 @@ lane can outlast the hold; so is a fill the node accepted and then dropped (test
   treasury, and the record rules resolve() applies at the offer's creation, among them no name offer below 29,960).
   The scan exempts the offer from its domain filter, so this is the check that reads its domain.
   A refusal is `FILL_UNSAFE` (test/fill-fclaim-preflight.test.mjs, "admission").
-- From H every fold here runs under the H of the wallet's SPV source (`folds.ts`) and decides each event only on its
+- From H every fold here runs under the H of the wallet's SPV source (`folds.ts`) and applies an event only on its
   fee, proven from the source of every input (`spvbind.ts` `provenFees`): the offer's for the admission, each lane
-  event's that `verifyFillSpv` folds, and the fill and offer the closed-offer check reads; the other offers' holds, which
+  event's that the rules would apply (`folds.ts` `decidingFeesAt`; one they refuse whatever it paid, a stranger's attest
+  for one, is folded without its fee and costs no fee read), and the fill and offer the closed-offer check reads; the other offers' holds, which
   the count reads without a fee, read none, and neither does an ocancel by another key or of another asset, which is
   not folded. A fee that does not prove, or an unread first input of a fill or offer the closed-offer check needs, is
   `VERIFY_UNAVAILABLE`, a retry; the sources read are kept, so the next attempt continues (test/fill-holds-v29.test.mjs).

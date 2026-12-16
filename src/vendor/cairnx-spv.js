@@ -4249,6 +4249,127 @@ var nameRenew = (r) => buildRecord({ v: 1, t: "nrenew", ...r });
 var tokenMeta = (r) => buildRecord({ v: 1, t: "tmeta", ...r });
 var nameProfile = (r) => buildRecord({ v: 1, t: "nprofile", ...r });
 var fclaim = (r) => buildRecord({ v: 1, t: "fclaim", ...r });
+var TABLE = {
+  TOKEN_DEPLOYED: "applied",
+  TOKEN_MINTED: "applied",
+  TOKEN_TRANSFERRED: "applied",
+  TOKEN_META_SET: "applied",
+  NAME_COMMITTED: "applied",
+  NAME_REGISTERED: "applied",
+  NAME_REGISTERED_DISPLACED: "applied",
+  NAME_RESERVED: "applied",
+  NAME_RESERVED_DISPLACED: "applied",
+  NAME_RECAPTURE_RESERVED: "applied",
+  NAME_RECAPTURE_RESERVED_DISPLACED: "applied",
+  NAME_RECLAIMED: "applied",
+  NAME_FINALIZED: "applied",
+  NAME_RECAPTURE_FINALIZED: "applied",
+  NAME_TRANSFERRED: "applied",
+  NAME_ADDR_SET: "applied",
+  NAME_PROFILE_SET: "applied",
+  NAME_RENEWED: "applied",
+  OFFER_CREATED: "applied",
+  OFFER_BULK_CANCELLED: "applied",
+  OFFER_CANCELLED: "applied",
+  BID_CREATED: "applied",
+  BID_CANCELLED: "applied",
+  FILL_APPLIED: "applied",
+  FILL_PARTIAL: "applied",
+  CLAIM_GRANTED: "applied",
+  GATE_NOT_ACTIVE: "refused",
+  CLAIM_LEGACY_SUNSET: "refused",
+  TOKEN_TICKER_TAKEN: "refused",
+  TOKEN_UNKNOWN: "refused",
+  TOKEN_NOT_ISSUER: "refused",
+  TOKEN_SUPPLY_EXHAUSTED: "refused",
+  TOKEN_MINT_AMOUNT_REQUIRED: "refused",
+  TOKEN_BALANCE_LOW: "refused",
+  TREASURY_FEE_UNPAID: "refused",
+  NAME_NO_COMMIT: "refused",
+  NAME_SALT_REQUIRED: "refused",
+  NAME_TAKEN_EARLIER: "refused",
+  NAME_TAKEN_PURCHASED: "refused",
+  NAME_SALT_MISMATCH: "refused",
+  NAME_FINALIZE_TOO_EARLY: "refused",
+  NAME_RESERVATION_EXPIRED: "refused",
+  NAME_NOT_LAPSED: "refused",
+  NAME_NO_RESERVATION: "refused",
+  NAME_NOT_OWNER: "refused",
+  NAME_PENDING: "refused",
+  NAME_LAPSED: "refused",
+  NAME_NO_LIVE_LEASE: "refused",
+  NAME_GRACE_OWNER_ONLY: "refused",
+  NAME_LOCKED: "refused",
+  NAME_TOO_YOUNG: "refused",
+  OFFER_LEASE_TOO_SHORT: "refused",
+  OFFER_TAKER_REQUIRED: "refused",
+  OFFER_PAYTO_TREASURY: "refused",
+  OFFER_UNKNOWN: "refused",
+  OFFER_NOT_OPEN: "refused",
+  OFFER_NOT_SELLER: "refused",
+  OFFER_FIRM_QUOTE: "refused",
+  OFFER_CANCEL_HOLD_LIVE: "refused",
+  OFFER_CLOSED_BEFORE_CANCEL: "refused",
+  BID_NOT_BIDDER: "refused",
+  BID_NOT_OPEN: "refused",
+  EXPIRY_UNSAFE: "refused",
+  EXPIRY_PAST: "refused",
+  EXPIRY_TOO_LONG: "refused",
+  FILL_FCLAIM_NOT_CURRENT: "refused",
+  FILL_NOT_TAKER: "refused",
+  FILL_NO_TOKEN_MARKER: "refused",
+  FILL_OPEN_LANE_CLOSED: "refused",
+  FILL_WRONG_TARGET: "refused",
+  FILL_NO_LIVE_CLAIM: "refused",
+  FILL_BELOW_MIN: "refused",
+  FILL_ZERO_DELIVERY: "refused",
+  FILL_UNDERPAID: "refused",
+  FILL_REBATE_UNPAID: "refused",
+  CLAIM_TAKER_BOUND: "refused",
+  CLAIM_TOKEN_PRICED: "refused",
+  CLAIM_HOLD_LIVE: "refused",
+  CLAIM_COOLDOWN: "refused",
+  CLAIM_OUTLIVES_OFFER: "refused",
+  CLAIM_TOO_FAR_AHEAD: "refused",
+  CAP_PENDING_RESERVATIONS: "refused",
+  CAP_PENDING_RECAPTURES: "refused",
+  CAP_LIVE_HOLDS: "refused",
+  INVARIANT_BROKEN: "refused",
+  RECORD_TOO_LARGE: "refused",
+  RECORD_NOT_OBJECT: "refused",
+  RECORD_NOT_CANONICAL: "refused",
+  RECORD_HASH_MISMATCH: "refused",
+  RECORD_LONE_SURROGATE: "refused",
+  RECORD_NOT_V1: "refused",
+  RECORD_UNKNOWN_TYPE: "refused",
+  RECORD_EXTRA_KEY: "refused",
+  RECORD_BAD_SHAPE: "refused",
+  RECORD_SAME_TOKEN: "refused",
+  RECORD_BAD_TICKER: "refused",
+  RECORD_BAD_NAME: "refused",
+  RECORD_NAME_RESERVED: "refused",
+  RECORD_BAD_ADDRESS: "refused",
+  RECORD_BAD_AMOUNT: "refused",
+  RECORD_AMOUNT_TOO_LARGE: "refused",
+  RECORD_AMOUNT_ZERO: "refused",
+  RECORD_MIN_ABOVE_WANT: "refused",
+  RECORD_BAD_HASH: "refused",
+  RECORD_BAD_SALT: "refused",
+  RECORD_BAD_DECIMALS: "refused",
+  RECORD_BAD_MINT_MODE: "refused",
+  RECORD_BAD_TEXT: "refused",
+  RECORD_BAD_TS: "refused",
+  RECORD_PROFILE_TOO_MANY_KEYS: "refused",
+  RECORD_PROFILE_BAD_KEY: "refused",
+  RECORD_PROFILE_BAD_VALUE: "refused",
+  RECORD_PROFILE_VALUE_TOO_LONG: "refused",
+  FEE_BELOW_MINIMUM: "refused"
+};
+var REASON_CODES = Object.freeze(Object.keys(TABLE));
+var REASON_CODE_OUTCOME = Object.freeze({ ...TABLE });
+var CAP_CODES = Object.freeze(["CAP_PENDING_RESERVATIONS", "CAP_PENDING_RECAPTURES", "CAP_LIVE_HOLDS"]);
+var REFUSALS_THAT_WRITE = Object.freeze(["NAME_NOT_LAPSED"]);
+var decidesState = (e) => e.ok || REFUSALS_THAT_WRITE.includes(e.code ?? "");
 function ptAmt(v) {
   return typeof v === "string" && AMOUNT_RE.test(v) ? BigInt(v) : 0n;
 }
@@ -5695,6 +5816,11 @@ var checkedPqHeight = (h) => {
   if (!isPqHeight(h)) throw new Error(`resolve: pqHeight ${String(h)} is neither null nor a height above 0`);
   return h;
 };
+var unreadFeeOf = (opts) => {
+  const u = opts.unreadFee ?? "undecided";
+  if (u !== "undecided" && u !== "by-rule") throw new Error(`resolve: unreadFee ${String(u)} is neither "undecided" nor "by-rule"`);
+  return u;
+};
 function feeVerdict(fee, kind, height, pqHeight) {
   checkedPqHeight(pqHeight);
   if (fee === void 0) return pqHeight === null || height < pqHeight ? null : "absent";
@@ -5707,12 +5833,36 @@ function feeBelowMinimum(ev, pqHeight) {
   return v === "below";
 }
 function resolve(events, tipHeight, opts = {}) {
-  return replay(events, tipHeight, { pqHeight: opts.pqHeight });
+  return replay(events, tipHeight, { pqHeight: opts.pqHeight, unreadFee: opts.unreadFee });
 }
 function replay(events, tipHeight, opts = {}) {
+  if (unreadFeeOf(opts) === "by-rule") {
+    const { state, deciding } = replayUnread(events, tipHeight, opts);
+    const first = deciding[0];
+    if (first) throw new FeeUnknownError("absent", eventId(first), first.height);
+    return state;
+  }
   const fold = createFold(opts);
   for (const e of [...events].sort(applyOrder)) fold.apply(e);
   return fold.finish(tipHeight);
+}
+var reads = (ev, seen) => !(ev.height >= V29_HEIGHT && seen(eventId(ev))) && !beforeActivation(ev.height);
+function replayUnread(events, tipHeight, opts = {}) {
+  const pqHeight = pqHeightOf(opts);
+  const unread = [], seen = /* @__PURE__ */ new Set();
+  const taken = [...events].sort(applyOrder).map((e) => {
+    if (!reads(e, (id) => seen.has(id))) return e;
+    if (e.height >= V29_HEIGHT) seen.add(eventId(e));
+    if (feeVerdict(e.fee, e.kind, e.height, pqHeight) !== "absent") return e;
+    const atMinimum = { ...e, fee: String(e.kind === "propose" ? CONVENTION_MIN_FEE_PROPOSE : CONVENTION_MIN_FEE_ATTEST) };
+    unread.push(atMinimum);
+    return atMinimum;
+  });
+  const fold = createFold(opts);
+  for (const e of taken) fold.apply(e);
+  const state = fold.finish(tipHeight);
+  const decided = new Set(state.events.filter(decidesState).map((e) => e.id));
+  return { state, deciding: unread.filter((e) => decided.has(eventId(e))) };
 }
 function createFold(opts = {}) {
   const seenIds = /* @__PURE__ */ new Set();
@@ -5728,7 +5878,6 @@ function createFold(opts = {}) {
   const inDomain = (height) => {
     if (!isChainHeight(height)) store.endSplit();
   };
-  const reads = (ev, seen) => !(ev.height >= V29_HEIGHT && seen(eventId(ev))) && !beforeActivation(ev.height);
   const apply = (ev) => {
     inDomain(ev.height);
     if (!reads(ev, (id) => seenIds.has(id))) return;
@@ -5880,6 +6029,30 @@ function canonicalState(s) {
   };
   const { events: _events, recaptures: _recaptures, fclaims: _fclaims, ...data } = s;
   return JSON.stringify(sortKeys(data));
+}
+function feesThatDecide(events, tipHeight, opts = {}) {
+  return replayUnread(events, tipHeight, { pqHeight: opts.pqHeight }).deciding.map(eventId);
+}
+async function readDecidingFees(events, tipHeight, read, opts = {}) {
+  let out = [...events];
+  for (; ; ) {
+    const ids = new Set(feesThatDecide(out, tipHeight, opts));
+    if (ids.size === 0) return out;
+    const need = [], asked = /* @__PURE__ */ new Set();
+    for (const e of out) if (e.fee === void 0 && ids.has(eventId(e)) && !asked.has(eventId(e))) {
+      asked.add(eventId(e));
+      need.push(e);
+    }
+    const fees = await read(need);
+    if (fees.length !== need.length) throw new Error(`readDecidingFees: ${fees.length} fees read for ${need.length} events`);
+    const got = /* @__PURE__ */ new Map();
+    need.forEach((e, i) => {
+      const fee = fees[i];
+      if (fee === void 0) throw new FeeUnknownError("absent", eventId(e), e.height);
+      got.set(eventId(e), fee);
+    });
+    out = out.map((e) => e.fee === void 0 && got.has(eventId(e)) ? { ...e, fee: got.get(eventId(e)) } : e);
+  }
 }
 function paidToFromOutputs(outputs) {
   const m = /* @__PURE__ */ Object.create(null);
@@ -6055,6 +6228,7 @@ var strictCode = /* @__PURE__ */ (function() {
 })();
 function newReplayContext(opts = {}) {
   if (!strictCode) throw new ReplayContextRefusal("sloppy", "this build runs cairnx-core in sloppy mode, where a write to a frozen object is ignored");
+  if (unreadFeeOf(opts) !== "undecided") throw new Error(`newReplayContext: unreadFee "by-rule" is resolve()'s option alone`);
   const fold = createFold({ pqHeight: opts.pqHeight });
   let height = -1;
   let broken = false;
@@ -6332,7 +6506,7 @@ function nameView(names, name) {
   if (r.lapsed) return { name, state: "lapsed", ...none, owner: n.owner, paidThroughEpoch };
   return { name, state: "held", owner: n.owner, addr: r.addr, profile: { ...n.profile }, paidThroughEpoch };
 }
-var CAIRNX_CORE_VERSION = "0.2.20";
+var CAIRNX_CORE_VERSION = "0.2.21";
 var GATE_HEIGHTS = Object.freeze({
   ACTIVATION_HEIGHT,
   V11_HEIGHT,
@@ -6381,6 +6555,12 @@ async function verifyFillSpv(offerId, fclaimTxid, me, io, opts) {
     pqHeight = pqHeightOf(opts);
   } catch {
     return no("invalid pqHeight: a height above 0, or null while H is unnamed");
+  }
+  let unreadFee;
+  try {
+    unreadFee = unreadFeeOf(opts);
+  } catch {
+    return no('invalid unreadFee: "undecided" or "by-rule"');
   }
   let tip;
   try {
@@ -6433,12 +6613,12 @@ async function verifyFillSpv(offerId, fclaimTxid, me, io, opts) {
     if (r2 && r2.t === "fclaim" && r2.offer.toLowerCase() === offerId.toLowerCase()) laneIds.add(e.id.toLowerCase());
   }
   for (const e of proven) {
-    if (e.kind === "attest" && e.score === SCORE_FILL && laneIds.has(e.proposalId.toLowerCase()) && !(depthOf(e) >= need))
+    if (e.kind === "attest" && e.score === SCORE_FILL && laneIds.has(e.proposalId.toLowerCase()) && e.attester.toLowerCase() === me.toLowerCase() && !(depthOf(e) >= need))
       return no(`an earlier fill-basis event is not buried deep enough yet (${depthOf(e)} < ${need}) - wait`);
   }
   let r;
   try {
-    r = replayLiveHold(proven, offerId, fclaimTxid, me, tip, { pqHeight });
+    r = replayLiveHold(proven, offerId, fclaimTxid, me, tip, { pqHeight, unreadFee });
   } catch (e) {
     if (e instanceof FeeUnknownError) return no(`the fee of a proven event is unknown (${e.reason}), so the hold is not decided - refusing`);
     throw e;
@@ -6627,125 +6807,6 @@ function provenOfferRefusal(rec, tx, opts = {}) {
   const ee = typeof tx.expiresEpoch === "bigint" ? Number(tx.expiresEpoch) : tx.expiresEpoch;
   return offerEnvelopeRefusal(rec, String(tx.seller).toLowerCase(), tx.height, ee)?.note ?? null;
 }
-var TABLE = {
-  TOKEN_DEPLOYED: "applied",
-  TOKEN_MINTED: "applied",
-  TOKEN_TRANSFERRED: "applied",
-  TOKEN_META_SET: "applied",
-  NAME_COMMITTED: "applied",
-  NAME_REGISTERED: "applied",
-  NAME_REGISTERED_DISPLACED: "applied",
-  NAME_RESERVED: "applied",
-  NAME_RESERVED_DISPLACED: "applied",
-  NAME_RECAPTURE_RESERVED: "applied",
-  NAME_RECAPTURE_RESERVED_DISPLACED: "applied",
-  NAME_RECLAIMED: "applied",
-  NAME_FINALIZED: "applied",
-  NAME_RECAPTURE_FINALIZED: "applied",
-  NAME_TRANSFERRED: "applied",
-  NAME_ADDR_SET: "applied",
-  NAME_PROFILE_SET: "applied",
-  NAME_RENEWED: "applied",
-  OFFER_CREATED: "applied",
-  OFFER_BULK_CANCELLED: "applied",
-  OFFER_CANCELLED: "applied",
-  BID_CREATED: "applied",
-  BID_CANCELLED: "applied",
-  FILL_APPLIED: "applied",
-  FILL_PARTIAL: "applied",
-  CLAIM_GRANTED: "applied",
-  GATE_NOT_ACTIVE: "refused",
-  CLAIM_LEGACY_SUNSET: "refused",
-  TOKEN_TICKER_TAKEN: "refused",
-  TOKEN_UNKNOWN: "refused",
-  TOKEN_NOT_ISSUER: "refused",
-  TOKEN_SUPPLY_EXHAUSTED: "refused",
-  TOKEN_MINT_AMOUNT_REQUIRED: "refused",
-  TOKEN_BALANCE_LOW: "refused",
-  TREASURY_FEE_UNPAID: "refused",
-  NAME_NO_COMMIT: "refused",
-  NAME_SALT_REQUIRED: "refused",
-  NAME_TAKEN_EARLIER: "refused",
-  NAME_TAKEN_PURCHASED: "refused",
-  NAME_SALT_MISMATCH: "refused",
-  NAME_FINALIZE_TOO_EARLY: "refused",
-  NAME_RESERVATION_EXPIRED: "refused",
-  NAME_NOT_LAPSED: "refused",
-  NAME_NO_RESERVATION: "refused",
-  NAME_NOT_OWNER: "refused",
-  NAME_PENDING: "refused",
-  NAME_LAPSED: "refused",
-  NAME_NO_LIVE_LEASE: "refused",
-  NAME_GRACE_OWNER_ONLY: "refused",
-  NAME_LOCKED: "refused",
-  NAME_TOO_YOUNG: "refused",
-  OFFER_LEASE_TOO_SHORT: "refused",
-  OFFER_TAKER_REQUIRED: "refused",
-  OFFER_PAYTO_TREASURY: "refused",
-  OFFER_UNKNOWN: "refused",
-  OFFER_NOT_OPEN: "refused",
-  OFFER_NOT_SELLER: "refused",
-  OFFER_FIRM_QUOTE: "refused",
-  OFFER_CANCEL_HOLD_LIVE: "refused",
-  OFFER_CLOSED_BEFORE_CANCEL: "refused",
-  BID_NOT_BIDDER: "refused",
-  BID_NOT_OPEN: "refused",
-  EXPIRY_UNSAFE: "refused",
-  EXPIRY_PAST: "refused",
-  EXPIRY_TOO_LONG: "refused",
-  FILL_FCLAIM_NOT_CURRENT: "refused",
-  FILL_NOT_TAKER: "refused",
-  FILL_NO_TOKEN_MARKER: "refused",
-  FILL_OPEN_LANE_CLOSED: "refused",
-  FILL_WRONG_TARGET: "refused",
-  FILL_NO_LIVE_CLAIM: "refused",
-  FILL_BELOW_MIN: "refused",
-  FILL_ZERO_DELIVERY: "refused",
-  FILL_UNDERPAID: "refused",
-  FILL_REBATE_UNPAID: "refused",
-  CLAIM_TAKER_BOUND: "refused",
-  CLAIM_TOKEN_PRICED: "refused",
-  CLAIM_HOLD_LIVE: "refused",
-  CLAIM_COOLDOWN: "refused",
-  CLAIM_OUTLIVES_OFFER: "refused",
-  CLAIM_TOO_FAR_AHEAD: "refused",
-  CAP_PENDING_RESERVATIONS: "refused",
-  CAP_PENDING_RECAPTURES: "refused",
-  CAP_LIVE_HOLDS: "refused",
-  INVARIANT_BROKEN: "refused",
-  RECORD_TOO_LARGE: "refused",
-  RECORD_NOT_OBJECT: "refused",
-  RECORD_NOT_CANONICAL: "refused",
-  RECORD_HASH_MISMATCH: "refused",
-  RECORD_LONE_SURROGATE: "refused",
-  RECORD_NOT_V1: "refused",
-  RECORD_UNKNOWN_TYPE: "refused",
-  RECORD_EXTRA_KEY: "refused",
-  RECORD_BAD_SHAPE: "refused",
-  RECORD_SAME_TOKEN: "refused",
-  RECORD_BAD_TICKER: "refused",
-  RECORD_BAD_NAME: "refused",
-  RECORD_NAME_RESERVED: "refused",
-  RECORD_BAD_ADDRESS: "refused",
-  RECORD_BAD_AMOUNT: "refused",
-  RECORD_AMOUNT_TOO_LARGE: "refused",
-  RECORD_AMOUNT_ZERO: "refused",
-  RECORD_MIN_ABOVE_WANT: "refused",
-  RECORD_BAD_HASH: "refused",
-  RECORD_BAD_SALT: "refused",
-  RECORD_BAD_DECIMALS: "refused",
-  RECORD_BAD_MINT_MODE: "refused",
-  RECORD_BAD_TEXT: "refused",
-  RECORD_BAD_TS: "refused",
-  RECORD_PROFILE_TOO_MANY_KEYS: "refused",
-  RECORD_PROFILE_BAD_KEY: "refused",
-  RECORD_PROFILE_BAD_VALUE: "refused",
-  RECORD_PROFILE_VALUE_TOO_LONG: "refused",
-  FEE_BELOW_MINIMUM: "refused"
-};
-var REASON_CODES = Object.freeze(Object.keys(TABLE));
-var REASON_CODE_OUTCOME = Object.freeze({ ...TABLE });
-var CAP_CODES = Object.freeze(["CAP_PENDING_RESERVATIONS", "CAP_PENDING_RECAPTURES", "CAP_LIVE_HOLDS"]);
 export {
   ACTIVATION_HEIGHT,
   ADDR_RE,
@@ -6903,6 +6964,7 @@ export {
   feeFromSources,
   feeOfTx,
   feeVerdict,
+  feesThatDecide,
   fillEndorsement,
   fillIsSafe,
   fillOutputPlan,
@@ -6952,6 +7014,7 @@ export {
   provenOfferRefusal,
   provenOfferTerms,
   ptAmt,
+  readDecidingFees,
   recordAuthor,
   recoverSigner,
   replayLiveHold,

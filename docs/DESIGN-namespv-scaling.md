@@ -772,7 +772,8 @@ Moved from AGENTS.md on 2026-10-22; `SECURITY.md`, "Sending to a `.csd` name", h
   their product (100,000 hints at a block of 1,501 transactions: under a second of CPU, test (11)).
 - From H the name proof folds under the source's H (`folds.ts`) and each event carries the fee its transaction paid,
   proven from the source of every input (`spvbind.ts` `provenFees`): a record under the convention's minimum does not
-  count. Every event of the scoped set is folded and fee-proven. One lookup reads through one reader
+  count. Every event of the scoped set is folded; those the rules would apply are fee-proven, and one they refuse whatever it
+  paid is folded without its fee (`folds.ts` `decidingFeesAt`, rounds of one replay each). One lookup reads through one reader
   (`namespv.ts` `lookupOf`): the union's proof and its retries share it, each source read
   once and held for the lookup, at most `MAX_FEE_SOURCES` (512, `spvbind.ts:65`) network reads for fees; the sources
   read are kept stripped by txid on the SPV source (2,048, 32 MiB) for the next lookup, and a block bound with every

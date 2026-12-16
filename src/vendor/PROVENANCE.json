@@ -2,8 +2,8 @@
   "note": "Provenance for src/vendor/cairnx-spv.js, csd-slh.js and their .d.ts. Built by scripts/build-spv-vendor.sh from the csd-sdk packages pinned in package.json: `packages` and `noble` are cairnx-spv's, `csd-slh.packages` every package directory csd-slh.js holds, by its package-lock.json path; regenerate with `node scripts/check-vendor-fresh.mjs --write`; verified by scripts/check-vendor-fresh.mjs.",
   "packages": {
     "@inversealtruism/cairnx-core": {
-      "version": "0.2.20",
-      "integrity": "sha512-8D9dZwV1BRdWBQm0gqbzUSOs7jnaqo3EUog/sk9QbCL+xDLeqjaL6nqYFkOcjzRAimJzwcnpQWsEnDFeFiFVtw=="
+      "version": "0.2.21",
+      "integrity": "sha512-hA/lmgIgTwFSoXKSpy5chu2ecrgs0mlUAq2f2Zc6uDOmXTqSCVHfPZvKLD0GrQabP18KEZAkK96SSn2YSyFrvQ=="
     },
     "@inversealtruism/csd-client": {
       "version": "0.1.28",
@@ -27,7 +27,7 @@
     }
   },
   "sha256": {
-    "cairnx-spv.js": "9e34e1f2095deb0a24ea0343f4f6b8bf57e3451530bbc414cc56acf2fb327092",
+    "cairnx-spv.js": "4697b7f2ddc868bb4247c63ae214163377f09ac531dc68e262cbb68fd2c0e5ce",
     "cairnx-spv.d.ts": "a9ab4e8a612030c7050b6d5f9fb51c59cd7532e0e07b469c0dbf87d55154537e",
     "csd-slh.js": "2f2224285cdad2d95aa4f6265af64938330f811cf9b08c74458024ea9f3e9462",
     "csd-slh.d.ts": "91569a3bd8312c0ce4d37841626f75977e5111c2677795c6271ebac354922931"

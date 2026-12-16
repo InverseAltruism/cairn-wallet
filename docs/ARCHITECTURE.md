@@ -719,8 +719,9 @@ Beside it:
   and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
   A record's fee from H (`provenFees`): cairnx-core `feeFromSources` over the source transaction of every input, the
   distinct sources of all the records a fold reads taken 16 at a time; none below H or while H is null. The name proof
-  folds and fee-proves the whole scoped set the servers serve; a fill lane folds its offer, its reservations, the
-  attests on them and its seller's cancels of its asset. One check (a name lookup, a fill preflight, an offer proof)
+  folds the whole scoped set the servers serve; a fill lane folds its offer, its reservations, the attests on them and
+  its seller's cancels of its asset. Of those only the records the rules would apply are fee-proven (`folds.ts`
+  `decidingFeesAt`). One check (a name lookup, a fill preflight, an offer proof)
   reads through one `proofReader`: the source's H read once, each source read at most once by the author binds and the
   fee proofs together and held for the whole check, at most `MAX_FEE_SOURCES` (512) network reads for fees, reserved
   before the reads so fee proofs that run at once share them. A source is held and kept in the codec's stripped form
@@ -737,8 +738,8 @@ Beside it:
   its offer's unread first input in the closed-offer check `SourceUnread`: a name proof is short, a fill check refuses
   `VERIFY_UNAVAILABLE`, never a refusal that reads as final (test/spv-fee-from-h.test.mjs,
   test/fill-holds-v29.test.mjs).
-- `folds.ts`: the one door to the vendored convention folds, `resolve`, `provenOfferRefusal`, `verifyFillSpv` and
-  `myProvenFillClosedOffer`, each called with the H of the source the proof reads (`sourceH`, `LiveSpvOpts.pqHeight`
+- `folds.ts`: the one door to the vendored convention folds, `resolve`, `provenOfferRefusal`, `readDecidingFees`,
+  `verifyFillSpv` and `myProvenFillClosedOffer`, each called with the H of the source the proof reads (`sourceH`, `LiveSpvOpts.pqHeight`
   from `forkrules.ts`), so an H learned from `/rules` reaches every fold with no release; from H each decides an event
   only on its proven fee. No other file under `src/` imports the four (test/folds-one-door.test.mjs).
 

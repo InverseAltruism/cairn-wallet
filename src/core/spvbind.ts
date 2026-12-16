@@ -347,6 +347,9 @@ export function toChainEvent(tx: Tx, id: string, height: number, pos: number, si
   return { kind: "attest", txid: id.toLowerCase(), proposalId: String(tx.app.proposalId).toLowerCase(), attester: signer, score: Number(tx.app.score), confidence: Number.isSafeInteger(conf) && conf >= 0 ? conf : 0, height, pos, paidTo };
 }
 
+/** The txid of an event's transaction, under whichever name its kind holds it. */
+export const eventTxid = (ev: ChainEvent): string => String(ev.kind === "propose" ? ev.id : ev.txid).toLowerCase();
+
 /** `ev` carrying its proven fee (provenFees) as cairnx-core's event does; `ev` itself, with no `fee` key, below H. */
 export const withFee = <E extends ChainEvent>(ev: E, fee: string | undefined): E => (fee === undefined ? ev : { ...ev, fee });
 
