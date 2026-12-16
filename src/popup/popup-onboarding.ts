@@ -4,7 +4,7 @@ import { call } from "./popup-bridge.js";
 import { $, copyText, msg, show, val } from "./popup-dom.js";
 import { render } from "./popup-render.js";
 
-// Render the 12 words as a numbered grid.
+// Render the words as a numbered grid.
 export function seedGridHtml(mnemonic: string): string {
   return mnemonic.split(" ").map((w, i) => `<span class="seed-word"><span class="seed-n">${i + 1}</span>${escapeHtml(w)}</span>`).join("");
 }

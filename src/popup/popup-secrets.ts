@@ -33,7 +33,7 @@ $("btn-reveal-show").addEventListener("click", () => { ($("reveal-out") as HTMLE
 $("btn-reveal-copy").addEventListener("click", () => copyText("btn-reveal-copy", revealedKey));
 $("btn-reveal-close").addEventListener("click", () => { resetRevealPanel(); ($("reveal-panel") as HTMLElement).hidden = true; });
 
-// Reveal recovery phrase; in-popup panel (password → blurred 12-word grid).
+// Reveal recovery phrase; in-popup panel (password → blurred word grid).
 $("btn-phrase").addEventListener("click", () => { openPanel("phrase-panel"); });
 $("btn-phrase-go").addEventListener("click", async () => {
   const pw = val("phrase-pw"); if (!pw) return msg("Enter your password.", "err");

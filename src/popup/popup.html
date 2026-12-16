@@ -16,7 +16,7 @@
     <section id="view-setup" class="view view-center" hidden>
       <svg class="hero-mark" viewBox="300 330 590 530" aria-hidden="true"><use href="ui/mark.svg#mark"/></svg>
       <h1 class="view-title">Cairn Wallet</h1>
-      <p class="lead">Create a non-custodial CSD wallet. A 12-word recovery phrase is generated on this device and encrypted under your password. It is never uploaded.</p>
+      <p class="lead">Create a non-custodial CSD wallet. A 24-word recovery phrase is generated on this device and encrypted under your password. It is never uploaded.</p>
       <div class="stack">
         <input id="setup-pw" type="password" placeholder="Choose a password" autocomplete="new-password" />
         <div id="setup-pw-hint" class="pw-hint"></div>
@@ -26,7 +26,7 @@
         <details class="alt-path">
           <summary>Restore from a recovery phrase<svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></summary>
           <div class="alt-body">
-            <textarea id="restore-phrase" rows="2" placeholder="Enter your 12-word recovery phrase"></textarea>
+            <textarea id="restore-phrase" rows="3" placeholder="Enter your recovery phrase (12 or 24 words)"></textarea>
             <input id="restore-pw" type="password" placeholder="Password to encrypt it" autocomplete="new-password" />
             <button id="btn-restore">Restore wallet</button>
           </div>
@@ -49,7 +49,7 @@
       <button id="btn-copy-seed" class="mini">Copy phrase</button>
       <div class="infobox">
         <div class="infohead">Recovery phrase: your primary backup</div>
-        These 12 words restore every account you create from them in Cairn Wallet, and in any CSD wallet that uses the same derivation path (<code>m/44'/7779'/0'/0/i</code>). This is your primary backup. A private key you import later is not in them: keep its own backup.
+        These 24 words restore every account you create from them in Cairn Wallet, and in any CSD wallet that uses the same derivation path (<code>m/44'/7779'/0'/0/i</code>). This is your primary backup. A private key you import later is not in them: keep its own backup.
       </div>
 
       <div class="seclabel">This account's private key</div>

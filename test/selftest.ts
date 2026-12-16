@@ -330,10 +330,10 @@ async function main() {
     check("different indices → different addresses", a0.addr !== a1.addr);
     check("derived key is a valid CSD account (0x + 40 hex addr)", /^0x[0-9a-f]{40}$/.test(a0.addr));
 
-    // create() mints a 12-word phrase; restore() reproduces the exact same account 0
+    // create() mints a 24-word phrase; restore() reproduces the exact same account 0
     let w = new Wallet(memoryStore());
     const created = await w.create("pw-correct-horse");
-    check("create returns a 12-word recovery phrase", created.mnemonic.split(" ").length === 12 && isValidMnemonic(created.mnemonic));
+    check("create returns a 24-word recovery phrase", created.mnemonic.split(" ").length === 24 && isValidMnemonic(created.mnemonic));
     check("status reports the wallet has a recovery phrase", (await w.status()).hasMnemonic === true);
     const r = await w.addAccount();                       // HD index 1
     const acctAddrs = (await w.status()).accounts.map((a: any) => a.addr);

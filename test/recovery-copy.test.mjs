@@ -15,7 +15,7 @@ const text = (f) => readFileSync(join(ROOT, f), "utf8").replace(/<[^>]+>/g, "");
 const OVERCLAIM = /\b(all|every)\b (of )?(your )?accounts?\b(?! (created|you create) from (it|them))|all accounts derive|it is the only way to restore your wallet|backs up everything/i;
 const sources = ["src/popup/popup.html", "README.md", "store/STORE-LISTING.md"];
 for (const f of sources) {
-  const bad = text(f).split("\n").map((l, i) => [i + 1, l]).filter(([, l]) => /phrase|12 words|backs? up|restore/i.test(l) && OVERCLAIM.test(l));
+  const bad = text(f).split("\n").map((l, i) => [i + 1, l]).filter(([, l]) => /phrase|(12|24) words|backs? up|restore/i.test(l) && OVERCLAIM.test(l));
   check(`${f}: no line says the phrase covers all accounts (${bad.map(([n, l]) => `${n}: ${String(l).trim().slice(0, 90)}`).join(" | ") || "none"})`, bad.length === 0);
 }
 const popup = text("src/popup/popup.html");

@@ -489,7 +489,7 @@ export class Wallet {
   }
 
   // ── vault lifecycle ────────────────────────────────────────────────────────
-  // New HD wallet: generate a 12-word seed phrase, derive account 0 from it. The
+  // New HD wallet: generate a 24-word seed phrase, derive account 0 from it. The
   // phrase is returned ONCE so the UI can show it for backup; it lives encrypted in
   // the vault and is re-shown only via exportMnemonic (password-gated).
   async create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> {

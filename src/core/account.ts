@@ -11,7 +11,7 @@ export interface Account { privkey: string; pubkey: string; addr: string }
 
 // Cairn's HD derivation path for CSD. CSD has no registered SLIP-44 coin type, so we
 // define one here; this path is the de-facto standard for CSD HD wallets and any
-// future wallet can recover the same accounts from the same 12-word phrase.
+// future wallet can recover the same accounts from the same phrase.
 // m / purpose' / coin' / account' / change / index   (BIP-44)
 export const CSD_COIN_TYPE = 7779;
 export const hdPath = (index: number) => `m/44'/${CSD_COIN_TYPE}'/0'/0/${index}`;
@@ -30,9 +30,10 @@ export function generate(): Account {
 }
 
 // ── BIP-39 / BIP-32 HD ──────────────────────────────────────────────────────
-// 12-word English mnemonic (128 bits entropy). The phrase is the master backup:
-// one phrase recovers every derived account, in order, in any compatible wallet.
-export function newMnemonic(): string { return generateMnemonic(wordlist, 128); }
+// 24-word English mnemonic (256 bits entropy), the strength a post-quantum key made from it keeps. The phrase is the
+// master backup: one phrase recovers every derived account, in order, in any compatible wallet. Phrases of 12 words, as
+// made up to 0.3.7, stay valid (isValidMnemonic takes every BIP-39 length).
+export function newMnemonic(): string { return generateMnemonic(wordlist, 256); } // MUTATE_24_WORDS
 export function normalizeMnemonic(m: string): string { return m.trim().replace(/\s+/g, " ").toLowerCase(); }
 export function isValidMnemonic(m: string): boolean { return validateMnemonic(normalizeMnemonic(m), wordlist); }
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A new wallet gets a recovery phrase of 24 words. A wallet made with 12 keeps them, and both open by "Restore from a
+  recovery phrase".
 - The Post sheet lists at most the first 100 topics the site serves and waits four seconds for them, then shows the
   built-in ones. Before, it waited without an end, and a topic costs little from the fork height. Every request of the
   wallet now has a time limit.
