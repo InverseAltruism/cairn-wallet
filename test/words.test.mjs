@@ -15,7 +15,7 @@
 import { checker } from "./helpers/check.mjs";
 import { memoryStore } from "../src/core/storage.ts";
 import { AccountVault } from "../src/core/vault.ts";
-import { WALLET_KEYS_KEY } from "../src/core/keycopies.ts";
+import { WALLET_KEYS_KEY, strictNameOf } from "../src/core/keycopies.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
 import { wrongWords } from "../src/core/words.ts";
 import { openWith } from "../src/core/keystore.ts";
@@ -30,7 +30,7 @@ const fails = (p) => p.then(() => "done", (e) => e.message), keysOf = (v) => v.a
 /** Two stores as one disk: `left` writes are made before the power goes; `fail` names a key whose writes fail. */
 function disk(from = [memoryStore(), memoryStore()]) {
   const d = { left: Infinity, fail: null, writes: [], raw: from };
-  const on = (s, name) => ({ get: s.get, del: s.del, async set(k, v) { if (d.left <= 0) throw new Error("power off"); if (d.fail === k) throw new Error("disk full"); d.left--; d.writes.push(`${name} ${k}`); await s.set(k, v); } });
+  const on = (s, name) => ({ get: s.get, del: s.del, clear: s.clear, async set(k, v) { if (d.left <= 0) throw new Error("power off"); if (d.fail === k) throw new Error("disk full"); d.left--; d.writes.push(`${name} ${k}`); await s.set(k, v); } });
   d.local = on(from[0], "local"); d.strict = on(from[1], "strict");
   d.vault = () => new AccountVault(d.local, null, io(), d.strict);
   return d;
@@ -52,7 +52,7 @@ check("(1) a word missing at the end, one too many, nothing entered", wrongWords
   const { d, v } = await old12(); d.writes.length = 0;
   const w = await v.upgradeWords();
   check(`(2) 24 new words for a wallet of 12 (${w.words.split(" ").length}), not its own yet`, w.words.split(" ").length === 24 && isValidMnemonic(w.words) && !w.own && w.made && !w.checked && w.digest === digestOf(w.words) && v.mnemonic === P12);
-  check(`(2) both copies were written before they were given out (${d.writes.slice(0, 2).join(", ")})`, d.writes[0] === `strict ${WALLET_KEYS_KEY}` && d.writes[1] === `local ${WALLET_KEYS_KEY}`);
+  check(`(2) both copies were written before they were given out (${d.writes.slice(0, 2).join(", ")})`, d.writes[0] === `strict ${strictNameOf(v.salt)}` && d.writes[1] === `local ${WALLET_KEYS_KEY}`);
   const again = d.vault(); await again.unlock(PW);
   check("(2) the same words when asked again, after a restart too", (await v.upgradeWords()).words === w.words && (await again.upgradeWords()).words === w.words);
   const full = await old12(); full.d.fail = WALLET_KEYS_KEY;

@@ -7,9 +7,11 @@ import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("account removal: the HD step says how to reach the coins again:");
 const { byId } = installFakeDom({ autoCreate: true });
-const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), I = "0x" + "c3".repeat(20), D = "0x" + "d4".repeat(20);
+const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), I = "0x" + "c3".repeat(20), D = "0x" + "d4".repeat(20), N = "0x" + "e5".repeat(20);
+const removed = [];
 installBridge({
-  status: () => ({ hasVault: true, unlocked: true, addr: A, active: 0, accounts: [{ label: "Main", addr: A }, { label: "Second", addr: B }, { label: "Cold", addr: I, imported: true }, { label: "Spare", addr: D }], rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
+  removeAccount: (...a) => { removed.push(a); },
+  status: () => ({ hasVault: true, unlocked: true, addr: A, active: 0, accounts: [{ label: "Main", addr: A }, { label: "Second", addr: B }, { label: "Cold", addr: I, imported: true, guarded: true }, { label: "Spare", addr: D }, { label: "Upgraded", addr: N, guarded: true }], rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
   balance: () => ({ confirmed: 100e8, utxos: [] }), pendingMerge: () => ({ pending: false, amount: 0, maybe: false, stuck: false }),
   cairnxAssets: () => ({ ok: true, primaryName: null, tipHeight: 1, balances: {}, names: [], nameDetails: [] }), cairnxTokens: () => ({ ok: true, tokens: [] }),
   prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [],
@@ -47,4 +49,14 @@ check("a count that cannot be read says what is known, not a number", html.inclu
 await list().querySelectorAll("[data-cancel]")[0].click(); await flush();
 html = await removeStep(D);
 check("honest path: an account with no unrevealed sealed claims shows no sealed-claim line", html.includes(HD_LINE) && !/sealed claim/.test(html));
+// an account of the phrase that also holds a private key for its new one: the phrase does not make that
+await list().querySelectorAll("[data-cancel]")[0].click(); await flush();
+html = await removeStep(N);
+check("an account holding a new private key asks for the password and says what is lost", /new private key may be <b>nowhere else<\/b>/.test(html) && /acct-remove-pw/.test(html) && !html.includes(HD_LINE));
+const field = { value: "" }; list().querySelector = (sel) => (sel === `.acct-remove-pw[data-addr="${N}"]` ? field : null);
+const go = () => list().querySelectorAll("[data-confirm-remove]")[0].click();
+await go(); await flush();
+check("without it nothing is removed", removed.length === 0);
+field.value = "my password"; await go(); await flush();
+check("with it the account goes by its address", JSON.stringify(removed) === JSON.stringify([[N, "my password"]]));
 done("account-remove-warn-dom");

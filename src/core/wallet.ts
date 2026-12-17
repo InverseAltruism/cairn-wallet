@@ -1155,7 +1155,8 @@ export class Wallet {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
-    await this.vault.wipeKeys();
+    // The vault first: stopped in between, the wallet is gone and only sealed copies no one can list are left over.
     for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY, KEY_RECORDS_KEY, BINDINGS_KEY]) await this.store.del(k);
+    await this.vault.wipeKeys();
   }
 }

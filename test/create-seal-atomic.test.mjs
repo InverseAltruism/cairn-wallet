@@ -96,7 +96,7 @@ for (const [name, run] of flows) {
   assert.equal(s.addr, r.addr, `(4) ${name}: the active address is the returned one`);
   assert.equal(s.hasVault, true, `(4) ${name}: the vault is stored`);
   assert.equal(s.hasMnemonic, name !== "importKey", `(4) ${name}: seed phrase held only for HD wallets`);
-  assert.deepEqual(st.raw.get("wallets"), [{ addr: r.addr, label: "Account 1", imported: name === "importKey" ? true : undefined }], `(4) ${name}: the cleartext mirror lists the account`);
+  assert.deepEqual(st.raw.get("wallets"), [{ addr: r.addr, label: "Account 1", imported: name === "importKey" ? true : undefined, ...(name === "importKey" ? { guarded: true } : {}) }], `(4) ${name}: the cleartext mirror lists the account`);
   assert.equal(st.raw.get("active"), 0);
   await w.lock();
   await w.unlock(PW);

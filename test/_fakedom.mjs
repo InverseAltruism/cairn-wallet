@@ -54,7 +54,8 @@ export function installFakeDom({ autoCreate = false } = {}) {
         const attrs = {};
         for (const a of t[2].matchAll(ATTR)) attrs[a[1]] = a[2] ?? "";
         if (!(`data-${m[1]}` in attrs)) continue;
-        const el = new El(); el.dataset[key] = attrs[`data-${m[1]}`];
+        const el = new El();
+        for (const [k, v] of Object.entries(attrs)) if (k.startsWith("data-")) el.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
         out.push(el);
       }
       return (this._qsa[sel] = out);

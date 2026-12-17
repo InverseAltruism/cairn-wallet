@@ -21,7 +21,7 @@ const ME = "0x" + "ab".repeat(20);
 const EXTERNAL = "0x" + "31".repeat(20);
 const TXID = "0x" + "7e".repeat(32);
 const PHRASE = "abandon ability able about above absent absorb abstract absurd abuse access accident";
-const KEY = "0x" + "11".repeat(32);
+const KEY = "0x" + "11".repeat(32), exported = [];
 const REMOTE = "https://my-node.example/rpc";
 
 const baseStatus = { hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://cairn-substrate.com/api/rpc", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true, rpcMovedFrom: REMOTE };
@@ -44,7 +44,7 @@ const h = {
   connectedSites: () => [],
   explorerList: () => [],
   create: () => ({ mnemonic: PHRASE, privkey: KEY }),
-  export: () => KEY,
+  export: (...a) => { exported.push(a); return KEY; },
   exportMnemonic: () => PHRASE,
   rpcList: () => rpcs,
   addRpc: (u) => { if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?/.test(u)) throw new Error("RPC must be the Cairn proxy or a node on this computer (http://127.0.0.1:<port> or http://localhost:<port>)"); rpcs.push(u); },
@@ -110,6 +110,7 @@ async function copy(btn) { await byId(btn).click(); await flush(); return String
   t("1f honest: the backup key copy writes the key and says copied", () => { assert.equal(okPriv, "Copied"); assert.equal(written[1], KEY); });
   t("1g honest: the revealed phrase copy writes the phrase", () => { assert.equal(okPhrase, "Copied"); assert.equal(written[2], PHRASE); });
   t("1h honest: the revealed key copy writes the key", () => { assert.equal(okKey, "Copied"); assert.equal(written[3], KEY); });
+  t("1i the key is asked for by the address on screen", () => { assert.deepEqual(exported, [["pw", ME], ["pw", ME]]); });
   await byId("btn-backup-done").click(); await flush();
 }
 

@@ -159,20 +159,23 @@ test/provider-discovery.test.mjs pins the discovery part.
   (`persistChain`), each on what the one before wrote; a change is written first and taken over then, so a failed write
   changes nothing, and a lock in between ends it. An account is named by its address; `active` is for display.
 - `walletkeys.ts`, `keycopies.ts`, `strictstore.ts`: the second sealed document, `walletKeys`, under the vault's key and
-  salt: every phrase the wallet has known, where each account came from, new keys that came in as a private key, the
-  accounts that have a new key only. It stands beside the vault because a release before 0.4.1 opens no vault with such
-  an account; the vault keeps the form those releases read. `walletkeys.ts` is the shape, its strict reading back (a part
-  out of shape, or a later version, makes a copy unreadable as a whole) and the one rule for joining two copies: nothing
-  that opens an account is lost, and a phrase's mark only moves forward. `keycopies.ts` keeps it twice, each copy read
-  back after it is written: first IndexedDB with strict durability (`strictstore.ts`, a database of its own), which is on
-  the disk when the write returns, then `chrome.storage.local`, which is not (a power cut can take a confirmed write
-  back). A copy that cannot be read is not an empty one: it is not written over, and no new words are made until it
-  reads. A document this release could not
-  read back is refused before a copy is touched. A change that adds to the document writes it before the vault, one that
-  takes something out writes it after, and only when every copy was read: a stop in between loses no key. A wallet made
-  from a phrase notes here whether it made the words itself; one of a private key alone has no such document until it
-  gets words or a new key
-  (test/walletkeys.test.mjs,
+  salt: the phrases the wallet has known, the origin of every account, the new keys that came in as a private key, and the
+  accounts with a new key only. A release before 0.4.1 refuses a whole vault that holds an account without an old key and
+  drops fields it does not know whenever it changes an account; the vault keeps the form those releases read.
+  `walletkeys.ts` is the shape, its strict reading back (a part out of shape, a field this release does not know or a
+  later version makes a copy unreadable as a whole) and the one rule for joining two copies: nothing that opens an
+  account is lost, and every mark only moves forward. `keycopies.ts` keeps it twice, each copy read back after it is
+  written: first in IndexedDB with strict durability (`strictstore.ts`; `chrome.storage.local` answers before the disk
+  has written), under a name that holds the vault's salt, then in `chrome.storage.local`. The forced copy of another
+  wallet is never written over: when `chrome.storage.local` is lost whole it is all that is left of it; a reset deletes
+  every one. A copy that cannot be read is not written over and stops whatever needs both (new words, the removal of an
+  account with a new key); `AccountVault.keysProblem` says which of three it is: `unread` (a restart may help), `newer`
+  (a later release wrote it), `damaged`. A database that gives no answer counts as unread after 4 s, so it never keeps
+  the wallet shut. A document this release could not read back is refused before a copy is touched. A change that adds to
+  the document writes it before the vault, one that takes something out writes it after: a stop in between loses no key,
+  and a private key whose account neither document names is listed. A copy that fell behind is written by the next change
+  of any kind. A wallet made from a phrase notes here whether it made the words itself; one of a private key alone has no
+  such document until it gets words, a new key or a further account (test/walletkeys.test.mjs,
   test/strictstore-chrome.test.mjs).
 - `wallet.ts`: the `Wallet` class, the one object the worker and the popup call: the vault's methods passed on,
   endpoint settings, signer capture, the sign flows (send, sendMany, consolidate, propose, attest, fillOffer, posts, token transfer, name renew and

@@ -65,6 +65,7 @@ const B = (await popup("addAccount", "B")).result.addr;
 const privB = (await popup("export", PW)).result;
 await popup("switchAccount", A);
 const privA = (await popup("export", PW)).result;
+check("the key shown is the one of the address asked for, whichever account is open", (await popup("export", PW, B)).result === privB && (await popup("export", PW, A)).result === privA && privA !== privB);
 const pubHex = (priv) => Buffer.from(secp256k1.getPublicKey(String(priv).replace(/^0x/, ""), true)).toString("hex");
 const who = { [pubHex(privA)]: "A", [pubHex(privB)]: "B" };
 const signerOf = (sub) => { const ss = sub ? Buffer.from(sub.tx.inputs[0].script_sig).toString("hex") : null; return ss ? who[ss.slice(2 + 128 + 2)] ?? "unknown" : null; };

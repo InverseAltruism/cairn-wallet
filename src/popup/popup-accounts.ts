@@ -56,13 +56,13 @@ export async function renderAccts() {
           <input class="acct-rename-input" data-addr="${escapeHtml(addr)}" value="${escapeHtml(a.label)}" maxlength="40" />
           <button class="mini" data-save="${escapeHtml(addr)}">Save</button>
           <button class="mini" data-cancel="1">Cancel</button></span>`;
-    } else if (editing && a.imported) {
-      // A2 (Plans/68 F4): an imported key is NOT in the recovery phrase; a one-click remove was
-      // permanent fund loss. Removal is password-gated (the background enforces it; this UI collects
-      // it) with the irreversibility spelled out. HD accounts below keep the frictionless yes/no.
+    } else if (editing && a.guarded) {
+      // A key the phrase does not make: a one-click remove was permanent fund loss (A2, Plans/68 F4). Removal takes the
+      // password (vault.ts isGuarded enforces it; this collects it), with the irreversibility spelled out. Accounts of
+      // the phrase keep the yes/no below.
       actions = `<span class="row acct-actions">
           <input class="acct-remove-pw" type="password" data-addr="${escapeHtml(addr)}" placeholder="Wallet password" />
-          <button class="mini" data-confirm-remove="${escapeHtml(addr)}" data-imported="1">Remove</button>
+          <button class="mini" data-confirm-remove="${escapeHtml(addr)}" data-guarded="1">Remove</button>
           <button class="mini" data-cancel="1">Cancel</button></span>`;
     } else if (editing) {
       actions = `<span class="row acct-actions"><span class="dim">Remove this account?</span>
@@ -75,7 +75,9 @@ export async function renderAccts() {
     }
     // An HD account is not lost with its row, but New account never derives it again (the index only moves forward).
     const removeWarn = !(editing && acctEdit!.mode === "remove") ? ""
-      : a.imported
+      : a.guarded && !a.imported
+        ? checkRow({ tier: "danger", html: "This account's new private key may be <b>nowhere else</b>: removing it without a saved copy loses its funds forever. Save it first, then enter your password to remove it." })
+        : a.imported
         ? checkRow({ tier: "danger", html: "This imported key is <b>not</b> in your recovery phrase: removing it without a saved backup loses its funds forever. Export it first (switch to this account; More › Reveal key then shows its key), then enter your password to confirm." })
         : checkRow({ tier: "caution", html: "New account will not bring this address back. Its coins stay on chain; to reach them again, restore your recovery phrase and add accounts until this one reappears (export any imported keys first)." });
     const sealWarn = !(editing && acctEdit!.mode === "remove") ? "" : sealWarnRow(sealsLeft);
@@ -102,15 +104,14 @@ export async function renderAccts() {
     try { await call("renameAccount", b.dataset.save, label); acctEdit = null; renderAccts(); render(); } catch (e: any) { msg(e.message, "err"); }
   });
   el.querySelectorAll<HTMLElement>("[data-confirm-remove]").forEach((b) => b.onclick = async () => {
-    // imported rows carry a password field (A2); HD rows pass no password and stay one-click.
-    const pwInp = b.dataset.imported ? el.querySelector(`.acct-remove-pw[data-addr="${b.dataset.confirmRemove}"]`) as HTMLInputElement | null : null;
-    if (b.dataset.imported && !pwInp?.value) return msg("Enter your wallet password to remove an imported key.", "err");
+    const pwInp = b.dataset.guarded ? el.querySelector(`.acct-remove-pw[data-addr="${b.dataset.confirmRemove}"]`) as HTMLInputElement | null : null;
+    if (b.dataset.guarded && !pwInp?.value) return msg("Enter your wallet password to remove this account.", "err");
     try {
       await call("removeAccount", b.dataset.confirmRemove, ...(pwInp?.value ? [pwInp.value] : []));
       acctEdit = null; acctOpen = null; msg("Account removed.", "ok"); renderAccts(); render();
     } catch (e: any) {
       const m = String(e?.message || e);
-      msg(m === "REMOVE_IMPORTED_REAUTH" ? "Enter your wallet password to remove an imported key." : m, "err");
+      msg(m === "REMOVE_IMPORTED_REAUTH" ? "Enter your wallet password to remove this account." : m, "err");
     }
   });
   const ri = el.querySelector(".acct-rename-input") as HTMLInputElement | null;
