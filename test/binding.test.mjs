@@ -25,7 +25,7 @@
 //   (11) with /key not answering, a record past its expiry reads waiting, not expired, and nothing more is signed; a
 //       record set refuses [Add key] when a read names no key.
 //   (12) an unclear submit keeps the record, which is made again at once on its own inputs; once one is not listed it
-//       waits; a refused submit keeps nothing.
+//       waits; a refused submit keeps nothing, and one refused for its old key has the account's key read again.
 //   (13) another key bound to the account is not shown as this wallet's.
 //   (14) at the signing, the window as it is then: another K or no pair named during the coin read signs nothing.
 //   (15) the record is kept, as possibly sent, before it is sent; a failed write then refuses with nothing sent; a
@@ -340,6 +340,10 @@ try {
     submits(() => new Response(JSON.stringify({ ok: false, err: "missing utxo" }), { status: 200 }));
     const rr = await refused.w.keyRecord(refused.addr, {}, true);
     check(`(12) a refused submit (${rr.code}) keeps nothing (${JSON.stringify(await refused.store.get(BINDINGS_KEY))})`, rr.code === "SUBMIT_REJECTED" && (await refused.store.get(BINDINGS_KEY))?.[refused.addr] == null);
+    // the refusal of the old key reads the account's key at once, as for any spend (node.ts atOnly, Spender.keyRefused)
+    submits(() => new Response(JSON.stringify({ ok: false, code: "old_key", err: "this address has a key record" }), { status: 200 }));
+    await refused.w.keyStateRun; const before = refused.keyReads.length, ok = await refused.w.keyRecord(refused.addr, {}, true); await refused.w.keyStateRun;
+    check(`(12) refused for its old key (${ok.code} ${ok.reason}): the account's key is read again (${refused.keyReads.length - before})`, ok.reason === "OLD_KEY" && refused.keyReads.length - before === 2);
   }
   // (13) another key bound to the account after this wallet's record was sent is not this wallet's: nothing shown.
   {

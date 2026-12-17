@@ -93,8 +93,7 @@
   least fee (0.05 CSD) is named by CairnX's convention constant; the value is the same.
 - A post, a seal or a new key whose transaction pays no one (its change is its one output) takes another coin when
   the coin chosen equals its fee, at every height; before, below the fork height it was refused ("tx would have no
-  outputs") while another coin was there. The node's refusal of the old key on a payment signed again starts a read
-  of the account's key, as for any payment. From the fork height the new-key lines show nothing, as [Add key] refuses.
+  outputs") while another coin was there. From the fork height the new-key lines show nothing, as [Add key] refuses.
 - New key, at the signing: the wallet checks again, just before it signs, that the server, the heights H and K and
   the checked headers' window are as the checks saw them and that the wallet was not locked, reset or switched to
   another server since; otherwise nothing is signed (`BINDING_CLOSED`). The record is saved as possibly sent before

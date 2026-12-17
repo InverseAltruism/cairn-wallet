@@ -298,7 +298,7 @@ const thrownCode = (e: unknown): string => ((e as { message?: unknown })?.messag
 
 // RT-W2: `displayedTokenQuote` is the debit quote the approve window actually showed (threaded from
 // approve.ts); the token-fill preflight refuses unless it equals the chain-proven want.
-// spentTxids, inputs, mainHolds, again and fee are the wallet's history bookkeeping and hosts its log of each host's submit
+// spentTxids, inputs, mainHolds and fee are the wallet's history bookkeeping and hosts its log of each host's submit
 // answer (node.ts SubmitResult), and secondSource is the approval window's notice for a fill (fillpreflight.ts FillNotes): kept off
 // what a page receives.
 function pageResult(r: any): any {

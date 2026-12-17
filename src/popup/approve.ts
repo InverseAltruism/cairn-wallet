@@ -688,8 +688,8 @@ async function resolve(approve: boolean) {
     if (moved()) return abandoned(id);
     if (g?.block) { msg(g.note || "Refusing to sign this finalize.", "err"); return; }
   }
-  // Only a click on the warning-state paint of this request acknowledges the unconfirmed reservation, the reveal, the
-  // held height or the copy signed again.
+  // Only a click on the warning-state paint of this request acknowledges the unconfirmed reservation, the reveal or the
+  // held height.
   const u = warnedFor === id ? rs(id).unconfirmed : undefined;
   const sealAck = warnedFor === id && rs(id).sealCaution === true ? { requestId: id, sealTxid: revealTxid } : undefined;
   const heldAck = warnedFor === id && rs(id).heldCaution === true;

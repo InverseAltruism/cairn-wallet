@@ -197,8 +197,7 @@ Vendored consensus, permissions and the build:
   (test/user-server-writes.test.mjs).
 - Known accepted residuals: tx history and labels in chrome.storage.local are not additionally encrypted
   (sealed-claim preimages are vault-key-encrypted at rest, pinned by test/seal-encrypt.test.mjs; an OS-level
-  compromise of the browser profile can read the remaining history, local-disk privacy only, never key material,
-  except a payment kept to be signed again from the upgrade, which it can plant: `SECURITY.md` states the limits);
+  compromise of the browser profile can read the remaining history, local-disk privacy only, never key material);
   PBKDF2-600k, with Argon2id on the roadmap; keys are hot in the service worker while unlocked (hardware-wallet
   support is on the roadmap); no external professional audit yet (it is the top roadmap item).
 
