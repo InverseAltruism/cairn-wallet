@@ -218,8 +218,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   account is new to it; a loopback RPC reads no list and asks that node for each account. The popup's lines under the
   balance and in Receive: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
   (test/keyrecords.test.mjs, test/elsewhere-dom.test.mjs).
-- `binding.ts`: the account's own key record, popup-only (`bindingView`, `keyRecordCheck`, `keyRecord` in
-  background.ts, none in `DAPP_METHODS`). Every existing address binds the kind-2 key of its address, generation 0,
+- `binding.ts`: the account's own key record. No screen and no method of the worker starts it (its screens, for a key
+  between K and H, were taken out on 2026-12-17); the tests drive it through `Wallet.bindingView` and
+  `Wallet.keyRecord`, and the upgrade of accounts from H is built on it. Every existing address binds the kind-2 key of its address, generation 0,
   from the vault's phrase; an imported account or a vault with no phrase is not offered one here. Offered from a
   verified tip (the light client's held tip) at K (csd-tx `keyRecordTiming` of the next block), with K from `forkrules.ts` `offerK` (the release's, the agreed
   kept one, or a loopback node's; none while the hosts disagree or another K is paused), up to the block before H.
@@ -240,8 +241,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   the window (no verified tip, below K, from H - 1) the run refuses before it reads the key state. The window's
   closing side also takes the spend height a server's tip gives (`spendNext`, the key-less spend context), which can
   only close it: from H the view shows nothing and [Continue] is `BINDING_CLOSED` whatever headers are held
-  (test/binding-after-h.test.mjs). The popup asks for the view only after its
-  opening prewarm (`popup-binding.ts` `afterPrewarm`). The view and
+  (test/binding-after-h.test.mjs). The view and
   the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
   the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`
   `BeforeSign`) the record is kept as possibly sent (`unclear`) and the run checks again that no reset, lock or change

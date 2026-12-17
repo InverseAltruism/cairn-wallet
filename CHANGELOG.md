@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The screens that offered a new key between the height new keys count from and the fork height are gone: this version
+  comes after the fork, and the upgrade of accounts replaces them.
 - A new wallet gets a recovery phrase of 24 words. A wallet made with 12 keeps them, and both open by "Restore from a
   recovery phrase".
 - The Post sheet lists at most the first 100 topics the site serves and waits four seconds for them, then shows the

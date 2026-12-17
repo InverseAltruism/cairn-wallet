@@ -809,7 +809,7 @@ export class Wallet {
     if (expectSigner && expectSigner.toLowerCase() !== this.addr().toLowerCase()) throw new Error(ACCOUNT_CHANGED_REFUSAL().error);
   }
 
-  // ── the binding (binding.ts): the account's own key record, popup-only ──
+  // ── the binding (binding.ts): the account's own key record, which no screen starts ──
   /** What the popup shows for the open account's new key. */
   bindingView(): Promise<BindingView> {
     const a = this.must();

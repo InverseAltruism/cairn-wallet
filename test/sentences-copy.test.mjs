@@ -48,10 +48,6 @@ for (const reason of REASONS) {
 for (const code of ["SUBMIT_MAYBE_INFLIGHT", "SUBMIT_DUPLICATE", "USER_REJECTED", "WALLET_LOCKED", "ACCOUNT_CHANGED", "FIRST_PARTY_ONLY", "VERIFY_UNAVAILABLE", "VERIFY_TAMPER", "VERIFY_HORIZON", "VERIFY_UNREPRESENTABLE", "GHOST_INPUTS_SKIPPED"])
   check(`(2) ${code} has a key (${sentenceKeyOf({ code })})`, !!sentenceKeyOf({ code }));
 check("(2) the node's old-key refusal reads [KEY_OLD], not [R6], in a send and elsewhere", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "OLD_KEY" }, "send") === "KEY_OLD" && sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "OLD_KEY" }) === "KEY_OLD");
-// The binding's refusals (core/binding.ts) each read as their own line; servers naming different keys as [BIND_DISPUTED].
-for (const [code, key] of Object.entries({ BINDING_LOOKUP: "BIND_LOOKUP", BINDING_WAITING: "BIND_WAITING", BINDING_OTHER_WAITING: "BIND_OTHER_WAITING", BINDING_SET: "BIND_SET", BINDING_IN_PROGRESS: "BIND_IN_PROGRESS", BINDING_CHECK_FAILED: "BIND_CHECK_FAILED", BINDING_CLOSED: "BIND_NOT_NOW" }))
-  check(`(2) ${code} reads ${key}`, sentenceKeyOf({ ok: false, code }) === key);
-check("(2) BINDING_LOOKUP with the reason DISPUTED reads [BIND_DISPUTED]", sentenceKeyOf({ ok: false, code: "BINDING_LOOKUP", reason: "DISPUTED" }) === "BIND_DISPUTED");
 check("(2) a refusal for the servers' own price reads [R4_PRICE], not the network's refusal [R6]", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "NODE_PRICE" }, "send") === "R4_PRICE");
 check("(2) a code this slice does not word has no key (it keeps the engine's own text)", sentenceKeyOf({ code: "FILL_UNSAFE" }) === null && sentenceKeyOf({}) === null);
 check("(3) Details carries the code, not a served text", sentenceOf("R6", "SUBMIT_REJECTED").details.endsWith("(SUBMIT_REJECTED)"));

@@ -17,7 +17,7 @@ installBridge({
   balance: () => ({ confirmed: 1e8, utxos: [] }), pendingMerge: () => ({ pending: false, amount: 0, maybe: false }),
   cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }), cairnxTokens: () => ({ ok: true, tokens: [] }),
   prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [], defaultsNotice: () => null, hostsOff: () => false,
-  connectedSites: () => [], consolidatePreview: () => ({ ok: true, coins: 1 }), bindingView: () => ({ state: "none" }),
+  connectedSites: () => [], consolidatePreview: () => ({ ok: true, coins: 1 }),
   keysElsewhere: (fresh) => (fresh && hold ? hold : { accounts: known, h: H, now }),
 });
 globalThis.setInterval = () => 0;

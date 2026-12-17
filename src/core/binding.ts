@@ -3,7 +3,8 @@
 // from forkrules.ts offerK (the release's, the one two of Cairn's machines agree on, or with a node on this computer
 // set as the RPC that node's answer alone); one binding per address at a time; the record is kept
 // in storage once sent and read back at 6 deep on popup opens; a record that expired unmined is made again with a fresh
-// expiry on the same inputs while they are unspent, never sent again as it was. Popup-only (background.ts).
+// expiry on the same inputs while they are unspent, never sent again as it was. No screen and no method of the worker
+// starts it: it offered a key between K and H. The upgrade of accounts from H is built on it.
 import { bytesToHex, hexToBytes, randomBytes } from "@noble/hashes/utils";
 import { equalBytes } from "@noble/curves/utils";
 import type { Store } from "./storage.js";

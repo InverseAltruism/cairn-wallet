@@ -15,7 +15,6 @@ import { renderHistory } from "./popup-history.js";
 import { renderSealed } from "./popup-publish.js";
 import { renderReceive } from "./popup-receive.js";
 import { renderNetworkSettings, showRpcMoved } from "./popup-settings.js";
-import { afterPrewarm, paintBinding } from "./popup-binding.js";
 import { paintElsewhere } from "./popup-elsewhere.js";
 
 export async function render() {
@@ -38,10 +37,9 @@ export async function render() {
   // The header sync starts once the balance has its answer, so no header request goes before the balance request
   // (invariant 10 of the WL2 design); refreshBalance settles on a failed read too. Fire-and-forget; the wallet
   // self-heals a failed warm on the real call.
-  // The new key's lines after the prewarm, which starts the key state read they wait for.
+  // The accounts upgraded elsewhere after the prewarm, which starts the reading of the list.
   const warm = refreshBalance().then(() => call("prewarmSpv"));
-  afterPrewarm(warm);
-  void warm.then(() => Promise.all([paintHostsNote(), paintBinding(), paintElsewhere()])).catch(() => { /* best-effort */ });
+  void warm.then(() => Promise.all([paintHostsNote(), paintElsewhere()])).catch(() => { /* best-effort */ });
   renderAssets();
   renderPending();
   void renderAgain();

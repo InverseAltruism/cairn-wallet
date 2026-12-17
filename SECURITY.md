@@ -783,8 +783,8 @@ proposal's `csd.key ` with a space are other topics to the node, bind nothing, a
 (test/key-record-refused.test.mjs). Wallets up to 0.3.6 sign a proposal in `csd.key` like any other domain, with the
 line that it cannot change CairnX names, tokens or offers.
 
-The one record in `csd.key` the wallet signs is its own, from the popup only (`src/core/binding.ts`; no page method
-reaches it): the kind-2 key of the account's address made from the vault's recovery phrase, its commitment made inside
+The one record in `csd.key` the wallet can sign is its own (`src/core/binding.ts`; in this version no screen and no page
+method reaches it): the kind-2 key of the account's address made from the vault's recovery phrase, its commitment made inside
 the background process and never taken from the popup or a server. A key record counts only when its transaction's
 locktime is K, the height key records count from, so this record carries K: the release's, the one Cairn's machines
 agree on (never one of their servers' answer alone), or, with a node on this computer set as the RPC, that node's

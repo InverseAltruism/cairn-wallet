@@ -65,9 +65,6 @@ function dispatch(w: Wallet, spends: { held: ReadonlySet<string>; copy: Readonly
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
     case "keysElsewhere": return w.keysElsewhere(args[0]);
-    case "bindingView": return w.bindingView();
-    case "keyRecordCheck": return w.keyRecord(args[0], args[1], false);
-    case "keyRecord": return w.keyRecord(args[0], args[1], true);
     case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);
     case "maxSendable": return w.maxSendable(args[0]);
     case "notMinedBeforeH": return w.notMinedBeforeH();
