@@ -6,7 +6,7 @@
 import { serialize, signSighash, txid as codecTxid, loginDigest, type App, type Tx } from "./csdtx.js";
 import { fmtCsd } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
-import { feeCap, txToNodeJson, settleChange, soleOutputFloor, rulesFeeFloor, MAX_TX_INPUTS, MIN_OUTPUT_VALUE, KEY_RECORD_DOMAIN, KEY_RECORD_URI } from "../vendor/cairnx-spv.js";
+import { feeCap, txToNodeJson, settleChange, soleOutputFloor, rulesFeeFloor, MAX_TX_INPUTS, MIN_OUTPUT_VALUE, COINBASE_MATURITY, KEY_RECORD_DOMAIN, KEY_RECORD_URI } from "../vendor/cairnx-spv.js";
 import { firstAnswer, firstAnswerUnless, mainBase, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
 import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
@@ -126,8 +126,9 @@ export async function balance(rpc: string, addr: string, need?: number, order: "
 // Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
 // Yes when the first came from another host than the main host. When it came from the main host, only if that host
 // holds no pending spend of this address: no coin in its mined set (`/utxos-all`, which keeps the coins its pending pool
-// spends) is missing from its available list, but the rewards it names as waiting: from H that list leaves them out too,
-// and nothing can be spending them yet. A main host short for that reason holds this account's own payment in
+// spends) is missing from its available list, but rewards that still wait, while the node names any as waiting: from H
+// that list leaves them out too, and nothing can be spending them yet. Asked of each coin and not of their sum: the two
+// lists may come from two nodes a block apart, and a pending coin then equals a reward that has just matured. A main host short for that reason holds this account's own payment in
 // flight, and a host that did not take that payment lists its coins as free, so a second payment of them would be
 // signed (SECURITY.md, "The second Cairn server"). A mined set it cannot read within HEDGE_MS (the read is then
 // aborted), a malformed one, or one its node cut, keeps the main host's answer, as with one host. One read, on a
@@ -138,7 +139,7 @@ async function othersMayServe(rpc: string, addr: string, first: { host: string; 
   if (!mined || !mined.complete || first.value.truncated) return false;
   const free = new Set(first.value.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
   const missing = mined.utxos.filter((u) => u && u.txid != null && !free.has(opKey(u.txid, u.vout)));
-  return missing.reduce((n, u) => n + Number(u.value ?? 0), 0) === mined.waiting; // MUTATE_WAITING_IS_PENDING
+  return missing.every((u) => mined.waiting > 0 && u.coinbase === true && Number(u.confirmations) < COINBASE_MATURITY); // MUTATE_WAITING_IS_PENDING
 }
 /** The mined rewards of `addr` that no block can spend yet, as `host`'s node names them: from H a reward waits 100
  *  blocks (csd-codec COINBASE_MATURITY) and the balance leaves it out. 0 below H and from a node that names none; null
@@ -151,7 +152,7 @@ export const rewardsWaiting = async (host: string, addr: string): Promise<number
 // of its rewards that no block can spend yet, as the node names it (`waiting_balance`, the whole sum of a cut list too).
 // `timeoutMs` ends the read (and aborts its request) earlier for a caller that waits on it (othersMayServe); `stop`
 // aborts it once that caller no longer needs it.
-export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<{ utxos: { txid: string; vout: number; value?: number }[]; complete: boolean; waiting: number } | null> {
+export async function confirmedUtxos(host: string, addr: string, timeoutMs = GET_TIMEOUT_MS, stop?: AbortSignal): Promise<{ utxos: { txid: string; vout: number; coinbase?: boolean; confirmations?: number }[]; complete: boolean; waiting: number } | null> {
   try {
     const r = await foregroundFetch(`${host}/utxos-all/${addr}`, { signal: stop, timeoutMs });
     let j: any;

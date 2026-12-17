@@ -14,9 +14,11 @@
 //   test/hosts-short-answer.test.mjs keeps MD3's own cases (a short main list with nothing pending lifts the gate).
 //   (3) a mined set the wallet cannot read (busy, hanging past HEDGE_MS, malformed, cut by its node) keeps the main
 //   host's answer, and a hanging read is aborted at HEDGE_MS: the gate read ends within it, nothing left in flight.
-//   (4) a reward that waits (from H, the node's `waiting_balance`) is no pending spend, alone or beside one.
+//   (4) a reward that waits (from H, the node's `waiting_balance`) is no pending spend, alone or beside one; a pending
+//   spend of a matured reward as large as the one named waiting is one (the host's two reads from two nodes a block apart).
 // Mutations (in a copy): skip the pending-spend check and (1a) to (1c) fail; let an unreadable set allow the other host
-//   and (3) fails; leave the read at its 12 s timeout and (3) "hang" fails.
+//   and (3) fails; leave the read at its 12 s timeout and (3) "hang" fails; compare the sum of the missing coins with
+//   `waiting_balance` and the last of (4) fails.
 // Run: node --import tsx test/hosts-pending-spend.test.mjs   (offline; about 5 s)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
@@ -167,6 +169,17 @@ try {
     route(waits(host([], [A, R], conflict), 50e8), host([A]));
     const held = await w.balance(1e8 + 1e6);
     check(`(4) paired: a pending spend beside it keeps the main host's answer (${held.confirmed})`, held.confirmed === 0 && held.via === undefined);
+    // the payment spends the matured reward P; the list of free coins comes from a node a block ahead, where R is free
+    const P = mkCoin(50e8, 3, { coinbase: true, confirmations: 140 }), young = mkCoin(50e8, 2, { coinbase: true, confirmations: 99 });
+    nextMinute();
+    route(waits(host([young], [P, young], conflict), 50e8), host([P, young]));
+    const apart = await w.balance(80e8);
+    // below H no reward waits and the node names none: a young one missing from the free list is spent by a payment
+    nextMinute();
+    route(host([], [young], conflict), host([young]));
+    const below = await w.balance(1e8);
+    check(`(4) below the fork height a missing young reward is a pending spend (${below.confirmed})`, below.confirmed === 0 && below.via === undefined);
+    check(`(4) a pending spend as large as the reward named waiting keeps the main host's answer (${apart.confirmed})`, apart.confirmed === 50e8 && apart.via === undefined);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);

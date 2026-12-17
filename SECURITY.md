@@ -162,8 +162,8 @@ of this account's coins: after a short or refused answer from the main host the 
 mined coin set (for a gate beside the other host's read, inside the same 1.5 s), and a coin there that the main host's
 available list leaves out, or a set it cannot read within 1.5 s, keeps the main host's answer, as with one host,
 because a host that did not take that payment lists its coins as free (test/hosts-pending-spend.test.mjs). From the
-fork height that list also leaves out the block rewards no block can spend yet; their sum is the `waiting_balance` the
-main host's node names, and coins that make up exactly that sum are not read as a pending spend. So this
+fork height that list also leaves out the block rewards no block can spend yet: while the main host's node names such
+rewards (`waiting_balance`), a missing coin that is a reward of under 100 blocks is not read as a pending spend. So this
 serves a spend when one default host is stale or wrong in one answer; a main host that lies in both of its reads, or
 whose mined set cannot be read, still keeps Confirm down: the price of not signing, after a short answer from the main
 host, on a coin it holds as pending. When the main host is slower than the hedge and the other host answers first, the
@@ -852,14 +852,13 @@ paid changes nothing a later rule reads, so it is folded without its fee, and a 
 proven fee stops the check (`src/core/folds.ts` `decidingFeesAt`, test/folds-one-door.test.mjs (3));
 a check reads at most 512 source transactions for fees, and the sources read are kept by txid in the codec's stripped
 form, within 2,048 sources and 32 MiB (about 460 sources of 512 inputs and 512 outputs), so the next check continues where one that
-ran out stopped. They are kept in the memory of the wallet's background process, which a restart of it empties. A
-set of sources the store cannot hold beside one check's reads does not complete: a check that holds no more of it
-than the last one that read for it and ran out of reads is refused before reading, with text that says the proof got
-no closer, and the next check reads again. One check fee-proves records spending at most 2,048 inputs in all.
+ran out stopped. One check fee-proves records spending at most 2,048 inputs in all. A fee once proven is kept by the
+record's txid, and a transaction spends at most 512 coins, no more than one check reads sources for, so every check
+finishes at least one record more: no number of large records stops the proof for good. Sources and fees are kept in
+the memory of the wallet's background process, which a restart of it empties.
 
-From H, a name whose records need more source reads than one check makes is unverified at that lookup, and one whose
-records need more sources than the wallet keeps (2,048, or fewer large ones within 32 MiB) or spend more than 2,048
-inputs stays unverified: the served address shows in amber, "Not
+From H, a name whose records need more source reads than one check makes, or spend more than 2,048 inputs, is
+unverified at that lookup and verifies after a few more: until then the served address shows in amber, "Not
 verified", never a wrong address. Only the proof over every server's records answers; no subset of them answers for a
 record it could not read. Any Cairn server can bring a name there by adding records to its list, which is the
 host-compromise class: it can make the answer unverifiable, not make another one verified
@@ -886,11 +885,13 @@ take "verified" away but not make another address verified (test/name-above-tip.
 
 Anyone on the chain can do the same from H without a server, only with records that apply, and no coin is at risk. A
 stranger's attest naming an offer or its reservation is refused whatever it paid and costs the check its block and one
-coin read (test/fill-holds-v29.test.mjs). A reservation that held the offer before the buyer's does decide: four of 512
-inputs, 0.25 CSD each, keep a buy of that offer unverifiable ("try again") while they sit in the fill scan's window,
-223 blocks, about 7.5 hours; for the same money the same person can hold the offer itself. A renewal of a live lease is
-accepted from anyone and pays the name's fee to the treasury, so five renewals of 512 inputs (about 3 CSD each for a
-long name) keep that name unverified for as long as the servers' lists carry them.
+coin read (test/fill-holds-v29.test.mjs). A reservation before the buyer's does decide, also one that paid under the
+minimum and holds nothing, for its fee has to be read to know that; a node takes one of 512 inputs for about 0.007 CSD.
+The same goes for the bulk cancels the offer's own seller sends during the buyer's hold, which cancel nothing then.
+Such records delay the buy: the check answers "try again" and gets one to four of them further at each attempt, so a
+person who sends many can make a buyer try many times within the 223 blocks of the hold, at about 0.007 CSD for each
+further attempt. The same goes for a name: renewals of a live lease, accepted from anyone, and reservations that ran
+out before somebody registered it. A restart of the wallet's background process starts the count again.
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

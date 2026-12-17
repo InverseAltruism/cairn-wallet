@@ -439,8 +439,8 @@ gate past it (test/hosts-weigh-abort.test.mjs). `proposalReads` (and
 `getProposal` on it) asks the other host before "no such proposal" counts and hands a reveal the other hosts'
 proposals. After a short or refused answer from the main host, `node.ts`
 `othersMayServe` reads the main host's mined set (aborted at HEDGE_MS; for a gate beside the other host's read): a coin
-its pending pool holds, or a set it cannot read, keeps the main host's answer; the rewards the node names as waiting
-(`waiting_balance`, from H) are no such coins. Only the main host's readings clear a history row's maybe mark or set
+its pending pool holds, or a set it cannot read, keeps the main host's answer; a reward of under
+`COINBASE_MATURITY` blocks is no such coin while the node names rewards as waiting (`waiting_balance`, from H). Only the main host's readings clear a history row's maybe mark or set
 `gone` (`history.ts`); `balance()` names the answering host (`host`, the Host as it was asked, never looked up again),
 and the reconcile reads its `clearsMarks` and `role`: a row that is maybe or carries the notice is settled only by the
 main host's coin set or reading, or by a proof; another default's set settles only a plain row and holds a row open
@@ -744,9 +744,9 @@ Beside it:
   next check continues where one that ran out stopped. From H, when the fill check's count of my other reservations
   would refuse, those of them the cap counts at the buy's place are fee-proven and the ones the resolver voids for
   their fee left out; an other-offer reservation counted only because its coin was not read is `SourceUnread` where it
-  decides the cap. A check whose fees need more than 2,048 sources, or whose records spend more than 2,048 inputs
-  (`MAX_FEE_INPUTS`), is refused before any fee read, as is one that holds no more of a set than the last check that
-  read for it and ran out of reads (the next check reads again). A fee that does not prove
+  decides the cap. A check fee-hashes at most 2,048 inputs (`MAX_FEE_INPUTS`); it keeps each fee it finished by the
+  record's txid (`FEES_KEPT`), also when it then stops, and since a transaction spends at most `MAX_TX_INPUTS` (512)
+  coins each check finishes at least one record more. A fee that does not prove
   (a source no host serves, one without the coin, the budget spent) throws `FeeUnproven`, and a candidate fill's or
   its offer's unread first input in the closed-offer check `SourceUnread`: a name proof is short, a fill check refuses
   `VERIFY_UNAVAILABLE`, never a refusal that reads as final (test/spv-fee-from-h.test.mjs,

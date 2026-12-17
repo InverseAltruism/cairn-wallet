@@ -322,6 +322,22 @@ await test("from H, two strangers' attests of 300 inputs naming the offer cost n
   console.log(`    requests: ${n.blocks + n.sources} (${n.blocks} block reads, ${n.sources} source reads)`);
   assert.ok(n.sources < 100, `${n.sources} source reads: the attests' 598 fee sources were read`);
 });
+// Strangers' reservations before mine that paid a unit under the minimum hold nothing, but their fees decide that, and
+// each spends as many coins as a transaction may. Every attempt keeps the fees it finished, so the buy verifies after as
+// many attempts as there are such records, however many are sent. RED-FIRST: MUTATE_FEES_KEPT (spvbind.ts) -> no attempt
+// verifies.
+await test("from H, five strangers' reservations of 512 inputs under the minimum fee: each attempt gets further and the buy verifies", async () => {
+  const s = fourBuys();
+  withExtra(s, [1, 2, 3, 4, 5].map((n) => strangerTx(proposeTx({ ...pick(fclaim({ offer: s.mainOffer })), priv: "0x" + String(n).repeat(64), expiresEpoch: eFor(H_G - 2), fee: Number(CONVENTION_MIN_FEE_PROPOSE) - 1, extra: many(511) }), H_G - 2)));
+  const src = fromHSource(s), stops = [];
+  let io = null;
+  while (!io && stops.length < 8) io = await fourthAt(src, s).catch((e) => { if (!(e instanceof FeeUnproven) || e.again) throw e; stops.push(e.message); return null; });
+  assert.ok(io, `no attempt of ${stops.length} verified: ${stops.at(-1)}`);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+  assert.ok(stops.length >= 2 && stops.length <= 5, `${stops.length} attempts before`);
+  console.log(`    verified at attempt ${stops.length + 1}`);
+});
 await test("from H, a stranger's attest naming the offer whose second input's source no host serves stops nothing: the buy verifies", async () => {
   const s = fourBuys(), pad = attestTx({ proposalId: s.mainOffer, score: 0, priv: "0x" + "77".repeat(32), extra: [1] });
   withExtra(s, [strangerTx(pad, H_F + 1)]);

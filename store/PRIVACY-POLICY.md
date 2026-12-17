@@ -49,7 +49,7 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   for its new key (to its node and to its block explorer), as `cairn-substrate.com` gets them too. Also when the main screen is
   shown, at most every 10 minutes: the network's public list of new keys, a request that carries nothing of yours, and
   for each of your accounts that is in that list the same two requests with its address, once after each change there,
-  or each time while this wallet does not have its key. With a node on your computer as the RPC, neither
+  again when you add or import an account, and each time while this wallet does not have its key or could not read it. With a node on your computer as the RPC, neither
   server gets these requests; only your node does, for each account.
 - To `wallet.cairn-pool.com`, Cairn's third server, on the same machine as `clarvis.cairn-substrate.com` and run by
   the same operator under another domain; its requests reach another host of the same operator first, which ends the
@@ -66,7 +66,8 @@ data, and there are no analytics, telemetry, or tracking of any kind.
   you choose to use it first, and sends it a copy of each payment. If one of Cairn's two servers is not working, or
   always if you chose to use your server first, the wallet also asks your server for the network's rules, as often
   as it asks Cairn's (nothing of yours is sent). The wallet takes the fork heights only when two servers give the
-  same answer. Your server can be one of the two, never the only one. Once the height new keys count from is named, it is asked on the
+  same answer. Your server can be one of the two, never the only one. If its answer differs, the wallet stops
+  offering new keys until the answers match. Once the height new keys count from is named, it is asked on the
   same rule for the new key of the open account and of each of your accounts that is in the public list of new keys, and
   that request carries the account's address. When Cairn's servers are slow
   (no answer within 4.5 seconds) it may also

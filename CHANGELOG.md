@@ -21,8 +21,9 @@
 - When both of Cairn's servers refuse a payment for their node's price and your own server is asked next, it has its own
   four seconds to answer. Before, the wait that began with the first refusal could end it early with "may have been sent".
 - From the fork height the purchase check and the name check prove the fee of a record only where that fee can change
-  the answer (cairnx-core 0.2.21). Before, every record naming an offer or a name had its fee proven, so a stranger's
-  few large records, for under 1 CSD, could keep a buyer from an offer for about 7.5 hours ("try again").
+  the answer (cairnx-core 0.2.21), and a fee once proven is kept for the next attempt. Before, every record naming an
+  offer or a name had its fee proven, all of them in one attempt or none, so a stranger's few large records could keep
+  a buyer from an offer for about 7.5 hours ("try again"); now each attempt gets further.
 - The bundled csd-sdk packages name the network's fork height, 168,000, and the height from which key records count,
   165,000, so the wallet knows both without asking a server. The bytes it signs below the fork height are the ones it
   signed before (`test/sign-golden.test.mjs`). A payment now always reads the network's height first; when no server

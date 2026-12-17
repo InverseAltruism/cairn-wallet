@@ -11,23 +11,23 @@
 //       proof short, and a server whose own records leave that record out does not answer for it; with the source served the
 //       record verifies. One lookup's fee proofs read at most MAX_FEE_SOURCES sources beyond the author binds', each at
 //       most once; a union short on that budget is unverified, never answered by a server's subset, and the next lookup
-//       continues from the kept sources; a name needing more than the wallet keeps stays unverified.
+//       continues from the kept sources and fees, also for a name needing more than the wallet keeps.
 //   (2b) a name's commits from H: Bob's paid commit after his void one, with a server's record not in its block dropped.
 //   (3) the offer-id lane from H: an offer that paid the minimum proves its seller; one a unit under is refused as not
 //       admitted; one whose fee source is not served is the lane's could-not-read answer (null). A partial offer's
 //       listed fills: only the fees of those the rules would count are read.
 //   (4) the kept sources: a source whose record's expiry is a bigint is read and kept at every height; sources are kept
 //       stripped, a coinbase whole, and reused; a source with a field of the wrong type is refused; an entry over
-//       SOURCE_ENTRY_BYTES is not kept; a check holds what it read; the store keeps within SOURCE_STORE_BYTES and a full
-//       store converges over attempts, and a set it cannot hold beside one check's reads is refused once an attempt gets no
-//       closer, then read again at the next; a failed read is asked again; fee proofs that run at once share
-//       MAX_FEE_SOURCES; a check fee-hashes at most MAX_FEE_INPUTS inputs, refused before any read beyond them.
+//       SOURCE_ENTRY_BYTES is not kept; a check holds what it read; the store keeps within SOURCE_STORE_BYTES; records
+//       whose sources it cannot hold prove one after the other over the next checks; a failed read is asked again; fee proofs that run at once share
+//       MAX_FEE_SOURCES; a check fee-hashes at most MAX_FEE_INPUTS inputs, keeps the fees it proved, and the next
+//       goes on with the other records.
 // Mutations (each red): MUTATE_FEE_SHORT (an unproven fee not short) -> 2; MUTATE_FEE_BUDGET (no budget) -> 2;
 // the name's events without their fees (withFee returning `ev`) -> 1; the fee proof over input 0's source only -> 2;
 // MUTATE_MEMO_OK_ONLY (with the reuse test), MUTATE_BLOCK_MEMO and MUTATE_STORE_BOUND -> 2; MUTATE_COMMIT_FROM_H -> 2b;
 // the size from JSON.stringify, the strip undone, MUTATE_STORE_TYPES, MUTATE_ENTRY_CAP, MUTATE_HELD_FOR_CHECK,
-// MUTATE_STORE_BYTES, MUTATE_ASKED_IN_FLIGHT, MUTATE_RESERVE_SHARED, MUTATE_NO_PROGRESS, MUTATE_NO_PROGRESS_VALVE and
-// MUTATE_FEE_INPUTS, MUTATE_STALL_ASKED, MUTATE_STALLED_EVICT and MUTATE_STALLED_DONE -> 4.
+// MUTATE_STORE_BYTES, MUTATE_ASKED_IN_FLIGHT, MUTATE_RESERVE_SHARED, MUTATE_FEE_INPUTS, MUTATE_FEES_KEPT and
+// MUTATE_FEES_PARTIAL -> 4.
 // Run: npx tsx test/spv-fee-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -160,15 +160,16 @@ console.log("(2) a fee that does not prove is a retry, within a budget:");
   const after = await verify(w, H, { src: liar });
   check(`a source served once as another transaction is not kept: could not verify (${fooled.verified}), then verifies (${after.verified})`, fooled.verified === false && owns(after));
 
-  // Five name records of 512 inputs each: 2,560 sources, more than the wallet keeps, so no number of lookups finishes:
-  // refused before any fee read (the five authors' sources are read).
+  // Five name records of 512 inputs each: 2,560 sources, more than the wallet keeps and more inputs than one lookup
+  // proves. Each lookup reads on and keeps the fees it proved, so the name verifies after a few of them.
   const fat = [buildNameClaim({ name: NAME }), buildNameSet({ name: NAME, addr: TARGET }), ...[1, 2, 3].map(() => nameRenew({ name: NAME }))]
     .map((b, i) => proposeTx({ ...pick(b), priv: keyA, outputs: i === 1 ? [] : feeOut(), extra: many(511) }));
   const wf = withPqCoinbase(world(fat.map((tx, i) => ({ height: H + 10 * i, tx }))), H);
   asked.length = 0;
-  const huge = await verify(wf, H, { prevoutTx: reads(new Set()) });
-  check(`records needing 2,560 fee sources, over the ${SOURCE_STORE_MAX} kept: refused before any fee read (${asked.length} reads; ${huge.reason})`,
-    huge.verified === false && asked.length === 5 && new RegExp(`more than the ${SOURCE_STORE_MAX} the wallet keeps`).test(String(huge.reason)));
+  const fatSrc = counted(wf), hugeSteps = [];
+  for (let k = 0; k < 8 && !hugeSteps.at(-1)?.verified; k++) hugeSteps.push(await verify(wf, H, { src: fatSrc.src }));
+  check(`records needing 2,560 fee sources, over the ${SOURCE_STORE_MAX} kept: each lookup gets further, verified at lookup ${hugeSteps.length} (${asked.length} reads)`,
+    hugeSteps.length > 1 && hugeSteps.length <= 6 && hugeSteps.slice(0, -1).every((r) => !r.verified && /next check continues/.test(String(r.reason))) && hugeSteps.at(-1).verified === true);
 
   // A server that adds two other people's attests of 300 inputs each, mined from H, and a stranger's token-priced offer
   // of the name, to an honest name's records. The rules refuse all three whatever they paid, so none of their fees is
@@ -426,35 +427,32 @@ console.log("(4) the kept sources and the shared budget:");
   check(`800 sources of 512 inputs and outputs: ${tries.join(", ")}; ${wideReads} reads; ${k.entries} kept, ${(k.bytes / 1048576).toFixed(1)} MiB, within ${SOURCE_STORE_BYTES / 1048576} MiB`,
     tries.join() === "retry,proven" && wideReads < 1024 && k.bytes <= SOURCE_STORE_BYTES && k.entries < 800);
 
-  // Two records spending all 1,000: one check reads 512, the store keeps about 460, so every attempt after the first is
-  // 27 short. The third, holding no more of the set than the second did, is refused before any read with text that says
-  // the proof got no closer, and drops its record, so the fourth reads again (MUTATE_NO_PROGRESS: the third reads
-  // 512 and says the next check continues; MUTATE_NO_PROGRESS_VALVE: the fourth refused too). The 800 above converge with
-  // this check in place: their second attempt holds more of the set than their first.
+  // Two records spending all 1,000, more than the store keeps beside one check's reads: the first check finishes the
+  // first record and keeps its fee, the second the other, and later checks read nothing (MUTATE_FEES_PARTIAL: a fee kept
+  // only when the whole set is finished, and no check ever finishes it).
   const stuckSpends = [0, 1].map((h) => ({ tx: { version: 1, locktime: 0, inputs: ids.slice(h * 500, h * 500 + 500).map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H }));
   let stuckReads = 0;
   const stuck = { pqHeight: H, prevoutTx: async (t) => { stuckReads++; return wide.get(String(t).toLowerCase()) ?? null; } };
   const steps = [];
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < 3; k++) {
     const at = stuckReads;
-    const out = await provenFees(stuckSpends, proofReader(stuck)).then(() => "proven", (e) => (e instanceof FeeUnproven ? (/got no closer/.test(e.message) ? "refused" : "retry") : String(e)));
+    const out = await provenFees(stuckSpends, proofReader(stuck)).then(() => "proven", (e) => (e instanceof FeeUnproven ? "retry" : String(e)));
     steps.push(`${out} (${stuckReads - at} reads)`);
   }
   check(`1,000 sources the store cannot hold beside a check's reads: ${steps.join(", ")}`,
-    steps[0] === "retry (512 reads)" && steps[1] === "retry (512 reads)" && steps[2] === "refused (0 reads)" && steps[3] === "retry (512 reads)");
+    steps.join() === "retry (512 reads),proven (488 reads),proven (0 reads)");
 
-  // MAX_FEE_INPUTS: five records each spending one output of the same 512 large sources, 2,560 inputs, are refused before
-  // any read, in little CPU; proven, each input's source hashes again (MUTATE_FEE_INPUTS: read and proven, 9,083 ms of
-  // CPU in its run). Honest: four records of 512 inputs over small sources, 2,048 in all, prove in one check, and
-  // one input more in that check is refused.
+  // MAX_FEE_INPUTS: of five records each spending one output of the same 512 large sources, 2,560 inputs, one check
+  // proves four (each input's source hashes again), and the next check the fifth with no read (MUTATE_FEES_KEPT: the
+  // same four again, for good; MUTATE_FEE_INPUTS: all five in one check). Honest: four records of 512 inputs over small
+  // sources, 2,048 in all, prove in one check; one input more in that check waits for the next, and proves there.
   const fiveOuts = [0, 1, 2, 3, 4].map((v) => ({ tx: { version: 1, locktime: 0, inputs: ids.slice(0, 512).map((prevTxid) => ({ prevTxid, vout: v, scriptSig: "0x" })), outputs: [], app: { type: "None" } }, height: H }));
   let capReads = 0;
   const capSrc = { pqHeight: H, prevoutTx: async (t) => { capReads++; return wide.get(String(t).toLowerCase()) ?? null; } };
-  const t0 = process.cpuUsage();
-  const capped = await provenFees(fiveOuts, proofReader(capSrc)).then(() => "proven", (e) => (e instanceof FeeUnproven ? e.message : String(e)));
-  const cpu = process.cpuUsage(t0), capMs = Math.round((cpu.user + cpu.system) / 1000);
-  const overCap = new RegExp(`more than ${MAX_FEE_INPUTS} inputs`);
-  check(`records spending 2,560 inputs: refused with ${capReads} reads in ${capMs} ms of CPU, under 500 (${capped})`, overCap.test(capped) && capReads === 0 && capMs < 500);
+  const run = (records, reader) => provenFees(records, reader).then((f) => `proven ${f.length}`, (e) => (e instanceof FeeUnproven ? e.message : String(e)));
+  const capped = await run(fiveOuts, proofReader(capSrc)), firstReads = capReads, rest = await run(fiveOuts, proofReader(capSrc));
+  const overCap = new RegExp(`more than ${MAX_FEE_INPUTS} inputs, more than one check proves; the next check continues`);
+  check(`records spending 2,560 inputs: one check stops after ${firstReads} reads (${capped}), the next proves them (${rest})`, overCap.test(capped) && firstReads === 512 && rest === "proven 5");
   const small = new Map();
   for (let n = 0; n < 512; n++) {
     const tx = { version: 1, locktime: 0, inputs: [{ prevTxid: "0x" + (5_000_000 + n).toString(16).padStart(64, "0"), vout: 0, scriptSig: "0x" }], outputs: Array.from({ length: 4 }, () => ({ value: 1, scriptPubkey: A })), app: { type: "None" } };
@@ -464,11 +462,11 @@ console.log("(4) the kept sources and the shared budget:");
   const spending = (inputs) => ({ tx: { version: 1, locktime: 0, inputs, outputs: [], app: { type: "None" } }, height: H });
   const atCap = proofReader({ pqHeight: H, prevoutTx: async (t) => small.get(String(t).toLowerCase()) ?? null });
   const capFees = await provenFees([0, 1, 2, 3].map((v) => spending(sids.map((prevTxid) => ({ prevTxid, vout: v, scriptSig: "0x" })))), atCap);
-  const oneMore = await provenFees([spending([{ prevTxid: sids[0], vout: 0, scriptSig: "0x" }])], atCap).then(() => "proven", (e) => (e instanceof FeeUnproven ? e.message : String(e)));
-  check(`honest: four records of 512 inputs (2,048) prove in one check (fees ${capFees.join(", ")}); one input more there: ${oneMore}`,
-    capFees.every((f) => f === "512") && overCap.test(oneMore));
+  const single = [spending([{ prevTxid: sids[0], vout: 0, scriptSig: "0x" }])], oneMore = await run(single, atCap);
+  const nextCheck = await run(single, proofReader({ pqHeight: H, prevoutTx: async (t) => small.get(String(t).toLowerCase()) ?? null }));
+  check(`honest: four records of 512 inputs (2,048) prove in one check (fees ${capFees.join(", ")}); one input more there: ${oneMore}; in the next check: ${nextCheck}`,
+    capFees.every((f) => f === "512") && overCap.test(oneMore) && nextCheck === "proven 1");
 
-  // Only an attempt that read for a set records it (MUTATE_STALL_ASKED: each of these is refused once on an honest path).
   // Sources of one output, each spent by one input: `tinyIds(from, n)` and their reader.
   const tiny = new Map();
   const tinyIds = (from, n) => Array.from({ length: n }, (_, k) => {
@@ -481,7 +479,7 @@ console.log("(4) the kept sources and the shared budget:");
   const attempt = async (src, recs) => {
     const at = src.n, reader = proofReader(src);
     for (const r of recs) {
-      const out = await provenFees([r], reader).then(() => null, (e) => (e instanceof FeeUnproven ? (/got no closer/.test(e.message) ? "refused" : "short") : String(e)));
+      const out = await provenFees([r], reader).then(() => null, (e) => (e instanceof FeeUnproven ? "short" : String(e)));
       if (out) return `${out} (${src.n - at} reads)`;
     }
     return `proven (${src.n - at} reads)`;
@@ -494,23 +492,16 @@ console.log("(4) the kept sources and the shared budget:");
     const two = [await attempt(src, recs), await attempt(src, recs)];
     const singles = tinyIds(1000, 600).map((prevTxid) => spending([{ prevTxid, vout: 0, scriptSig: "0x" }])), s600 = tinySrc();
     const six = [await attempt(s600, singles), await attempt(s600, singles)];
-    check(`a set whose turn came after the reads were spent is not recorded: 512 inputs then 1, ${two.join(", ")}; 600 single-input records, ${six.join(", ")}`,
+    check(`records whose turn came after the reads were spent prove in the next check: 512 inputs then 1, ${two.join(", ")}; 600 single-input records, ${six.join(", ")}`,
       two.join() === "short (512 reads),proven (1 reads)" && six.join() === "short (512 reads),proven (88 reads)");
   }
-  // The record of sets keeps the eight most recent (MUTATE_STALLED_EVICT: the oldest kept and refused), and a set that
-  // completes drops its record (MUTATE_STALLED_DONE: a set pushed out of the store after it completed is refused later).
+  // A record once proven is not read again when its sources are pushed out of the store.
   {
-    const sets = Array.from({ length: 9 }, (_, i) => tinyIds(10_000 + i * 600, 513)), src = tinySrc();
-    const rec = (ids) => [spending(ids.map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })))];
-    for (const ids of sets) await attempt(src, rec(ids));
-    const oldest = await attempt(src, rec(sets[0]));
-    const done = tinyIds(20_000, 513), dsrc = tinySrc();
-    const d = [await attempt(dsrc, rec(done)), await attempt(dsrc, rec(done))];
-    const pushOut = proofReader(dsrc);
+    const done = tinyIds(20_000, 500), src = tinySrc(), rec = [spending(done.map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })))];
+    const first = await attempt(src, rec), pushOut = proofReader(src);
     for (const id of tinyIds(30_000, 2048)) await pushOut.prevoutTx(id);
-    d.push(await attempt(dsrc, rec(done)));
-    check(`nine stalled sets: the oldest no longer recorded, read again (${oldest}); a set that completed, pushed out, read again: ${d.join(", ")}`,
-      oldest === "short (512 reads)" && d.join() === "short (512 reads),proven (1 reads),short (512 reads)");
+    const again = await attempt(src, rec);
+    check(`a record proven, its sources pushed out of the store: ${first}, then ${again}`, first === "proven (500 reads)" && again === "proven (0 reads)" && proofReader(src).held(done[0]) === undefined);
   }
 
   // A check holds what it read for its whole life: 480 of those sources read by one check (as author binds), more than
