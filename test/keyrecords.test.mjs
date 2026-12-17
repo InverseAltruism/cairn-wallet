@@ -12,7 +12,8 @@
 //       a worker restart with no request; the list requests name no address; the account's own key is found by its
 //       phrase; an imported key's account with a key record is elsewhere; a node on this computer as the RPC is asked
 //       for each account and the explorer not at all; reset deletes what is kept.
-// Mutations (each in a copy, each red): MUTATE_LIST_MOVES_ON, MUTATE_LIST_GATE (2); MUTATE_LIST_UNION, MUTATE_NEW_ACCOUNT, MUTATE_LIST_SETTLED (3).
+// Mutations (each in a copy, each red): MUTATE_LIST_MOVES_ON, MUTATE_LIST_GATE (2); MUTATE_LIST_UNION, MUTATE_NEW_ACCOUNT, MUTATE_LIST_SETTLED,
+// MUTATE_LOCAL_THROUGH (3).
 // Run: npx tsx test/keyrecords.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -130,7 +131,7 @@ console.log("(3) the watch:");
       keyNow: async () => st.key, holds: async () => st.own, now: () => st.now,
       fetchImpl: (u) => { st.asks++; const at = new URL(u).origin; return feed(() => l[at].filter((r) => r.height <= tips[at]()), tips[at], [])(u); },
     });
-    st.run = async () => { st.asks = 0; await st.w.refresh([me], K, signal); return st.w.elsewhere([me], K).length; };
+    st.run = async (list = true) => { st.asks = 0; await st.w.refresh([me], K, signal, list); return st.w.elsewhere([me], K).length; };
     return st;
   };
   const lag = await two({ behind: K + 300, rows: [row(me, K + 500, 1, THEIRS)] });
@@ -144,8 +145,18 @@ console.log("(3) the watch:");
   check("a search that could not be made says nothing, and is made the next time", then === 0 && (await locked.run()) === 1);
   check("a wallet that is locked cannot tell whose the key is", (await canMakeKey(() => null, me, THEIRS, signal)) === undefined);
   const moved = await two({ rows: [row(me, K + 5, 1, MINE)] }); moved.key = MINE; moved.own = true;
-  const own = await moved.run(); moved.key = THEIRS; moved.own = false; moved.l[A2.origin].push(row(me, K + 990, 1, THEIRS)); moved.now += LIST_GAP_MS;
-  check("its own key changed for another later: named", own === 0 && (await moved.run()) === 1);
+  const ours = await moved.run(); moved.key = THEIRS; moved.own = false; moved.l[A2.origin].push(row(me, K + 990, 1, THEIRS)); moved.now += LIST_GAP_MS;
+  check("its own key changed for another later: named", ours === 0 && (await moved.run()) === 1);
+  const late = await two({ rows: [row(me, K + 5, 1, MINE)] }); late.key = MINE; late.own = true; await late.run();
+  const ends = (n) => { late.tips[A1.origin] = late.tips[A2.origin] = () => K + n; late.now += LIST_GAP_MS; };
+  late.l[A2.origin].push(row(me, K + 1_100, 1, THEIRS)); ends(1_500); late.key = undefined; late.own = false;
+  const silent = await late.run(); ends(3_000); late.key = THEIRS;
+  check("changed for another while its key could not be read: asked again later, when the record lies far below", silent === 0 && (await late.run()) === 1);
+  const syncing = await two({ rows: [row(me, K + 5, 1, THEIRS)] }), named = await syncing.run();
+  syncing.key = null; syncing.now += LIST_GAP_MS; const own = await syncing.run(false); syncing.key = THEIRS; syncing.now += LIST_GAP_MS;
+  check("a node on this computer that is still syncing names no key; back on Cairn's servers the account is named again", named === 1 && own === 0 && (await syncing.run()) === 1);
+  const alone = await two({ rows: [row(me, K + 5, 1, THEIRS)] }); alone.tips[A1.origin] = () => { throw new TypeError("fetch failed"); };
+  check("one server's list is enough while the other does not answer", (await alone.run()) === 1);
   const down = new KeyRecordWatch(memoryStore(), { keyNow: async () => null, holds: async () => false, fetchImpl: async () => { throw new TypeError("fetch failed"); } });
   await down.refresh([me], K, signal); check("no server answers: nothing is said", down.elsewhere([me], K).length === 0);
 }
@@ -155,7 +166,7 @@ const origFetch = globalThis.fetch;
 try {
   const PW = "super-secret-pw", LOCAL = "http://127.0.0.1:8789", THEIRS = h32(0x33), s = stub([mkCoin(3e8, 7)], K + 20);
   const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
-  const ownKey = (addr) => keyCommitment(hex(deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation: 0 }).publicKey)).toLowerCase();
+  const commitmentAt = (addr, generation) => keyCommitment(hex(deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation }).publicKey)).toLowerCase(), ownKey = (addr) => commitmentAt(addr, 0);
   const keys = {}, asked = [], list = () => Object.entries(keys).map(([a, c], n) => row(a, K + 3 + n, 1, c));
   globalThis.fetch = async (url, init) => {
     const u = String(url);
@@ -194,5 +205,13 @@ try {
   check(`a node on this computer: each account asked of it, the explorer not (${asked.filter((u) => u.includes("/key/")).length})`, own.accounts.length === 2 && !asked.some((u) => u.includes("/explorer/")) && asked.filter((u) => u.includes("/key/")).every((u) => u.startsWith(LOCAL)));
   await next.reset();
   check("reset deletes what is kept", (await local.get(KEY_RECORDS_KEY)) == null);
+  // A vault with no recovery phrase makes no key: its account with a key record is named. A key further on of the
+  // phrase is the wallet's own.
+  const bare = new Wallet(memoryStore(), memoryStore()); bare.nameSpvForTest = { heldTip: () => K + 20 }; await bare.init();
+  const only = (await bare.importKey("0x" + "43".repeat(32), PW)).addr; keys[only.toLowerCase()] = h32(0x55);
+  check("a wallet of one private key, upgraded elsewhere: named", (await read(bare)).accounts.map((a) => a.addr).join() === only);
+  const third = commitmentAt(first.toLowerCase(), 3);
+  check("the key of generation 3 is found, one the phrase does not make is not", (await canMakeKey(() => seedOf(PHRASE), first.toLowerCase(), third, new AbortController().signal)) === true
+    && (await canMakeKey(() => seedOf(PHRASE), first.toLowerCase(), h32(0x56), new AbortController().signal)) === false);
 } finally { globalThis.fetch = origFetch; }
 done("keyrecords");

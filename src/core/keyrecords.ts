@@ -73,15 +73,16 @@ export async function readRecordList(host: Host, from: number, visit: (r: Listed
   return null;
 }
 
-/** Where an account's key stands: `own` whether this wallet can make the key that the network holds for it. */
-export type KeyVerdict = { commitment: string; own: boolean };
+/** Where an account's key stands: `own` whether this wallet can make the key that the network holds for it, `seen` the
+ *  height it was last listed at when that key was read. */
+export type KeyVerdict = { commitment: string; own: boolean; seen: number };
 type Kept = { v: 1; k: number; through: number; at: number; addrs: string[]; listed: Record<string, number>; verdicts: Record<string, KeyVerdict> };
 
 function keptOf(x: unknown): Kept | null {
   const e = obj(x), listed = obj(e?.listed), verdicts = obj(e?.verdicts);
   if (!e || e.v !== 1 || !count(e.k) || !count(e.through) || !count(e.at) || !Array.isArray(e.addrs) || !e.addrs.every((a) => typeof a === "string") || !listed || !verdicts) return null;
   if (!Object.values(listed).every(count)) return null;
-  for (const v of Object.values(verdicts)) { const w = obj(v); if (!w || !HASH.test(low(w.commitment)) || typeof w.own !== "boolean") return null; }
+  for (const v of Object.values(verdicts)) { const w = obj(v); if (!w || !HASH.test(low(w.commitment)) || typeof w.own !== "boolean" || !count(w.seen)) return null; }
   return { v: 1, k: e.k, through: e.through, at: e.at, addrs: e.addrs as string[], listed: listed as Record<string, number>, verdicts: verdicts as Record<string, KeyVerdict> };
 }
 
@@ -131,7 +132,7 @@ export class KeyRecordWatch {
     const from = covered ? Math.max(k, was.through - LIST_MARGIN) : k;
     const listed: Record<string, number> = {};
     if (was) for (const [a, h] of Object.entries(was.listed)) if (set.has(a) && h < from) listed[a] = h;
-    let through = was && covered ? was.through : k;
+    let through = k;   // a reading with no list (a node on this computer) leaves the next list to start at K // MUTATE_LOCAL_THROUGH
     if (list) {
       const ends = await Promise.all((this.io.hosts ?? INDEXER_HOSTS).map(async (host) => {
         const found: ListedRecord[] = [];
@@ -148,17 +149,17 @@ export class KeyRecordWatch {
     for (const a of mine) {
       const old = was?.verdicts[a];
       if (listed[a] === undefined) continue;
-      // Its own key, and no record since: only a newer record changes it, so its address goes to no server again. A key
+      // Its own key, read since its last record: only a newer record changes it, so its address goes to no server again. A key
       // of somewhere else is asked for each time, so that a wrong answer does not stay.
-      if (list && old?.own && listed[a]! < from) { verdicts[a] = old; continue; } // MUTATE_LIST_SETTLED
+      if (list && old?.own && old.seen === listed[a] && listed[a]! < from) { verdicts[a] = old; continue; } // MUTATE_LIST_SETTLED
       const key = await this.io.keyNow(a, signal);
       if (!live()) return;
       if (key === undefined) { if (old) verdicts[a] = old; continue; }   // not read: what was known stays
       if (key === null) { delete listed[a]; continue; }                  // a record that gave it no key
-      if (old?.commitment === key) { verdicts[a] = old; continue; }
+      if (old?.commitment === key) { verdicts[a] = { ...old, seen: listed[a]! }; continue; }
       const own = await this.io.holds(a, key, signal);
       if (!live()) return;
-      if (own !== undefined) verdicts[a] = { commitment: key, own };
+      if (own !== undefined) verdicts[a] = { commitment: key, own, seen: listed[a]! };
     }
     const next: Kept = { v: 1, k, through, at: now, addrs: mine, listed, verdicts };
     const run = this.chain.then(async () => {
