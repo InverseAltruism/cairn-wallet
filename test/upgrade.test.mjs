@@ -121,8 +121,8 @@ try {
   }
   // (2)
   for (const [tip, verified, want] of [[H - 2, H - 2, "UPGRADE_CLOSED"], [H + 5, H - 2, "UPGRADE_CLOSED"], [H + 5, null, "UPGRADE_CLOSED"], [H - 1, H - 1, "ok"]]) {
-    const r = await upgraded({ tip, verified }), s0 = await r.is(), a = await r.go();
-    check(`(2) the headers at ${verified === null ? "nothing" : `H ${verified - H}`}, a server at H ${tip - H}: ${s0}, ${a.ok ? "sent" : a.code}`, (a.ok ? "ok" : a.code) === want && r.s.sent.length === (want === "ok" ? 1 : 0) && s0 === (want === "ok" ? "old" : "unread"));
+    const r = await upgraded({ tip, verified }), s0 = await r.is(), n = r.reads.length, a = await r.go(), asked = r.reads.length - n;
+    check(`(2) the headers at ${verified === null ? "nothing" : `H ${verified - H}`}, a server at H ${tip - H}: ${s0}, ${a.ok ? "sent" : a.code}, its key asked for ${asked} times`, (asked > 0) === (want === "ok") && (a.ok ? "ok" : a.code) === want && r.s.sent.length === (want === "ok" ? 1 : 0) && s0 === (want === "ok" ? "old" : "unread"));
   }
   // (3)
   {
@@ -148,15 +148,19 @@ try {
     await u.store.set("vault", after); await u.strict.set(`walletKeys:${u.w.vault.salt}`, half);
     const d = await u.w.upgradeAccount(ME, { digest: w.digest, fee: UPGRADE_FEE });
     check(`(4) a forced copy that does not call them checked: ${d.code}`, d.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
+    const P24 = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless", mem = u.w.vault.state;
+    await u.w.checkWords(w.digest, w.words); await u.w.vault.change(() => ({ next: { mnemonic: P24 }, out: undefined })); u.w.vault.state = mem;
+    const x = await u.w.upgradeAccount(ME, { digest: w.digest, fee: UPGRADE_FEE });
+    check(`(4) a disk that holds other 24 words than the wallet has open: ${x.code}`, x.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
     const set = u.store.set, got = u.store.get; u.store.get = async (k) => { if (k === "vault") throw new Error("read failed"); return got(k); };
     const e = await u.w.upgradeAccount(ME, { digest: w.digest, fee: UPGRADE_FEE }); u.store.get = got; u.store.set = set;
     check(`(4) a storage error: ${e.code}`, e.code === "UPGRADE_STORAGE" && u.s.sent.length === 0);
     // checked, and the vault's write failed: the record waits for the take-over, which is then made first
     const t = await rig({ ...AT }); await t.w.restore(PHRASE, PW); const tw = await t.w.upgradeWords(), real = t.store.set; let full = true;
     t.store.set = async (k, v) => { if (full && k === "vault") throw new Error("disk full"); return real(k, v); };
-    const no = await t.w.checkWords(tw.digest, tw.words).then(() => "ok", (x) => x.message), f = await t.w.upgradeAccount(ME, { digest: tw.digest, fee: UPGRADE_FEE }); full = false;
+    const no = await t.w.checkWords(tw.digest, tw.words).then((x) => (x.later ? "later" : "ok"), (x) => x.message), f = await t.w.upgradeAccount(ME, { digest: tw.digest, fee: UPGRADE_FEE }); full = false;
     const g = await t.w.upgradeAccount(ME, { digest: tw.digest, fee: UPGRADE_FEE });
-    check(`(4) words checked and not yet the vault's (${no}): ${f.code}; taken over, then signed (${g.ok ? "sent" : g.code})`, no === "disk full" && f.code === "UPGRADE_STORAGE" && g.ok === true && t.s.sent.length === 1 && t.w.vault.mnemonic === tw.words && bodyOf(t.s.sent[0]).commitment === commitmentFor(tw.words, ME));
+    check(`(4) words checked and not yet the vault's (${no}): ${f.code}; taken over, then signed (${g.ok ? "sent" : g.code})`, no === "later" && f.code === "UPGRADE_STORAGE" && g.ok === true && t.s.sent.length === 1 && t.w.vault.mnemonic === tw.words && bodyOf(t.s.sent[0]).commitment === commitmentFor(tw.words, ME));
   }
   // (5)
   {

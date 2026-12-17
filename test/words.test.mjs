@@ -8,8 +8,9 @@
 //       key, where each came from is kept, the phrase before is kept as old, and the next account is the new words'.
 //   (4) the power goes after any write of it: every account and every phrase is there afterwards, and words that were
 //       marked checked are the wallet's after the next unlock, or at the next change when the wallet stayed open.
-//   (5) words that were given up, short ones and unknown ones are never taken.
-// Mutations (each red): MUTATE_NOT_TAKEN_OVER, MUTATE_KEYS_NOT_TAKEN -> 4; wordsToTakeOver answering null -> 4; the origin
+//   (5) words that were given up, short ones and unknown ones are never taken, typed-in ones never handed out; a second
+//       change of words keeps what is known of the first two; the mark of an account whose key is nowhere else.
+// Mutations (each red): words not yet checked counted as due -> 2; MUTATE_NOT_TAKEN_OVER, MUTATE_KEYS_NOT_TAKEN -> 4; wordsToTakeOver answering null -> 4; the origin
 // taken after the words, the last number of the old phrase dropped -> 3.
 // Run: npx tsx test/words.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
@@ -25,7 +26,7 @@ const { check, done } = checker("the words of an upgrade:");
 const PW = "pw-words-123", P12 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 const P24 = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless";
 const BOUGHT = "0x" + "77".repeat(32), idle = async () => undefined;
-const io = () => ({ keyDropped: () => undefined, resumed: () => undefined, opened: idle, locking: () => undefined, sessionEnding: idle, sessionEnded: idle, keepUnrevealedOf: idle, dropHistoryOf: idle });
+const io = () => ({ keyDropped: () => undefined, resumed: () => undefined, opened: idle, locking: () => undefined, sessionEnding: idle, sessionEnded: idle, keepUnrevealedOf: idle, holdingChanged: () => undefined, dropHistoryOf: idle });
 const fails = (p) => p.then(() => "done", (e) => e.message), keysOf = (v) => v.accts.map((a) => `${a.addr} ${a.privkey}`).sort().join();
 /** Two stores as one disk: `left` writes are made before the power goes; `fail` names a key whose writes fail. */
 function disk(from = [memoryStore(), memoryStore()]) {
@@ -55,6 +56,8 @@ check("(1) a word missing at the end, one too many, nothing entered", wrongWords
   check(`(2) both copies were written before they were given out (${d.writes.slice(0, 2).join(", ")})`, d.writes[0] === `strict ${strictNameOf(v.salt)}` && d.writes[1] === `local ${WALLET_KEYS_KEY}`);
   const again = d.vault(); await again.unlock(PW);
   check("(2) the same words when asked again, after a restart too", (await v.upgradeWords()).words === w.words && (await again.upgradeWords()).words === w.words);
+  await v.renameAccount(v.addr(), "Changed"); await again.lock(); const third = d.vault(); await third.unlock(PW); await third.renameAccount(third.addr(), "Again");
+  check("(2) shown and not entered they never become the wallet's: not by a change, not by an unlock", v.mnemonic === P12 && third.mnemonic === P12 && third.keys.phrases[w.digest].mark === "unchecked");
   const full = await old12(); full.d.fail = WALLET_KEYS_KEY;
   check("(2) words that cannot be stored are not given out", (await fails(full.v.upgradeWords())) === "disk full");
   const none = disk(), bare = none.vault(); await bare.importKey(BOUGHT, PW);
@@ -94,21 +97,30 @@ check("(1) a word missing at the end, one too many, nothing entered", wrongWords
   for (let left = 0; left <= 20; left++) {
     const { d, v } = await old12(), w = await v.upgradeWords(), before = keysOf(v);
     d.writes.length = 0; d.left = left;
-    const r = await fails(v.checkWords(w.digest, w.words)); total = d.writes.length;
-    d.left = Infinity; const next = disk(d.raw).vault(); await next.unlock(PW); cuts++;
+    await fails(v.checkWords(w.digest, w.words)); total = d.writes.length;
+    const spare = d.left > 0; d.left = Infinity; const next = disk(d.raw).vault(); await next.unlock(PW); cuts++;
     const mark = next.keys.phrases[w.digest]?.mark; marks.add(mark);
     if (keysOf(next) !== before || !next.keys.phrases[w.digest] || (next.mnemonic !== P12 && next.keys.phrases[digestOf(P12)]?.words !== P12)) lost++;
     if ((mark === "checked") !== (next.mnemonic === w.words)) behind++;
-    if (r === "done") break;
+    if (spare) break;
   }
-  check(`(4) ${cuts} runs, the power gone after each of ${total} writes: no account and no phrase lost (${lost}), and checked words are always the wallet's after the next unlock (${behind} not)`, lost === 0 && behind === 0 && cuts === total + 1 && total >= 5 && marks.size === 2);
+  check(`(4) ${cuts} runs, the power gone after each of ${total} writes: no account and no phrase lost (${lost}), and checked words are always the wallet's after the next unlock (${behind} not)`, lost === 0 && behind === 0 && cuts === total + 2 && total >= 5 && marks.size === 2);
 
   const { d, v } = await old12(), w = await v.upgradeWords(); d.fail = "vault";
-  const said = await fails(v.checkWords(w.digest, w.words));
-  check(`(4) only the vault's write fails (${said}): the old words are still the wallet's, the new ones are checked`, said === "disk full" && v.mnemonic === P12 && v.keys.phrases[w.digest].mark === "checked");
+  const said = await v.checkWords(w.digest, w.words).then((x) => (x.ok && x.later ? "later" : "ok"), (e) => e.message);
+  check(`(4) only the vault's write fails (${said}): the old words are still the wallet's, the new ones are checked, and it says so`, said === "later" && v.mnemonic === P12 && v.keys.phrases[w.digest].mark === "checked");
   d.fail = null; await v.renameAccount(v.addr(), "Any change");
   const doc = JSON.parse(await openWith(await d.raw[0].get("vault"), v.vaultKey));
   check("(4) the next change of any kind takes them over first", v.mnemonic === w.words && doc.mnemonic === w.words && v.accts.every((a) => a.imported) && v.accts.some((a) => a.label === "Any change"));
+  // every write of it failing once: an error only where the words are not taken, now or later
+  const rows = [];
+  for (const key of [strictNameOf(""), WALLET_KEYS_KEY, "vault", "wallets", "active"]) {
+    const t = await old12(), tw = await t.v.upgradeWords(), on = key === WALLET_KEYS_KEY || !key.startsWith(WALLET_KEYS_KEY) ? key : strictNameOf(t.v.salt); t.d.fail = on;
+    const r = await t.v.checkWords(tw.digest, tw.words).then((x) => (x.later ? "later" : "ok"), () => "error"); t.d.fail = null;
+    const back = disk(t.d.raw).vault(); await back.unlock(PW); await t.v.renameAccount(t.v.addr(), "x");
+    rows.push([on.split(":")[0], r, back.mnemonic === tw.words, t.v.mnemonic === tw.words]);
+  }
+  check(`(4) each write failing once: ${rows.map((r) => r.slice(0, 2).join(" ")).join(", ")}; "error" never for words that are taken after all`, rows.every(([, r, restart, next]) => (r === "error") === !restart && (r === "error") === !next) && rows.filter((r) => r[1] === "later").length === 4);
   const late = await old12(), lw = await late.v.upgradeWords(); late.d.fail = "vault"; await fails(late.v.checkWords(lw.digest, lw.words));
   const stuck = late.d.vault();
   check("(4) a vault that still cannot be written opens all the same", (await fails(stuck.unlock(PW))) === "done" && stuck.accts.length === 3);
@@ -120,6 +132,21 @@ check("(1) a word missing at the end, one too many, nothing entered", wrongWords
   const was = v.mnemonic;
   for (const [what, digest, words] of [["words given up", digestOf(P12), P12], ["words it never knew", digestOf(P24), P24]])
     check(`(5) ${what} are not taken (${await fails(v.checkWords(digest, words))})`, /did not show these words/.test(await fails(v.checkWords(digest, words))) && v.mnemonic === was);
+  // a second change of words: what opened the accounts before stays known, and 24 words given up never come back
+  const first = v.mnemonic; await v.addAccount("Of the second"); await v.importAccount("0x" + "78".repeat(32), "Later");
+  await v.change((now) => ({ next: { keys: { ...now.keys, phrases: { ...now.keys.phrases, [digestOf(P24)]: { words: P24, made: false, at: Date.now() + 9, mark: "unchecked", next: 0 } } } }, out: undefined }));
+  const offered = await v.upgradeWords(); await v.checkWords(digestOf(P24), P24);
+  const o = v.keys.origin, of = (words, i) => o[deriveAccount(words, i).addr.toLowerCase()];
+  check("(5) words typed in are never handed out as new ones", offered.own && offered.words === null);
+  check("(5) taken as the wallet's by the user's own choice: every origin and number of both phrases before is kept", v.mnemonic === P24 && of(P12, 0).phrase === digestOf(P12) && of(first, 0).phrase === digestOf(first) && of(first, 0).index === 0 && v.keys.phrases[digestOf(first)].mark === "old" && v.keys.phrases[digestOf(first)].next === 1 && v.accts.every((a) => a.privkey));
+  check(`(5) 24 words that were given up are not taken back (${await fails(v.checkWords(digestOf(first), first))})`, /did not show these words/.test(await fails(v.checkWords(digestOf(first), first))) && v.mnemonic === P24);
+  const bare = disk().vault(); await bare.importKey(BOUGHT, PW);
+  await bare.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(P24)]: { words: P24, made: false, at: 1, mark: "unchecked", next: 0 }, [digestOf(first)]: { words: first, made: true, at: 2, mark: "old", next: 0 } } } }, out: undefined }));
+  const made = await bare.upgradeWords();
+  check("(5) with 24 words typed in and 24 given up in the wallet, new ones are made", made.words !== P24 && made.words !== first && made.made);
+  // a random account: the only copy of its key is here until the user says that he saved it
+  const alone = disk().vault(); await alone.importKey(BOUGHT, PW); const rnd = (await alone.addAccount("Random")).addr, mark = () => alone.accounts().find((a) => a.addr === rnd).unsaved === true;
+  const before = mark(); await alone.savedKey(rnd); check("(5) an account no phrase makes says that its key is nowhere else, until it was saved", before && !mark() && !alone.accounts()[0].unsaved);
   const short = (await old12()).v;
   check("(5) nor the wallet's own 12", /did not show these words/.test(await fails(short.checkWords(digestOf(P12), P12))));
 }

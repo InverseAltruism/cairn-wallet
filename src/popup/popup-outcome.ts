@@ -30,13 +30,13 @@ export const detailsHtml = (d: string): string => `<details class="msg-details">
 /** A sentence as a review row's content: its line, and its technical sentence behind Details. */
 export const sentenceHtml = (s: { text: string; details: string }): string => escapeHtml(s.text) + detailsHtml(s.details);
 const clause = (s: unknown): string => String(s).replace(/[.\s]+$/, "");
-const capOf = (r: any): Vars => (Number.isSafeInteger(r?.feeCap) ? { cap: fmtCsd(r.feeCap) } : {});
+const varsOf = (r: any): Vars => ({ ...(Number.isSafeInteger(r?.feeCap) ? { cap: fmtCsd(r.feeCap) } : {}), ...(Number.isSafeInteger(r?.askedFee) ? { fee: fmtCsd(r.askedFee) } : {}) });
 // A result whose code the sentence module words shows its line (sentences.ts). In a send every refusal is worded (R1
 // with the engine's text under Details); in any other flow an unworded code keeps the engine's own text until its slice.
 export function refusedCopy(r: any, what: string, flow: Flow = "other"): Outcome {
   const key = sentenceKeyOf(r, flow);
   if (key === "R1") return sentenceOutcome("R1", r?.code, r?.error ? `${clause(r.error)}.` : undefined);
-  if (key) return sentenceOutcome(key, r?.code, undefined, capOf(r));
+  if (key) return sentenceOutcome(key, r?.code, undefined, varsOf(r));
   return { text: `${r?.error ? clause(r.error) : `The ${what} was refused`}. Nothing was sent.`, cls: "err", maybe: false };
 }
 // A broken channel may hide a send ([R2]); a lock before signing is [R8]; any other throw submitted nothing: in a send it

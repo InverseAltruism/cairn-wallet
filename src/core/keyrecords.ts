@@ -127,6 +127,7 @@ export class KeyRecordWatch {
     const live = () => gen === this.gen && !signal.aborted;
     const now = (this.io.now ?? Date.now)(), was = this.kept?.k === k ? this.kept : null;
     const covered = was !== null && mine.every((a) => was.addrs.includes(a)); // MUTATE_NEW_ACCOUNT
+    const anew = was?.at === 0;   // unsettle: no verdict of before counts
     const settled = was !== null && mine.every((a) => was.listed[a] === undefined || was.verdicts[a] !== undefined);
     if (covered && settled && now >= was.at && now - was.at < LIST_GAP_MS) return;
     const from = covered ? Math.max(k, was.through - LIST_MARGIN) : k;
@@ -151,14 +152,14 @@ export class KeyRecordWatch {
       if (listed[a] === undefined) continue;
       // Its own key, read since its last record: only a newer record changes it, so its address goes to no server again. A key
       // of somewhere else is asked for each time, so that a wrong answer does not stay.
-      if (list && old?.own && old.seen === listed[a] && listed[a]! < from) { verdicts[a] = old; continue; } // MUTATE_LIST_SETTLED
+      if (list && !anew && old?.own && old.seen === listed[a] && listed[a]! < from) { verdicts[a] = old; continue; } // MUTATE_LIST_SETTLED
       const key = await this.io.keyNow(a, signal);
       if (!live()) return;
       if (key === undefined) { if (old) verdicts[a] = old; continue; }   // not read: what was known stays
       if (key === null) { delete listed[a]; continue; }                  // a record that gave it no key
       // That the key is not the wallet's is asked again at each reading: words or a private key may have come since, and
       // what was tried before costs nothing (newkeys.ts).
-      if (old?.own && old.commitment === key) { verdicts[a] = { ...old, seen: listed[a]! }; continue; } // MUTATE_OLD_VERDICT
+      if (!anew && old?.own && old.commitment === key) { verdicts[a] = { ...old, seen: listed[a]! }; continue; } // MUTATE_OLD_VERDICT
       const own = await this.io.holds(a, key, signal);
       if (!live()) return;
       if (own !== undefined) verdicts[a] = { commitment: key, own, seen: listed[a]! };
@@ -171,6 +172,18 @@ export class KeyRecordWatch {
     });
     this.chain = run.catch(() => undefined);
     await run;
+  }
+
+  /** What the wallet can make keys with has changed: whose each listed key is, is settled anew at the next reading, which
+   *  no longer waits for its turn. Until then what was known stands. */
+  unsettle(): void {
+    const gen = this.gen;
+    if (this.kept) this.kept = { ...this.kept, at: 0 };
+    this.chain = this.chain.then(async () => {
+      if (gen !== this.gen || !this.kept) return;
+      this.kept = { ...this.kept, at: 0 };
+      await this.store.set(KEY_RECORDS_KEY, this.kept);
+    }).catch((e: unknown) => console.warn("[wallet] the key records' verdicts not marked:", e));
   }
 
   /** Forgets what is kept in memory and stops every reading begun before; the caller deletes the stored key once

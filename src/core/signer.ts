@@ -130,7 +130,8 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
       const curve: Signing | SignRefusal = privkey === null ? KEY_UNREAD : { signer: curveSigner(privkey), commitment: null }; // MUTATE_NEVER_OLD_FORM
       if (!host || !bound || bound === "unknown") return curve;
       const key = await host.findKey(addr, bound.commitment);
-      if (typeof key !== "string" && (now() === null || overtaken())) { key.secretKey.fill(0); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
+      // The search takes time: everything is asked again after it, whatever it gave.
+      if (now() === null || overtaken()) { if (typeof key !== "string") key.secretKey.fill(0); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
       if (key === "stopped") return LOCKED;
       // A key this wallet cannot make that is not backed (two machines, or a node on this computer alone) signs as
       // unbound too: the node refuses the curve key of a bound address with nothing moved

@@ -8,6 +8,7 @@ import { fmtCsd } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { feeCap, txToNodeJson, settleChange, soleOutputFloor, rulesFeeFloor, MAX_TX_INPUTS, MIN_OUTPUT_VALUE, COINBASE_MATURITY, KEY_RECORD_DOMAIN, KEY_RECORD_URI } from "../vendor/cairnx-spv.js";
 import { firstAnswer, firstAnswerUnless, mainBase, submitEach, HEDGE_MS, type HostAnswer, type SubmitVector } from "./hosts.js";
+import { askedFee } from "./price.js";
 import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
@@ -212,7 +213,9 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
 // rows for the "gone" check), hosts (each host's answer to the submit, a server's text included) and mainHolds (the main
 // host answered "accepted" or "already present") are internal; background.ts strips them before a result reaches a page.
 // `fee`: the fee signed where it is not the fee asked (from H, change under csd-tx LEAST_CHANGE added to it).
-export interface SubmitResult { ok: boolean; txid?: string; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"]; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number }
+// `key`: the commitment of the new key that signed, left out for the old key; `askedFee`: what the servers ask now, when
+// every one refused for its price (price.ts). Both internal too.
+export interface SubmitResult { ok: boolean; txid?: string; key?: string; askedFee?: number; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"]; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number }
 
 // The duplicate rule's home is submitverdict.ts; cairn-sdk's classifySubmit names it here.
 export { isSubmitDuplicateErr };
@@ -277,7 +280,10 @@ async function signAndSubmit(rpc: string, tx: Tx, signing: Signing, fee?: number
   const mainAnswer = answers.find((a) => a.host === main);
   const mainHolds = !!mainAnswer && holds(mainAnswer.verdict);
   if ((!mainAnswer && outcome.kind === "sent") || capped) keepLater(localTxid, later);
-  return { ...submitResult(outcome, localTxid), hosts: answers.map(hostLog), mainHolds };
+  const r = submitResult(outcome, localTxid);
+  // Refused for the servers' own price alone: what they ask now, for the user to agree to (price.ts).
+  const asked = r.reason === "NODE_PRICE" && fee !== undefined ? await askedFee(rpc, serialize(tx).length, fee) : null;
+  return { ...r, ...(asked !== null ? { askedFee: asked } : {}), hosts: answers.map(hostLog), mainHolds };
 }
 /** What a host's answer after the result says for the history row: the main host holds it, no host took it (the
  *  other host refused after the cap on the main host's refusal), or nothing settled. */
@@ -409,7 +415,7 @@ async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefus
   const r = await signAndSubmit(rpc, tx, signing, fee, own);
   if (r.reason === "OLD_KEY") spender.keyRefused?.();
   if (!r.txid) return r;
-  return { ...r, inputs: inputs.map((i) => opKey(i.txid, i.vout)), ...(r.ok ? { spentTxids: [...new Set(inputs.map((i) => i.txid.toLowerCase()))] } : {}) };
+  return { ...r, ...(signing.commitment !== null ? { key: signing.commitment } : {}), inputs: inputs.map((i) => opKey(i.txid, i.vout)), ...(r.ok ? { spentTxids: [...new Set(inputs.map((i) => i.txid.toLowerCase()))] } : {}) };
 }
 
 // `payouts` are optional value outputs carried in the SAME tx as the app payload (e.g. a

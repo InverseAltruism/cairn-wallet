@@ -46,6 +46,8 @@ interface VaultDoc { v: 1 | 2; mnemonic?: string; nextIndex?: number; accounts: 
  *  address of the open one, and the second document. Replaced whole, only by AccountVault.change and the openers. */
 interface Open { readonly mnemonic: string | null; readonly nextIndex: number; readonly accts: readonly Acct[]; readonly open: string; readonly keys: WalletKeys }
 const none: Open = { mnemonic: null, nextIndex: 0, accts: [], open: "", keys: emptyKeys() };
+/** What can make new keys, as one text: the phrases by their digest and the private keys by address and number. */
+const holdingOf = (o: Open): string => JSON.stringify([o.mnemonic && digestOf(o.mnemonic), Object.keys(o.keys.phrases).sort(), Object.entries(o.keys.secrets).map(([a, l]) => `${a} ${l.length}`).sort()]);
 /** `o` knowing `keys`, the accounts they name that it did not list with them. */
 const withKeys = (o: Open, keys: WalletKeys): Open => ({ ...o, keys, accts: [...o.accts, ...newOnlyOf(o.accts, keys)] });
 /** What a change answers: the parts of the state that change, null for none, and the caller's answer. */
@@ -84,6 +86,8 @@ export interface VaultIo {
   sessionEnded(): Promise<void>;
   /** An account is being removed: its unrevealed sealed claims are kept, its history dropped. */
   keepUnrevealedOf(addr: string): Promise<void>;
+  /** The phrases or the new private keys the wallet holds are others than before. */
+  holdingChanged(): void;
   dropHistoryOf(addr: string): Promise<void>;
 }
 
@@ -130,6 +134,14 @@ export class AccountVault {
     const mine = mnemonic ? normalizeMnemonic(mnemonic) : null;
     return { phrases: [...(mine ? [mine] : []), ...others.filter((w) => w !== mine)], secrets: keys.secrets[addr.toLowerCase()] ?? [], made: keys.made };
   }
+  /** Asks again for a copy of the second document that could not be read at the unlock; whether what is known may have
+   *  grown by it. */
+  async readLate(): Promise<boolean> {
+    if (!this.keysProblem) return false;
+    const was = this.state?.keys;
+    await this.change(() => ({ next: null, out: undefined }), { every: true }).catch((e: unknown) => console.warn("[wallet] a copy of the new keys is still unread:", e));
+    return this.state?.keys !== was;
+  }
   /** Keeps what made the key with this fingerprint, so the next search starts there. */
   async keepMade(commitment: string, from: MadeFrom): Promise<void> {
     if (this.state?.keys.made[commitment]) return;
@@ -152,16 +164,17 @@ export class AccountVault {
    *  nothing on screen; null: nothing to change. A lock or a reset in between ends it: nothing more is written, nothing
    *  taken over. Checked words that are not the wallet's yet (a write that failed, a worker that stopped in between)
    *  become so first, whatever the change is. `every`: refused unless every copy of the second document can be read,
-   *  a copy that could not be at the unlock asked again first, and written. `keep`: kept in memory when only the write
+   *  a copy that could not be at the unlock asked again first, and written; `late`: asked again, and left out if it still
+   *  gives nothing. `keep`: kept in memory when only the write
    *  fails, for a change that says nothing but what is on screen. */
-  private change<T>(op: (now: Open) => Promise<Change<T>> | Change<T>, how: { every?: boolean; keep?: boolean } = {}): Promise<T> {
+  private change<T>(op: (now: Open) => Promise<Change<T>> | Change<T>, how: { every?: boolean; late?: boolean; keep?: boolean } = {}): Promise<T> {
     return this.inTurn(async () => {
-      const seal = this.seal(), gen = this.sessionGen, live = () => this.sessionGen === gen;
-      if (how.every && this.copies.problem) {
+      const seal = this.seal(), gen = this.sessionGen, live = () => this.sessionGen === gen, holding = holdingOf(this.state!);
+      if ((how.every || how.late) && this.copies.problem) {
         const keys = await this.copies.readRest(this.state!.keys, seal);
         if (!live()) throw new Error("locked");
         this.state = withKeys(this.state!, keys); // what a late copy held is known from here on, whatever comes of the change
-        this.copies.allRead();
+        if (how.every) this.copies.allRead();
       }
       const was = this.state!, due = wordsToTakeOver(was), now = due ? takenOver(was, due) : was; // MUTATE_NOT_TAKEN_OVER
       const { next, out } = await op(now);
@@ -173,6 +186,7 @@ export class AccountVault {
         console.warn("[wallet] a change was not stored:", e);
         this.state = { ...this.state!, ...next };
       }
+      if (this.state && holdingOf(this.state) !== holding) this.io.holdingChanged();
       return out;
     });
   }
@@ -187,7 +201,13 @@ export class AccountVault {
     if (changed && !sameKeys(joinKeys(keys, had), keys)) { // MUTATE_REMOVE_ORDER
       this.copies.allRead();
       await vault();
-      await this.copies.save(keys, seal, true);
+      try { await this.copies.save(keys, seal, true); }
+      catch (e) {
+        // The account stays, and with it what the vault just let go: written back, or else by the next change.
+        const s = this.state;
+        if (s) await this.writeVault(await sealWith(JSON.stringify(docsOf(s).doc), seal.key, seal.salt, seal.iter), s).catch((x: unknown) => console.warn("[wallet] the vault was not written back:", x)); // MUTATE_WRITTEN_BACK
+        throw e;
+      }
       return taken(full);
     }
     if (changed) {
@@ -437,8 +457,23 @@ export class AccountVault {
   }
   /** The user's whole copy of the words `digest` names. The same: they are marked checked, the account list keeps where
    *  each account comes from, and the words, as typed, become the wallet's when they are not yet. Else the places that
-   *  differ, and nothing is written. */
-  checkWords(digest: string, typed: string): Promise<{ ok: boolean; wrong: number[] }> {
+   *  differ, and nothing is written. `later`: a write failed after the mark was stored, so they become the wallet's with
+   *  its next change or unlock; an error would read as if they had not been taken. */
+  async checkWords(digest: string, typed: string): Promise<{ ok: boolean; wrong: number[]; later?: true }> {
+    try { return await this.compareWords(digest, typed); }
+    catch (e) {
+      const done = await this.inTurn(async () => {
+        const s = this.state, stored = s ? await this.copies.stored(this.seal()) : null;
+        if (!s || this.state !== s || stored?.phrases[digest]?.mark !== "checked" || s.keys.phrases[digest]?.mark === "old") return false;
+        this.state = withKeys(s, joinKeys(s.keys, stored)); this.copies.behind = true;
+        return true;
+      });
+      if (!done) throw e;
+      console.warn("[wallet] the words are checked, and not yet taken over:", e);
+      return { ok: true, wrong: [], later: true };
+    }
+  }
+  private compareWords(digest: string, typed: string): Promise<{ ok: boolean; wrong: number[] }> {
     return this.change<{ ok: boolean; wrong: number[] }>((now) => {
       const own = now.mnemonic !== null && digestOf(now.mnemonic) === digest, p = now.keys.phrases[digest], words = own ? now.mnemonic! : p?.words;
       if (!words || !enoughWords(words) || p?.mark === "old") throw new Error("this wallet did not show these words");
@@ -492,7 +527,7 @@ export class AccountVault {
       if (had) return { next: { open: had.addr, keys: { ...now.keys, secrets } }, out: { addr: had.addr } };
       const a: Acct = { addr: k, label: AccountVault.label(label, `Account ${now.accts.length + 1}`), privkey: null };
       return { next: { accts: [...now.accts, a], open: k, keys: { ...now.keys, secrets, accounts: { ...now.keys.accounts, [k]: { label: a.label } } } }, out: { addr: k } };
-    });
+    }, { late: true });
   }
   /** `o` with `a` added and opened; the accounts with an old key stand before the others, as the vault reads back. */
   private static with(o: Open, a: OwnAcct): Pick<Open, "accts" | "open"> {

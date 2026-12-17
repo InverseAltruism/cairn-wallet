@@ -54,12 +54,13 @@ export function readKeys(x: unknown): WalletKeys | null {
   if (!d || typeof d !== "object" || d.v !== 1) return null;
   for (const part of [d.phrases, d.origin, d.secrets, d.accounts, d.made, d.search, d.random]) if (!part || typeof part !== "object" || Array.isArray(part)) return null;
   const flags = (part: Record<string, boolean>, key: RegExp): boolean => Object.entries(part).every(([k, v]) => key.test(k) && typeof v === "boolean");
+  const only = (o: object, ...names: string[]): boolean => Object.keys(o).every((k) => names.includes(k));
   const every = <T>(part: Record<string, T>, key: RegExp, ok: (v: T, k: string) => boolean): boolean => Object.entries(part).every(([k, v]) => key.test(k) && !!v && ok(v, k));
   const good = every(d.phrases, DIGEST, (p, k) => text(p.words) && isValidMnemonic(p.words) && digestOf(p.words) === k && typeof p.made === "boolean" && whole(p.at) && MARKS.includes(p.mark) && whole(p.next))
-    && every(d.origin, ADDR, (o) => o === "own" || (DIGEST.test(o.phrase) && whole(o.index)))
+    && every(d.origin, ADDR, (o) => o === "own" || (DIGEST.test(o.phrase) && whole(o.index) && only(o, "phrase", "index")))
     && every(d.secrets, ADDR, (l) => Array.isArray(l) && l.every((s) => text(s) && SECRET.test(s)))
-    && every(d.accounts, ADDR, (a) => text(a.label))
-    && every(d.made, HASH, (m) => ADDR.test(m.addr) && DIGEST.test(m.phrase) && whole(m.generation))
+    && every(d.accounts, ADDR, (a) => text(a.label) && only(a, "label"))
+    && every(d.made, HASH, (m) => ADDR.test(m.addr) && DIGEST.test(m.phrase) && whole(m.generation) && only(m, "addr", "phrase", "generation"))
     && flags(d.search, DIGEST) && flags(d.random, ADDR) && (d.open === null || (text(d.open) && ADDR.test(d.open)));
   return good && sameKeys(joinKeys(d, d), d) ? structuredClone(d) : null;
 }

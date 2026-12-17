@@ -154,7 +154,11 @@ export class Wallet {
   private hostFor(rpc: () => string): SpenderHost {
     return {
       namedH: () => this.forkRules.view(rpc()).h,
-      heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, findKey: (a, commitment) => this.newKeys.find(a, commitment),
+      heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, findKey: async (a, commitment) => {
+        const key = await this.newKeys.find(a, commitment);
+        // Not found while a copy of what the wallet knows was never read: it is asked again before the answer counts.
+        return (key === "none" || key === "missing") && (await this.vault.readLate()) ? this.newKeys.find(a, commitment) : key;
+      },
       binding: (a) => { const at = rpc(), b = this.keyBinding(a, at); this.readKeyState(a, at); return b; },
       current: () => this.rpc === rpc(),
       keyRefused: (a) => this.readKeyState(a, rpc()),
@@ -208,6 +212,7 @@ export class Wallet {
         catch (e) { console.warn("[wallet] the rules read's gate not cleared:", e); }
       },
       keepUnrevealedOf: (a) => this.claims.keepUnrevealedOf(a),
+      holdingChanged: () => this.keyRecords.unsettle(),
       // P75-6: ride the chain so a parked write for this account cannot land after the delete and resurrect a removed
       // account's history; its parked retries go too.
       dropHistoryOf: (a) => {
@@ -216,7 +221,7 @@ export class Wallet {
       },
     });
     this.forkRules = new ForkRules(store);
-    this.keyStates = new KeyStates(store, {}, session);
+    this.keyStates = new KeyStates(store, { changed: (a, commitment, since) => { void this.hist.keyChanged(histKey(a.toLowerCase()), commitment, since); } }, session);
     this.keyRecords = new KeyRecordWatch(store, {
       keyNow: async (a, signal) => {
         const rpc = this.rpc, v = this.forkRules.view(rpc);
@@ -233,7 +238,7 @@ export class Wallet {
       keyState: (a, fresh) => this.keyStateOf(a, fresh), holds: (a, commitment) => this.newKeys.holds(a, commitment), provenMined: (txid, height) => this.provenMined(txid, height),
       words: (digest, a) => this.vault.wordsForRecord(digest, a), digest: () => this.vault.digest, record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
     });
-    this.hist = new TxHistory(store, { unlocked: () => !!this.vault.accts, wiped: () => this.vault.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
+    this.hist = new TxHistory(store, { keyOf: (k) => this.countingKey(k), unlocked: () => !!this.vault.accts, wiped: () => this.vault.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.content = new ContentQueue(store, { rpc: () => this.rpc, api: () => this.api, hist: () => this.hist });
     this.claims = new SealedClaims(store, {
       unlocked: () => !!this.vault.accts, wiped: () => this.vault.wiped, addr: () => this.addr(), rpc: () => this.rpc,
@@ -703,6 +708,14 @@ export class Wallet {
     const from = hostList().find((h) => h.origin === (host as { origin?: unknown } | null)?.origin);
     const base = from ? routeOf(from, RPC_PATH) : this.rpc !== DEFAULT_RPC ? this.rpc : null;
     return base === null ? 0 : (await node.rewardsWaiting(base, this.addr())) ?? 0;
+  }
+  /** The commitment that spends the account of a history from H, by the last read of its key; null for its old key,
+   *  undefined below H and while no read gave one. */
+  private countingKey(k: string): string | null | undefined {
+    const a = this.vault.accts?.find((x) => histKey(x.addr) === k), { h } = this.forkRules.view(this.rpc), tip = this.spvBuilt()?.heldTip?.() ?? null;
+    if (!a || h === null || tip === null || tip + 1 < h) return undefined;
+    const b = this.keyBinding(a.addr, this.rpc);
+    return b === "unknown" ? undefined : b?.commitment ?? null;
   }
   // The light client's proof that `txid` is in the verified block at `height` (spvbind.ts txidInBlock); a source that
   // cannot be built proves nothing.

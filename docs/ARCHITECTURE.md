@@ -277,6 +277,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   account is confirmed 6 deep under the wallet's own headers with the record proven in its block (`spvbind.ts`
   `txidInBlock`); that is kept (`upgrades`), read on every start and deleted with the account or by reset
   (test/upgrade.test.mjs, test/upgrade-table.test.mjs, test/upgrade-rules.test.mjs).
+- `price.ts`: what the servers ask for a transaction, read from `/rules` only after every one of them refused it for its
+  price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee, on the result as `askedFee`. The send
+  sheet offers the review with it (`popup-sendflow.ts` `runConfirm`'s `asked`); no page sees it (test/raised-price.test.mjs).
 - `recordtag.ts`: the 12-bit marker in a record's fee, by which the words find their accounts in the network's list. Fixed
   for good; its values come from a second program (test/fixtures/record_tag.py, test/recordtag.test.mjs).
 - `keyrecord.ts`: the record the signer checks (`isOwnKeyRecord`, csd-codec `keyRecordCommitment` with its K) and the
@@ -380,6 +383,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   locked, and the inclusion reconcile (`pendingMerge`, `docs/DESIGN-inclusion-reconcile.md`). A popup send or token
   send to a `.csd` name keeps the name on its row (`wallet.ts` `namedRow`), which the next review of that name
   compares with where it resolves now (`clearsign.ts` `lastPaidTo`, the `[A19]` caution).
+  A change of the key that spends the account (`keystate.ts` `changed`) marks every payment another key signed, from three
+  days before the last read of the old one, to be read again (`keyChanged`; a row written after the change is marked by
+  `maybeRecord`, from the commitment a spend was signed with): not mined, it shows an open answer and the notice after ten
+  blocks, since the servers drop such a payment without a word (test/key-change-history.test.mjs).
 - `claims.ts`: `SealedClaims`, the per-account sealed claims: reveal preimages encrypted under the vault key, the
   write chain and parked records, `revealClaim` (refuses with `SEAL_NOT_MINED` while no server reports the commit;
   reveals once the commit's txid is in the verified block at a height a default server names, `spvbind.ts`

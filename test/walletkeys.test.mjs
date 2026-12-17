@@ -41,7 +41,7 @@ const full = () => ({ v: 1, phrases: { [D1]: phrase(P1) }, origin: { [A]: { phra
 {
   check("(1) a full document reads back whole", sameKeys(readKeys(JSON.parse(JSON.stringify(full()))), full()) && sameKeys(readKeys(emptyKeys()), emptyKeys()));
   const bad = {
-    "a later version": (d) => { d.v = 2; }, "no search record": (d) => { delete d.search; }, "a search neither open nor done": (d) => { d.search[D1] = 1; }, "a field of a later release": (d) => { d.extra = {}; }, "a later field in a phrase": (d) => { d.phrases[D1].extra = 1; }, "words that are no phrase": (d) => { d.phrases[D1].words = "one two"; },
+    "a later version": (d) => { d.v = 2; }, "no search record": (d) => { delete d.search; }, "a search neither open nor done": (d) => { d.search[D1] = 1; }, "a field of a later release": (d) => { d.extra = {}; }, "a later field in a phrase": (d) => { d.phrases[D1].extra = 1; }, "a later field of an account": (d) => { d.accounts[B].extra = 1; }, "of an origin": (d) => { d.origin[A].extra = 1; }, "of a fingerprint": (d) => { d.made[C1].extra = 1; }, "words that are no phrase": (d) => { d.phrases[D1].words = "one two"; },
     "a phrase under another's name": (d) => { d.phrases = { [D2]: phrase(P1) }; }, "an unknown mark": (d) => { d.phrases[D1].mark = "new"; }, "a number below 0": (d) => { d.phrases[D1].next = -1; },
     "an origin out of shape": (d) => { d.origin[A] = { phrase: D1 }; }, "a short secret": (d) => { d.secrets[B] = ["11"]; }, "an address in capitals": (d) => { d.accounts = { [B.toUpperCase().replace("0X", "0x")]: { label: "x" } }; },
     "an account without a name": (d) => { d.accounts[B] = {}; }, "a fingerprint out of shape": (d) => { d.made = { "0x12": { addr: A, phrase: D1, generation: 0 } }; }, "an open account that is no address": (d) => { d.open = "x"; }, "no document": null,
@@ -124,7 +124,7 @@ const docIn = async (r) => { r.failGet = false; const v = await r.store.get(NAME
 // (4), (5)
 const PW = "pw-accounts-1", NEW = "0x" + "d4".repeat(20), NEW2 = "0x" + "e5".repeat(20), SECRET = "ab".repeat(48);
 const idle = async () => undefined;
-const io = () => ({ keyDropped: () => undefined, resumed: () => undefined, opened: idle, locking: () => undefined, sessionEnding: idle, sessionEnded: idle, keepUnrevealedOf: idle, dropped: [], async dropHistoryOf(a) { this.dropped.push(a); } });
+const io = () => ({ keyDropped: () => undefined, resumed: () => undefined, opened: idle, locking: () => undefined, sessionEnding: idle, sessionEnded: idle, keepUnrevealedOf: idle, holdingChanged: () => undefined, dropped: [], async dropHistoryOf(a) { this.dropped.push(a); } });
 const vaultOn = (store, session, strict, hooks = io()) => new AccountVault(store, session, hooks, strict);
 const names = (v) => v.accounts().map((a) => `${a.label}${a.newOnly ? "*" : ""}`).join(",");
 const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("vault"), v.vaultKey));
@@ -264,13 +264,33 @@ const said = (p) => p.then(() => "done", (e) => e.message), secretsOf = (v, a) =
   const t = await removing(), words = { [digestOf(P2)]: phrase(P2) }, key0 = t.v.vaultKey, salt = t.v.salt;
   const name = strictNameOf(salt), was = JSON.parse(await openWith(await t.strict.get(name), key0));
   await t.strict.set(name, await sealWith(JSON.stringify({ ...was, phrases: { ...was.phrases, ...words } }), key0, salt, (await t.local.get("vault")).iter));
-  t.failGet = true; const v = await t.open(), said0 = v.keysProblem; t.failGet = false; t.failSet = "local walletKeys";
-  const first = await said(v.upgradeWords()), known = !!v.keys.phrases[digestOf(P2)]; t.failSet = null;
+  t.failGet = true; const v = await t.open(), said0 = v.keysProblem; t.failGet = false; t.failSet = "strict walletKeys";
+  const first = await said(v.addNewKey(NEW, "9a".repeat(48))), known = !!v.keys.phrases[digestOf(P2)]; t.failSet = null;
   await v.renameAccount(v.addr(), "Again"); const back = await t.open();
-  check(`(7) what a late copy held is not lost when the change that read it fails (${said0}, ${first})`, said0 === "unread" && known && !!back.keys.phrases[digestOf(P2)] && v.keysProblem === null);
+  check(`(7) what a late copy held is not lost when the change that read it fails (${said0}, ${first})`, said0 === "unread" && first === "disk full" && known && !!back.keys.phrases[digestOf(P2)] && v.keysProblem === null);
   // a repair that failed at the unlock is made by the next change of any kind
   const b = await removing(); await b.local.del(WALLET_KEYS_KEY); b.failSet = "local walletKeys"; const bv = await b.open(); const gone = (await b.local.get(WALLET_KEYS_KEY)) === null; b.failSet = null;
   await bv.renameAccount(bv.accounts()[0].addr, "Any"); check("(7) a copy that could not be repaired at the unlock is written by the next change", gone && (await b.local.get(WALLET_KEYS_KEY)) !== null);
+}
+{
+  // a copy that fell silent: a new private key asks for it again, and goes to both once it reads
+  const r = await removing(); r.failGet = true; const v = await r.open(); r.failGet = false;
+  await v.addNewKey(NEW2, "56".repeat(48), "Late"); const both = await Promise.all([r.strict.get(strictNameOf(v.salt)), r.local.get(WALLET_KEYS_KEY)].map(async (x) => (await openWith(await x, v.vaultKey)).includes("56".repeat(48))));
+  check("(7) a new private key goes to a copy that was unread at the unlock and reads again", both.every(Boolean) && v.keysProblem === null);
+  // a removal that fails half way leaves the old key on the disk as well
+  const h = await removing(), had = JSON.stringify((await vaultDoc(h.local, h.v)).accounts); h.failSet = "strict walletKeys";
+  const e = await said(h.v.removeAccount(h.both, PW)); const now = JSON.stringify((await vaultDoc(h.local, h.v)).accounts);
+  check(`(7) a removal whose second write fails (${e}): the old key is written back`, e === "disk full" && now === had);
+  // a store that takes writes and does not answer the read back is left out, not a reason to refuse every change
+  const inner = memoryStore(); let mute = false; const q = { ...inner, get: async (k) => { if (mute) throw new Error("no answer"); return inner.get(k); } };
+  const local = memoryStore(), w = vaultOn(local, null, q); await w.create(PW); mute = true;
+  check("(7) a store that takes the write and gives no answer to the read back is left out", (await said(w.addNewKey(NEW, SECRET, "Cold"))) === "done" && w.keysProblem === "unread" && (await said(w.renameAccount(NEW, "Colder"))) === "done");
+  // the order of a reset, and a wallet made after one whose copies could not be read
+  const { Wallet } = await import("../src/core/wallet.ts"), st = memoryStore(), order = [], del = st.del; st.del = async (k) => { order.push(k); return del(k); };
+  const z = new Wallet(st); await z.create(PW); await z.reset();
+  check("(7) a reset deletes the vault before the document", order.indexOf("vault") >= 0 && order.indexOf("vault") < order.indexOf(WALLET_KEYS_KEY));
+  const f = vaultOn(memoryStore(), null, memoryStore()); f.copies.unread.set(f.copies.places[0], "newer"); await f.create(PW);
+  check("(7) a new wallet knows nothing of what was wrong with the copies before it", f.keysProblem === null && (await said(f.renameAccount(f.addr(), "One"))) === "done");
 }
 {
   // a power cut that took the vault's last write: an account whose new key is there is shown

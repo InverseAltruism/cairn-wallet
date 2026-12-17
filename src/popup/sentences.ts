@@ -28,6 +28,8 @@ export const SENTENCES = {
   R5: { text: "Network busy, so nothing was sent. Try again in a minute.", tone: "red", details: "SUBMIT_REJECTED, classed as busy (a full pending pool, or HTTP 429)." },
   // Not in the sheet: signed by the owner on 2026-12-07. "Try again." is appended once a retry reads the server's
   // current price.
+  // The same with what the servers ask now (core/price.ts). A draft for the owner.
+  R4_ASKED: { text: "The network asks {fee} for this payment now. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee. {fee} is the lowest fee one of them names for a transaction of this size." },
   R4_PRICE: { text: "The fee is too low for this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, which meets the network's minimum, and checked nothing else." },
   R6: { text: "The network did not accept this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, any other refusal (200 ok:false, 400, 413)." },
   R7: { text: "Rejected. Nothing was signed.", tone: "grey", details: "USER_REJECTED." },
@@ -92,9 +94,9 @@ export const SENTENCES = {
   MR_OTHER: { text: "Cairn's server refused this payment. The backup server has not answered, so it may still go through: check your history.", tone: "amber", details: "SUBMIT_MAYBE_INFLIGHT: the main server refused and the backup server had not answered in 4 s." },
   // The signer's refusals (core/signer.ts), none of them reachable while no fork height is named. Not in the sheet:
   // drafts for the owner's signature.
-  SIGN_KEY: { text: "This wallet could not find this address's new key, so nothing was sent.", tone: "red", details: "KEY_NOT_FOUND: the address is bound to a new key, and none of the first 20 keys this wallet's recovery phrase makes for it matches." },
+  SIGN_KEY: { text: "This wallet could not find this address's new key, so nothing was sent.", tone: "red", details: "KEY_NOT_FOUND: the address is bound to a new key, and nothing in this wallet makes it: none of the recovery phrases it has known, and no private key saved for the account." },
   // [SIGN_KEY] for a vault with no recovery phrase (its keys imported): the same line, its own Details.
-  SIGN_KEY_NO_PHRASE: { text: "This wallet could not find this address's new key, so nothing was sent.", tone: "red", details: "KEY_NOT_FOUND: the address is bound to a new key, and this wallet holds no recovery phrase to make it from (its keys were imported)." },
+  SIGN_KEY_NO_PHRASE: { text: "This wallet could not find this address's new key, so nothing was sent.", tone: "red", details: "KEY_NOT_FOUND: the address is bound to a new key, and this wallet holds no recovery phrase and no new private key that could make it." },
   SIGN_FAILED: { text: "This payment could not be signed, so nothing was sent.", tone: "red", details: "SIGN_FAILED: the signer stopped, or the wallet's own check of the new signature did not pass." },
   // The caution before signing by a held height below the upgrade: "Send anyway" (HELD_BUTTONS) signs, nothing else does.
   SIGN_HELD: { text: "Could not read the network's height. If it has passed the upgrade, this payment may be refused.", tone: "amber", details: "HEIGHT_UNCONFIRMED: no server gave its tip, and the height this wallet last checked is below the upgrade height. Send anyway signs by that height, in the form used before the upgrade; the payment may be refused, and if it is, nothing moves." },
@@ -111,10 +113,10 @@ export const SENTENCES = {
   // OLD_KEY). A draft for the owner's signature.
   KEY_OLD: { text: "This account has a new key and this payment used the old one. Nothing was sent; try again in a moment.", tone: "red", details: "SUBMIT_REJECTED, classed as OLD_KEY: the network holds a key record for this address, so its old key signs nothing for it. The wallet reads the account's new key again at once." },
   // Accounts whose new key this wallet cannot make (core/keyrecords.ts, popup-elsewhere.ts). Drafts for the owner.
-  KEY_ELSEWHERE: { text: "{name} was upgraded somewhere else. From height {height} this wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and the key it names is not one this wallet's recovery phrase makes. From the fork height only that key spends the account. If you did not do this, move its coins before then: until that height the key in this wallet still spends them." },
-  KEY_ELSEWHERE_NOW: { text: "{name} was upgraded somewhere else. This wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and the key it names is not one this wallet's recovery phrase makes. Only that key spends the account: open it with the words it was upgraded with." },
-  KEYS_ELSEWHERE: { text: "{name} were upgraded somewhere else. From height {height} this wallet can't spend them.", tone: "red", details: "As for one account: the network holds a key record for each, and this wallet's recovery phrase makes none of the keys. If you did not do this, move their coins before then." },
-  KEYS_ELSEWHERE_NOW: { text: "{name} were upgraded somewhere else. This wallet can't spend them.", tone: "red", details: "As for one account: only the keys the network holds spend them. Open them with the words they were upgraded with." },
+  KEY_ELSEWHERE: { text: "{name} was upgraded somewhere else. From height {height} this wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and nothing in this wallet makes the key it names. From the fork height only that key spends the account. If you did not do this, move its coins before then: until that height the key in this wallet still spends them." },
+  KEY_ELSEWHERE_NOW: { text: "{name} was upgraded somewhere else. This wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and nothing in this wallet makes the key it names. Only that key spends the account: enter the words or the private key it was upgraded with." },
+  KEYS_ELSEWHERE: { text: "{name} were upgraded somewhere else. From height {height} this wallet can't spend them.", tone: "red", details: "As for one account: the network holds a key record for each, and nothing in this wallet makes the keys. If you did not do this, move their coins before then." },
+  KEYS_ELSEWHERE_NOW: { text: "{name} were upgraded somewhere else. This wallet can't spend them.", tone: "red", details: "As for one account: only the keys the network holds spend them. Enter the words or the private keys they were upgraded with." },
   KEY_ELSEWHERE_RECEIVE: { text: "This account was upgraded somewhere else. From height {height} this wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. From the fork height only its new key, which this wallet does not have, spends what it receives." },
   KEY_ELSEWHERE_RECEIVE_NOW: { text: "This account was upgraded somewhere else. This wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. Only its new key, which this wallet does not have, spends what it receives." },
 } as const satisfies Record<string, Sentence>;
@@ -164,9 +166,9 @@ export type Flow = "send" | "fill" | "other";
 // A code is read only as a string and only as an own key of a table, so a code named like an Object.prototype member
 // or one that is not a string takes the default (test/sentences-copy.test.mjs (6)).
 const own = (t: Record<string, SentenceKey>, code: string): SentenceKey | null => Object.hasOwn(t, code) ? t[code]! : null;
-export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknown; feeCap?: unknown } | null | undefined, flow: Flow = "other"): SentenceKey | null {
+export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknown; feeCap?: unknown; askedFee?: unknown } | null | undefined, flow: Flow = "other"): SentenceKey | null {
   const code = typeof r?.code === "string" ? r.code : "", reason = typeof r?.reason === "string" ? r.reason : "";
-  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? "R4_PRICE" : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
+  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? (Number.isSafeInteger(r?.askedFee) ? "R4_ASKED" : "R4_PRICE") : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "KEY_STATE") return "SIGN_KEY_STATE";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included

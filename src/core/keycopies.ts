@@ -86,6 +86,7 @@ export class KeyCopies {
   private async write(p: Place, keys: WalletKeys, seal: VaultSeal): Promise<void> {
     await p.store.set(p.name(seal.salt), await sealWith(JSON.stringify(keys), seal.key, seal.salt, seal.iter));
     const back = await this.read(p, seal);
+    if (back === "unread") throw new NoAnswer();
     if (typeof back !== "object" || keysText(back) !== keysText(keys)) throw new Error("the new keys were not stored as written"); // MUTATE_NO_READ_BACK
   }
   /** Writes `keys` to every copy that was read, the one forced to the disk first, each read back. `every`: refused while
@@ -106,6 +107,11 @@ export class KeyCopies {
   }
   /** Nothing is known of any copy: a vault was just made. */
   forget(): void { this.unread.clear(); this.damaged = false; this.behind = false; }
+  /** What the copies that can be read now hold together, null when none gives a document. Nothing is noted. */
+  async stored(seal: VaultSeal): Promise<WalletKeys | null> {
+    const docs = (await Promise.all(this.places.map((p) => this.read(p, seal)))).filter((c): c is WalletKeys => typeof c === "object");
+    return docs.length ? docs.reduce(joinKeys) : null;
+  }
   /** The copy whose writes are forced to the disk, read now (chrome.storage.local's where there is no such store); null when
    *  it gives no document. */
   async forced(seal: VaultSeal): Promise<WalletKeys | null> {

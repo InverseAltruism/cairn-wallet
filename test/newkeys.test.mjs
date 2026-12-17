@@ -8,6 +8,8 @@
 //   (3) an imported account upgraded with the wallet's words signs with the new key; a key the older words made is found
 //       after newer ones became the wallet's.
 //   (4) a lock, or a change of server, during the search: nothing is signed.
+//   (6) after a lock the finder holds no private key; every key it made but the one handed out is zeroed; a copy of the
+//       second document that was silent at the unlock is asked again before "not found" counts.
 //   (5) "upgraded elsewhere" goes once the words that make the key are known, at the next reading, with the same key.
 // Mutations (each red): MUTATE_FIND_STOPS -> 1; MUTATE_NEVER_OLD_FORM -> 2; MUTATE_SIGN_AFTER_LOCK -> 4; MUTATE_OLD_VERDICT -> 5.
 // Run: npx tsx test/newkeys.test.mjs   (offline)
@@ -116,10 +118,42 @@ try {
     back.w.newKeys.find = async (...a) => { const k = await find(...a); await back.w.lock(); await back.w.unlock(PW); return k; };
     const l = await back.w.send(RCPT, 5e8, 1e6);
     check(`(4) locked and unlocked again as the key was found: nothing is signed in the new session (${l.code})`, l.ok === false && l.code === "WALLET_LOCKED" && back.s.submits.length === 0);
+    // the same with no key found and one machine naming it, where the old key would sign: the server changed, the account
+    // removed, a lock and an unlock while the search ran
+    for (const [what, act, code] of [
+      ["the server changed", async (w) => { w.rpc = "https://other.example/rpc"; }, "SIGN_FAILED"], ["the account removed", (w) => w.removeAccount(deriveAccount(PHRASE, 0).addr, PW), "WALLET_LOCKED"],
+      ["locked and unlocked", async (w) => { await w.lock(); await w.unlock(PW); }, "WALLET_LOCKED"],
+    ]) {
+      const t = await walletAt({ bound: () => ({ commitment: of(OTHER), backed: false }) }); await t.w.importAccount("0x" + "42".repeat(32)); await t.w.switchAccount(deriveAccount(PHRASE, 0).addr);
+      t.w.newKeys.find = async () => { await act(t.w); return "missing"; };
+      const r2 = await t.w.send(RCPT, 5e8, 1e6);
+      check(`(4) ${what} during a search that finds nothing: nothing is signed (${r2.code})`, r2.ok === false && r2.code === code && t.s.submits.length === 0);
+    }
     const moved = await walletAt({ bound: () => ({ commitment: of(PHRASE) }) }), f2 = moved.w.newKeys.find.bind(moved.w.newKeys);
     moved.w.newKeys.find = async (...a) => { const k = await f2(...a); moved.w.rpc = "https://other.example/rpc"; return k; };
     const m = await moved.w.send(RCPT, 5e8, 1e6);
     check(`(4) the server changed as the key was found: nothing is signed (${m.code})`, m.ok === false && m.code === "SIGN_FAILED" && moved.s.submits.length === 0);
+  }
+  // (6)
+  {
+    const { w } = await walletAt({ bound: (a) => (a.toLowerCase() === COLD ? { commitment: commitmentOf(keyOfSecret(secret48).publicKey), backed: true } : null), owner: COLD });
+    await w.vault.addNewKey(COLD, "00".repeat(48), "Cold"); await w.vault.addNewKey(COLD, secret48); const sent = await w.send(RCPT, 5e8, 1e6); await w.lock();
+    const left = JSON.stringify([...w.newKeys.ofSecret, ...w.newKeys.misses]);
+    check("(6) after a lock the finder holds no private key it tried", sent.ok === true && w.newKeys.ofSecret.size === 2 && !left.includes(secret48) && !left.includes("00".repeat(48)));
+    // every key made is zeroed but the one handed out
+    const secrets = [0, 1, 2].map((g) => bytesToHex(keyOfPhrase(PHRASE, A, g).secretKey)), real = Uint8Array.prototype.fill; let zeroed = [];
+    Uint8Array.prototype.fill = function (...a) { const g = this.length === 64 && a[0] === 0 ? secrets.indexOf(bytesToHex(this)) : -1; if (g >= 0) zeroed.push(g); return real.apply(this, a); };
+    const f = new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [], made: {} }), () => undefined);
+    const c2 = of(PHRASE, 2); zeroed = []; const found = await f.find(A, c2), tries = zeroed.join(); zeroed = []; const holds = await f.holds(A, c2), held = zeroed.join(); Uint8Array.prototype.fill = real;
+    check(`(6) three tries: the two that miss are zeroed (${tries}), the one found is handed out whole; a question alone zeroes all three (${held})`, tries === "0,1" && found.secretKey.some((b) => b !== 0) && holds === true && held === "0,1,2");
+    // a copy that was silent at the unlock holds the key: it is asked before the answer counts
+    const store = memoryStore(), strict = memoryStore(), first = new Wallet(store); first.vault.copies = new first.vault.copies.constructor(strict, store);
+    await first.restore(PHRASE, PW); await first.vault.addNewKey(A, secret48); await store.del("walletKeys"); await first.lock();
+    const s = stub([mkCoin(3e8, 7), mkCoin(3e8, 8)], H); globalThis.fetch = s.fetch; const w2 = new Wallet(store); let silent = true;
+    w2.vault.copies = new w2.vault.copies.constructor({ ...strict, get: async (k) => { if (silent) throw new Error("read failed"); return strict.get(k); } }, store);
+    w2.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w2.nameSpvForTest = { heldTip: () => null }; w2.keyBinding = () => ({ commitment: of(OTHER), backed: true });
+    await w2.init(); await w2.unlock(PW); silent = false; const before = w2.vault.keys.secrets[A]?.length ?? 0, r = await w2.send(RCPT, 5e8, 1e6);
+    check(`(6) a key only the copy that was silent holds (${before} known): found, and the payment signed (${r.ok ? "ok" : r.code})`, before === 0 && r.ok === true && keyIn(s.submits[0]) === of(OTHER));
   }
   // (5)
   {
@@ -133,7 +167,7 @@ try {
     };
     const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => K + 20 };
     await w.restore(PHRASE, PW);
-    const stop = new AbortController().signal, read = async () => { w.keyRecords.kept = w.keyRecords.kept && { ...w.keyRecords.kept, at: 0 }; await w.keyRecords.refresh([A], K, stop); return w.keyRecords.elsewhere([A], K).length; };
+    const stop = new AbortController().signal, read = async () => { await w.keyRecords.chain; await w.keyRecords.refresh([A], K, stop); return w.keyRecords.elsewhere([A], K).length; };
     const before = await read(), still = await read();
     await w.vault.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(OTHER)]: { words: OTHER, made: false, at: 1, mark: "checked", next: 0 } } } }, out: undefined }));
     check(`(5) named while the words are not known (${before}, ${still}), no longer once they are (${await read()})`, before === 1 && still === 1 && w.keyRecords.elsewhere([A], K).length === 0);

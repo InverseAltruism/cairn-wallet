@@ -15,6 +15,8 @@ export const histKey = (addr: string) => "txHistory:" + addr;
 // mined; past this an unlisted fill no longer refuses the next one, so a fill that never landed cannot block the offer
 // for good.
 export const OWN_FILL_INDEX_WAIT_MS = 30 * 60_000;
+// How long before the last read of an account's key a payment may have been sent and still not be mined (keyChanged).
+const KEY_CHANGE_LOOKBACK_MS = 3 * 86_400_000;
 // When this wallet last submitted a row's transaction: its first record (`ts`) or a later submit of the same txid
 // (`resent`). Only recentFillsOf reads it; `ts` stays the first record's time.
 const lastSent = (x: any): number => Math.max(Number(x?.ts) || 0, Number(x?.resent) || 0);
@@ -33,13 +35,14 @@ const isMergeCandidate = (x: any): boolean => x?.type === "consolidate" && !x.co
 // A row pendingMerge still evaluates; `gone` stays here so a later reading can undo it.
 // Neither maybe, noticed nor gone: the row another default's word may settle.
 const isPlainRow = (x: any): boolean => !x.maybe && !x.stuck && !x.gone;
-const isOpenRow = (x: any): boolean => !!x && (x.maybe || isMergeCandidate(x) || x.gone || x.goneTip !== undefined);
+const isOpenRow = (x: any): boolean => !!x && (x.maybe || x.recheck || isMergeCandidate(x) || x.gone || x.goneTip !== undefined);
 
 // The wallet state a record store reads when it acts: whether the wallet is unlocked (a write waits for an
 // unlock), whether reset() wiped it (nothing of the old wallet may land again), the active account and the node RPC.
 // `provenMined`: whether the light client proves `txid` in the verified block at `height` (spvbind.ts txidInBlock);
 // without it nothing is proven. `session`: chrome.storage.session (in RAM, gone at browser restart), or none.
-export interface RecordHost { unlocked(): boolean; wiped(): boolean; addr(): string; rpc(): string; provenMined?(txid: string, height: number): Promise<boolean>; session?(): Store | null }
+// `keyOf`: the commitment that spends a history's account now from H (null: its old key); undefined below H or not known.
+export interface RecordHost { keyOf?(k: string): string | null | undefined; unlocked(): boolean; wiped(): boolean; addr(): string; rpc(): string; provenMined?(txid: string, height: number): Promise<boolean>; session?(): Store | null }
 
 /** Who answered a reconcile pass: the main host, another default, or no evidence (a user's server). */
 type From = "main" | "default" | "none";
@@ -151,12 +154,33 @@ export class TxHistory {
   // removeAccount: the reset discipline is exactly "clear the array".
   pendingHist: { k: string; entry: Record<string, unknown> }[] = [];
 
-  async maybeRecord(k: string, r: { ok?: boolean; txid?: string; code?: string; spentTxids?: string[]; inputs?: string[]; mainHolds?: boolean; fee?: number }, meta: Record<string, unknown>) {
+  /** The key that spends the account is `commitment` now, null for its old key; another was read last at `since` (a time;
+   *  0: never read). Every payment another key signed is looked at again, from KEY_CHANGE_LOOKBACK_MS before that read on:
+   *  one sent before it can still have been waiting when the key changed, and each payment starts such a read itself. One
+   *  that was not mined before the change never will be, and the servers dropped it without a word. */
+  keyChanged(k: string, commitment: string | null, since: number): Promise<void> {
+    const mark = (x: any): boolean => {
+      if (!x?.txid || x.confirmed || x.gone || x.recheck || x.maybe || lastSent(x) < since - KEY_CHANGE_LOOKBACK_MS || (x.key ?? null) === commitment) return false; // MUTATE_SINCE
+      x.recheck = true;
+      return true;
+    };
+    for (const p of this.pendingHist) if (p.k === k) mark(p.entry);
+    return this.inHistChain(async () => {
+      if (this.w.wiped()) return;
+      const h: any[] = (await this.store.get(k)) || [];
+      if (h.filter(mark).length) await this.store.set(k, h);
+    }).catch((e: unknown) => console.warn("[history] payments not marked after a change of key:", e));
+  }
+
+  async maybeRecord(k: string, r: { ok?: boolean; txid?: string; key?: string; code?: string; spentTxids?: string[]; inputs?: string[]; mainHolds?: boolean; fee?: number }, meta: Record<string, unknown>) {
     // PCD-2: every branch below is non-rejecting (chained + guarded), so an awaiting flow can never report a succeeded broadcast as a failure.
     // Rows pendingMerge may settle keep a few input outpoints for its "gone" verdict.
     const inputs = Array.isArray(r?.inputs) && r.inputs.length ? { inputs: r.inputs.slice(0, INCLUSION_INPUTS_KEPT) } : {};
     // The fee signed where it is not the fee asked (node.ts SubmitResult).
-    meta = { ...meta, ...(Number.isSafeInteger(r?.fee) ? { fee: r.fee } : {}) };
+    // The new key that signed it, and a look at it again when that is not the key that counts by now: the key can have
+    // changed while the payment was on its way (keyChanged below).
+    const counts = this.w.keyOf?.(k), signed = r?.key ?? null;
+    meta = { ...meta, ...(Number.isSafeInteger(r?.fee) ? { fee: r.fee } : {}), ...(signed ? { key: signed } : {}), ...(counts !== undefined && counts !== signed ? { recheck: true } : {}) }; // MUTATE_RACE
     // Only the main host holding it clears or spares the maybe mark (node.ts mainHolds: its own "accepted" or "already
     // present", at the result or later). Sent while it does not (only the second host took it): recorded maybe, so the
     // reconcile tracks it and an unmined row says to check before sending again; the main host's later answer clears
@@ -407,7 +431,7 @@ export class TxHistory {
         // "mined" is always a claim here, so inclusionVerdict's "included" never settles a row the rules above did not)
         const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
         if (verdict === "included") {
-          delete e.maybe; delete e.stuck; delete e.stuckFrom; delete e.gone; delete e.goneTip; delete e.claimTip;
+          delete e.maybe; delete e.recheck; delete e.stuck; delete e.stuckFrom; delete e.gone; delete e.goneTip; delete e.claimTip;
           if (e.type === "consolidate") e.confirmed = true;
           delete other[id];
           dirty = true;
@@ -417,6 +441,8 @@ export class TxHistory {
         // main host under its own high), where a replaying node's coin set lacks the send's inputs and would read "spent".
         if (reads.tip == null || from === "none" || (mainPass && !heights)) continue;
         const t = reads.tip;
+        // Looked at again after a change of the account's key and not mined: its answer is open from here on.
+        if (e.recheck && (verdict !== "noreading" || st?.definite === true)) { delete e.recheck; e.maybe = true; dirty = true; } // MUTATE_RECHECK_OPENS
         // `gone` is set from the main host's reads only: a row another host calls spent stays open, so it keeps counting
         // for the repeated-fill refusal (recentFillsOf). With the main host down, a fill that truly lost its coins waits
         // out OWN_FILL_INDEX_WAIT_MS instead. A default's "open" still clears `gone`, the cautious side.

@@ -1,0 +1,88 @@
+// Payments looked at again after a change of the account's key (history.ts keyChanged and maybeRecord, keystate.ts
+// `changed`), through the real Wallet. A payment signed with the key that no longer counts is never mined once the change
+// is, and the servers drop it without a word: its row must not go on reading "Sent".
+//   (1) a payment accepted with the old key, then the account's key read as changed: its row is read again; not mined, it
+//       becomes one with an open answer and after ten blocks carries the notice; mined, it stays as it was.
+//   (2) the same for a wallet opened a week later, also with no earlier read of the key, and for a payment after which
+//       the old key was read once more (each payment starts such a read); only payments from three days before the last
+//       read and earlier are left alone.
+//   (3) the key read that overtakes the send: the row is written with the mark.
+//   (4) a payment the new key signed is not touched; nor is anything below the fork height, or while no read counts.
+//   (5) no answer about a row says nothing: it keeps the mark and reads as before.
+// Mutations (each red): MUTATE_SINCE -> 2; MUTATE_RACE -> 3; MUTATE_RECHECK_OPENS -> 1.
+// Run: npx tsx test/key-change-history.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
+import { checker } from "./helpers/check.mjs";
+import { PHRASE, stub } from "./helpers/signrig.mjs";
+import { mkCoin } from "./_coin.ts";
+import { Wallet } from "../src/core/wallet.ts";
+import { memoryStore } from "../src/core/storage.ts";
+import { ForkRules } from "../src/core/forkrules.ts";
+import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
+import { deriveAccount } from "../src/core/account.ts";
+import { inclusionMark } from "../src/core/inclusion.ts";
+
+const { check, done } = checker("payments after a change of the account's key:");
+const H = 50_000, K = 40_000, PW = "super-secret-pw", RCPT = "0x" + "11".repeat(20), ME = deriveAccount(PHRASE, 0).addr.toLowerCase(), NEW = commitmentOf(keyOfPhrase(PHRASE, ME, 0).publicKey), DAY = 86_400_000;
+const json = (b, status = 200) => new Response(JSON.stringify(b), { status });
+const realNow = Date.now; let skew = 0; Date.now = () => realNow() + skew;
+
+/** `st`: the tip, the key the node names, what it says of a transaction (a status body, or null for no answer). */
+async function rig(st) {
+  const s = stub([mkCoin(9e8, 7), mkCoin(8e8, 8), mkCoin(7e8, 9)], { get height() { return st.tip; } });
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("/key/")) return u.includes("/explorer/") ? json({}, 404) : json({ ok: true, address: ME, tip_height: st.tip, key_records_from: K, key: st.key ? { commitment: st.key, txid: "0x" + "a1".repeat(32), height: H + 1 } : null, pending: null });
+    if (u.endsWith("/status")) return st.status === null ? json({}, 503) : json({ ok: true, ...st.status });
+    return s.fetch(url, init);
+  };
+  const store = memoryStore(), w = new Wallet(store); w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.held ?? st.tip };
+  await w.restore(PHRASE, PW);
+  const readKey = async () => { await w.upgradeState(ME, true); await w.keyStates.chain; await w.hist.histChain; };
+  const look = async () => { await w.pendingMerge([], undefined, { role: "default", clearsMarks: true }); return (await w.history()).map((r) => inclusionMark(r) ?? (r.recheck ? "recheck" : "plain")); };
+  return { w, st, readKey, look, rows: () => w.history() };
+}
+const origFetch = globalThis.fetch;
+try {
+  // (1)
+  for (const [status, want] of [[{ state: "unknown", definite: true }, "sent,stuck"], [{ state: "pending" }, "sent,stuck"], [{ state: "mined", height: H + 3 }, "plain,plain"]]) {
+    const st = { tip: H + 2, key: null, status }, r = await rig(st); await r.readKey();
+    const a = await r.w.send(RCPT, 1e8, 1e6), before = (await r.look()).join();
+    st.tip++; st.key = NEW; await r.readKey(); const marked = (await r.rows())[0].recheck === true, first = await r.look();
+    st.tip += 12; const then = await r.look();
+    check(`(1) accepted (${a.ok}), then the key changed and the server calls it ${status.state}: ${first}, twelve blocks later ${then}`, a.ok === true && before === "plain" && marked && `${first},${then}` === want);
+  }
+  // (2)
+  {
+    const st = { tip: H + 2, key: null, status: { state: "unknown", definite: true } }, r = await rig(st); await r.readKey();
+    await r.w.send(RCPT, 1e8, 1e6); await r.w.keyStateRun; skew += 4 * DAY; const late = await r.w.send(RCPT, 2e8, 1e6); await r.w.keyStateRun; skew += 60_000; await r.readKey(); skew += 7 * DAY; st.tip += 5_000; st.key = NEW; await r.readKey();
+    const rows = await r.rows();
+    check(`(2) a week later, the old key read once more after the last payment: that one is looked at again, one from four days before the read is not (${rows.map((x) => x.recheck === true)})`, late.ok === true && rows.length === 2 && rows.find((x) => x.txid === late.txid).recheck === true && rows.filter((x) => x.recheck).length === 1);
+    const t = { tip: H + 2, key: null, status: { state: "unknown", definite: true } }, q = await rig(t); q.w.keyBinding = () => null; q.w.keyStates.read = async () => ({ key: { kind: "unavailable" } });
+    await q.w.send(RCPT, 1e8, 1e6); delete q.w.keyStates.read; t.key = NEW; await q.readKey();
+    check("(2) with no earlier read of the key, every payment is looked at again", (await q.rows())[0].recheck === true);
+  }
+  // (3)
+  {
+    const st = { tip: H + 2, key: null, status: { state: "unknown", definite: true } }, r = await rig(st); await r.readKey();
+    st.key = NEW; const inner = globalThis.fetch; globalThis.fetch = async (url, init) => { if (String(url).includes("/tx/submit")) await r.readKey(); return inner(url, init); };
+    const a = await r.w.send(RCPT, 1e8, 1e6); const row = (await r.rows())[0];
+    check(`(3) the key was read as changed before the send was answered: the row is marked as it is written (${row.recheck === true})`, a.ok === true && row.recheck === true && row.key === undefined);
+  }
+  // (4)
+  {
+    const st = { tip: H + 2, key: NEW, status: { state: "unknown", definite: true } }, r = await rig(st); await r.readKey();
+    const a = await r.w.send(RCPT, 1e8, 1e6), row = (await r.rows())[0]; st.key = NEW; await r.readKey();
+    check(`(4) signed with the new key: not marked, and its key is kept on the row`, a.ok === true && row.key === NEW && (await r.rows())[0].recheck === undefined);
+    const b = await rig({ tip: H - 100, key: NEW, status: { state: "pending" } }); await b.readKey(); await b.w.send(RCPT, 1e8, 1e6);
+    const c = await rig({ tip: H + 2, key: null, status: { state: "pending" } }); await c.w.send(RCPT, 1e8, 1e6);
+    check("(4) below the fork height, and with no read of the key yet: not marked", (await b.rows())[0].recheck === undefined && (await c.rows())[0].recheck === undefined);
+  }
+  // (5)
+  {
+    const st = { tip: H + 2, key: null, status: null }, r = await rig(st); await r.readKey(); await r.w.send(RCPT, 1e8, 1e6); st.tip++; st.key = NEW; await r.readKey();
+    const first = await r.look(); st.tip++; st.status = { state: "mined", height: H + 3 }; const then = await r.look();
+    check(`(5) no answer about it: ${first}; mined after all: ${then}`, first.join() === "recheck" && then.join() === "plain" && (await r.rows())[0].recheck === undefined);
+  }
+} finally { globalThis.fetch = origFetch; Date.now = realNow; }
+done("key-change-history");

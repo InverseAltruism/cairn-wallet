@@ -171,6 +171,10 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
 }
 
 export type KeyReadOpts = {
+  /** The key kept for `addr` is another than the one kept before: `since`, when that one was last read (0: never). Cairn's
+   *  hosts and a saved server only. */
+  changed?: (addr: string, commitment: string | null, since: number) => void;
+  now?: () => number;
   hosts?: () => readonly Host[];
   first?: () => "defaults" | "user";
   indexerHosts?: readonly Host[];
@@ -207,16 +211,16 @@ const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
 const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone: "local", machine: "local", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] });
 
 /** The stored key: per address, the K it was read under, the commitment the signer takes (null: unbound) and `b` true
- *  when it was backed: two machines named it, or a node on this computer alone (absent: not). */
+ *  when it was backed: two machines named it, or a node on this computer alone (absent: not); `t` when it was last read. */
 export const KEY_STATES_KEY = "keyStates";
-type Kept = { k: number; c: string | null; b?: true };
+type Kept = { k: number; c: string | null; b?: true; t?: number };
 
 /** A node on this computer's key per RPC and address, in the browser session's storage (chrome.storage.session). */
 export const KEY_STATES_LOCAL_KEY = "keyStatesLocal";
 const keptOf = (raw: Record<string, unknown>, lower: (k: string) => string): Map<string, Kept> =>
   new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
     const e = obj(v), c = e?.c === null ? null : hash(e?.c);
-    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}) }]] : [];
+    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}), ...(height(e.t) ? { t: e.t } : {}) }]] : [];
   }));
 
 /**
@@ -258,7 +262,7 @@ export class KeyStates {
     const s = await readKeyState(addr, pair, rpc, this.opts, signal);
     const live = () => gen === this.gen && !signal?.aborted;
     if (!live() || !pair || s.signWith === "unknown") return s;
-    const e: Kept = { k: pair.k, c: s.signWith?.commitment ?? null, ...(s.signWith?.backed === true ? { b: true as const } : {}) }, a = addr.toLowerCase();
+    const e: Kept = { k: pair.k, c: s.signWith?.commitment ?? null, ...(s.signWith?.backed === true ? { b: true as const } : {}), t: (this.opts.now ?? Date.now)() }, a = addr.toLowerCase();
     const run = this.chain.then(async () => {
       if (!live()) return;
       if (isLocal(rpc)) {
@@ -267,9 +271,11 @@ export class KeyStates {
         catch (err) { console.warn("[keystate] a node on this computer's key not kept for a worker restart:", err); }
         return;
       }
-      const next = new Map(this.kept).set(a, e);
+      const was = this.kept.get(a), next = new Map(this.kept).set(a, e);
       await this.store.set(KEY_STATES_KEY, Object.fromEntries(next));
-      if (gen === this.gen) this.kept = next;
+      if (gen !== this.gen) return;
+      this.kept = next;
+      if ((was?.c ?? null) !== e.c) this.opts.changed?.(addr, e.c, was?.t ?? 0);
     });
     this.chain = run.catch(() => undefined);
     await run;

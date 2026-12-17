@@ -1,0 +1,73 @@
+// The servers' price above the wallet's fee (core/price.ts, node.ts signAndSubmit, popup-sendflow.ts sendRefused): a node's
+// price is its operator's, so the wallet asks what it is now and the user agrees to it.
+//   (1) the price in a node's `/rules`, as cairn's server gives it, and bodies that name none.
+//   (2) the lowest fee above the refused one that a server names for the transaction's size; none above it, none at all or
+//       one past the most this wallet signs gives nothing.
+//   (3) through the real Wallet: a payment every server refuses for its price comes back with what they ask, nothing in
+//       the history; with that fee it is sent; one refused for anything else asks nothing.
+//   (4) the send sheet: the line names the fee, its button opens the review with it, and Confirm signs that fee.
+// Mutations (each red): MUTATE_PRICE_RANGE -> 2.
+// Run: npx tsx test/raised-price.test.mjs   (offline)
+// routes the second host itself
+import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
+import { checker } from "./helpers/check.mjs";
+import { PHRASE, stub } from "./helpers/signrig.mjs";
+import { mkCoin } from "./_coin.ts";
+import { askedFee, nodePriceOf } from "../src/core/price.ts";
+import { Wallet } from "../src/core/wallet.ts";
+import { memoryStore } from "../src/core/storage.ts";
+import { ForkRules } from "../src/core/forkrules.ts";
+import { A1, A2 } from "../src/core/sources.ts";
+import { DEFAULT_RPC } from "../src/core/sources.ts";
+
+const { check, done } = checker("a price above the wallet's fee:");
+const rules = (perTx, perByte) => ({ ok: true, from_switch_on: { min_fee: { per_byte: 1, per_tx: 10_000 }, node_min_fee: { per_byte: perByte, per_tx: perTx }, min_output: 10_000 }, node_min_fee: null });
+const json = (b, status = 200) => new Response(JSON.stringify(b), { status });
+// (1)
+check("(1) the price from the fork height, not the rules' floor", JSON.stringify(nodePriceOf(rules(100_000, 10))) === '{"perTx":100000,"perByte":10}');
+check("(1) no such field, a negative one, no answer of the route: none", [{ ok: true }, { ...rules(1, 1), ok: false }, rules(-1, 10), rules(1.5, 10), null, "x"].every((b) => nodePriceOf(b) === null));
+// (2)
+const ask = (a, b, bytes, refused) => askedFee(DEFAULT_RPC, bytes, refused, async (u) => { const p = String(u).startsWith(A1.origin) ? a : String(u).startsWith(A2.origin) ? b : null; if (!p) throw new TypeError("fetch failed"); return json(p); });
+const got = [await ask(rules(2_000_000, 10), rules(5_000_000, 10), 300, 1_000_000), await ask(rules(100_000, 10), rules(5_000_000, 10), 300, 1_000_000), await ask(rules(100_000, 4_000), null, 8_100, 1_000_000), await ask(rules(100_000, 10), rules(100_000, 10), 300, 1_000_000), await ask(null, null, 300, 1_000_000), await ask(rules(2e10, 10), null, 300, 1_000_000)];
+check(`(2) the lowest above the refused fee, by the size; none above it, none named, or past 100 CSD: nothing (${got})`, JSON.stringify(got) === JSON.stringify([2_000_000, 5_000_000, 32_400_000, null, null, null]));
+// (3)
+const origFetch = globalThis.fetch;
+{
+  const H = 50_000, s = stub([mkCoin(9e8, 7)], H + 5), RCPT = "0x" + "11".repeat(20); let price = 2_000_000, code = "node_price", asked = 0; const fees = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith("/rules")) { asked++; return json(rules(price, 10)); }
+    if (u.includes("/tx/submit")) { const fee = 9e8 - JSON.parse(init.body).tx.outputs.reduce((n, o) => n + o.value, 0); if (fee < price || code !== "node_price") return json({ ok: false, code, err: "refused" }); fees.push(fee); return json({ ok: true, txid: "0x" + "aa".repeat(32) }); }
+    return s.fetch(url, init);
+  };
+  const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: 40_000 } }); w.nameSpvForTest = { heldTip: () => null }; w.keyBinding = () => null;
+  await w.restore(PHRASE, "super-secret-pw");
+  const no = await w.send(RCPT, 1e8, 1_000_000), rows = (await w.history()).length, yes = await w.send(RCPT, 1e8, no.askedFee);
+  check(`(3) refused for its price (${no.reason}): they ask ${no.askedFee}; nothing in the history; sent with that fee (${fees[0]})`, no.ok === false && no.askedFee === 2_000_000 && rows === 0 && yes.ok === true && fees.every((f) => f === 2_000_000) && (await w.history())[0].fee === 2_000_000);
+  asked = 0; code = "double_spend"; const other = await w.send(RCPT, 1e8, 1_000_000);
+  check(`(3) refused for anything else: no price is asked for (${other.code}, ${asked})`, other.ok === false && other.askedFee === undefined && asked === 0);
+  globalThis.fetch = origFetch;
+}
+// (4)
+{
+  const { byId } = installFakeDom({ autoCreate: true }), made = [], create = document.createElement; document.createElement = (...a) => { const el = create(...a); made.push(el); return el; };
+  const ME = "0x" + "ab".repeat(20), TO = "0x" + "31".repeat(20), sent = [];
+  installBridge({
+    status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true, pqHeight: 50_000 }),
+    balance: () => ({ confirmed: 100e8, utxos: [] }), pendingMerge: () => ({ pending: false, amount: 0, maybe: false }), prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [], defaultsNotice: () => null, hostsOff: () => false,
+    cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }), cairnxTokens: () => ({ ok: true, tokens: [] }), keysElsewhere: () => ({ accounts: [], h: null, now: false }),
+    send: (...a) => { sent.push(a); return a[2] < 2_500_000 ? { ok: false, code: "SUBMIT_REJECTED", reason: "NODE_PRICE", askedFee: 2_500_000, sighashMatch: true } : { ok: true, txid: "0x" + "77".repeat(32), sighashMatch: true }; },
+  });
+  globalThis.setInterval = () => 0;
+  await import("../src/popup/popup.ts"); await flush();
+  byId("s-to").value = TO; byId("s-amt").value = "1"; byId("s-to").disabled = false; byId("s-amt").disabled = false;
+  await byId("btn-send").click(); await flush(); const before = byId("c-fee").textContent;
+  await byId("btn-send-confirm").click(); await flush();
+  const line = byId("msg").textContent || byId("msg").innerHTML, button = made.filter((b) => b.textContent === "Review with this fee").at(-1);
+  check(`(4) the line names the fee and offers the review (${line.slice(0, 80)})`, before === "0.01 CSD" && /asks 0\.025 CSD for this payment now\. Nothing was sent\./.test(line) && !!button && sent.length === 1);
+  await button.click(); await flush();
+  check(`(4) the review shows it (${byId("c-fee").textContent}, after it ${byId("c-after").textContent}), nothing is signed yet`, byId("c-fee").textContent === "0.025 CSD" && byId("c-after").textContent === "98.975 CSD" && byId("send-confirm").hidden === false && sent.length === 1);
+  await byId("btn-send-confirm").click(); await flush();
+  check(`(4) Confirm signs that fee (${sent.at(-1)?.[2]}), to the same address and amount`, sent.length === 2 && sent[1][2] === 2_500_000 && sent[1][0] === TO && sent[1][1] === 1e8 && sent[0][2] === 1_000_000);
+}
+done("raised-price");
