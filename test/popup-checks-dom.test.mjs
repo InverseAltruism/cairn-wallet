@@ -79,7 +79,7 @@ const h = {
   cairnxNameRenew: (...args) => { renewed.push(args); return { ok: true, txid: TXID }; },
   cairnxSetPrimary: (...args) => { primaried.push(args); return { ok: true, txid: TXID }; },
   removeAccount: (...args) => { removed.push(args); return true; },
-  switchAccount: (i) => { active = i; return true; },
+  switchAccount: (to) => { active = [ME, HD2, IMP].indexOf(to); return true; },
 };
 
 installBridge(h);
@@ -228,7 +228,7 @@ console.log("6. an account switch closes every sheet");
   await byId("nav-names").click(); await flush();
   await nl().querySelectorAll("[data-name]").find((b) => b.dataset.name === "bob").click(); await flush();
   const opened = byId("name-detail").hidden === false && /data-nprimary="bob"/.test(byId("nd-actions").innerHTML);
-  await byId("acct-menu").querySelectorAll("[data-acct]").find((b) => b.dataset.acct === "1").click(); await flush();
+  await byId("acct-menu").querySelectorAll("[data-acct]")[1].click(); await flush();
   check("6a after a switch the detail is closed and holds no name action", opened && byId("name-detail").hidden === true && !/data-n(renew|primary)/.test(byId("nd-actions").innerHTML) && byId("name-action-form").hidden === true);
   await byId("nav-names").click(); await flush();
   await nl().querySelectorAll("[data-name]").find((b) => b.dataset.name === "bob").click(); await flush();

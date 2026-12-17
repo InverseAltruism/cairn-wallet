@@ -207,7 +207,7 @@ try {
     const { addr: other } = await w.addAccount("B");
     const shown = await w.keyRecord(addr, {}, true);
     check(`(5) the popup showing account A while B is open: ACCOUNT_CHANGED (${shown.code}), nothing signed`, shown.code === "ACCOUNT_CHANGED" && s.submits.length === 0);
-    await w.switchAccount(0);
+    await w.switchAccount((await w.status()).accounts[0].addr);
     const run = w.keyRecord(addr, {}, true);
     await w.switchAccount(other);
     const r = await run;

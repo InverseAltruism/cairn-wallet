@@ -289,7 +289,8 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
   renderer and its chain check, icons.
 - `src/background.ts`: the MV3 service worker (the unlocked key, the dApp approval queue, per-origin consent, the
   method allowlist, auto-lock). `src/content.ts`, `src/inpage.ts`: the frozen `window.cairn` provider and its relay.
-- `src/core/`: keys (`keystore.ts`, `account.ts`), the vault and its accounts (`vault.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
+- `src/core/`: keys (`keystore.ts`, `account.ts`), the vault and its accounts (`vault.ts`), the second sealed document for new keys
+  in its two places (`walletkeys.ts`, `keycopies.ts`, `strictstore.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
   `coinverify.ts`, `txvalidate.ts` and the signer `signer.ts`), the `Wallet` class and its sign flows (`wallet.ts`), the signed fields per
   request (`signfields.ts`), offer fills (`fillpreflight.ts`, `fillspv.ts`), name verification and SPV (`names.ts`,
   `namespv.ts`, `spvbind.ts`, the header store and the anchor table), the one door to the vendored convention folds

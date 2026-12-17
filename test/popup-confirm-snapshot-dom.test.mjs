@@ -49,7 +49,7 @@ const sends = [], transfers = [], renews = [], posts = [], seals = [];
 let confirmGate = null, confirmAddr = ALICE, resolveGate = null, sendGate = null, active = 0;
 const h = {
   status: () => ({ hasVault: true, unlocked: true, addr: active ? OTHER : ME, accounts: [{ label: "A1", addr: ME }, { label: "A2", addr: OTHER }], active, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
-  switchAccount: (i) => { active = i; return true; },
+  switchAccount: (to) => { active = to === OTHER ? 1 : 0; return true; },
   // the second account's balance read does not answer in these tests
   balance: () => (active ? new Promise(() => { /* never answers */ }) : { confirmed: 100e8, utxos: [] }),
   pendingMerge: () => ({ pending: false, amount: 0, maybe: false }),

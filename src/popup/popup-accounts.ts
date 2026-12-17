@@ -18,11 +18,11 @@ export function renderAcctSelect(accounts: { addr: string; label: string }[], ac
   const menu = $("acct-menu");
   menu.innerHTML = accounts.map((x, i) => `
     <div class="rpc-row${i === active ? " active" : ""}">
-      <button class="rpc-pick" data-acct="${i}"${i === active ? ' aria-current="true"' : ""}><span class="acct-pick-line"><span class="acct-av" data-avatar-for="${escapeHtml(x.addr)}" data-active="${i === active ? "1" : "0"}">${rowAvatarHtml(x.addr, i === active)}</span><span class="rpc-label">${escapeHtml(x.label)}</span></span><span class="rpc-url">${escapeHtml(short(x.addr))}</span></button>
+      <button class="rpc-pick" data-acct="${escapeHtml(x.addr)}"${i === active ? ' aria-current="true"' : ""}><span class="acct-pick-line"><span class="acct-av" data-avatar-for="${escapeHtml(x.addr)}" data-active="${i === active ? "1" : "0"}">${rowAvatarHtml(x.addr, i === active)}</span><span class="rpc-label">${escapeHtml(x.label)}</span></span><span class="rpc-url">${escapeHtml(short(x.addr))}</span></button>
     </div>`).join("");
-  menu.querySelectorAll<HTMLElement>("[data-acct]").forEach((b) => (b.onclick = () => switchAcct(Number(b.dataset.acct))));
+  menu.querySelectorAll<HTMLElement>("[data-acct]").forEach((b) => (b.onclick = () => switchAcct(b.dataset.acct ?? "")));
 }
-async function switchAcct(i: number) {
+async function switchAcct(addr: string) {
   ($("acct-menu") as HTMLElement).hidden = true;
   // WYSIWYS (R2-WYSIWYS / SIGN-3): tear down any primed send / name-action review BEFORE switching
   // accounts; a review under the old account must never be Confirmed under the new one. Every sheet closes too:
@@ -30,7 +30,7 @@ async function switchAcct(i: number) {
   clearSendDrafts();
   closeAllPanels(); syncNav();
   invalidateAccountViews();   // before the await: the old account's rows go inert while the switch is in flight
-  try { await call("switchAccount", i); msg("Switched account.", "ok"); render(); }
+  try { await call("switchAccount", addr); msg("Switched account.", "ok"); render(); }
   catch (err: any) { msg(err.message, "err"); render(); }
 }
 // The Accounts sheet: one row per account, its label, marks and whole address; a row opens to its own actions (Rename,

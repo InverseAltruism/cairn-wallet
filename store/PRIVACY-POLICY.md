@@ -13,16 +13,18 @@ https://github.com/InverseAltruism/cairn-wallet
 
 ## What the extension stores on your device
 
-Only in your browser's local extension storage (`chrome.storage.local`) on your own device:
+Only in your browser's storage for this extension (`chrome.storage.local`, and IndexedDB where this list says so) on
+your own device:
 
 - Your **encrypted vault**: your recovery phrase and private keys, sealed with AES-256-GCM under a key derived from
   your password (PBKDF2-SHA256, 600,000 iterations). The unencrypted phrase and keys exist only in memory while the
   wallet is unlocked (the key that opens the vault is held in the browser's session storage, which Chrome keeps in
   memory and does not write to its profile), and are dropped from memory on lock, including the 15-minute idle
-  auto-lock.
+  auto-lock. Recovery phrases and private keys for upgraded accounts are sealed the same way and kept twice, the second
+  time in IndexedDB, against a power cut.
 - Your **public account list** (addresses and labels).
 - Your **local transaction history and sealed-claim records**, keyed by address.
-- Your **settings**, and a cache of block headers used to verify `.csd` names.
+- Your **settings**, and a cache of block headers used to verify `.csd` names (in IndexedDB).
 - The **sites you used with your wallet**: the sites you connected, with the address each was shown, and the last 500
   sites you approved a request from, with when, so the approval window can tell you when a site you have not used
   before asks. A sealed claim also keeps the site that asked for it.

@@ -2,6 +2,7 @@
 import { call } from "./popup-bridge.js";
 import { $, copyText, msg, val } from "./popup-dom.js";
 import { openPanel } from "./popup-panels.js";
+import { curAddr } from "./popup-state.js";
 import { seedGridHtml } from "./popup-onboarding.js";
 
 let revealedKey = "", revealedPhrase = "";
@@ -23,7 +24,7 @@ $("btn-export").addEventListener("click", () => { openPanel("reveal-panel"); });
 $("btn-reveal-go").addEventListener("click", async () => {
   const pw = val("reveal-pw"); if (!pw) return msg("Enter your password.", "err");
   try {
-    revealedKey = await call("export", pw);
+    revealedKey = await call("export", pw, curAddr);
     const out = $("reveal-out") as HTMLElement;
     out.textContent = revealedKey; out.classList.remove("shown"); out.hidden = false;
     ($("reveal-actions") as HTMLElement).hidden = false; ($("reveal-pw") as HTMLInputElement).value = ""; msg("");

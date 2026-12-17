@@ -79,7 +79,7 @@ function dispatch(w: Wallet, held: ReadonlySet<string>, method: string, args: an
     case "cairnxNameRenewQuote": return w.cairnxNameRenewQuote(args[0]);
     case "cairnxSetPrimary": return w.cairnxSetPrimary(args[0], args[1]);
     case "setTradeApi": return w.setTradeApi(args[0]);
-    case "export": return w.exportKey(args[0]);
+    case "export": return w.exportKey(args[0], args[1]);
     case "exportMnemonic": return w.exportMnemonic(args[0]);
     case "setRpc": return w.setRpc(args[0]);
     case "setApi": return w.setApi(args[0]);

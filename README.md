@@ -115,7 +115,7 @@ semantics, and the code-less legacy strings consumers must still know live in
 
 * `csdtx.ts`: CSD serialization, txid, the `CSD_SIG_V1` sighash, and secp256k1 signing. Signature verification is the vendored `csd-crypto`'s.
 * `account.ts`: BIP-39 phrase generation, BIP-32/BIP-44 HD derivation (`m/44'/7779'/0'/0/i`), and raw single-key import.
-* `keystore.ts`: the AES-256-GCM and PBKDF2 vault.
+* `keystore.ts`: the AES-256-GCM and PBKDF2 vault. `vault.ts` holds the accounts in it, `walletkeys.ts` and `keycopies.ts` the second sealed document for new keys.
 * `node.ts`: coin selection and the build, sign, and submit flow.
 * `wallet.ts`: orchestration (create, restore, import, lock and unlock, multi-account, send, post, seal, auto-lock). Beside it: `fillpreflight.ts` (the checks before an offer fill is signed), `names.ts` (`.csd` name verification), `history.ts` (transaction history) and `claims.ts` (sealed claims and reveal).
 

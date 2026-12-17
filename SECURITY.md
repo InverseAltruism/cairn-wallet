@@ -12,7 +12,7 @@ are happy to credit you once it is resolved.
 
 ## How keys are protected
 
-* **Encrypted at rest.** Keys and the recovery phrase are stored only as an AES-256-GCM vault, sealed with a key derived from your password using PBKDF2-SHA256 (600,000 iterations). A wrong password fails authenticated decryption and reveals nothing. The stored iteration count is validated on open, so a tampered vault cannot weaken the key derivation.
+* **Encrypted at rest.** Keys and the recovery phrase are stored only as an AES-256-GCM vault, sealed with a key derived from your password using PBKDF2-SHA256 (600,000 iterations). A wrong password fails authenticated decryption and reveals nothing. The stored iteration count is validated on open, so a tampered vault cannot weaken the key derivation. What the wallet knows about new keys (phrases, new private keys, where each account came from) is a second document sealed with the same key, kept in two places: the extension's own IndexedDB database `cairn-wallet-keys`, whose writes are forced to the disk, and `chrome.storage.local`. A removed account's secrets are deleted from both; a computer that loses power in that moment can bring them back from one, sealed as before.
 * **In memory only while unlocked.** The decrypted keys and recovery phrase are held in the background service worker's memory. The vault key that decrypts them is also kept in the browser's in-memory session storage (`chrome.storage.session`, closed to web pages as below), so the wallet stays unlocked when Chrome stops an idle service worker. Locking, including the 15-minute idle auto-lock, drops both from memory, and closing the browser empties the session storage. The popup receives the phrase and an account's private key only to show them: when the wallet is created, and when you reveal them with your password.
 * **Storage closed to web pages.** At start the service worker restricts both `chrome.storage.local` (the vault ciphertext) and `chrome.storage.session` to the extension's own pages and worker (`TRUSTED_CONTEXTS`), so the content script that runs on web pages cannot read or write them.
 * **Local signing.** The wallet builds each transaction, computes its `CSD_SIG_V1` sighash, and signs it on your device. Only the finished transaction is sent to the node. The wallet never signs a digest handed to it by a server, so a malicious or intercepted RPC cannot redirect funds or change what you approved. The "sign in with CSD" digest is structurally distinct from a transaction sighash, so a hostile site cannot turn a sign-in into a spend.
@@ -22,7 +22,7 @@ The wallet also declares the `unlimitedStorage` permission. Its chain-checked `.
 verification keeps block headers in the extension's own IndexedDB database (84 bytes per header,
 in 4,096-header chunks), which grows with the chain; without the permission the header store
 would eventually hit the quota and degrade verification. Everything stays local to the device and
-nothing is transmitted; the vault is unaffected. A poisoned store cannot forge verification: a
+nothing is transmitted; the vault and the second sealed document are in stores of their own. A poisoned store cannot forge verification: a
 stored chunk is used only if its headers hash-link to the block hashes built into the release,
 and the headers above the newest built-in hash are re-verified on load (PoW, LWMA difficulty,
 timestamps), so storage tampering can at worst force a re-fetch. The one shortcut: after it has

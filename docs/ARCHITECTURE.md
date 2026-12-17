@@ -154,7 +154,21 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `vault.ts`: the `AccountVault` class: the vault's lifecycle, the accounts and their changes, the
   `chrome.storage.session` key rehydrate (fail-closed), the brute-force auth guard (5 failures, then exponential
   lockout), the idle lock's clock, the two reveals. It knows nothing of payments, names or servers; what the wallet does
-  around it (parked history and claims, the rules' gate, the header source) stands in its `VaultIo`.
+  around it (parked history and claims, the rules' gate, the header source) stands in its `VaultIo`. What is open is one
+  value (`Open`), replaced whole: every change of the accounts, an unlock and a new vault run one after another
+  (`persistChain`), each on what the one before wrote; a change is written first and taken over then, so a failed write
+  changes nothing, and a lock in between ends it. An account is named by its address; `active` is for display.
+- `walletkeys.ts`, `keycopies.ts`, `strictstore.ts`: the second sealed document, `walletKeys`, under the vault's key and
+  salt: every phrase the wallet has known, where each account came from, new keys that came in as a private key, the
+  accounts that have a new key only. It stands beside the vault because a release before 0.4.1 opens no vault with such
+  an account; the vault keeps the form those releases read. `walletkeys.ts` is the shape, its strict reading back (a part
+  out of shape, or a later version, makes a copy unreadable as a whole) and the one rule for joining two copies: nothing
+  that opens an account is lost, and a phrase's mark only moves forward. `keycopies.ts` keeps it twice, each copy read
+  back after it is written: first IndexedDB with strict durability (`strictstore.ts`, a database of its own), which is on
+  the disk when the write returns, then `chrome.storage.local`, which is not (a power cut can take a confirmed write
+  back). A copy that cannot be read is not an empty one: it is not written over, and no new words are made until it
+  reads. Nothing is written while the wallet knows nothing of new keys (test/walletkeys.test.mjs,
+  test/strictstore-chrome.test.mjs).
 - `wallet.ts`: the `Wallet` class, the one object the worker and the popup call: the vault's methods passed on,
   endpoint settings, signer capture, the sign flows (send, sendMany, consolidate, propose, attest, fillOffer, posts, token transfer, name renew and
   set-primary, sealClaim, SIWC), SPV wiring and its test seams. The modules below hold the rest; each reads the wallet
@@ -907,7 +921,7 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   `blockAt`): the front door marks a finalized one immutable for the edge and charges it no per-height budget, while
   `/block/height/<h>` is never cached. The merkle bind checks the body either way (test/block-by-hash.test.mjs).
 - Storage: `unlimitedStorage` because the namespv header store (IndexedDB, 84 bytes per header, about 60 KB per
-  chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
+  chain-day) grows with the chain; `chrome.storage.local` holds the vault, one copy of `walletKeys` (the other in IndexedDB, `cairn-wallet-keys`), history and settings, the connected sites,
   the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`), the
   block it rests on (`spvNodeTipFloorRest`, one height and one hash), H and K (`forkRules`) and each address's last
   key state (`keyStates`: its K and commitment, null for unbound, and whether two machines named it) and what the list of key

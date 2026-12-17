@@ -258,7 +258,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "cairnxNameRenewQuote": return wallet.cairnxNameRenewQuote(args[0]);
     case "cairnxSetPrimary": return wallet.cairnxSetPrimary(args[0], args[1]); // args[1] = expectSigner (A1)
     case "setTradeApi": return wallet.setTradeApi(args[0]);
-    case "export": return wallet.exportKey(args[0]);
+    case "export": return wallet.exportKey(args[0], args[1]);
     case "exportMnemonic": return wallet.exportMnemonic(args[0]);
     case "setRpc": return wallet.setRpc(args[0]);
     case "setApi": return wallet.setApi(args[0]);

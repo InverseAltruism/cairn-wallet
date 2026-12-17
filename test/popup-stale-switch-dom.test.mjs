@@ -44,7 +44,7 @@ const h = {
   cairnxAssets: () => { const who = active ? B : A; return holdNext.delete("assets") ? hold("assets").then((x) => x ?? ASSETS[who]) : ASSETS[who]; },
   cairnxTokens: () => ({ ok: true, tokens: [{ ticker: "CAIRN", decimals: 8 }] }),
   prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [],
-  switchAccount: (i) => (holdNext.delete("switch") ? hold("switch").then(() => { active = i; return true; }) : (active = i, true)),
+  switchAccount: (to) => (holdNext.delete("switch") ? hold("switch").then(() => { active = to === B ? 1 : 0; return true; }) : (active = to === B ? 1 : 0, true)),
   removeAccount: () => { active = 1; return true; },
   resolveName: () => ({ ok: true, addr: TO, verified: true, sources: 2, depth: 14, via: "owner" }),
   confirmName: () => ({ ok: true, addr: TO, verified: true, sources: 2, depth: 14, via: "owner" }),
@@ -68,7 +68,7 @@ const nl = () => byId("names-list");
 const rowsOf = (el, attr) => el.querySelectorAll(`[data-${attr}]`);
 const release = async (m, x) => { const r = held[m]; delete held[m]; r?.(x); await flush(); };
 // not awaited: the click runs switchAcct, which waits on the (possibly held) switch
-const switchTo = async (i) => { void byId("acct-menu").querySelectorAll("[data-acct]").find((b) => b.dataset.acct === String(i)).click(); await flush(); };
+const switchTo = async (i) => { void byId("acct-menu").querySelectorAll("[data-acct]")[i].click(); await flush(); };
 // every way a stale handle could reach a signature: its click, then each Confirm and Review a primed sheet would arm
 async function pressAll(stale) {
   for (const el of stale) await el.click();

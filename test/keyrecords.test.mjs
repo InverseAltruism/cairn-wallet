@@ -185,7 +185,7 @@ try {
   const w = walletOn(); await w.init();
   const { addr: first } = await w.restore(PHRASE, PW);
   const second = (await w.addAccount()).addr;
-  await w.switchAccount(0);
+  await w.switchAccount((await w.status()).accounts[0].addr);
   check("honest: no record, nothing is said", (await read(w)).accounts.length === 0);
   keys[second.toLowerCase()] = THEIRS; keys[first.toLowerCase()] = ownKey(first.toLowerCase());
   w.keyRecords.clear();

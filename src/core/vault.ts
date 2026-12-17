@@ -1,29 +1,51 @@
 // The wallet's accounts and the encrypted vault they live in: create, restore, import, unlock, lock, the session that
 // outlives a worker restart, the account list and its changes, and the two reveals. The vault is sealed under the
-// password (keystore.ts); the decrypted accounts, the phrase and the derived key are in memory while unlocked. It knows
-// nothing of payments, names or servers: what must happen around it stands in VaultIo, which wallet.ts fills in.
-import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic, seedOf, type Account } from "./account.js";
+// password (keystore.ts); the decrypted accounts, the phrase and the derived key are in memory while unlocked. Beside it,
+// under the same key, stands a second document with what the wallet knows about new keys (walletkeys.ts, keycopies.ts),
+// since a release before 0.4.1 opens no vault that holds an account without an old key. It knows nothing of payments,
+// names or servers: what must happen around it stands in VaultIo, which wallet.ts fills in.
+import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic, seedOf } from "./account.js";
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
+import { KeyCopies, type VaultSeal } from "./keycopies.js";
 import type { Store } from "./storage.js";
+import { strictStore } from "./strictstore.js";
+import { emptyKeys, type WalletKeys } from "./walletkeys.js";
 import { histKey } from "./history.js";
 import { sealKey } from "./claims.js";
 
-export interface PubAcct { addr: string; label: string; imported?: boolean }
+/** An account as the screens know it; `newOnly`: it has a new key and no old one. */
+export interface PubAcct { addr: string; label: string; imported?: boolean; newOnly?: boolean }
 // An account label is display text in the popup and the approval window's signer line; one line of it is enough.
 export const MAX_LABEL = 40;
 
-// An in-memory account: its key + label, plus how it was created; `index` is its
-// BIP-44 derivation index (HD accounts), `imported` marks a raw-key account that is
-// NOT recoverable from the seed phrase.
-export type Acct = Account & { label: string; index?: number; imported?: boolean };
-// The cleartext account list mirrored beside the vault for the locked UI (no key material).
-const mirrorOf = (accts: Acct[]): PubAcct[] => accts.map((a) => ({ addr: a.addr, label: a.label, imported: a.imported }));
+/** An account in memory. `privkey` is its old key, null for one that has a new key only; `index` is its number under the
+ *  vault's phrase, `imported` marks one that phrase does not make. */
+export interface Acct { addr: string; label: string; privkey: string | null; index?: number; imported?: boolean }
+type OwnAcct = Acct & { privkey: string };
+const hasOldKey = (a: Acct): a is OwnAcct => a.privkey !== null;
+const same = (a: string, b: string): boolean => a.toLowerCase() === String(b).toLowerCase();
+// The account list kept in cleartext beside the vault for the locked screens: no key material.
+const pubOf = (a: Acct): PubAcct => ({ addr: a.addr, label: a.label, imported: a.imported, ...(hasOldKey(a) ? {} : { newOnly: true }) });
 // Encrypted-vault document (the plaintext sealed under the password). v2 adds the
 // HD seed phrase + the next free derivation index; v1 (no mnemonic) still opens.
 interface StoredAcct { priv: string; label: string; index?: number; imported?: boolean }
 interface VaultDoc { v: 1 | 2; mnemonic?: string; nextIndex?: number; accounts: StoredAcct[]; active: number }
-// The in-memory unlocked state a vault doc is built from.
-interface VaultState { mnemonic: string | null; nextIndex: number; accts: Acct[] | null; active: number }
+/** What is open: the phrase and its next number, the accounts in the order shown (those with an old key first), the
+ *  address of the open one, and the second document. Replaced whole, only by AccountVault.change and the openers. */
+interface Open { readonly mnemonic: string | null; readonly nextIndex: number; readonly accts: readonly Acct[]; readonly open: string; readonly keys: WalletKeys }
+const none: Open = { mnemonic: null, nextIndex: 0, accts: [], open: "", keys: emptyKeys() };
+/** Both documents of `o`. The vault's `active` counts its own accounts, the only ones an older release sees; an open
+ *  account without an old key is named in the second document. */
+function docsOf(o: Open): { doc: VaultDoc; keys: WalletKeys } {
+  const own = o.accts.filter(hasOldKey), open = o.accts.find((a) => same(a.addr, o.open));
+  const doc: VaultDoc = {
+    v: 2, mnemonic: o.mnemonic ?? undefined, nextIndex: o.nextIndex,
+    accounts: own.map((a) => ({ priv: a.privkey, label: a.label, index: a.index, imported: a.imported })),
+    active: Math.max(0, own.findIndex((a) => same(a.addr, o.open))),
+  };
+  const mark = open && !hasOldKey(open) ? open.addr.toLowerCase() : null;
+  return { doc, keys: o.keys.open === mark ? o.keys : { ...o.keys, open: mark } };
+}
 
 // The idle window shared by the wallet's auto-lock AND its session-rehydrate expiry, and by the
 // background alarm that ENFORCES the lock. Exported so the decoy default here and background's
@@ -50,10 +72,19 @@ export interface VaultIo {
 }
 
 export class AccountVault {
-  // Unlocked state (memory only): the decrypted accounts, the active index, and the
-  // derived AES key (so we can re-seal on changes without retaining the password).
-  accts: Acct[] | null = null;
-  active = 0;
+  // Unlocked state (memory only), and the derived AES key, so changes are sealed again without keeping the password.
+  private state: Open | null = null;
+  /** The accounts while unlocked, else null. */
+  get accts(): readonly Acct[] | null { return this.state?.accts ?? null; }
+  /** Where the open account stands in `accts`. For display only: an account is named by its address. */
+  get active(): number { return Math.max(0, (this.accts ?? []).findIndex((a) => same(a.addr, this.state!.open))); }
+  /** What the wallet knows about new keys, while unlocked. */
+  get keys(): WalletKeys | null { return this.state?.keys ?? null; }
+  /** Every copy of that document could be read at the last unlock (keycopies.ts LoadedKeys `whole`). */
+  keysWhole = false;
+  /** It was there once and no copy opens any more. */
+  keysDamaged = false;
+  private readonly copies: KeyCopies;
   private heldKey: CryptoKey | null = null;
   get vaultKey(): CryptoKey | null { return this.heldKey; }
   private set vaultKey(key: CryptoKey | null) { this.heldKey = key; if (!key) this.io.keyDropped(); }
@@ -62,10 +93,8 @@ export class AccountVault {
   // kept by every re-seal and erased with it, so it never repeats across a reset. Null with no vault.
   vaultIdNow: string | null = null;
   iter = 0;
-  // HD state (memory only, while unlocked): the seed phrase + next free derivation
-  // index. null mnemonic = a legacy/import-only wallet with no recovery phrase.
-  mnemonic: string | null = null;
-  private nextIndex = 0;
+  /** The recovery phrase while unlocked; null in a wallet that has none. */
+  get mnemonic(): string | null { return this.state?.mnemonic ?? null; }
   // Idle window for auto-lock and session-rehydrate expiry.
   idleMs = AUTO_LOCK_MS;
   // Bumped by lock() (and so by reset()): a spend captured under an older value signs nothing (wallet.ts captureSigner).
@@ -74,70 +103,73 @@ export class AccountVault {
   // `session` is chrome.storage.session (in-RAM) when running as an extension, else null. It lets the
   // unlocked key survive an MV3 service-worker idle-kill so genuine activity within idleMs doesn't
   // keep re-prompting for the password. null ⇒ in-memory-only (the old behaviour).
-  constructor(private readonly store: Store, private readonly session: Store | null, private readonly io: VaultIo) {}
+  // `strict`: the store whose writes are forced to the disk, null where there is none (strictstore.ts).
+  constructor(private readonly store: Store, private readonly session: Store | null, private readonly io: VaultIo, strict: Store | null = strictStore()) {
+    this.copies = new KeyCopies(strict, store);
+  }
 
   /** A fresh copy of the phrase's 64-byte seed (the caller zeroes it); null with no phrase or while locked. */
   seed(): Uint8Array | null { return this.mnemonic ? seedOf(this.mnemonic) : null; }
 
-  // Persist the in-memory accounts: re-seal the vault (fresh IV, same salt+key, incl.
-  // the HD seed + next index) and mirror the public list (addresses + labels + whether
-  // each is an imported non-HD key) in cleartext for the UI.
-  // Serialize the in-memory unlocked state into the encrypted-vault plaintext. Single source for the doc
-  // shape shared by persistVault (re-seal) and sealFresh (first seal), so the two can't drift.
-  private buildDoc(s: VaultState = { mnemonic: this.mnemonic, nextIndex: this.nextIndex, accts: this.accts, active: this.active }): VaultDoc {
-    return {
-      v: 2, mnemonic: s.mnemonic ?? undefined, nextIndex: s.nextIndex,
-      accounts: (s.accts ?? []).map((a) => ({ priv: a.privkey, label: a.label, index: a.index, imported: a.imported })),
-      active: s.active,
-    };
-  }
-
-  // SERIALIZED (persistVault-race, fund-safety fresh-eyes): account-mgmt ops mutate this.accts
-  // SYNCHRONOUSLY, then await persistVault. Without serialization two overlapping calls could each
-  // seal a doc built at a different instant and let the STALE write land last; permanently dropping a
-  // just-added IMPORTED (non-seed-recoverable) key. Chaining every persist behind one promise makes the
-  // last write reflect the final account set (each queued persist re-reads this.accts, which by then
-  // holds every prior synchronous mutation). The cleartext mirror is captured from the SAME pre-await
-  // snapshot as the sealed doc, so the vault ciphertext and the mirror can never diverge intra-call.
-  // Throw-safe: the chain always continues (both settle paths run the next persist; persistChain is
-  // reset to an always-resolved promise) and each caller still observes its own rejection.
+  // Every change of the accounts, an unlock and a new vault run whole, one after another, and each reads what is open
+  // inside its turn: two at once once let the older write land last and drop an account just added. The chain goes on
+  // after a failure, which its own caller gets. reset() waits for it and puts its wipe behind it.
   persistChain: Promise<void> = Promise.resolve();
-  private persistVault(write: () => Promise<void> = () => this.doPersistVault()): Promise<void> {
-    const run = this.persistChain.then(write, write);
-    this.persistChain = run.then(() => undefined, () => undefined);
-    return run;
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const mine = this.persistChain.then(run, run);
+    this.persistChain = mine.then(() => undefined, () => undefined);
+    return mine;
   }
-  private async doPersistVault(): Promise<void> {
-    if (!this.accts || !this.vaultKey) throw new Error("locked");
-    const doc = this.buildDoc();
-    // capture the cleartext mirror from the SAME synchronous state as `doc`, BEFORE the async seal
-    const mirror = mirrorOf(this.accts);
-    const active = this.active;
-    const vault = await sealWith(JSON.stringify(doc), this.vaultKey, this.salt, this.iter);
-    await this.writeVault(vault, mirror, active);
+  private seal(): VaultSeal { if (!this.state || !this.vaultKey) throw new Error("locked"); return { key: this.vaultKey, salt: this.salt, iter: this.iter }; }
+  /** One change: `op` answers with the next state, which is written and only then taken over, so a failed write changes
+   *  nothing on screen. A lock or a reset in between ends it: nothing more is written, nothing taken over.
+   *  `every`: refused unless every copy of the second document can be written (keycopies.ts save). */
+  private change<T>(op: (now: Open) => Promise<{ next: Partial<Open>; out: T }> | { next: Partial<Open>; out: T }, every = false): Promise<T> {
+    return this.inTurn(async () => {
+      const seal = this.seal(), gen = this.sessionGen, now = this.state!;
+      const { next, out } = await op(now);
+      if (this.sessionGen !== gen) throw new Error("locked");
+      const written = await this.write({ ...now, ...next }, seal, now.keys, every);
+      if (this.sessionGen === gen) this.state = written;
+      return out;
+    });
   }
-  private async writeVault(vault: Vault, mirror: PubAcct[], active: number): Promise<void> {
+  /** Writes both documents of `o`, the second only when it differs from `had`, and the list for the locked screens. The
+   *  second first: it holds what the vault cannot. */
+  private async write(o: Open, seal: VaultSeal, had: WalletKeys | null, every = false): Promise<Open> {
+    const { doc, keys } = docsOf(o);
+    const kept = keys === had ? keys : await this.copies.save(keys, seal, every);
+    const vault = await sealWith(JSON.stringify(doc), seal.key, seal.salt, seal.iter);
+    await this.writeVault(vault, o);
+    return { ...o, keys: kept };
+  }
+  private async writeVault(vault: Vault, o: Open): Promise<void> {
     await this.store.set("vault", vault);
-    await this.store.set("wallets", mirror);
-    await this.store.set("active", active);
+    await this.store.set("wallets", o.accts.map(pubOf));
+    await this.store.set("active", Math.max(0, o.accts.findIndex((a) => same(a.addr, o.open))));
   }
 
   // Set by reset(), cleared when a new vault is sealed. `!this.accts` alone cannot tell an ordinary lock
   // (the signed tx's history must survive it) from a reset (nothing of the old wallet may land again).
   wiped = false;
 
-  private acct(priv: string, label: string, extra: { index?: number; imported?: boolean } = {}): Acct { return { ...fromPriv(priv), label, ...extra }; }
+  private acct(priv: string, label: string, extra: { index?: number; imported?: boolean } = {}): OwnAcct { const { privkey, addr } = fromPriv(priv); return { addr, label, privkey, ...extra }; }
+  private hdAcct(mnemonic: string, index: number, label: string): OwnAcct { const { privkey, addr } = deriveAccount(mnemonic, index); return { addr, label, privkey, index }; }
 
   // Seal and store a brand-new vault for `next`, then adopt `next` as the unlocked state. Nothing on
   // `this` changes until the seal (password check included) and the store write have succeeded, so a
-  // refused password or a failed write leaves the wallet exactly as it was.
-  private async sealFresh(password: string, next: VaultState) {
-    const { vault, key } = await sealNew(JSON.stringify(this.buildDoc(next)), password);
-    await this.persistVault(() => this.writeVault(vault, mirrorOf(next.accts ?? []), next.active));
-    this.mnemonic = next.mnemonic; this.nextIndex = next.nextIndex; this.accts = next.accts; this.active = next.active;
-    this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
-    this.vaultIdNow = vault.salt;
-    this.wiped = false;
+  // refused password or a failed write leaves the wallet exactly as it was. A copy of the second document that a wallet
+  // before this one left behind is sealed under another salt and counts for nothing.
+  private async sealFresh(password: string, a: OwnAcct, mnemonic: string | null) {
+    const next: Open = { ...none, mnemonic, nextIndex: mnemonic ? 1 : 0, accts: [a], open: a.addr };
+    const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
+    await this.inTurn(async () => {
+      await this.writeVault(vault, next);
+      this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
+      this.vaultIdNow = vault.salt;
+      this.state = next; this.keysWhole = true; this.keysDamaged = false;
+      this.wiped = false;
+    });
     this.touch();
     await this.persistSession(); // a freshly created/restored wallet is unlocked → persist the session
   }
@@ -149,8 +181,8 @@ export class AccountVault {
   async create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists");
     const mnemonic = newMnemonic();
-    const a = { ...deriveAccount(mnemonic, 0), label: "Account 1", index: 0 } as Acct;
-    await this.sealFresh(password, { mnemonic, nextIndex: 1, accts: [a], active: 0 });
+    const a = this.hdAcct(mnemonic, 0, "Account 1");
+    await this.sealFresh(password, a, mnemonic);
     // Return the account-0 private key too so the backup screen can show BOTH the
     // recovery phrase and the (portable) private key. Same trusted SW→popup channel
     // as the mnemonic; never crosses the dApp boundary.
@@ -161,15 +193,15 @@ export class AccountVault {
     if (await this.store.get("vault")) throw new Error("wallet already exists: reset first to restore");
     if (!isValidMnemonic(mnemonic)) throw new Error("invalid recovery phrase (check the words and order)");
     const m = normalizeMnemonic(mnemonic);
-    const a = { ...deriveAccount(m, 0), label: "Account 1", index: 0 } as Acct;
-    await this.sealFresh(password, { mnemonic: m, nextIndex: 1, accts: [a], active: 0 });
+    const a = this.hdAcct(m, 0, "Account 1");
+    await this.sealFresh(password, a, m);
     return { addr: a.addr };
   }
   // Import a single raw private key (NOT part of any seed phrase → no recovery phrase).
   async importKey(priv: string, password: string): Promise<{ addr: string }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists: reset first to replace the key");
     const a = this.acct(priv, "Account 1", { imported: true }); // fromPriv validates
-    await this.sealFresh(password, { mnemonic: null, nextIndex: 0, accts: [a], active: 0 });
+    await this.sealFresh(password, a, null);
     return { addr: a.addr };
   }
 
@@ -219,39 +251,47 @@ export class AccountVault {
   async unlock(password: string): Promise<{ addr: string }> {
     const v: Vault | null = await this.store.get("vault");
     if (!v) throw new Error("no wallet: create or import one first");
-    const { key, raw } = await this.openVaultDoc(v, password);
-    this.vaultKey = key; this.salt = v.salt; this.iter = v.iter;
-    await this.applyDoc(raw);
-    await this.persistVault();
+    const { key } = await this.openVaultDoc(v, password);
+    // The vault is read again in its turn: another window may have unlocked and changed the accounts since.
+    await this.inTurn(async () => {
+      const now: Vault | null = await this.store.get("vault");
+      if (!now || now.salt !== v.salt) throw new Error("the wallet was changed meanwhile; unlock again");
+      const seal = { key, salt: now.salt, iter: now.iter }, gen = this.sessionGen;
+      const o = await this.open(await openWith(now, key), seal);
+      this.vaultKey = key; this.salt = now.salt; this.iter = now.iter;
+      this.state = o;
+      const written = await this.write(o, seal, o.keys);
+      if (this.sessionGen === gen) this.state = written; // MUTATE_UNLOCK_AFTER_LOCK
+    });
     this.touch();
     await this.persistSession(); // remember the unlocked key in chrome.storage.session (in-RAM)
     await this.io.opened();
     return { addr: this.must().addr };
   }
 
-  // Populate the in-memory unlocked state from a decrypted vault doc (multi-account v2 or a legacy
-  // raw-key vault). Shared by unlock() and rehydrateSession().
-  private async applyDoc(doc: string): Promise<void> {
+  // The unlocked state of a decrypted vault (a v2 document, or a legacy vault whose plaintext is one raw private key) and
+  // of the second document beside it. Shared by unlock() and rehydrateSession(); nothing is taken over here.
+  private async open(raw: string, seal: VaultSeal): Promise<Open> {
+    const { keys, whole, damaged } = await this.copies.load(seal);
+    this.keysWhole = whole; this.keysDamaged = damaged;
     let parsed: VaultDoc | null = null;
-    try { const p = JSON.parse(doc); if (p && Array.isArray(p.accounts)) parsed = p; } catch { /* legacy */ }
-    if (parsed) {
-      // A v2 doc with an empty accounts[] (corrupt/forged vault) would otherwise set active=-1 and crash
-      // unlock on accts[-1].addr. Reject cleanly (audit KEY-7).
-      if (parsed.accounts.length === 0) throw new Error("corrupt vault (no accounts)");
-      this.mnemonic = parsed.mnemonic ?? null;
-      this.accts = parsed.accounts.map((x) => this.acct(x.priv, x.label || "Account", { index: x.index, imported: x.imported }));
-      this.active = Math.min(Math.max(0, parsed.active ?? 0), this.accts.length - 1);
-      // next free derivation index = max stored HD index + 1 (covers older v2 vaults
-      // written before nextIndex was tracked, and stays correct after removals).
-      const maxIdx = this.accts.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
-      this.nextIndex = Math.max(parsed.nextIndex ?? 0, maxIdx + 1);
-    } else {
-      // LEGACY single-key vault (plaintext was a raw privkey, pre-multi-account). No
-      // seed phrase exists for it → treat as an imported key. Migrate isolated data.
-      const a = this.acct(doc, "Account 1", { imported: true });
-      this.mnemonic = null; this.nextIndex = 0; this.accts = [a]; this.active = 0;
+    try { const p = JSON.parse(raw); if (p && Array.isArray(p.accounts)) parsed = p; } catch { /* legacy */ }
+    if (!parsed) {
+      // LEGACY single-key vault, from before there was a list of accounts: no phrase exists for its key.
+      const a = this.acct(raw, "Account 1", { imported: true });
       await this.migrateLegacy(a.addr);
+      return { ...none, accts: [a], open: a.addr, keys };
     }
+    const own = parsed.accounts.map((x) => this.acct(x.priv, x.label || "Account", { index: x.index, imported: x.imported }));
+    const newOnly: Acct[] = Object.entries(keys.accounts).filter(([a]) => !own.some((x) => same(x.addr, a))).map(([addr, { label }]) => ({ addr, label: label || "Account", privkey: null }));
+    const accts = [...own, ...newOnly];
+    // A document without any account (corrupt, or forged) opens nothing (audit KEY-7).
+    if (accts.length === 0) throw new Error(whole && !damaged ? "corrupt vault (no accounts)" : "this wallet's accounts could not be read; restart the browser and try again");
+    const at = accts.find((a) => keys.open !== null && same(a.addr, keys.open)) ?? own[Math.min(Math.max(0, parsed.active ?? 0), own.length - 1)] ?? accts[0]!;
+    // next free derivation index = max stored HD index + 1 (covers older v2 vaults
+    // written before nextIndex was tracked, and stays correct after removals).
+    const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
+    return { mnemonic: parsed.mnemonic ?? null, nextIndex: Math.max(parsed.nextIndex ?? 0, maxIdx + 1), accts, open: at.addr, keys };
   }
 
   // ── session persistence (survive MV3 service-worker idle-kills without re-prompting) ──
@@ -271,6 +311,7 @@ export class AccountVault {
   // activity is within idleMs. Fail-closed: any error / expiry leaves the wallet locked.
   async rehydrateSession(): Promise<boolean> {
     if (this.accts || !this.session) return false;
+    const gen = this.sessionGen;
     let s: any, ts: number | null;
     try { s = await this.session.get("session"); ts = await this.session.get("sessionTs"); } catch { return false; }
     if (!s?.keyRaw) { await this.clearSession(); return false; }   // also a teardown a stopped worker cut short
@@ -279,9 +320,10 @@ export class AccountVault {
     if (!v) { await this.clearSession(); return false; }
     try {
       const key = await importKeyRaw(s.keyRaw);
-      const doc = await openWith(v, key);            // re-decrypt the at-rest vault with the session key
+      const o = await this.open(await openWith(v, key), { key, salt: v.salt, iter: v.iter });   // the at-rest vault with the session key
+      if (this.sessionGen !== gen) return false;
       this.vaultKey = key; this.salt = v.salt; this.iter = v.iter;
-      await this.applyDoc(doc);
+      this.state = o;
       this.lastActive = Number(ts ?? Date.now());
       this.io.resumed();
       return true;
@@ -307,7 +349,7 @@ export class AccountVault {
   async lock(): Promise<void> {
     this.sessionGen++;
     this.io.locking();
-    this.accts = null; this.vaultKey = null; this.salt = ""; this.iter = 0; this.mnemonic = null; this.nextIndex = 0;
+    this.state = null; this.vaultKey = null; this.salt = ""; this.iter = 0;
     // W4 (AW-SEAL-LOCK-1): lock() no longer wipes the parked arrays. `pendingSeals` holds a PAID commit's
     // reveal nonce (already vault ciphertext at the park site) and `pendingHist` holds the parked history
     // rows behind the double-pay backstop; both are the only copy after a failed storage write, so an idle
@@ -320,101 +362,91 @@ export class AccountVault {
   }
 
   // ── account management (require unlocked) ──────────────────────────────────
-  private mustUnlocked(): Acct[] { if (!this.accts || !this.vaultKey) throw new Error("locked"); return this.accts; }
-  accounts(): PubAcct[] { return (this.accts ?? []).map((a) => ({ addr: a.addr, label: a.label, imported: a.imported })); }
+  accounts(): PubAcct[] { return (this.accts ?? []).map(pubOf); }
   /** An account label as stored: trimmed, at most MAX_LABEL characters (code points), else `fallback`. */
   static label(label: string | undefined, fallback: string): string {
     const t = String(label ?? "").trim();
     return t ? Array.from(t).slice(0, MAX_LABEL).join("") : fallback;
   }
 
-  // Add an account. On an HD wallet, derive the next index from the seed phrase (so it
-  // is recoverable from the phrase alone); otherwise fall back to a fresh random key.
-  async addAccount(label?: string): Promise<{ addr: string; index: number }> {
-    const accts = this.mustUnlocked();
-    const a = this.mnemonic
-      ? { ...deriveAccount(this.mnemonic, this.nextIndex), label: AccountVault.label(label, `Account ${accts.length + 1}`), index: this.nextIndex } as Acct
-      : this.acct(generate().privkey, AccountVault.label(label, `Account ${accts.length + 1}`), { imported: true });
-    if (this.mnemonic) this.nextIndex += 1;
-    accts.push(a); this.active = accts.length - 1; await this.persistVault();
-    return { addr: a.addr, index: this.active };
+  // Add an account. With a phrase it is the phrase's next number, so the phrase alone brings it back; a number whose
+  // address is in the list already (its private key was imported) is skipped. Without a phrase it is a random key.
+  addAccount(label?: string): Promise<{ addr: string; index: number }> {
+    return this.change((now) => {
+      const name = AccountVault.label(label, `Account ${now.accts.length + 1}`);
+      let nextIndex = now.nextIndex, a: OwnAcct;
+      if (now.mnemonic) do { a = this.hdAcct(now.mnemonic, nextIndex, name); nextIndex += 1; } while (now.accts.some((x) => same(x.addr, a.addr)));
+      else a = this.acct(generate().privkey, name, { imported: true });
+      return { next: { ...AccountVault.with(now, a), nextIndex }, out: { addr: a.addr, index: now.accts.length } };
+    });
   }
-  async importAccount(priv: string, label?: string): Promise<{ addr: string; index: number }> {
-    const accts = this.mustUnlocked();
-    const a = this.acct(priv, AccountVault.label(label, `Account ${accts.length + 1}`), { imported: true }); // fromPriv validates; raw key ⇒ not seed-recoverable
-    if (accts.some((x) => x.addr.toLowerCase() === a.addr.toLowerCase())) throw new Error("that account is already in this wallet");
-    accts.push(a); this.active = accts.length - 1; await this.persistVault();
-    return { addr: a.addr, index: this.active };
+  importAccount(priv: string, label?: string): Promise<{ addr: string; index: number }> {
+    return this.change((now) => {
+      const a = this.acct(priv, AccountVault.label(label, `Account ${now.accts.length + 1}`), { imported: true }); // fromPriv validates; raw key ⇒ not seed-recoverable
+      if (now.accts.some((x) => same(x.addr, a.addr))) throw new Error("that account is already in this wallet");
+      return { next: AccountVault.with(now, a), out: { addr: a.addr, index: now.accts.length } };
+    });
   }
-  async switchAccount(sel: number | string): Promise<{ addr: string }> {
-    const accts = this.mustUnlocked();
-    const i = typeof sel === "number" ? sel : accts.findIndex((a) => a.addr.toLowerCase() === String(sel).toLowerCase());
-    if (i < 0 || i >= accts.length) throw new Error("no such account");
-    this.active = i; await this.persistVault();
-    const a = accts[i];
-    if (!a) throw new Error("no such account");   // removed by a concurrent removeAccount while the vault was written
-    return { addr: a.addr };
+  /** An account opened by a new key alone: one the wallet's words make (`secret` null), or one that came in as a private
+   *  key, whose secret is kept beside any other of that address. One that is in the list already only gets the secret.
+   *  Whoever calls has checked that the key is the account's (keyforms.ts, restore.ts). */
+  addNewKey(addr: string, secret: string | null, label?: string): Promise<{ addr: string }> {
+    return this.change((now) => {
+      const k = addr.toLowerCase(), had = now.accts.find((x) => same(x.addr, k)), kept = now.keys.secrets[k] ?? [];
+      const secrets = secret === null || kept.includes(secret) ? now.keys.secrets : { ...now.keys.secrets, [k]: [...kept, secret] };
+      if (had) return { next: { open: had.addr, keys: { ...now.keys, secrets } }, out: { addr: had.addr } };
+      const a: Acct = { addr: k, label: AccountVault.label(label, `Account ${now.accts.length + 1}`), privkey: null };
+      return { next: { accts: [...now.accts, a], open: k, keys: { ...now.keys, secrets, accounts: { ...now.keys.accounts, [k]: { label: a.label } } } }, out: { addr: k } };
+    });
   }
-  async renameAccount(addr: string, label: string): Promise<void> {
-    const accts = this.mustUnlocked();
-    const a = accts.find((x) => x.addr.toLowerCase() === String(addr).toLowerCase());
+  /** `o` with `a` added and opened; the accounts with an old key stand before the others, as the vault reads back. */
+  private static with(o: Open, a: OwnAcct): Pick<Open, "accts" | "open"> {
+    return { accts: [...o.accts.filter(hasOldKey), a, ...o.accts.filter((x) => !hasOldKey(x))], open: a.addr };
+  }
+  private static find(o: Open, addr: string): Acct {
+    const a = o.accts.find((x) => same(x.addr, addr));
     if (!a) throw new Error("no such account");
-    a.label = AccountVault.label(label, a.label); await this.persistVault();
+    return a;
   }
-  // Removals run one at a time: each awaits the sealed-claim write before it takes the account out, so two removals must
-  // not both pass the last-account floor before either splices (test/seal-remove-keep.test.mjs 7).
-  private removeChain: Promise<unknown> = Promise.resolve();
-  removeAccount(addr: string, password?: string): Promise<void> {
-    const run = this.removeChain.then(() => this.removeAccountNow(addr, password));
-    this.removeChain = run.catch(() => undefined);   // the chain only orders removals; the caller gets `run`'s rejection
-    return run;
+  switchAccount(addr: string): Promise<{ addr: string }> {
+    return this.change((now) => { const a = AccountVault.find(now, addr); return { next: { open: a.addr }, out: { addr: a.addr } }; });
   }
-  private async removeAccountNow(addr: string, password?: string): Promise<void> {
-    const accts = this.mustUnlocked();
-    if (accts.length <= 1) throw new Error("cannot remove the last account: reset the wallet to start over");
-    let i = accts.findIndex((x) => x.addr.toLowerCase() === String(addr).toLowerCase());
-    const target = accts[i];
-    if (!target) throw new Error("no such account");
-    // A2 (Plans/68 F4): an IMPORTED raw key is NOT derivable from the recovery phrase, so removing it
-    // without a backup is PERMANENT fund loss; and it was one click. Imported removal now requires a
-    // password re-auth through the same brute-guarded gate as export (openVaultDoc; the decrypted doc
-    // is discarded, nothing is revealed). HD accounts stay one-click: they re-derive from the phrase.
-    // REMOVE_IMPORTED_REAUTH is a popup-handled sentinel (FEE_CHANGED precedent), not a dApp code:
-    // removeAccount is popup-only (never in DAPP_METHODS).
-    if (target.imported) {
-      if (!password) throw new Error("REMOVE_IMPORTED_REAUTH");
-      const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
-      await this.openVaultDoc(v, password); // throws "bad password" (and increments the guard) on failure
-      // TOCTOU: other account changes can run during the KDF await above; splicing a pre-await index once
-      // removed the WRONG account (the next imported key, silently, history wiped).
-      // Re-derive the index after the await; a target already removed by the racing call is done
-      // (idempotent), and the last-account floor is re-asserted against the CURRENT list.
-      i = accts.findIndex((x) => x.addr.toLowerCase() === String(addr).toLowerCase());
-      if (i < 0) return;
-      if (accts.length <= 1) throw new Error("cannot remove the last account: reset the wallet to start over");
-    }
-    const gone = accts[i]?.addr;
-    if (gone === undefined) throw new Error("no such account");
-    // Its unrevealed sealed claims are kept before anything else changes: a failed write throws with the account still
-    // listed, switchable and removable (test/seal-remove-keep.test.mjs 6).
-    await this.io.keepUnrevealedOf(gone);
-    i = accts.findIndex((x) => x.addr === gone);   // re-derived after the await, as above; already removed is done
-    if (i < 0) return;
-    accts.splice(i, 1);
-    if (this.active >= accts.length) this.active = accts.length - 1;
-    else if (this.active > i) this.active -= 1;
-    // Wipe the removed account's history (its unrevealed sealed claims were kept above).
-    await this.io.dropHistoryOf(gone);
-    await this.persistVault();
+  renameAccount(addr: string, label: string): Promise<void> {
+    return this.change((now) => {
+      const was = AccountVault.find(now, addr), name = AccountVault.label(label, was.label), k = was.addr.toLowerCase();
+      const accts = now.accts.map((x) => (x === was ? { ...was, label: name } : x));
+      return { next: { accts, ...(hasOldKey(was) ? {} : { keys: { ...now.keys, accounts: { ...now.keys.accounts, [k]: { label: name } } } }) }, out: undefined };
+    });
+  }
+  /** Removing an account deletes the only copies this wallet has of a key its phrase does not make, its new secrets with
+   *  them, so it asks for the password, through the same guarded gate as a reveal (REMOVE_IMPORTED_REAUTH is the popup's
+   *  signal to ask, not a code a page sees). One the phrase makes comes back with it and needs none. */
+  async removeAccount(addr: string, password?: string): Promise<void> {
+    if (this.state) AccountVault.find(this.state, addr);
+    const gone = await this.change(async (now) => {
+      const target = now.accts.find((x) => same(x.addr, addr));
+      if (!target) return { next: {}, out: null }; // removed by a click before this one
+      if (now.accts.length <= 1) throw new Error("cannot remove the last account: reset the wallet to start over");
+      if (target.imported || !hasOldKey(target)) {
+        if (!password) throw new Error("REMOVE_IMPORTED_REAUTH");
+        const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
+        await this.openVaultDoc(v, password); // throws "bad password" (and increments the guard) on failure
+      }
+      // Its unrevealed sealed claims are kept before anything else changes: a failed write throws with the account still
+      // listed, switchable and removable (test/seal-remove-keep.test.mjs 6).
+      await this.io.keepUnrevealedOf(target.addr);
+      const i = now.accts.indexOf(target), accts = now.accts.filter((x) => x !== target), k = target.addr.toLowerCase();
+      const open = same(now.open, target.addr) ? accts[Math.min(i, accts.length - 1)]!.addr : now.open;
+      const { [k]: _s, ...secrets } = now.keys.secrets, { [k]: _a, ...accounts } = now.keys.accounts;
+      const keys = k in now.keys.secrets || k in now.keys.accounts ? { ...now.keys, secrets, accounts } : now.keys;
+      return { next: { accts, open, keys }, out: target.addr };
+    });
+    if (gone !== null) await this.io.dropHistoryOf(gone); // after the write: a removal that failed keeps its history
   }
 
-  // `active` indexes `accts` while unlocked (applyDoc clamps it; add, switch and remove keep it in range); an
-  // out-of-range slot is refused as an internal error, not reported as a lock.
   must(): Acct {
-    if (!this.accts) throw new Error("locked");
-    const a = this.accts[this.active];
-    if (!a) throw new Error("no active account");
-    return a;
+    if (!this.state) throw new Error("locked");
+    return AccountVault.find(this.state, this.state.open);
   }
   addr(): string { return this.must().addr; }
 
@@ -430,14 +462,14 @@ export class AccountVault {
     return doc.accounts.some((x) => !x.imported && Number.isSafeInteger(x.index) && deriveAccount(phrase, x.index as number).addr.toLowerCase() === addr.toLowerCase());
   }
 
-  // Reveal the ACTIVE account's private key; requires re-entering the password.
-  async exportKey(password: string): Promise<string> {
+  /** The old private key of `addr`, the open account when not named (the vault's own mark while locked); asks for the
+   *  password. It goes by the address and never by a place in a list, which would show another account's key. */
+  async exportKey(password: string, addr: string | undefined = this.state?.open): Promise<string> {
     const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
     const { parsed, legacyPriv } = await this.openVaultDoc(v, password);
     if (!parsed) return legacyPriv; // legacy single-key vault (plaintext IS the raw privkey, 0x-normalized)
-    const i = this.accts ? this.active : (parsed.active ?? 0);
-    const acct = parsed.accounts[Math.min(i, parsed.accounts.length - 1)];
-    if (!acct) throw new Error("corrupt vault (no account at its active slot)");   // an empty or forged account list
+    const acct = addr === undefined ? parsed.accounts[Math.min(parsed.active ?? 0, parsed.accounts.length - 1)] : parsed.accounts.find((x) => same(fromPriv(x.priv).addr, addr));
+    if (!acct) throw new Error("this wallet holds no such private key for this account");
     return acct.priv;
   }
 
@@ -449,6 +481,9 @@ export class AccountVault {
     if (!parsed?.mnemonic) throw new Error("this wallet has no recovery phrase (it was created from an imported key)");
     return parsed.mnemonic;
   }
+
+  /** Deletes every copy of the second document (wallet.ts doReset, behind this vault's changes). */
+  wipeKeys(): Promise<void> { return this.copies.wipe(); }
 
   // ── idle auto-lock ───────────────────────────────────────────────────────
   private lastActive = Date.now();

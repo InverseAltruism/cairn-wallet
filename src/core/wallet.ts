@@ -68,7 +68,7 @@ export const RULES_GAP_MS = 10 * 60_000;
 
 // The frozen signing context captured before a flow's first await: the account slot, its address, its spender and the
 // history key entries must file under. A later switchAccount cannot change what was captured.
-interface SignerCtx { active: number; addr: string; spender: Spender; histKey: string; rpc: string }
+interface SignerCtx { addr: string; spender: Spender; histKey: string; rpc: string }
 // Shared refusal for a signer mismatch detected at the sign tick (mirrors the background's
 // pre-dispatch M5 guard copy; same machine code, WALLET-ERROR-CODES.md).
 // The name a popup send resolved its recipient from, for its history row: a plain .csd name, lower-cased, else nothing.
@@ -379,11 +379,11 @@ export class Wallet {
     // The account is read after the last await: resolvePending compares `addr` with the reviewed signer and then signs
     // in the same tick, so an account switch during these reads is the account it compares
     // (test/approve-account-switch.test.mjs).
-    const active = this.vault.accts ? this.vault.active : (stored ?? 0);
-    const addr = this.vault.accts ? (this.vault.accts[this.vault.active]?.addr ?? null) : (wallets[active]?.addr ?? null);
+    const accounts = this.vault.accts ? this.vault.accounts() : wallets;
+    const active = this.vault.accts ? this.vault.active : (stored ?? 0), addr = accounts[active]?.addr ?? null;
     const sv = this.server;
     const server = sv ? { origin: sv.origin, layout: sv.layout, provides: [...sv.provides], first: sv.first } : null;
-    return { hasVault, unlocked: !!this.vault.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.vault.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h };
+    return { hasVault, unlocked: !!this.vault.accts, addr, accounts, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.vault.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h };
   }
 
   // ── the vault, its session and its accounts: vault.ts ──────────────────────
@@ -395,16 +395,22 @@ export class Wallet {
   accounts(): PubAcct[] { return this.vault.accounts(); }
   addAccount(label?: string): Promise<{ addr: string; index: number }> { return this.vault.addAccount(label); }
   importAccount(priv: string, label?: string): Promise<{ addr: string; index: number }> { return this.vault.importAccount(priv, label); }
-  switchAccount(sel: number | string): Promise<{ addr: string }> { return this.vault.switchAccount(sel); }
+  switchAccount(addr: string): Promise<{ addr: string }> { return this.vault.switchAccount(addr); }
   renameAccount(addr: string, label: string): Promise<void> { return this.vault.renameAccount(addr, label); }
   removeAccount(addr: string, password?: string): Promise<void> { return this.vault.removeAccount(addr, password); }
-  exportKey(password: string): Promise<string> { return this.vault.exportKey(password); }
+  exportKey(password: string, addr?: string): Promise<string> { return this.vault.exportKey(password, addr); }
   exportMnemonic(password: string): Promise<string> { return this.vault.exportMnemonic(password); }
   touch(): void { this.vault.touch(); }
   autoLock(maxIdleMs: number): Promise<void> { return this.vault.autoLock(maxIdleMs); }
   get idleMs(): number { return this.vault.idleMs; }
   set idleMs(ms: number) { this.vault.idleMs = ms; }
   private must(): Acct { return this.vault.must(); }
+  // The old key that signs in to a site; an account with a new key only has none.
+  private signInKey(): Acct & { privkey: string } {
+    const a = this.must(), { privkey } = a;
+    if (privkey === null) throw new Error("this account has a new key only, which this site's sign-in does not take yet");
+    return { ...a, privkey };
+  }
   private addr(): string { return this.vault.addr(); }
 
   /** chrome.storage.session `spvRuleH` (hostcheck.ts); a source writes it only while `mine` (its vault is current). */
@@ -424,11 +430,10 @@ export class Wallet {
   private captureSigner(): SignerCtx {
     const a = this.must(), rpc = this.rpc, gen = this.vault.sessionGen, addr = a.addr;
     const keyNow = () => (gen === this.vault.sessionGen ? this.vault.accts?.find((x) => x.addr === addr)?.privkey ?? null : null);
-    return { active: this.vault.active, addr, spender: accountSpender(addr, keyNow, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
+    return { addr, spender: accountSpender(addr, keyNow, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
-    const a = this.vault.accts?.[ctx.active];
-    return this.vault.active === ctx.active && !!a && a.addr.toLowerCase() === ctx.addr.toLowerCase();
+    return !!this.vault.accts && this.addr().toLowerCase() === ctx.addr.toLowerCase();
   }
   // The expectSigner backstop (same WYSIWYS class): a caller that DISPLAYED a signer passes it in;
   // a mismatch at the sign tick refuses instead of silently signing with the now-active account.
@@ -632,7 +637,7 @@ export class Wallet {
     });
   }
 
-  signIn() { return node.signIn(this.api, this.must().privkey); }
+  signIn() { return node.signIn(this.api, this.signInKey().privkey); }
 
   // Audience-bound "Sign in with CSD" (SIWC) for THIRD-PARTY sites; the secure replacement for the
   // legacy first-party-only signIn(). The wallet builds a CAIP-122-style message binding the
@@ -645,7 +650,7 @@ export class Wallet {
     params: SiwcParams,
     origin: string,
   ): Promise<{ account: string; pub33: string; sig64: string; message: string; chainId: string }> {
-    const a = this.must();
+    const a = this.signInKey();
     const message = siwcMessageFor(params, origin, a.addr, Date.now());
     const { sig64, pub33 } = signSighash(siwcDigest(message), a.privkey);
     return { account: a.addr, pub33, sig64, message, chainId: CSD_CHAIN_MAINNET };
@@ -1148,6 +1153,7 @@ export class Wallet {
     this.hist.pendingHist = []; this.claims.pendingSeals = []; // belt: a park that raced lock
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
+    await this.vault.wipeKeys();
     for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY, KEY_RECORDS_KEY, BINDINGS_KEY]) await this.store.del(k);
   }
 }
