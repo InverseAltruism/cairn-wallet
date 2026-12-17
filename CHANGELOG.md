@@ -2,8 +2,20 @@
 
 ## Unreleased
 
-- The screens that offered a new key between the height new keys count from and the fork height are gone: this version
-  comes after the fork, and the upgrade of accounts replaces them.
+- Accounts can be upgraded to a post-quantum key (the pages for it come with this release): the address, its coins and
+  names stay, and from then on only the new key moves them. The new keys of all accounts come from 24 words: the wallet's
+  own when it has 24, else new ones, which the wallet shows, has entered again in full, and then takes as its own; every
+  account it had stays, with its key. One approval upgrades any number of accounts, one record each (about 0.001 CSD),
+  signed by the account's old key. An account reads "confirmed" once its record is 6 blocks deep and the wallet's own
+  headers prove it there. A record that was not mined within a day, or that no server was heard to take, is made again on
+  the same coins, so that at most one of the two is mined.
+- A payment from an upgraded account is signed with the key the network names, found among everything the wallet holds:
+  its words, words it had before, and private keys entered for the account. An account that has a new key only never signs
+  the old way.
+- What the wallet knows about new keys is kept sealed in two places, one of them written through to the disk at once, so a
+  power cut takes none of it. Accounts are switched, renamed, shown and removed by their address.
+- The signer signs a transaction whose locktime is not 0 only when it is exactly the wallet's own key record, and a key
+  record only with the account's old key.
 - A new wallet gets a recovery phrase of 24 words. A wallet made with 12 keeps them, and both open by "Restore from a
   recovery phrase".
 - The Post sheet lists at most the first 100 topics the site serves and waits four seconds for them, then shows the
@@ -31,10 +43,6 @@
   verified once more from the start.
 - The publish runbook says what a rollback from 0.4.0 to 0.3.x does after the fork height (an account with a new key
   cannot spend until 0.4.x is back; nothing moves) and what 0.3.x makes of 0.4.0's stored data.
-- New key: from the fork height the new-key lines show nothing and [Continue] answers that new keys are not offered
-  now, also while the headers the wallet holds are still below the fork height; the server's tip, which can only
-  close the offer, is read beside them. Before, a fresh install or an upgrade after the fork showed the offer until
-  its headers caught up, and only [Add key] refused.
 - With a node on this computer as the server, the account's key state it gave is kept in the browser session's
   storage, so the first payment after Chrome restarts the wallet's background process signs with the new key at
   once; before, that payment was refused by the node with nothing moved and the next one went through. A key read for
@@ -43,8 +51,6 @@
   offer's window needs. Before, it gave every name the lease a name registered before v1.5 has by default, which ends
   at epoch 9,826, so the proof refused an honest offer of a renewed name, and from block 294,809 it would have refused
   every new name offer.
-- The check that makes the new key twice compares the two secrets as bytes, which are zeroed after it; before, it
-  compared hex strings of them, which cannot be zeroed.
 - From the fork height a block reward needs 100 confirmations also when the server's coin list does not mark it as
   one: the wallet knows it by the source transaction it reads to verify the coin, and a send, Max and the merge leave
   it out until then and spend it as any coin after. Before, such a coin could be signed into a payment the network refuses.
@@ -64,75 +70,19 @@
 - A lock or a reset while a payment reads its coins now ends it with nothing signed (`WALLET_LOCKED`), also when the
   wallet is unlocked again before the signing; the key is read at the signing from the unlocked session the payment
   began in. Before, a payment signed with the old key went out after a lock.
-- New key: a pause on new keys (Cairn's servers disagreeing on the heights, or naming another height for new keys
-  too late to take it) is kept with the stored heights, so it lasts across a restart of the wallet's background
-  process until the servers agree again; before, a new background process in the same unlock offered the key again.
-- New key: a record past its expiry reads "not added in time" only when a read of the account's key names none; with
-  no answer it stays waiting, and nothing more is signed for it. A record read back as set refuses another.
-- New key: a record whose sending was unclear can be added again at once with the same coins, so at most one of the
-  two is mined; if one of its coins is no longer listed it waits. New line [BIND_UNCLEAR].
-- New key: [Add it again] shows only where adding it again goes ahead: not while a server shows the record waiting
-  (an unclear one, or one past its expiry), nor below the checked height K, nor for a record already mined and not
-  yet 6 deep, nor while Cairn's servers name different keys for the account (the line says so, also for a record
-  already sent or set); one rule decides for the line and for [Add key]. Outside the heights where a key can be added,
-  [Add key] is refused before the account's key is read. A sheet closed by a tab, its close button, the
-  backdrop or Escape while [Add key] runs leaves its outcome on the status line, and opened again meanwhile it has
-  [Cancel] on; a lock answering [Continue] reads as the lock.
-- New key: "set" counts 6 blocks on the answer that names the key, not on a later height from elsewhere; a record
-  spends no coin whose source, read from either Cairn server, pays another address; a lock and an unlock right after
-  [Add key] stop it; no [Add it again] while the checked headers are below K; Settings shows the new key's line only
-  after the popup's opening read of the heights; [Cancel] is off while [Add key] runs, and an outcome reached after
-  the sheet closed still updates the balance and the line; a lost reply to [Continue], which only checks, says nothing
-  was sent. [BIND_PAUSED_K] now reads "Cairn's servers no longer name the height this wallet kept for new keys, so
-  new keys are paused." (draft for the owner's sign-off). With no height named, a proposal's fee under the network's
-  minimum is refused before the coins are read, as before.
 - A proposal's least fee follows its topic and the height: in CairnX's and Uplink's topics (`cairnx:v1`,
   `uplink:v1`) 0.25 CSD at every height ("the convention's minimum"); in any other 0.25 CSD below the fork height and
   while none is named ("the minimum the network takes"), and from the fork height the network's least fee for the
   signed transaction, so another topic no longer pays 0.25 CSD there. With no height named nothing changes. A fill's
   least fee (0.05 CSD) is named by CairnX's convention constant; the value is the same.
-- A post, a seal or a new key whose transaction pays no one (its change is its one output) takes another coin when
+- A post or a seal whose transaction pays no one (its change is its one output) takes another coin when
   the coin chosen equals its fee, at every height; before, below the fork height it was refused ("tx would have no
-  outputs") while another coin was there. From the fork height the new-key lines show nothing, as [Add key] refuses.
-- New key, at the signing: the wallet checks again, just before it signs, that the server, the heights H and K and
-  the checked headers' window are as the checks saw them and that the wallet was not locked, reset or switched to
-  another server since; otherwise nothing is signed (`BINDING_CLOSED`). The record is saved as possibly sent before
-  it is sent (a wallet that cannot save it sends nothing), so a background process that stops during the sending
-  leaves it to be added again on the same coins; a save that fails after the sending no longer reads as "nothing was
-  sent". The next block is read once and the record is chosen, priced and signed for that block.
-- New key: a record reads "not added in time" only on an answer of the account's key whose own height has passed
-  its expiry (another server's later height says nothing of that answer), is made again only with a later expiry,
-  and is not made again on other coins because a cut coin list leaves its coins out. A record spends only coins whose
-  checked source pays the account; a listed coin that pays another address is skipped.
-- New key: both servers naming no heights while the wallet keeps a pair pause new keys until a pair is named again;
-  the pair stays for signing. The new-key lines and [Add key] wait for the rules read the popup's open started.
-- New key: when the network's height cannot be read, [Add key] answers that the height could not be read (try again)
-  and no longer offers "Send anyway", which a key record could not take. Before [Set up] is hidden for a low balance,
-  the balance is read for that amount, which weighs the other Cairn server's answer.
-- Drafts for the owner's sign-off: the new key's offer and explain lines say that only an account with a new key is
-  spent with it from the fork height, and the privacy policy names the key reads when a key is added and after a
-  payment refused for the old key.
-
-- New key for an account (popup only, no page method): once the height key records count from (K) is named and the
-  headers the wallet checked reach it, Settings and the main screen offer to add the account's new key, made from the
-  recovery phrase for the account's address, until the fork height. The wallet first reads whether the account has
-  one, makes the key twice and checks it (a known example, a test message signed and checked, the vault read again),
-  shows it with its fee (0.25 CSD) and on [Add key] signs a key record: a proposal in `csd.key` with the key's
-  commitment, its transaction's locktime K (a key record counts only when its transaction's locktime is K), its
-  expiry the next block's epoch plus 24 (about a day), its one output the change back to the account. The record is
-  kept and read back on later popup opens: set once it is 6 deep; when it was not mined before its expiry, the wallet
-  offers to add it again, signed anew on the same coins while they are unspent, never the old one sent again. One
-  record per account at a time. Imported keys and a wallet with no recovery phrase are not offered one yet. New
-  popup-only codes `BINDING_CLOSED`, `BINDING_LOOKUP`, `BINDING_WAITING`, `BINDING_OTHER_WAITING`, `BINDING_SET`,
-  `BINDING_IN_PROGRESS` and `BINDING_CHECK_FAILED`. No height is named yet, so nothing is offered today.
-- The signer signs a transaction whose locktime is not 0 only when it is exactly the wallet's own key record above,
-  with K; every other transaction still carries 0.
+  outputs") while another coin was there.
 - A node's refusal coded `old_key` (a payment signed with the old key of an address that has a new key) reads as its
   own reason, `OLD_KEY`, with its own line, and the wallet reads the account's key state again at once, so the next
   payment signs with the new key.
 - A disagreement between Cairn's servers on the network's heights is lifted only by an agreement: a read that one
-  machine answers alone leaves it standing, and new keys stay paused.
-
+  machine answers alone leaves it standing, and upgrades stay paused.
 - From the fork height H (none is named in this release, so these fee rules change nothing yet) the name check and
   both fill checks apply CairnX's rules under the H the wallet keeps from the network's rules, and count a record mined from H only on
   the fee its transaction paid, which the wallet proves from the transaction behind each of its inputs: a name record
@@ -270,7 +220,6 @@
   disagree on H: the H the wallet kept counts, and a server's tip decides the form. From H a block reward is spent
   only after 100 confirmations, as the network then requires, and the merge's preview and Max count it so. The key
   record that binds an address comes in a later step; until then no address is bound.
-
 - The vendored csd-sdk bundles are rebuilt on the published packages (csd-codec 0.1.22, csd-crypto 0.1.25, csd-light
   0.1.31, csd-client 0.1.24, csd-tx 0.1.28, cairnx-core 0.2.14, csd-slh 0.1.1); no package comes from a local pack.
   csd-slh's bundle names the package's whole surface, its transaction signer and the node's transaction rules
@@ -350,7 +299,6 @@
   signer's code reaches the popup, the approval window or any file they load. The dev shim, which drives a local
   Wallet only outside the extension, now loads the Wallet when it runs rather than when it loads, so the Wallet is a
   file of its own in the package.
-
 - Name checks and fill checks take a record's author through csd-crypto's `recordAuthor`, with the record's block height
   and H, the height from which the network's planned post-quantum rules make the owner of the coin a record's first
   input spends its author, whatever that input's signature holds. No height is named, so nothing changes today: the

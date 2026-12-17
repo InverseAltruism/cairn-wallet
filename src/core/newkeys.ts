@@ -65,8 +65,12 @@ export class NewKeyFinder {
     for (const p of open) this.misses.add(missOf(p.digest));
     return "missing";
   }
-  /** Whether this wallet makes it; undefined when it cannot tell now. */
+  /** Whether this wallet makes it; undefined when it cannot tell now. What made it before is not tried again. */
   async holds(addr: string, commitment: string, signal?: AbortSignal): Promise<boolean | undefined> {
+    const have = this.held(addr.toLowerCase()), want = commitment.toLowerCase(), by = have?.made[want];
+    if (!have) return undefined;
+    if (by?.addr === addr.toLowerCase() && have.phrases.some((w) => digestOf(w) === by.phrase)) return true;
+    if (have.secrets.some((x) => this.ofSecret.get(x) === want)) return true;
     const key = await this.find(addr, commitment, signal);
     if (typeof key === "string") return key === "stopped" ? undefined : false;
     key.secretKey.fill(0);

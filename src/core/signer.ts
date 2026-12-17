@@ -32,8 +32,9 @@ export interface Spender {
    *  send by it. `tip` reads the RPC's tip; it is asked only while H is named, and an answer that
    *  is not a height, or has no next height (chainbound.ts nextHeightOf), counts as none; a held tip likewise. */
   context(tip: () => Promise<number>): Promise<SpendAt | SignRefusal>;
-  /** The signing of a transaction built at `at`, or why it cannot be signed. */
-  signing(at: SpendAt): Promise<Signing | SignRefusal>;
+  /** The signing of a transaction built at `at`, or why it cannot be signed. `record`: it is the wallet's own key record,
+   *  which the account's old key signs whatever key the network names: no path here replaces a new key. */
+  signing(at: SpendAt, record?: boolean): Promise<Signing | SignRefusal>;
   /** The network refused the spend because the address has a new key and it was signed with the old one. */
   keyRefused?(): void;
 }
@@ -115,13 +116,15 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
     addr,
     context: spendContext(host, opts),
     keyRefused: () => host?.keyRefused?.(addr),
-    async signing(at) {
+    async signing(at, record = false) {
       const acct = now();
       if (acct === null) return LOCKED;
       // From H a spend overtaken by a change of RPC signs nothing: its key state is that of the RPC it was built with.
       const overtaken = () => !!host && newFormAt(at) && host.current?.() === false;
       if (overtaken()) return SIGN_FAILED;
-      const bound = host && newFormAt(at) ? host.binding(addr) : null, { privkey } = acct;
+      const { privkey } = acct;
+      if (record) return privkey === null ? SIGN_FAILED : { signer: curveSigner(privkey), commitment: null }; // MUTATE_RECORD_OLD_KEY
+      const bound = host && newFormAt(at) ? host.binding(addr) : null;
       // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
       // the curve key with nothing moved (test/sign-keystate.test.mjs (1)).
       const curve: Signing | SignRefusal = privkey === null ? KEY_UNREAD : { signer: curveSigner(privkey), commitment: null }; // MUTATE_NEVER_OLD_FORM
@@ -151,8 +154,8 @@ function newFormHolds(digest: string, areas: readonly string[], commitment: stri
 }
 
 /** Whether this wallet may sign `tx` for its locktime: every transaction it builds carries 0, but its own key record,
- *  which carries K. That one exception is opened here, in this function, and nowhere else: `own` is what the binding
- *  flow made (binding.ts), and the transaction must be exactly that record (keyrecord.ts isOwnKeyRecord). */
+ *  which carries K. That one exception is opened here, in this function, and nowhere else: `own` is what the
+ *  upgrade made (upgrade.ts), and the transaction must be exactly that record (keyrecord.ts isOwnKeyRecord). */
 export function signableLocktime(tx: Tx, own?: OwnKeyRecord): boolean {
   return tx.locktime === 0 || (own !== undefined && isOwnKeyRecord(tx, own));
 }
@@ -162,6 +165,7 @@ const AREA_RE = /^0x(?:[0-9a-f]{2})+$/i;
  *  locktime signableLocktime refuses (with `own`, the binding's record) is SIGN_FAILED before the signer is asked. */
 export function signTx(tx: Tx, signing: Signing, own?: OwnKeyRecord): SignRefusal | null {
   if (!signableLocktime(tx, own)) return SIGN_FAILED;
+  if (own && signing.commitment !== null) return SIGN_FAILED; // a record signed by a new key would replace it // MUTATE_RECORD_NEW_FORM
   const digest = codecSighash(tx);
   let areas: readonly string[];
   try { areas = signing.signer.signInputs(digest, tx.inputs.length); }

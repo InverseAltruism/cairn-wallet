@@ -4,7 +4,7 @@
 //       worker is kept in the browser session's storage: a new worker on the same storage, unlocked from the session,
 //       signs the first payment in the new form before any read of its own (the node takes it).
 //   (2) reset deletes it from the session's storage.
-//   (3) a key state read for [Continue] that a lock ends keeps nothing for the binding's view.
+//   (3) a key state read for an account's upgrade that a lock ends keeps nothing for the next view of it.
 //   (4) honest: Cairn's hosts' key states stay in the wallet's storage as before.
 //   (5) a read of the local node's key whose session write is still running when reset starts: reset leaves no key in
 //       the session's storage.
@@ -93,16 +93,16 @@ try {
     globalThis.fetch = n.fetch;
     const local = memoryStore(), session = memoryStore();
     const w = walletOn(local, session);
-    w.nameSpvForTest = { heldTip: () => K + 10 };   // the binding's window open: a verified tip from K below H - 1
+    w.nameSpvForTest = { heldTip: () => H + 10 };
     await w.init();
     const { addr } = await w.restore(PHRASE, PW);
     held = true;
-    const cont = w.keyRecord(addr, {}, false);
+    const cont = w.upgradeState(addr, true);
     await new Promise((res) => setTimeout(res, 20));
     await w.lock();
     open();
     await cont;
-    check(`(3) a read for [Continue] that a lock ended keeps nothing (${w.keyStateNow.size}; ${n.keyReads.length} read)`, n.keyReads.length >= 1 && w.keyStateNow.size === 0);
+    check(`(3) a read for an upgrade that a lock ended keeps nothing (${w.keyStateNow.size}; ${n.keyReads.length} read)`, n.keyReads.length >= 1 && w.keyStateNow.size === 0);
   }
   // (5)
   {

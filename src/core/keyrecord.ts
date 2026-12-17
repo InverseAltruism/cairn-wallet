@@ -7,7 +7,7 @@ import { keyCommitment, keyRecordCommitment } from "../vendor/cairnx-spv.js";
 import { deriveKey, KIND_ADDRESS } from "../vendor/csd-slh.js";
 import type { Tx } from "./csdtx.js";
 
-/** What the binding flow made and the signer may sign with K in the locktime: K as forkrules.ts offerK gave it, and the
+/** What the upgrade (upgrade.ts) made and the signer may sign with K in the locktime: K as forkrules.ts offerK gave it, and the
  *  commitment of the key it derived from the phrase for the address. */
 export type OwnKeyRecord = { readonly k: number; readonly commitment: string };
 

@@ -255,49 +255,30 @@ test/provider-discovery.test.mjs pins the discovery part.
   every phrase the wallet has known, its own first. Each try takes about 0.25 s in a turn of its own; a phrase that did
   not make a key is not tried for it again while the worker lives. Every key made and not returned is zeroed
   (test/newkeys.test.mjs).
-- `binding.ts`: the account's own key record. No screen and no method of the worker starts it (its screens, for a key
-  between K and H, were taken out on 2026-12-17); the tests drive it through `Wallet.bindingView` and
-  `Wallet.keyRecord`, and the upgrade of accounts from H is built on it. Every existing address binds the kind-2 key of its address, generation 0,
-  from the vault's phrase; an imported account or a vault with no phrase is not offered one here. Offered from a
-  verified tip (the light client's held tip) at K (csd-tx `keyRecordTiming` of the next block), with K from `forkrules.ts` `offerK` (the release's, the agreed
-  kept one, or a loopback node's; none while the hosts disagree or another K is paused), up to the block before H.
-  The flow: look first (a fresh key state read: none read asks a second click, a dispute refuses, a key already set
-  refuses, this wallet's own record waiting refuses, another record waiting asks a second click), make the key
-  (`makeKey`: the pinned derivation vector of `keyrecord.ts`, the key derived twice alike, a test digest signed and
-  verified), check the vault decrypted again with the held key (`Wallet.vaultAgrees`), then `node.ts` `keyRecord`
-  with the expiry csd-tx `keyRecordExpiry` of the next block (its epoch plus 24) and the fee 0.25 CSD,
-  coins for the fee and csd-tx `soleOutputFloor`, only coins whose verified source pays the account
-  (`coinverify.ts` `readSource`'s `owner`, also on a source read from another host: a record's author is input 0's
-  owner). One run per address at a time (`BINDING_IN_PROGRESS`); its generation and stop signal are taken at the
-  click, before any wait. One pure function (`decide`, of the kept record, the key state, the verified tip, H and K)
-  gives both what the view shows and whether the run may go (a first record, or its own again: expired, or unclear,
-  with no key mined for it and no server showing it pending, from a verified K), and the run's checks at the signing
-  call it again on the tips read then; the one input the view cannot know is this wallet's key waiting with no record
-  kept, which the run finds once it made the key (`BINDING_WAITING`). Servers naming different keys at the highest tip
-  pause binding whatever the kept record (the view "closed", `disputed`; the run `BINDING_LOOKUP` `DISPUTED`). Outside
-  the window (no verified tip, below K, from H - 1) the run refuses before it reads the key state. The window's
-  closing side also takes the spend height a server's tip gives (`spendNext`, the key-less spend context), which can
-  only close it: from H the view shows nothing and [Continue] is `BINDING_CLOSED` whatever headers are held
-  (test/binding-after-h.test.mjs). The view and
-  the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
-  the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`
-  `BeforeSign`) the record is kept as possibly sent (`unclear`) and the run checks again that no reset, lock or change
-  of server came since it began (`Wallet.syncStop`), that H, K and the RPC are those of the checks and that the held
-  verified tip is in the window; a failed write or a change refuses `BINDING_CLOSED` with nothing sent. The submit's
-  answer settles the record (sent, or unclear, kept; not sent, the record before it back); a failed write then is
-  logged and leaves the answer as it was. A sent record is kept (`keyBindings`: K, the commitment, the txid, the
-  expiry, the inputs) and read back on popup opens from the key state: set at 6 deep by that read's own tip (and [Add key] refused from
-  then); expired when a read names no key for the account and the next block after that read's own tip is in an epoch
-  past its expiry (with no read that counts it stays waiting). An expired record is made again with a later expiry
-  (none later: refused) on the same inputs while each is still listed as unspent (or the list cannot be read, or is
-  cut), on a fresh selection once one is spent; the old one is never sent again. From H the view shows nothing of
-  this slice. A record whose submit was unclear
-  (`SUBMIT_MAYBE_INFLIGHT`, kept `unclear`) may be made again at once, on its own inputs only (at most one of the two
-  is mined); once one of them is not listed it waits. The record's next block is the higher of the server's tip and
-  the light client's tip, plus 1 (`signer.ts` `spendContext`), and is checked again against both sides of the window:
-  the light client read for the window may be gone by the spend (a server change or a lock drops it), leaving the
-  server's tip alone. A held tip below H - 1 with no tip read (`HEIGHT_UNCONFIRMED`, whose "Send anyway" a record
-  cannot take) answers `VERIFY_UNAVAILABLE` for the height. Reset deletes the kept records.
+- `upgrade.ts`: the upgrade of an account, the wallet's own key record (`Upgrades`, through `Wallet.upgradeState` and
+  `Wallet.upgradeAccount`; its page comes with a later change). From H, and for any account that has an old key, whichever
+  is open: the new key is the kind-2 key of its address, generation 0, from the wallet's 24 words. One pure function
+  (`decide`, of the kept record, the key state, the verified tip, H and whether the wallet makes the key that is named or
+  waiting) gives both what the list shows and whether a run may sign: `old` or `again` may, nothing else. It is open once
+  the light client's verified tip is at H - 1, under the H and K of `forkrules.ts` `offerK` (none while the servers
+  disagree); a server's tip alone opens nothing. A run takes the user's approval, the words by their digest and the fee,
+  for each record: a fresh key read that names no key (no answer or two different ones sign nothing); the words read from
+  the disk in that step (`AccountVault.wordsForRecord`: the stored vault's phrase is the approved one, the forced copy of
+  the second document marks it checked, and the stored vault holds the account's old key); the key made twice from them, a
+  test digest signed and verified (`makeKey`); the marked fee (`recordtag.ts`); the spend's context read once, at H or
+  above; `node.ts` `keyRecord`, over coins whose verified source pays the account (a record's author is input 0's owner).
+  The account's old key signs it whatever key the last read named (`signer.ts` `signing` with `record`), and `signTx`
+  refuses a record with a new key's signature, so no path replaces a new key. At the signing (`node.ts` `BeforeSign`) the
+  record is kept as possibly sent and the run checks again that no reset, lock, change of server, of H, K or of the words
+  came since it began. The expiry is csd-tx `keyRecordExpiry` (24 epochs) over the higher of the verified tip and the
+  lowest tip two machines answered the key read with; a record is expired by the same measure and by the tip of the answer
+  that names no key, and is then made again with a later expiry on the same coins while each is still listed as unspent
+  (a cut or unread list proves nothing gone). One no server was heard to take is made again on its own coins only. An
+  account is confirmed 6 deep under the wallet's own headers with the record proven in its block (`spvbind.ts`
+  `txidInBlock`); that is kept (`upgrades`), read on every start and deleted with the account or by reset
+  (test/upgrade.test.mjs, test/upgrade-table.test.mjs, test/upgrade-rules.test.mjs).
+- `recordtag.ts`: the 12-bit marker in a record's fee, by which the words find their accounts in the network's list. Fixed
+  for good; its values come from a second program (test/fixtures/record_tag.py, test/recordtag.test.mjs).
 - `keyrecord.ts`: the record the signer checks (`isOwnKeyRecord`, csd-codec `keyRecordCommitment` with its K) and the
   pinned derivation vector. The record's text, timing (csd-tx `keyRecordTiming`) and expiry come from the bundle.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
@@ -586,7 +567,7 @@ Beside it:
   share). Every transaction it signs carries locktime 0 (`signableLocktime`, checked in `signSubmit` before the
   spender derives a key and again in `signTx`; another refuses `SIGN_FAILED`, test/sign-locktime.test.mjs); the one
   exception, opened in that function alone, is the wallet's own key record with K: `node.ts` `keyRecord` passes the
-  record `binding.ts` made (`OwnKeyRecord`: K and the commitment), and the transaction must be exactly that record
+  record `upgrade.ts` made (`OwnKeyRecord`: K and the commitment), and the transaction must be exactly that record
   (`keyrecord.ts` `isOwnKeyRecord`: csd-codec `keyRecordCommitment` with that K names the commitment, so K in the
   locktime, a Propose in `csd.key` with the record's text, the commitment as its payload, a 32-bit expiry). No other caller passes one. The node's refusal of an old-key spend
   (`old_key`) reads as the reason `OLD_KEY` and starts a key state read at once (`Spender.keyRefused`). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While

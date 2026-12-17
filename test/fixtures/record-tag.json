@@ -1,0 +1,377 @@
+{
+ "from": "test/fixtures/record_tag.py",
+ "rows": [
+  {
+   "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+   "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+   "tag": 145,
+   "fees": [
+    [
+     100000,
+     102545
+    ],
+    [
+     10000,
+     12433
+    ],
+    [
+     104095,
+     106641
+    ],
+    [
+     104096,
+     106641
+    ],
+    [
+     200000,
+     200849
+    ],
+    [
+     0,
+     145
+    ]
+   ]
+  },
+  {
+   "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+   "address": "0x0000000000000000000000000000000000000000",
+   "tag": 3468,
+   "fees": [
+    [
+     100000,
+     101772
+    ],
+    [
+     10000,
+     11660
+    ],
+    [
+     104095,
+     105868
+    ],
+    [
+     104096,
+     105868
+    ],
+    [
+     200000,
+     200076
+    ],
+    [
+     0,
+     3468
+    ]
+   ]
+  },
+  {
+   "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+   "address": "0xffffffffffffffffffffffffffffffffffffffff",
+   "tag": 1937,
+   "fees": [
+    [
+     100000,
+     100241
+    ],
+    [
+     10000,
+     10129
+    ],
+    [
+     104095,
+     104337
+    ],
+    [
+     104096,
+     104337
+    ],
+    [
+     200000,
+     202641
+    ],
+    [
+     0,
+     1937
+    ]
+   ]
+  },
+  {
+   "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+   "address": "0x000102030405060708090a0b0c0d0e0f10111213",
+   "tag": 991,
+   "fees": [
+    [
+     100000,
+     103391
+    ],
+    [
+     10000,
+     13279
+    ],
+    [
+     104095,
+     107487
+    ],
+    [
+     104096,
+     107487
+    ],
+    [
+     200000,
+     201695
+    ],
+    [
+     0,
+     991
+    ]
+   ]
+  },
+  {
+   "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+   "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+   "tag": 3180,
+   "fees": [
+    [
+     100000,
+     101484
+    ],
+    [
+     10000,
+     11372
+    ],
+    [
+     104095,
+     105580
+    ],
+    [
+     104096,
+     105580
+    ],
+    [
+     200000,
+     203884
+    ],
+    [
+     0,
+     3180
+    ]
+   ]
+  },
+  {
+   "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+   "address": "0x0000000000000000000000000000000000000000",
+   "tag": 415,
+   "fees": [
+    [
+     100000,
+     102815
+    ],
+    [
+     10000,
+     12703
+    ],
+    [
+     104095,
+     106911
+    ],
+    [
+     104096,
+     106911
+    ],
+    [
+     200000,
+     201119
+    ],
+    [
+     0,
+     415
+    ]
+   ]
+  },
+  {
+   "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+   "address": "0xffffffffffffffffffffffffffffffffffffffff",
+   "tag": 2316,
+   "fees": [
+    [
+     100000,
+     100620
+    ],
+    [
+     10000,
+     10508
+    ],
+    [
+     104095,
+     104716
+    ],
+    [
+     104096,
+     104716
+    ],
+    [
+     200000,
+     203020
+    ],
+    [
+     0,
+     2316
+    ]
+   ]
+  },
+  {
+   "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+   "address": "0x000102030405060708090a0b0c0d0e0f10111213",
+   "tag": 405,
+   "fees": [
+    [
+     100000,
+     102805
+    ],
+    [
+     10000,
+     12693
+    ],
+    [
+     104095,
+     106901
+    ],
+    [
+     104096,
+     106901
+    ],
+    [
+     200000,
+     201109
+    ],
+    [
+     0,
+     405
+    ]
+   ]
+  },
+  {
+   "words": "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless",
+   "address": "0x751e76e8199196d454941c45d1b3a323f1433bd6",
+   "tag": 2407,
+   "fees": [
+    [
+     100000,
+     100711
+    ],
+    [
+     10000,
+     10599
+    ],
+    [
+     104095,
+     104807
+    ],
+    [
+     104096,
+     104807
+    ],
+    [
+     200000,
+     203111
+    ],
+    [
+     0,
+     2407
+    ]
+   ]
+  },
+  {
+   "words": "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless",
+   "address": "0x0000000000000000000000000000000000000000",
+   "tag": 820,
+   "fees": [
+    [
+     100000,
+     103220
+    ],
+    [
+     10000,
+     13108
+    ],
+    [
+     104095,
+     107316
+    ],
+    [
+     104096,
+     107316
+    ],
+    [
+     200000,
+     201524
+    ],
+    [
+     0,
+     820
+    ]
+   ]
+  },
+  {
+   "words": "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless",
+   "address": "0xffffffffffffffffffffffffffffffffffffffff",
+   "tag": 1904,
+   "fees": [
+    [
+     100000,
+     100208
+    ],
+    [
+     10000,
+     10096
+    ],
+    [
+     104095,
+     104304
+    ],
+    [
+     104096,
+     104304
+    ],
+    [
+     200000,
+     202608
+    ],
+    [
+     0,
+     1904
+    ]
+   ]
+  },
+  {
+   "words": "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless",
+   "address": "0x000102030405060708090a0b0c0d0e0f10111213",
+   "tag": 1128,
+   "fees": [
+    [
+     100000,
+     103528
+    ],
+    [
+     10000,
+     13416
+    ],
+    [
+     104095,
+     107624
+    ],
+    [
+     104096,
+     107624
+    ],
+    [
+     200000,
+     201832
+    ],
+    [
+     0,
+     1128
+    ]
+   ]
+  }
+ ]
+}

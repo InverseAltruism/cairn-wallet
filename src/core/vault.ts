@@ -4,7 +4,7 @@
 // under the same key, stands a second document with what the wallet knows about new keys (walletkeys.ts, keycopies.ts),
 // since a release before 0.4.1 opens no vault that holds an account without an old key. It knows nothing of payments,
 // names or servers: what must happen around it stands in VaultIo, which wallet.ts fills in.
-import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic, seedOf } from "./account.js";
+import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic } from "./account.js";
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
 import { KeyCopies, type KeysProblem, type VaultSeal } from "./keycopies.js";
 import type { ClearableStore, Store } from "./storage.js";
@@ -135,8 +135,8 @@ export class AccountVault {
     if (this.state?.keys.made[commitment]) return;
     await this.change((now) => ({ next: { keys: { ...now.keys, made: { ...now.keys.made, [commitment]: from } } }, out: undefined }));
   }
-  /** A fresh copy of the phrase's 64-byte seed (the caller zeroes it); null with no phrase or while locked. */
-  seed(): Uint8Array | null { return this.mnemonic ? seedOf(this.mnemonic) : null; }
+  /** The digest of the wallet's phrase, null for none or while locked. */
+  get digest(): string | null { return this.mnemonic ? digestOf(this.mnemonic) : null; }
 
   // Every change of the accounts, an unlock and a new vault run whole, one after another, and each reads what is open
   // inside its turn: two at once once let the older write land last and drop an account just added. The chain goes on
@@ -546,16 +546,19 @@ export class AccountVault {
   }
   addr(): string { return this.must().addr; }
 
-  /** The vault decrypted again with the held key holds the phrase in memory and, under it, the HD account `addr`. */
-  async agrees(addr: string): Promise<boolean> {
-    const v: Vault | null = await this.store.get("vault"), key = this.vaultKey, mine = this.mnemonic;
-    if (!v || !key || !mine) return false;
-    let doc: VaultDoc;
-    try { doc = JSON.parse(await openWith(v, key)); }
-    catch (e) { console.warn("[wallet] the vault did not open again:", e); return false; }
-    const phrase = typeof doc?.mnemonic === "string" ? doc.mnemonic : null;
-    if (!phrase || normalizeMnemonic(phrase) !== normalizeMnemonic(mine) || !Array.isArray(doc.accounts)) return false;
-    return doc.accounts.some((x) => !x.imported && Number.isSafeInteger(x.index) && deriveAccount(phrase, x.index as number).addr.toLowerCase() === addr.toLowerCase());
+  /** The words a key record of `addr` may be made from, read from the disk in this step: the stored vault's phrase, when it
+   *  is the one `digest` names, the second document marks it checked where its writes are forced to the disk, and the
+   *  vault holds the account's old key; else null. What was checked and not yet taken over is taken over first. */
+  async wordsForRecord(digest: string, addr: string): Promise<string | null> {
+    await this.change(() => ({ next: null, out: undefined }), { every: true });
+    return this.inTurn(async () => {
+      const seal = this.seal(), gen = this.sessionGen, v: Vault | null = await this.store.get("vault");
+      if (!v || v.salt !== seal.salt) return null;
+      const doc = JSON.parse(await openWith(v, seal.key)) as Partial<VaultDoc>, words = typeof doc.mnemonic === "string" ? doc.mnemonic : null;
+      const stored = await this.copies.forced(seal);
+      if (this.sessionGen !== gen || !words || digestOf(words) !== digest || !enoughWords(words) || stored?.phrases[digest]?.mark !== "checked") return null; // MUTATE_WORDS_OF_DISK
+      return doc.accounts?.some((x) => same(fromPriv(x.priv).addr, addr)) ? words : null;
+    });
   }
 
   /** The old private key of `addr`, the open account when not named (the vault's own mark while locked); asks for the

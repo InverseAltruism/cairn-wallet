@@ -106,6 +106,12 @@ export class KeyCopies {
   }
   /** Nothing is known of any copy: a vault was just made. */
   forget(): void { this.unread.clear(); this.damaged = false; this.behind = false; }
+  /** The copy whose writes are forced to the disk, read now (chrome.storage.local's where there is no such store); null when
+   *  it gives no document. */
+  async forced(seal: VaultSeal): Promise<WalletKeys | null> {
+    const c = await this.read(this.places[0]!, seal);
+    return typeof c === "object" ? c : null;
+  }
   /** Deletes every copy, those of wallets that are gone with them (a reset). */
   async wipe(): Promise<void> {
     for (const del of [() => this.strict?.clear(), () => this.local.del(WALLET_KEYS_KEY)]) try { await del(); } catch (e) { console.warn("[wallet] a copy of the new keys was not deleted at reset:", e); } // MUTATE_WIPE_ONE
