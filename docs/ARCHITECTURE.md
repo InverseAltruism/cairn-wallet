@@ -151,9 +151,12 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `account.ts`: BIP-39/32/44, coin type 7779.
 - `csdtx.ts`: the deliberate browser twin of the server tx codec (bincode, txid = sha256d, sighash `CSD_SIG_V1`,
   low-S; `loginDigest` structurally disjoint from a tx sighash). Do not dedupe it into an import.
-- `wallet.ts`: the `Wallet` class: vault lifecycle, multi-account, `chrome.storage.session` key rehydrate
-  (fail-closed), the brute-force auth guard (5 failures, then exponential lockout), endpoint settings, signer capture,
-  the sign flows (send, sendMany, consolidate, propose, attest, fillOffer, posts, token transfer, name renew and
+- `vault.ts`: the `AccountVault` class: the vault's lifecycle, the accounts and their changes, the
+  `chrome.storage.session` key rehydrate (fail-closed), the brute-force auth guard (5 failures, then exponential
+  lockout), the idle lock's clock, the two reveals. It knows nothing of payments, names or servers; what the wallet does
+  around it (parked history and claims, the rules' gate, the header source) stands in its `VaultIo`.
+- `wallet.ts`: the `Wallet` class, the one object the worker and the popup call: the vault's methods passed on,
+  endpoint settings, signer capture, the sign flows (send, sendMany, consolidate, propose, attest, fillOffer, posts, token transfer, name renew and
   set-primary, sealClaim, SIWC), SPV wiring and its test seams. The modules below hold the rest; each reads the wallet
   through a small IO object or host the class builds from closures, called when the code runs. Every flow captures its
   histKey before its first await so entries file under the account that signed.

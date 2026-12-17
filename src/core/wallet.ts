@@ -4,8 +4,8 @@
 // isolated transaction history and sealed-claim list (keyed by address) so switching
 // never leaks one account's activity or secrets into another's view.
 // Storage-injected so it runs in the service worker, a dev page, or a test.
-import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic, seedOf, type Account } from "./account.js";
-import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
+import type { Vault } from "./keystore.js";
+import { AccountVault, type Acct, type PubAcct } from "./vault.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
@@ -60,32 +60,14 @@ export { EXPLORER_PRESETS, DEFAULT_EXPLORER, explorerLink } from "./explorer.js"
 import { randomBytes, bytesToHex } from "@noble/hashes/utils";
 import { foregroundFetch } from "./netgate.js";
 
-export interface PubAcct { addr: string; label: string; imported?: boolean }
-// An account label is display text in the popup and the approval window's signer line; one line of it is enough.
-export const MAX_LABEL = 40;
+export type { PubAcct } from "./vault.js";
+export { AUTO_LOCK_MS, MAX_LABEL } from "./vault.js";
 /** The saved server as Settings shows it: its origin, what it serves, and whether the user put it first. */
 export type ServerStatus = { origin: string; layout: SavedServer["layout"]; provides: readonly string[]; first: boolean };
 /** A payment notMinedBeforeH offers to sign again: every recipient with its amount, and the fee the copy signs. */
 export type AgainOffer = { txid: string; outputs: { to: string; value: number }[]; fee: number; bound: boolean };
 export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null; pqHeight: number | null }
 
-// An in-memory account: its key + label, plus how it was created; `index` is its
-// BIP-44 derivation index (HD accounts), `imported` marks a raw-key account that is
-// NOT recoverable from the seed phrase.
-type Acct = Account & { label: string; index?: number; imported?: boolean };
-// The cleartext account list mirrored beside the vault for the locked UI (no key material).
-const mirrorOf = (accts: Acct[]): PubAcct[] => accts.map((a) => ({ addr: a.addr, label: a.label, imported: a.imported }));
-// Encrypted-vault document (the plaintext sealed under the password). v2 adds the
-// HD seed phrase + the next free derivation index; v1 (no mnemonic) still opens.
-interface StoredAcct { priv: string; label: string; index?: number; imported?: boolean }
-interface VaultDoc { v: 1 | 2; mnemonic?: string; nextIndex?: number; accounts: StoredAcct[]; active: number }
-// The in-memory unlocked state a vault doc is built from.
-interface VaultState { mnemonic: string | null; nextIndex: number; accts: Acct[] | null; active: number }
-
-// The idle window shared by the wallet's auto-lock AND its session-rehydrate expiry, and by the
-// background alarm that ENFORCES the lock. Exported so the decoy default here and background's
-// AUTO_LOCK_MS can never drift out of one another (they were two independent 15-min literals).
-export const AUTO_LOCK_MS = 15 * 60 * 1000; // 15 min
 /** The least time between two reads of the network's rules (forkrules.ts) in one worker. */
 export const RULES_GAP_MS = 10 * 60_000;
 
@@ -129,39 +111,23 @@ type Paying = { k: string; to: ReadonlySet<string>; before?: ReadonlySet<Paying>
 const overlaps = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => [...a].some((x) => b.has(x));
 
 export class Wallet {
-  // Unlocked state (memory only): the decrypted accounts, the active index, and the
-  // derived AES key (so we can re-seal on changes without retaining the password).
-  private accts: Acct[] | null = null;
-  private active = 0;
-  private heldVaultKey: CryptoKey | null = null;
-  private get vaultKey(): CryptoKey | null { return this.heldVaultKey; }
-  private set vaultKey(key: CryptoKey | null) { this.heldVaultKey = key; if (!key) this.headersReleased = false; }
+  // The accounts, the phrase and the vault they are sealed in (vault.ts), and what the rest of the wallet does around it.
+  private readonly vault: AccountVault;
   // A header source parked while locked (a sealed store) resumes after an unlock once the balance has answered or a
   // lookup asks for it, so its requests follow the balance's (invariant 10).
   private headersReleased = false;
   private unlockWaiters: (() => void)[] = [];
   private releaseHeaders(): void {
-    if (!this.heldVaultKey) return;
+    if (!this.vault.vaultKey) return;
     this.headersReleased = true;
     for (const wake of this.unlockWaiters.splice(0)) wake();
   }
   /** The header seal key, derived from the current vault key at each call (spvseal.ts). */
-  private readonly sealKey = sealKeyGetter(() => this.heldVaultKey);
-  private salt = "";
-  // The current vault's identifier: its PBKDF2 salt, 16 random bytes made with the vault (create, restore, import),
-  // kept by every re-seal and erased with it, so it never repeats across a reset. Null with no vault.
-  private vaultIdNow: string | null = null;
-  private iter = 0;
-  // HD state (memory only, while unlocked): the seed phrase + next free derivation
-  // index. null mnemonic = a legacy/import-only wallet with no recovery phrase.
-  private mnemonic: string | null = null;
-  private nextIndex = 0;
+  private readonly sealKey = sealKeyGetter(() => this.vault.vaultKey);
   rpc = DEFAULT_RPC;
   api = DEFAULT_API;
   tradeApi = DEFAULT_TRADE_API;
   explorer = DEFAULT_EXPLORER; // selected block explorer (preset id or custom https base); navigation-only
-  // Idle window for auto-lock and session-rehydrate expiry.
-  idleMs = AUTO_LOCK_MS;
   // 0.2.70: in-memory hint-set cache for confirm-time skip (background Wallet, never the popup).
   // Dropped on SW death → next confirm full-verifies (safe). Never persisted.
   private nameHints = new Map<string, HintSetEntry>();
@@ -174,9 +140,6 @@ export class Wallet {
   private spvGen = 0;
   /** Test seam: inspect / seed the hint-set cache. */
   nameHintCacheForTest(): Map<string, HintSetEntry> { return this.nameHints; }
-  // `session` is chrome.storage.session (in-RAM) when running as an extension, else null. It lets the
-  // unlocked key survive an MV3 service-worker idle-kill so genuine activity within idleMs doesn't
-  // keep re-prompting for the password. null ⇒ in-memory-only (the old behaviour).
   private hist: TxHistory;
   private claims: SealedClaims;
   private readonly content: ContentQueue;
@@ -199,19 +162,15 @@ export class Wallet {
   private hostFor(rpc: () => string): SpenderHost {
     return {
       namedH: () => this.forkRules.view(rpc()).h,
-      heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => this.seedNow(), locked: () => !this.accts,
+      heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => this.vault.seed(), locked: () => !this.vault.accts,
       binding: (a) => { const at = rpc(), b = this.keyBinding(a, at); this.readKeyState(a, at); return b; },
       current: () => this.rpc === rpc(),
       keyRefused: (a) => this.readKeyState(a, rpc()),
     };
   }
-  /** A fresh copy of the vault phrase's 64-byte seed (the caller zeroes it); null with no phrase or while locked. */
-  private seedNow(): Uint8Array | null { return this.mnemonic ? seedOf(this.mnemonic) : null; }
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
   private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.hostFor(() => this.rpc), { acceptHeld: true }) };
-  // Bumped by lock() (and so by reset()): a spend captured under an older value signs nothing (captureSigner).
-  private sessionGen = 0;
   // The user's "Send anyway" after HEIGHT_UNCONFIRMED, set only while spendByHeldHeight starts one spend.
   private heldAck = false;
   // The user's "Send anyway" after COPY_SIGNED, set only while sendPastCopy starts one send.
@@ -249,6 +208,29 @@ export class Wallet {
     try { await this.setRulesGate(null); } catch (e) { console.warn("[wallet] the rules read's gate not opened:", e); }
   }
   constructor(private store: Store, private session: Store | null = null) {
+    this.vault = new AccountVault(store, session, {
+      keyDropped: () => { this.headersReleased = false; },
+      resumed: () => this.releaseHeaders(),
+      opened: async () => {
+        if (this.hist.pendingHist.length) await this.hist.inHistChain(() => this.hist.drainPendingHist());
+        if (this.claims.pendingSeals.length) await this.claims.persistSeal();
+      },
+      locking: () => { this.stopSyncReads(); this.servedNames.clear(); this.liftWatches.clear(); },
+      sessionEnding: () => this.hist.clearOtherClocks(),   // another host's clocks kept for the reconcile (history.ts OTHER_CLOCKS_KEY)
+      // The next unlock compares the hosts (rule H) and may read the rules again.
+      sessionEnded: async () => {
+        if (this.session) await patchRuleH(this.ruleHSlot(this.session), (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null));
+        try { const g = await this.rulesGate(); if (g?.ran) await this.setRulesGate({ ...g, ran: false }); }
+        catch (e) { console.warn("[wallet] the rules read's gate not cleared:", e); }
+      },
+      keepUnrevealedOf: (a) => this.claims.keepUnrevealedOf(a),
+      // P75-6: ride the chain so a parked write for this account cannot land after the delete and resurrect a removed
+      // account's history; its parked retries go too.
+      dropHistoryOf: (a) => {
+        const k = histKey(a);
+        return this.hist.inHistChain(async () => { this.hist.pendingHist = this.hist.pendingHist.filter((p) => p.k !== k); await this.store.del(k); await this.hist.dropOtherClocksOf(a); });
+      },
+    });
     this.forkRules = new ForkRules(store);
     this.keyStates = new KeyStates(store, {}, session);
     this.keyRecords = new KeyRecordWatch(store, {
@@ -259,7 +241,7 @@ export class Wallet {
       },
       holds: async (a, commitment, signal) => {
         if (this.bindings.commitmentOf(a) === commitment) return true;
-        return this.accts && !this.mnemonic ? false : canMakeKey(() => this.seedNow(), a, commitment, signal);
+        return this.vault.accts && !this.vault.mnemonic ? false : canMakeKey(() => this.vault.seed(), a, commitment, signal);
       },
     });
     this.bindings = new Bindings({
@@ -268,14 +250,14 @@ export class Wallet {
       verifiedTip: () => this.spvSource().then((src) => src.heldTip?.() ?? null, () => null),
       heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, settled: () => this.forkRulesRun, stop: () => this.syncStop.signal,
       spendNext: () => node.spendAtOf(this.rpc, this.spendHeight).then((at) => ("code" in at ? null : at.next), () => null),
-      keyState: (a, fresh) => this.keyStateOf(a, fresh), seed: () => this.seedNow(),
-      vaultAgrees: (a) => this.vaultAgrees(a), record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
+      keyState: (a, fresh) => this.keyStateOf(a, fresh), seed: () => this.vault.seed(),
+      vaultAgrees: (a) => this.vault.agrees(a), record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
     });
-    this.hist = new TxHistory(store, { unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
+    this.hist = new TxHistory(store, { unlocked: () => !!this.vault.accts, wiped: () => this.vault.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.content = new ContentQueue(store, { rpc: () => this.rpc, api: () => this.api, hist: () => this.hist });
     this.claims = new SealedClaims(store, {
-      unlocked: () => !!this.accts, wiped: () => this.wiped, addr: () => this.addr(), rpc: () => this.rpc,
-      api: () => this.api, vaultKey: () => this.vaultKey, salt: () => this.salt, iter: () => this.iter,
+      unlocked: () => !!this.vault.accts, wiped: () => this.vault.wiped, addr: () => this.addr(), rpc: () => this.rpc,
+      api: () => this.api, vaultKey: () => this.vault.vaultKey, salt: () => this.vault.salt, iter: () => this.vault.iter,
       provenMined: (txid, height) => this.provenMined(txid, height),
     });
   }
@@ -316,20 +298,20 @@ export class Wallet {
     this.api = typeof storedApi === "string" && fixedHostAllowed(storedApi) ? storedApi : DEFAULT_API;
     this.tradeApi = typeof storedTradeApi === "string" && fixedHostAllowed(storedTradeApi) ? storedTradeApi : DEFAULT_TRADE_API;
     this.explorer = (await this.store.get("explorer")) || DEFAULT_EXPLORER;
-    this.vaultIdNow = ((await this.store.get("vault")) as Vault | null)?.salt ?? null;
+    this.vault.vaultIdNow = ((await this.store.get("vault")) as Vault | null)?.salt ?? null;
     // A saved server joins the host list; with none saved the list is not touched. One saved under another vault (an
     // older release's reset keeps the key) belongs to another wallet: it is deleted, never used.
     const saved = parseSaved(await this.store.get(USER_SERVER_KEY));
-    if (saved && saved.vault === this.vaultIdNow) { this.server = saved; this.applyServer(); }
+    if (saved && saved.vault === this.vault.vaultIdNow) { this.server = saved; this.applyServer(); }
     else if (saved) await this.writeServer();
     if (await this.forkRules.load()) this.endpointChanged();
     await this.keyStates.load();
     await this.keyRecords.load();
     await this.bindings.load();
-    await this.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
+    await this.vault.rehydrateSession(); // restore an unlocked session across SW restarts (within idleMs)
   }
   /** The current vault's identifier (see vaultIdNow), read with no await; null with no vault. */
-  vaultId(): string | null { return this.vaultIdNow; }
+  vaultId(): string | null { return this.vault.vaultIdNow; }
   // The SPV source reads block bodies from `rpc` and headers from `api`, so a changed endpoint drops it, and the
   // hint-set cache, whose header hashes came from it.
   async setRpc(u: string) {
@@ -369,7 +351,7 @@ export class Wallet {
   checkServer(u: unknown): Promise<ServerCheck> { return checkServer(String(u ?? "")); }
   /** Saves the server a check found, never first. Every request issued after it returns goes to the new list. */
   async setServer(given: unknown): Promise<void> {
-    this.server = savedOf(given, this.vaultIdNow);
+    this.server = savedOf(given, this.vault.vaultIdNow);
     this.applyServer();
     this.endpointChanged();
     await this.rulesOpen();
@@ -412,371 +394,44 @@ export class Wallet {
 
   async status(): Promise<WalletStatus> {
     const wallets: PubAcct[] = (await this.store.get("wallets")) || [];
-    const stored = this.accts ? undefined : ((await this.store.get("active")) as number | undefined);
+    const stored = this.vault.accts ? undefined : ((await this.store.get("active")) as number | undefined);
     const hasVault = !!(await this.store.get("vault"));
     const rpcMovedFrom = (await this.store.get("rpcMovedFrom")) || null;
     // The account is read after the last await: resolvePending compares `addr` with the reviewed signer and then signs
     // in the same tick, so an account switch during these reads is the account it compares
     // (test/approve-account-switch.test.mjs).
-    const active = this.accts ? this.active : (stored ?? 0);
-    const addr = this.accts ? (this.accts[this.active]?.addr ?? null) : (wallets[active]?.addr ?? null);
+    const active = this.vault.accts ? this.vault.active : (stored ?? 0);
+    const addr = this.vault.accts ? (this.vault.accts[this.vault.active]?.addr ?? null) : (wallets[active]?.addr ?? null);
     const sv = this.server;
     const server = sv ? { origin: sv.origin, layout: sv.layout, provides: [...sv.provides], first: sv.first } : null;
-    return { hasVault, unlocked: !!this.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h };
+    return { hasVault, unlocked: !!this.vault.accts, addr, accounts: wallets, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.vault.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h };
   }
 
-  // Persist the in-memory accounts: re-seal the vault (fresh IV, same salt+key, incl.
-  // the HD seed + next index) and mirror the public list (addresses + labels + whether
-  // each is an imported non-HD key) in cleartext for the UI.
-  // Serialize the in-memory unlocked state into the encrypted-vault plaintext. Single source for the doc
-  // shape shared by persistVault (re-seal) and sealFresh (first seal), so the two can't drift.
-  private buildDoc(s: VaultState = { mnemonic: this.mnemonic, nextIndex: this.nextIndex, accts: this.accts, active: this.active }): VaultDoc {
-    return {
-      v: 2, mnemonic: s.mnemonic ?? undefined, nextIndex: s.nextIndex,
-      accounts: (s.accts ?? []).map((a) => ({ priv: a.privkey, label: a.label, index: a.index, imported: a.imported })),
-      active: s.active,
-    };
-  }
+  // ── the vault, its session and its accounts: vault.ts ──────────────────────
+  create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> { return this.vault.create(password); }
+  restore(mnemonic: string, password: string): Promise<{ addr: string }> { return this.vault.restore(mnemonic, password); }
+  importKey(priv: string, password: string): Promise<{ addr: string }> { return this.vault.importKey(priv, password); }
+  unlock(password: string): Promise<{ addr: string }> { return this.vault.unlock(password); }
+  lock(): Promise<void> { return this.vault.lock(); }
+  accounts(): PubAcct[] { return this.vault.accounts(); }
+  addAccount(label?: string): Promise<{ addr: string; index: number }> { return this.vault.addAccount(label); }
+  importAccount(priv: string, label?: string): Promise<{ addr: string; index: number }> { return this.vault.importAccount(priv, label); }
+  switchAccount(sel: number | string): Promise<{ addr: string }> { return this.vault.switchAccount(sel); }
+  renameAccount(addr: string, label: string): Promise<void> { return this.vault.renameAccount(addr, label); }
+  removeAccount(addr: string, password?: string): Promise<void> { return this.vault.removeAccount(addr, password); }
+  exportKey(password: string): Promise<string> { return this.vault.exportKey(password); }
+  exportMnemonic(password: string): Promise<string> { return this.vault.exportMnemonic(password); }
+  touch(): void { this.vault.touch(); }
+  autoLock(maxIdleMs: number): Promise<void> { return this.vault.autoLock(maxIdleMs); }
+  get idleMs(): number { return this.vault.idleMs; }
+  set idleMs(ms: number) { this.vault.idleMs = ms; }
+  private must(): Acct { return this.vault.must(); }
+  private addr(): string { return this.vault.addr(); }
 
-  // SERIALIZED (persistVault-race, fund-safety fresh-eyes): account-mgmt ops mutate this.accts
-  // SYNCHRONOUSLY, then await persistVault. Without serialization two overlapping calls could each
-  // seal a doc built at a different instant and let the STALE write land last; permanently dropping a
-  // just-added IMPORTED (non-seed-recoverable) key. Chaining every persist behind one promise makes the
-  // last write reflect the final account set (each queued persist re-reads this.accts, which by then
-  // holds every prior synchronous mutation). The cleartext mirror is captured from the SAME pre-await
-  // snapshot as the sealed doc, so the vault ciphertext and the mirror can never diverge intra-call.
-  // Throw-safe: the chain always continues (both settle paths run the next persist; persistChain is
-  // reset to an always-resolved promise) and each caller still observes its own rejection.
-  private persistChain: Promise<void> = Promise.resolve();
-  private persistVault(write: () => Promise<void> = () => this.doPersistVault()): Promise<void> {
-    const run = this.persistChain.then(write, write);
-    this.persistChain = run.then(() => undefined, () => undefined);
-    return run;
-  }
-  private async doPersistVault(): Promise<void> {
-    if (!this.accts || !this.vaultKey) throw new Error("locked");
-    const doc = this.buildDoc();
-    // capture the cleartext mirror from the SAME synchronous state as `doc`, BEFORE the async seal
-    const mirror = mirrorOf(this.accts);
-    const active = this.active;
-    const vault = await sealWith(JSON.stringify(doc), this.vaultKey, this.salt, this.iter);
-    await this.writeVault(vault, mirror, active);
-  }
-  private async writeVault(vault: Vault, mirror: PubAcct[], active: number): Promise<void> {
-    await this.store.set("vault", vault);
-    await this.store.set("wallets", mirror);
-    await this.store.set("active", active);
-  }
-
-  // Set by reset(), cleared when a new vault is sealed. `!this.accts` alone cannot tell an ordinary lock
-  // (the signed tx's history must survive it) from a reset (nothing of the old wallet may land again).
-  private wiped = false;
-
-  private acct(priv: string, label: string, extra: { index?: number; imported?: boolean } = {}): Acct { return { ...fromPriv(priv), label, ...extra }; }
-
-  // Seal and store a brand-new vault for `next`, then adopt `next` as the unlocked state. Nothing on
-  // `this` changes until the seal (password check included) and the store write have succeeded, so a
-  // refused password or a failed write leaves the wallet exactly as it was.
-  private async sealFresh(password: string, next: VaultState) {
-    const { vault, key } = await sealNew(JSON.stringify(this.buildDoc(next)), password);
-    await this.persistVault(() => this.writeVault(vault, mirrorOf(next.accts ?? []), next.active));
-    this.mnemonic = next.mnemonic; this.nextIndex = next.nextIndex; this.accts = next.accts; this.active = next.active;
-    this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
-    this.vaultIdNow = vault.salt;
-    this.wiped = false;
-    this.touch();
-    await this.persistSession(); // a freshly created/restored wallet is unlocked → persist the session
-  }
-
-  // ── vault lifecycle ────────────────────────────────────────────────────────
-  // New HD wallet: generate a 24-word seed phrase, derive account 0 from it. The
-  // phrase is returned ONCE so the UI can show it for backup; it lives encrypted in
-  // the vault and is re-shown only via exportMnemonic (password-gated).
-  async create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> {
-    if (await this.store.get("vault")) throw new Error("wallet already exists");
-    const mnemonic = newMnemonic();
-    const a = { ...deriveAccount(mnemonic, 0), label: "Account 1", index: 0 } as Acct;
-    await this.sealFresh(password, { mnemonic, nextIndex: 1, accts: [a], active: 0 });
-    // Return the account-0 private key too so the backup screen can show BOTH the
-    // recovery phrase and the (portable) private key. Same trusted SW→popup channel
-    // as the mnemonic; never crosses the dApp boundary.
-    return { addr: a.addr, mnemonic, privkey: a.privkey };
-  }
-  // Restore an HD wallet from an existing seed phrase (derives account 0).
-  async restore(mnemonic: string, password: string): Promise<{ addr: string }> {
-    if (await this.store.get("vault")) throw new Error("wallet already exists: reset first to restore");
-    if (!isValidMnemonic(mnemonic)) throw new Error("invalid recovery phrase (check the words and order)");
-    const m = normalizeMnemonic(mnemonic);
-    const a = { ...deriveAccount(m, 0), label: "Account 1", index: 0 } as Acct;
-    await this.sealFresh(password, { mnemonic: m, nextIndex: 1, accts: [a], active: 0 });
-    return { addr: a.addr };
-  }
-  // Import a single raw private key (NOT part of any seed phrase → no recovery phrase).
-  async importKey(priv: string, password: string): Promise<{ addr: string }> {
-    if (await this.store.get("vault")) throw new Error("wallet already exists: reset first to replace the key");
-    const a = this.acct(priv, "Account 1", { imported: true }); // fromPriv validates
-    await this.sealFresh(password, { mnemonic: null, nextIndex: 0, accts: [a], active: 0 });
-    return { addr: a.addr };
-  }
-
-  // Brute-force throttle for the password-gated paths (unlock / exportKey / exportMnemonic). PBKDF2-600k
-  // already costs ~200ms/guess; this adds an explicit lockout after 5 failures (audit BRUTE-UNLOCK). State
-  // lives in the in-RAM session store, so it survives an MV3 SW idle-restart within the session; a full SW
-  // teardown resets it, but the KDF cost and the offline-vault-brute threat are unchanged. In a non-extension
-  // context (tests / Node) `this.session` is null, so the guard is inert and never gates correct usage.
-  private async authGuardCheck(): Promise<void> {
-    const g: any = (this.session ? await this.session.get("authGuard").catch(() => null) : null) || {};
-    if (typeof g.until === "number" && Date.now() < g.until)
-      throw new Error(`too many failed attempts; try again in ${Math.ceil((g.until - Date.now()) / 1000)}s`);
-  }
-  private async authGuardRecord(ok: boolean): Promise<void> {
-    if (!this.session) return;
-    if (ok) { await this.session.del("authGuard").catch(() => { /* a count left behind only brings a later lockout sooner */ }); return; }
-    const g: any = (await this.session.get("authGuard").catch(() => null)) || { failed: 0, until: 0 };
-    g.failed = (g.failed || 0) + 1;
-    if (g.failed >= 5) g.until = Date.now() + Math.min(5 * 60_000, 5_000 * 2 ** (g.failed - 5)); // 5s,10s,20s,… cap 5min
-    await this.session.set("authGuard", g).catch(() => { /* this failure goes uncounted and the KDF cost is the only throttle; a storage error must not block the password check */ });
-  }
-  // Run a password check under the brute-force guard: fast-reject if locked out, else count the attempt
-  // (success resets, failure increments). One helper used by unlock/exportKey/exportMnemonic so the
-  // check-then-count logic lives in exactly one place (no per-call try/catch to drift out of sync).
-  private async withAuthGuard<T>(verify: () => Promise<T>): Promise<T> {
-    await this.authGuardCheck();
-    try { const r = await verify(); await this.authGuardRecord(true); return r; }
-    catch (e) { await this.authGuardRecord(false); throw e; }
-  }
-
-  // Derive the vault key under the brute-force guard, decrypt the vault, and parse the plaintext. Single
-  // opener shared by unlock / exportKey / exportMnemonic. The caller fetches `v` first (each keeps its own
-  // "no wallet" message). `raw` is the decrypted plaintext; `parsed` is the v2 multi-account doc (null for a
-  // legacy single-key vault whose plaintext IS a raw privkey); `legacyPriv` is that plaintext 0x-normalized
-  // (exportKey's legacy repair, kept here so every opener sees the same normalized legacy form). openWith
-  // throws "bad password" on a GCM-tag mismatch; INSIDE the guard, so a wrong password is counted.
-  private async openVaultDoc(v: Vault, password: string): Promise<{ key: CryptoKey; raw: string; parsed: VaultDoc | null; legacyPriv: string }> {
-    const { key, raw } = await this.withAuthGuard(async () => {
-      const key = await deriveVaultKey(password, v.salt, v.iter);
-      return { key, raw: await openWith(v, key) };
-    });
-    let parsed: VaultDoc | null = null;
-    try { const p = JSON.parse(raw); if (p && Array.isArray(p.accounts)) parsed = p; } catch { /* legacy raw-key vault */ }
-    return { key, raw, parsed, legacyPriv: raw.startsWith("0x") ? raw : "0x" + raw };
-  }
-
-  async unlock(password: string): Promise<{ addr: string }> {
-    const v: Vault | null = await this.store.get("vault");
-    if (!v) throw new Error("no wallet: create or import one first");
-    const { key, raw } = await this.openVaultDoc(v, password);
-    this.vaultKey = key; this.salt = v.salt; this.iter = v.iter;
-    await this.applyDoc(raw);
-    await this.persistVault();
-    this.touch();
-    await this.persistSession(); // remember the unlocked key in chrome.storage.session (in-RAM)
-    // Rows parked while locked are written now rather than waiting for the next write of their kind.
-    if (this.hist.pendingHist.length) await this.hist.inHistChain(() => this.hist.drainPendingHist());
-    if (this.claims.pendingSeals.length) await this.claims.persistSeal();
-    return { addr: this.must().addr };
-  }
-
-  // Populate the in-memory unlocked state from a decrypted vault doc (multi-account v2 or a legacy
-  // raw-key vault). Shared by unlock() and rehydrateSession().
-  private async applyDoc(doc: string): Promise<void> {
-    let parsed: VaultDoc | null = null;
-    try { const p = JSON.parse(doc); if (p && Array.isArray(p.accounts)) parsed = p; } catch { /* legacy */ }
-    if (parsed) {
-      // A v2 doc with an empty accounts[] (corrupt/forged vault) would otherwise set active=-1 and crash
-      // unlock on accts[-1].addr. Reject cleanly (audit KEY-7).
-      if (parsed.accounts.length === 0) throw new Error("corrupt vault (no accounts)");
-      this.mnemonic = parsed.mnemonic ?? null;
-      this.accts = parsed.accounts.map((x) => this.acct(x.priv, x.label || "Account", { index: x.index, imported: x.imported }));
-      this.active = Math.min(Math.max(0, parsed.active ?? 0), this.accts.length - 1);
-      // next free derivation index = max stored HD index + 1 (covers older v2 vaults
-      // written before nextIndex was tracked, and stays correct after removals).
-      const maxIdx = this.accts.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
-      this.nextIndex = Math.max(parsed.nextIndex ?? 0, maxIdx + 1);
-    } else {
-      // LEGACY single-key vault (plaintext was a raw privkey, pre-multi-account). No
-      // seed phrase exists for it → treat as an imported key. Migrate isolated data.
-      const a = this.acct(doc, "Account 1", { imported: true });
-      this.mnemonic = null; this.nextIndex = 0; this.accts = [a]; this.active = 0;
-      await this.migrateLegacy(a.addr);
-    }
-  }
-
-  // ── session persistence (survive MV3 service-worker idle-kills without re-prompting) ──
-  // Persist the unlocked AES key (raw) + KDF params to chrome.storage.session (in-RAM, extension-
-  // only, cleared on browser close). The at-rest vault stays AES-GCM encrypted in local storage; the
-  // session only holds the decryption key, and only until lock / idle-expiry / browser close.
-  private async persistSession(): Promise<void> {
-    if (!this.session || !this.vaultKey) return;
-    try {
-      const keyRaw = await exportKeyRaw(this.vaultKey);
-      await this.session.set("session", { keyRaw, salt: this.salt, iter: this.iter });
-      await this.session.set("sessionTs", this.lastActive);
-    } catch { /* session unavailable → in-memory-only; SW death will re-prompt (still correct) */ }
-  }
-
-  // Re-open the unlocked state after a service-worker restart, IF a session key exists and the last
-  // activity is within idleMs. Fail-closed: any error / expiry leaves the wallet locked.
-  private async rehydrateSession(): Promise<boolean> {
-    if (this.accts || !this.session) return false;
-    let s: any, ts: number | null;
-    try { s = await this.session.get("session"); ts = await this.session.get("sessionTs"); } catch { return false; }
-    if (!s?.keyRaw) { await this.clearSession(); return false; }   // also a teardown a stopped worker cut short
-    if (Date.now() - Number(ts ?? 0) > this.idleMs) { await this.clearSession(); return false; }
-    const v: Vault | null = await this.store.get("vault");
-    if (!v) { await this.clearSession(); return false; }
-    try {
-      const key = await importKeyRaw(s.keyRaw);
-      const doc = await openWith(v, key);            // re-decrypt the at-rest vault with the session key
-      this.vaultKey = key; this.salt = v.salt; this.iter = v.iter;
-      await this.applyDoc(doc);
-      this.lastActive = Number(ts ?? Date.now());
-      this.releaseHeaders();
-      return true;
-    } catch { await this.lock(); return false; }       // bad/forged session → stay locked + clear (await: wipe the key before returning)
-  }
-
-  // The end of an unlocked session (lock, and a worker's start that finds no session key, an expired one or one without
-  // its vault): the next unlock compares the hosts (rule H) and may read the rules again.
-  private async clearSession(): Promise<void> {
-    await this.hist.clearOtherClocks();   // another host's clocks kept for the reconcile (history.ts OTHER_CLOCKS_KEY)
-    if (this.session) {
-      try { await this.session.del("session"); await this.session.del("sessionTs"); } catch { /* best-effort */ }
-      await patchRuleH(this.ruleHSlot(this.session), (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null));
-    }
-    try { const g = await this.rulesGate(); if (g?.ran) await this.setRulesGate({ ...g, ran: false }); }
-    catch (e) { console.warn("[wallet] the rules read's gate not cleared:", e); }
-  }
-
-  private async migrateLegacy(addr: string) {
-    for (const [from, to] of [["txHistory", histKey(addr)], ["sealedClaims", sealKey(addr)]] as const) {
-      const old = await this.store.get(from);
-      if (old != null) { if ((await this.store.get(to)) == null) await this.store.set(to, old); await this.store.del(from); }
-    }
-    await this.store.del("addr"); // legacy single-address key
-  }
-
-  async lock(): Promise<void> {
-    this.sessionGen++;
-    this.stopSyncReads();
-    this.accts = null; this.vaultKey = null; this.salt = ""; this.iter = 0; this.mnemonic = null; this.nextIndex = 0;
-    this.servedNames.clear(); this.liftWatches.clear();
-    // W4 (AW-SEAL-LOCK-1): lock() no longer wipes the parked arrays. `pendingSeals` holds a PAID commit's
-    // reveal nonce (already vault ciphertext at the park site) and `pendingHist` holds the parked history
-    // rows behind the double-pay backstop; both are the only copy after a failed storage write, so an idle
-    // auto-lock destroyed a paid commit's only reveal secret. Neither carries key material, so surviving a
-    // lock leaks nothing. doReset() still clears both independently (its own comment calls that the belt for
-    // a park that raced lock), so reset discipline is unchanged. HONESTY: both arrays are RAM on the MV3
-    // service worker and die at SW idle kill regardless, so this buys survival across lock/unlock inside ONE
-    // service-worker lifetime, and is not durability.
-    await this.clearSession(); // wipe the in-RAM session key BEFORE returning, so "locked" can't race a still-persisted key (audit LOCK-ASYNC)
-  }
   /** chrome.storage.session `spvRuleH` (hostcheck.ts); a source writes it only while `mine` (its vault is current). */
   private ruleHSlot(session: Store, mine: () => boolean = () => true): RuleHSlot {
     return { get: () => session.get("spvRuleH"), set: (v: SpvRuleH) => (mine() ? session.set("spvRuleH", v) : Promise.resolve()) };
   }
-
-  // ── account management (require unlocked) ──────────────────────────────────
-  private mustUnlocked(): Acct[] { if (!this.accts || !this.vaultKey) throw new Error("locked"); return this.accts; }
-  accounts(): PubAcct[] { return (this.accts ?? []).map((a) => ({ addr: a.addr, label: a.label, imported: a.imported })); }
-  /** An account label as stored: trimmed, at most MAX_LABEL characters (code points), else `fallback`. */
-  static label(label: string | undefined, fallback: string): string {
-    const t = String(label ?? "").trim();
-    return t ? Array.from(t).slice(0, MAX_LABEL).join("") : fallback;
-  }
-
-  // Add an account. On an HD wallet, derive the next index from the seed phrase (so it
-  // is recoverable from the phrase alone); otherwise fall back to a fresh random key.
-  async addAccount(label?: string): Promise<{ addr: string; index: number }> {
-    const accts = this.mustUnlocked();
-    const a = this.mnemonic
-      ? { ...deriveAccount(this.mnemonic, this.nextIndex), label: Wallet.label(label, `Account ${accts.length + 1}`), index: this.nextIndex } as Acct
-      : this.acct(generate().privkey, Wallet.label(label, `Account ${accts.length + 1}`), { imported: true });
-    if (this.mnemonic) this.nextIndex += 1;
-    accts.push(a); this.active = accts.length - 1; await this.persistVault();
-    return { addr: a.addr, index: this.active };
-  }
-  async importAccount(priv: string, label?: string): Promise<{ addr: string; index: number }> {
-    const accts = this.mustUnlocked();
-    const a = this.acct(priv, Wallet.label(label, `Account ${accts.length + 1}`), { imported: true }); // fromPriv validates; raw key ⇒ not seed-recoverable
-    if (accts.some((x) => x.addr.toLowerCase() === a.addr.toLowerCase())) throw new Error("that account is already in this wallet");
-    accts.push(a); this.active = accts.length - 1; await this.persistVault();
-    return { addr: a.addr, index: this.active };
-  }
-  async switchAccount(sel: number | string): Promise<{ addr: string }> {
-    const accts = this.mustUnlocked();
-    const i = typeof sel === "number" ? sel : accts.findIndex((a) => a.addr.toLowerCase() === String(sel).toLowerCase());
-    if (i < 0 || i >= accts.length) throw new Error("no such account");
-    this.active = i; await this.persistVault();
-    const a = accts[i];
-    if (!a) throw new Error("no such account");   // removed by a concurrent removeAccount while the vault was written
-    return { addr: a.addr };
-  }
-  async renameAccount(addr: string, label: string): Promise<void> {
-    const accts = this.mustUnlocked();
-    const a = accts.find((x) => x.addr.toLowerCase() === String(addr).toLowerCase());
-    if (!a) throw new Error("no such account");
-    a.label = Wallet.label(label, a.label); await this.persistVault();
-  }
-  // Removals run one at a time: each awaits the sealed-claim write before it takes the account out, so two removals must
-  // not both pass the last-account floor before either splices (test/seal-remove-keep.test.mjs 7).
-  private removeChain: Promise<unknown> = Promise.resolve();
-  removeAccount(addr: string, password?: string): Promise<void> {
-    const run = this.removeChain.then(() => this.removeAccountNow(addr, password));
-    this.removeChain = run.catch(() => undefined);   // the chain only orders removals; the caller gets `run`'s rejection
-    return run;
-  }
-  private async removeAccountNow(addr: string, password?: string): Promise<void> {
-    const accts = this.mustUnlocked();
-    if (accts.length <= 1) throw new Error("cannot remove the last account: reset the wallet to start over");
-    let i = accts.findIndex((x) => x.addr.toLowerCase() === String(addr).toLowerCase());
-    const target = accts[i];
-    if (!target) throw new Error("no such account");
-    // A2 (Plans/68 F4): an IMPORTED raw key is NOT derivable from the recovery phrase, so removing it
-    // without a backup is PERMANENT fund loss; and it was one click. Imported removal now requires a
-    // password re-auth through the same brute-guarded gate as export (openVaultDoc; the decrypted doc
-    // is discarded, nothing is revealed). HD accounts stay one-click: they re-derive from the phrase.
-    // REMOVE_IMPORTED_REAUTH is a popup-handled sentinel (FEE_CHANGED precedent), not a dApp code:
-    // removeAccount is popup-only (never in DAPP_METHODS).
-    if (target.imported) {
-      if (!password) throw new Error("REMOVE_IMPORTED_REAUTH");
-      const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
-      await this.openVaultDoc(v, password); // throws "bad password" (and increments the guard) on failure
-      // TOCTOU: other account changes can run during the KDF await above; splicing a pre-await index once
-      // removed the WRONG account (the next imported key, silently, history wiped).
-      // Re-derive the index after the await; a target already removed by the racing call is done
-      // (idempotent), and the last-account floor is re-asserted against the CURRENT list.
-      i = accts.findIndex((x) => x.addr.toLowerCase() === String(addr).toLowerCase());
-      if (i < 0) return;
-      if (accts.length <= 1) throw new Error("cannot remove the last account: reset the wallet to start over");
-    }
-    const gone = accts[i]?.addr;
-    if (gone === undefined) throw new Error("no such account");
-    // Its unrevealed sealed claims are kept before anything else changes: a failed write throws with the account still
-    // listed, switchable and removable (test/seal-remove-keep.test.mjs 6).
-    await this.claims.keepUnrevealedOf(gone);
-    i = accts.findIndex((x) => x.addr === gone);   // re-derived after the await, as above; already removed is done
-    if (i < 0) return;
-    accts.splice(i, 1);
-    if (this.active >= accts.length) this.active = accts.length - 1;
-    else if (this.active > i) this.active -= 1;
-    // Wipe the removed account's history (its unrevealed sealed claims were kept above).
-    // P75-6: ride the chains so a parked write for this account cannot land AFTER these writes
-    // and resurrect a removed account's history; purge its parked retries too.
-    const hk2 = histKey(gone);
-    await this.hist.inHistChain(async () => { this.hist.pendingHist = this.hist.pendingHist.filter((p) => p.k !== hk2); await this.store.del(hk2); await this.hist.dropOtherClocksOf(gone); });
-    await this.persistVault();
-  }
-
-  // `active` indexes `accts` while unlocked (applyDoc clamps it; add, switch and remove keep it in range); an
-  // out-of-range slot is refused as an internal error, not reported as a lock.
-  private must(): Acct {
-    if (!this.accts) throw new Error("locked");
-    const a = this.accts[this.active];
-    if (!a) throw new Error("no active account");
-    return a;
-  }
-  private addr(): string { return this.must().addr; }
 
   // ── signing-context integrity (A1, Plans/68 FILL-RACE-1) ─────────────────────────────────────
   // Every signing method captures its key SYNCHRONOUSLY at entry; except fillOffer, whose
@@ -788,13 +443,13 @@ export class Wallet {
   // The key itself is read at the signing, from the session the spend began in: a lock or a reset since (sessionGen),
   // an unlock after it included, leaves the spend no key (test/sign-lock.test.mjs).
   private captureSigner(): SignerCtx {
-    const a = this.must(), rpc = this.rpc, gen = this.sessionGen, addr = a.addr;
-    const keyNow = () => (gen === this.sessionGen ? this.accts?.find((x) => x.addr === addr)?.privkey ?? null : null);
-    return { active: this.active, addr, spender: accountSpender(addr, keyNow, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
+    const a = this.must(), rpc = this.rpc, gen = this.vault.sessionGen, addr = a.addr;
+    const keyNow = () => (gen === this.vault.sessionGen ? this.vault.accts?.find((x) => x.addr === addr)?.privkey ?? null : null);
+    return { active: this.vault.active, addr, spender: accountSpender(addr, keyNow, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
-    const a = this.accts?.[ctx.active];
-    return this.active === ctx.active && !!a && a.addr.toLowerCase() === ctx.addr.toLowerCase();
+    const a = this.vault.accts?.[ctx.active];
+    return this.vault.active === ctx.active && !!a && a.addr.toLowerCase() === ctx.addr.toLowerCase();
   }
   // The expectSigner backstop (same WYSIWYS class): a caller that DISPLAYED a signer passes it in;
   // a mismatch at the sign tick refuses instead of silently signing with the now-active account.
@@ -824,18 +479,6 @@ export class Wallet {
     const acks: BindAck = { lookup: k.lookup === true, other: k.other === true };
     return this.bindings.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey, imported: a.imported === true || a.index == null }, acks, send === true);
   }
-  /** The vault decrypted again with the held key holds the phrase in memory and, under it, the HD account `addr`. */
-  private async vaultAgrees(addr: string): Promise<boolean> {
-    const v: Vault | null = await this.store.get("vault"), key = this.vaultKey, mine = this.mnemonic;
-    if (!v || !key || !mine) return false;
-    let doc: VaultDoc;
-    try { doc = JSON.parse(await openWith(v, key)); }
-    catch (e) { console.warn("[wallet] the vault did not open again:", e); return false; }
-    const phrase = typeof doc?.mnemonic === "string" ? doc.mnemonic : null;
-    if (!phrase || normalizeMnemonic(phrase) !== normalizeMnemonic(mine) || !Array.isArray(doc.accounts)) return false;
-    return doc.accounts.some((x) => !x.imported && Number.isSafeInteger(x.index) && deriveAccount(phrase, x.index as number).addr.toLowerCase() === addr.toLowerCase());
-  }
-
   // Timed GET against the CairnX read API. RETURNS the Response and NEVER throws on a non-2xx; every caller
   // discriminates status / parses / catches itself, so each keeps its own fail-soft (display reads) vs
   // fail-closed (fillOffer/resolveName money paths) posture exactly. A network error / timeout abort throws
@@ -1298,7 +941,7 @@ export class Wallet {
   // session pin in chrome.storage.session that lets a worker restart walk the stored suffix instead of re-verifying it,
   // and the seal key getter with the unlock signal a sealed store waits for.
   private spvOpts(signal?: AbortSignal): LiveSpvOpts {
-    const session = this.session, vault = this.vaultIdNow;
+    const session = this.session, vault = this.vault.vaultIdNow;
     return {
       rpcBase: this.rpc, headersBase: this.api,
       // H as forkrules.ts gives it for this RPC; a changed H drops the source (syncSpv, init), so a source keeps its own.
@@ -1313,9 +956,9 @@ export class Wallet {
       floor: { get: async () => Number(await this.store.get("spvNodeTipFloor")) || 0, set: (v) => this.store.set("spvNodeTipFloor", v),
         getRest: () => this.store.get("spvNodeTipFloorRest"), setRest: (r) => this.store.set("spvNodeTipFloorRest", r) },
       // The source pins and seals only under the vault it was built for: a new vault gets a new source (spvSource).
-      ...(session ? { pin: { get: () => session.get("spvPin"), set: (p: SpvPin) => (this.vaultIdNow === vault ? session.set("spvPin", p) : Promise.resolve()) } } : {}),
-      ...(session ? { ruleH: this.ruleHSlot(session, () => this.vaultIdNow === vault) } : {}),
-      sealKey: () => (this.vaultIdNow === vault ? this.sealKey() : Promise.resolve(null)),
+      ...(session ? { pin: { get: () => session.get("spvPin"), set: (p: SpvPin) => (this.vault.vaultIdNow === vault ? session.set("spvPin", p) : Promise.resolve()) } } : {}),
+      ...(session ? { ruleH: this.ruleHSlot(session, () => this.vault.vaultIdNow === vault) } : {}),
+      sealKey: () => (this.vault.vaultIdNow === vault ? this.sealKey() : Promise.resolve(null)),
       // A source dropped while parked here wakes and ends its restore without work.
       unlocked: () => (this.headersReleased || signal?.aborted ? Promise.resolve() : new Promise<void>((r) => {
         this.unlockWaiters.push(r);
@@ -1340,9 +983,9 @@ export class Wallet {
   }
   private headerSource(): Promise<SpvSource> {
     if (this.nameSpvForTest) return Promise.resolve(this.nameSpvForTest);
-    if (this._spvSrc && this.spvVault !== this.vaultIdNow) this.endpointChanged();
+    if (this._spvSrc && this.spvVault !== this.vault.vaultIdNow) this.endpointChanged();
     if (!this._spvSrc) {
-      this.spvVault = this.vaultIdNow;
+      this.spvVault = this.vault.vaultIdNow;
       this.spvStop = new AbortController();
       const built: Promise<SpvSource> = (this.spvBuildForTest ?? liveSpvSource)(this.spvOpts(this.spvStop.signal)).catch((e) => { if (this._spvSrc === built) this._spvSrc = null; throw e; });
       this._spvSrc = built;
@@ -1360,10 +1003,10 @@ export class Wallet {
   // The popup's prewarm, sent once the balance has answered: the build, then a background sync to the node tip, so a
   // lookup after it finds the headers there. Locked, the build only (the install hook's prewarm).
   syncSpv(): void {
-    if (!this.accts) return this.prewarmSpv();
+    if (!this.vault.accts) return this.prewarmSpv();
     // A lock, a reset or a server change after this call (stop aborted) ends both reads at their next step.
     const stop = this.syncStop.signal;
-    const current = () => !stop.aborted && !!this.accts && !this.wiped;
+    const current = () => !stop.aborted && !!this.vault.accts && !this.vault.wiped;
     this.ruleHRun = this.headerSource().then((s) => { if (!current()) return; s.background?.(); return s.compareHosts?.(stop); }).catch(() => { /* best-effort, as prewarmSpv */ });
     // H and K beside it, behind the gate, at the verified tip of the built light client (its restored headers need no
     // request); the gate is set only when the read goes ahead. A moved H, which refresh writes only while `stop` holds,
@@ -1386,7 +1029,7 @@ export class Wallet {
     this.keyRecordsRun = Promise.all([this.keyRecordsRun, this.forkRulesRun]).then(async () => {
       const k = this.forkRules.view(this.rpc).k, at = this.rpc;
       // A node on this computer set as the RPC is asked alone (keystate.ts): it answers for each account by its address.
-      if (current() && k !== null) await this.keyRecords.refresh((this.accts ?? []).map((a) => a.addr), k, stop, at === DEFAULT_RPC || !isLoopbackUrl(at));
+      if (current() && k !== null) await this.keyRecords.refresh((this.vault.accts ?? []).map((a) => a.addr), k, stop, at === DEFAULT_RPC || !isLoopbackUrl(at));
     }).catch((e: unknown) => console.warn("[wallet] the list of key records not read:", e));
   }
   /** The readings of the list of key records, one after another; reset waits for the one in flight, and a test for any. */
@@ -1395,7 +1038,7 @@ export class Wallet {
    *  prewarm started has ended. `h`: the height from which only that key spends them; `now`: it is reached. */
   async keysElsewhere(fresh: unknown): Promise<{ accounts: { addr: string; label: string }[]; h: number | null; now: boolean }> {
     if (fresh === true) await this.keyRecordsRun;
-    const v = this.forkRules.view(this.rpc), tip = this.spvBuilt()?.heldTip?.() ?? null, accts = this.accts ?? [];
+    const v = this.forkRules.view(this.rpc), tip = this.spvBuilt()?.heldTip?.() ?? null, accts = this.vault.accts ?? [];
     const away = new Set(this.keyRecords.elsewhere(accts.map((a) => a.addr), v.k));
     return { accounts: accts.filter((a) => away.has(a.addr)).map((a) => ({ addr: a.addr, label: a.label })), h: v.h, now: v.h !== null && tip !== null && tip + 1 >= v.h };
   }
@@ -1408,7 +1051,7 @@ export class Wallet {
    *  lock, a reset or a server change (syncStop) ends a read with nothing kept. */
   private readKeyState(addr: string, rpc = this.rpc): void {
     const a = addr.toLowerCase();
-    if (!this.accts) return;
+    if (!this.vault.accts) return;
     if (this.keyReading.has(a)) { this.keyReading.set(a, true); return; }
     this.keyReading.set(a, false);
     const once = (at: string, stop: AbortSignal) => {
@@ -1419,7 +1062,7 @@ export class Wallet {
     const first = this.syncStop.signal;
     this.keyStateRun = this.keyStateRun.then(async () => {
       await once(rpc, first);
-      while (this.keyReading.get(a) && this.accts && !this.wiped) {
+      while (this.keyReading.get(a) && this.vault.accts && !this.vault.wiped) {
         this.keyReading.set(a, false);
         await once(this.rpc, this.syncStop.signal);
       }
@@ -1586,61 +1229,24 @@ export class Wallet {
   private histKeyNow() { return histKey(this.addr()); }
   history(): Promise<any[]> { return this.hist.history(); }
 
-  // ── idle auto-lock ───────────────────────────────────────────────────────
-  private lastActive = Date.now();
-  touch() {
-    this.lastActive = Date.now();
-    // mirror the activity stamp into chrome.storage.session so the idle window is tracked across
-    // SW restarts (genuine activity extends the unlocked session; pure reads never call touch()).
-    if (this.session) this.session.set("sessionTs", this.lastActive).catch(() => { /* a missed stamp only makes a restarted worker's session expire sooner */ });
-  }
-  async autoLock(maxIdleMs: number) {
-    // CLK-1: a backward wall-clock jump (NTP/manual) leaves lastActive in the future, making
-    // now - lastActive negative forever and the vault never auto-locks. Clamp: a backward jump
-    // RESTARTS the idle window (never locks instantly, no UX regression; never extends the
-    // window beyond maxIdleMs of post-jump time).
-    if (Date.now() < this.lastActive) this.lastActive = Date.now();
-    if (this.accts && Date.now() - this.lastActive > maxIdleMs) await this.lock(); // await: the idle-lock race LOCK-ASYNC targets
-  }
-
   // ── durable off-chain content registration (account-agnostic): contentqueue.ts ──
   private addPending(content: unknown, txid: string, hk?: string): Promise<void> { return this.content.addPending(content, txid, hk); }
   flushPending(): Promise<void> { return this.content.flushPending(); }
   hasPending(): Promise<boolean> { return this.content.hasPending(); }
 
-  // Reveal the ACTIVE account's private key; requires re-entering the password.
-  async exportKey(password: string): Promise<string> {
-    const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
-    const { parsed, legacyPriv } = await this.openVaultDoc(v, password);
-    if (!parsed) return legacyPriv; // legacy single-key vault (plaintext IS the raw privkey, 0x-normalized)
-    const i = this.accts ? this.active : (parsed.active ?? 0);
-    const acct = parsed.accounts[Math.min(i, parsed.accounts.length - 1)];
-    if (!acct) throw new Error("corrupt vault (no account at its active slot)");   // an empty or forged account list
-    return acct.priv;
-  }
-
-  // Reveal the wallet's recovery phrase (the master backup); password-gated. Throws
-  // for legacy/import-only wallets that have no seed phrase.
-  async exportMnemonic(password: string): Promise<string> {
-    const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
-    const { parsed } = await this.openVaultDoc(v, password);
-    if (!parsed?.mnemonic) throw new Error("this wallet has no recovery phrase (it was created from an imported key)");
-    return parsed.mnemonic;
-  }
-
   // Wipe ALL wallet state; every account's vault, history, and sealed-claim
   // preimages; so a freshly-created wallet can't surface a prior owner's data.
   // RESET-RESURRECT (fund-safety red-team + P75-6): the wipe must not race ANY parked write. It is
   // serialized behind every write chain (vault, history, seals, the saved server); lock() above nulled
-  // this.accts, and every chained WRITE callback bails on !this.accts (history's `annotate`, which
+  // this.vault.accts, and every chained WRITE callback bails on !this.vault.accts (history's `annotate`, which
   // writes while locked, bails on `wiped`, set first below), so nothing queued after this point can
   // land, and everything queued before it settles before the deletes run. doReset() below clears the
   // parked arrays itself. (W4: lock() no longer clears them, because an idle auto-lock is
   // not a reset and destroying a PAID commit's only reveal nonce was the defect; the reset path's
   // clear was already independent, which is why the deletion did not touch this property.)
   async reset(): Promise<void> {
-    this.wiped = true;
-    this.vaultIdNow = null;
+    this.vault.wiped = true;
+    this.vault.vaultIdNow = null;
     // The header source, its hints, the session pin, the saved server and H and K belong to the wallet being reset.
     this.server = null;
     this.applyServer();
@@ -1661,9 +1267,9 @@ export class Wallet {
     await this.keyStateRun;
     await this.keyRecordsRun;
     const wipe = () => this.doReset(wallets);
-    const run = Promise.allSettled([this.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain, this.keyRecords.chain, this.bindings.chain]).then(wipe);
+    const run = Promise.allSettled([this.vault.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain, this.keyRecords.chain, this.bindings.chain]).then(wipe);
     const settled = run.then(() => undefined, () => undefined);
-    this.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled; this.keyStates.chain = settled; this.keyRecords.chain = settled; this.bindings.chain = settled;
+    this.vault.persistChain = settled; this.hist.histChain = settled; this.claims.sealChain = settled; this.serverChain = settled; this.forkRules.chain = settled; this.keyStates.chain = settled; this.keyRecords.chain = settled; this.bindings.chain = settled;
     return run;
   }
   private async doReset(wallets: PubAcct[]): Promise<void> {
