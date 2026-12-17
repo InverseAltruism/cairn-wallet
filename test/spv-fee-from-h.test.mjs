@@ -26,8 +26,8 @@
 // the name's events without their fees (withFee returning `ev`) -> 1; the fee proof over input 0's source only -> 2;
 // MUTATE_MEMO_OK_ONLY (with the reuse test), MUTATE_BLOCK_MEMO and MUTATE_STORE_BOUND -> 2; MUTATE_COMMIT_FROM_H -> 2b;
 // the size from JSON.stringify, the strip undone, MUTATE_STORE_TYPES, MUTATE_ENTRY_CAP, MUTATE_HELD_FOR_CHECK,
-// MUTATE_STORE_BYTES, MUTATE_ASKED_IN_FLIGHT, MUTATE_RESERVE_SHARED, MUTATE_FEE_INPUTS, MUTATE_FEES_KEPT and
-// MUTATE_FEES_PARTIAL -> 4.
+// MUTATE_STORE_BYTES, MUTATE_ASKED_IN_FLIGHT, MUTATE_RESERVE_SHARED, MUTATE_FEE_INPUTS, MUTATE_FEES_KEPT,
+// MUTATE_FEES_PARTIAL and MUTATE_FEES_IN_TURN -> 4.
 // Run: npx tsx test/spv-fee-from-h.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -494,6 +494,16 @@ console.log("(4) the kept sources and the shared budget:");
     const six = [await attempt(s600, singles), await attempt(s600, singles)];
     check(`records whose turn came after the reads were spent prove in the next check: 512 inputs then 1, ${two.join(", ")}; 600 single-input records, ${six.join(", ")}`,
       two.join() === "short (512 reads),proven (1 reads)" && six.join() === "short (512 reads),proven (88 reads)");
+  }
+  // Twelve proofs at once, as the closed-offer check runs them, each of a record with 512 sources of its own: they read
+  // one after the other, so each check finishes one (MUTATE_FEES_IN_TURN: they share the reads and none ever finishes).
+  {
+    const src = tinySrc(), twelve = Array.from({ length: 12 }, (_, n) => spending(tinyIds(50_000 + n * 600, 512).map((prevTxid) => ({ prevTxid, vout: 0, scriptSig: "0x" })))), done = [];
+    for (let k = 0; k < 12; k++) {
+      const reader = proofReader(src);
+      done.push((await Promise.allSettled(twelve.map((r) => provenFees([r], reader)))).filter((o) => o.status === "fulfilled").length);
+    }
+    check(`twelve proofs at once of 512 sources each: proven after each check ${done.join(", ")}`, done.join() === "1,2,3,4,5,6,7,8,9,10,11,12");
   }
   // A record once proven is not read again when its sources are pushed out of the store.
   {

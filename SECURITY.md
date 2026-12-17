@@ -819,8 +819,8 @@ server holds a payment it can submit then.
 
 The accounts upgraded elsewhere (`src/core/keyrecords.ts`). The wallet reads the network's whole list of key records
 from the main host and clarvis, so that reading names none of its addresses. Only an account the list names is then
-asked for by its address, as the key state above is: one whose key the wallet makes once after each new record, one
-upgraded elsewhere at each reading, so a server can see that the listed accounts are asked for from one connection. The
+asked for by its address, as the key state above is: one whose key the wallet makes at each reading until its record
+is 100 blocks deep, one upgraded elsewhere at each reading, so a server can see that the listed accounts are asked for from one connection. The
 line is a notice and stops nothing. One of the two servers is enough to have an account asked for; the two, which share
 an operator, can hide a record together, and then the account reads as not upgraded until a payment is refused.
 
@@ -854,7 +854,7 @@ a check reads at most 512 source transactions for fees, and the sources read are
 form, within 2,048 sources and 32 MiB (about 460 sources of 512 inputs and 512 outputs), so the next check continues where one that
 ran out stopped. One check fee-proves records spending at most 2,048 inputs in all. A fee once proven is kept by the
 record's txid, and a transaction spends at most 512 coins, no more than one check reads sources for, so every check
-finishes at least one record more: no number of large records stops the proof for good. Sources and fees are kept in
+finishes at least one record more: large records, up to the 256 a name may have, delay the proof and do not stop it. Sources and fees are kept in
 the memory of the wallet's background process, which a restart of it empties.
 
 From H, a name whose records need more source reads than one check makes, or spend more than 2,048 inputs, is
@@ -886,12 +886,14 @@ take "verified" away but not make another address verified (test/name-above-tip.
 Anyone on the chain can do the same from H without a server, only with records that apply, and no coin is at risk. A
 stranger's attest naming an offer or its reservation is refused whatever it paid and costs the check its block and one
 coin read (test/fill-holds-v29.test.mjs). A reservation before the buyer's does decide, also one that paid under the
-minimum and holds nothing, for its fee has to be read to know that; a node takes one of 512 inputs for about 0.007 CSD.
+minimum and holds nothing, for its fee has to be read to know that; a node takes one of 512 inputs for 0.003 to 0.007
+CSD.
 The same goes for the bulk cancels the offer's own seller sends during the buyer's hold, which cancel nothing then.
 Such records delay the buy: the check answers "try again" and gets one to four of them further at each attempt, so a
-person who sends many can make a buyer try many times within the 223 blocks of the hold, at about 0.007 CSD for each
-further attempt. The same goes for a name: renewals of a live lease, accepted from anyone, and reservations that ran
-out before somebody registered it. A restart of the wallet's background process starts the count again.
+person who sends many can make a buyer try many times within the hold (at most 90 blocks), at that price for each
+further attempt. A name is delayed the same way at a higher price: by renewals of a live lease, accepted from anyone,
+for the name's fee each, and by reservations that ran out before somebody registered it, for 0.5 CSD each; 128 of
+these fill the 256 records a name may have, and the name then stays unverified. A restart of the wallet's background process starts the count again.
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

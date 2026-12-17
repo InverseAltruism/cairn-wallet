@@ -145,6 +145,8 @@ export interface ProofReader extends PrevoutReader {
   reserve(ids: readonly string[]): { take: string[]; short: number };
   /** Counts `n` more inputs to fee-hash when they fit the check's MAX_FEE_INPUTS; false when they do not. */
   hashInputs(n: number): boolean;
+  /** Runs `read` after those handed here before it. */
+  inTurn<R>(read: () => Promise<R>): Promise<R>;
   /** The store's proven fees (Store `fees`). */
   readonly fees: Map<string, string>;
 }
@@ -209,11 +211,29 @@ export function proofReader<T extends PrevoutReader>(src: T): T & ProofReader {
     hashed += n;
     return true;
   };
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <R>(run: () => Promise<R>): Promise<R> => { const mineNow = last.then(run); last = mineNow.catch(() => undefined); return mineNow; };
   // The source's other members (prepare, blockAt, its hosts) are its own, reached through the prototype.
   return Object.create(src, {
     pqHeight: { value: sourceH(src) }, prevoutTx: { value: read }, feeSource: { value: read }, held: { value: held }, reserve: { value: reserve },
-    hashInputs: { value: hashInputs }, fees: { value: kept.fees },
+    hashInputs: { value: hashInputs }, inTurn: { value: inTurn }, fees: { value: kept.fees },
   }) as T & ProofReader;
+}
+
+/** Reads `want` into the check FEE_CHUNK at a time; what stopped it when a read failed or the check's reads are spent.
+ *  The reads are reserved at each chunk's start, synchronously, so calls that run at once cannot pass the budget
+ *  together and one that stops on a failed read has spent nothing on chunks it did not read. */
+async function readSources(want: readonly string[], proof: ProofReader): Promise<FeeUnproven | undefined> {
+  for (let i = 0; i < want.length; i += FEE_CHUNK) {
+    const { take, short } = proof.reserve(want.slice(i, i + FEE_CHUNK).filter((id) => !proof.held(id))); // MUTATE_RESERVE_PER_CHUNK
+    const got = await Promise.all(take.map((id) => proof.feeSource(id).then(
+      (tx) => (tx ? undefined : new FeeUnproven(`no host served the source ${id}`)),
+      (e: unknown) => (e instanceof FeeUnproven ? e : new FeeUnproven(`the source ${id} could not be read (${(e as Error)?.message ?? e})`)))));
+    const failed = got.find((e) => e !== undefined);
+    if (failed) return failed;
+    if (short > 0) return new FeeUnproven(`the fees need ${short + Math.max(0, want.length - i - FEE_CHUNK)} more source transactions than this check reads (${MAX_FEE_SOURCES}); the next check continues`, false);
+  }
+  return undefined;
 }
 
 /**
@@ -223,8 +243,9 @@ export function proofReader<T extends PrevoutReader>(src: T): T & ProofReader {
  * reads no fee, with no read. A fee proven is kept by the record's txid for later checks. A check that runs out of
  * reads or of inputs to hash keeps the fees it finished and throws FeeUnproven, as does one that could not read a
  * source. A transaction spends at most MAX_TX_INPUTS coins (a node rule), no more than a whole check reads
- * (MAX_FEE_SOURCES), so each check finishes at least one record more and large records delay an answer and cannot stop
- * it (test/spv-fee-from-h.test.mjs).
+ * (MAX_FEE_SOURCES), and of proofs that run at once those of more than one chunk read one after the other, so each
+ * check finishes at least one record more and large records delay an answer and cannot stop it
+ * (test/spv-fee-from-h.test.mjs).
  */
 export async function provenFees(records: readonly { tx: Tx; height: number }[], proof: ProofReader): Promise<(string | undefined)[]> {
   const h = proof.pqHeight, { fees } = proof;
@@ -237,19 +258,9 @@ export async function provenFees(records: readonly { tx: Tx; height: number }[],
     if (fee === undefined) open.set(id, { tx, from: (tx.inputs ?? []).map((x) => String(x.prevTxid).toLowerCase()) });
     else { fees.delete(id); fees.set(id, fee); }
   });
-  // Every needed source kept goes into the check before any read, so reading the others cannot drop it. The budget is
-  // reserved at each chunk's start, synchronously, so calls that run at once cannot pass it together and a check that
-  // stops on a failed read has spent nothing on chunks it did not read.
+  // Every needed source kept goes into the check before any read, so reading the others cannot drop it.
   const want = [...new Set([...open.values()].flatMap(({ from }) => from))].filter((id) => !proof.held(id));
-  let stop: FeeUnproven | undefined;
-  for (let i = 0; i < want.length && !stop; i += FEE_CHUNK) {
-    const { take, short } = proof.reserve(want.slice(i, i + FEE_CHUNK).filter((id) => !proof.held(id))); // MUTATE_RESERVE_PER_CHUNK
-    const got = await Promise.all(take.map((id) => proof.feeSource(id).then(
-      (tx) => (tx ? undefined : new FeeUnproven(`no host served the source ${id}`)),
-      (e: unknown) => (e instanceof FeeUnproven ? e : new FeeUnproven(`the source ${id} could not be read (${(e as Error)?.message ?? e})`)))));
-    stop = got.find((e) => e !== undefined)
-      ?? (short > 0 ? new FeeUnproven(`the fees need ${short + Math.max(0, want.length - i - FEE_CHUNK)} more source transactions than this check reads (${MAX_FEE_SOURCES}); the next check continues`, false) : undefined);
-  }
+  let stop = await (want.length > FEE_CHUNK ? proof.inTurn(() => readSources(want, proof)) : readSources(want, proof)); // MUTATE_FEES_IN_TURN
   for (const [id, { tx, from }] of open) {
     const sources = from.flatMap((t) => proof.held(t) ?? []);
     // Counted when hashed, so a lookup's retries are not charged for an attempt that hashed nothing.
