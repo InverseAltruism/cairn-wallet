@@ -43,14 +43,6 @@
   offer's window needs. Before, it gave every name the lease a name registered before v1.5 has by default, which ends
   at epoch 9,826, so the proof refused an honest offer of a renewed name, and from block 294,809 it would have refused
   every new name offer.
-- "Sign again" reads the history again just before it signs: a payment made again by hand while it read its coins
-  ends it with nothing signed, and a later payment, or one by hand still being sent, to a recipient of the kept payment
-  asks first. New line [AGAIN_PAID] "You have sent another payment to this recipient since, so both may arrive. Sign this
-  one again anyway?" with "Sign again anyway" and "Cancel" (draft for the owner's sign-off). The other way, a payment,
-  or a page's payment, begun while the copy was being sent to one of its recipients asks first too (`COPY_SIGNED`):
-  new line [AGAIN_SENT] "A payment to this recipient was just signed again, so both may arrive. Send this one
-  anyway?" with "Send anyway" and "Cancel" (draft for the owner's sign-off). Before, a payment made by hand during the
-  click, or begun while the copy was being sent, and the copy could both be mined.
 - The check that makes the new key twice compares the two secrets as bytes, which are zeroed after it; before, it
   compared hex strings of them, which cannot be zeroed.
 - From the fork height a block reward needs 100 confirmations also when the server's coin list does not mark it as
@@ -243,16 +235,6 @@
   refused (`INSUFFICIENT`); a merge whose coins on the first server fall short of it is made from the other server. The send review and the approval window say "From the upgrade, change under 0.0011 CSD is
   added to the fee." once a height is named, and the history row records the fee signed. Below H every transaction is
   built as before.
-- A payment signed in the form before H for one of the last 30 blocks below it, which the network has not mined when
-  it reaches H, is offered on the main screen for about a day (720 blocks): "This payment was not mined before the
-  upgrade. Sign the same payment again with your new key?" ("Sign the same payment again?" for an account with no new
-  key) with every recipient in full, each amount and the fee, and "Sign again". The copy spends exactly the same
-  coins, so at most one of the two can be mined; with no change moved it is the same transaction in the new form. A
-  new code, `SIGN_AGAIN_REFUSED`, refuses it when the network's height is below the upgrade or cannot be read, or once
-  a coin is spent. The offer ends once the copy is sent, once a refusal comes from the payment itself (its coins,
-  outputs or fee), once a later payment pays the same recipients the same amounts, and once the network is 720 blocks
-  past the upgrade, which "Sign again" also refuses (`SIGN_AGAIN_REFUSED` with the reason `LATE`). Popup-only. The offer is a record in
-  the wallet's own storage; `SECURITY.md` states what that allows and what limits it.
 - The vendored csd-sdk bundle takes csd-tx 0.1.29 and with it the change and output-floor rules from H
   (`LEAST_CHANGE`, `settleChange`, `soleOutputFloor`) and csd-codec's `MIN_OUTPUT_VALUE` and `rulesFeeFloor`. Nothing
   else in the bundle changes; with no fork height named nothing changes in what the wallet signs.

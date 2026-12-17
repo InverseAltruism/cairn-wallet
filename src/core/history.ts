@@ -15,37 +15,6 @@ export const histKey = (addr: string) => "txHistory:" + addr;
 // mined; past this an unlisted fill no longer refuses the next one, so a fill that never landed cannot block the offer
 // for good.
 export const OWN_FILL_INDEX_WAIT_MS = 30 * 60_000;
-/** The outputs a send row paid, as a sorted key ("to:value" per output): its `outputs` (a payment to several
- *  recipients, Wallet.sendMany), else its one recipient and amount; null for a row that names neither. */
-function paidKey(outs: readonly { to?: unknown; value?: unknown }[] | null): string | null {
-  if (!outs || !outs.length) return null;
-  return outs.map((o) => `${String(o?.to).toLowerCase()}:${Number(o?.value)}`).sort().join(",");
-}
-const paidOf = (x: any): string | null =>
-  paidKey(Array.isArray(x?.outputs) ? x.outputs : /^0x[0-9a-fA-F]{40}$/.test(String(x?.to)) ? [{ to: x.to, value: x.amount }] : null);
-/** Whether a send listed before the kept row `kept` in `rows` (a history, newest first; `kept` one of its rows; node.ts
- *  Again) pays the same outputs, every recipient with the same amount: the payment was made again by hand, so the kept
- *  one is no longer offered to be signed again (Wallet.notMinedBeforeH, signAgain). */
-export function sentAgainAfter(rows: readonly any[], kept: any): boolean {
-  const want = paidKey(Array.isArray(kept?.again?.outputs) ? kept.again.outputs : null), i = rows.indexOf(kept);
-  if (want === null) return false;
-  return rows.slice(0, Math.max(0, i)).some((x) => x?.type === "send" && x.txid !== kept?.txid && paidOf(x) === want);
-}
-/** The recipients (lower case) a send row pays: its `outputs`, else its one recipient. Only a string is read: a page's
- *  recipient that is not one is the engine's to refuse, never a throw here (test/request-shape-prequeue.test.mjs). */
-export const recipientsOf = (outs: readonly { to?: unknown }[] | null | undefined): Set<string> =>
-  new Set((Array.isArray(outs) ? outs : []).flatMap((o) => (typeof o?.to === "string" ? [o.to.toLowerCase()] : [])));
-const rowRecipients = (x: any): Set<string> => recipientsOf(Array.isArray(x?.outputs) ? x.outputs : [{ to: x?.to }]);
-/** Whether a send listed before the kept row `kept` in `rows` (newest first) pays a recipient the kept payment pays: a
- *  payment made by hand that may overlap it. Rows kept to be signed again themselves, and copies signed again
- *  (`signedAgain` on their row), are not counted. */
-export function paidToAfter(rows: readonly any[], kept: any): boolean {
-  const to = recipientsOf(Array.isArray(kept?.again?.outputs) ? kept.again.outputs : null), i = rows.indexOf(kept);
-  if (!to.size) return false;
-  const copies = new Set(rows.map((x) => String(x?.signedAgain ?? "").toLowerCase()).filter(Boolean));
-  return rows.slice(0, Math.max(0, i)).some((x) => x?.type === "send" && x.txid !== kept?.txid && !x.again && !copies.has(String(x.txid).toLowerCase())
-    && [...rowRecipients(x)].some((a) => to.has(a)));
-}
 // When this wallet last submitted a row's transaction: its first record (`ts`) or a later submit of the same txid
 // (`resent`). Only recentFillsOf reads it; `ts` stays the first record's time.
 const lastSent = (x: any): number => Math.max(Number(x?.ts) || 0, Number(x?.resent) || 0);
@@ -182,12 +151,12 @@ export class TxHistory {
   // removeAccount: the reset discipline is exactly "clear the array".
   pendingHist: { k: string; entry: Record<string, unknown> }[] = [];
 
-  async maybeRecord(k: string, r: { ok?: boolean; txid?: string; code?: string; spentTxids?: string[]; inputs?: string[]; mainHolds?: boolean; fee?: number; again?: node.Again }, meta: Record<string, unknown>) {
+  async maybeRecord(k: string, r: { ok?: boolean; txid?: string; code?: string; spentTxids?: string[]; inputs?: string[]; mainHolds?: boolean; fee?: number }, meta: Record<string, unknown>) {
     // PCD-2: every branch below is non-rejecting (chained + guarded), so an awaiting flow can never report a succeeded broadcast as a failure.
     // Rows pendingMerge may settle keep a few input outpoints for its "gone" verdict.
     const inputs = Array.isArray(r?.inputs) && r.inputs.length ? { inputs: r.inputs.slice(0, INCLUSION_INPUTS_KEPT) } : {};
-    // The fee signed where it is not the fee asked, and a payment kept to be signed again from H (node.ts SubmitResult).
-    meta = { ...meta, ...(Number.isSafeInteger(r?.fee) ? { fee: r.fee } : {}), ...(r?.again ? { again: r.again } : {}) };
+    // The fee signed where it is not the fee asked (node.ts SubmitResult).
+    meta = { ...meta, ...(Number.isSafeInteger(r?.fee) ? { fee: r.fee } : {}) };
     // Only the main host holding it clears or spares the maybe mark (node.ts mainHolds: its own "accepted" or "already
     // present", at the result or later). Sent while it does not (only the second host took it): recorded maybe, so the
     // reconcile tracks it and an unmined row says to check before sending again; the main host's later answer clears

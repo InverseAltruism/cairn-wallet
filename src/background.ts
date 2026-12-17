@@ -2,7 +2,7 @@
 // Handles popup messages (full control) and dApp messages relayed by the content
 // script. dApp WRITE/identity requests require the wallet to be unlocked AND an
 // explicit user approval via the popup (pending-request queue).
-import { Wallet, AUTO_LOCK_MS, COPY_SPENDS, HELD_SPENDS } from "./core/wallet.js";
+import { Wallet, AUTO_LOCK_MS, HELD_SPENDS } from "./core/wallet.js";
 import { chromeStore, chromeSessionStore } from "./core/storage.js";
 import { PortRegistry } from "./core/events.js";
 import { APPROVE_REARM, APPROVE_WINDOW } from "./approve-window.js";
@@ -203,17 +203,12 @@ async function emitConnected(event: string, data: unknown): Promise<void> {
 
 async function runPopupMethod(method: string, args: any[]): Promise<any> {
   switch (method) {
-    // The user's "Send anyway" after HEIGHT_UNCONFIRMED or COPY_SIGNED (popup-bridge.ts call): the same spend, started
-    // with that choice; a spend asked both is started through both.
+    // The user's "Send anyway" after HEIGHT_UNCONFIRMED (popup-bridge.ts call): the same spend, started
+    // with that choice.
     case "heldHeight": {
       const m = String(args[0]);
-      if (!HELD_SPENDS.has(m) && m !== "pastCopy") throw new Error(`not a spend: ${m}`);
+      if (!HELD_SPENDS.has(m)) throw new Error(`not a spend: ${m}`);
       return wallet.spendByHeldHeight(() => runPopupMethod(m, args.slice(1)));
-    }
-    case "pastCopy": {
-      const m = String(args[0]);
-      if (!COPY_SPENDS.has(m) && m !== "heldHeight") throw new Error(`not a send: ${m}`);
-      return wallet.sendPastCopy(() => runPopupMethod(m, args.slice(1)));
     }
     case "status": return wallet.status();
     case "create": return wallet.create(args[0]);
@@ -246,8 +241,6 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "keysElsewhere": return wallet.keysElsewhere(args[0]);
     case "consolidatePreview": return wallet.consolidatePreview(args[0], args[1] === true); // args[1]: the merge sheet's read (node.ts)
     case "maxSendable": return wallet.maxSendable(args[0]); // the send sheet's Max (popup-only; verifies coins, signs nothing)
-    case "notMinedBeforeH": return wallet.notMinedBeforeH(); // payments to sign again from H (popup-only; reads, signs nothing)
-    case "signAgain": return wallet.signAgain(args[0], args[1]); // popup-only: signs again, from H, a payment notMinedBeforeH offered; args[1] the user's "Sign again anyway"
     case "rewardsWaiting": return wallet.rewardsWaiting(args[0], args[1]); // the line under the balance for rewards that cannot be spent yet; READ_ONLY
     case "pendingMerge": return wallet.pendingMerge(args[0], args[1], args[2]); // merge-in-flight probe (feeds the popup pending line); writes only its own bookkeeping latches; in READ_ONLY_METHODS because it must never extend the idle lock
     case "cairnPost": return wallet.cairnPost(args[0]);
@@ -311,7 +304,7 @@ const thrownCode = (e: unknown): string => ((e as { message?: unknown })?.messag
 function pageResult(r: any): any {
   if (!r || typeof r !== "object" || Array.isArray(r)) return r;
   const out = { ...r };
-  delete out.spentTxids; delete out.inputs; delete out.secondSource; delete out.hosts; delete out.mainHolds; delete out.again; delete out.fee;
+  delete out.spentTxids; delete out.inputs; delete out.secondSource; delete out.hosts; delete out.mainHolds; delete out.fee;
   return out;
 }
 // The approval window's "Sign anyway" acknowledgement after RESERVATION_UNCONFIRMED: honoured only for this
@@ -334,11 +327,6 @@ function revealAckFor(id: string, ack: unknown, txid: string): boolean {
 function heldAckFor(id: string, ack: unknown): boolean {
   const a = ack as { requestId?: unknown; heldHeight?: unknown } | null;
   return !!a && typeof a === "object" && a.requestId === id && a.heldHeight === true;
-}
-// The approval window's "Send anyway" after COPY_SIGNED: honoured only for this request id, as heldAckFor.
-function copyAckFor(id: string, ack: unknown): boolean {
-  const a = ack as { requestId?: unknown; copySigned?: unknown } | null;
-  return !!a && typeof a === "object" && a.requestId === id && a.copySigned === true;
 }
 // Put a request back at the head of the queue, where it was when the window approved it. It does not re-check the
 // queue caps: requests that arrived while it was in flight stay queued, so a site can sit one above its cap per
@@ -372,12 +360,9 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
   // `secondSource` is read from the wallet's result before pageResult strips it, and goes to the window only. A refusal's
   // `reason` and `feeCap` go to the window as its code does: its outcome line is chosen by them (sentences.ts sentenceKeyOf);
   // `status`, a content server's HTTP status, goes under a refused reveal's Details.
-  // A spend started with the window's "Send anyway" when this click carries it (heldAckFor, copyAckFor), else as it is.
-  const held = approve && heldAckFor(id, ack), pastCopy = approve && copyAckFor(id, ack);
-  const spend = <T,>(run: () => Promise<T>): Promise<T> => {
-    const start = pastCopy ? () => wallet.sendPastCopy(run) : run;
-    return held ? wallet.spendByHeldHeight(start) : start();
-  };
+  // A spend started with the window's "Send anyway" when this click carries it (heldAckFor), else as it is.
+  const held = approve && heldAckFor(id, ack);
+  const spend = <T,>(run: () => Promise<T>): Promise<T> => (held ? wallet.spendByHeldHeight(run) : run());
   const finish = (out: { ok: boolean; result?: any; error?: string; code?: string }, secondSource?: unknown): ResolveOutcome => {
     p.resolve(out);
     if (approve) recordApproved(p.origin, approvedUnder);   // after the page's answer; never awaited
@@ -467,7 +452,7 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
     }
     else throw new Error("unsupported dApp method: " + p.method);
     // Nothing was signed: the request goes back to the window for its "Send anyway", unless the window has closed.
-    if (result?.code === "HEIGHT_UNCONFIRMED" || result?.code === "COPY_SIGNED") {
+    if (result?.code === "HEIGHT_UNCONFIRMED") {
       if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
       requeueFront(id, p);
       return { done: false, ok: false, code: result.code, error: result.error };
@@ -487,7 +472,7 @@ const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd"
 // defeating the 15-min idle lock (WL-1/R19). Genuine user actions (unlock/send/propose/…)
 // still touch(). The DENY-list is intentionally conservative; anything NOT listed here
 // (i.e. any write/sign/settings method) keeps extending the unlock as before.
-const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "notMinedBeforeH", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere"]);
+const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere"]);
 
 // dApp request → queue for approval and pop a MetaMask-style approval window.
 let approveWinId: number | null = null; // track the approval popup so we can raise it for queued requests

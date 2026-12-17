@@ -527,23 +527,8 @@ tx, in this order:
    merged coin under `soleOutputFloor`; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the
    signed bytes before anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs).
    At every height a transaction with no asked output selects for the fee plus `soleOutputFloor` (1 below H), its
-   change being its one output. A plain payment
-   signed in the form before H for one of the last `AGAIN_KEEP_BLOCKS` (30) blocks below H keeps its coins, outputs
-   and fee on its history row (`again`); once the tip reaches H and the main host does not hold it, the popup offers
-   to sign it again (`Wallet.notMinedBeforeH`, `node.ts` `signAgain`, every recipient in full), which spends exactly
-   those coins and refuses `SIGN_AGAIN_REFUSED` otherwise, so the two copies cannot both be mined. The row stops
-   being kept when it is mined, when a copy may have reached a host, when a refusal comes from the payment itself
-   (`againEnds`: its coins, outputs or fee, or the tip at H + `AGAIN_OFFER_BLOCKS`, 720, checked by `signAgain` too),
-   when a later send pays the same outputs, every recipient with the same amount (`history.ts` `sentAgainAfter`; a
-   send to several recipients keeps them on its row), and for every kept row once the tip reaches H + 720
-   (test/sign-again.test.mjs). The history is read again just before the copy is signed (`beforeSign`): a payment
-   made again by hand meanwhile refuses it, and a later payment, or one by hand still being sent (another copy being
-   sent is not counted), to a recipient of the kept one is the caution `SIGN_AGAIN_REFUSED` `PAID_SIMILAR` ([AGAIN_PAID]), which the user's "Sign again anyway" passes
-   (`history.ts` `paidToAfter`, `Wallet` `sending`, test/sign-again-race.test.mjs). The other way, a send or a page's
-   send asks the same set just before it signs: a copy signed since it began, to one of its recipients, and not yet
-   recorded when it began, is the caution `COPY_SIGNED` ([AGAIN_SENT]), which "Send anyway" passes (the popup's
-   `pastCopy`, the approval window's `copySigned` acknowledgement, `Wallet.sendPastCopy`); a send the copy's own
-   caution covered, one under way when "Sign again" was clicked, is not asked again (test/copy-caution.test.mjs). From H a merge holds its one output to `soleOutputFloor` in `mergeOnHost`, so a host
+   change being its one output.
+   From H a merge holds its one output to `soleOutputFloor` in `mergeOnHost`, so a host
    whose coins leave less after the fee counts as short and the merge is made from the other host
    (test/merge-floor-hosts.test.mjs). Then `signAndSubmit`: one signing, the bytes to every host of the RPC at once (`hosts.ts` `submitEach`), each answer
    read by `submitverdict.ts` `classifyAnswer` (accepted, duplicate, refused with a `reason`, unclear; a node's `code`,

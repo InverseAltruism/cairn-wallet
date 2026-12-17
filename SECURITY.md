@@ -51,15 +51,6 @@ under the next vault's key and no session pin. Whoever holds the unlocked vault 
 in session storage while unlocked) can seal headers of their choice that a later restore trusts;
 that party can already spend.
 
-From a fork height that is named, history rows can be signing input: a payment signed for one of the last 30
-blocks before the upgrade and not mined before it is kept on its row, its coins, recipients and fee, so that the
-main screen can offer to sign it again. That record is read from the wallet's own storage, so whoever can write the
-browser profile can plant one and have the wallet offer it. It is accepted under the same rule as the rest of the
-profile: such a party controls the computer the wallet runs on. The wallet itself keeps only a payment signed for
-those 30 blocks; a planted record is not held to them. What limits a planted record: the offer ends about a day (720
-blocks) after the upgrade, where "Sign again" also refuses, the offer shows every recipient in full with its amount
-and the fee, and nothing is signed without the user's click on "Sign again".
-
 ## What the wallet trusts the RPC for
 
 Signing is local and the RPC can never alter what you sign, but the wallet does trust the
