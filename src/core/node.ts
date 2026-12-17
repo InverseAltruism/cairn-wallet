@@ -404,7 +404,7 @@ async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefus
   if (held) return held;
   // Before the spender derives any key (signer.ts signableLocktime; signTx checks it again).
   if (!signableLocktime(tx, own)) return { ok: false, ...SIGN_FAILED, sighashMatch: false };
-  const signing = "code" in at ? at : spender.signing(at);
+  const signing = "code" in at ? at : await spender.signing(at);
   if ("code" in signing) return { ok: false, ...signing, sighashMatch: false };
   const r = await signAndSubmit(rpc, tx, signing, fee, own);
   if (r.reason === "OLD_KEY") spender.keyRefused?.();

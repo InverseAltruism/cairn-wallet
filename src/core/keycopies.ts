@@ -6,11 +6,12 @@ import type { Store } from "./storage.js";
 import { emptyKeys, joinKeys, keysText, readKeys, type WalletKeys } from "./walletkeys.js";
 
 export const WALLET_KEYS_KEY = "walletKeys";
+const UNREAD = "the wallet's storage could not be read; restart the browser and try again";
 /** The vault's key with the salt and iteration count it was derived with; the salt also says whose copy it is. */
 export interface VaultSeal { key: CryptoKey; salt: string; iter: number }
 
-/** What the copies gave. `whole`: every copy was read, or holds nothing that could be; only then are new words made.
- *  `damaged`: a copy of this vault is there, no key opens it, and no other copy opened. */
+/** What the copies gave. `whole`: every copy was read, or holds nothing that ever could be; only then are new words made.
+ *  `damaged`, which `whole` does not rule out: a copy of this vault is there, no key opens it, and no other copy opened. */
 export interface LoadedKeys { keys: WalletKeys; whole: boolean; damaged: boolean }
 /** One copy: its document; "none": nothing of this vault that can ever be opened, so it may be written over; "broken":
  *  the same, though this vault wrote it; "unread": it could not be read now, or a newer release wrote it. */
@@ -60,11 +61,17 @@ export class KeyCopies {
     if (typeof back !== "object" || keysText(back) !== keysText(keys)) throw new Error("the new keys were not stored as written"); // MUTATE_NO_READ_BACK
   }
 
-  /** Writes `keys` to every copy, the one forced to the disk first, each read back; answers with what was written.
+  /** Throws unless every copy was read: a copy that was not may hold what the others lack, and would bring back whatever
+   *  is taken out of them. */
+  allRead(): void { if (this.unread.size > 0) throw new Error(UNREAD); } // MUTATE_REMOVE_UNREAD
+
+  /** Writes `keys` to every copy, the one forced to the disk first, each read back; answers with what was written. A
+   *  document this release could not read back is refused before any copy is touched.
    *  `every`: refused unless every copy can be written, for words no one has seen yet; else a copy that cannot be read
    *  now is left as it is and the rest are written. What an unread copy turns out to hold is joined in. A failed write
    *  throws; the copies written before it keep what they got, which a later join only adds to. */
   async save(keys: WalletKeys, seal: VaultSeal, every = false): Promise<WalletKeys> {
+    if (!readKeys(JSON.parse(JSON.stringify(keys)))) throw new Error("the new keys were not stored: they are not in a form the wallet reads"); // MUTATE_UNCHECKED_SAVE
     let next = keys;
     for (const s of [...this.unread]) {
       const c = await this.read(s, seal);
@@ -73,7 +80,7 @@ export class KeyCopies {
       if (typeof c === "object") next = joinKeys(next, c);
     }
     const open = this.stores.filter((s) => !this.unread.has(s));
-    if (!open.length || (every && this.unread.size > 0)) throw new Error("the wallet's storage could not be read; restart the browser and try again"); // MUTATE_EVERY
+    if (!open.length || (every && this.unread.size > 0)) throw new Error(UNREAD); // MUTATE_EVERY
     for (const s of open) await this.write(s, next, seal);
     return next;
   }

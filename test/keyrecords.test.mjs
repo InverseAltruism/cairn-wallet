@@ -22,7 +22,7 @@ import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { KeyRecordWatch, KEY_RECORDS_KEY, LIST_GAP_MS, LIST_MARGIN, LIST_PAGE, readRecordList, recordPageOf } from "../src/core/keyrecords.ts";
 import { Wallet } from "../src/core/wallet.ts";
-import { canMakeKey } from "../src/core/signer.ts";
+import { NewKeyFinder } from "../src/core/newkeys.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 import { A1, A2 } from "../src/core/sources.ts";
@@ -107,8 +107,8 @@ console.log("(3) the watch:");
   await run(); check("within ten minutes nothing is asked", asked.length === 0);
   now += LIST_GAP_MS; tip += 500; lists[A1.origin].push(row(me, tip - 3, 1, MINE)); keys[me] = MINE;
   await run();
-  check(`later: from ${LIST_MARGIN} below the last end; its own key is not "elsewhere", and the known one is not searched again (${held.join()})`,
-    asked.some((u) => u.includes(`&after=${K + 1_000 - LIST_MARGIN - 1}:`)) && !asked.some((u) => u.includes(`&after=${K - 1}:`)) && w.elsewhere([me, other], K).join() === other && held.join() === me);
+  check(`later: from ${LIST_MARGIN} below the last end; its own key is not "elsewhere", and whether the wallet now makes the known one is asked again (${held.join()})`,
+    asked.some((u) => u.includes(`&after=${K + 1_000 - LIST_MARGIN - 1}:`)) && !asked.some((u) => u.includes(`&after=${K - 1}:`)) && w.elsewhere([me, other], K).join() === other && [...held].sort().join() === [me, other].sort().join());
   now += LIST_GAP_MS; tip += 500; await run(); now += LIST_GAP_MS; await run();
   check(`with no record since, its own account is asked for no more, the one upgraded elsewhere is (${keyAsked.join()})`, keyAsked.join() === other && w.elsewhere([me, other], K).join() === other);
   keys[third] = THEIRS; lists[A2.origin].push(row(third, K + 11, 1, THEIRS));
@@ -143,7 +143,7 @@ console.log("(3) the watch:");
   const locked = await two({ rows: [row(me, K + 5, 1, THEIRS)] }); locked.own = undefined;
   const then = await locked.run(); locked.own = false;
   check("a search that could not be made says nothing, and is made the next time", then === 0 && (await locked.run()) === 1);
-  check("a wallet that is locked cannot tell whose the key is", (await canMakeKey(() => null, me, THEIRS, signal)) === undefined);
+  check("a wallet that is locked cannot tell whose the key is", (await new NewKeyFinder(() => null, () => undefined).holds(me, THEIRS, signal)) === undefined);
   const moved = await two({ rows: [row(me, K + 5, 1, MINE)] }); moved.key = MINE; moved.own = true;
   const ours = await moved.run(); moved.key = THEIRS; moved.own = false; moved.l[A2.origin].push(row(me, K + 990, 1, THEIRS)); moved.now += LIST_GAP_MS;
   check("its own key changed for another later: named", ours === 0 && (await moved.run()) === 1);
@@ -210,8 +210,7 @@ try {
   const bare = new Wallet(memoryStore(), memoryStore()); bare.nameSpvForTest = { heldTip: () => K + 20 }; await bare.init();
   const only = (await bare.importKey("0x" + "43".repeat(32), PW)).addr; keys[only.toLowerCase()] = h32(0x55);
   check("a wallet of one private key, upgraded elsewhere: named", (await read(bare)).accounts.map((a) => a.addr).join() === only);
-  const third = commitmentAt(first.toLowerCase(), 3);
-  check("the key of generation 3 is found, one the phrase does not make is not", (await canMakeKey(() => seedOf(PHRASE), first.toLowerCase(), third, new AbortController().signal)) === true
-    && (await canMakeKey(() => seedOf(PHRASE), first.toLowerCase(), h32(0x56), new AbortController().signal)) === false);
+  const third = commitmentAt(first.toLowerCase(), 3), finder = new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [], made: {} }), () => undefined);
+  check("the key of generation 3 is found, one the phrase does not make is not", (await finder.holds(first, third)) === true && (await finder.holds(first, h32(0x56))) === false);
 } finally { globalThis.fetch = origFetch; }
 done("keyrecords");

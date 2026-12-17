@@ -167,7 +167,12 @@ test/provider-discovery.test.mjs pins the discovery part.
   back after it is written: first IndexedDB with strict durability (`strictstore.ts`, a database of its own), which is on
   the disk when the write returns, then `chrome.storage.local`, which is not (a power cut can take a confirmed write
   back). A copy that cannot be read is not an empty one: it is not written over, and no new words are made until it
-  reads. Nothing is written while the wallet knows nothing of new keys (test/walletkeys.test.mjs,
+  reads. A document this release could not
+  read back is refused before a copy is touched. A change that adds to the document writes it before the vault, one that
+  takes something out writes it after, and only when every copy was read: a stop in between loses no key. A wallet made
+  from a phrase notes here whether it made the words itself; one of a private key alone has no such document until it
+  gets words or a new key
+  (test/walletkeys.test.mjs,
   test/strictstore-chrome.test.mjs).
 - `wallet.ts`: the `Wallet` class, the one object the worker and the popup call: the vault's methods passed on,
   endpoint settings, signer capture, the sign flows (send, sendMany, consolidate, propose, attest, fillOffer, posts, token transfer, name renew and
@@ -229,12 +234,24 @@ test/provider-discovery.test.mjs pins the discovery part.
   under the pages, a cursor that does not move on or a server that does not answer gives no list, and a page waits
   while a request the user waits on is in flight (`netgate.ts`). `KeyRecordWatch` reads the main host and clarvis and
   takes an account named by one alone. A record there is a hint: the key is the one `keystate.ts` reads, asked for the
-  listed accounts only, and `signer.ts` `canMakeKey` says whether the vault's phrase makes it. An account with its own
-  key is asked for again only after a newer record, one upgraded elsewhere at each reading. Read on popup open after
+  listed accounts only, and `newkeys.ts` says whether anything the wallet holds makes it. An account with its own
+  key is asked for again only after a newer record, one upgraded elsewhere at each reading, where it is settled anew:
+  words or a private key may have come since. Read on popup open after
   the rules read (`syncSpv`), at most every 10 minutes, from 100 blocks below the last end, from K again when an
   account is new to it; a loopback RPC reads no list and asks that node for each account. The popup's lines under the
   balance and in Receive: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
   (test/keyrecords.test.mjs, test/elsewhere-dom.test.mjs).
+- `words.ts`: the words through an upgrade, as rules over the open state: 24 words of the wallet's own are used as they
+  are, any other wallet gets 24 new ones (`AccountVault.upgradeWords`, stored in both copies before they are given out);
+  the user's whole copy is compared word for word (`checkWords`); then the words are marked checked, the phrase before
+  as old with the highest number it used, the origin of every account is kept, and the vault takes the words as its
+  phrase with every account as a private key. Checked words that are not yet the vault's (a failed write, a worker that
+  stopped) are taken over before any other change and at the unlock (test/words.test.mjs).
+- `newkeys.ts`: an account's new key found among everything the wallet holds (`NewKeyFinder`, over `AccountVault.heldFor`):
+  what made it before (`walletKeys` `made`), the private keys saved for the address, then the first 20 generations of
+  every phrase the wallet has known, its own first. Each try takes about 0.25 s in a turn of its own; a phrase that did
+  not make a key is not tried for it again while the worker lives. Every key made and not returned is zeroed
+  (test/newkeys.test.mjs).
 - `binding.ts`: the account's own key record. No screen and no method of the worker starts it (its screens, for a key
   between K and H, were taken out on 2026-12-17); the tests drive it through `Wallet.bindingView` and
   `Wallet.keyRecord`, and the upgrade of accounts from H is built on it. Every existing address binds the kind-2 key of its address, generation 0,
@@ -589,9 +606,7 @@ Beside it:
   signs in the new form; an address whose key state no read gave signs as an unbound one, with its curve key. Every
   spend from H starts a key state read it does not wait on: for a bound address signed as unbound (never read, or a
   kept state gone stale) the node refuses the old key (`old_key`, a `SUBMIT_REJECTED` with the node's text) with
-  nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the kind-2 key of its address from the vault phrase's
-  seed (account.ts `seedOf`) whose commitment matches, the generation that last matched tried first and then 0 to 19
-  (when none does, or the vault holds no phrase: `KEY_NOT_FOUND` if answers from two machines name the commitment, or
+  nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the key `newkeys.ts` finds for the commitment (when nothing the wallet holds makes it: `KEY_NOT_FOUND` if answers from two machines name the commitment, or
   a node on this computer set as the RPC does, the only host its payment goes to (keystate.ts `readKeyState`), else
   the curve key, which the node refuses with nothing moved for a bound address), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
   input. The seed and the secret are

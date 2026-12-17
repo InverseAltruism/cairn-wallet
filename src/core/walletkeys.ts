@@ -35,10 +35,12 @@ export interface WalletKeys {
   made: Record<string, MadeFrom>;
   /** Digests of phrases whose accounts have not all been looked for. */
   search: string[];
+  /** Accounts whose random old key exists nowhere but here, until the user says that they saved it. */
+  unsaved: string[];
   /** The open account when it has a new key only, else null: the vault's own mark counts. */
   open: string | null;
 }
-export const emptyKeys = (): WalletKeys => ({ v: 1, phrases: {}, origin: {}, secrets: {}, accounts: {}, made: {}, search: [], open: null });
+export const emptyKeys = (): WalletKeys => ({ v: 1, phrases: {}, origin: {}, secrets: {}, accounts: {}, made: {}, search: [], unsaved: [], open: null });
 
 const ADDR = /^0x[0-9a-f]{40}$/, HASH = /^0x[0-9a-f]{64}$/, DIGEST = /^[0-9a-f]{64}$/, SECRET = /^(?:[0-9a-f]{64}|[0-9a-f]{96})$/;
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
@@ -48,7 +50,7 @@ const text = (x: unknown): x is string => typeof x === "string";
  *  part out of shape makes the copy unreadable, and an unreadable copy is never written over (keycopies.ts). */
 export function readKeys(x: unknown): WalletKeys | null {
   const d = x as WalletKeys | null;
-  if (!d || typeof d !== "object" || d.v !== 1 || !Array.isArray(d.search)) return null;
+  if (!d || typeof d !== "object" || d.v !== 1 || !Array.isArray(d.search) || !Array.isArray(d.unsaved)) return null;
   for (const part of [d.phrases, d.origin, d.secrets, d.accounts, d.made]) if (!part || typeof part !== "object" || Array.isArray(part)) return null;
   const every = <T>(part: Record<string, T>, key: RegExp, ok: (v: T, k: string) => boolean): boolean => Object.entries(part).every(([k, v]) => key.test(k) && !!v && ok(v, k));
   const good = every(d.phrases, DIGEST, (p, k) => text(p.words) && isValidMnemonic(p.words) && digestOf(p.words) === k && typeof p.made === "boolean" && whole(p.at) && MARKS.includes(p.mark) && whole(p.next))
@@ -56,7 +58,7 @@ export function readKeys(x: unknown): WalletKeys | null {
     && every(d.secrets, ADDR, (l) => Array.isArray(l) && l.every((s) => text(s) && SECRET.test(s)))
     && every(d.accounts, ADDR, (a) => text(a.label))
     && every(d.made, HASH, (m) => ADDR.test(m.addr) && DIGEST.test(m.phrase) && whole(m.generation))
-    && d.search.every((s) => text(s) && DIGEST.test(s)) && (d.open === null || (text(d.open) && ADDR.test(d.open)));
+    && d.search.every((s) => text(s) && DIGEST.test(s)) && d.unsaved.every((s) => text(s) && ADDR.test(s)) && (d.open === null || (text(d.open) && ADDR.test(d.open)));
   return good ? structuredClone(d) : null;
 }
 
@@ -72,7 +74,7 @@ function both<T>(a: Record<string, T>, b: Record<string, T>, pick: (x: T, y: T) 
 }
 /** Two copies of one document as one. Nothing that opens an account is lost, whichever copy missed a write: phrases,
  *  origins, secrets, accounts and fingerprints are everything either holds, and a mark only moves forward. So a copy that
- *  missed a removal brings the account back; none can take a key away. Where a name or the open account differ, `a`
+ *  missed a removal brings the account back, and a search that had ended is made again; none can take a key away. Where a name or the open account differ, `a`
  *  counts, the copy written first and forced to the disk. */
 export function joinKeys(a: WalletKeys, b: WalletKeys): WalletKeys {
   const first = <T>(x: T): T => x, all = <T>(x: readonly T[], y: readonly T[]): T[] => [...new Set([...x, ...y])];
@@ -80,14 +82,14 @@ export function joinKeys(a: WalletKeys, b: WalletKeys): WalletKeys {
     v: 1, phrases: both(a.phrases, b.phrases, joinPhrase),
     origin: both(a.origin, b.origin, (x, y) => (x === "own" ? y : x)), // a number of a phrase says more than "own"
     secrets: both(a.secrets, b.secrets, all), accounts: both(a.accounts, b.accounts, first), made: both(a.made, b.made, first),
-    search: all(a.search, b.search), open: a.open,
+    search: all(a.search, b.search), unsaved: all(a.unsaved, b.unsaved), open: a.open,
   };
 }
 
 /** One text for one content, whatever order it was written in. */
 export function keysText(d: WalletKeys): string {
   const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1)).map(([k, v]) => [k, sorted(v)])) : x);
-  const lists = { ...d, search: [...d.search].sort(), secrets: Object.fromEntries(Object.entries(d.secrets).map(([k, l]) => [k, [...l].sort()])) };
+  const lists = { ...d, search: [...d.search].sort(), unsaved: [...d.unsaved].sort(), secrets: Object.fromEntries(Object.entries(d.secrets).map(([k, l]) => [k, [...l].sort()])) };
   return JSON.stringify(sorted(lists));
 }
 export const sameKeys = (a: WalletKeys, b: WalletKeys): boolean => keysText(a) === keysText(b);

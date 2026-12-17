@@ -156,7 +156,9 @@ export class KeyRecordWatch {
       if (!live()) return;
       if (key === undefined) { if (old) verdicts[a] = old; continue; }   // not read: what was known stays
       if (key === null) { delete listed[a]; continue; }                  // a record that gave it no key
-      if (old?.commitment === key) { verdicts[a] = { ...old, seen: listed[a]! }; continue; }
+      // That the key is not the wallet's is asked again at each reading: words or a private key may have come since, and
+      // what was tried before costs nothing (newkeys.ts).
+      if (old?.own && old.commitment === key) { verdicts[a] = { ...old, seen: listed[a]! }; continue; } // MUTATE_OLD_VERDICT
       const own = await this.io.holds(a, key, signal);
       if (!live()) return;
       if (own !== undefined) verdicts[a] = { commitment: key, own, seen: listed[a]! };

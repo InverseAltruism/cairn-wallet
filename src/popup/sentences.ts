@@ -98,6 +98,8 @@ export const SENTENCES = {
   SIGN_FAILED: { text: "This payment could not be signed, so nothing was sent.", tone: "red", details: "SIGN_FAILED: the signer stopped, or the wallet's own check of the new signature did not pass." },
   // The caution before signing by a held height below the upgrade: "Send anyway" (HELD_BUTTONS) signs, nothing else does.
   SIGN_HELD: { text: "Could not read the network's height. If it has passed the upgrade, this payment may be refused.", tone: "amber", details: "HEIGHT_UNCONFIRMED: no server gave its tip, and the height this wallet last checked is below the upgrade height. Send anyway signs by that height, in the form used before the upgrade; the payment may be refused, and if it is, nothing moves." },
+  // An account with a new key only, its key not read or not named (core/signer.ts KEY_UNREAD). A draft for the owner.
+  SIGN_KEY_STATE: { text: "Could not read this account's new key from the network, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: this account has a new key only, and no server said which key the network holds for it now." },
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
@@ -166,6 +168,7 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
   const code = typeof r?.code === "string" ? r.code : "", reason = typeof r?.reason === "string" ? r.reason : "";
   if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? "R4_PRICE" : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
+  if (code === "VERIFY_UNAVAILABLE" && reason === "KEY_STATE") return "SIGN_KEY_STATE";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
   if (code === "KEY_NOT_FOUND" && reason === "NO_PHRASE") return "SIGN_KEY_NO_PHRASE";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED

@@ -9,7 +9,7 @@ import { AccountVault, type Acct, type PubAcct } from "./vault.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
-import { accountSpender, canMakeKey, spendContext, type Binding, type Spender, type SpenderHost } from "./signer.js";
+import { accountSpender, spendContext, type Binding, type Spender, type SpenderHost } from "./signer.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
 import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
@@ -45,6 +45,7 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
   return r && typeof r === "object" && typeof r.ran === "boolean" && typeof r.at === "number" && Number.isFinite(r.at) ? { ran: r.ran, at: r.at } : null;
 };
 import type { HintSetEntry } from "./namecache.js";
+import { NewKeyFinder } from "./newkeys.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
 import { ContentQueue } from "./contentqueue.js";
@@ -134,6 +135,10 @@ export class Wallet {
   forkRules: ForkRules;
   /** The key each address was last read with (keystate.ts): the signer's binding, read on popup open (syncSpv). */
   readonly keyStates: KeyStates;
+  /** Finds an account's new key among what the vault holds, and keeps what made it. */
+  private readonly newKeys = new NewKeyFinder((a) => this.vault.heldFor(a), (commitment, from) => {
+    void this.vault.keepMade(commitment, from).catch((e: unknown) => console.warn("[wallet] where a new key comes from was not kept:", e)); // the next search tries again
+  });
   /** Which accounts were given a new key this wallet cannot make, from the network's list of key records. */
   readonly keyRecords: KeyRecordWatch;
   /** The wallet's own key records (binding.ts): the binding flow and the records it sent. */
@@ -149,7 +154,7 @@ export class Wallet {
   private hostFor(rpc: () => string): SpenderHost {
     return {
       namedH: () => this.forkRules.view(rpc()).h,
-      heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, seed: () => this.vault.seed(), locked: () => !this.vault.accts,
+      heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, findKey: (a, commitment) => this.newKeys.find(a, commitment),
       binding: (a) => { const at = rpc(), b = this.keyBinding(a, at); this.readKeyState(a, at); return b; },
       current: () => this.rpc === rpc(),
       keyRefused: (a) => this.readKeyState(a, rpc()),
@@ -218,10 +223,7 @@ export class Wallet {
         const s = await this.keyStates.read(a, v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null, rpc, signal);
         return s.key.kind === "bound" ? s.key.commitment : s.key.kind === "unbound" ? null : undefined;
       },
-      holds: async (a, commitment, signal) => {
-        if (this.bindings.commitmentOf(a) === commitment) return true;
-        return this.vault.accts && !this.vault.mnemonic ? false : canMakeKey(() => this.vault.seed(), a, commitment, signal);
-      },
+      holds: (a, commitment, signal) => this.newKeys.holds(a, commitment, signal),
     });
     this.bindings = new Bindings({
       store, rpc: () => this.rpc,
@@ -429,8 +431,8 @@ export class Wallet {
   // an unlock after it included, leaves the spend no key (test/sign-lock.test.mjs).
   private captureSigner(): SignerCtx {
     const a = this.must(), rpc = this.rpc, gen = this.vault.sessionGen, addr = a.addr;
-    const keyNow = () => (gen === this.vault.sessionGen ? this.vault.accts?.find((x) => x.addr === addr)?.privkey ?? null : null);
-    return { addr, spender: accountSpender(addr, keyNow, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
+    const now = () => (gen === this.vault.sessionGen ? this.vault.accts?.find((x) => x.addr === addr) ?? null : null);
+    return { addr, spender: accountSpender(addr, now, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     return !!this.vault.accts && this.addr().toLowerCase() === ctx.addr.toLowerCase();

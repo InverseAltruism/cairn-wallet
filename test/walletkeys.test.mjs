@@ -11,7 +11,10 @@
 //       lock and a worker restart; the vault's own document names only accounts with an old key, as 0.3.7 needs.
 //   (5) changes: one after another, each on what the last one wrote; a failed write changes nothing; a lock in the middle
 //       ends it; a second unlock does not bring back an older list; a number already in the list is skipped.
-// Mutations (each red): MUTATE_OVER_UNREAD, MUTATE_NO_READ_BACK, MUTATE_EVERY -> 3; the mark joined the other way, secrets
+//   (6) the order of the two documents: added keys are stored before the vault, removed ones after it, so no failure
+//       leaves an account listed without its key; a removal a copy would undo is refused; a malformed key is never
+//       stored; a lock in a removal's password check, and a vault replaced during an unlock, end it.
+// Mutations (each red): MUTATE_REMOVE_ORDER, MUTATE_REMOVE_UNREAD, MUTATE_UNCHECKED_SAVE -> 6; MUTATE_OVER_UNREAD, MUTATE_NO_READ_BACK, MUTATE_EVERY -> 3; the mark joined the other way, secrets
 // taken from one copy -> 2; MUTATE_UNLOCK_AFTER_LOCK -> 5.
 // Run: npx tsx test/walletkeys.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
@@ -26,7 +29,7 @@ const { check, done } = checker("the second document, its copies and the account
 const P1 = "abandon ".repeat(11) + "about", P2 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 const D1 = digestOf(P1), D2 = digestOf(P2), A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), S1 = "11".repeat(48), S2 = "22".repeat(32), C1 = "0x" + "c1".repeat(32);
 const phrase = (words, over = {}) => ({ words, made: true, at: 5, mark: "checked", next: 2, ...over });
-const full = () => ({ v: 1, phrases: { [D1]: phrase(P1) }, origin: { [A]: { phrase: D1, index: 0 }, [B]: "own" }, secrets: { [B]: [S1] }, accounts: { [B]: { label: "Bought" } }, made: { [C1]: { addr: A, phrase: D1, generation: 0 } }, search: [D1], open: B });
+const full = () => ({ v: 1, phrases: { [D1]: phrase(P1) }, origin: { [A]: { phrase: D1, index: 0 }, [B]: "own" }, secrets: { [B]: [S1] }, accounts: { [B]: { label: "Bought" } }, made: { [C1]: { addr: A, phrase: D1, generation: 0 } }, search: [D1], unsaved: [B], open: B });
 
 // (1)
 {
@@ -118,8 +121,10 @@ const names = (v) => v.accounts().map((a) => `${a.label}${a.newOnly ? "*" : ""}`
 const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("vault"), v.vaultKey));
 {
   const store = memoryStore(), session = memoryStore(), strict = memoryStore(), hooks = io(), v = vaultOn(store, session, strict, hooks);
-  const { addr: own } = await v.create(PW);
-  check("(4) a wallet with no new key writes no second document", (await store.get(WALLET_KEYS_KEY)) === null && (await strict.get(WALLET_KEYS_KEY)) === null);
+  const { addr: own, mnemonic: words } = await v.create(PW);
+  check("(4) a new wallet notes that it made its words, not yet entered, and nothing else", sameKeys(v.keys, { ...emptyKeys(), phrases: { [digestOf(words)]: { ...v.keys.phrases[digestOf(words)], words, made: true, mark: "unchecked", next: 1 } } }));
+  const one = memoryStore(), key1 = vaultOn(one, null, memoryStore()); await key1.importKey("0x" + "78".repeat(32), PW);
+  check("(4) a wallet of one private key writes no second document", (await one.get(WALLET_KEYS_KEY)) === null);
   await v.addNewKey(NEW, SECRET, "Cold");
   check(`(4) the account stands after the old ones and is open (${names(v)})`, names(v) === "Account 1,Cold*" && v.addr() === NEW && v.active === 1);
   const doc = await vaultDoc(store, v);
@@ -191,5 +196,48 @@ const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("
   await x.importAccount(deriveAccount(m, 1).privkey, "By hand"); await x.addAccount("Next");
   check("(5) a number whose address is in the list is skipped", x.accts.find((a) => a.label === "Next").index === 2 && new Set(x.accts.map((a) => a.addr)).size === 3);
   check("(5) the phrase is the one it was made with", v.mnemonic === mnemonic);
+}
+// (6)
+/** A wallet with an old account and one with a new key only (and a secret beside the old one's key), on stores that can
+ *  fail by key; `log` names the writes in order. */
+async function removing() {
+  const a = memoryStore(), b = memoryStore(), r = { log: [], failSet: null, failGet: false };
+  const on = (s, name) => ({ del: s.del, async get(k) { if (r.failGet && name === "strict" && k === WALLET_KEYS_KEY) throw new Error("read failed"); return s.get(k); }, async set(k, v) { r.log.push(`${name} ${k}`); if (r.failSet === `${name} ${k}`) throw new Error("disk full"); await s.set(k, v); } });
+  r.open = async () => { const v = vaultOn(on(a, "local"), null, on(b, "strict")); await v.unlock(PW); return v; };
+  const v = vaultOn(on(a, "local"), null, on(b, "strict")); await v.create(PW);
+  const both = fromPriv("0x" + "79".repeat(32)); await v.importAccount(both.privkey, "Both"); await v.addNewKey(both.addr, SECRET); await v.addNewKey(NEW, "cd".repeat(32), "Cold");
+  return Object.assign(r, { v, both: both.addr });
+}
+const said = (p) => p.then(() => "done", (e) => e.message), secretsOf = (v, a) => v.keys.secrets[a.toLowerCase()]?.length ?? 0;
+{
+  const r = await removing(); r.log.length = 0;
+  await r.v.addNewKey(NEW, "ef".repeat(32));
+  check(`(6) something added: the second document first, the forced copy before the other (${r.log.slice(0, 3).join(", ")})`, r.log.slice(0, 3).join() === "strict walletKeys,local walletKeys,local vault");
+  r.log.length = 0; const s = await removing(); s.log.length = 0; await s.v.removeAccount(NEW, PW);
+  check(`(6) something removed: the vault first (${s.log.filter((x) => !/wallets|active/.test(x)).join(", ")})`, s.log.filter((x) => !/wallets|active/.test(x)).join() === "local vault,strict walletKeys,local walletKeys");
+  for (const at of ["local vault", "strict walletKeys", "local walletKeys"]) for (const who of ["both", "cold"]) {
+    const t = await removing(), addr = who === "both" ? t.both : NEW; t.failSet = at;
+    const e = await said(t.v.removeAccount(addr, PW)), here = t.v.accounts().some((x) => x.addr.toLowerCase() === addr.toLowerCase()), n = secretsOf(t.v, addr);
+    t.failSet = null; const back = await t.open(), listed = back.accounts().find((x) => x.addr.toLowerCase() === addr.toLowerCase());
+    check(`(6) a removal (${who}) whose write to "${at}" fails (${e}): listed with its keys, and after a restart never listed without them`, e === "disk full" && here && n === 1 && (!listed || secretsOf(back, addr) === 1) && (at !== "local vault" || !!listed));
+    await t.v.removeAccount(addr, PW); const gone = await t.open();
+    check(`(6) ... asked again it is removed for good`, !gone.accounts().some((x) => x.addr.toLowerCase() === addr.toLowerCase()) && secretsOf(gone, addr) === 0);
+  }
+  const u = await removing(); u.failGet = true; const v = await u.open(), no = await said(v.removeAccount(NEW, PW)), plain = await said(v.addAccount("Still"));
+  check(`(6) a copy that cannot be read would bring it back: refused (${no}); an ordinary change is made (${plain})`, /could not be read/.test(no) && v.accounts().some((x) => x.addr === NEW) && plain === "done");
+  const bad = await removing(), e = await said(bad.v.addNewKey(NEW2, "0x" + "ab".repeat(48), "x")); const after = await bad.open();
+  check(`(6) a document the wallet could not read back is never stored (${e})`, /not in a form/.test(e) && after.keysWhole && secretsOf(after, NEW) === 1 && !after.accounts().some((x) => x.addr === NEW2));
+}
+{
+  // the password check of a removal takes time: a lock in it ends the removal
+  const r = await removing(), going = said(r.v.removeAccount(NEW, PW)); r.log.length = 0; await new Promise((x) => setTimeout(x, 30)); await r.v.lock();
+  const e = await going, wrote = r.log.length, back = await r.open();
+  check(`(6) a lock during a removal's password check: nothing is written (${e}, ${wrote})`, e === "locked" && wrote === 0 && secretsOf(back, NEW) === 1);
+  // another wallet took the place of the one being unlocked
+  const st = memoryStore(), a = vaultOn(st, null, memoryStore()); await a.create(PW); const first = await st.get("vault"); await a.lock(); await st.del("vault");
+  const b = vaultOn(st, null, memoryStore()); await b.create(PW); const second = await st.get("vault"); await st.set("vault", first);
+  const get = st.get; let n = 0; st.get = async (k) => { const x = await get(k); if (k === "vault" && ++n === 1) await st.set("vault", second); return x; };
+  const c = vaultOn(st, null, memoryStore()), m = await said(c.unlock(PW)); st.get = get;
+  check(`(6) a vault replaced while its password was checked is not opened with the old key (${m})`, /changed meanwhile/.test(m) && c.accts === null);
 }
 done("walletkeys");
