@@ -6,6 +6,7 @@
 //   the verified tip: none / H - 2 / H - 1 / H + 40; the key read's own tips: the verified one, or 100 below it.
 // Each row's state is the first rule that fits, and a run signs (here: reaches the words) exactly in the states "old"
 // and "again". Rows that cannot exist are left out: a key deeper than the chain is from H.
+// One machine alone says neither "elsewhere" nor "confirmed" (test/upgrade.test.mjs 11 and 12).
 // Mutations (each red): MUTATE_BELOW_H, MUTATE_UNREAD_SIGNS, MUTATE_ELSEWHERE, MUTATE_EXPIRED, MUTATE_DEPTH.
 // Run: npx tsx test/upgrade-table.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
@@ -28,7 +29,7 @@ const RULES = [
   [{ key: ["own1", "own5", "own6"] }, "upgrading/confirmed"],
   [{ open: false, kept: "confirmed" }, "confirmed"], [{ open: false, kept: "none" }, "unread"], [{ open: false }, "upgrading"],
   [{ key: ["two", "silent"], kept: "confirmed" }, "confirmed"], [{ key: ["two", "silent"], kept: "none" }, "unread"], [{ key: ["two", "silent"] }, "upgrading"],
-  [{ waiting: "other" }, "other"], [{ waiting: "own" }, "upgrading"],
+  [{ waiting: "other" }, "other"], [{ waiting: "own", kept: "expired" }, "again"], [{ waiting: "own" }, "upgrading"],
   [{ kept: "none" }, "old"], [{ kept: "unclear" }, "again"], [{ kept: ["expired", "confirmed"] }, "again"], [{ kept: "sent" }, "upgrading"],
 ];
 const fits = (want, got) => want === undefined || (Array.isArray(want) ? want.includes(got) : want === got);

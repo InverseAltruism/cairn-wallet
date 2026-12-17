@@ -134,4 +134,8 @@ $("btn-send-confirm").addEventListener("click", () => runConfirm(CSD_FLOW,
   // a send to an address keeps 0.3.4's call shape; a send to a name adds the name for its history row (wallet.ts namedRow)
   ({ to, amt, fee, signer, name }) => call("send", to, amt, fee, signer ?? undefined, ...(name ? [name] : [])),
   ({ amt }) => "Sent " + fmtCsd(amt),
-  (fee) => { sendFee = Math.max(SEND_FEE, fee); updateSendEstimate(); void reviewSend(null); }));
+  (fee) => {
+    sendFee = Math.max(SEND_FEE, fee);
+    if (($("send-form") as HTMLElement).hidden) openPanel("send-form");   // clicked after another sheet was opened
+    updateSendEstimate(); void reviewSend(null);
+  }));

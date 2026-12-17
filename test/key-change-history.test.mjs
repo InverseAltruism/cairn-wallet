@@ -8,8 +8,10 @@
 //       read and earlier are left alone.
 //   (3) the key read that overtakes the send: the row is written with the mark.
 //   (4) a payment the new key signed is not touched; nor is anything below the fork height, or while no read counts.
+//   (6) after a worker restart too, from the time of the last read that was kept; also a row whose write has failed so far.
+//   (7) twelve payments the network dropped, eight read per pass: after two passes every one is read.
 //   (5) no answer about a row says nothing: it keeps the mark and reads as before.
-// Mutations (each red): MUTATE_SINCE -> 2; MUTATE_RACE -> 3; MUTATE_RECHECK_OPENS -> 1.
+// Mutations (each red): MUTATE_READ_IN_TURN -> 7; MUTATE_SINCE -> 2; MUTATE_RACE -> 3; MUTATE_RECHECK_OPENS -> 1.
 // Run: npx tsx test/key-change-history.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -28,19 +30,19 @@ const json = (b, status = 200) => new Response(JSON.stringify(b), { status });
 const realNow = Date.now; let skew = 0; Date.now = () => realNow() + skew;
 
 /** `st`: the tip, the key the node names, what it says of a transaction (a status body, or null for no answer). */
-async function rig(st) {
-  const s = stub([mkCoin(9e8, 7), mkCoin(8e8, 8), mkCoin(7e8, 9)], { get height() { return st.tip; } });
+async function rig(st, { store = memoryStore(), coins = [mkCoin(9e8, 7), mkCoin(8e8, 8), mkCoin(7e8, 9)], known = false } = {}) {
+  const s = stub(coins, { get height() { return st.tip; } });
   globalThis.fetch = async (url, init) => {
     const u = String(url);
     if (u.includes("/key/")) return u.includes("/explorer/") ? json({}, 404) : json({ ok: true, address: ME, tip_height: st.tip, key_records_from: K, key: st.key ? { commitment: st.key, txid: "0x" + "a1".repeat(32), height: H + 1 } : null, pending: null });
     if (u.endsWith("/status")) return st.status === null ? json({}, 503) : json({ ok: true, ...st.status });
     return s.fetch(url, init);
   };
-  const store = memoryStore(), w = new Wallet(store); w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.held ?? st.tip };
-  await w.restore(PHRASE, PW);
+  const w = new Wallet(store); w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.held ?? st.tip };
+  if (known) { await w.init(); await w.unlock(PW); } else await w.restore(PHRASE, PW);
   const readKey = async () => { await w.upgradeState(ME, true); await w.keyStates.chain; await w.hist.histChain; };
   const look = async () => { await w.pendingMerge([], undefined, { role: "default", clearsMarks: true }); return (await w.history()).map((r) => inclusionMark(r) ?? (r.recheck ? "recheck" : "plain")); };
-  return { w, st, readKey, look, rows: () => w.history() };
+  return { w, st, store, readKey, look, rows: () => w.history() };
 }
 const origFetch = globalThis.fetch;
 try {
@@ -83,6 +85,23 @@ try {
     const st = { tip: H + 2, key: null, status: null }, r = await rig(st); await r.readKey(); await r.w.send(RCPT, 1e8, 1e6); st.tip++; st.key = NEW; await r.readKey();
     const first = await r.look(); st.tip++; st.status = { state: "mined", height: H + 3 }; const then = await r.look();
     check(`(5) no answer about it: ${first}; mined after all: ${then}`, first.join() === "recheck" && then.join() === "plain" && (await r.rows())[0].recheck === undefined);
+  }
+  // (6)
+  {
+    const st = { tip: H + 2, key: null, status: { state: "unknown", definite: true } }, r = await rig(st); await r.readKey();
+    await r.w.send(RCPT, 1e8, 1e6); await r.w.keyStateRun; skew += 4 * DAY; const late = await r.w.send(RCPT, 2e8, 1e6); await r.w.keyStateRun; skew += 60_000; await r.readKey(); skew += DAY;
+    const n = await rig(st, { store: r.store, known: true }); st.key = NEW; await n.readKey(); const rows = await n.rows();
+    check(`(6) after a worker restart: the recent payment is looked at again, the one of four days before is not (${rows.map((x) => x.recheck === true)})`, late.ok === true && rows.length === 2 && rows.filter((x) => x.recheck).map((x) => x.txid).join() === late.txid);
+    const p = await rig({ tip: H + 2, key: null, status: null }); await p.readKey(); const set = p.store.set; p.store.set = async (k, v) => { if (String(k).startsWith("txHistory:")) throw new Error("disk full"); return set(k, v); };
+    const a = await p.w.send(RCPT, 1e8, 1e6), parked = p.w.hist.pendingHist.length; p.st.key = NEW; await p.readKey(); p.store.set = set; const row = (await p.rows())[0];
+    check(`(6) a row that could not be written yet (${parked} waits) is marked as well`, a.ok === true && parked === 1 && row?.recheck === true);
+  }
+  // (7)
+  {
+    const st = { tip: H + 2, key: null, status: { state: "unknown", definite: true } }, r = await rig(st, { coins: Array.from({ length: 14 }, (_, i) => mkCoin(2e8 + i, i + 1)) }); await r.readKey(); let ok = 0;
+    for (let i = 0; i < 12; i++) if ((await r.w.send(RCPT, 1e8 + i, 1e6)).ok) ok++;
+    st.tip++; st.key = NEW; await r.readKey(); const one = (await r.look()).filter((x) => x === "sent").length; st.tip++; const two = (await r.look()).filter((x) => x === "sent").length;
+    check(`(7) twelve dropped payments: ${one} read in the first pass, ${two} after the second`, ok === 12 && one === 8 && two === 12);
   }
 } finally { globalThis.fetch = origFetch; Date.now = realNow; }
 done("key-change-history");

@@ -515,8 +515,10 @@ export class TxHistory {
       const c = Number(x.chkTip) || 0, stored = byMain && c > t ? 0 : c;
       return Math.max(stored, Number(other[String(x.txid).toLowerCase()]?.chk) || 0);
     };
-    // A notice resting on another default's clock is read again at the main host's next reading, whatever the clock.
-    const due = open.filter((x) => (byMain && x.stuckFrom === "default") || (!(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL))).slice(0, INCLUSION_READS_MAX);
+    // A notice resting on another default's clock is read again at the main host's next reading, whatever the clock. The
+    // rows read longest ago come first, so that no row waits behind eight that never settle.
+    const due = open.filter((x) => (byMain && x.stuckFrom === "default") || (!(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL)))
+      .sort((a, b) => chkOf(a) - chkOf(b)).slice(0, INCLUSION_READS_MAX); // MUTATE_READ_IN_TURN
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));
     due.forEach((x, i) => { const st = got[i]; if (st) states.set(String(x.txid).toLowerCase(), st); });
     // The proofs run at once (they share the light client's sync), so rows the main host cannot settle cost one wait.

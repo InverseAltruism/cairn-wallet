@@ -29,6 +29,8 @@ export async function renderCoinsInfo() {
 // a panel reopen so a second concurrent merge can't be fired (the reopen re-enables the confirm button);
 // two concurrent merges are self-conflicting and harmless, but this keeps a single, clean flow.
 let consolidating = false;
+// The fee the sheet shows, which Confirm signs: the send's own fee can be raised meanwhile (popup-send.ts).
+let mergeFee = 0;
 // Shared opener: the settings button (toggle semantics) and the TOO_MANY_INPUTS "Merge coins now"
 // action (force-open) both land here. The preview arms Confirm for every legitimate case:
 // including while an EARLIER round is still confirming: back-to-back rounds select disjoint coins
@@ -45,11 +47,12 @@ export async function openConsolidatePanel(force = false) {
   ($("btn-consolidate-confirm") as HTMLButtonElement).disabled = true;
   note.textContent = "";
   try {
-    const p = await call("consolidatePreview", sendFeeNow(), true);   // a merge the user asked for (node.ts consolidatePreview)
+    mergeFee = sendFeeNow();
+    const p = await call("consolidatePreview", mergeFee, true);   // a merge the user asked for (node.ts consolidatePreview)
     if (!p?.ok || p.coins < 2) { note.textContent = p?.ok ? "Nothing to merge: fewer than two spendable coins." : "Node unreachable: try again in a moment."; return; }
     $("cs-merge").textContent = String(p.merge) + (p.coins > p.merge ? ` of ${p.truncated ? "at least " : ""}${p.coins}` : "");
     $("cs-total").textContent = fmtBalance(p.total) + " CSD";
-    $("cs-fee").textContent = fmtCsd(sendFeeNow());
+    $("cs-fee").textContent = fmtCsd(mergeFee);
     $("cs-out").textContent = fmtBalance(p.out) + " CSD";
     // Round plan: merging 512 coins into 1 retires 511 per pass, and intermediate outputs get
     // swept into a later pass once confirmed; so ceil((coins-1)/511) covers the whole plan.
@@ -70,7 +73,7 @@ $("btn-consolidate-confirm").addEventListener("click", async () => {
   btn.disabled = true; consolidating = true; // latch across the ~10s verify AND any panel reopen
   try {
     busy("Verifying and merging coins (this can take about 10 seconds)…");
-    const r = await call("consolidate", sendFeeNow());
+    const r = await call("consolidate", mergeFee); // MUTATE_MERGE_FEE
     if (r.ok) {
       // Sent, not merged: the merge line under the balance says when it is mined. The next round selects
       // DISJOINT coins (the node's available view excludes this round's inputs), so "run the next merge

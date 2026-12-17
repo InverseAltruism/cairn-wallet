@@ -783,8 +783,10 @@ records count from, so this record carries K: the release's, the one Cairn's mac
 servers' answer alone), or, with a node on this computer set as the RPC, that node's answer alone; it is the one
 transaction the signer signs with a locktime other than 0 (`signer.ts` `signableLocktime`). It is signed by the account's
 old key alone: the wallet never signs a record with a new key, which would replace that key. It is offered once the light
-client's verified tip stands at the switch-on height, expires about a day after it is signed, and one that expires unmined
-is made again on the same coins while they are unspent, so that at most one of the two is mined. Its fee carries a 12-bit
+client's verified tip stands at the switch-on height and expires about a day after it is signed. One that expired unmined is
+made again; one whose sending was unclear is made again before that on the same coins only, so that at most one of the two
+is mined. Both would name the same key. An account reads "confirmed" only for a record this wallet sent, or one that two
+machines name: the headers prove that a transaction was mined, not what one server says it is. Its fee carries a 12-bit
 marker made from the words and the address, by which a restore finds its accounts without naming an address to a server; to
 anybody without the words the marker reads as chance.
 

@@ -6,7 +6,9 @@
 //   (3) through the real Wallet: a payment every server refuses for its price comes back with what they ask, nothing in
 //       the history; with that fee it is sent; one refused for anything else asks nothing.
 //   (4) the send sheet: the line names the fee, its button opens the review with it, and Confirm signs that fee.
-// Mutations (each red): MUTATE_PRICE_RANGE -> 2.
+//   (5) the button clicked while the merge sheet is open: the send sheet comes back with its review, and a merge signs the
+//       fee its sheet showed, not the raised one.
+// Mutations (each red): MUTATE_PRICE_RANGE -> 2; MUTATE_MERGE_FEE -> 5.
 // Run: npx tsx test/raised-price.test.mjs   (offline)
 // routes the second host itself
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
@@ -51,12 +53,13 @@ const origFetch = globalThis.fetch;
 // (4)
 {
   const { byId } = installFakeDom({ autoCreate: true }), made = [], create = document.createElement; document.createElement = (...a) => { const el = create(...a); made.push(el); return el; };
-  const ME = "0x" + "ab".repeat(20), TO = "0x" + "31".repeat(20), sent = [];
+  const ME = "0x" + "ab".repeat(20), TO = "0x" + "31".repeat(20), sent = [], merged = []; let price = 2_500_000;
   installBridge({
     status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true, pqHeight: 50_000 }),
     balance: () => ({ confirmed: 100e8, utxos: [] }), pendingMerge: () => ({ pending: false, amount: 0, maybe: false }), prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [], defaultsNotice: () => null, hostsOff: () => false,
     cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }), cairnxTokens: () => ({ ok: true, tokens: [] }), keysElsewhere: () => ({ accounts: [], h: null, now: false }),
-    send: (...a) => { sent.push(a); return a[2] < 2_500_000 ? { ok: false, code: "SUBMIT_REJECTED", reason: "NODE_PRICE", askedFee: 2_500_000, sighashMatch: true } : { ok: true, txid: "0x" + "77".repeat(32), sighashMatch: true }; },
+    consolidatePreview: () => ({ ok: true, coins: 5, merge: 5, total: 5e8, out: 5e8 - 1e6 }), consolidate: (...a) => { merged.push(a); return { ok: false, code: "SUBMIT_REJECTED", sighashMatch: true }; },
+    send: (...a) => { sent.push(a); return a[2] < price ? { ok: false, code: "SUBMIT_REJECTED", reason: "NODE_PRICE", askedFee: price, sighashMatch: true } : { ok: true, txid: "0x" + "77".repeat(32), sighashMatch: true }; },
   });
   globalThis.setInterval = () => 0;
   await import("../src/popup/popup.ts"); await flush();
@@ -69,5 +72,12 @@ const origFetch = globalThis.fetch;
   check(`(4) the review shows it (${byId("c-fee").textContent}, after it ${byId("c-after").textContent}), nothing is signed yet`, byId("c-fee").textContent === "0.025 CSD" && byId("c-after").textContent === "98.975 CSD" && byId("send-confirm").hidden === false && sent.length === 1);
   await byId("btn-send-confirm").click(); await flush();
   check(`(4) Confirm signs that fee (${sent.at(-1)?.[2]}), to the same address and amount`, sent.length === 2 && sent[1][2] === 2_500_000 && sent[1][0] === TO && sent[1][1] === 1e8 && sent[0][2] === 1_000_000);
+  // (5)
+  const { openConsolidatePanel } = await import("../src/popup/popup-coins.ts");
+  byId("s-to").value = TO; byId("s-amt").value = "1"; price = 9_000_000; await byId("btn-send").click(); await flush(); await byId("btn-send-confirm").click(); await flush(); const again = made.filter((b) => b.textContent === "Review with this fee").at(-1);
+  await openConsolidatePanel(true); await flush(); const shown = byId("cs-fee").textContent; await again.click(); await flush();
+  const back = byId("send-form").hidden === false && byId("consolidate-form").hidden === true && byId("c-fee").textContent === "0.09 CSD";
+  await byId("btn-consolidate-confirm").click(); await flush();
+  check(`(5) the merge sheet showed ${shown}; the button brought the send sheet back (${back}); a merge signs what its sheet showed (${merged[0]?.[0]})`, again !== button && back && shown === "0.025 CSD" && merged.length === 1 && merged[0][0] === 2_500_000);
 }
 done("raised-price");

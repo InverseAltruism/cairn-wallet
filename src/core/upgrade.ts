@@ -3,7 +3,7 @@
 // at H, under the H and K the servers agree on; signed with the account's old key, on one approval that names the words
 // and the fee for a whole run; one record per address at a time. The record is kept before it leaves the wallet and read
 // back from the chain: "upgrading" until it is 6 deep and proven mined by the wallet's own headers, then "confirmed". One
-// that expired unmined, or that no server was heard to take, is made again on the same coins while they are unspent.
+// that expired unmined is made again; one that no server was heard to take is made again before that on the same coins.
 // Design: cairn docs/Plans/97-evidence/upgrade-design.md, section 4.
 import { hexToBytes, randomBytes } from "@noble/hashes/utils";
 import { equalBytes } from "@noble/curves/utils";
@@ -124,34 +124,38 @@ function decide(own: Kept | null, s: KeyState | null, tip: number | null, h: num
   if (s?.key.kind === "bound") {
     const has = mine(s.key.commitment);
     if (has === undefined) return not({ state: "unread", why: "locked" });
-    if (!has) return not({ state: "elsewhere" }); // MUTATE_ELSEWHERE
+    if (!has) return not(s.signWith && s.signWith !== "unknown" && s.signWith.backed ? { state: "elsewhere" } : since ?? { state: "unread", why: "no-answer" }); // MUTATE_ELSEWHERE
     return not(own?.commitment === s.key.commitment && own.mined !== undefined ? { state: "confirmed", height: own.mined } : { state: "upgrading" });
   }
   if (tip === null || tip + 1 < h) return not(since ?? { state: "unread", why: "headers" }); // MUTATE_BELOW_H
   if (!s || s.key.kind === "unavailable") return not(since ?? { state: "unread", why: s?.key.kind === "unavailable" && s.key.why === "disputed" ? "disputed" : "no-answer" }); // MUTATE_UNREAD_SIGNS
-  const ours = s.waiting.map((w) => w.commitment === own?.commitment || mine(w.commitment));
+  // its own one, past its expiry, can wait in a pool as long as it likes: it is never mined
+  const past = own !== null && own.mined === undefined && expiredBy(own, s, tip);
+  const ours = s.waiting.filter((w) => !(past && w.txid.toLowerCase() === own.txid)).map((w) => w.commitment === own?.commitment || mine(w.commitment));
   if (ours.some((x) => x !== true)) return not(ours.includes(undefined) ? { state: "unread", why: "locked" } : { state: "other" });
   if (ours.length) return not({ state: "upgrading" });
   if (!own) return { row: { state: "old" }, go: "first" };
   return own.unclear || expiredBy(own, s, tip) ? { row: { state: "again" }, go: "again" } : not({ state: "upgrading" });
 }
 
+/** What makes and checks a key; a test puts a broken one in. */
+export interface KeyMaking { derivationHolds: typeof derivationHolds; deriveKey: typeof deriveKey; signTxDigest: typeof signTxDigest; verifyTxDigest: typeof verifyTxDigest }
 /**
  * The new key of `addr` from the wallet's words, made and checked: the derivation's pinned vector, the key made twice
  * from the words with the same result, a test digest signed and verified under it. Its commitment and the marker of its
  * record, or null when a check does not pass. Every secret is zeroed before return.
  */
-export function makeKey(words: string, addr: string): { commitment: string; tag: number } | null {
-  if (!derivationHolds()) return null;
+export function makeKey(words: string, addr: string, by: KeyMaking = { derivationHolds, deriveKey, signTxDigest, verifyTxDigest }): { commitment: string; tag: number } | null {
+  if (!by.derivationHolds()) return null;
   const slot = { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2).toLowerCase()), generation: 0 } as const;
   const seeds = [seedOf(words), seedOf(words)] as const;
   let a: SlhKeyPair | undefined, b: SlhKeyPair | undefined;
   try {
-    a = deriveKey(seeds[0], slot); b = deriveKey(seeds[1], slot);
+    a = by.deriveKey(seeds[0], slot); b = by.deriveKey(seeds[1], slot);
     // Compared as bytes: a string of the secret could not be zeroed (test/secret-no-text.test.mjs).
     if (!equalBytes(a.publicKey, b.publicKey) || !equalBytes(a.secretKey, b.secretKey)) return null;
     const digest = randomBytes(32);
-    if (!verifyTxDigest(digest, signTxDigest(digest, a.secretKey), a.publicKey)) return null; // MUTATE_TEST_SIGNATURE
+    if (!by.verifyTxDigest(digest, by.signTxDigest(digest, a.secretKey), a.publicKey)) return null; // MUTATE_TEST_SIGNATURE
     const key = tagKeyOf(seeds[0]), tag = tagOf(key, addr);
     key.fill(0);
     return { commitment: commitmentOf(a.publicKey), tag };
@@ -205,6 +209,9 @@ export class Upgrades {
     const { row } = await this.decided(own, s, tip, pair.h, addr);
     if (row.state !== "upgrading" || s?.key.kind !== "bound" || tip === null || tip - s.key.height + 1 < UPGRADE_DEPTH) return row; // MUTATE_DEPTH
     const { commitment, txid, height } = s.key;
+    // The headers prove that a transaction of this txid was mined, not that it is the record: it is when this wallet sent
+    // it, or when two machines (or a node on this computer) name it.
+    if (txid !== own?.txid && !(s.signWith && s.signWith !== "unknown" && s.signWith.backed)) return row; // MUTATE_ONE_SAYS_DONE
     if (!(await this.io.provenMined(txid, height))) return row; // MUTATE_PROVEN
     await this.put(addr, { v: 1, k: pair.k, expiresEpoch: 0, inputs: [], ...(own?.commitment === commitment ? own : {}), commitment, txid, mined: height }, gen)
       .catch((e: unknown) => console.warn("[upgrade] a confirmed upgrade was not kept:", e));
@@ -247,11 +254,10 @@ export class Upgrades {
     const expiresEpoch = keyRecordExpiry(recordBase(tip, s) + 1);
     // Below H by the height it would be spent at; or that height lies past the expiry: the headers are far behind.
     if (at.next === null || at.next < h || epochOf(at.next) > expiresEpoch) return CLOSED(); // MUTATE_BORN_EXPIRED
-    // Made again: on the coins of the one before while they are unspent, so that at most one of the two is mined.
-    const only = own && go === "again" ? await this.sameInputs(rpc, addr, own) : undefined;
-    const expired = own !== null && expiredBy(own, s, tip);
+    // Made again before the one before has expired: on its coins, so that at most one of the two is mined. An expired one
+    // is never mined, so any coin serves.
+    const expired = own !== null && expiredBy(own, s, tip), only = own && !expired ? await this.sameInputs(rpc, addr, own) : undefined;
     if (own && !expired && !only) return refusalOf({ state: "upgrading" });   // an unclear one's coins are gone: it may be the one mined // MUTATE_UNCLEAR_COINS
-    if (expired && expiresEpoch <= own.expiresEpoch) return CLOSED();   // never the expired transaction again
     const keep = (txid: string, inputs: string[], unclear: boolean): Kept => ({ v: 1, k, commitment, txid: txid.toLowerCase(), expiresEpoch, inputs, ...(unclear ? { unclear: true as const } : {}) });
     // At the signing: the record kept as possibly sent before it leaves the wallet, so a worker that ends during the
     // submit leaves it to be made again on its coins; then everything the run began with, as it is now.
@@ -274,16 +280,14 @@ export class Upgrades {
     return gen !== this.gen || stop.aborted || this.io.rpc() !== rpc || !now || now.h !== h || now.k !== k || this.io.digest() !== digest || (held !== null && held + 1 < h);
   }
 
-  /** The inputs a record is made again on: those of the one before while each is still listed as unspent, or when the
-   *  list cannot be read (a selection they no longer cover signs nothing); undefined, a fresh selection, once one is not
-   *  listed (spent, or held by another payment), since the one before can then not be mined without it. */
+  /** The inputs of the one before, while each is still listed as unspent, or when the list cannot be read (a selection
+   *  they no longer cover signs nothing); undefined once one is not listed: spent, perhaps by that record itself. */
   private async sameInputs(rpc: string, addr: string, own: Kept): Promise<string[] | undefined> {
     if (!own.inputs.length) return undefined;
     const b = await node.balance(rpc, addr).catch((e: unknown) => { console.warn("[upgrade] coins not read:", e); return null; });
     if (!b) return own.inputs;
     const listed = new Set(b.utxos.filter((u) => u && u.txid != null).map((u) => opKey(u.txid, u.vout)));
-    // A coin missing from a cut list proves nothing (node.ts balanceAt).
-    return b.truncated || own.inputs.every((i) => listed.has(i)) ? own.inputs : undefined;
+    return own.inputs.every((i) => listed.has(i)) ? own.inputs : undefined;
   }
 
   /** Writes `addr`'s record (`null` deletes it), unless a reset came after `gen`. */

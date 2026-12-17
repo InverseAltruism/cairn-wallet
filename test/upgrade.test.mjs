@@ -19,9 +19,16 @@
 //   (9) the fee: the one approved, and the marker; the least an account needs is enough at every marker.
 //   (10) a key that does not pass its checks signs nothing.
 //   (11) an account upgraded elsewhere with the same words is confirmed; one that left the wallet leaves nothing here.
+//   (12) one server alone: our key named with another transaction's txid is not "confirmed", a strange key not
+//       "elsewhere"; with both naming it, each is.
+//   (13) the key's checks, each with a broken part: the pinned vector, the two makings, the test signature.
+//   (14) the record is kept, as possibly sent, before it leaves the wallet, and refused when that fails; sent, it is kept
+//       as sent, with a row in the history; refused by a server, the unclear one before it is kept again.
+//   (15) at the signing: another H or K, or headers fallen back below H: nothing is signed.
+//   (16) an expired record is made again on any coin, with a later expiry, also while a server still shows it.
 // Mutations (each red): MUTATE_BELOW_H -> 2; MUTATE_UNREAD_SIGNS, MUTATE_ELSEWHERE -> 3; MUTATE_WORDS_OF_DISK -> 4;
 // MUTATE_RECORD_OLD_KEY, MUTATE_RECORD_NEW_FORM -> 5; MUTATE_UNCLEAR_COINS -> 6; MUTATE_EXPIRED, MUTATE_BORN_EXPIRED -> 7;
-// MUTATE_DEPTH, MUTATE_PROVEN -> 1.
+// MUTATE_DEPTH, MUTATE_PROVEN -> 1; MUTATE_ONE_SAYS_DONE -> 12; MUTATE_TEST_SIGNATURE -> 13.
 // Run: npx tsx test/upgrade.test.mjs   (offline)
 // routes the second host itself
 import { bytesToHex } from "@noble/hashes/utils";
@@ -31,13 +38,14 @@ import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
-import { UPGRADES_KEY, UPGRADE_FEE, upgradeLeast } from "../src/core/upgrade.ts";
+import { UPGRADES_KEY, UPGRADE_FEE, makeKey, upgradeLeast } from "../src/core/upgrade.ts";
+import { derivationHolds } from "../src/core/keyrecord.ts";
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { tagKeyOf, tagOf, taggedFee } from "../src/core/recordtag.ts";
 import { deriveAccount, fromPriv, seedOf } from "../src/core/account.ts";
 import { signTx } from "../src/core/signer.ts";
 import { A1, A2 } from "../src/core/sources.ts";
-import { slhTxSigner, verifyTx } from "../src/vendor/csd-slh.js";
+import { deriveKey, signTxDigest, slhTxSigner, verifyTx, verifyTxDigest } from "../src/vendor/csd-slh.js";
 import { epochOf, txid as txidOf } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("the upgrade of an account:");
@@ -243,6 +251,53 @@ try {
     check("(11) the same, still waiting to be mined: upgrading, and no second one is signed", (await q.is()) === "upgrading" && (await q.go()).code === "UPGRADE_WAITING" && q.s.sent.length === 0);
     await r.w.removeAccount(ME, PW);
     check("(11) removed from the wallet, nothing of it is kept", (await r.store.get(UPGRADES_KEY))?.[ME] == null);
+  }
+  // (12)
+  {
+    const st = { ...AT }, r = await upgraded(st); await r.go(); const mine = commitmentFor(r.words, ME), foreign = "0x" + "f0".repeat(32), own = txidOf(bodyOf(r.s.sent[0]).tx);
+    const at = (c, txid) => ({ commitment: c, txid, height: H + 4 }); Object.assign(st, { tip: H + 12, verified: H + 12 });
+    st.key = (_a, host) => (host === 0 ? at(mine, foreign) : null); st.tips = [H + 12, H + 11]; const one = await r.is(), kept = (await r.store.get(UPGRADES_KEY))[ME];
+    st.key = (_a, host) => (host === 0 ? at(mine, own) : null); const ownTx = await r.is();
+    check(`(12) one server names our key: with a foreign transaction ${one}, with the record this wallet sent ${ownTx}`, one === "upgrading" && kept.mined === undefined && kept.txid === own && ownTx === "confirmed");
+    const t = await upgraded({ ...AT, tip: H + 12, verified: H + 12, tips: [H + 12, H + 11], key: (_a, host) => (host === 0 ? at(OTHER, foreign) : null) }), alone = await t.is(), no = await t.go(); t.st.key = () => at(OTHER, foreign); const both = await t.is();
+    check(`(12) one server names a strange key: ${alone} (${no.code}), nothing signed; both: ${both}`, alone === "unread" && no.code === "UPGRADE_UNREAD" && t.s.sent.length === 0 && both === "elsewhere");
+  }
+  // (13)
+  {
+    const real = { derivationHolds, deriveKey, signTxDigest, verifyTxDigest }, words = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless";
+    const good = makeKey(words, ME, real); let n = 0;
+    const broken = { "the pinned vector": { derivationHolds: () => false }, "a second making that differs": { deriveKey: (seed, slot) => deriveKey(seed, n++ % 2 ? { ...slot, generation: 1 } : slot) },
+      "a signature that does not verify": { signTxDigest: (d, k) => { const x = signTxDigest(d, k); x[9] ^= 1; return x; } }, "one of another digest": { signTxDigest: (d, k) => signTxDigest(d.map((b) => b ^ 1), k) } };
+    const bad = Object.entries(broken).filter(([, part]) => makeKey(words, ME, { ...real, ...part }) !== null).map(([what]) => what);
+    check(`(13) a key is made when all hold, none when one is broken (${bad.join(", ") || "4 of 4"})`, good.commitment === commitmentFor(words, ME) && bad.length === 0);
+  }
+  // (14)
+  {
+    const r = await upgraded({ ...AT }); let before = null; r.s.answer = () => { before ??= structuredClone(r.store.get(UPGRADES_KEY)); return null; };
+    const real = r.store.get; let seen; r.s.answer = () => null; const inner = globalThis.fetch; globalThis.fetch = async (u, i) => { if (String(u).includes("/tx/submit")) seen ??= (await real(UPGRADES_KEY))[ME]; return inner(u, i); };
+    const a = await r.go(), after = (await real(UPGRADES_KEY))[ME], row = (await r.w.history())[0]; globalThis.fetch = inner;
+    check(`(14) kept as possibly sent while it is sent (${seen?.unclear}), as sent after (${after.unclear}); a row in the history (${row?.title}, ${row?.domain})`, a.ok === true && before === null && seen?.unclear === true && seen.txid === after.txid && after.unclear === undefined && row?.txid.toLowerCase() === after.txid && row.domain === "csd.key" && row.fee === a.fee);
+    const f = await upgraded({ ...AT }), set = f.store.set; f.store.set = async (k, v) => { if (k === UPGRADES_KEY) throw new Error("disk full"); return set(k, v); }; const b = await f.go(); f.store.set = set;
+    check(`(14) it cannot be kept: ${b.code}, nothing sent; then it goes`, b.code === "UPGRADE_NOT_KEPT" && f.s.sent.length === 0 && (await f.go()).ok === true);
+    const g = await upgraded({ ...AT }); g.s.answer = () => json({}, 503); await g.go(); const first = (await g.store.get(UPGRADES_KEY))[ME]; g.s.answer = () => json({ ok: false, code: "double_spend", err: "spent" }); const c = await g.go(), now = (await g.store.get(UPGRADES_KEY))[ME];
+    check(`(14) made again and refused (${c.code}): the unclear one before it is kept`, c.ok === false && now?.txid === first.txid && now.unclear === true);
+  }
+  // (15)
+  {
+    const during = async (what, act) => {
+      const st = { ...AT }, t = await upgraded(st); let go; st.hold = () => new Promise((res) => { go = res; });
+      const run = t.go(); while (!go) await new Promise((res) => setTimeout(res, 5)); act(t); st.hold = null; go(); const a = await run;
+      check(`(15) ${what} while its coins are read: nothing is signed (${a.code})`, a.code === "UPGRADE_CLOSED" && t.s.sent.length === 0 && (await t.store.get(UPGRADES_KEY))?.[ME] == null);
+    };
+    const named = (t, h, k) => { const v = t.w.forkRules.view.bind(t.w.forkRules); t.w.forkRules.view = (rpc) => ({ ...v(rpc), h, k }); t.w.forkRules.offerK = () => k; };
+    await during("another H named", (t) => named(t, H + 1, K)); await during("another K named", (t) => named(t, H, K + 1)); await during("headers fallen back below H", (t) => { t.st.verified = H - 2; });
+  }
+  // (16)
+  {
+    const small = mkCoin(upgradeLeast(), 7, {}, ME), st = { ...AT }, r = await upgraded(st, { coins: [small] }), a = await r.go(), first = bodyOf(r.s.sent[0]); r.coins.push(mkCoin(9e8, 11, {}, ME));
+    st.tip = st.verified = (first.expires + 1) * 30 + 5; st.pending = () => ({ commitment: first.commitment, txid: txidOf(first.tx) });
+    const s0 = await r.is(), b = await r.go({ fee: 200_000 }), second = r.s.sent[1] && bodyOf(r.s.sent[1]);
+    check(`(16) expired, a server still shows it, the price raised past its one coin: ${s0}, made again on another (${b.ok ? "sent" : b.code})`, a.ok === true && s0 === "again" && b.ok === true && second.inputs !== first.inputs && second.commitment === first.commitment && second.expires > first.expires);
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade");

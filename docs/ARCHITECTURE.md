@@ -284,10 +284,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   record is kept as possibly sent and the run checks again that no reset, lock, change of server, of H, K or of the words
   came since it began. The expiry is csd-tx `keyRecordExpiry` (24 epochs) over the higher of the verified tip and the
   lowest tip two machines answered the key read with; a record is expired by the same measure and by the tip of the answer
-  that names no key, and is then made again with a later expiry on the same coins while each is still listed as unspent
-  (a cut or unread list proves nothing gone). One no server was heard to take is made again on its own coins only. An
-  account is confirmed 6 deep under the wallet's own headers with the record proven in its block (`spvbind.ts`
-  `txidInBlock`); that is kept (`upgrades`), read on every start and deleted with the account or by reset
+  that names no key, and is then made again on any coins with a later expiry, also while a pool still shows it: it can no
+  longer be mined, and both name the same key. One no server was heard to take is made again before that on its own coins
+  only. An account is confirmed 6 deep under the wallet's own headers with the record proven in its block (`spvbind.ts`
+  `txidInBlock`), once that record is the one this wallet sent or two machines name it; that is kept (`upgrades`), read on every start and deleted with the account or by reset
   (test/upgrade.test.mjs, test/upgrade-table.test.mjs, test/upgrade-rules.test.mjs).
 - `price.ts`: what the servers ask for a transaction, read from `/rules` only after every one of them refused it for its
   price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee, on the result as `askedFee`. The send

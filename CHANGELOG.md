@@ -7,8 +7,8 @@
   own when it has 24, else new ones, which the wallet shows, has entered again in full, and then takes as its own; every
   account it had stays, with its key. One approval upgrades any number of accounts, one record each (about 0.001 CSD),
   signed by the account's old key. An account reads "confirmed" once its record is 6 blocks deep and the wallet's own
-  headers prove it there. A record that was not mined within a day, or that no server was heard to take, is made again on
-  the same coins, so that at most one of the two is mined.
+  headers prove it there. A record that was not mined within a day is made again; one that no server was heard to take
+  is made again at once on the same coins, so that at most one of the two is mined.
 - A payment from an upgraded account is signed with the key the network names, found among everything the wallet holds:
   its words, words it had before, and private keys entered for the account. An account that has a new key only never signs
   the old way.
