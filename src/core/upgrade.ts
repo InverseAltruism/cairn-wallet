@@ -182,6 +182,8 @@ export class Upgrades {
     const { view, offerK } = this.io.fork();
     return view.h === null || offerK === null ? null : { h: view.h, k: offerK };
   }
+  /** The fingerprint of the new key this wallet's record for `addr` names, sent or confirmed; null without one. */
+  commitmentOf(addr: string): string | null { return this.kept.get(addr.toLowerCase())?.commitment ?? null; }
   /** The account left the wallet: what is kept of it goes. */
   forget(addr: string): Promise<void> { const a = addr.toLowerCase(); return this.kept.has(a) ? this.put(a, null) : Promise.resolve(); }
   private ownOf(addr: string, k: number): Kept | null { const e = this.kept.get(addr); return e && e.k === k ? e : null; }

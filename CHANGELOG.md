@@ -12,6 +12,10 @@
 - A payment from an upgraded account is signed with the key the network names, found among everything the wallet holds:
   its words, words it had before, and private keys entered for the account. An account that has a new key only never signs
   the old way.
+- From a recovery phrase the wallet finds every account it opens: those it made, and those that were upgraded with it, the
+  imported ones among them, in the network's public list. It says when it could not check everything, and goes on later.
+- The private key of an upgraded account is shown, and entered, as one line: the key, `@`, the address, which the node's own
+  program takes too. A key that was cut short, or that is not the account's, is pointed out before it is added.
 - What the wallet knows about new keys is kept sealed in two places, one of them written through to the disk at once, so a
   power cut takes none of it. Accounts are switched, renamed, shown and removed by their address.
 - The signer signs a transaction whose locktime is not 0 only when it is exactly the wallet's own key record, and a key

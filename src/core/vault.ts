@@ -233,7 +233,8 @@ export class AccountVault {
   // Seal and store a brand-new vault for `a`, then adopt it as the unlocked state. Nothing on `this` changes until the
   // seal (password check included) and the store write have succeeded, so a refused password or a failed write leaves
   // the wallet exactly as it was. `phrase`: the words, and whether they were made here: an upgrade asks
-  // other words of nobody who made these. Failing to note that does not stop the new wallet.
+  // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). Failing to
+  // note that does not stop the new wallet.
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
     const next: Open = { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr };
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
@@ -248,7 +249,7 @@ export class AccountVault {
     this.touch();
     await this.persistSession(); // a freshly created/restored wallet is unlocked → persist the session
     if (phrase) try {
-      await this.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(phrase.words)]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } } } }, out: undefined }));
+      await this.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(phrase.words)]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [digestOf(phrase.words)]: false } }) } }, out: undefined }));
     } catch (e) { console.warn("[wallet] where the words come from was not noted:", e); }
   }
 
@@ -483,6 +484,49 @@ export class AccountVault {
     }, { every: true });
   }
 
+  // ── words from elsewhere, and what they open (restore.ts) ─────────────────
+  /** The words `digest` names, the wallet's own or others it knows; null when it knows none by that name. */
+  wordsOf(digest: string): string | null {
+    const s = this.state;
+    return s === null ? null : s.mnemonic && digestOf(s.mnemonic) === digest ? s.mnemonic : s.keys.phrases[digest]?.words ?? null;
+  }
+  /** Words the user entered, kept beside the wallet's own: they open accounts and make none until the user chooses them
+   *  (checkWords). Their accounts are looked for from here on, until a search has finished. */
+  addWords(words: string): Promise<{ digest: string }> {
+    return this.change((now) => {
+      if (!isValidMnemonic(words)) throw new Error("invalid recovery phrase (check the words and order)");
+      const digest = digestOf(words), own = now.mnemonic !== null && digestOf(now.mnemonic) === digest;
+      const p = now.keys.phrases[digest] ?? { words: normalizeMnemonic(words), made: false, at: Date.now(), mark: "unchecked" as const, next: own ? now.nextIndex : 0 };
+      const keys = { ...now.keys, phrases: { ...now.keys.phrases, [digest]: p }, search: { ...now.keys.search, [digest]: false } };
+      return { next: { keys }, out: { digest } };
+    }, { late: true });
+  }
+  /** Adds an account the words `digest` names open: with its old key when they make that by number (`index`), else with a
+   *  new key only. One that is there keeps its name and its key. `key`: the key the network holds and the words make,
+   *  which shows that the user has them right, so the wallet's own are not asked for again. */
+  addFound(digest: string, f: { addr: string; index: number | null; key: string | null }): Promise<{ added: boolean }> {
+    return this.change((now) => {
+      const own = now.mnemonic !== null && digestOf(now.mnemonic) === digest, words = own ? now.mnemonic! : now.keys.phrases[digest]?.words, k = f.addr.toLowerCase();
+      if (!words) throw new Error("this wallet does not know these words");
+      const p = now.keys.phrases[digest] ?? { words: normalizeMnemonic(words), made: false, at: Date.now(), mark: "unchecked" as const, next: own ? now.nextIndex : 0 };
+      const had = now.accts.find((x) => same(x.addr, k)), label = AccountVault.label(undefined, had?.label ?? `Account ${now.accts.length + 1}`);
+      const key = f.index === null || (had && hasOldKey(had)) ? null : this.hdAcct(words, f.index, label);
+      if (key && !same(key.addr, k)) throw new Error("these words do not open this account");
+      const next = f.index === null ? 0 : f.index + 1, mark = own && f.key !== null && p.mark === "unchecked" && enoughWords(words) ? "checked" as const : p.mark; // MUTATE_PROVEN_WORDS
+      const keys: WalletKeys = { ...now.keys, phrases: { ...now.keys.phrases, [digest]: { ...p, next: Math.max(p.next, next), mark } } };
+      if (f.key) keys.made = { ...keys.made, [f.key]: { phrase: digest, addr: k, generation: 0 } };
+      if (key && !own) keys.origin = { ...keys.origin, [k]: { phrase: digest, index: f.index! } };
+      if (!key && !had) keys.accounts = { ...keys.accounts, [k]: { label } };
+      const a: Acct | null = key ? (own ? key : { addr: key.addr, label, privkey: key.privkey, imported: true }) : had ? null : { addr: k, label, privkey: null };
+      const accts = a ? AccountVault.with({ ...now, accts: now.accts.filter((x) => x !== had) }, a).accts : now.accts;
+      return { next: { accts, keys, nextIndex: own ? Math.max(now.nextIndex, next) : now.nextIndex }, out: { added: !had } };
+    }, { late: true });
+  }
+  /** The search for the accounts of these words has finished; an unfinished one is remembered until then. */
+  searched(digest: string): Promise<void> {
+    return this.change((now) => ({ next: now.keys.search[digest] === true ? null : { keys: { ...now.keys, search: { ...now.keys.search, [digest]: true } } }, out: undefined }));
+  }
+
   // ── account management (require unlocked) ──────────────────────────────────
   accounts(): PubAcct[] { return this.state ? this.state.accts.map(pubOf(this.state)) : []; }
   /** An account label as stored: trimmed, at most MAX_LABEL characters (code points), else `fallback`. */
@@ -512,9 +556,11 @@ export class AccountVault {
   importAccount(priv: string, label?: string): Promise<{ addr: string; index: number }> {
     return this.change((now) => {
       const a = this.acct(priv, AccountVault.label(label, `Account ${now.accts.length + 1}`), { imported: true }); // fromPriv validates; raw key ⇒ not seed-recoverable
-      if (now.accts.some((x) => same(x.addr, a.addr))) throw new Error("that account is already in this wallet");
+      const had = now.accts.find((x) => same(x.addr, a.addr));
+      if (had && hasOldKey(had)) throw new Error("that account is already in this wallet");
+      if (had) a.label = had.label;   // it came with its new key alone
       const k = a.addr.toLowerCase(), keys = k in now.keys.random ? { ...now.keys, random: { ...now.keys.random, [k]: true } } : now.keys; // typed in: so it was saved
-      return { next: { ...AccountVault.with(now, a), keys }, out: { addr: a.addr, index: now.accts.length } };
+      return { next: { ...AccountVault.with({ ...now, accts: now.accts.filter((x) => x !== had) }, a), keys }, out: { addr: a.addr, index: now.accts.length } };
     });
   }
   /** An account opened by a new key alone: one the wallet's words make (`secret` null), or one that came in as a private
@@ -530,8 +576,9 @@ export class AccountVault {
     }, { late: true });
   }
   /** `o` with `a` added and opened; the accounts with an old key stand before the others, as the vault reads back. */
-  private static with(o: Open, a: OwnAcct): Pick<Open, "accts" | "open"> {
-    return { accts: [...o.accts.filter(hasOldKey), a, ...o.accts.filter((x) => !hasOldKey(x))], open: a.addr };
+  private static with(o: Open, a: Acct): Pick<Open, "accts" | "open"> {
+    const old = o.accts.filter(hasOldKey), others = o.accts.filter((x) => !hasOldKey(x));
+    return { accts: hasOldKey(a) ? [...old, a, ...others] : [...old, ...others, a], open: a.addr };
   }
   private static find(o: Open, addr: string): Acct {
     const a = o.accts.find((x) => same(x.addr, addr));
@@ -598,6 +645,11 @@ export class AccountVault {
 
   /** The old private key of `addr`, the open account when not named (the vault's own mark while locked); asks for the
    *  password. It goes by the address and never by a place in a list, which would show another account's key. */
+  /** Throws unless the password opens the stored vault, counted as any other try. */
+  async checkPassword(password: string): Promise<void> {
+    const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
+    await this.openVaultDoc(v, password);
+  }
   async exportKey(password: string, addr: string | undefined = this.state?.open): Promise<string> {
     const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
     const { parsed, legacyPriv } = await this.openVaultDoc(v, password);

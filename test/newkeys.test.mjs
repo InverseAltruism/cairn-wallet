@@ -144,7 +144,7 @@ try {
     const secrets = [0, 1, 2].map((g) => bytesToHex(keyOfPhrase(PHRASE, A, g).secretKey)), real = Uint8Array.prototype.fill; let zeroed = [];
     Uint8Array.prototype.fill = function (...a) { const g = this.length === 64 && a[0] === 0 ? secrets.indexOf(bytesToHex(this)) : -1; if (g >= 0) zeroed.push(g); return real.apply(this, a); };
     const f = new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [], made: {} }), () => undefined);
-    const c2 = of(PHRASE, 2); zeroed = []; const found = await f.find(A, c2), tries = zeroed.join(); zeroed = []; const holds = await f.holds(A, c2), held = zeroed.join(); Uint8Array.prototype.fill = real;
+    const c2 = of(PHRASE, 2); zeroed = []; const found = await f.find(A, c2), tries = zeroed.join(); zeroed = []; const holds = await new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [], made: {} }), () => undefined).holds(A, c2), held = zeroed.join(); Uint8Array.prototype.fill = real;
     check(`(6) three tries: the two that miss are zeroed (${tries}), the one found is handed out whole; a question alone zeroes all three (${held})`, tries === "0,1" && found.secretKey.some((b) => b !== 0) && holds === true && held === "0,1,2");
     // a copy that was silent at the unlock holds the key: it is asked before the answer counts
     const store = memoryStore(), strict = memoryStore(), first = new Wallet(store); first.vault.copies = new first.vault.copies.constructor(strict, store);

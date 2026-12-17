@@ -250,6 +250,18 @@ test/provider-discovery.test.mjs pins the discovery part.
   as old with the highest number it used, the origin of every account is kept, and the vault takes the words as its
   phrase with every account as a private key. Checked words that are not yet the vault's (a failed write, a worker that
   stopped) are taken over before any other change and at the unlock (test/words.test.mjs).
+- `restore.ts`: the accounts a set of words opens (`findAccounts`): by number, until 20 in a row were never used, and by the
+  network's whole list of key records, the ones whose fee carries the words' marker first. What is found is added at once
+  (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the height of the
+  wallet's own headers. `Searches` runs one at a time; an unfinished one is kept in the second document (`search`) and a
+  lock, a reset or a change of server ends it (test/restore.test.mjs).
+- `keyforms.ts`: what a user enters to open an account (an old key of 64 characters, a new one of 96 with or without
+  `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
+  it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).
+- `enterkey.ts`: what becomes of a private key that was entered: the network is asked what it is for, and the user is
+  asked, with nothing stored, when the network names another key for the address, when the address was never used, or when
+  the key came without its address and the list names none or several. A key is never refused for what a server says
+  (test/enterkey.test.mjs). `Wallet.showKeys` shows an account's keys against the password.
 - `newkeys.ts`: an account's new key found among everything the wallet holds (`NewKeyFinder`, over `AccountVault.heldFor`):
   what made it before (`walletKeys` `made`), the private keys saved for the address, then the first 20 generations of
   every phrase the wallet has known, its own first. Each try takes about 0.25 s in a turn of its own; a phrase that did

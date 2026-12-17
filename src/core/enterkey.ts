@@ -1,0 +1,67 @@
+// A private key the user enters: the old key of an account, the new one of an upgraded account, or both at once. The
+// network is asked what the key is for, so that the user hears at once when it is the wrong one; it never decides that a
+// key is thrown away, since a server can be wrong or behind, and a good backup must not be called bad. Nothing that is
+// entered replaces what the wallet has (vault.ts addNewKey). Design: cairn docs/Plans/97-evidence/upgrade-design.md,
+// section 7.
+import type { KeyForm } from "./keyforms.js";
+import type { ListedRecord } from "./keyrecords.js";
+import { commitmentOf, keyOfSecret } from "./newkeys.js";
+import { fromPriv } from "./account.js";
+
+/** The key the network names for an address: its commitment, null for none, undefined when no read counted; `backed`
+ *  when two machines name it, or a node on this computer set as the server. */
+export type Named = { commitment: string | null | undefined; backed: boolean };
+export interface EnterIo {
+  named(addr: string): Promise<Named>;
+  /** Whether the address was ever paid or spent from; undefined when that was not read. */
+  used(addr: string): Promise<boolean | undefined>;
+  /** The network's whole list of key records, null when it was not read to its end. */
+  records(): Promise<ListedRecord[] | null>;
+  importOld(privkey: string): Promise<{ addr: string }>;
+  addNew(addr: string, secret: string): Promise<{ addr: string }>;
+}
+/** inUse: the key is the account's. notYet: the network names no key for it (its upgrade may still be waiting).
+ *  unchecked: no answer that counts. old: an account's old key, not upgraded. upgraded: an old key of an account that has
+ *  a new one, which alone moves its coins. */
+export type Note = "inUse" | "notYet" | "unchecked" | "old" | "upgraded";
+/** What became of it; or what has to be answered first, with nothing stored: the address the key is for (`candidates`:
+ *  those whose record names it), a network that names another key for that address, an address that was never used. */
+export type Entered =
+  | { ok: true; addr: string; note: Note }
+  | { ok: false; ask: "address"; candidates: string[]; listRead: boolean }
+  | { ok: false; ask: "otherKey" | "neverUsed"; addr: string };
+
+/** `addr`: the address the user named for a key without one; `anyway`: the user's answer to the question before. */
+export async function enterKey(form: Extract<KeyForm, { kind: "old" | "new" | "both" }>, more: { addr?: string; anyway?: boolean }, io: EnterIo): Promise<Entered> {
+  if (form.kind === "new") {
+    const commitment = fingerprint(form.secret);
+    let addr = form.addr ?? (more.addr && /^0x[0-9a-f]{40}$/i.test(more.addr) ? more.addr.toLowerCase() : null);
+    if (!addr) {
+      const list = await io.records(), candidates = [...new Set((list ?? []).filter((r) => r.commitment === commitment).map((r) => r.addr))];
+      if (candidates.length !== 1) return { ok: false, ask: "address", candidates, listRead: list !== null };
+      addr = candidates[0]!;
+    }
+    return addNew(addr, form.secret, commitment, more.anyway === true, io);
+  }
+  const { addr } = fromPriv(form.privkey);
+  if (form.kind === "both") return addNew(addr, form.secret, fingerprint(form.secret), more.anyway === true, io, form.privkey);
+  const now = await io.named(addr);
+  // 96 characters cut to 64 open an empty stranger: said before the account is added, not after coins went there.
+  if (!now.commitment && !more.anyway && (await io.used(addr)) === false) return { ok: false, ask: "neverUsed", addr }; // MUTATE_NEVER_USED
+  await io.importOld(form.privkey);
+  return { ok: true, addr, note: now.commitment ? "upgraded" : now.commitment === null ? "old" : "unchecked" };
+}
+
+const fingerprint = (secret: string): string => {
+  const key = keyOfSecret(secret);
+  key.secretKey.fill(0);
+  return commitmentOf(key.publicKey);
+};
+const alreadyHere = (e: unknown): void => { if (!/already in this wallet/.test(String((e as Error)?.message))) throw e; };
+async function addNew(addr: string, secret: string, commitment: string, anyway: boolean, io: EnterIo, privkey?: string): Promise<Entered> {
+  const now = await io.named(addr), other = typeof now.commitment === "string" && now.commitment !== commitment;
+  if (other && now.backed && !anyway) return { ok: false, ask: "otherKey", addr }; // MUTATE_OTHER_KEY
+  if (privkey) await io.importOld(privkey).catch(alreadyHere);
+  await io.addNew(addr, secret);
+  return { ok: true, addr, note: now.commitment === commitment ? "inUse" : now.commitment === null ? "notYet" : "unchecked" };
+}

@@ -30,7 +30,7 @@ import { readNameRecordChecked, otherDefaultTrade, nameActSignVerdict, CONFIRM_O
 import { fillOfferPreflight, repeatedFillRefusal, type FillPreflightIo, type FillRefusal, type FillNotes, type FillSpvIoExt, type ProvenOfferPayto, type ProvenOfferRefused, type TokenFillQuote } from "./fillpreflight.js";
 import { DEFAULT_EXPLORER } from "./explorer.js";
 import { validRpcUrl, RPC_URL_ERR, rpcAllowed, RPC_LOCAL_ERR, API_LOCAL_ERR } from "./endpoints.js";
-import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, RPC_PATH, fixedHostAllowed, hostList, isLoopbackUrl, routeOf, setUserHost, userServerHost } from "./sources.js";
+import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, INDEXER_HOSTS, RPC_PATH, fixedHostAllowed, hostList, isLoopbackUrl, routeOf, setUserHost, userServerHost } from "./sources.js";
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
@@ -46,6 +46,9 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
 };
 import type { HintSetEntry } from "./namecache.js";
 import { NewKeyFinder } from "./newkeys.js";
+import { Searches, wasUsed, wholeList, type SearchState } from "./restore.js";
+import { enterKey, type Entered, type Named } from "./enterkey.js";
+import { keyLine, readForm, seedOfSaved } from "./keyforms.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
 import { SealedClaims, sealKey } from "./claims.js";
 import { ContentQueue } from "./contentqueue.js";
@@ -141,6 +144,18 @@ export class Wallet {
   });
   /** Which accounts were given a new key this wallet cannot make, from the network's list of key records. */
   readonly keyRecords: KeyRecordWatch;
+  /** The searches for the accounts words open (restore.ts). */
+  readonly searches = new Searches({
+    words: (digest) => this.vault.wordsOf(digest), add: (digest, f) => this.vault.addFound(digest, f), finished: (digest) => this.vault.searched(digest),
+    net: () => {
+      const rpc = this.rpc, local = rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
+      return {
+        hosts: local ? [] : INDEXER_HOSTS, k: this.forkRules.view(rpc).k ?? 0, stop: this.syncStop.signal, keyNow: async (a) => (await this.keyNamed(a)).commitment,
+        tip: () => this.spvSource().then((src) => src.heldTip?.() ?? null, () => null),
+        paid: async (a) => (await node.balance(rpc, a).catch(() => null))?.utxos.some((u) => u?.txid != null) || typeof (await this.keyNamed(a)).commitment === "string",
+      };
+    },
+  });
   /** The upgrades of the accounts (upgrade.ts): the wallet's own key records. */
   readonly upgrades: Upgrades;
   /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
@@ -223,11 +238,7 @@ export class Wallet {
     this.forkRules = new ForkRules(store);
     this.keyStates = new KeyStates(store, { changed: (a, commitment, since) => { void this.hist.keyChanged(histKey(a.toLowerCase()), commitment, since); } }, session);
     this.keyRecords = new KeyRecordWatch(store, {
-      keyNow: async (a, signal) => {
-        const rpc = this.rpc, v = this.forkRules.view(rpc);
-        const s = await this.keyStates.read(a, v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null, rpc, signal);
-        return s.key.kind === "bound" ? s.key.commitment : s.key.kind === "unbound" ? null : undefined;
-      },
+      keyNow: async (a, signal) => (await this.keyNamed(a, signal)).commitment,
       holds: (a, commitment, signal) => this.newKeys.holds(a, commitment, signal),
     });
     this.upgrades = new Upgrades({
@@ -452,6 +463,50 @@ export class Wallet {
   // precedent) rather than a structured SubmitResult; same guard, single source for the copy.
   private throwOnSignerChange(expectSigner: string | undefined): void {
     if (expectSigner && expectSigner.toLowerCase() !== this.addr().toLowerCase()) throw new Error(ACCOUNT_CHANGED_REFUSAL().error);
+  }
+
+  /** The key the network names for an address now (keystate.ts), read for this question. */
+  private async keyNamed(a: string, signal?: AbortSignal): Promise<Named> {
+    const rpc = this.rpc, v = this.forkRules.view(rpc);
+    const s = await this.keyStates.read(a, v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null, rpc, signal);
+    return { commitment: s.key.kind === "bound" ? s.key.commitment : s.key.kind === "unbound" ? null : undefined, backed: s.signWith !== null && s.signWith !== "unknown" && s.signWith.backed === true };
+  }
+
+  // ── accounts from elsewhere: words and private keys the user enters (restore.ts, enterkey.ts, keyforms.ts) ──
+  /** What the user typed or pasted. Words are kept and the search for their accounts starts; a key is checked with the
+   *  network and added, or answered with what has to be settled first. Nothing readable: `form` says why. */
+  async enter(text: string, more: { addr?: string; anyway?: boolean } = {}): Promise<{ form: "words"; digest: string } | { form: "key"; entered: Entered } | { form: "none"; why: string; places?: number[] }> {
+    const f = readForm(String(text));
+    if (f.kind === "none") return { form: "none", why: f.why, ...(f.places ? { places: f.places } : {}) };
+    if (f.kind === "words") { const { digest } = await this.vault.addWords(f.words); this.searches.start(digest); return { form: "words", digest }; }
+    const net = this.searches.netNow();
+    return { form: "key", entered: await enterKey(f, { addr: more?.addr, anyway: more?.anyway === true }, {
+      named: (a) => this.keyNamed(a), used: (a) => wasUsed(a, net), records: () => wholeList(net),
+      importOld: (priv) => this.vault.importAccount(priv), addNew: (a, secret) => this.vault.addNewKey(a, secret),
+    }) };
+  }
+  /** Looks for the accounts of words the wallet knows: its own when not named. */
+  findAccounts(digest: string | null = this.vault.digest): SearchState {
+    if (digest === null) throw new Error("this wallet has no recovery phrase");
+    return this.searches.start(digest);
+  }
+  searchState(): { now: SearchState | null; unfinished: string[] } {
+    return { now: this.searches.state(), unfinished: Object.entries(this.vault.keys?.search ?? {}).filter(([, done]) => !done).map(([d]) => d) };
+  }
+  /** The private keys of an account, against the password. `old`: its old key. `now`: the new key as a line, when the
+   *  network names it (`inUse`), when this wallet's own record names it and is not confirmed (`waiting`), or, with the key
+   *  not read now (`unread`), the one this wallet last found to be the account's. `elsewhere`: the network names a key
+   *  this wallet does not make. `saved`: every other new key that was entered for this account. */
+  async showKeys(password: string, addr: string): Promise<{ old: string | null; now: string | null; saved: string[]; state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" }> {
+    await this.vault.checkPassword(password);
+    const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === String(addr).toLowerCase());
+    if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
+    const named = this.keyBinding(a.addr, this.rpc), sent = this.upgrades.commitmentOf(a.addr), bound = named !== null && named !== "unknown" ? named.commitment : null;
+    const last = Object.entries(this.vault.keys?.made ?? {}).filter(([, from]) => from.addr === a.addr.toLowerCase()).at(-1)?.[0] ?? null;
+    const want = bound ?? sent ?? (named === "unknown" ? last : null), now = want ? await this.newKeys.lineOf(a.addr, want) : null;
+    const saved = (this.vault.heldFor(a.addr)?.secrets ?? []).map((x) => keyLine(seedOfSaved(x), a.addr)).filter((x) => x !== now);
+    if (!this.vault.accts) throw new Error("locked");
+    return { old: a.privkey, now, saved, state: bound ? (now ? "inUse" : "elsewhere") : now && sent ? "waiting" : named === "unknown" ? "unread" : "old" };
   }
 
   // ── the upgrade of accounts (upgrade.ts), and its words (vault.ts) ──
@@ -1156,6 +1211,7 @@ export class Wallet {
     await this.forkRulesRun;
     await this.keyStateRun;
     await this.keyRecordsRun;
+    await this.searches.clear();
     const wipe = () => this.doReset(wallets);
     const run = Promise.allSettled([this.vault.persistChain, this.hist.histChain, this.claims.sealChain, this.serverChain, this.forkRules.chain, this.keyStates.chain, this.keyRecords.chain, this.upgrades.chain]).then(wipe);
     const settled = run.then(() => undefined, () => undefined);

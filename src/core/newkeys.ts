@@ -9,6 +9,7 @@ import { deriveKey, signingSeed, slhKeygen, KIND_ADDRESS, SLH_SEED_BYTES, type S
 import { keyCommitment } from "../vendor/cairnx-spv.js";
 import { seedOf } from "./account.js";
 import { digestOf, type MadeFrom } from "./walletkeys.js";
+import { keyLine, seedOfSaved, seedOfWords } from "./keyforms.js";
 
 /** The generations of an address's key under one phrase that are tried. */
 export const KEY_GENERATIONS = 20;
@@ -40,6 +41,8 @@ export class NewKeyFinder {
   private readonly misses = new Set<string>();
   // The fingerprint a private key gave, by the key's sha256: the key itself is not kept here past a lock.
   private readonly ofSecret = new Map<string, string>();
+  // What made a fingerprint, as `made`; a fact, so it is kept for good.
+  private readonly madeBy = new Map<string, MadeFrom>();
   /** `held`: asked before each try, null while the wallet is locked. `found`: a phrase's key matched for the first time. */
   constructor(private readonly held: (addr: string) => HeldForKeys | null, private readonly found: (commitment: string, from: MadeFrom) => void) {}
 
@@ -64,18 +67,31 @@ export class NewKeyFinder {
       const key = t.make(), is = commitmentOf(key.publicKey);
       if (t.secret) this.ofSecret.set(nameOf(t.secret), is); // MUTATE_SECRET_KEPT
       if (is !== want) { key.secretKey.fill(0); continue; }
-      if (t.from && !known) this.found(want, t.from);
+      if (t.from) { this.madeBy.set(want, t.from); if (!known) this.found(want, t.from); }
       return key;
     }
     for (const p of open) this.misses.add(missOf(p.digest));
     return "missing";
   }
+  /** What among `have` is known to make the key: the words with the generation, or a saved private key. */
+  private source(have: HeldForKeys, addr: string, want: string): { words: string; from: MadeFrom } | { saved: string } | null {
+    const from = this.madeBy.get(want) ?? have.made[want], words = from?.addr === addr.toLowerCase() ? have.phrases.find((w) => digestOf(w) === from.phrase) : undefined;
+    if (from && words) return { words, from };
+    const saved = have.secrets.find((x) => this.ofSecret.get(nameOf(x)) === want);
+    return saved ? { saved } : null;
+  }
+  /** The private key with this fingerprint as it is shown (keyforms.ts keyLine), null when the wallet does not make it or
+   *  is locked. For the screen that asked for the password, and for nothing else. */
+  async lineOf(addr: string, commitment: string): Promise<string | null> {
+    if (!(await this.holds(addr, commitment))) return null;
+    const have = this.held(addr.toLowerCase()), by = have && this.source(have, addr, commitment.toLowerCase());
+    return by ? keyLine("saved" in by ? seedOfSaved(by.saved) : seedOfWords(by.words, by.from), addr) : null;
+  }
   /** Whether this wallet makes it; undefined when it cannot tell now. What made it before is not tried again. */
   async holds(addr: string, commitment: string, signal?: AbortSignal): Promise<boolean | undefined> {
-    const have = this.held(addr.toLowerCase()), want = commitment.toLowerCase(), by = have?.made[want];
+    const have = this.held(addr.toLowerCase()), want = commitment.toLowerCase();
     if (!have) return undefined;
-    if (by?.addr === addr.toLowerCase() && have.phrases.some((w) => digestOf(w) === by.phrase)) return true;
-    if (have.secrets.some((x) => this.ofSecret.get(nameOf(x)) === want)) return true;
+    if (this.source(have, addr, want)) return true;
     const key = await this.find(addr, commitment, signal);
     if (typeof key === "string") return key === "stopped" ? undefined : false;
     key.secretKey.fill(0);

@@ -180,6 +180,9 @@ const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("
   store.set = async (k, x) => { if (k === "vault") throw new Error("disk full"); return real(k, x); };
   const to = await v.switchAccount(bought.addr).then((x) => x.addr, (x) => x.message); store.set = real;
   check("(5) another account can be opened all the same: it stays open while this worker runs", to === bought.addr && v.addr() === bought.addr && names(v) === was);
+  const first5 = v.accts[0].addr; let locking; store.set = async (k, x) => { if (k === "vault") { locking ??= v.lock(); await locking; throw new Error("disk full"); } return real(k, x); };
+  const ended = await v.switchAccount(first5).then(() => "switched", (x) => x.message); store.set = real;
+  check(`(5) a lock during such a switch leaves the wallet locked (${ended})`, ended === "disk full" && v.accts === null); await v.unlock(PW);
   await v.addAccount("Four");
   check("(5) the next number is not lost by the failure", v.accts.find((a) => a.label === "Four").index === 3);
 

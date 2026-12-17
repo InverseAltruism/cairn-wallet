@@ -819,6 +819,23 @@ is 100 blocks deep, one upgraded elsewhere at each reading, so a server can see 
 line is a notice and stops nothing. One of the two servers is enough to have an account asked for; the two, which share
 an operator, can hide a record together, and then the account reads as not upgraded until a payment is refused.
 
+Finding the accounts of a recovery phrase (`src/core/restore.ts`). For the accounts upgraded with the phrase the wallet
+reads the same whole list, so no address is named, and tries the phrase on each record itself. For the accounts made by
+number it asks both machines about one address after another, at least 20, from one connection: whoever runs them can
+tell that those addresses belong together, as they can of the accounts of a wallet that shows their balances. A server
+that leaves a record out, or calls a used address unused, hides an account only when both machines do, and they share an
+operator; the wallet calls the search complete only when both answered at the height of its own headers, and the search
+can be run again at any time. Nothing a server says takes an account away or makes a key the wallet's: a found account
+is one whose key the phrase makes.
+
+A private key that is entered (`src/core/enterkey.ts`, `src/core/keyforms.ts`). The new key of an upgraded account is
+entered and shown as `<96 characters>@<address>`. Whoever has that line controls the account, as with an old key; it
+opens neither the phrase nor any other account. The address in it is no secret added: the key's fingerprint and the
+address stand together in the public list. The wallet asks before it adds a key the network does not name for the
+address, and an old key whose address was never used, since a new key cut to 64 characters is a valid old key of an
+address nobody has. It asks, and never refuses, because a server can be wrong. The screen shows a key only against the
+password.
+
 The light client reads blocks by the same H (`src/core/namespv.ts`, `src/core/spvbind.ts`): from H a header's version
 must be 2, a block's coinbase must carry the signature root of its transactions, and a record whose first input is in
 the new form takes its author from the coin it spends. A record whose first input is in the old form is credited to
