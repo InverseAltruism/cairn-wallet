@@ -87,6 +87,13 @@ export class NewKeyFinder {
     const have = this.held(addr.toLowerCase()), by = have && this.source(have, addr, commitment.toLowerCase());
     return by ? keyLine("saved" in by ? seedOfSaved(by.saved) : seedOfWords(by.words, by.from), addr) : null;
   }
+  /** What makes the key with this fingerprint: words, by their digest, or a saved private key; null when the wallet does
+   *  not make it or is locked. */
+  async makerOf(addr: string, commitment: string): Promise<{ phrase: string } | "key" | null> {
+    if (!(await this.holds(addr, commitment))) return null;
+    const have = this.held(addr.toLowerCase()), by = have && this.source(have, addr, commitment.toLowerCase());
+    return by ? ("saved" in by ? "key" : { phrase: by.from.phrase }) : null;
+  }
   /** Whether this wallet makes it; undefined when it cannot tell now. What made it before is not tried again. */
   async holds(addr: string, commitment: string, signal?: AbortSignal): Promise<boolean | undefined> {
     const have = this.held(addr.toLowerCase()), want = commitment.toLowerCase();

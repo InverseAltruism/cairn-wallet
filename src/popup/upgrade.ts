@@ -1,0 +1,87 @@
+// The upgrade's page: draws upgrade-view.ts for the state of upgrade-flow.ts and binds the clicks. It holds the words only
+// while they are on the screen, and wipes them when the page is left, hidden behind a lock or closed.
+import { extensionCall } from "./popup-outcome.js";
+import { listText, viewOf } from "./upgrade-view.js";
+import { UpgradeFlow, type Step } from "./upgrade-flow.js";
+import { seedGridHtml } from "./seedgrid.js";
+
+const chrome: any = (globalThis as any).chrome;
+const call = (method: string, ...args: unknown[]): Promise<any> => extensionCall(chrome, method, ...args);
+const root = document.getElementById("u")!;
+const STATES_EVERY_MS = 30_000;
+let shown: Step | null = null, typed = "";
+
+const flow = new UpgradeFlow(call, paint, location.hash === "#keep");
+
+function paint(): void {
+  const s = flow.s, next = s.step !== shown, area = root.querySelector<HTMLTextAreaElement>("#u-copy");
+  if (area) typed = area.value;
+  if (next) typed = "";
+  const focus = next ? null : document.activeElement instanceof HTMLElement ? document.activeElement.dataset.addr ?? document.activeElement.id : null;
+  root.innerHTML = viewOf(s);
+  root.setAttribute("aria-busy", String(s.busy));
+  if (next) {
+    shown = s.step;
+    root.dataset.enter = ""; setTimeout(() => { delete root.dataset.enter; }, 1_600);
+    window.scrollTo({ top: 0 });
+    root.querySelector<HTMLElement>("h1")?.setAttribute("tabindex", "-1");
+    (root.querySelector<HTMLElement>("#u-pw, #u-copy") ?? root.querySelector<HTMLElement>("h1"))?.focus({ preventScroll: true });
+  }
+  const copy = root.querySelector<HTMLTextAreaElement>("#u-copy");
+  if (copy) copy.value = typed;
+  if (focus) (root.querySelector<HTMLElement>(`[data-addr="${CSS.escape(focus)}"]`) ?? document.getElementById(focus))?.focus({ preventScroll: true });
+}
+
+async function toClipboard(text: string, b: HTMLElement): Promise<void> {
+  const was = b.textContent;
+  try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Copy failed"; }
+  setTimeout(() => { b.textContent = was; }, 1_400);
+}
+/** The words `digest` names, shown in place of the button against the password, until the page is drawn again. */
+function reveal(b: HTMLElement, digest: string): void {
+  const form = document.createElement("form"), pw = document.createElement("input"), go = document.createElement("button"), err = document.createElement("p");
+  pw.type = "password"; pw.placeholder = "Password"; pw.autocomplete = "current-password"; pw.setAttribute("aria-label", "Password");
+  go.className = "primary"; go.textContent = "Show"; err.className = "u-err"; err.setAttribute("role", "alert");
+  form.append(pw, go); b.replaceWith(form); form.after(err); pw.focus();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const words = await call("showWords", pw.value, digest), grid = document.createElement("div");
+      grid.className = "seed-grid u-words"; grid.innerHTML = seedGridHtml(words); err.remove(); form.replaceWith(grid);
+    } catch (x) { err.textContent = x instanceof Error ? x.message : String(x); pw.select(); }
+  };
+}
+
+root.addEventListener("click", (e) => {
+  const b = e.target instanceof Element ? e.target.closest<HTMLElement>("button[data-act]") : null;
+  if (!b) return;
+  const s = flow.s;
+  switch (b.dataset.act) {
+    case "tick": flow.tick(b.dataset.addr ?? ""); break;
+    case "again": void flow.again(); break;
+    case "asked": void flow.withAsked(); break;
+    case "words": void flow.toWords(); break;
+    case "copy": if (s.words) void toClipboard(s.words, b); break;
+    // the clipboard is written over, so that the copy that is asked for next comes from where it was saved
+    case "saved": navigator.clipboard?.writeText("").catch(() => undefined); flow.saved(); break;
+    case "show": void flow.showAgain(); break;
+    case "back": flow.back(); break;
+    case "enter": void flow.enter(root.querySelector<HTMLTextAreaElement>("#u-copy")?.value ?? ""); break;
+    case "opens": void flow.toOpens(); break;
+    case "list": if (s.opens) void toClipboard(listText(s.opens), b); break;
+    case "reveal": reveal(b, b.dataset.digest ?? ""); break;
+    default: break;
+  }
+});
+root.addEventListener("submit", (e) => {
+  const form = e.target instanceof HTMLFormElement && e.target.dataset.act === "unlock" ? e.target : null;
+  if (!form) return;
+  e.preventDefault();
+  void flow.unlock(root.querySelector<HTMLInputElement>("#u-pw")?.value ?? "");
+});
+// A lock from the popup or by the clock: nothing secret stays on this page.
+chrome?.storage?.session?.onChanged?.addListener?.((c: Record<string, { newValue?: unknown }>) => { if ("session" in c && c.session?.newValue === undefined && flow.s.step !== "run") flow.toLocked(); });
+window.addEventListener("pagehide", () => { root.replaceChildren(); typed = ""; });
+setInterval(() => { if (!document.hidden) void flow.refresh(); }, STATES_EVERY_MS);
+paint();
+void flow.start();

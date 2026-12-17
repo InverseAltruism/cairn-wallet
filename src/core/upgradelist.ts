@@ -1,0 +1,55 @@
+// What the upgrade's page shows of the accounts: which can be upgraded now and why another cannot, and what opens each
+// one. Pure, from what the wallet has read; no row says more than the network answered. Design: cairn
+// docs/Plans/97-evidence/upgrade-design.md, sections 4 and 5.
+import type { PubAcct } from "./vault.js";
+import type { UpgradeState } from "./upgrade.js";
+import { normalizeMnemonic } from "./account.js";
+import type { Mark, Origin, WalletKeys } from "./walletkeys.js";
+
+/** Why an account is not offered: it holds less than an upgrade needs (poor), or enough with a reward that cannot be spent
+ *  yet (reward); its key or its coins were not read (unread); the network's switch is not there yet, or the wallet cannot
+ *  tell (early); its upgrade is under way (waiting) or done; its key is made by words or a key this wallet does not have
+ *  (elsewhere), or another record of it waits (other); it has a new key alone and needs none (newOnly). */
+export type WhyNot = "poor" | "reward" | "unread" | "early" | "waiting" | "done" | "elsewhere" | "other" | "newOnly";
+export interface UpgradeRow { addr: string; label: string; why: WhyNot | null; has: number | null; state: UpgradeState["state"] | "newOnly" }
+/** The coins of an account: what it can spend now, and its rewards that wait. */
+export type Coins = { free: number; waiting: number };
+
+/** `least`: what an account needs (upgrade.ts upgradeLeast). */
+export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: UpgradeState | { state: "newOnly" }, coins: Coins | null, least: number): UpgradeRow {
+  const row = (why: WhyNot | null): UpgradeRow => ({ addr: a.addr, label: a.label, why, has: coins?.free ?? null, state: s.state });
+  switch (s.state) {
+    case "newOnly": case "elsewhere": case "other": return row(s.state);
+    case "confirmed": return row("done");
+    case "upgrading": return row("waiting");
+    case "unread": return row(s.why === "headers" || s.why === "rules" ? "early" : "unread");
+    default:
+      if (!coins) return row("unread");
+      if (coins.free >= least) return row(null);
+      return row(coins.free + coins.waiting >= least ? "reward" : "poor"); // MUTATE_REWARD
+  }
+}
+
+/** What opens an account: words this wallet knows, by their digest; a private key of its own, old or new; or nothing this
+ *  wallet has. */
+export type Opens = { by: "words"; digest: string } | { by: "key" } | { by: "nothing" };
+/** `until`: what opens the account as long as its upgrade is not confirmed, beside what will. */
+export interface OpensRow { addr: string; label: string; state: UpgradeState["state"] | "newOnly"; opens: Opens; until?: Opens }
+export interface KnownWords { digest: string; own: boolean; made: boolean; mark: Mark; count: number; first: string; last: string }
+
+/** `maker`: what makes the key the network names for an upgraded account, undefined when the wallet does not make it or
+ *  that was not read; an account that is not upgraded is opened by what its old key comes from (`origin`). */
+export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: UpgradeState | { state: "newOnly" }, origin: Origin | null, maker: { phrase: string } | "key" | null): OpensRow {
+  const upgraded = s.state === "confirmed" || s.state === "upgrading" || s.state === "newOnly";
+  const old: Opens = origin && origin !== "own" ? { by: "words", digest: origin.phrase } : { by: "key" };
+  const opens: Opens = s.state === "elsewhere" ? { by: "nothing" } : upgraded && maker ? (maker === "key" ? { by: "key" } : { by: "words", digest: maker.phrase }) : old;
+  return { addr: a.addr, label: a.label, state: s.state, opens, ...(s.state === "upgrading" && JSON.stringify(old) !== JSON.stringify(opens) ? { until: old } : {}) }; // MUTATE_OLD_WORDS_DONE
+}
+
+/** The words the wallet knows, its own first, then the newest: the first and the last word name them on screen. */
+export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWords[] {
+  return Object.entries(keys.phrases).sort(([a, p], [b, q]) => Number(b === ownDigest) - Number(a === ownDigest) || q.at - p.at).map(([digest, p]) => {
+    const w = normalizeMnemonic(p.words).split(" ");
+    return { digest, own: digest === ownDigest, made: p.made, mark: p.mark, count: w.length, first: w[0]!, last: w.at(-1)! };
+  });
+}

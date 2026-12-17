@@ -3,7 +3,7 @@ import { call } from "./popup-bridge.js";
 import { $, copyText, msg, val } from "./popup-dom.js";
 import { openPanel } from "./popup-panels.js";
 import { curAddr } from "./popup-state.js";
-import { seedGridHtml } from "./popup-onboarding.js";
+import { seedGridHtml } from "./seedgrid.js";
 
 let revealedKey = "", revealedPhrase = "";
 // C-8 / PH-16 (2026-09-09): the "auto-clears" clipboard promise was FALSE (the clear needs a

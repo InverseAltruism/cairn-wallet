@@ -35,7 +35,9 @@ import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, ty
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
 import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecords.js";
-import { Upgrades, UPGRADES_KEY, type Approval, type UpgradeState } from "./upgrade.js";
+import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type UpgradeState } from "./upgrade.js";
+import { opensOf, rowOf, wordsKnown, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
+import { originOf } from "./words.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
 const RULES_READ_KEY = "rulesRead";
@@ -101,6 +103,9 @@ const SET_PRIMARY_EXPIRY_EPOCHS = 100000; // set-primary nset; a long-lived iden
 /** The popup's spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other
  *  method is refused that way. */
 export const HELD_SPENDS: ReadonlySet<string> = new Set(["send", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);
+// So many accounts are read at once for the upgrade's page: each takes a key read of two machines and its coins.
+const ROWS_AT_ONCE = 3;
+
 export class Wallet {
   // The accounts, the phrase and the vault they are sealed in (vault.ts), and what the rest of the wallet does around it.
   private readonly vault: AccountVault;
@@ -518,6 +523,41 @@ export class Wallet {
     if (!a) throw new Error("no such account");
     return a.newOnly ? { state: "newOnly" } : this.upgrades.state(a.addr, fresh);
   }
+  /** Every account for the upgrade's page (upgradelist.ts), its key and its coins read now, a few accounts at a time;
+   *  `least`: what an account needs at the price `fee`; `checked`: the wallet's own words serve and were entered once. */
+  async upgradeRows(fee: number = UPGRADE_FEE): Promise<{ rows: UpgradeRow[]; fee: number; least: number; checked: boolean }> {
+    const asked = Number.isSafeInteger(fee) && fee > UPGRADE_FEE ? fee : UPGRADE_FEE, least = upgradeLeast(asked), accts = this.vault.accounts(), rows: UpgradeRow[] = [];
+    for (let i = 0; i < accts.length; i += ROWS_AT_ONCE) rows.push(...await Promise.all(accts.slice(i, i + ROWS_AT_ONCE).map(async (a) => {
+      const s = await this.upgradeState(a.addr, true);
+      return rowOf(a, s, s.state === "old" || s.state === "again" ? await this.coinsOf(a.addr, least) : null, least);
+    })));
+    const own = this.vault.digest;
+    return { rows, fee: asked, least, checked: own !== null && this.vault.keys?.phrases[own]?.mark === "checked" };
+  }
+  /** What an account can spend now, with the rewards that wait when that is under `least`; null when not read. */
+  private async coinsOf(addr: string, least: number): Promise<Coins | null> {
+    const b = await node.balance(this.rpc, addr).catch(() => null);
+    if (!b) return null;
+    const free = b.utxos.reduce((n, u) => n + (Number(u?.value) || 0), 0);
+    return { free, waiting: free < least ? await this.rewardsWaiting(b.utxos, b.host, addr).catch(() => 0) : 0 };
+  }
+  /** What opens each account, and the words this wallet knows, for the page that says what to keep. */
+  async opensWhat(): Promise<{ rows: OpensRow[]; words: KnownWords[] }> {
+    const keys = this.vault.keys, accts = this.vault.accts;
+    if (!keys || !accts) throw new Error("locked");
+    const rows = await Promise.all(this.vault.accounts().map(async (a) => {
+      const s = await this.upgradeState(a.addr), named = this.keyBinding(a.addr, this.rpc), c = named !== null && named !== "unknown" ? named.commitment : this.upgrades.commitmentOf(a.addr), full = accts.find((x) => x.addr === a.addr);
+      return opensOf(a, s, full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null, c ? await this.newKeys.makerOf(a.addr, c) : null);
+    }));
+    return { rows, words: wordsKnown(keys, this.vault.digest) };
+  }
+  /** Words this wallet knows, in full, against the password. */
+  async showWords(password: string, digest: string): Promise<string> {
+    await this.vault.checkPassword(password);
+    const words = this.vault.wordsOf(digest);
+    if (words === null) throw new Error("this wallet does not know these words");
+    return words;
+  }
   /** One account of an approved run, whichever is open: `ok` names the words and the fee the user approved. */
   async upgradeAccount(addr: string, ok: Approval) {
     const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === addr.toLowerCase());
@@ -758,11 +798,11 @@ export class Wallet {
   /** The account's mined rewards that cannot be spent yet and that its balance leaves out (node.ts rewardsWaiting), asked
    *  of the host that gave the balance. `utxos` and `host` are that balance's: an account with coins and no reward among
    *  them is asked for nothing. 0: none, or not known. Display only. */
-  async rewardsWaiting(utxos: unknown, host: unknown): Promise<number> {
+  async rewardsWaiting(utxos: unknown, host: unknown, addr: string = this.addr()): Promise<number> {
     if (!Array.isArray(utxos) || (utxos.length > 0 && !utxos.some((u) => u?.coinbase === true))) return 0; // MUTATE_WAITING_ASKS_ALL
     const from = hostList().find((h) => h.origin === (host as { origin?: unknown } | null)?.origin);
     const base = from ? routeOf(from, RPC_PATH) : this.rpc !== DEFAULT_RPC ? this.rpc : null;
-    return base === null ? 0 : (await node.rewardsWaiting(base, this.addr())) ?? 0;
+    return base === null ? 0 : (await node.rewardsWaiting(base, addr)) ?? 0;
   }
   /** The commitment that spends the account of a history from H, by the last read of its key; null for its old key,
    *  undefined below H and while no read gave one. */

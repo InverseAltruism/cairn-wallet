@@ -5,13 +5,16 @@
 //       its place, a wrong number of words, words whose check does not fit.
 //   (3) the line: the node program's own form; read back it makes the key the words make, and the same for a saved key
 //       of 32 and of 48 bytes.
-// Mutations (each red): MUTATE_BAD_ADDRESS -> 2.
+//   (4) words as people keep them, in a numbered list, with commas, copied with their numbers: the same words everywhere
+//       the wallet reads them; no word is added by it.
+// Mutations (each red): MUTATE_BAD_ADDRESS -> 2; MUTATE_NUMBERED -> 4.
 // Run: npx tsx test/keyforms.test.mjs   (offline)
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
 import { keyLine, readForm, seedOfSaved, seedOfWords } from "../src/core/keyforms.ts";
 import { commitmentOf, keyOfPhrase, keyOfSecret } from "../src/core/newkeys.ts";
-import { seedOf } from "../src/core/account.ts";
+import { isValidMnemonic, normalizeMnemonic, seedOf } from "../src/core/account.ts";
+import { wrongWords } from "../src/core/words.ts";
 import { deriveSecret, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 
 const { check, done } = checker("what a user enters to open an account:");
@@ -38,4 +41,10 @@ const c = commitmentOf(keyOfPhrase(P12, A, 2).publicKey), line = keyLine(seedOfW
 check("(3) the line is 96 characters, @ and the address, and opens what the words open", /^[0-9a-f]{96}@0x[0-9a-f]{40}$/.test(line) && f.kind === "new" && f.addr === A && commitmentOf(keyOfSecret(f.secret).publicKey) === c);
 const s32 = bytesToHex(deriveSecret(seedOf(P12), { kind: KIND_ADDRESS, address: hexToBytes(A.slice(2)), generation: 2 }));
 check("(3) a saved key of 32 bytes is shown in the same form, one of 48 as it is", seedOfSaved(s32) === line.slice(0, 96) && seedOfSaved(NEW) === NEW);
+// (4)
+{
+  const l = P12.split(" "), ways = [l.map((w, i) => `${i + 1}. ${w.toUpperCase()}`).join("\n"), l.map((w, i) => `${i + 1}${w}`).join(""), l.map((w, i) => `${i + 1}) ${w}`).join("  "), l.join(", "), l.join("\r\n"), `"${P12}".`];
+  check("(4) a list of words, however it is set apart, is the same words: read, entered, checked, restored", ways.every((t) => readForm(t).words === P12 && normalizeMnemonic(t) === P12 && wrongWords(P12, t).length === 0 && isValidMnemonic(t) && bytesToHex(seedOf(t)) === bytesToHex(seedOf(P12))));
+  check("(4) a word too few, a wrong word and a strange sign in a word are still named", wrongWords(P12, `1. ${l.slice(0, 11).join(" ")}`).join() === "12" && wrongWords(P12, P12.replace("wave", "wove")).join() === "5" && wrongWords(P12, P12.replace("wave", "wa-ve")).length > 0 && !isValidMnemonic(P12.replace("wave", "wa-ve")));
+}
 done("keyforms");
