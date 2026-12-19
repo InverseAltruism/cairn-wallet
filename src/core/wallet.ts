@@ -266,6 +266,7 @@ export class Wallet {
         catch (e) { console.warn("[wallet] the rules read's gate not cleared:", e); }
       },
       keepUnrevealedOf: (a) => this.claims.keepUnrevealedOf(a),
+      askUsed: (a) => { this.firstUsedRun = this.firstUsedRun.then(() => this.readUsed(a)); },
       holdingChanged: () => this.keyRecords.unsettle(),
       // P75-6: ride the chain so a parked write for this account cannot land after the delete and resurrect a removed
       // account's history; its parked retries go too.
@@ -447,8 +448,27 @@ export class Wallet {
   // ── the vault, its session and its accounts: vault.ts ──────────────────────
   create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> { return this.vault.create(password); }
   restore(mnemonic: string, password: string): Promise<{ addr: string }> { return this.vault.restore(mnemonic, password); }
-  importKey(priv: string, password: string): Promise<{ addr: string }> { return this.vault.importKey(priv, password); }
+  /** A first run with a private key: an old one as before (64 characters); the new key of an upgraded account
+   *  (`96@address`, or 96 alone with the address from the list or `more.addr`) is checked with the network as an entered
+   *  key is (enterkey.ts) and makes a wallet of its own (vault.ts importNewKey); what has to be answered first comes back
+   *  in `entered`, nothing made. */
+  async importKey(priv: string, password: string, more: { addr?: string; anyway?: boolean } = {}): Promise<{ addr: string; entered?: Entered } | { addr: null; entered: Entered }> {
+    const f = readForm(String(priv));
+    if (f.kind !== "new") return this.vault.importKey(priv, password); // MUTATE_FIRST_RUN_NEW
+    const net = this.searches.netNow();
+    const entered = await enterKey(f, { addr: more?.addr, anyway: more?.anyway === true }, {
+      named: (a) => this.keyNamed(a), used: (a) => wasUsed(a, net), records: () => wholeList(net),
+      importOld: () => Promise.reject(new Error("a new private key alone has no old key")),
+      addNew: (a, secret) => this.vault.importNewKey(password, a, secret),
+    });
+    return entered.ok ? { addr: entered.addr, entered } : { addr: null, entered };
+  }
   unlock(password: string): Promise<{ addr: string }> { return this.vault.unlock(password); }
+  /** Whether this profile has no wallet and holds the new keys of an earlier one, whose vault is gone: the setup screen's
+   *  line. Read from this computer only. */
+  async earlierWallet(): Promise<boolean> { return !(await this.store.get("vault")) && (await this.vault.earlierCopies()) > 0; }
+  /** The earlier wallet made again with its password (vault.ts restoreEarlier), and what it brings back and what not. */
+  restoreEarlier(password: string): ReturnType<AccountVault["restoreEarlier"]> { return this.vault.restoreEarlier(password); }
   lock(): Promise<void> { return this.vault.lock(); }
   accounts(): PubAcct[] { return this.vault.accounts(); }
   addAccount(label?: string): Promise<{ addr: string; index: number }> { return this.vault.addAccount(label); }
@@ -496,7 +516,7 @@ export class Wallet {
   // an unlock after it included, leaves the spend no key (test/sign-lock.test.mjs).
   private captureSigner(a: Pick<Acct, "addr"> = this.must()): SignerCtx {
     const rpc = this.rpc, gen = this.vault.sessionGen, addr = a.addr;
-    const now = () => (gen === this.vault.sessionGen ? this.vault.accts?.find((x) => x.addr === addr) ?? null : null);
+    const now = () => (gen === this.vault.sessionGen ? this.vault.listedAcct(addr) : null);
     return { addr, spender: accountSpender(addr, now, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
@@ -535,6 +555,8 @@ export class Wallet {
       importOld: (priv) => this.vault.importAccount(priv), addNew: (a, secret) => this.vault.addNewKey(a, secret),
     }) };
   }
+  /** The user saved the private key of `addr`, a random key that no words make (vault.ts savedKey). */
+  savedKey(addr: string): Promise<void> { return this.vault.savedKey(String(addr)); }
   /** Looks for the accounts of words the wallet knows: its own when not named. */
   findAccounts(digest: string | null = this.vault.digest): SearchState {
     if (digest === null) throw new Error("this wallet has no recovery phrase");
@@ -603,15 +625,18 @@ export class Wallet {
     const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === addr.toLowerCase()), have = this.vault.heldFor(addr);
     return a && have ? { old: a.privkey !== null, sources: have.phrases.length > 0 || have.secrets.length > 0 } : null;
   }
-  /** Every account for the upgrade's page (upgradelist.ts), its key and its coins read now, a few accounts at a time;
-   *  `least`: what an account needs at the price `fee`; `checked`: the wallet's own words serve and were entered once. */
+  /** Every account for the upgrade's page (upgradelist.ts), its key and its coins read now, a few accounts at a time, and
+   *  for one that could be upgraded whether a payment of its own may still wait (history.ts paymentWaiting); `least`:
+   *  what an account needs at the price `fee`; `checked`: the wallet's own words serve and were entered once. */
   async upgradeRows(fee: number = UPGRADE_FEE): Promise<{ rows: UpgradeRow[]; fee: number; least: number; checked: boolean }> {
     const asked = askedFee(fee), least = upgradeLeast(asked), accts = this.vault.accounts(), rows: UpgradeRow[] = [];
     for (let i = 0; i < accts.length; i += ROWS_AT_ONCE) rows.push(...await Promise.all(accts.slice(i, i + ROWS_AT_ONCE).map(async (a) => {
-      const s = await this.upgradeState(a.addr, true);
-      return rowOf(a, s, s.state === "old" || s.state === "again" ? await this.coinsOf(a.addr, least) : null, least, this.originNow(a.addr));
+      const s = await this.upgradeState(a.addr, true), coins = s.state === "old" || s.state === "again" ? await this.coinsOf(a.addr, least) : null;
+      const paying = coins !== null && coins.free >= least && await this.hist.paymentWaiting(a.addr).catch((e: unknown) => { console.warn("[wallet] an account's payments not read:", e); return true; });
+      return rowOf(a, s, coins, least, this.originNow(a.addr), paying);
     })));
-    await this.upgradeSeen.note(new Map(rows.map((r) => [r.addr.toLowerCase(), r.why === null])), accts.map((a) => a.addr)).catch((e: unknown) => console.warn("[wallet] what the card saw was not kept:", e));
+    // A payment that waits does not stop an account from paying for its record: the card counts it.
+    await this.upgradeSeen.note(new Map(rows.map((r) => [r.addr.toLowerCase(), r.why === null || r.why === "payment"])), accts.map((a) => a.addr)).catch((e: unknown) => console.warn("[wallet] what the card saw was not kept:", e));
     const own = this.vault.digest;
     return { rows, fee: asked, least, checked: own !== null && this.vault.keys?.phrases[own]?.mark === "checked" };
   }
@@ -670,17 +695,18 @@ export class Wallet {
       return { each, total: each.reduce((n, x) => n + x.fee, 0) };
     } finally { key.fill(0); }
   }
-  /** What the account list shows of each account (upgradelist.ts markOf). `fresh`: the key is read now of an account
+  /** What the account list shows of each account (upgradelist.ts markOf), "Not upgraded" from H by the wallet's own
+   *  headers. `fresh`: the key is read now of an account
    *  whose record this wallet has not seen confirmed, or whose new key the network names (keyrecordlist.ts ours) and this
    *  wallet has not yet seen confirmed, so that it can become confirmed; else, and for every other account, what is
    *  known counts. */
   async accountMarks(fresh: unknown = false): Promise<AccountMark[]> {
     if (fresh === true) await this.keyRecordsRun;
-    const accts = this.vault.accounts(), k = this.forkRules.view(this.rpc).k;
+    const accts = this.vault.accounts(), { k, h } = this.forkRules.view(this.rpc), tip = this.spvBuilt()?.heldTip?.() ?? null;
     return Promise.all(accts.map(async (a) => {
       const mine = this.keyRecords.verdict(a.addr, k)?.own === true, again = fresh === true && (this.upgrades.underWay(a.addr) || (mine && this.upgrades.commitmentOf(a.addr) === null));
       const s: AccountKind = await this.upgradeState(a.addr, again).catch((e: unknown) => { console.warn("[wallet] an account's upgrade not read:", e); return { state: "unread", why: "no-answer" } as const; });
-      return markOf(a.addr, s);
+      return markOf(a.addr, s, { tip, h });
     }));
   }
   /** What opens each account, and the words this wallet knows, for the page that says what to keep. */
@@ -1222,6 +1248,15 @@ export class Wallet {
     const v = this.keyRecords.verdict(a.addr, k);
     const net: NetView = v ? { key: { commitment: v.commitment, txid: null, height: null }, by: v.backed ? "two" : "one" } : this.keptNet(a.addr);
     return kindOf({ old: a.holds.old !== null, sources: true, net, makes: (c) => (v && c === v.commitment ? (v.own ? "held" : false) : undefined) }).kind;
+  }
+  /** The reads of whether the words' first account was used (vault.ts listedOf), one after another; a test waits for them. */
+  firstUsedRun: Promise<void> = Promise.resolve();
+  /** Whether `addr` was used: its history here, else whether it was ever paid or spent from (restore.ts wasUsed, which a
+   *  key record counts in); undefined for no answer. */
+  private async readUsed(addr: string): Promise<void> {
+    const local: unknown = await this.store.get(histKey(addr)), net = this.searches.netNow();
+    const used = Array.isArray(local) && local.length > 0 ? true : await wasUsed(addr, net).catch((e: unknown) => { console.warn("[wallet] whether an account was used not read:", e); return undefined; });
+    await this.vault.noteUsed(addr, used).catch((e: unknown) => console.warn("[wallet] whether an account was used not noted:", e));
   }
   /** The key state reads, one after another; reset waits for the one in flight, and a test for any. */
   keyStateRun: Promise<void> = Promise.resolve();

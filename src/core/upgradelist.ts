@@ -10,15 +10,17 @@ import type { Mark, Origin, WalletKeys } from "./walletkeys.js";
  *  yet (reward); its key or its coins were not read (unread); the network's switch is not there yet, or the wallet cannot
  *  tell (early); its upgrade is under way (waiting) or done; its key is made by words or a key this wallet does not have
  *  (elsewhere), or another record of it waits (other); it has a new key alone and needs none (newOnly); it has a new key
- *  alone that the network names for nothing (unnamed). */
-export type WhyNot = "poor" | "reward" | "unread" | "early" | "waiting" | "done" | "elsewhere" | "other" | "newOnly" | "unnamed";
+ *  alone that the network names for nothing (unnamed). One reason is a warning only: it could be upgraded, and a payment
+ *  of its own may still wait, which the nodes can drop once its record is mined (payment); the user may tick it. */
+export type WhyNot = "poor" | "reward" | "unread" | "early" | "waiting" | "done" | "elsewhere" | "other" | "newOnly" | "unnamed" | "payment";
 /** `keep`: what opens the account as long as it is not upgraded, the words of the wallet or its own private key. */
 export interface UpgradeRow { addr: string; label: string; why: WhyNot | null; has: number | null; state: KindState; keep: "words" | "key" }
 /** The coins of an account: what it can spend now, and its rewards that wait. */
 export type Coins = { free: number; waiting: number };
 
-/** `least`: what an account needs (upgrade.ts upgradeLeast); `origin`: what its old key comes from. */
-export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins: Coins | null, least: number, origin: Origin | null = null): UpgradeRow {
+/** `least`: what an account needs (upgrade.ts upgradeLeast); `origin`: what its old key comes from; `paying`: a payment of
+ *  its own may still wait (history.ts paymentWaiting). */
+export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins: Coins | null, least: number, origin: Origin | null = null, paying = false): UpgradeRow {
   const keep = origin && origin !== "own" ? "words" : "key";
   const row = (why: WhyNot | null): UpgradeRow => ({ addr: a.addr, label: a.label, why, has: coins?.free ?? null, state: s.state, keep });
   switch (s.state) {
@@ -29,7 +31,7 @@ export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins:
     case "claimed": return row("unread");
     case "old": case "again":
       if (!coins) return row("unread");
-      if (coins.free >= least) return row(null);
+      if (coins.free >= least) return row(paying ? "payment" : null); // MUTATE_PAYMENT_ROW
       return row(coins.free + coins.waiting >= least ? "reward" : "poor"); // MUTATE_REWARD
     default: return noSuchCase(s);
   }
@@ -66,17 +68,28 @@ export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWor
   });
 }
 
-/** What the account list shows of an account: `word`, its upgrade under way or confirmed (none for an old account), and
+/** What the account list shows of an account: `word`, its upgrade under way or confirmed, or "old" for an account that
+ *  is not upgraded once the network's switch is on (the next block at H or above, by the wallet's own headers), and
  *  `pq`, the ring round its picture and "Post-quantum", for a confirmed upgrade alone: the network's bound key at depth,
  *  proven by the wallet's own headers (accountkind.ts). A key this wallet holds is the address's only once the network
  *  names it there, so a waiting record, a key the list names but not yet confirmed, and an account with a new key only
- *  that the network names no key for get no ring. */
-export interface AccountMark { addr: string; word: "upgrading" | "confirmed" | null; pq: boolean }
-export function markOf(addr: string, s: AccountKind): AccountMark {
+ *  that the network names no key for get no ring. `keep`: the account's upgrade is under way or lies less than
+ *  OLD_WORDS_DEPTH deep, so its old words or old private key are still needed; `depth`, how deep its record lies by the
+ *  wallet's own headers, null while that is not known (under way, or no headers). Null when nothing old is to be kept. */
+export interface AccountMark { addr: string; word: "upgrading" | "confirmed" | "old" | null; pq: boolean; keep: { depth: number | null } | null }
+/** How deep an upgrade lies before the old words and the old private key of its account may go: a day of blocks. A record
+ *  that deep is not taken back (design section 5), whatever "Confirmed" says. */
+export const OLD_WORDS_DEPTH = 720;
+/** `at`: the tip of the wallet's verified headers and H, null where not known; without it no account reads "old". */
+export function markOf(addr: string, s: AccountKind, at?: { tip: number | null; h: number | null }): AccountMark {
   switch (s.state) {
-    case "upgrading": return { addr, word: "upgrading", pq: false };
-    case "confirmed": return { addr, word: "confirmed", pq: true }; // MUTATE_RING_NOT_CONFIRMED
-    case "old": case "again": case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false };
+    case "upgrading": return { addr, word: "upgrading", pq: false, keep: { depth: null } };
+    case "confirmed": {
+      const depth = at?.tip != null ? Math.max(0, at.tip - s.height + 1) : null;
+      return { addr, word: "confirmed", pq: true, keep: depth !== null && depth >= OLD_WORDS_DEPTH ? null : { depth } }; // MUTATE_RING_NOT_CONFIRMED MUTATE_KEEP_DEPTH
+    }
+    case "old": case "again": return { addr, word: at && at.h !== null && at.tip !== null && at.tip + 1 >= at.h ? "old" : null, pq: false, keep: null }; // MUTATE_OLD_WORD
+    case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false, keep: null };
     default: return noSuchCase(s);
   }
 }

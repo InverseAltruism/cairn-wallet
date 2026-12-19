@@ -140,7 +140,10 @@ try {
     const st = { a: m([record(imp, W24), record(old0, W24), record(old1, W24), record(mine, W24)], [imp, old0, old1, mine]) }, { w, s, stores } = walletOn(st);
     await w.restore(W24, PW); const before = w.searchState().unfinished.length;
     const first = w.findAccounts(), again = w.findAccounts(); await w.searches.settled(); const now = w.searchState();
-    check(`(6) restored from 24 words: ${now.now.found.length} accounts found besides the first (${before} search open before, ${now.unfinished.length} after)`, first === again && before === 1 && now.unfinished.length === 0 && now.now.why === null && now.now.running === false && [imp, old0, old1, mine].every((x) => w.accounts().some((y) => y.addr === x)) && w.accounts().length === 5);
+    check(`(6) restored from 24 words: ${now.now.found.length} accounts found besides the first (${before} search open before, ${now.unfinished.length} after)`, first === again && before === 1 && now.unfinished.length === 0 && now.now.why === null && now.now.running === false && [imp, old0, old1, mine].every((x) => w.accounts().some((y) => y.addr === x)) && w.vault.accts.length === 5);
+    // The words' first account was never used: it stays in the vault, off the list, and a found one is open (vault.ts listedOf).
+    await w.firstUsedRun; const f0 = num(W24, 0);
+    check(`(6) the words' first account, never used, is kept and not listed; a found account is open (${w.accounts().length}, ${w.addr() === w.accounts()[0]?.addr})`, w.accounts().length === 4 && !w.accounts().some((y) => y.addr === f0) && w.vault.accts.some((y) => y.addr === f0) && w.addr() !== f0);
     check("(6) the account of the words has its old key, the others a new one only, removed with the password", w.accounts().filter((x) => x.holds.old === null && x.holds.guarded).length === 3 && w.vault.accts.find((x) => x.addr === mine).index === 2);
     check("(6) words that opened an upgraded account are not asked for again", (await w.upgradeWords()).checked === true);
     let ok = 0; for (const addr of [imp, old0, old1, mine]) {
@@ -151,7 +154,8 @@ try {
     }
     check(`(6) each of them spends with its new key (${ok} of 4)`, ok === 4);
     await w.lock(); const { w: w2 } = walletOn(st, stores); await w2.init(); await w2.unlock(PW);
-    check("(6) all of it is there after a restart, and no search is open", w2.accounts().length === 5 && w2.searchState().unfinished.length === 0);
+    await w2.firstUsedRun;
+    check("(6) all of it is there after a restart, and no search is open", w2.vault.accts.length === 5 && w2.accounts().length === 4 && w2.searchState().unfinished.length === 0);
   }
   {
     const st = { a: m([record("0x" + "d5".repeat(20), W24)], [num(W24, 0)], {}) }; let go; const gate = new Promise((r) => { go = r; }); st.wait = (u) => (u.includes("/address/") ? gate : undefined);
@@ -168,7 +172,7 @@ try {
     check(`(7) older words entered: ${two.length} accounts, as private keys, their origin kept`, r.form === "words" && r.digest === digestOf(P12) && two.length === 2 && two.every((x) => x.imported && x.privkey) && w.vault.keys.origin[used[1]].index === 3 && w.vault.keys.phrases[digestOf(P12)].next === 4);
     check("(7) the wallet's own words stay, and make the next account", w.vault.mnemonic === W24 && (await w.addAccount()).addr.toLowerCase() === num(W24, 1) && accts[0].addr === first);
     await w.enter(P12); await w.searches.settled();
-    check("(7) entered twice, nothing is there twice", w.accounts().length === 4 && new Set(w.accounts().map((x) => x.addr)).size === 4);
+    check("(7) entered twice, nothing is there twice", w.vault.accts.length === 4 && new Set(w.vault.accts.map((x) => x.addr)).size === 4);
     check("(7) words that were entered are not offered as the upgrade's", (await w.upgradeWords()).own === true && (await w.upgradeWords()).digest === digestOf(W24));
   }
 } finally { globalThis.fetch = origFetch; }

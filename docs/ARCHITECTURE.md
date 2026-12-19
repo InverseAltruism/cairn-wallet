@@ -60,7 +60,8 @@ The popup's methods are one table, `src/popup-methods.ts` (`POPUP_METHODS`, `run
 Wallet or to what the worker does itself (`PopupHost`: the sites told of a lock and a switch, the consents, the
 approvals, the notice of silent servers), with the arguments the method takes and no more. The worker and the dev shim
 (`popup/devshim.ts`, with a host that answers for none of those) run the same table, and the pages' calls are typed by its
-names (test/popup-methods.test.mjs). A new popup method is one entry there; `DAPP_METHODS` stays in the worker.
+names (test/popup-methods.test.mjs). A new popup method is one entry there; `DAPP_METHODS` stays in the worker. Each
+entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of the wallet.
 
 - Queue caps: `MAX_PENDING_GLOBAL` = 32, `MAX_PENDING_PER_ORIGIN` = 5. A request returned to its reservation confirm
   step is re-queued without re-checking them, so a site can sit one above its cap per such request.
@@ -166,6 +167,16 @@ test/provider-discovery.test.mjs pins the discovery part.
   value (`Open`), replaced whole: every change of the accounts, an unlock and a new vault run one after another
   (`persistChain`), each on what the one before wrote; a change is written first and taken over then, so a failed write
   changes nothing, and a lock in between ends it. An account is named by its address; `active` is for display.
+  The words' first account (number 0 of the vault's phrase) never leaves the vault, so that a release before 0.4.1
+  always finds an account there; the list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
+  it off when the user removed it (`walletKeys` `hidden`, which is all "Remove" does to it) or when its words were typed
+  in at a restore of this release and the explorer's machines say it was never used. Used or not (its history here, or
+  `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock, only where the answer can hide it, and kept
+  in memory; a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
+  account is always one the list shows, and a spend under way signs only for a listed account (`listedAcct`). A first
+  run with the new private key of an upgraded account (`Wallet.importKey` with `96@address` or 96 alone, checked as an
+  entered key is, `enterkey.ts`; `importNewKey`) makes a wallet as "Create" does, its words' first account kept and
+  hidden, with the key's account open; its second document is written, to every copy and read back, before the vault.
 - `walletkeys.ts`, `keycopies.ts`, `strictstore.ts`: the second sealed document, `walletKeys`, under the vault's key and
   salt: the phrases the wallet has known, the origin of every account, the new keys that came in as a private key, and the
   accounts with a new key only. Version 1 is kept for good from 0.4.1: it also reads, joins and carries through every
@@ -178,7 +189,13 @@ test/provider-discovery.test.mjs pins the discovery part.
   written: first in IndexedDB with strict durability (`strictstore.ts`; `chrome.storage.local` answers before the disk
   has written), under a name that holds the vault's salt, then in `chrome.storage.local`. The forced copy of another
   wallet is never written over: when `chrome.storage.local` is lost whole it is all that is left of it; a reset deletes
-  every one. A copy that cannot be read is not written over and stops whatever needs both (new words, the removal of an
+  every one. With no vault on the profile, `Wallet.earlierWallet` says such a copy is there (the forced store lists its
+  names; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
+  own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
+  brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from new words as
+  "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
+  the vault held; those the copy names are listed in `lost`. The copy is left as it is. A copy that cannot be read is not written over and stops whatever needs both (new words, the removal of an
   account with a new key); `AccountVault.keysProblem` says which of three it is: `unread` (a restart may help), `newer`
   (a later release wrote it), `damaged`. A database that gives no answer counts as unread after 4 s, so it never keeps
   the wallet shut. A document this release could not read back is refused before a copy is touched. A change that adds to
@@ -849,6 +866,11 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   reading of a Reject's answer, which the popup takes through `popup-bridge.ts` and the approval window directly:
   `approve.js` is built without code splitting, so it must not import `popup-bridge.ts`, whose dev path would inline
   the Wallet; `build.mjs` aborts if it does.
+- `enterfield.ts`: the one field for words or a private key that open an account, an account upgraded elsewhere
+  included (the main screen's line and a row of the upgrade's page place it): it sends the text to `Wallet.enter`
+  through the channel its page passes in, says what became of it (`sentences.ts` `ENTRY`), asks the question the wallet
+  asks first (the address, "Keep it anyway", "Add it anyway") and sends again with the answer, and lets go of the text
+  once the wallet has it (test/enterfield.test.mjs, through the real worker).
 - `sentences.ts`: the copy. Every line the wallet's results put on screen is an entry of one table keyed by the copy
   sheet's tag (`R1`, `S4`, ...): its text, its level (grey, amber, red) and its Details, the technical sentence one
   tap away under the line. A selector chooses the key from a result's code and refusal reason, not from a text, so
@@ -867,7 +889,9 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   of its own, so it stays open while the user saves the words in a password manager. It opens only from the popup (the
   card and the row in Settings, `popup-upgrade.ts`, links to `upgrade.html` in a new tab) and is not web-accessible, so
   no site opens or starts it. Its steps: the accounts (`Wallet.upgradeRows`, `upgradelist.ts` `rowOf`: ready ones
-  ticked, every other with its reason), the 24 words (`upgradeWords`; the wallet's own against the password,
+  ticked, every other with its reason; one reason is a warning the user may pass, "payment": a payment the account
+  sent in the last 36 hours may still wait, by one status read each of at most 8 of its rows, its own key records left
+  out, `history.ts` `paymentWaiting`), the 24 words (`upgradeWords`; the wallet's own against the password,
   `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
   account's marker; the worker keeps that sum, its words and its price under a name, in `chrome.storage.session`, so a
   worker Chrome started again finds it) and each account left out by name with what to keep, the run (`upgradeAccount`
@@ -886,7 +910,10 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   keeps the accounts that could pay then in this browser's localStorage, as the theme is kept, and the card stays folded,
   however long, until an account it did not see can pay; an account that is upgraded no longer pays, so it never brings
   the card back. The row in Settings stays. The
-  marks of the account list (`Wallet.accountMarks`, `upgradelist.ts` `markOf`): "Upgrading" and "Confirmed", and the
+  marks of the account list (`Wallet.accountMarks`, `upgradelist.ts` `markOf`): "Upgrading" and "Confirmed", from H
+  (the next block at H or above by the wallet's own headers) "old" for an account that is not upgraded, `keep` while
+  an upgrade is under way or lies less than a day deep (`OLD_WORDS_DEPTH`, 720 blocks, with its depth by the wallet's
+  own headers): the one time after which the old words and old private key may go, and the
   ring round the picture with "Post-quantum" for a confirmed upgrade alone; an account with a new key only (the vault's
   flag, read from no network) has no mark. An account whose key the network names (`keyrecordlist.ts` `ours`) is read
   afresh so that it can become confirmed. An account whose record the wallet sent and has not seen confirmed is removed

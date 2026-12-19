@@ -5,6 +5,7 @@ import { openWith, sealWith, type Vault } from "./keystore.js";
 import type { ClearableStore, Store } from "./storage.js";
 import { NoAnswer } from "./strictstore.js";
 import { emptyKeys, joinKeys, keysText, readKeys, type WalletKeys } from "./walletkeys.js";
+import { isValidMnemonic } from "./account.js";
 
 export const WALLET_KEYS_KEY = "walletKeys";
 /** The forced copy goes by the vault's salt too: chrome.storage.local can be lost whole, the vault with it, and then this
@@ -17,6 +18,10 @@ export interface VaultSeal { key: CryptoKey; salt: string; iter: number }
 /** What is wrong with the copies. "newer": a later release wrote one, which only such a release reads; "unread": one could
  *  not be read now, and a restart may help; "damaged": one of this vault was there and none opens. */
 export type KeysProblem = "newer" | "unread" | "damaged";
+/** The store forced to the disk, and the names it holds where it can list them: the copies of wallets that are gone are
+ *  found by their names. A store that cannot list finds none. */
+export type ForcedStore = ClearableStore & { keys?(): Promise<string[]> };
+
 /** One copy: its document; "none": nothing of this vault; "broken": one that can never be opened, as "none" free to be
  *  written over; the two others as above. */
 type Copy = WalletKeys | "none" | "broken" | "unread" | "newer";
@@ -29,7 +34,7 @@ export class KeyCopies {
   private damaged = false;
   /** A copy that can be written lacks something this wallet knows: a write of it failed, or was never made. */
   behind = false;
-  constructor(private readonly strict: ClearableStore | null, private readonly local: Store) {
+  constructor(private readonly strict: ForcedStore | null, private readonly local: Store) {
     this.places = [...(strict ? [{ store: strict, name: strictNameOf }] : []), { store: local, name: () => WALLET_KEYS_KEY }];
   }
   get problem(): KeysProblem | null {
@@ -118,8 +123,47 @@ export class KeyCopies {
     const c = await this.read(this.places[0]!, seal);
     return typeof c === "object" ? c : null;
   }
+  /** The salts of the forced copies of earlier wallets on this profile, whose vault is gone: every one but `salt`'s, the
+   *  vault there now (none with no vault). */
+  async earlier(salt: string | null): Promise<string[]> {
+    const names = this.strict?.keys ? await this.strict.keys() : [], pre = strictNameOf("");
+    return names.filter((n) => n.startsWith(pre) && n !== strictNameOf(salt ?? "")).map((n) => n.slice(pre.length)); // MUTATE_EARLIER_OWN
+  }
+  /** The sealed forced copy of the earlier wallet `salt`, as stored: it carries that wallet's salt and iteration count, so
+   *  that wallet's password opens it; null when there is none. */
+  async earlierSealed(salt: string): Promise<Vault | null> {
+    const v: Vault | null = (await this.strict?.get(strictNameOf(salt))) ?? null;
+    return v && v.salt === salt ? v : null;
+  }
+  /** The document of the earlier wallet's sealed copy `v` under `key`, derived from that wallet's password; throws "bad
+   *  password" when it is not, and when a later release wrote the copy. */
+  static async openEarlier(v: Vault, key: CryptoKey): Promise<WalletKeys> {
+    const raw = await openWith(v, key);
+    let doc: WalletKeys | null = null;
+    try { doc = readKeys(JSON.parse(raw)); } catch { /* not JSON: not a document this release knows */ }
+    if (!doc) throw new Error(NEWER);
+    return doc;
+  }
   /** Deletes every copy, those of wallets that are gone with them (a reset). */
   async wipe(): Promise<void> {
     for (const del of [() => this.strict?.clear(), () => this.local.del(WALLET_KEYS_KEY)]) try { await del(); } catch (e) { console.warn("[wallet] a copy of the new keys was not deleted at reset:", e); } // MUTATE_WIPE_ONE
   }
+}
+
+/** What the copy of an earlier wallet brings back once its vault is gone (design section 3). `words`: the words a wallet is
+ *  made again from, the newest the user entered in full and did not give up, null when it holds none (then new words are
+ *  made, as "Create" makes them); `phrases`: how many sets of words it knew; `keys`: the accounts with a new private key
+ *  it saved; `newOnly`: the accounts with a new key only; `fromWords`: the accounts whose old key a phrase it holds makes.
+ *  `lost`: the accounts it names whose old private key was the vault's alone and that it holds no new key for: never
+ *  upgraded, so not brought back. An account the copy never named is not in any of these. */
+export interface BroughtBack { words: string | null; phrases: number; keys: string[]; newOnly: string[]; fromWords: string[]; lost: string[] }
+export function broughtBack(k: WalletKeys): BroughtBack {
+  const checked = Object.values(k.phrases).filter((p) => p.mark === "checked" && isValidMnemonic(p.words)).sort((a, b) => b.at - a.at);
+  const made = new Set(Object.values(k.made).map((m) => m.addr)), keyed = (a: string) => a in k.secrets || made.has(a);
+  const own = Object.entries(k.origin);
+  return {
+    words: checked[0]?.words ?? null, phrases: Object.keys(k.phrases).length, keys: Object.keys(k.secrets), newOnly: Object.keys(k.accounts),
+    fromWords: own.filter(([, o]) => o !== "own" && o.phrase in k.phrases).map(([a]) => a),
+    lost: own.filter(([a, o]) => (o === "own" || !(o.phrase in k.phrases)) && !keyed(a)).map(([a]) => a), // MUTATE_LOST
+  };
 }

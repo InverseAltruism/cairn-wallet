@@ -108,7 +108,7 @@ try {
   check("(2) a record of this wallet: the list of what opens what has something to say, and the upgraded account no longer pays", after.records === true && after.payable.length === 0 && after.offer === false);
   const marks = async (fresh) => Object.fromEntries((await w.accountMarks(fresh)).map((m) => [m.addr.toLowerCase(), m]));
   let mk = await marks(true);
-  check(`(4) sent: "Upgrading" and no ring while the network names no key (${JSON.stringify(mk[me])})`, mk[me].word === "upgrading" && mk[me].pq === false && mk[second].word === null && mk[second].pq === false);
+  check(`(4) sent: "Upgrading" and no ring while the network names no key; the other, from H, "old" (${JSON.stringify(mk[me])})`, mk[me].word === "upgrading" && mk[me].pq === false && mk[second].word === "old" && mk[second].pq === false);
   const refused = async (pw) => { try { await w.removeAccount(me, pw); return "removed"; } catch (e) { return e.message; } };
   check("(3) under way: removal asks for the password, with its own signal", (await refused()) === "REMOVE_UPGRADING_REAUTH" && w.accounts().length === 2);
   check("(3) under way: a wrong password removes nothing", /bad password/i.test(await refused("wrong")) && w.accounts().length === 2);

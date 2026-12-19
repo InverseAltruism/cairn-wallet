@@ -11,14 +11,14 @@
 // Run: npx tsx test/popup-methods.test.mjs   (offline)
 import { readFileSync } from "node:fs";
 import { checker } from "./helpers/check.mjs";
-import { HELD_SPENDS, POPUP_METHODS, runPopupMethod } from "../src/popup-methods.ts";
+import { HELD_SPENDS, POPUP_METHODS, POPUP_READS, runPopupMethod } from "../src/popup-methods.ts";
 
 const { check, done } = checker("the popup's methods, one table for the worker and the dev shim:");
 
 // The cases of background.ts runPopupMethod at f134a0a, as each routed: "w.x(0,1)" the Wallet's method with those
 // arguments by place, "=1" the argument at 1 compared with true, "origin" the worker's own origin; "host.x" the worker.
 const WORKER_AT_BASE = {
-  status: "w.status()", create: "w.create(0)", restore: "w.restore(0,1)", import: "w.importKey(0,1)", unlock: "w.unlock(0)", lock: "host.lock()",
+  status: "w.status()", create: "w.create(0)", restore: "w.restore(0,1)", import: "w.importKey(0,1,2)", unlock: "w.unlock(0)", lock: "host.lock()",
   addAccount: "w.addAccount(0)", importAccount: "w.importAccount(0,1)", switchAccount: "host.switchAccount(0)", renameAccount: "w.renameAccount(0,1)",
   removeAccount: "w.removeAccount(0,1)", balance: "w.balance(0)", csdMarket: "w.csdMarket()", prewarmSpv: "w.syncSpv()", hostsOff: "w.hostsOff()",
   epoch: "w.epoch()", tip: "w.tip()", tipVia: "w.tipVia()", defaultsNotice: "host.defaultsNotice()", tipFloor: "w.tipFloor()", send: "w.send(0,1,2,3,4)",
@@ -37,6 +37,13 @@ const WORKER_AT_BASE = {
   pending: "host.pending()", openApproval: "host.openApproval()", resolve: "host.resolve(0,1,2,3,4)", history: "w.history()", sealClaim: "w.sealClaim(0,origin)",
   revealClaim: "w.revealClaim(0,=1)", sealedClaims: "w.sealedClaims()", unrevealedSeals: "w.unrevealedSeals(0)",
 };
+// Entries added since, each a plain forward, and whether it is a read: the screens of slices 1 to 5 (S1).
+const ADDED = {
+  enter: ["w.enter(0,1)", "use"], findAccounts: ["w.findAccounts(0)", "use"], searchState: ["w.searchState()", "read"], savedKey: ["w.savedKey(0)", "use"],
+  earlierWallet: ["w.earlierWallet()", "read"], restoreEarlier: ["w.restoreEarlier(0)", "use"],
+};
+// The reads at f134a0a: background.ts READ_ONLY_METHODS then.
+const READS_AT_BASE = ["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere"];
 // The cases of devshim.ts dispatch at f134a0a (beside heldHeight); seven of the worker's were missing.
 const SHIM_AT_BASE = ["status", "create", "restore", "import", "unlock", "lock", "addAccount", "importAccount", "switchAccount", "renameAccount", "removeAccount", "balance", "csdMarket", "prewarmSpv", "hostsOff", "epoch", "tip", "tipVia", "tipFloor", "defaultsNotice", "send", "consolidate", "keysElsewhere", "upgradeOffer", "accountMarks", "showKeys", "consolidatePreview", "maxSendable", "pendingMerge", "rewardsWaiting", "cairnPost", "cairnxAssets", "cairnxTokens", "cairnxTransfer", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "cairnxNameRenew", "cairnxNameRenewQuote", "cairnxSetPrimary", "setTradeApi", "export", "exportMnemonic", "setRpc", "setApi", "checkServer", "setServer", "setServerFirst", "removeServer", "rpcList", "addRpc", "removeRpc", "dismissRpcNotice", "setExplorer", "explorerList", "addExplorer", "removeExplorer", "history", "sealClaim", "sealedClaims", "unrevealedSeals", "revealClaim", "connectedSites", "disconnectSite", "pending", "resolve", "openApproval"];
 
@@ -57,19 +64,24 @@ function expected(spec, sent) {
 
 // (1)
 const names = Object.keys(POPUP_METHODS);
-const missing = [...Object.keys(WORKER_AT_BASE), ...SHIM_AT_BASE].filter((m) => !names.includes(m)), extra = names.filter((m) => !(m in WORKER_AT_BASE));
-check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods and the shim's ${SHIM_AT_BASE.length} are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 79);
+const ROUTES = { ...WORKER_AT_BASE, ...Object.fromEntries(Object.entries(ADDED).map(([m, [spec]]) => [m, spec])) };
+const missing = [...Object.keys(ROUTES), ...SHIM_AT_BASE].filter((m) => !names.includes(m)), extra = names.filter((m) => !(m in ROUTES));
+check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods, the shim's ${SHIM_AT_BASE.length} and the ${Object.keys(ADDED).length} added are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 85);
+{
+  const reads = [...POPUP_READS], notEntries = reads.filter((m) => !names.includes(m)), want = [...READS_AT_BASE, ...Object.entries(ADDED).filter(([, [, k]]) => k === "read").map(([m]) => m)].sort();
+  check(`(1) each entry is a read or a use: the reads are the base's and the added reads (not entries: ${notEntries.join(", ") || "none"})`, notEntries.length === 0 && JSON.stringify(reads.sort()) === JSON.stringify(want));
+}
 
 // (2)
 const wrong = [];
 for (const sent of [["a0", "a1", "a2", "a3", "a4", "a5", "a6"], [true, true, true, true, true, true, true], ["a0", "true", 1, "a3", "a4"]]) {
-  for (const [m, spec] of Object.entries(WORKER_AT_BASE)) {
+  for (const [m, spec] of Object.entries(ROUTES)) {
     const r = recorder(), out = runPopupMethod(r.c, m, sent), got = JSON.stringify(r.calls[0] ?? null);
     if (r.calls.length !== 1 || got !== expected(spec, sent)) wrong.push(`${m}: ${got}`);
     if (m === "prewarmSpv" && JSON.stringify(out) !== JSON.stringify({ ok: true })) wrong.push("prewarmSpv's answer");
   }
 }
-check(`(2) each of the ${Object.keys(WORKER_AT_BASE).length} entries routes as the worker's switch did, with three sets of arguments (${wrong.slice(0, 4).join("; ") || "all the same"})`, wrong.length === 0);
+check(`(2) each of the ${Object.keys(ROUTES).length} entries routes as the worker's switch did, with three sets of arguments (${wrong.slice(0, 4).join("; ") || "all the same"})`, wrong.length === 0);
 
 // (3)
 {

@@ -29,7 +29,7 @@ export const POPUP_METHODS = {
   status: (c: PopupContext) => c.w.status(),
   create: (c: PopupContext, password: P<"create", 0>) => c.w.create(password),
   restore: (c: PopupContext, mnemonic: P<"restore", 0>, password: P<"restore", 1>) => c.w.restore(mnemonic, password),
-  import: (c: PopupContext, priv: P<"importKey", 0>, password: P<"importKey", 1>) => c.w.importKey(priv, password),
+  import: (c: PopupContext, priv: P<"importKey", 0>, password: P<"importKey", 1>, more?: P<"importKey", 2>) => c.w.importKey(priv, password, more),
   unlock: (c: PopupContext, password: P<"unlock", 0>) => c.w.unlock(password),
   lock: (c: PopupContext) => c.host.lock(),
   addAccount: (c: PopupContext, label?: P<"addAccount", 0>) => c.w.addAccount(label),
@@ -60,6 +60,14 @@ export const POPUP_METHODS = {
   upgradeOffer: (c: PopupContext) => c.w.upgradeOffer(),
   accountMarks: (c: PopupContext, fresh?: P<"accountMarks", 0>) => c.w.accountMarks(fresh),
   showKeys: (c: PopupContext, password: P<"showKeys", 0>, addr: P<"showKeys", 1>) => c.w.showKeys(password, addr),
+  // Words or a key for an account, an account upgraded elsewhere included, the search for the accounts of words, the
+  // line of a random key the user saved, and the new keys of an earlier wallet whose vault is gone.
+  enter: (c: PopupContext, text: P<"enter", 0>, more?: P<"enter", 1>) => c.w.enter(text, more),
+  findAccounts: (c: PopupContext, digest?: P<"findAccounts", 0>) => c.w.findAccounts(digest),
+  searchState: (c: PopupContext) => c.w.searchState(),
+  savedKey: (c: PopupContext, addr: P<"savedKey", 0>) => c.w.savedKey(addr),
+  earlierWallet: (c: PopupContext) => c.w.earlierWallet(),
+  restoreEarlier: (c: PopupContext, password: P<"restoreEarlier", 0>) => c.w.restoreEarlier(password),
   consolidatePreview: (c: PopupContext, fee?: P<"consolidatePreview", 0>, forMerge?: unknown) => c.w.consolidatePreview(fee, forMerge === true),
   maxSendable: (c: PopupContext, fee: P<"maxSendable", 0>) => c.w.maxSendable(fee),
   rewardsWaiting: (c: PopupContext, utxos: P<"rewardsWaiting", 0>, host: P<"rewardsWaiting", 1>) => c.w.rewardsWaiting(utxos, host),
@@ -109,6 +117,11 @@ export const POPUP_METHODS = {
   unrevealedSeals: (c: PopupContext, addr: P<"unrevealedSeals", 0>) => c.w.unrevealedSeals(addr),
 };
 type Table = typeof POPUP_METHODS;
+/** The entries that only read: a call of one is not the user's activity, so a page that asks again and again (the
+ *  approval window's poll, the upgrade's page, the search's progress) does not keep the wallet unlocked. Every other
+ *  entry is a use of the wallet and moves the idle lock. The worker's idle lock reads its own list (background.ts
+ *  READ_ONLY_METHODS) until it takes this one; test/popup-methods.test.mjs holds this to that list and the added reads. */
+export const POPUP_READS: ReadonlySet<string> = new Set<keyof Table>(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere", "searchState", "earlierWallet"]);
 /** The spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other method is
  *  refused that way. */
 export const HELD_SPENDS: ReadonlySet<string> = new Set<keyof Table>(["send", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);

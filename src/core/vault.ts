@@ -7,7 +7,7 @@
 // names or servers: what must happen around it stands in VaultIo, which wallet.ts fills in.
 import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic } from "./account.js";
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
-import { KeyCopies, type KeysProblem, type VaultSeal } from "./keycopies.js";
+import { KeyCopies, broughtBack, type BroughtBack, type KeysProblem, type VaultSeal } from "./keycopies.js";
 import type { ClearableStore, Store } from "./storage.js";
 import { strictStore } from "./strictstore.js";
 import { digestOf, emptyKeys, joinKeys, sameKeys, type MadeFrom, type WalletKeys } from "./walletkeys.js";
@@ -37,6 +37,26 @@ const holdsOf = (o: Open, a: Acct): Holding => holding(!hasOldKey(a) ? null : a.
 const pubOf = (o: Open) => (a: Acct): PubAcct => ({
   addr: a.addr, label: a.label, holds: holdsOf(o, a), ...(o.keys.random[a.addr.toLowerCase()] === false ? { unsaved: true as const } : {}),
 });
+/** The words' first account: number 0 of the vault's phrase, which stays in the vault whatever the list shows, so that a
+ *  release before 0.4.1 always finds an account there; null in a wallet without words. */
+const firstOf = (o: Open): OwnAcct | null => (o.mnemonic ? o.accts.find((a): a is OwnAcct => hasOldKey(a) && a.index === 0 && a.imported !== true) ?? null : null);
+/** Whether the first account is left off the list unless it is used: the user took it off (`hidden`), or its words were
+ *  typed in at a restore of this release and it may be a stranger's empty account. */
+const mayHide = (o: Open, f: Acct): boolean => o.keys.hidden?.[f.addr.toLowerCase()] === true || (!!o.mnemonic && o.keys.phrases[digestOf(o.mnemonic)]?.made === false);
+/** The accounts the list shows. The words' first account is listed when it is alone or used (`used`: coins, history or a
+ *  key record, asked at each unlock and kept in memory only; undefined while not known), and else unless the user took it
+ *  off the list, or its words were typed in and it was never used. */
+function listedOf(o: Open, used: ReadonlyMap<string, boolean>): readonly Acct[] {
+  const f = firstOf(o);
+  if (!f || o.accts.length === 1) return o.accts;
+  const u = used.get(f.addr.toLowerCase()), hide = u !== true && (o.keys.hidden?.[f.addr.toLowerCase()] === true || (u === false && mayHide(o, f))); // MUTATE_FIRST_LISTED
+  return hide ? o.accts.filter((a) => a !== f) : o.accts;
+}
+/** `o` with an open account the list shows: the first one it lists when the open one is not listed. */
+const openListed = (o: Open, used: ReadonlyMap<string, boolean>): Open => {
+  const l = listedOf(o, used);
+  return l.some((a) => same(a.addr, o.open)) || !l[0] ? o : { ...o, open: l[0].addr }; // MUTATE_FIRST_OPEN
+};
 /** The accounts after those with an old key: every one the second document names, or holds a private key for. */
 const newOnlyOf = (own: readonly Acct[], keys: WalletKeys): Acct[] =>
   [...new Set([...Object.keys(keys.accounts), ...Object.keys(keys.secrets)])].filter((a) => !own.some((x) => same(x.addr, a)))
@@ -108,6 +128,9 @@ export interface VaultIo {
   /** The session's key is about to be wiped, and was. */
   sessionEnding(): Promise<void>;
   sessionEnded(): Promise<void>;
+  /** Whether the words' first account `addr` was used is to be asked; the answer comes back by noteUsed. Without it
+   *  nothing is asked, and the first account is listed by what is kept (`hidden`). */
+  askUsed?(addr: string): void;
   /** An account is being removed: its unrevealed sealed claims are kept, its history dropped. */
   keepUnrevealedOf(addr: string): Promise<void>;
   /** The phrases or the new private keys the wallet holds are others than before. */
@@ -120,8 +143,12 @@ export class AccountVault {
   private state: Open | null = null;
   /** The accounts while unlocked, else null. */
   get accts(): readonly Acct[] | null { return this.state?.accts ?? null; }
-  /** Where the open account stands in `accts`. For display only: an account is named by its address. */
-  get active(): number { return Math.max(0, (this.accts ?? []).findIndex((a) => same(a.addr, this.state!.open))); }
+  /** Where the open account stands in the list (accounts()). For display only: an account is named by its address. */
+  get active(): number { return this.state ? Math.max(0, listedOf(this.state, this.used).findIndex((a) => same(a.addr, this.state!.open))) : 0; }
+  // Whether the words' first account was used, by address, as the wallet last read it in this unlock, and the addresses
+  // already asked; both are dropped at a lock, so that each unlock asks again.
+  private readonly used = new Map<string, boolean>();
+  private readonly askedUsed = new Set<string>();
   /** What the wallet knows about new keys, while unlocked. */
   get keys(): WalletKeys | null { return this.state?.keys ?? null; }
   /** What is wrong with the copies of that document (keycopies.ts), null for nothing. */
@@ -150,7 +177,7 @@ export class AccountVault {
     this.copies = new KeyCopies(strict, store);
     this.turns = {
       change: (op, how) => this.change(op, how), inTurn: (run) => this.inTurn(run), open: () => this.state, seal: () => this.seal(), gen: () => this.sessionGen,
-      learned: (keys) => { this.state = withKeys(this.state!, keys); this.copies.behind = true; },
+      learned: (keys) => { this.state = openListed(withKeys(this.state!, keys), this.used); this.copies.behind = true; },
       store, copies: () => this.copies, label: AccountVault.label, hdAcct: (words, index, label) => this.hdAcct(words, index, label), placed: AccountVault.with,
     };
   }
@@ -203,20 +230,21 @@ export class AccountVault {
       if ((how.every || how.late) && this.copies.problem) {
         const keys = await this.copies.readRest(this.state!.keys, seal);
         if (!live()) throw new Error("locked");
-        this.state = withKeys(this.state!, keys); // what a late copy held is known from here on, whatever comes of the change
+        this.state = openListed(withKeys(this.state!, keys), this.used); // what a late copy held is known from here on, whatever comes of the change
         if (how.every) this.copies.allRead();
       }
       const was = this.state!, due = wordsToTakeOver(was), now = due ? takenOver(was, due) : was; // MUTATE_NOT_TAKEN_OVER
       const { next, out } = await op(now);
       if (!live()) throw new Error("locked");
       if (next === null && now === was) return out;
-      try { await this.write({ ...now, ...next }, seal, was.keys, how.every === true, (o) => { if (live()) this.state = o; }); }
+      try { await this.write(openListed({ ...now, ...next }, this.used), seal, was.keys, how.every === true, (o) => { if (live()) this.state = o; }); }
       catch (e) {
         if (!how.keep || !live()) throw e;
         console.warn("[wallet] a change was not stored:", e);
-        this.state = { ...this.state!, ...next };
+        this.state = openListed({ ...this.state!, ...next }, this.used);
       }
       if (this.state && holdingOf(this.state) !== holding) this.io.holdingChanged();
+      this.askFirst();
       return out;
     });
   }
@@ -253,6 +281,26 @@ export class AccountVault {
     await this.store.set("active", Math.max(0, o.accts.findIndex((a) => same(a.addr, o.open))));
   }
 
+  /** Asks whether the words' first account was used, once an unlock, where the answer can take it off the list. */
+  private askFirst(): void {
+    const o = this.state, f = o && firstOf(o), k = f?.addr.toLowerCase();
+    if (!o || !f || !k || o.accts.length === 1 || this.used.has(k) || this.askedUsed.has(k) || !mayHide(o, f)) return;
+    this.askedUsed.add(k);
+    this.io.askUsed?.(f.addr);
+  }
+  /** What the wallet read of the words' first account `addr`: used (coins, history or a key record), not, or undefined for
+   *  no answer. A used account is listed again and the user's removal of it forgotten. */
+  noteUsed(addr: string, used: boolean | undefined): Promise<void> {
+    const k = addr.toLowerCase();
+    if (!this.state) return Promise.resolve();
+    if (used !== undefined) this.used.set(k, used);
+    return this.change((now) => {
+      if (used !== true || now.keys.hidden?.[k] !== true) return { next: openListed(now, this.used) === now ? null : {}, out: undefined };
+      const { [k]: _was, ...hidden } = now.keys.hidden;
+      return { next: { keys: { ...now.keys, hidden } }, out: undefined };
+    }, { keep: true });
+  }
+
   // Set by reset(), cleared when a new vault is sealed. `!this.accts` alone cannot tell an ordinary lock
   // (the signed tx's history must survive it) from a reset (nothing of the old wallet may land again).
   wiped = false;
@@ -266,21 +314,29 @@ export class AccountVault {
   // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). Failing to
   // note that does not stop the new wallet.
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
-    const next: Open = { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr };
+    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr }, false);
+    if (phrase) try {
+      await this.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(phrase.words)]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [digestOf(phrase.words)]: false } }) } }, out: undefined }));
+    } catch (e) { console.warn("[wallet] where the words come from was not noted:", e); }
+  }
+
+  /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document goes to
+   *  every copy, each read back, before the vault is written, and a failure there leaves no wallet: for a wallet whose
+   *  open account only that document holds. */
+  private async storeFresh(password: string, next: Open, keysFirst: boolean): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
       if (await this.store.get("vault")) throw new Error("wallet already exists"); // made in another window meanwhile
+      this.copies.forget();
+      if (keysFirst) await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, true); // MUTATE_KEYS_FIRST
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
       this.vaultIdNow = vault.salt;
-      this.state = next; this.copies.forget();
+      this.state = next;
       this.wiped = false;
     });
     this.touch();
     await this.persistSession(); // a freshly created/restored wallet is unlocked → persist the session
-    if (phrase) try {
-      await this.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(phrase.words)]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [digestOf(phrase.words)]: false } }) } }, out: undefined }));
-    } catch (e) { console.warn("[wallet] where the words come from was not noted:", e); }
   }
 
   // ── vault lifecycle ────────────────────────────────────────────────────────
@@ -312,6 +368,57 @@ export class AccountVault {
     const a = this.acct(priv, "Account 1", { imported: true }); // fromPriv validates
     await this.sealFresh(password, a, null);
     return { addr: a.addr };
+  }
+
+  /** A first run with the new private key of an upgraded account (design section 7): a wallet as "Create" makes it, 24 new
+   *  words whose first account is kept in the vault and left off the list, and beside it the account of the key, with a
+   *  new key only, open. The key is in the second document before any vault names the wallet. Whoever calls has checked
+   *  the key against the network (enterkey.ts). */
+  async importNewKey(password: string, addr: string, secret: string): Promise<{ addr: string }> {
+    if (await this.store.get("vault")) throw new Error("wallet already exists");
+    const words = newMnemonic(), first = this.hdAcct(words, 0, "Account 2"), k = addr.toLowerCase(), f = first.addr.toLowerCase();
+    const keys: WalletKeys = { ...emptyKeys(), phrases: { [digestOf(words)]: { words, made: true, at: Date.now(), mark: "unchecked", next: 1 } }, secrets: { [k]: [secret] }, accounts: { [k]: { label: "Account 1" } }, hidden: { [f]: true } };
+    await this.storeFresh(password, { mnemonic: words, nextIndex: 1, accts: [first, { addr: k, label: "Account 1", privkey: null }], open: k, keys }, true);
+    this.used.set(f, false); // words made this moment: nothing was ever sent to their first account
+    return { addr: k };
+  }
+
+  /** How many forced copies of earlier wallets this profile holds whose vault is gone (keycopies.ts earlier). */
+  async earlierCopies(): Promise<number> { return (await this.copies.earlier(this.vaultIdNow)).length; }
+  /** Makes the wallet again from the forced copy of an earlier wallet whose vault is gone: the first copy `password` opens,
+   *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from new words as
+   *  "Create" does; beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
+   *  keys, its accounts with a new key only, those its words upgraded, and the accounts of its older words with their old
+   *  keys. The words' first account is left off the list unless the copy names it. The copy itself is left as it is. */
+  async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack }> {
+    if (await this.store.get("vault")) throw new Error("wallet already exists");
+    await this.authGuardCheck();
+    let doc: WalletKeys | null = null;
+    for (const salt of await this.copies.earlier(null)) {
+      const v = await this.copies.earlierSealed(salt);
+      if (!v) continue;
+      try { doc = await KeyCopies.openEarlier(v, await deriveVaultKey(password, v.salt, v.iter)); break; }
+      catch (e) { if (!/bad password/.test(String((e as Error)?.message))) throw e; }
+    }
+    await this.authGuardRecord(doc !== null);
+    if (!doc) throw new Error("bad password");
+    const brought = broughtBack(doc), words = brought.words ?? newMnemonic(), d = digestOf(words), first = this.hdAcct(words, 0, "Account 1"), f = first.addr.toLowerCase();
+    const phrases = d in doc.phrases ? doc.phrases : { ...doc.phrases, [d]: { words, made: true, at: Date.now(), mark: "unchecked" as const, next: 1 } };
+    const own: OwnAcct[] = [first];
+    for (const a of brought.fromWords) {
+      const o = doc.origin[a], p = o && o !== "own" ? phrases[o.phrase] : undefined;
+      if (!p || o === "own" || !o) continue;
+      const acct = o.phrase === d ? this.hdAcct(words, o.index, `Account ${own.length + 1}`) : { ...this.hdAcct(p.words, o.index, `Account ${own.length + 1}`), imported: true };
+      if (same(acct.addr, a) && !own.some((x) => same(x.addr, a))) own.push(acct);
+    }
+    // An account its words upgraded and whose old key the vault alone held: opened by its new key from here on.
+    const upgraded = Object.fromEntries(Object.values(doc.made).map((m) => m.addr).filter((a) => !own.some((x) => same(x.addr, a)) && !(a in doc!.accounts)).map((a) => [a, { label: "Account" }]));
+    const named = f in doc.origin || f in doc.secrets || f in doc.accounts || Object.values(doc.made).some((m) => m.addr === f);
+    const keys: WalletKeys = { ...doc, phrases, accounts: { ...doc.accounts, ...upgraded }, open: null, ...(named ? {} : { hidden: { ...doc.hidden, [f]: true } }) };
+    const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
+    const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: first.addr }, keys);
+    await this.storeFresh(password, openListed(next, this.used), true);
+    return { addr: this.must().addr, brought };
   }
 
   // Brute-force throttle for the password-gated paths (unlock / exportKey / exportMnemonic). PBKDF2-600k
@@ -378,6 +485,7 @@ export class AccountVault {
     });
     this.touch();
     await this.persistSession(); // remember the unlocked key in chrome.storage.session (in-RAM)
+    this.askFirst();
     await this.io.opened();
     return { addr: this.must().addr };
   }
@@ -402,7 +510,7 @@ export class AccountVault {
     // next free derivation index = max stored HD index + 1 (covers older v2 vaults
     // written before nextIndex was tracked, and stays correct after removals).
     const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
-    return { mnemonic: parsed.mnemonic ?? null, nextIndex: Math.max(parsed.nextIndex ?? 0, maxIdx + 1), accts, open: at.addr, keys };
+    return openListed({ mnemonic: parsed.mnemonic ?? null, nextIndex: Math.max(parsed.nextIndex ?? 0, maxIdx + 1), accts, open: at.addr, keys }, this.used);
   }
 
   // ── session persistence (survive MV3 service-worker idle-kills without re-prompting) ──
@@ -437,6 +545,7 @@ export class AccountVault {
       this.state = o;
       this.lastActive = Number(ts ?? Date.now());
       this.io.resumed();
+      this.askFirst();
       return true;
     } catch { await this.lock(); return false; }       // bad/forged session → stay locked + clear (await: wipe the key before returning)
   }
@@ -461,6 +570,7 @@ export class AccountVault {
     this.sessionGen++;
     this.io.locking();
     this.state = null; this.vaultKey = null; this.salt = ""; this.iter = 0;
+    this.used.clear(); this.askedUsed.clear();
     // W4 (AW-SEAL-LOCK-1): lock() no longer wipes the parked arrays. `pendingSeals` holds a PAID commit's
     // reveal nonce (already vault ciphertext at the park site) and `pendingHist` holds the parked history
     // rows behind the double-pay backstop; both are the only copy after a failed storage write, so an idle
@@ -490,7 +600,11 @@ export class AccountVault {
   searched(digest: string): Promise<void> { return searched(this.turns, digest); }
 
   // ── account management (require unlocked) ──────────────────────────────────
-  accounts(): PubAcct[] { return this.state ? this.state.accts.map(pubOf(this.state)) : []; }
+  /** The accounts the list shows (listedOf); the vault keeps every one. */
+  accounts(): PubAcct[] { return this.state ? listedOf(this.state, this.used).map(pubOf(this.state)) : []; }
+  /** The account `addr` while the list shows it, else null (also while locked): a spend under way signs for nothing else,
+   *  so the user's removal of the words' first account stops it as any removal does. */
+  listedAcct(addr: string): Acct | null { return this.state ? listedOf(this.state, this.used).find((a) => a.addr === addr) ?? null : null; }
   /** An account label as stored: trimmed, at most MAX_LABEL characters (code points), else `fallback`. */
   static label(label: string | undefined, fallback: string): string {
     const t = String(label ?? "").trim();
@@ -559,7 +673,8 @@ export class AccountVault {
   }
   /** Removing an account deletes the only copies this wallet has of a key its phrase does not make, its new secrets with
    *  them, so it asks for the password, through the same guarded gate as a reveal (REMOVE_IMPORTED_REAUTH is the popup's
-   *  signal to ask, not a code a page sees). One the phrase makes comes back with it and needs none. */
+   *  signal to ask, not a code a page sees). One the phrase makes comes back with it and needs none. The words' first
+   *  account is only taken off the list (`hidden`), while it is not known to be used, and stays in the vault. */
   async removeAccount(addr: string, password?: string): Promise<void> {
     const here = this.state && AccountVault.find(this.state, addr), low = addr.toLowerCase(), known = this.state?.keys;
     const every = !!here && !!known && (low in known.secrets || low in known.accounts); // a copy not read would bring it back
@@ -571,6 +686,11 @@ export class AccountVault {
         if (!password) throw new Error("REMOVE_IMPORTED_REAUTH");
         const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
         await this.openVaultDoc(v, password); // throws "bad password" (and increments the guard) on failure
+      }
+      if (target === firstOf(now)) { // MUTATE_FIRST_KEPT
+        const k = target.addr.toLowerCase();
+        if (this.used.get(k) === true) throw new Error("this account was used, so it stays in the list");
+        return { next: { keys: { ...now.keys, hidden: { ...now.keys.hidden, [k]: true } } }, out: null };
       }
       // Its unrevealed sealed claims are kept before anything else changes: a failed write throws with the account still
       // listed, switchable and removable (test/seal-remove-keep.test.mjs 6).

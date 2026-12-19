@@ -6,6 +6,7 @@ import { opKey } from "./coinverify.js";
 import { firstAnswer, mainBase } from "./hosts.js";
 import { TIP_HIGH_KEY, DIP_START_KEY, dipStartOf, tipHighClass, beforeOf, tipHighTransition, type Allowed, type Before, type DipStart, type StoredHigh } from "./tiphigh.js";
 import { DEFAULT_RPC } from "./sources.js";
+import { KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
 import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, type TxInclusion } from "./inclusion.js";
 
 // Per-account storage namespaces; keep each account's activity + secrets separate.
@@ -17,6 +18,10 @@ export const histKey = (addr: string) => "txHistory:" + addr;
 export const OWN_FILL_INDEX_WAIT_MS = 30 * 60_000;
 // How long before the last read of an account's key a payment may have been sent and still not be mined (keyChanged).
 const KEY_CHANGE_LOOKBACK_MS = 3 * 86_400_000;
+// How far back an account's own rows are read for a payment that may still wait (TxHistory.paymentWaiting), and how many
+// of them at most, the newest first: one status read each.
+const PAYMENT_WAIT_MS = 36 * 3_600_000;
+const PAYMENT_READS_MAX = 8;
 // When this wallet last submitted a row's transaction: its first record (`ts`) or a later submit of the same txid
 // (`resent`). Only recentFillsOf reads it; `ts` stays the first record's time.
 const lastSent = (x: any): number => Math.max(Number(x?.ts) || 0, Number(x?.resent) || 0);
@@ -352,6 +357,20 @@ export class TxHistory {
       });
       return parked.length ? [...parked, ...read] : read;
     });
+  }
+  /** Whether a payment `addr` signed may still wait in the nodes' pools: one of its own rows sent in the last
+   *  PAYMENT_WAIT_MS and not known mined or gone, its status read now, at most PAYMENT_READS_MAX rows, the newest first;
+   *  the account's own key records are the upgrade itself, no payment.
+   *  A row whose status no host gives counts as waiting: the answer only warns, and the user may pass it
+   *  (upgradelist.ts rowOf "payment"). No row in the window: nothing is asked. */
+  async paymentWaiting(addr: string): Promise<boolean> {
+    const since = Date.now() - PAYMENT_WAIT_MS;
+    const rows = (await this.historyOf(addr)).filter((x: any) => x?.txid && !x.confirmed && !x.gone && x.domain !== KEY_RECORD_DOMAIN && lastSent(x) >= since) // MUTATE_PAYMENT_WINDOW
+      .sort((a: any, b: any) => lastSent(b) - lastSent(a)).slice(0, PAYMENT_READS_MAX);
+    const status = (txid: string) => firstAnswer(this.w.rpc(), (h) => node.txInclusion(h, txid).then((st) => st ?? Promise.reject(new Error("no status"))), "defaults")
+      .then((a) => a.value, () => null);
+    const states = await Promise.all(rows.map((x: any) => status(String(x.txid))));
+    return states.some((st) => st === null || st.state === "pending");
   }
   /** `addr`'s fills of `offerId` this wallet last submitted at or after `since` (ms) and not known to be gone: each
    *  txid (lowercase) and whether its submit answer was lost (`maybe`). */

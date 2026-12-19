@@ -4,7 +4,7 @@
 // tone outside the three levels fails (1); a submit code or RefusalReason without a key fails (2); a send's refusal
 // without a line fails (4); a signer refusal without its own line fails (8).
 // Run: node --import tsx test/sentences-copy.test.mjs   (offline)
-import { SENTENCES, UPGRADE, lineOf, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
+import { SENTENCES, UPGRADE, ENTRY, lineOf, entryLine, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { KEY_NOT_FOUND, KEY_NOT_NAMED, KEY_UNREAD, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
 import { checker } from "./helpers/check.mjs";
@@ -130,4 +130,21 @@ check("(9) the design's sentences as it words them (section 4, 5, 7)", UPGRADE.W
   && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."
   && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys until the account list says Confirmed. Don't remove the extension before that.");
 check("(9) a part a caller does not give reads ?, and a part is filled wherever it stands", lineOf("WHY_POOR", { least: "1 CSD" }) === "Needs 1 CSD. It has ?." && lineOf("GO_MANY", { n: 3 }) === "Upgrade 3 accounts");
+// (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts) under the same rule, filled with short
+// and long parts.
+for (const k of Object.keys(ENTRY)) {
+  const bad = [];
+  for (const v of [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]) {
+    const t = entryLine(k, v);
+    if (t.length > 160) bad.push(`${t.length} characters`);
+    if (sentences(t) > 2) bad.push(`${sentences(t)} sentences`);
+    if (FORBIDDEN.test(t)) bad.push(`word "${t.match(FORBIDDEN)[0]}"`);
+    if (/\u2014/.test(t)) bad.push("em dash");
+    if (/[{}]/.test(t) || /\?(?!$)/.test(t.replace(/\? (?=[A-Z])/g, ". "))) bad.push("an unfilled part");
+    if (/\bfail(ed)?\b/i.test(t)) bad.push("says failed");
+    if (/\badd(ing)? (new )?keys?\b/i.test(t)) bad.push('says "add keys"');
+  }
+  check(`(10) ${k}: ${ENTRY[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
+}
+check("(10) who asks for words, in place of \"Nobody from Cairn will ever ask\": the wallet alone, on a page it opened", ENTRY.WHO_ASKS === "Only this wallet asks for these words, on a page you opened from its button in the browser's toolbar. No website, e-mail or caller ever needs them.");
 done("sentences-copy");
