@@ -53,8 +53,8 @@ async function main() {
     let dupRejected = false; try { await w.importAccount(known.privkey); } catch { dupRejected = true; }
     check("importAccount refuses a duplicate address", dupRejected);
 
-    await w.switchAccount(0);
-    check("switchAccount(index) sets active", (await w.status()).active === 0);
+    await w.switchAccount((await w.status()).accounts[0]!.addr);
+    check("switchAccount of the first account sets active", (await w.status()).active === 0);
     await w.switchAccount(a2);
     check("switchAccount(addr) sets active", (await w.status()).addr!.toLowerCase() === a2.toLowerCase());
 
@@ -131,7 +131,7 @@ async function main() {
     const cs = memoryStore();
     await cs.set("vault", await seal(JSON.stringify({ v: 2, accounts: [], active: 0 }), PW));
     let exportErr = ""; try { await new Wallet(cs).exportKey(PW); } catch (e) { exportErr = String((e as Error)?.message ?? e); }
-    check(`exportKey refuses a vault with no account at its active slot (${exportErr})`, exportErr === "corrupt vault (no account at its active slot)");
+    check(`exportKey refuses an account whose key the vault does not hold (${exportErr})`, exportErr === "this wallet holds no such private key for this account");
     const onePriv = "0x" + "33".repeat(32);
     await cs.set("vault", await seal(JSON.stringify({ v: 2, accounts: [{ priv: onePriv, label: "A" }], active: 0 }), PW));
     check("exportKey returns the one account's key from the same doc shape", (await new Wallet(cs).exportKey(PW)) === onePriv);

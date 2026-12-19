@@ -31,12 +31,12 @@ $("s-max").addEventListener("click", async () => {
   const seq = ++maxSeq, who = curAddr;
   btn.disabled = true;
   maxNote("Working out the most one transaction can send…");
-  const r = await call("maxSendable", SEND_FEE).catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+  const r = await call("maxSendable", sendFee).catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
   if (seq !== maxSeq || who !== curAddr || ($("send-form") as HTMLElement).hidden) return;
   btn.disabled = false;
   if (amt.disabled) return maxNote(null);
   if (!r?.ok) return maxNote(maxRefusedText(r));
-  if (!(r.amount > 0)) return maxNote(`Nothing to send: the confirmed coins do not cover the ${fmtCsd(SEND_FEE)} fee.`);
+  if (!(r.amount > 0)) return maxNote(`Nothing to send: the confirmed coins do not cover the ${fmtCsd(sendFee)} fee.`);
   amt.value = formatUnits(String(r.amount), 8);
   updateSendEstimate();
   const notes = [
@@ -46,15 +46,15 @@ $("s-max").addEventListener("click", async () => {
   maxNote(notes.length ? notes.join(" ") : null);
 });
 
-// While the amount is typed: the network fee and the balance after it, from SEND_FEE and the balance the hero shows (no
+// While the amount is typed: the network fee and the balance after it, from sendFee and the balance the hero shows (no
 // read of its own). Display only: the review reads the balance again, and a negative result there keeps Confirm down.
 function updateSendEstimate() {
-  $("s-fee").textContent = fmtCsd(SEND_FEE);
+  $("s-fee").textContent = fmtCsd(sendFee);
   const after = $("s-after"), bal = balanceState.stale ? null : balanceState.last;
   const raw = val("s-amt").trim();
   const base = raw ? parseUnits(raw, 8) : "0";
   if (bal === null || base === null) { after.textContent = bal === null ? "Unknown" : "Not a valid amount"; after.className = "dim"; return; }
-  const left = raw ? bal - Number(base) - SEND_FEE : bal;
+  const left = raw ? bal - Number(base) - sendFee : bal;
   after.textContent = fmtBalance(left) + " CSD";
   after.className = left < 0 ? "err" : "dim";
 }
@@ -70,11 +70,15 @@ balanceState.onChange = updateSendEstimate;
 // amount, fee, and projected balance-after (defends against address-poisoning /
 // clipboard-swap; the user verifies exactly what will be signed), warns on a
 // never-seen-before recipient, and hard-flags a poisoning lookalike.
-export const SEND_FEE = 1_000_000; // 0.01 CSD
+const SEND_FEE = 1_000_000; // 0.01 CSD
+// What a send of this popup pays: SEND_FEE, until the servers ask more and the user reviews with it.
+let sendFee = SEND_FEE;
+/** The fee a send or a merge of this popup pays now. */
+export const sendFeeNow = (): number => sendFee;
 $("btn-send").addEventListener("click", () => reviewSend(null));
 // `check`: the name check a "Wait" goes back to; a new Review starts its own.
 async function reviewSend(check: NameCheck | null) {
-  const gen = beginReview();   // a Review the user leaves during its reads below primes nothing (popup-state reviewCurrent)
+  const fee = sendFee, gen = beginReview();   // a Review the user leaves during its reads below primes nothing (popup-state reviewCurrent)
   const raw = val("s-to").trim();
   // Strict base-unit parse (audit AMT-1): the lax Math.round(parseFloat()) accepted "1e3" (→1000 CSD),
   // "1,000" (→1), "1abc", "+1", ".5" and half-sat rounding; so the signed amount could differ from what
@@ -89,21 +93,21 @@ async function reviewSend(check: NameCheck | null) {
   if (!rr.ok) return msg(rr.error!, "err");
   const to = rr.addr!;
   setNameRow("c-name-row", "c-name", rr.label);
-  const [b, checks] = await Promise.all([call("balance", amt + SEND_FEE).catch(() => null), recipientChecks(to, rr.name)]);
+  const [b, checks] = await Promise.all([call("balance", amt + fee).catch(() => null), recipientChecks(to, rr.name)]);
   if (!reviewCurrent(gen)) return;          // left, or the account changed: `curAddr` below must be the reviewed signer
   const { firstTime, lookalike, redirected } = checks;
   const redirectName = redirected && rr.name ? `${rr.name}.csd` : null;
-  const after = b ? fmtBalance(b.confirmed - amt - SEND_FEE) + " CSD" : "";
+  const after = b ? fmtBalance(b.confirmed - amt - fee) + " CSD" : "";
   $("c-to").innerHTML = groupedAddr(to);           // FULL address, not truncated
   $("c-amt").textContent = fmtCsd(amt);
-  $("c-fee").textContent = fmtCsd(SEND_FEE);
+  $("c-fee").textContent = fmtCsd(fee);
   showFold("c-fold", foldNote(namedH, true));
   $("c-after").textContent = after || "Unknown";
   // A .csd send ALWAYS carries the name-service-trust caution (XREPO-1), regardless of first-time /
   // look-alike status; verifying the resolved address is the whole defense the wallet can offer here.
   // Same rule as the approval window: a negative balance-after keeps Confirm down (the engine's
   // INSUFFICIENT refusal stays the backstop). An unreadable balance does not block.
-  const short = !!b && Number(b.confirmed) - amt - SEND_FEE < 0;
+  const short = !!b && Number(b.confirmed) - amt - fee < 0;
   const paintWarn = (r: Recipient) => {
     const warn = composeSendWarning(lookalike, firstTime, nameCheck(r), CSD_FLOW.noun, redirectName);
     setWarn($("c-warn") as HTMLElement, short ? [{ tier: "danger", html: escapeHtml(balanceShortNote("Go back")) }, ...warn] : warn);
@@ -111,7 +115,7 @@ async function reviewSend(check: NameCheck | null) {
   paintWarn(rr);
   // freeze the reviewed values; confirm signs THIS, not the live (still-visible) inputs
   // signer snapshot (A1/POPUP-SEND-RACE-2): see the token-review note; same race, same backstop.
-  const snap = { to, amt, name: rr.name ?? null, verified: rr.verified, lapseShown: rr.lapseUnconfirmed === true, signer: curAddr, check: rr.unchecked ?? null }; // verified for the L7 confirm-time regression check
+  const snap = { to, amt, fee, name: rr.name ?? null, verified: rr.verified, lapseShown: rr.lapseUnconfirmed === true, signer: curAddr, check: rr.unchecked ?? null }; // verified for the L7 confirm-time regression check
   reviewState.reviewedSend = snap;
   armReview(CSD_FLOW, short, reviewButtons(!!redirectName, rr.lapseUnconfirmed, !!rr.unchecked));
   if (snap.check) watchUncheckedReview(CSD_FLOW, () => reviewState.reviewedSend, snap);
@@ -128,5 +132,10 @@ $("btn-send-back").addEventListener("click", () => {
 $("btn-send-confirm").addEventListener("click", () => runConfirm(CSD_FLOW,
   { read: () => reviewState.reviewedSend, consume: () => { reviewState.reviewedSend = null; } },
   // a send to an address keeps 0.3.4's call shape; a send to a name adds the name for its history row (wallet.ts namedRow)
-  ({ to, amt, signer, name }) => call("send", to, amt, SEND_FEE, signer ?? undefined, ...(name ? [name] : [])),
-  ({ amt }) => "Sent " + fmtCsd(amt)));
+  ({ to, amt, fee, signer, name }) => call("send", to, amt, fee, signer ?? undefined, ...(name ? [name] : [])),
+  ({ amt }) => "Sent " + fmtCsd(amt),
+  (fee) => {
+    sendFee = Math.max(SEND_FEE, fee);
+    if (($("send-form") as HTMLElement).hidden) openPanel("send-form");   // clicked after another sheet was opened
+    updateSendEstimate(); void reviewSend(null);
+  }));

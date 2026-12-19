@@ -107,6 +107,13 @@
         <div id="hosts-note" class="callout caution hosts-note" role="status" hidden></div>
         <!-- accounts given a new key this wallet cannot make, the open one or another (popup-elsewhere.ts) -->
         <div id="key-elsewhere" class="callout" role="status" hidden></div>
+        <!-- the upgrade, once an account can pay for it, in a tab of its own that no site opens (popup-upgrade.ts) -->
+        <div id="upgrade-card" class="up-card" hidden>
+          <div class="up-card-in">
+            <p class="up-card-text"><svg class="i" aria-hidden="true"><use href="icons.svg#i-key-round"/></svg><span id="upgrade-card-text"></span></p>
+            <div class="up-card-row"><a id="upgrade-go" class="btn-link primary" href="upgrade.html" target="_blank" rel="noopener noreferrer"></a><button id="upgrade-later" class="text" type="button"></button></div>
+          </div>
+        </div>
       </div>
 
       <div class="actions">
@@ -128,8 +135,6 @@
       <!-- Pending dApp approvals stay outside the #home/#layer swap and above an open sheet: a hostile request must
            come into view even while a form is open. -->
       <div id="pending" class="req-card" hidden></div>
-      <!-- A payment not mined before the upgrade, offered to be signed again (popup-again.ts). -->
-      <div id="again" class="req-card" hidden></div>
 
       <nav id="tabs" class="tabs" role="tablist" aria-label="Wallet lists">
         <button id="nav-home" class="tab active" role="tab" aria-selected="true" aria-controls="home">Assets</button>
@@ -332,6 +337,12 @@
 
       <div id="settings" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
         <div class="panel-head"><span class="panel-title" id="settings-title">Settings</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
+        <!-- first: the upgrade's page and what opens the accounts, in a tab of its own (popup-upgrade.ts) -->
+        <div id="upgrade-settings" class="group" hidden>
+          <h2 class="group-title" id="upgrade-settings-title"></h2>
+          <a id="upgrade-settings-go" class="up-link" href="upgrade.html" target="_blank" rel="noopener noreferrer" hidden><span id="upgrade-settings-go-text"></span><svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></a>
+          <a id="upgrade-settings-opens" class="up-link" href="upgrade.html#keep" target="_blank" rel="noopener noreferrer" hidden><span id="upgrade-settings-opens-text"></span><svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-right"/></svg></a>
+        </div>
         <div class="group">
           <h2 class="group-title">Appearance</h2>
           <div class="seg" role="radiogroup" aria-label="Theme">

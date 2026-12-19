@@ -31,7 +31,7 @@ ok("popup has no side-effect import of core/wallet.js", !/^import\s*["']\.\.\/co
 ok("popup explorer comes from explorer.ts", /from "\.\.\/core\/explorer\.js"/.test(popup));
 ok("popup dynamically imports devshim", /import\("\.\/devshim\.js"\)/.test(popup));
 ok("CSD Review parallelizes recipientChecks+balance",
-  /const \[b, checks\] = await Promise\.all\(\[call\("balance", amt \+ SEND_FEE\)\.catch\(\(\) => null\), recipientChecks\(to, rr\.name\)\]\)/.test(popup));
+  /const \[b, checks\] = await Promise\.all\(\[call\("balance", amt \+ fee\)\.catch\(\(\) => null\), recipientChecks\(to, rr\.name\)\]\)/.test(popup));
 
 const fillspv = src("src/core/fillspv.ts");
 ok("proveEventAt fan-out uses mapPool at SCAN_POOL", /await mapPool\(liveOthers, SCAN_POOL/.test(fillspv) && /await mapPool\(scanned, SCAN_POOL/.test(fillspv));
@@ -70,8 +70,8 @@ ok("the names floor is still 29960 (no checkpoint bump) and the release checkpoi
 const build = src("build.mjs");
 ok("popup entry is its own esbuild build with splitting:true",
   /entryPoints: \{ popup: "src\/popup\/popup\.ts" \}/.test(build) && /splitting: true/.test(build));
-ok("background+approve stay splitting:false",
-  /entryPoints: \{ background: "src\/background\.ts", approve: "src\/popup\/approve\.ts" \}/.test(build)
+ok("background, approve and upgrade stay splitting:false",
+  /entryPoints: \{ background: "src\/background\.ts", approve: "src\/popup\/approve\.ts", upgrade: "src\/popup\/upgrade\.ts" \}/.test(build)
   && /splitting: false/.test(build));
 
 const codes = src("WALLET-ERROR-CODES.md");

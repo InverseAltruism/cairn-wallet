@@ -77,7 +77,7 @@ Stores the user's encrypted key vault, public account list, local transaction hi
 ```
 - `unlimitedStorage`
 ```
-The wallet's .csd name verification keeps proof-of-work-verified block headers in the extension's own IndexedDB database (84 bytes per header). That store grows with the chain, so without unlimitedStorage it would eventually hit the storage quota and degrade verification. All of this data stays on the user's own device: nothing is collected or transmitted, and the encrypted key vault is unaffected.
+The wallet's .csd name verification keeps proof-of-work-verified block headers in the extension's own IndexedDB database (84 bytes per header). That store grows with the chain, so without unlimitedStorage it would eventually hit the storage quota and degrade verification. A second, encrypted copy of the recovery phrases and keys of upgraded accounts is kept in IndexedDB too, against a power cut; the permission keeps Chrome from clearing it when the disk is full. All of this data stays on the user's own device: nothing is collected or transmitted.
 ```
 - `alarms`
 ```

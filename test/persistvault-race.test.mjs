@@ -60,7 +60,7 @@ console.log("persistVault race — a concurrent add∥import must not drop the i
   await w.lock();
   await w.unlock(PW);
   const st = await w.status();
-  const inVault = st.accounts.some((a) => a.addr.toLowerCase() === kAddr && a.imported);
+  const inVault = st.accounts.some((a) => a.addr.toLowerCase() === kAddr && a.holds.old === "key");
   check("the imported key survives in the re-opened vault (stale write did not clobber it)", inVault);
   check("the vault holds all three accounts after the race", st.accounts.length === 3);
   // vault<->mirror coherence: the cleartext mirror the UI reads matches the sealed set

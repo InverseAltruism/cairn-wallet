@@ -277,7 +277,7 @@ try {
   {
     const reads = { n: 0 };
     const tip = async () => { reads.n++; return H + 1; };
-    const host = (h) => ({ namedH: () => h, heldTip: () => null, seed: () => null, locked: () => false, binding: () => null });
+    const host = (h) => ({ namedH: () => h, heldTip: () => null, findKey: async () => "none", binding: () => null });
     const off = await spenderOf(deriveAccount(PHRASE, 0).privkey, host(null)).context(tip);
     check(`(9) H null: the old form's context, no tip read (${reads.n} reads)`, off.next === null && off.h === null && reads.n === 0);
     const on = await spenderOf(deriveAccount(PHRASE, 0).privkey, host(H)).context(tip);
@@ -319,15 +319,13 @@ try {
       check(`(10) honest: H agreed, a server at H + 5: the new form at once (${r.ok ? "ok" : r.code})`, r.ok === true && areasOf(s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
     }
   }
-  // (8) the seed is zeroed once the key is found, the secret once the signature is made: the same signing signs once
+  // (8) the secret is zeroed once the signature is made: the same signing signs once
   {
-    const seeds = [];
-    const host = { namedH: () => H, heldTip: () => null, seed: () => { const sd = seedOf(PHRASE); seeds.push(sd); return sd; }, binding: () => ({ commitment: c0 }) };
-    const signing = spenderOf(deriveAccount(PHRASE, 0).privkey, host).signing({ next: H, h: H });
-    check(`(8) the seed the key was found from is zeroed (${seeds.length} read)`, seeds.length === 1 && seeds[0].length === 64 && seeds[0].every((b) => b === 0));
+    const key = keyOf(A, 0), host = { namedH: () => H, heldTip: () => null, findKey: async () => key, binding: () => ({ commitment: c0 }) };
+    const signing = await spenderOf(deriveAccount(PHRASE, 0).privkey, host).signing({ next: H, h: H });
     const txAt = (vout) => ({ version: 1, locktime: 0, app: { type: "None" }, inputs: [{ prevTxid: "0x" + "77".repeat(32), vout, scriptSig: "0x" }], outputs: [{ value: 1e8, scriptPubkey: RCPT }] });
     const first = "code" in signing ? signing : signTx(txAt(0), signing);
-    check(`(8) honest: the first signature is made and checks (${first?.code ?? "signed"})`, first === null);
+    check(`(8) honest: the first signature is made and checks (${first?.code ?? "signed"}), and the secret is zeroed`, first === null && key.secretKey.every((b) => b === 0));
     const again = "code" in signing ? signing : signTx(txAt(1), signing);
     check(`(8) the same signing again: its secret is zeroed, so it signs nothing (${again?.code ?? "signed"})`, again?.code === "SIGN_FAILED");
   }

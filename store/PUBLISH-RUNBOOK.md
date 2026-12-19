@@ -154,8 +154,7 @@ name makes a stale local file self-evident.
 The Chrome Web Store can roll the listing back to the version before. From the fork height H a 0.3.x wallet signs
 every payment with the account's old key: for an address with a key record the network refuses it with nothing
 moved, so such an account cannot spend until 0.4.x is back; an address with no key record sends as before. 0.3.x
-does not read what 0.4.0 stores (`forkRules`, `keyStates`, `keyRecords`, `keyBindings`, the history rows' `again` and
-`signedAgain`, and `keyStatesLocal` in the session), and reads the header pin and seals 0.4.0 writes once H is
+does not read what 0.4.0 stores (`walletKeys`, `forkRules`, `keyStates`, `keyRecords`, `upgrades`, and `keyStatesLocal` in the session), and reads the header pin and seals 0.4.0 writes once H is
 named as absent, so it checks the headers from its anchor table again; going forward to 0.4.x finds them as they
 were. Before H a
 rollback changes no payment.

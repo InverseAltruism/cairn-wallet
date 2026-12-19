@@ -339,6 +339,13 @@
     filter: blur(5px); transition: filter var(--ui-dur-2) var(--ui-ease);
   }
   .secret.shown { filter: none; }
+  /* Reveal key for an upgraded account (popup-secrets.ts keysHtml): the new line, then the old key named as old */
+  .reveal-keys { display: flex; flex-direction: column; gap: var(--ui-space-3); }
+  .reveal-keys[hidden] { display: none; }
+  .key-block { display: flex; flex-direction: column; gap: var(--ui-space-2); }
+  .key-block > .mini { align-self: flex-start; min-height: 44px; }
+  .key-title { margin: 0; color: var(--ui-muted); font-size: var(--ui-text-xs); line-height: var(--ui-leading-body); }
+  .key-title b { display: block; color: var(--ui-ink); font-size: var(--ui-text-sm); font-weight: 600; }
   .seed-grid {
     display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--ui-space-4);
     padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-lg); background: var(--ui-sunken);
@@ -468,6 +475,38 @@
     line-height: 1; font-variant-numeric: tabular-nums;
   }
   .bal-unit { margin-left: var(--ui-space-2); font-size: var(--ui-text-lg); font-weight: 500; letter-spacing: var(--ui-track-snug); color: var(--ui-muted); }
+
+  /* The upgrade (popup-upgrade.ts): the card under the balance comes in once and folds away at "Later"; the rows at
+     the top of Settings; the ring round an account's picture and its marks in the account list, only where the
+     network names a key this wallet makes. */
+  .up-card { display: grid; grid-template-rows: 1fr; margin-top: var(--ui-space-3); transition: grid-template-rows var(--ui-dur-3) var(--ui-ease), opacity var(--ui-dur-3) var(--ui-ease); }
+  .up-card[hidden] { display: none; }
+  .up-card-in { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--ui-space-3); padding: var(--ui-space-3) var(--ui-space-3) var(--ui-space-3); border: 1px solid var(--ui-line); border-radius: var(--ui-radius-lg); background: var(--ui-surface); }
+  .up-card-text { display: flex; gap: var(--ui-space-2); margin: 0; font-size: var(--ui-text-sm); line-height: var(--ui-leading-body); color: var(--ui-ink); }
+  .up-card-text svg.i { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+  .up-card-row { display: flex; align-items: center; gap: var(--ui-space-2); }
+  .up-card-row .btn-link { width: auto; min-height: 44px; }
+  a.btn-link.primary { background: var(--ui-ink); border-color: transparent; color: var(--ui-on-ink); }
+  a.btn-link.primary:hover { background: color-mix(in oklab, var(--ui-ink) 86%, var(--ui-bg)); }
+  .up-card-row button.text { min-height: 44px; padding: 0 var(--ui-space-3); }
+  .up-card[data-enter] { animation: up-in var(--ui-dur-4) var(--ui-ease) var(--ui-dur-1) both; }
+  .up-card[data-fold] { grid-template-rows: 0fr; opacity: 0; }
+  @keyframes up-in { from { opacity: 0; transform: translateY(-10px) scale(0.98); } }
+  .up-link {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); min-height: 44px;
+    color: var(--ui-ink); font-size: var(--ui-text-sm); font-weight: 500; text-decoration: none;
+  }
+  .up-link[hidden] { display: none; }
+  .up-link svg.i { width: 16px; height: 16px; color: var(--ui-muted); }
+  .up-link:hover svg.i { color: var(--ui-ink); }
+  .badge.ok { border-color: transparent; background: var(--ui-up-tint); color: var(--ui-up); }
+  .ui-avatar.pq, .pq > .ui-avatar { position: relative; overflow: visible; }
+  .ui-avatar.pq::after, .pq > .ui-avatar::after {
+    content: ""; position: absolute; inset: -3px; border: 2px solid var(--ui-up); border-radius: var(--ui-radius-pill);
+    animation: pq-ring calc(var(--ui-dur-4) * 2) var(--ui-ease) both;
+  }
+  .pq > .ui-avatar::after { inset: -2px; border-width: 1.5px; }
+  @keyframes pq-ring { from { opacity: 0; transform: scale(1.7); } }
   .bal.loading {
     width: 60%; color: transparent; border-radius: var(--ui-radius-sm); background: var(--ui-sunken);
     animation: skeleton calc(var(--ui-dur-4) * 3) var(--ui-ease-in-out) infinite;
@@ -533,8 +572,7 @@
   }
   .more-menu::backdrop { background: transparent; }
 
-  /* the request card, amber: the dApp requests (#pending, the only element here that pulses while it waits) and the
-     offer to sign a payment again (#again, popup-again.ts) */
+  /* the request card, amber: the dApp requests (#pending, which pulses while it waits) */
   .req-card {
     margin: var(--ui-space-2) var(--ui-space-4) var(--ui-space-1); padding: var(--ui-space-3);
     border-radius: var(--ui-radius-lg);
@@ -545,7 +583,6 @@
   .req-card .req b { color: var(--ui-warn); }
   .req-card .row { gap: var(--ui-space-2); }
   .req-card button { width: auto; flex: 1 1 auto; min-height: 32px; padding: 0 var(--ui-space-3); font-size: var(--ui-text-xs); }
-  .req-card .again-out { margin-bottom: var(--ui-space-2); overflow-wrap: anywhere; }
   @media (prefers-reduced-motion: no-preference) {
     #pending:not([hidden]) {
       animation:

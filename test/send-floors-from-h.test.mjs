@@ -2,8 +2,7 @@
 //   (1) change under csd-tx LEAST_CHANGE is added to the fee only while the fee stays within the absolute cap (MAX_FEE,
 //       100 CSD) as well as the proportional one: a 1,100.0005 CSD coin paying 1,000 CSD with a fee of 100 CSD keeps
 //       its change and pays 100 CSD; with 0.00005 CSD of change, under the output floor, it is refused FEE_CAP with
-//       nothing submitted; paired, a 1,099.0005 CSD coin with a fee of 99 CSD signs a fee of 99.0005 CSD. The fee
-//       signAgain's offer shows (node.ts againFee) follows the same cap.
+//       nothing submitted; paired, a 1,099.0005 CSD coin with a fee of 99 CSD signs a fee of 99.0005 CSD.
 //   (2) Max (Wallet.maxSendable) from H gives 0 where the amount left after the fee is under the output floor
 //       (MIN_OUTPUT_VALUE), which a send from H refuses; at the floor it gives the amount, and a send of it is signed;
 //       below H it gives the small amount, as before.
@@ -16,8 +15,6 @@ import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
-import { againFee } from "../src/core/node.ts";
-import { MAX_FEE } from "../src/core/txvalidate.ts";
 import { MIN_OUTPUT_VALUE } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("a send from H keeps its caps:");
@@ -53,8 +50,6 @@ try {
     const ok = await walletAt({ coins: [mkCoin(under, 3)], tipHeight: H });
     const r2 = await ok.w.send(RCPT, 1_000 * CSD, 99 * CSD);
     check(`(1) honest: the change added to a 99 CSD fee: signed with a fee of 99.0005 CSD (${r2.ok ? "ok" : r2.code})`, r2.ok === true && ok.s.submits.length === 1 && feeOf(ok.s.submits[0], under) === 99 * CSD + 50_000);
-    const kept = (total, fee) => ({ h: H, inputs: ["0x" + "ab".repeat(32) + ":0"], total, outputs: [{ to: RCPT, value: 1_000 * CSD }], fee });
-    check(`(1) the offer's fee follows the cap (${againFee(kept(over, 100 * CSD))}, ${againFee(kept(tiny, 100 * CSD))}, ${againFee(kept(under, 99 * CSD))})`, againFee(kept(over, 100 * CSD)) === 100 * CSD && againFee(kept(tiny, 100 * CSD)) === null && againFee(kept(under, 99 * CSD)) === 99 * CSD + 50_000 && MAX_FEE === 100 * CSD);
   }
   // (2)
   {

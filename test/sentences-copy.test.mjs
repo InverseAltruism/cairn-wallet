@@ -4,9 +4,9 @@
 // tone outside the three levels fails (1); a submit code or RefusalReason without a key fails (2); a send's refusal
 // without a line fails (4); a signer refusal without its own line fails (8).
 // Run: node --import tsx test/sentences-copy.test.mjs   (offline)
-import { SENTENCES, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
+import { SENTENCES, UPGRADE, lineOf, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
-import { KEY_NOT_FOUND, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
+import { KEY_NOT_FOUND, KEY_NOT_NAMED, KEY_UNREAD, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("=== the wallet's sentences against the copy rule ===");
@@ -91,7 +91,7 @@ check(`(7) [A18] names no age: "${SENTENCES.A18.text}"`, SENTENCES.A18.text === 
 // sends, a page's send in the approval window), a fill, and any other (a merge, a post, a seal, a name action, a page's
 // proposal or attest), each said once; the height's VERIFY_UNAVAILABLE ([SIGN_HEIGHT], by its reason) apart from the
 // coin reads' ([S9], and a fill's engine text, unchanged).
-const SIGNER = [["KEY_NOT_FOUND", { ok: false, sighashMatch: false, ...KEY_NOT_FOUND }, "SIGN_KEY"], ["KEY_NOT_FOUND with no phrase", { ok: false, sighashMatch: false, ...NO_PHRASE }, "SIGN_KEY_NO_PHRASE"], ["SIGN_FAILED", { ok: false, sighashMatch: false, ...SIGN_FAILED }, "SIGN_FAILED"], ["the height", { ok: false, sighashMatch: false, ...HEIGHT_UNKNOWN }, "SIGN_HEIGHT"]];
+const SIGNER = [["KEY_NOT_FOUND", { ok: false, sighashMatch: false, ...KEY_NOT_FOUND }, "SIGN_KEY"], ["KEY_NOT_FOUND with no phrase", { ok: false, sighashMatch: false, ...NO_PHRASE }, "SIGN_KEY_NO_PHRASE"], ["SIGN_FAILED", { ok: false, sighashMatch: false, ...SIGN_FAILED }, "SIGN_FAILED"], ["the height", { ok: false, sighashMatch: false, ...HEIGHT_UNKNOWN }, "SIGN_HEIGHT"], ["a new key not read", { ok: false, sighashMatch: false, ...KEY_UNREAD }, "SIGN_KEY_STATE"], ["a new key the network names none for", { ok: false, sighashMatch: false, ...KEY_NOT_NAMED }, "SIGN_KEY_NOT_NAMED"]];
 for (const [name, r, key] of SIGNER) for (const flow of ["send", "fill", "other"]) {
   const o = refusedCopy(r, "transaction", flow);
   check(`(8) ${name} in ${flow === "other" ? "another flow" : `a ${flow}`}: "${o.text}"`, o.key === key && o.text === SENTENCES[key].text && (o.text.match(/nothing was sent/gi) ?? []).length === 1 && !/Try again, or see Details/.test(o.text));
@@ -102,8 +102,32 @@ check("(8) the held height's caution says the payment may be refused, never that
 check("(8) the held height's caution is [SIGN_HELD] in every flow, amber", ["send", "fill", "other"].every((f) => sentenceKeyOf({ ok: false, code: "HEIGHT_UNCONFIRMED" }, f) === "SIGN_HELD") && SENTENCES.SIGN_HELD.tone === "amber");
 check("(8) Max refused for the height: the height's own line", maxRefusedText({ ok: false, ...HEIGHT_UNKNOWN }) === SENTENCES.SIGN_HEIGHT.text);
 check("(8) honest: Max refused for anything else keeps its engine words", maxRefusedText({ ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch your coins" }) === "Max is not available: couldn't fetch your coins");
-check("(8) the engine's texts are clauses, as every other engine text", [KEY_NOT_FOUND, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN].every((x) => /^[a-z]/.test(x.error) && !/\.$/.test(x.error)));
+check("(8) the engine's texts are clauses, as every other engine text", [KEY_NOT_FOUND, KEY_NOT_NAMED, KEY_UNREAD, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN].every((x) => /^[a-z]/.test(x.error) && !/\.$/.test(x.error)));
 // paired: the coin reads' VERIFY_UNAVAILABLE keeps [S9] outside a fill and the engine's text in one
 const coins = { ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch your coins (node unreachable or erroring); nothing was signed, try again in a moment" };
 check("(8) honest: VERIFY_UNAVAILABLE without the height's reason is [S9] in a send and elsewhere, the engine's text in a fill", refusedCopy(coins, "transaction", "send").key === "S9" && refusedCopy(coins, "merge").key === "S9" && refusedCopy(coins, "transaction", "fill").key === undefined);
+// (9) The upgrade's lines (UPGRADE) under the same rule, filled with short and long parts; no line says "add keys", and
+// the design's own sentences stand as it words them.
+const UP_EXAMPLES = [{ n: 2, i: 1, count: 12, fee: "0.001 CSD", total: "0.002 CSD", least: "0.00114095 CSD", has: "0.0002 CSD", list: "5 and 6", first: "abandon", last: "about", name: "Main" },
+  { n: 120, i: 119, count: 24, fee: "100 CSD", total: "92,233,720,368.54775807 CSD", least: "100.00114095 CSD", has: "92,233,720,368.54775807 CSD", list: "1, 2, 3, 4, 5 and 6", first: "abandon", last: "zoo", name: "a".repeat(40) }];
+for (const k of Object.keys(UPGRADE)) {
+  const bad = [];
+  for (const v of UP_EXAMPLES) {
+    const t = lineOf(k, v);
+    if (t.length > 160) bad.push(`${t.length} characters`);
+    if (sentences(t) > 2) bad.push(`${sentences(t)} sentences`);
+    if (FORBIDDEN.test(t)) bad.push(`word "${t.match(FORBIDDEN)[0]}"`);
+    if (/\u2014/.test(t)) bad.push("em dash");
+    if (/[{}]/.test(t) || /\?(?!$)/.test(t.replace(/\? (?=[A-Z])/g, ". "))) bad.push("an unfilled part");
+    if (/\bfail(ed)?\b/i.test(t)) bad.push("says failed");
+    if (/\badd(ing)? (new )?keys?\b/i.test(t)) bad.push('says "add keys"');
+  }
+  check(`(9) ${k}: ${UPGRADE[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
+}
+check("(9) the design's sentences as it words them (section 4, 5, 7)", UPGRADE.WORDS_NOBODY === "Nobody from Cairn will ever ask for these words." && UPGRADE.OWN_LINE === "These are already your wallet's words."
+  && UPGRADE.ACCOUNTS_UNTICK === "Does a program or another wallet also use one of these keys? Untick that account first." && UPGRADE.UPGRADING_REMOVE === "This account is being upgraded. Wait until it says Confirmed."
+  && UPGRADE.KEY_COPY_ALL === "Copy everything, also the part after the @." && UPGRADE.ENTER_LEAD.startsWith("Open the place where you saved them and paste them from there.")
+  && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."
+  && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys until the account list says Confirmed. Don't remove the extension before that.");
+check("(9) a part a caller does not give reads ?, and a part is filled wherever it stands", lineOf("WHY_POOR", { least: "1 CSD" }) === "Needs 1 CSD. It has ?." && lineOf("GO_MANY", { n: 3 }) === "Upgrade 3 accounts");
 done("sentences-copy");

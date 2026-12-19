@@ -1,0 +1,63 @@
+// The kind of an account (src/core/accountkind.ts kindOf), from its inputs alone:
+//   (1) every member, and which secret signs for it.
+//   (2) the boundaries: one machine against two and a node on this computer; no answer; a record under the depth and at
+//       it, proven or not; a reorganisation that takes the record back; headers below H.
+//   (3) two records for one address, the first binding (a later one binds nothing below H): a wallet that holds the
+//       second key, with its own record sent, kept confirmed or still waiting in a pool, reads "elsewhere" with two
+//       machines and "unread" with one, never "confirmed" and never the ring; a wallet that holds the first key reads
+//       confirmed at depth.
+//   (4) the wallet's own record is signed by the old key whatever is named, and by nothing without one.
+// Mutations (each red): deciding by the record's txid (own.txid in place of the commitment) or by a waiting record
+// before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1; MUTATE_KIND_RECORD_OLD_KEY -> 4.
+// Run: npx tsx test/accountkind.test.mjs   (offline)
+import { checker } from "./helpers/check.mjs";
+import { UPGRADE_DEPTH, kindOf } from "../src/core/accountkind.ts";
+
+const { check, done } = checker("the kind of an account, from its inputs:");
+const c = (n) => "0x" + n.repeat(32), A = c("a1"), B = c("b2"), TA = c("1a"), TB = c("2b"), H = 1_000, TIP = H + 50;
+const held = (...cs) => (x) => (cs.includes(x) ? "held" : false);
+const named = (commitment, by = "two", height = TIP - 20, txid = commitment === A ? TA : TB) => ({ key: { commitment, txid, height }, by });
+const base = { old: true, sources: true, makes: held(A), headers: { tip: TIP, h: H }, proven: true };
+const k = (over) => kindOf({ ...base, net: { key: null }, ...over });
+const text = (a) => `${a.kind.state}${a.kind.state === "unread" ? ` ${a.kind.why}` : ""} / ${a.signWith.by === "none" ? a.signWith.refusal : a.signWith.by}${a.upgraded ? " / ring" : ""}`;
+
+// (1)
+const members = {
+  old: k({}),
+  again: k({ own: { commitment: A, txid: TA, expired: true } }),
+  upgrading: k({ own: { commitment: A, txid: TA, expired: false } }),
+  newOnly: k({ old: false, net: named(A, "two", TIP - 2) }),
+  confirmed: k({ net: named(A) }),
+  other: k({ waiting: [{ commitment: B, txid: TB }] }),
+  elsewhere: k({ net: named(B) }),
+  unnamed: k({ old: false }),
+  unread: k({ net: { key: "unread", why: "no-answer" } }),
+};
+const want = { old: "old / old", again: "again / old", upgrading: "upgrading / old", newOnly: "newOnly / new", confirmed: "confirmed / new / ring", other: "other / old", elsewhere: "elsewhere / KEY_NOT_FOUND", unnamed: "unnamed / KEY_NOT_NAMED", unread: "unread no-answer / old" };
+for (const [m, a] of Object.entries(members)) check(`(1) ${m}: ${text(a)}`, text(a) === want[m]);
+check("(1) a new key only, not read: unread, KEY_UNREAD", text(k({ old: false, net: { key: "unread", why: "no-answer" } })) === "unread no-answer / KEY_UNREAD");
+check("(1) a named key the wallet cannot tell it makes (locked): unread, LOCKED", text(k({ makes: () => undefined, net: named(A) })) === "unread locked / LOCKED");
+check("(1) nothing a new key is made from: NO_PHRASE", text(k({ sources: false, net: named(B) })) === "elsewhere / NO_PHRASE");
+// (2)
+check("(2) another key, one machine: not elsewhere; the old key signs and the node decides", text(k({ net: named(B, "one") })) === "unread no-answer / old");
+check("(2) another key, a node on this computer alone: elsewhere", text(k({ net: named(B, "local") })) === "elsewhere / KEY_NOT_FOUND" && k({ net: named(B, "local") }).backing === "local");
+check("(2) this wallet's key one block short of the depth: upgrading, no ring", text(k({ net: named(A, "two", TIP - UPGRADE_DEPTH + 2) })) === "upgrading / new");
+check("(2) at the depth and proven: confirmed", text(k({ net: named(A, "two", TIP - UPGRADE_DEPTH + 1) })) === "confirmed / new / ring");
+check("(2) at the depth, not proven: upgrading", text(k({ net: named(A), proven: false })) === "upgrading / new");
+const ask = k({ net: named(A), proven: undefined });
+check("(2) at the depth, the proof not asked: upgrading, and the answer asks for it", text(ask) === "upgrading / new" && ask.prove?.txid === TA);
+check("(2) one machine names this wallet's key with another's txid: not confirmed", text(k({ net: named(A, "one", TIP - 20, TB) })) === "upgrading / new");
+check("(2) a reorganisation took the record back (the network names none, the record kept as sent): upgrading, the old key signs", text(k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: false } })) === "upgrading / old");
+check("(2) the same once it expired: made again", text(k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: true } })) === "again / old");
+check("(2) headers below H: unread, a kept confirmation stands", text(k({ headers: { tip: H - 5, h: H } })) === "unread headers / old" && text(k({ headers: { tip: H - 5, h: H }, own: { commitment: A, txid: TA, mined: 900, expired: false } })) === "confirmed / old / ring");
+// (3)
+const holdsB = { makes: held(B) };
+for (const [what, own] of [["sent", { commitment: B, txid: TB, expired: false }], ["kept confirmed", { commitment: B, txid: TB, mined: TIP - 20, expired: false }]]) {
+  const two = k({ ...holdsB, own, net: named(A, "two"), waiting: [{ commitment: B, txid: TB }] }), one = k({ ...holdsB, own, net: named(A, "one") });
+  check(`(3) holding the second key, its record ${what}: two machines elsewhere (${text(two)}), one not checked (${text(one)}), never confirmed or the ring`, two.kind.state === "elsewhere" && !two.upgraded && one.kind.state !== "confirmed" && !one.upgraded && one.signWith.by === "old");
+}
+check("(3) honest: holding the first key, its record kept and at depth: confirmed with the ring", text(k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: false }, net: named(A) })) === "confirmed / new / ring");
+// (4)
+check("(4) the wallet's own record: the old key, whatever is named", k({ record: true, net: named(A) }).signWith.by === "old" && k({ record: true, net: named(B) }).signWith.by === "old");
+check("(4) honest: without the old key nothing signs it", k({ record: true, old: false, net: named(A) }).signWith.by === "none");
+done("accountkind");

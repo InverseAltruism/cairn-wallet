@@ -41,7 +41,7 @@ async function bundle(entry) {
 
 const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", svg: "image/svg+xml", woff2: "font/woff2", txt: "text/plain", jpg: "image/jpeg" };
 function file(path) {
-  if (path === "/popup.css" || path === "/icons.svg" || path === "/popup.html" || path === "/approve.html" || path === "/help-server.html") return readFileSync(join(ROOT, "src", "popup", path.slice(1)));
+  if (path === "/popup.css" || path === "/icons.svg" || path === "/popup.html" || path === "/approve.html" || path === "/upgrade.html" || path === "/upgrade.css" || path === "/help-server.html") return readFileSync(join(ROOT, "src", "popup", path.slice(1)));
   const ui = path.startsWith("/ui/") ? path.slice(4) : null;
   if (ui && UI_SHIP.includes(ui)) return readFileSync(join(UI_VENDOR_DIR, ui));
   return null;
@@ -53,31 +53,40 @@ function installRuntime(answers) {
     runtime: {
       lastError: undefined,
       sendMessage(m, cb) {
+        if (globalThis.__ask) return void globalThis.__ask(m.method, m.args).then(cb);
         setTimeout(() => cb(m.method in answers ? { ok: true, result: answers[m.method] } : { ok: false, error: `no ${m.method} in this fixture` }), 5);
       },
       onMessage: { addListener() { /* no other context messages the page in this harness */ } },
     },
     permissions: { contains: async () => true, request: async () => true },
+    storage: { session: { onChanged: { addListener(f) { globalThis.__session = f; } } } },
   };
 }
 
-/** Opens `page` ("popup" or "approve") in a fresh context; returns { page, ctx, errors }. `init` runs in the page before
+/** Opens `page` ("popup", "approve" or "upgrade") in a fresh context; returns { page, ctx, errors }. `wallet`, a real
+ *  Wallet of this process, answers in place of the fixed map; `worker`, the real worker's popup channel
+ *  (helpers/bgworker.mjs `ask`), answers through the worker's own routing; `hash` is the page's. `init` runs in the page before
  *  any of its scripts, after the scripted runtime, with `initArg`. */
-export async function openWalletPage(browser, which, answers, { viewport, colorScheme = "light", deviceScaleFactor = 1, reducedMotion, init, initArg, locale, timezoneId } = {}) {
-  const js = await bundle(which);
+export async function openWalletPage(browser, which, answers, { viewport, colorScheme = "light", deviceScaleFactor = 1, reducedMotion, init, initArg, locale, timezoneId, wallet, worker, hash = "" } = {}) {
+  await bundle(which);
   const ctx = await browser.newContext({ viewport, colorScheme, deviceScaleFactor, locale, timezoneId, ...(reducedMotion ? { reducedMotion } : {}) });
-  await ctx.route("**/*", (route) => {
+  // Each page's own entry is served, so a page the opened one links to (the popup's link to the upgrade's page) opens
+  // in the same context, with the same worker.
+  await ctx.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== ORIGIN) return route.abort();
-    const body = url.pathname === `/${which}.js` ? js : file(url.pathname);
+    const entry = /^\/(popup|approve|upgrade)\.js$/.exec(url.pathname)?.[1];
+    const body = entry ? await bundle(entry) : file(url.pathname);
     if (body === null) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({ status: 200, contentType: TYPES[url.pathname.split(".").pop()] || "application/octet-stream", body });
   });
+  if (wallet) await ctx.exposeFunction("__ask", async (m, args) => { try { return { ok: true, result: (await wallet[m](...args)) ?? null }; } catch (e) { return { ok: false, error: String(e?.message ?? e) }; } });
+  else if (worker) await ctx.exposeFunction("__ask", (m, args) => worker(m, args));
   await ctx.addInitScript(installRuntime, answers);
   if (init) await ctx.addInitScript(init, initArg);
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(`${ORIGIN}/${which}.html`);
+  await page.goto(`${ORIGIN}/${which}.html${hash}`);
   return { page, ctx, errors };
 }

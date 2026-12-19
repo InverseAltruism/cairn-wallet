@@ -17,7 +17,7 @@ const ME = "0x" + "7a3f9c21".repeat(5);
 const LONG = "https://cairn-substrate.com.account-verify.evil.example";
 const base = {
   status: { hasVault: true, unlocked: true, addr: ME, active: 0, hasMnemonic: true, rpc: "https://cairn-substrate.com/api/rpc", explorer: "cairn", api: "https://cairn-substrate.com", tradeApi: "https://cairn-substrate.com/trade/api",
-    accounts: [{ addr: ME, label: "Main" }, { addr: "0x" + "c9d8e7f6".repeat(5), label: "Miner key", imported: true }] },
+    accounts: [{ addr: ME, label: "Main" }, { addr: "0x" + "c9d8e7f6".repeat(5), label: "Miner key", holds: { old: "key", guarded: true } }] },
   balance: { confirmed: 128_473_500_000, utxos: [] }, pendingMerge: { pending: false }, prewarmSpv: { ok: true },
   cairnxAssets: { ok: true, balances: {}, names: [], nameDetails: [] }, cairnxTokens: { ok: true, tokens: [] }, history: [],
   connectedSites: [{ origin: LONG, addr: ME, ts: 1 }], rpcList: [], explorerList: [], sealedClaims: [],

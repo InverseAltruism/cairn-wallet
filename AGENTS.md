@@ -78,11 +78,12 @@ Signing and funds:
 - Local signing only. The wallet never signs a digest a server handed it. Inputs are always wallet-selected; change
   only returns to the wallet's own address. A dApp can pass outputs, never UTXOs, a change address or a transaction
   (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 but its own key record, which
-  carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`binding.ts`) has
-  no caller in this version; it takes no commitment, topic or locktime from a caller, is offered only from a verified tip at K below
-  H, one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
-  expired one is made again on the same inputs while they are unspent, never sent again
-  (test/binding.test.mjs).
+  carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`upgrade.ts`)
+  takes no commitment, topic or locktime from a caller, is made only from words the user entered and the disk holds, is
+  signed by the old key alone from a verified tip at H, only on a click that names what the wallet has (the accounts,
+  their exact sum and the words the page showed; else `UPGRADE_CHANGED` for the whole click, test/upgrade-flow.test.mjs),
+  one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
+  expired one is made again on the same inputs while they are unspent, never sent again (test/upgrade.test.mjs).
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,
   never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs). With Cairn's two
@@ -197,8 +198,7 @@ Vendored consensus, permissions and the build:
   (test/user-server-writes.test.mjs).
 - Known accepted residuals: tx history and labels in chrome.storage.local are not additionally encrypted
   (sealed-claim preimages are vault-key-encrypted at rest, pinned by test/seal-encrypt.test.mjs; an OS-level
-  compromise of the browser profile can read the remaining history, local-disk privacy only, never key material,
-  except a payment kept to be signed again from the upgrade, which it can plant: `SECURITY.md` states the limits);
+  compromise of the browser profile can read the remaining history, local-disk privacy only, never key material);
   PBKDF2-600k, with Argon2id on the roadmap; keys are hot in the service worker while unlocked (hardware-wallet
   support is on the roadmap); no external professional audit yet (it is the top roadmap item).
 
@@ -289,7 +289,8 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
   renderer and its chain check, icons.
 - `src/background.ts`: the MV3 service worker (the unlocked key, the dApp approval queue, per-origin consent, the
   method allowlist, auto-lock). `src/content.ts`, `src/inpage.ts`: the frozen `window.cairn` provider and its relay.
-- `src/core/`: keys (`keystore.ts`, `account.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
+- `src/core/`: keys (`keystore.ts`, `account.ts`), the vault and its accounts (`vault.ts`), the second sealed document for new keys
+  in its two places (`walletkeys.ts`, `keycopies.ts`, `strictstore.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with
   `coinverify.ts`, `txvalidate.ts` and the signer `signer.ts`), the `Wallet` class and its sign flows (`wallet.ts`), the signed fields per
   request (`signfields.ts`), offer fills (`fillpreflight.ts`, `fillspv.ts`), name verification and SPV (`names.ts`,
   `namespv.ts`, `spvbind.ts`, the header store and the anchor table), the one door to the vendored convention folds

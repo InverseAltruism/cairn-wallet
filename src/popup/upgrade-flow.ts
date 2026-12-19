@@ -1,0 +1,147 @@
+// The upgrade's page without its document: the steps, what each one knows, and what a click does (upgrade.ts draws it and
+// binds the clicks). Every step is read from the wallet, never remembered by the page, so a closed tab, a lock or a worker
+// that stopped is found where it stands. Design: cairn docs/Plans/97-evidence/upgrade-design.md, section 4.
+import type { KnownWords, OpensRow, UpgradeRow } from "../core/upgradelist.js";
+import { lineOf } from "./sentences.js";
+
+export type Call = (method: string, ...args: unknown[]) => Promise<any>;
+/** The steps in their order; "opens" is the page of what opens what, reached at the end and from Settings. */
+export type Step = "load" | "setup" | "locked" | "accounts" | "words" | "enter" | "run" | "end" | "opens";
+/** An account in a run: waiting for its turn, going, sent, or left with the code of its answer. `unclear`: perhaps sent. */
+export type RunRow = { addr: string; label: string; at: "next" | "going" | "sent" | "unclear" | "not"; code?: string; asked?: number };
+export interface FlowState {
+  step: Step;
+  /** The accounts with what was read of them; `ticked` the ones the user wants upgraded. */
+  rows: UpgradeRow[]; ticked: Set<string>; fee: number; least: number;
+  /** The words of the upgrade: named by `digest`, the wallet's own already, shown once (`words`), entered and equal. */
+  digest: string | null; own: boolean; checked: boolean; words: string | null;
+  /** What was wrong with the copy that was entered: the places that differ, or a sentence's name. */
+  wrong: number[] | null; error: string | null; busy: boolean;
+  /** The exact fee of each chosen account's record and their sum (Wallet.upgradeFees), read when the copy is asked for. */
+  sum: { each: { addr: string; fee: number }[]; total: number } | null;
+  run: RunRow[];
+  opens: { rows: OpensRow[]; words: KnownWords[] } | null;
+}
+
+export class UpgradeFlow {
+  readonly s: FlowState = { step: "load", rows: [], ticked: new Set(), fee: 0, least: 0, digest: null, own: false, checked: false, words: null, wrong: null, error: null, busy: false, sum: null, run: [], opens: null };
+  /** `paint` draws the state; called after every change. */
+  constructor(private readonly call: Call, private readonly paint: () => void, private readonly keep = false) {}
+
+  private set(p: Partial<FlowState>): void { Object.assign(this.s, p); this.paint(); }
+  /** Runs `f` with the page busy; a second click meanwhile does nothing. What it throws is the step's error. */
+  private async busy(f: () => Promise<void>): Promise<void> {
+    if (this.s.busy) return;
+    this.set({ busy: true, error: null });
+    try { await f(); }
+    catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      if (/^locked$|wallet is locked/i.test(error)) this.toLocked(); else this.s.error = error;
+    } finally { this.set({ busy: false }); }
+  }
+  /** A lock wipes the words from the page. */
+  toLocked(): void { this.set({ step: "locked", words: null, wrong: null, error: null }); }
+
+  start(): Promise<void> {
+    return this.busy(async () => {
+      const st = await this.call("status");
+      if (!st?.hasVault) return this.set({ step: "setup" });
+      if (!st.unlocked) return this.toLocked();
+      await (this.keep ? this.openList() : this.readAccounts());
+    });
+  }
+  unlock(password: string): Promise<void> {
+    return this.busy(async () => { await this.call("unlock", password); await (this.keep ? this.openList() : this.readAccounts()); });
+  }
+  /** Reads every account; what can be upgraded is ticked, but for what the user has unticked before. */
+  readAccounts(fee = this.s.fee): Promise<void> { return this.reread(fee); }
+  private async reread(fee: number): Promise<void> {
+    const before = new Map(this.s.rows.map((r) => [r.addr, r.why === null && !this.s.ticked.has(r.addr)])), r = await this.call("upgradeRows", fee || undefined);
+    const ticked = new Set<string>(r.rows.filter((x: UpgradeRow) => x.why === null && before.get(x.addr) !== true).map((x: UpgradeRow) => x.addr));
+    this.set({ step: "accounts", rows: r.rows, fee: r.fee, least: r.least, checked: r.checked === true, ticked });
+  }
+  again(): Promise<void> { return this.busy(() => this.reread(this.s.fee)); }
+  /** The price the network asked in the last run, agreed to: the accounts are read again against it. */
+  withAsked(): Promise<void> { const asked = this.asked(); return asked === null ? Promise.resolve() : this.busy(() => this.reread(asked)); }
+  /** The highest price an answer of the last run named, null when none did. */
+  asked(): number | null { const l = this.s.run.map((r) => r.asked ?? 0); return Math.max(0, ...l) || null; }
+  tick(addr: string): void {
+    if (this.s.rows.find((r) => r.addr === addr)?.why !== null) return;
+    if (!this.s.ticked.delete(addr)) this.s.ticked.add(addr);
+    this.paint();
+  }
+  get chosen(): UpgradeRow[] { return this.s.rows.filter((r) => r.why === null && this.s.ticked.has(r.addr)); }
+
+  /** From the accounts on: words that were entered once are not asked for again, and the step with the exact sum comes
+   *  next; new ones are shown, the wallet's own are shown against the password (upgrade.ts). Nothing is sent from here.
+   *  No words are made while nothing is chosen. */
+  toWords(): Promise<void> {
+    return this.busy(async () => {
+      if (!this.chosen.length) return;
+      const w = await this.call("upgradeWords");
+      this.set({ digest: w.digest, own: w.own, checked: w.checked, words: w.words, wrong: null });
+      if (w.checked) return this.toSum(); // MUTATE_ASK_AGAIN
+      this.set({ step: "words" });
+    });
+  }
+  /** The words were saved: they leave the page before the copy is asked for, beside the exact sum of the run. */
+  saved(): Promise<void> {
+    if (this.s.busy) return Promise.resolve();
+    this.set({ words: null, wrong: null, error: null });
+    return this.busy(() => this.toSum());
+  }
+  /** The step with the exact sum of the chosen accounts' records: the copy is asked there unless the words were entered. */
+  private async toSum(): Promise<void> {
+    const sum = await this.call("upgradeFees", this.s.digest, this.chosen.map((r) => r.addr), this.s.fee);
+    this.set({ step: "enter", sum });
+  }
+  /** The click on the step with the sum when the words were entered before: the run. */
+  go(): Promise<void> { return this.busy(async () => { if (this.s.checked && this.s.step === "enter") await this.runAll(); }); }
+  /** The wallet's own words, shown against the password on the words' step (Wallet.showWords). */
+  revealed(words: string): void { if (this.s.step === "words" && this.s.own) this.set({ words }); }
+  /** The words once more, the same ones. */
+  showAgain(): Promise<void> {
+    return this.busy(async () => { const w = await this.call("upgradeWords"); this.set({ digest: w.digest, words: w.words, step: "words", wrong: null }); });
+  }
+  back(): void { this.set({ step: "accounts", words: null, wrong: null, error: null, sum: null }); }
+  /** The copy, compared as a whole; equal, the run begins at once: this is the one approval. */
+  enter(typed: string): Promise<void> {
+    return this.busy(async () => {
+      if (!this.s.digest) return;
+      const r = await this.call("checkWords", this.s.digest, typed);
+      if (!r.ok) return this.set({ wrong: r.wrong ?? [] });
+      this.set({ checked: true, wrong: null });
+      await this.runAll();
+    });
+  }
+  /** One after the other, each tick the network's answer. A refusal of one account does not stop the others; the
+   *  wallet's answer that it has something else now than the screen showed does: the accounts are read again. */
+  private async runAll(): Promise<void> {
+    const run: RunRow[] = this.chosen.map((r) => ({ addr: r.addr, label: r.label, at: "next" }));
+    // the click as the screen showed it, which the wallet compares with what it has (upgrade.ts Click)
+    const ok = { digest: this.s.digest, fee: this.s.fee, addrs: run.map((r) => r.addr), total: this.s.sum?.total ?? null };
+    this.set({ step: "run", run });
+    for (const row of run) {
+      row.at = "going"; this.paint();
+      const r = await this.call("upgradeAccount", row.addr, ok).catch((e: unknown) => ({ ok: false, code: /locked/i.test(String((e as Error)?.message ?? e)) ? "WALLET_LOCKED" : "NO_ANSWER" }));
+      if (r.code === "UPGRADE_CHANGED") { await this.reread(this.s.fee); this.s.error = lineOf("CHANGED"); return; }
+      row.at = r.ok ? "sent" : r.code === "SUBMIT_MAYBE_INFLIGHT" || r.code === "NO_ANSWER" ? "unclear" : "not"; // MUTATE_SAYS_SENT
+      if (!r.ok) row.code = r.reason ?? r.code;
+      if (r.askedFee) row.asked = r.askedFee;
+      this.paint();
+      if (row.code === "WALLET_LOCKED") break;
+    }
+    this.set({ step: "end" });
+  }
+
+  openList(): Promise<void> { return this.call("opensWhat").then((opens) => this.set({ step: "opens", opens })); }
+  toOpens(): Promise<void> { return this.busy(() => this.openList()); }
+  /** The states again, quietly, while the list is on the screen; not while `keep` says the screen holds what a redraw
+   *  would take away (upgrade.ts), asked again once the answers are in. */
+  async refresh(keep: () => boolean = () => false): Promise<void> {
+    if (this.s.step !== "opens" || this.s.busy || keep()) return;
+    await this.call("upgradeRows").catch(() => null);
+    const opens = await this.call("opensWhat").catch(() => null);
+    if (opens && (this.s.step as Step) === "opens" && !keep()) this.set({ opens });
+  }
+}

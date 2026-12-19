@@ -82,7 +82,8 @@ export const reviewUntouched = (snap: object): boolean => !confirmPressed.has(sn
 // `check`: the review was armed by "Send without check" on the name service's answer, while this check ran.
 // `lapseShown`: the Review showed [A4].
 type Snapshot = { to: string; name?: string | null; verified?: boolean; lapseShown?: boolean; check?: NameCheck | null };
-export async function runConfirm<S extends Snapshot>(f: SendFlow, review: { read: () => S | null; consume: () => void }, submit: (s: S) => Promise<any>, sentText: (s: S) => string) {
+// `asked`: opens the review again with the fee the servers ask, for a flow whose fee the user can raise.
+export async function runConfirm<S extends Snapshot>(f: SendFlow, review: { read: () => S | null; consume: () => void }, submit: (s: S) => Promise<any>, sentText: (s: S) => string, asked?: (fee: number) => void) {
   const snap = review.read();
   const btn = $(f.ids.button) as HTMLButtonElement;
   if (!snap || btn.disabled) return;
@@ -117,7 +118,7 @@ export async function runConfirm<S extends Snapshot>(f: SendFlow, review: { read
   catch (e: any) { return sendThrew(f, e); }         // a wallet-answered throw submitted nothing; only a broken channel is ambiguous
   finally { submitting = false; }
   if (r?.ok) sentOk(f, sentText(snap), r.txid);
-  else sendRefused(f, r);                            // structured refusal: show the REAL reason (FOOT-3 teardown inside)
+  else sendRefused(f, r, asked);                            // structured refusal: show the REAL reason (FOOT-3 teardown inside)
 }
 
 const DEFAULT_BUTTONS = { confirm: "Confirm send", back: "Back" } as const;
@@ -182,7 +183,7 @@ export function sendThrew(f: SendFlow, e: any) { sendOutcome(f, thrownCopy(e, "s
 // A structured {ok:false} from the send engine: only SUBMIT_MAYBE_INFLIGHT is ambiguous; every other
 // code is a clean pre-broadcast refusal or a refusal of this submit (SUBMIT_REJECTED: what the node or proxy that
 // answered did with it), shown as the sentence module's line for a send (popup-outcome.ts).
-export function sendRefused(f: SendFlow, r: any) {
+export function sendRefused(f: SendFlow, r: any, asked?: (fee: number) => void) {
   const o = refusedCopy(r, "send", "send");
   if (o.maybe) return sendOutcome(f, o);
   teardownReview(f, false);
@@ -194,6 +195,7 @@ export function sendRefused(f: SendFlow, r: any) {
   if ((o.key === "S4" || o.key === "S8") && mergePendingNow.pending) text += " " + sentenceOf("S5", undefined, { amount: fmtCsd(mergePendingNow.amount) }).text;
   // TOO_MANY_INPUTS: the remedy is one click away; surface it as an action, not a breadcrumb
   // in a toast that fades mid-read (Plans/66 B5).
+  if (o.key === "R4_ASKED" && asked) return msgAction(text, "Review with this fee", () => asked(r.askedFee), "err", o.details);
   if (o.key === "S8") return msgAction(text, "Merge coins now", () => { void openConsolidatePanel(true); }, "err", o.details);
   msg(text, o.cls, undefined, o.details);
 }

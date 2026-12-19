@@ -1,0 +1,167 @@
+// The kind of an account: one answer, from what the wallet holds for the address and what the network names for it, to
+// every place that asks (the signer, the upgrade's run and list, the accounts upgraded elsewhere, Reveal key, the
+// account list). Pure: no I/O and nothing kept. The callers read the inputs (wallet.ts, keystate.ts, upgrade.ts) and
+// store no answer: whether an account is upgraded is never stored as a fact. Design: cairn
+// docs/Plans/97-evidence/upgrade-design.md, sections 2, 5 and 7.
+import type { Binding } from "./signer.js";
+import type { KeyState } from "./keystate.js";
+
+/** What the wallet holds of an account, the kind's half that needs no reading of the network: its old key and where
+ *  that comes from ("words": the wallet's present words, by number; "key": anything else, a private key of its own or
+ *  words given up; null: no old key here), and `guarded`: removing the account deletes a key the present words do not
+ *  make (its old key, or a new private key saved for it), so it takes the password. */
+export type Holding = { readonly old: "words" | "key" | null; readonly guarded: boolean };
+/** The holding of an account whose old key comes from `old`, `saved` when a new private key was entered for it. */
+export const holding = (old: Holding["old"], saved: boolean): Holding => ({ old, guarded: old !== "words" || saved }); // MUTATE_GUARD
+
+/** How deep a record must lie, under headers the wallet verified, before its account reads "confirmed". */
+export const UPGRADE_DEPTH = 6;
+
+/** The kind of an account, `state` as the account list and the upgrade's page name it.
+ *  old: the old key spends it; the network names no key and no record waits.
+ *  again: as old, and this wallet's record before was not mined in time or may never have arrived: one is made again.
+ *  upgrading: the old key is here, and this wallet's record waits or the key the network names is this wallet's and not
+ *  yet confirmed.
+ *  newOnly: no old key is here, and the key the network names is this wallet's and not yet confirmed.
+ *  confirmed: the key the network names is this wallet's, at `height`, UPGRADE_DEPTH deep and proven by the wallet's own
+ *  headers.
+ *  other: a record of a key this wallet does not make waits for the address.
+ *  elsewhere: two machines, or a node on this computer, name a key this wallet does not make.
+ *  unnamed: no old key is here, and the network names no key for the address.
+ *  unread: it cannot be said now (`why`: the headers or the next block are not at H; H or K are not settled among the
+ *  servers; no answer about the key, or one machine against what this wallet kept; the wallet is locked). */
+export type AccountKind =
+  | { state: "old" | "again" | "upgrading" | "newOnly" | "other" | "elsewhere" | "unnamed" }
+  | { state: "confirmed"; height: number }
+  | { state: "unread"; why: "headers" | "rules" | "no-answer" | "disputed" | "locked" };
+export type KindState = AccountKind["state"];
+
+/** What makes a new key the wallet holds: words, by their digest; a private key saved for the account; or "held", made
+ *  by what the wallet holds, not said which. */
+export type From = { phrase: string } | "key" | "held";
+/** Why nothing signs: no answer names the key (KEY_UNREAD), the network names none for an account with a new key only
+ *  (KEY_NOT_NAMED), the wallet makes none of the named key (KEY_NOT_FOUND, NO_PHRASE when it holds nothing a new key is
+ *  made from), the wallet locked (LOCKED), a record of an account with no old key (SIGN_FAILED). */
+export type Refusal = "KEY_UNREAD" | "KEY_NOT_NAMED" | "KEY_NOT_FOUND" | "NO_PHRASE" | "LOCKED" | "SIGN_FAILED";
+/** Which secret signs: the old key, the new key the network names (its commitment and what makes it), or none. */
+export type SignWith = { by: "old" } | { by: "new"; commitment: string; from: From } | { by: "none"; refusal: Refusal };
+/** Who stands behind the key the answer rests on: two machines or more, one, a node on this computer set as the RPC
+ *  alone; "none" when no key is named. */
+export type Backing = "two" | "one" | "local" | "none";
+
+/** What the network names for the address, as the caller read it: a key (its txid and height when the reading gave
+ *  them) and who names it; no key; or no answer that counts (`why`: H or K not settled; none; answers that differ; not
+ *  asked, below H or for the wallet's own record). */
+export type NetView =
+  | { readonly key: { readonly commitment: string; readonly txid: string | null; readonly height: number | null }; readonly by: "two" | "one" | "local" }
+  | { readonly key: null }
+  | { readonly key: "unread"; readonly why: "rules" | "no-answer" | "disputed" | "not-asked" };
+/** This wallet's own record for the address (upgrade.ts): `mined` the height it was kept confirmed at; `expired` it can
+ *  no longer be mined by the reading at hand. */
+export type OwnRecord = { readonly commitment: string; readonly txid: string; readonly mined?: number; readonly unclear?: boolean; readonly expired: boolean };
+
+export interface KindInput {
+  /** The account's old key is in the wallet. */
+  readonly old: boolean;
+  /** The wallet holds something a new key of the address is made from: a phrase, or a new private key saved for it. */
+  readonly sources: boolean;
+  /** Whether the wallet makes the key with this commitment: what makes it, false, or undefined when it cannot tell now
+   *  (locked). Asked of the named key and of the waiting records only. */
+  readonly makes: (commitment: string) => From | false | undefined;
+  readonly net: NetView;
+  /** The records waiting in the nodes' pools; absent when the reading gave none (the signer's kept binding). */
+  readonly waiting?: readonly { readonly commitment: string; readonly txid: string }[];
+  readonly own?: OwnRecord | null;
+  /** The tip of the wallet's verified headers and H; absent when the caller decides by the spend's next block. */
+  readonly headers?: { readonly tip: number | null; readonly h: number };
+  /** The headers prove the named key's record in its block; absent: not asked (the answer's `prove` says when to). */
+  readonly proven?: boolean;
+  /** The signing is of the wallet's own key record, which the old key alone signs. */
+  readonly record?: boolean;
+}
+export interface KindAnswer {
+  readonly kind: AccountKind;
+  readonly signWith: SignWith;
+  readonly backing: Backing;
+  /** It may be shown as upgraded: the ring and "Post-quantum". */
+  readonly upgraded: boolean;
+  /** The named key is this wallet's and deep enough, and the headers' proof was not asked: ask it of this record and
+   *  call again with `proven`. */
+  readonly prove: { readonly txid: string; readonly height: number } | null;
+}
+
+const OLD: SignWith = { by: "old" };
+const none = (refusal: Refusal): SignWith => ({ by: "none", refusal });
+
+/** The kind of one account, and which secret signs for it. */
+export function kindOf(i: KindInput): KindAnswer {
+  const { net } = i, own = i.own ?? null;
+  const since: AccountKind | null = own ? (own.mined === undefined ? { state: "upgrading" } : { state: "confirmed", height: own.mined }) : null;
+  const answer = (kind: AccountKind, signWith: SignWith, prove: KindAnswer["prove"] = null): KindAnswer => ({
+    kind, prove, backing: net.key !== null && net.key !== "unread" ? net.by : "none", upgraded: kind.state === "confirmed",
+    // A record is signed by the old key and by nothing else, whatever key the network names.
+    signWith: i.record ? (i.old ? OLD : none("SIGN_FAILED")) : signWith, // MUTATE_KIND_RECORD_OLD_KEY
+  });
+  if (net.key !== null && net.key !== "unread") {
+    const keyed = net, { commitment, txid, height } = net.key, has = i.makes(commitment);
+    if (has === undefined) return answer({ state: "unread", why: "locked" }, none("LOCKED"));
+    if (has === false) {
+      const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE");
+      if (keyed.by !== "one") return answer({ state: "elsewhere" }, lost); // MUTATE_KIND_ELSEWHERE_ONE
+      // One machine alone names a key the wallet does not make: the old key signs and the node decides, and a kept
+      // confirmation does not stand against that answer.
+      return answer(i.old && since?.state === "upgrading" ? since : { state: "unread", why: since ? "disputed" : "no-answer" }, i.old ? OLD : lost); // MUTATE_KIND_KEPT_CONFIRMED
+    }
+    const sign: SignWith = { by: "new", commitment, from: has }, under: AccountKind = { state: i.old ? "upgrading" : "newOnly" };
+    if (own?.commitment === commitment && own.mined !== undefined) return answer({ state: "confirmed", height: own.mined }, sign);
+    const tip = i.headers?.tip ?? null;
+    // The headers prove that a transaction of this txid was mined, not that it is the record: it is when this wallet sent
+    // it, or when two machines (or a node on this computer) name it.
+    if (txid === null || height === null || tip === null || tip - height + 1 < UPGRADE_DEPTH) return answer(under, sign); // MUTATE_DEPTH
+    if (txid !== own?.txid && keyed.by === "one") return answer(under, sign); // MUTATE_ONE_SAYS_DONE
+    if (i.proven === undefined) return answer(under, sign, { txid, height });
+    return answer(i.proven ? { state: "confirmed", height } : under, sign); // MUTATE_PROVEN
+  }
+  if (!i.old) {
+    if (net.key === null) return answer({ state: "unnamed" }, none("KEY_NOT_NAMED")); // MUTATE_KIND_UNNAMED
+    return answer({ state: "unread", why: unreadWhy(net.why) }, none("KEY_UNREAD"));
+  }
+  // The old key is here, and the network names no key or was not read: the old key signs.
+  if (net.key === "unread" && net.why === "rules") return answer(own?.mined !== undefined ? since! : { state: "unread", why: "rules" }, OLD);
+  const hd = i.headers;
+  if (hd && (hd.tip === null || hd.tip + 1 < hd.h)) return answer(since ?? { state: "unread", why: "headers" }, OLD); // MUTATE_BELOW_H
+  if (net.key === "unread") return answer(since ?? { state: "unread", why: unreadWhy(net.why) }, OLD); // MUTATE_UNREAD_SIGNS
+  // Its own one, past its expiry, can wait in a pool as long as it likes: it is never mined.
+  const past = own !== null && own.mined === undefined && own.expired;
+  const ours = (i.waiting ?? []).filter((w) => !(past && w.txid.toLowerCase() === own.txid)).map((w) => (w.commitment === own?.commitment ? true : held(i.makes(w.commitment))));
+  if (ours.some((x) => x !== true)) return answer(ours.includes(undefined) ? { state: "unread", why: "locked" } : { state: "other" }, OLD);
+  if (ours.length) return answer({ state: "upgrading" }, OLD);
+  if (!own) return answer({ state: "old" }, OLD);
+  return answer({ state: own.unclear || own.expired ? "again" : "upgrading" }, OLD);
+}
+
+const held = (m: From | false | undefined): boolean | undefined => (m === undefined ? undefined : m !== false);
+const unreadWhy = (why: Extract<NetView, { key: "unread" }>["why"]): Extract<AccountKind, { state: "unread" }>["why"] =>
+  why === "not-asked" ? "headers" : why;
+
+/** The default of a switch over AccountKind, SignWith or Refusal: the compiler proves it is never reached, so a member
+ *  added to a union without its cases fails typecheck (test/accountkind-cases.test.mjs). */
+export function noSuchCase(x: never): never {
+  throw new Error(`no such case: ${JSON.stringify(x)}`);
+}
+
+/** What the network names, from a full key state read (keystate.ts); null when none was read. In a dispute it is no
+ *  answer, whatever the first node names. */
+export function netOfState(s: KeyState | null): NetView {
+  if (!s || s.key.kind === "unavailable") return { key: "unread", why: s?.key.kind === "unavailable" && s.key.why === "disputed" ? "disputed" : "no-answer" };
+  if (s.key.kind === "unbound") return { key: null };
+  const b = s.binding !== "unknown" ? s.binding : null;
+  return { key: { commitment: s.key.commitment, txid: s.key.txid, height: s.key.height }, by: byOf(b) };
+}
+/** What the network names, from the binding KeyStates kept for the signer (keystate.ts), which carries no txid or
+ *  height: "unknown" when no read gave one. */
+export function netOfBinding(b: Binding | null | "unknown"): NetView {
+  if (b === "unknown") return { key: "unread", why: "no-answer" };
+  return b === null ? { key: null } : { key: { commitment: b.commitment, txid: null, height: null }, by: byOf(b) };
+}
+const byOf = (b: Binding | null): "two" | "one" | "local" => (b?.local === true ? "local" : b?.backed === true ? "two" : "one");

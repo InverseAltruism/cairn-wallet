@@ -25,22 +25,17 @@ async function devWallet(): Promise<Wallet> {
 // including expectSigner on spend paths and the remove-account password (A2).
 export async function runDevPopupMethod(method: string, args: any[]): Promise<any> {
   const w = await devWallet();
-  const { HELD_SPENDS, COPY_SPENDS } = await import("../core/wallet.js");
-  return dispatch(w, { held: HELD_SPENDS, copy: COPY_SPENDS }, method, args);
+  const { HELD_SPENDS } = await import("../core/wallet.js");
+  return dispatch(w, HELD_SPENDS, method, args);
 }
-// Synchronous to the wallet call, so "heldHeight" and "pastCopy" reach the spend they start (Wallet.spendByHeldHeight,
-// Wallet.sendPastCopy), as background.ts runPopupMethod.
-function dispatch(w: Wallet, spends: { held: ReadonlySet<string>; copy: ReadonlySet<string> }, method: string, args: any[]): any {
+// Synchronous to the wallet call, so "heldHeight" reaches the spend it starts (Wallet.spendByHeldHeight), as background.ts
+// runPopupMethod.
+function dispatch(w: Wallet, held: ReadonlySet<string>, method: string, args: any[]): any {
   switch (method) {
     case "heldHeight": {
       const m = String(args[0]);
-      if (!spends.held.has(m) && m !== "pastCopy") throw new Error(`not a spend: ${m}`);
-      return w.spendByHeldHeight(async () => dispatch(w, spends, m, args.slice(1)));
-    }
-    case "pastCopy": {
-      const m = String(args[0]);
-      if (!spends.copy.has(m) && m !== "heldHeight") throw new Error(`not a send: ${m}`);
-      return w.sendPastCopy(async () => dispatch(w, spends, m, args.slice(1)));
+      if (!held.has(m)) throw new Error(`not a spend: ${m}`);
+      return w.spendByHeldHeight(async () => dispatch(w, held, m, args.slice(1)));
     }
     case "status": return w.status();
     case "create": return w.create(args[0]);
@@ -65,10 +60,11 @@ function dispatch(w: Wallet, spends: { held: ReadonlySet<string>; copy: Readonly
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
     case "keysElsewhere": return w.keysElsewhere(args[0]);
+    case "upgradeOffer": return w.upgradeOffer();
+    case "accountMarks": return w.accountMarks(args[0]);
+    case "showKeys": return w.showKeys(args[0], args[1]);
     case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);
     case "maxSendable": return w.maxSendable(args[0]);
-    case "notMinedBeforeH": return w.notMinedBeforeH();
-    case "signAgain": return w.signAgain(args[0], args[1]);
     case "pendingMerge": return w.pendingMerge(args[0], args[1], args[2]);
     case "rewardsWaiting": return w.rewardsWaiting(args[0], args[1]);
     case "cairnPost": return w.cairnPost(args[0]);
@@ -86,7 +82,7 @@ function dispatch(w: Wallet, spends: { held: ReadonlySet<string>; copy: Readonly
     case "cairnxNameRenewQuote": return w.cairnxNameRenewQuote(args[0]);
     case "cairnxSetPrimary": return w.cairnxSetPrimary(args[0], args[1]);
     case "setTradeApi": return w.setTradeApi(args[0]);
-    case "export": return w.exportKey(args[0]);
+    case "export": return w.exportKey(args[0], args[1]);
     case "exportMnemonic": return w.exportMnemonic(args[0]);
     case "setRpc": return w.setRpc(args[0]);
     case "setApi": return w.setApi(args[0]);

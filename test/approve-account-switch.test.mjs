@@ -63,8 +63,9 @@ const PW = "correct horse battery staple";
 const A = (await popup("create", PW)).result.addr;
 const B = (await popup("addAccount", "B")).result.addr;
 const privB = (await popup("export", PW)).result;
-await popup("switchAccount", 0);
+await popup("switchAccount", A);
 const privA = (await popup("export", PW)).result;
+check("the key shown is the one of the address asked for, whichever account is open", (await popup("export", PW, B)).result === privB && (await popup("export", PW, A)).result === privA && privA !== privB);
 const pubHex = (priv) => Buffer.from(secp256k1.getPublicKey(String(priv).replace(/^0x/, ""), true)).toString("hex");
 const who = { [pubHex(privA)]: "A", [pubHex(privB)]: "B" };
 const signerOf = (sub) => { const ss = sub ? Buffer.from(sub.tx.inputs[0].script_sig).toString("hex") : null; return ss ? who[ss.slice(2 + 128 + 2)] ?? "unknown" : null; };
@@ -72,7 +73,7 @@ const signerOf = (sub) => { const ss = sub ? Buffer.from(sub.tx.inputs[0].script
 // One dApp request reviewed as A; with `at` (a storage read's place since Approve) the toolbar popup switches to B while
 // that read is parked. `parkedAt` is the key of the read it parked on, null when no read came at that place.
 async function approveAsA(method, params, at = 0) {
-  await popup("switchAccount", 0);
+  await popup("switchAccount", A);
   const before = submits.length;
   const req = dapp(method, params);
   await tick(); await tick();
@@ -84,7 +85,7 @@ async function approveAsA(method, params, at = 0) {
   const resolving = popup("resolve", id, true, A);
   for (let i = 0; i < 50 && slot && park; i++) await tick();
   const parkedAt = slot && !park ? slot.key : null;
-  if (parkedAt) await popup("switchAccount", 1);
+  if (parkedAt) await popup("switchAccount", B);
   park = null; release();
   const out = (await resolving).result;
   for (let i = 0; i < 20 && !req.done; i++) await tick();

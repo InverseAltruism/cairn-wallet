@@ -57,8 +57,8 @@ mkdirSync("dist", { recursive: true });
 
 const common = { bundle: true, target: "es2022", logLevel: "info", legalComments: "none", define: { __WALLET_VERSION__: JSON.stringify(PKG_VERSION) } };
 
-// MV3 service worker cannot dynamic-import: background + approve stay single-file.
-const workerBuild = await esbuild.build({ ...common, entryPoints: { background: "src/background.ts", approve: "src/popup/approve.ts" }, format: "esm", outdir: "dist", splitting: false, metafile: true });
+// MV3 service worker cannot dynamic-import: background, approve and upgrade stay single-file.
+const workerBuild = await esbuild.build({ ...common, entryPoints: { background: "src/background.ts", approve: "src/popup/approve.ts", upgrade: "src/popup/upgrade.ts" }, format: "esm", outdir: "dist", splitting: false, metafile: true });
 // Popup gets its own build with splitting:true so the Wallet class lands in a dynamically
 // imported chunk (a lone import() is INLINED when splitting:false).
 const popupBuild = await esbuild.build({ ...common, entryPoints: { popup: "src/popup/popup.ts" }, format: "esm", outdir: "dist", splitting: true, chunkNames: "[name]", metafile: true });
@@ -74,21 +74,22 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
     console.error(`✗ build aborted: Wallet class leaked into dist/popup.js (found ${NEEDLE} ×${popupHits}). popup entry must stay splitting:true with a dynamic Wallet import.`);
     process.exit(1);
   }
-  const chunks = _ls("dist").filter((f) => f.endsWith(".js") && !["popup.js", "background.js", "approve.js", "content.js", "inpage.js"].includes(f));
+  const chunks = _ls("dist").filter((f) => f.endsWith(".js") && !["popup.js", "background.js", "approve.js", "upgrade.js", "content.js", "inpage.js"].includes(f));
   const chunkHits = chunks.reduce((n, f) => n + ((_read("dist/" + f, "utf8").match(new RegExp(NEEDLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length), 0);
   if (chunkHits < 1) {
     console.error("✗ build aborted: Wallet/devshim chunk missing (expected endpoint-URL string in a split chunk, not popup.js)");
     process.exit(1);
   }
-  // approve.js is built without splitting, so a dynamic import there would inline the Wallet (approve.ts takes the
-  // channel from popup-outcome.ts, which has none).
-  const approveHits = (_read("dist/approve.js", "utf8").match(new RegExp(NEEDLE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) || []).length;
-  if (approveHits !== 0) {
-    console.error(`✗ build aborted: Wallet class leaked into dist/approve.js (found ${NEEDLE} ×${approveHits}); the approval window must not import popup-bridge.ts or devshim.ts.`);
+  // approve.js and upgrade.js are built without splitting, so a dynamic import there would inline the Wallet (both take
+  // the channel from popup-outcome.ts, which has none).
+  for (const page of ["approve.js", "upgrade.js"]) {
+    const hits = _read(`dist/${page}`, "utf8").split(NEEDLE).length - 1;
+    if (hits === 0) continue;
+    console.error(`✗ build aborted: Wallet class leaked into dist/${page} (found ${NEEDLE} ×${hits}); this page must not import popup-bridge.ts or devshim.ts.`);
     process.exit(1);
   }
-  console.log(`✓ popup isolation: ${NEEDLE} ×0 in popup.js and approve.js, ×${chunkHits} in ${chunks.join(", ") || "(chunks)"}`);
-  // The signer's code stays out of the two pages too: no output either page loads, by a static import or a dynamic
+  console.log(`✓ popup isolation: ${NEEDLE} ×0 in popup.js, approve.js and upgrade.js, ×${chunkHits} in ${chunks.join(", ") || "(chunks)"}`);
+  // The signer's code stays out of the three pages too: no output a page loads, by a static import or a dynamic
   // import(), holds the vendored csd-slh bundle, the csd-slh package or @noble/post-quantum, by the bundler's own
   // account of each output's inputs and imports (test/slh-isolation-tripwire.test.mjs). The one edge not followed is
   // popup.js's dynamic import of the dev shim, made only by popup-bridge.ts: the shim throws at load inside the
@@ -103,7 +104,7 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
     console.error(`✗ build aborted: the dev shim must be its own output, imported by ${BRIDGE} alone (output ${shimOut ?? "none"}; imported by ${shimImporters.join(", ") || "nothing"}); the signer isolation check skips that one edge only.`);
     process.exit(1);
   }
-  for (const [page, res] of [["dist/popup.js", popupBuild], ["dist/approve.js", workerBuild]]) {
+  for (const [page, res] of [["dist/popup.js", popupBuild], ["dist/approve.js", workerBuild], ["dist/upgrade.js", workerBuild]]) {
     const outputs = res.metafile.outputs;
     if (!outputs[page]) { console.error(`✗ build aborted: the bundler names no output ${page}; the signer isolation check cannot run.`); process.exit(1); }
     const seen = new Set([page]), queue = [page];
@@ -111,7 +112,7 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
       const out = queue.shift();
       const hit = Object.keys(outputs[out].inputs).find(isSignerCode);
       if (hit) {
-        console.error(`✗ build aborted: ${hit} is in ${out}, which ${page} loads${out === page ? "" : " through its imports"}; the signer's code stays out of the popup and approval pages.`);
+        console.error(`✗ build aborted: ${hit} is in ${out}, which ${page} loads${out === page ? "" : " through its imports"}; the signer's code stays out of the popup, approval and upgrade pages.`);
         process.exit(1);
       }
       for (const { path, kind } of outputs[out].imports) {
@@ -121,7 +122,7 @@ await esbuild.build({ ...common, entryPoints: { content: "src/content.ts", inpag
       }
     }
   }
-  console.log("✓ signer isolation: no csd-slh code in popup.js, approve.js or an output they import");
+  console.log("✓ signer isolation: no csd-slh code in popup.js, approve.js, upgrade.js or an output they import");
 }
 
 writeFileSync("dist/manifest.json", JSON.stringify({ ...JSON.parse(readFileSync("public/manifest.json", "utf8")), version: PKG_VERSION }, null, 2) + "\n");
@@ -129,6 +130,8 @@ cpSync("src/popup/popup.html", "dist/popup.html");
 cpSync("src/popup/approve.html", "dist/approve.html");
 cpSync("src/popup/help-server.html", "dist/help-server.html");
 cpSync("src/popup/popup.css", "dist/popup.css");
+cpSync("src/popup/upgrade.html", "dist/upgrade.html");
+cpSync("src/popup/upgrade.css", "dist/upgrade.css");
 cpSync("src/popup/icons.svg", "dist/icons.svg");
 cpSync("src/popup/icons.LICENSE.txt", "dist/icons.LICENSE.txt");
 // esbuild drops comments (legalComments "none"), so the bundled MIT code's notices ship as their own file.

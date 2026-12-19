@@ -34,7 +34,9 @@ export function generate(): Account {
 // master backup: one phrase recovers every derived account, in order, in any compatible wallet. Phrases of 12 words, as
 // made up to 0.3.7, stay valid (isValidMnemonic takes every BIP-39 length).
 export function newMnemonic(): string { return generateMnemonic(wordlist, 256); } // MUTATE_24_WORDS
-export function normalizeMnemonic(m: string): string { return m.trim().replace(/\s+/g, " ").toLowerCase(); }
+/** The words of a typed or pasted phrase, however they are set apart: the numbers of a list, commas and line breaks are
+ *  none of the words, which are of the letters a to z alone. */
+export function normalizeMnemonic(m: string): string { return m.toLowerCase().replace(/[^a-z]+/g, " ").trim(); } // MUTATE_NUMBERED
 export function isValidMnemonic(m: string): boolean { return validateMnemonic(normalizeMnemonic(m), wordlist); }
 
 /** The 64-byte BIP-39 seed of a phrase (no passphrase): the root of the HD accounts and of the new keys (signer.ts). */

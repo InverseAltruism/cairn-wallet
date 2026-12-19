@@ -1,13 +1,9 @@
 // Create, restore and import a wallet, the backup screen, and unlock.
-import { escapeHtml } from "./clearsign.js";
 import { call } from "./popup-bridge.js";
 import { $, copyText, msg, show, val } from "./popup-dom.js";
 import { render } from "./popup-render.js";
+import { seedGridHtml } from "./seedgrid.js";
 
-// Render the words as a numbered grid.
-export function seedGridHtml(mnemonic: string): string {
-  return mnemonic.split(" ").map((w, i) => `<span class="seed-word"><span class="seed-n">${i + 1}</span>${escapeHtml(w)}</span>`).join("");
-}
 // Post-create backup screen: shows BOTH the recovery phrase and this account's
 // (portable) private key, each with its own info note.
 let backupPhrase = "", backupPriv = "";

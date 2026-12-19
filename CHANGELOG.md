@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+- The upgrade has its page, in a tab of its own that only the wallet opens: a card under the balance, once an account
+  can pay for its record, and the first row in Settings lead there ("Later" puts the card away until another account
+  can pay). The page asks for the whole copy of the words beside the exact sum it will pay, names each account left out
+  and what to keep for it, and ends with the list of what opens which account, which can be copied without any secret.
+  The account list says "Upgrading" and "Confirmed"; a confirmed upgrade has a green ring and "Post-quantum". Reveal
+  key shows an upgraded account's new key as one line, with its old key below it, named as old, until Confirmed.
+- The upgrade's button sends only what its page showed: the accounts, their exact sum and the words go with the click,
+  and the wallet refuses the whole click, signing nothing, when it has something else by then (an account upgraded in
+  another tab of the page meanwhile); the page then shows the accounts again. Words entered before are not asked for
+  again, and the run starts from the step that shows the exact sum, not from the list of accounts.
+- The card under the balance asks the servers nothing of its own: it goes by the open account (the coins the balance read,
+  the key the wallet reads at the popup's open anyway) and remembers what it saw of each account when that account was
+  open, or when the upgrade's page last read them all. The row in Settings is there from the switch-on height on.
+- "What opens your accounts" keeps words it shows, and a password being typed to show them, on the screen: the page's
+  quiet re-read of the list waits while they are there. The upgrade's page follows a change of the system's theme, and
+  a theme chosen in Settings, while it is open.
+- Accounts can be upgraded to a post-quantum key: the address, its coins and
+  names stay, and from then on only the new key moves them. The new keys of all accounts come from 24 words: the wallet's
+  own when it has 24, else new ones, which the wallet shows, has entered again in full, and then takes as its own; every
+  account it had stays, with its key. One approval upgrades any number of accounts, one record each (about 0.001 CSD),
+  signed by the account's old key. An account reads "confirmed" once its record is 6 blocks deep and the wallet's own
+  headers prove it there. A record that was not mined within a day is made again; one that no server was heard to take
+  is made again at once on the same coins, so that at most one of the two is mined.
+- A payment from an upgraded account is signed with the key the network names, found among everything the wallet holds:
+  its words, words it had before, and private keys entered for the account. An account that has a new key only never signs
+  the old way.
+- From a recovery phrase the wallet finds every account it opens: those it made, and those that were upgraded with it, the
+  imported ones among them, in the network's public list. It says when it could not check everything, and goes on later.
+- The private key of an upgraded account is shown, and entered, as one line: the key, `@`, the address, which the node's own
+  program takes too. A key that was cut short, or that is not the account's, is pointed out before it is added.
+- What the wallet knows about new keys is kept sealed in two places, one of them written through to the disk at once, so a
+  power cut takes none of it. Accounts are switched, renamed, shown and removed by their address.
+- The signer signs a transaction whose locktime is not 0 only when it is exactly the wallet's own key record, and a key
+  record only with the account's old key.
+- One function decides the kind of an account for the signer, the upgrade, the account list, the line for accounts
+  upgraded elsewhere and Reveal key, from what the wallet holds and what the network names; they no longer disagree. An
+  account with a new key only whose address the network names no key for (its record still waiting or taken back, or
+  the key's own new-form address) is refused with its own code, `KEY_NOT_NAMED`, in place of "try again in a moment",
+  says so above the address in Receive and in Reveal key, and shows no ring. One machine alone naming a key the wallet
+  does not make no longer reads "upgraded somewhere else", and a confirmation the wallet kept no longer stands against
+  it: it reads "not checked" until two machines agree. Reveal key shows a new private key that was entered for an account
+  while the network names none, and Copy never copies an empty text. A private key entered with its own new-form
+  address is kept and said to be one this version cannot send from. A search by the network's list counts an account
+  found only when the network names that key for it now.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
