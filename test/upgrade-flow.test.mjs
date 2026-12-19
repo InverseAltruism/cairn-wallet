@@ -6,8 +6,9 @@
 //   (2) two tabs at the step with the sum, the words entered before: tab B leaves "Shop" out and upgrades "Bought key";
 //       the click in tab A sends nothing, also not for "Shop". Asked again, tab A shows "Shop" alone, and its one click
 //       sends that record.
-//   (3) one tab, the words checked under the page (a restore's search marks them): "Continue" sends nothing and shows
-//       the exact sum; one click there sends exactly the records of the ticked accounts.
+//   (3) one tab, the words checked under the page (a restore's search marks them): "Continue" sends nothing and asks
+//       whose words they are; "Continue with my words" shows the exact sum; one click there sends exactly the records of
+//       the ticked accounts.
 //   (4) the wallet: the earlier call shape (the click's values sent by the page), a click the worker never made, and one
 //       for an account it does not name sign nothing; once a click is refused at its first record its later records are
 //       refused too; a lock forgets the clicks; the honest click is sent.
@@ -97,8 +98,10 @@ try {
     await w.vault.addFound(digest, { addr: second, index: 1, key: commitmentOf(keyOf(own, second, 0).publicKey) });
     check("(3) setup: the wallet's words are now checked under the page", (await w.upgradeWords()).checked === true);
     await A.toWords();
+    check(`(3) the words were typed in at the restore: the page asks whose words first, and sends nothing (${A.s.step}; ${sent().length})`, A.s.step === "choose" && sent().length === 0 && viewOf(A.s).includes(lineOf("CHOOSE_MINE")) && viewOf(A.s).includes(lineOf("CHOOSE_NEW")));
+    await A.keepTyped();
     const sum = await w.upgradeFees(digest, [main, bought, shop]);
-    check(`(3) "Continue" sends nothing and shows the exact sum with one button (${sent().length}; ${A.s.step}; ${button(A)})`, sent().length === 0 && A.s.step === "enter" && button(A) === "Upgrade 3 accounts" && A.s.sum?.total === sum.total && !viewOf(A.s).includes("u-copy"));
+    check(`(3) "Continue with my words": nothing sent, the exact sum with one button (${sent().length}; ${A.s.step}; ${button(A)})`, sent().length === 0 && A.s.step === "enter" && button(A) === "Upgrade 3 accounts" && A.s.sum?.total === sum.total && !viewOf(A.s).includes("u-copy"));
     await A.go();
     check(`(3) one click there sends exactly the ticked accounts' records (${sent().length}; ${await states(w, [main, bought, shop])})`, sent().length === 3 && (await states(w, [main, bought, shop])) === "upgrading,upgrading,upgrading" && A.s.run.every((r) => r.at === "sent"));
   }

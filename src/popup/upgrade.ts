@@ -1,7 +1,8 @@
 // The upgrade's page: draws upgrade-view.ts for the state of upgrade-flow.ts and binds the clicks. It holds the words only
 // while they are on the screen, and wipes them when the page is left, hidden behind a lock or closed.
 import { chrome, workerCall } from "./worker-call.js";
-import { listText, viewOf } from "./upgrade-view.js";
+import { enterId, listText, saidOf, viewOf } from "./upgrade-view.js";
+import { wireEnterField } from "./enterfield.js";
 import { UpgradeFlow, type Step } from "./upgrade-flow.js";
 import { seedGridHtml } from "./seedgrid.js";
 import { lineOf } from "./sentences.js";
@@ -18,7 +19,14 @@ function paint(): void {
   if (area) typed = area.value;
   if (next) typed = "";
   const focus = next ? null : document.activeElement instanceof HTMLElement ? document.activeElement.dataset.addr ?? document.activeElement.id : null;
+  // The fields of accounts upgraded elsewhere outlive a redraw of the same step, with what is typed and said in them.
+  const fields = new Map(next ? [] : [...root.querySelectorAll<HTMLElement>(".u-enter")].map((el) => [el.dataset.enter ?? "", el]));
   root.innerHTML = viewOf(s);
+  for (const slot of root.querySelectorAll<HTMLElement>(".u-enter")) {
+    const addr = slot.dataset.enter ?? "", kept = fields.get(addr);
+    if (kept) slot.replaceWith(kept); // MUTATE_FIELD_REDRAWN
+    else wireEnterField(enterId(addr), workerCall, { addr, done: () => { void flow.again(); } });
+  }
   root.setAttribute("aria-busy", String(s.busy));
   if (next) {
     shown = s.step;
@@ -51,7 +59,7 @@ function reveal(b: HTMLElement, digest: string, shown?: (words: string) => void)
       if (shown) return shown(words);
       const grid = document.createElement("div");
       grid.className = "seed-grid u-words"; grid.innerHTML = seedGridHtml(words); err.remove(); form.replaceWith(grid);
-    } catch (x) { err.textContent = x instanceof Error ? x.message : String(x); pw.select(); }
+    } catch (x) { err.textContent = saidOf(x instanceof Error ? x.message : String(x)); pw.select(); }
   };
 }
 
@@ -62,6 +70,8 @@ root.addEventListener("click", (e) => {
   switch (b.dataset.act) {
     case "tick": flow.tick(b.dataset.addr ?? ""); break;
     case "again": void flow.again(); break;
+    case "mine": void flow.keepTyped(); break;
+    case "new-words": void flow.makeNew(); break;
     case "asked": void flow.withAsked(); break;
     case "words": void flow.toWords(); break;
     case "copy": if (s.words) void toClipboard(s.words, b); break;

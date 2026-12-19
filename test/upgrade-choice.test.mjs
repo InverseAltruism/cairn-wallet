@@ -1,0 +1,137 @@
+// The upgrade's page (src/popup/upgrade-flow.ts, upgrade-view.ts) on the real worker (src/background.ts through
+// helpers/bgworker.mjs), for what the screens of slices 1 to 5 add to it:
+//   (1) a wallet restored from 24 typed words, an imported key ticked: "Continue" asks whose words they are, before any
+//       words are made or anything is sent; "Make new words" shows 24 others with the line that two sets are kept, and
+//       "Show the words again" the same ones; their copy entered, the record is made from them and sent.
+//   (2) honest: the same wallet, "Continue with my words": their copy entered, the record is made from them and sent.
+//   (3) a payment of an account that may still wait: its row says so and is not ticked; it can be ticked, stays as the
+//       user left it through "Check again", and once ticked its record is sent with the others.
+//   (4) a run refused part way (the wallet changed after its first record went out): the page says the rest was not
+//       sent, not "Nothing was sent"; a run refused at its first record says "Nothing was sent".
+//   (5) a wrong password: the page's own sentence under the password field, not the wallet's "bad password" above the
+//       heading; any other refusal stands above the heading as it was.
+//   (6) the row of an account upgraded elsewhere carries the field for its words or private key, with the sentence on who
+//       asks for words; no other row does.
+// Mutations (each red): MUTATE_NO_CHOICE_PAGE (no step "choose") -> 1; MUTATE_MINE_DROPPED (the click without the
+// choice) -> 2; the worker's newUpgradeWords entry routed to upgradeWords -> 1; MUTATE_PAYMENT_TICK (only `why === null`
+// offered) -> 3; MUTATE_CHANGED_NOTHING (always "Nothing was sent") -> 4; MUTATE_RAW_PASSWORD -> 5; MUTATE_NO_FIELD -> 6.
+// Run: npx tsx test/upgrade-choice.test.mjs   (offline)
+// routes the second host itself
+import { checker } from "./helpers/check.mjs";
+import { realWorker } from "./helpers/bgworker.mjs";
+import { world, bought, shop, away, H } from "./helpers/upgradeworld.mjs";
+import { FIXED_WORDS, keyOf, make, useMadeKeys } from "./helpers/upgrade-keys.mjs";
+import { UpgradeFlow } from "../src/popup/upgrade-flow.ts";
+import { enterId, viewOf } from "../src/popup/upgrade-view.ts";
+import { ENTRY, lineOf } from "../src/popup/sentences.ts";
+import { commitmentOf } from "../src/core/newkeys.ts";
+import { escapeHtml } from "../src/popup/clearsign.ts";
+import { histKey } from "../src/core/history.ts";
+import { digestOf } from "../src/core/walletkeys.ts";
+
+const { check, done } = checker("the upgrade's page, the screens of slices 1 to 5:");
+const PW = "pw-choice-1", origFetch = globalThis.fetch;
+/** Whether the page's markup shows `text`, escaped as the page escapes it. */
+const shows = (html, text) => html.includes(escapeHtml(text));
+// 24 words a user typed in at a restore (not FIXED_WORDS, which the worker makes as new words here).
+const P24 = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless";
+
+try {
+  const { ask, wallet: bw } = await realWorker();
+  // As the page's channel answers (popup-outcome.ts extensionCall): a method that threw rejects with its message.
+  const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(r?.error || "error"); return r.result ?? null; };
+  /** The world over the worker's Wallet, a fresh one, restored from `phrase`; and a tab of the page on it, unlocked. */
+  const fresh = async (phrase, wrap = via) => {
+    await via("reset");
+    const wd = await world(phrase, { pw: PW, wallet: useMadeKeys(bw), lock: false });
+    const tab = new UpgradeFlow(wrap, () => undefined); await tab.start();
+    return { ...wd, tab };
+  };
+  const only = (f, ...keep) => { for (const r of f.s.rows) if (f.s.ticked.has(r.addr) !== keep.includes(r.addr)) f.tick(r.addr); };
+  const commitments = () => new Map(bw.upgrades ? [bought, shop].map((a) => [a, bw.upgrades.recordOf(a)?.commitment ?? null]) : []);
+
+  // (1)
+  {
+    const { tab: A, sent } = await fresh(P24);
+    only(A, bought);
+    await A.toWords();
+    check(`(1) "Continue" in a wallet restored from typed words: the choice first, nothing made or sent (${A.s.step}; ${A.s.words}; ${sent().length})`, A.s.step === "choose" && A.s.words === null && sent().length === 0 && shows(viewOf(A.s), lineOf("CHOOSE_MINE")) && shows(viewOf(A.s), lineOf("CHOOSE_NEW")) && shows(viewOf(A.s), ENTRY.WHO_ASKS));
+    await A.makeNew();
+    const v = viewOf(A.s);
+    check(`(1) "Make new words": 24 others, not the typed ones, with the line that two sets are kept (${A.s.sets})`, A.s.step === "words" && A.s.words === FIXED_WORDS && A.s.digest === digestOf(FIXED_WORDS) && !A.s.own && A.s.sets === 2 && shows(v, lineOf("SETS", { n: 2 })) && shows(v, ENTRY.WHO_ASKS) && !shows(v, "Nobody from Cairn"));
+    await A.saved(); await A.showAgain();
+    check(`(1) "Show the words again": the same new words (${A.s.digest === digestOf(FIXED_WORDS)})`, A.s.step === "words" && A.s.words === FIXED_WORDS && A.s.digest === digestOf(FIXED_WORDS));
+    await A.saved(); await A.enter(FIXED_WORDS);
+    const c = commitments().get(bought);
+    check(`(1) their copy entered: the record is made from the new words and sent (${A.s.run.map((r) => r.at)}; ${sent().length})`, A.s.step === "end" && A.s.run.length === 1 && A.s.run[0].at === "sent" && sent().length === 1 && c === make(FIXED_WORDS, bought).commitment);
+  }
+  // (2)
+  {
+    const { tab: A, sent } = await fresh(P24);
+    only(A, bought);
+    await A.toWords(); await A.keepTyped();
+    check(`(2) honest: "Continue with my words": their own words, shown against the password (${A.s.step}; ${A.s.own})`, A.s.step === "words" && A.s.own && A.s.mine && A.s.words === null && shows(viewOf(A.s), lineOf("OWN_TITLE")) && shows(viewOf(A.s), ENTRY.WHO_ASKS));
+    await A.saved(); await A.enter(P24);
+    const c = commitments().get(bought);
+    check(`(2) honest: their copy entered: the record is made from them and sent (${A.s.run.map((r) => `${r.at}${r.code ? ` ${r.code}` : ""}`)}; ${sent().length})`, A.s.step === "end" && A.s.run[0]?.at === "sent" && sent().length === 1 && c === make(P24, bought).commitment);
+  }
+  // (3)
+  {
+    const { tab: A, sent, main } = await fresh(FIXED_WORDS);
+    await bw.store.set(histKey(shop), [{ txid: "0x" + "5a".repeat(32), ts: Date.now() - 3_600_000, type: "send", to: main, amount: 1e6 }]);
+    await A.again();
+    const row = A.s.rows.find((r) => r.addr === shop), html = viewOf(A.s);
+    check(`(3) a payment of Shop may still wait: its row says so and is not ticked (${row?.why}; ${A.s.ticked.has(shop)})`, row?.why === "payment" && !A.s.ticked.has(shop) && shows(html, lineOf("WHY_PAYMENT")) && new RegExp(`role="checkbox" aria-checked="false" data-act="tick" data-addr="${shop}"`).test(html));
+    A.tick(shop);
+    check(`(3) it can be ticked (${A.chosen.map((r) => r.label)})`, A.s.ticked.has(shop) && A.chosen.some((r) => r.addr === shop));
+    await A.again();
+    check("(3) \"Check again\" leaves it as the user left it: ticked", A.s.ticked.has(shop) && A.s.rows.find((r) => r.addr === shop)?.why === "payment");
+    A.tick(shop); await A.again();
+    check("(3) ... and unticked once he unticks it", !A.s.ticked.has(shop));
+    A.tick(shop);
+    await A.toWords(); await A.keepTyped(); await A.saved(); await A.enter(FIXED_WORDS);
+    check(`(3) ticked, its record is sent with the others (${A.s.run.map((r) => `${r.label} ${r.at}`)}; ${sent().length})`, A.s.run.some((r) => r.addr === shop && r.at === "sent") && sent().length === A.s.run.length && A.s.run.every((r) => r.at === "sent"));
+  }
+  // (4)
+  {
+    // the worker's wallet changes once the first record of the run is answered: Shop is removed
+    let after = null;
+    const wrap = async (m, ...a) => { const r = await via(m, ...a); if (m === "upgradeAccount" && after) { const f = after; after = null; await f(); } return r; };
+    const { tab: A, sent } = await fresh(FIXED_WORDS, wrap);
+    only(A, bought, shop);
+    await A.toWords(); await A.keepTyped(); await A.saved();
+    after = () => bw.removeAccount(shop, PW);
+    await A.enter(FIXED_WORDS);
+    check(`(4) Bought key sent, then Shop refused as changed: the rest was not sent, and the page does not say nothing was (${sent().length}; ${A.s.error})`, sent().length === 1 && A.s.step === "accounts" && A.s.error === lineOf("CHANGED_LATER") && !shows(viewOf(A.s), lineOf("CHANGED")));
+  }
+  {
+    let before = null;
+    const wrap = async (m, ...a) => { if (m === "upgradeAccount" && before) { const f = before; before = null; await f(); } return via(m, ...a); };
+    const { tab: A, sent } = await fresh(FIXED_WORDS, wrap);
+    only(A, bought, shop);
+    await A.toWords(); await A.keepTyped(); await A.saved();
+    before = () => bw.removeAccount(bought, PW);
+    await A.enter(FIXED_WORDS);
+    check(`(4) honest: refused at its first record, nothing sent: "Nothing was sent" (${sent().length}; ${A.s.error})`, sent().length === 0 && A.s.error === lineOf("CHANGED"));
+  }
+  // (5)
+  {
+    const { tab: A } = await fresh(FIXED_WORDS);
+    await via("lock"); await A.start();
+    await A.unlock("not the password");
+    const html = viewOf(A.s), at = (t) => html.indexOf(t);
+    check(`(5) a wrong password: the page's sentence, under the field, not the wallet's text above the heading (${A.s.step}; ${A.s.error})`, A.s.step === "locked" && shows(html, lineOf("WRONG_PASSWORD")) && !/bad password/i.test(html) && at(lineOf("WRONG_PASSWORD")) > at('id="u-pw"') && at('id="u-pw"') > at("<h1>") && /aria-describedby="u-pw-err"/.test(html));
+    await A.unlock(PW);
+    check("(5) honest: the right one opens the accounts, with no error", A.s.step === "accounts" && A.s.error === null && !shows(viewOf(A.s), "u-err"));
+    A.s.error = "this wallet did not show these words";
+    check("(5) any other refusal stands above the heading as it did", viewOf(A.s).startsWith(`<p class="u-err" role="alert">this wallet did not show these words</p>`));
+  }
+  // (6)
+  {
+    const { tab: A } = await fresh(FIXED_WORDS);
+    const html = viewOf(A.s), fields = [...html.matchAll(/data-enter="([^"]+)"/g)].map((m) => m[1].toLowerCase());
+    check(`(6) the account upgraded elsewhere carries the field, and no other row (${fields.join()}; ${A.s.rows.map((r) => `${r.label} ${r.why}`).join(", ")})`, A.s.rows.find((r) => r.addr === away)?.why === "elsewhere" && fields.join() === away && html.includes(`id="${enterId(away)}-text"`) && shows(html, ENTRY.WHO_ASKS));
+    check(`(6) its key, as the network names it, is one this wallet does not make (${H})`, commitmentOf(keyOf(FIXED_WORDS, away, 0).publicKey) !== "0x" + "0c".repeat(32));
+  }
+} finally { globalThis.fetch = origFetch; }
+done("upgrade-choice");

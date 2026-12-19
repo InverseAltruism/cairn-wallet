@@ -63,9 +63,10 @@ function compareWords(t: VaultTurns, digest: string, typed: string): Promise<{ o
 }
 
 /** The words a key record of `addr` may be made from, read from the disk in this step: the stored vault's phrase, when it
- *  is the one `digest` names, the second document marks it checked where its writes are forced to the disk, and the
- *  vault holds the account's old key; else null. What was checked and not yet taken over is taken over first. */
-export async function wordsForRecord(t: VaultTurns, digest: string, addr: string): Promise<string | null> {
+ *  is the one `digest` names, the second document marks it checked where its writes are forced to the disk, the vault
+ *  holds the account's old key, and, where those words were typed in (words.ts wordsToChoose), the user chose them as his
+ *  own (`mine`); else null. What was checked and not yet taken over is taken over first. */
+export async function wordsForRecord(t: VaultTurns, digest: string, addr: string, mine: boolean): Promise<string | null> {
   await t.change(() => ({ next: null, out: undefined }), { every: true });
   return t.inTurn(async () => {
     const seal = t.seal(), gen = t.gen(), v: Vault | null = await t.store.get("vault");
@@ -73,6 +74,7 @@ export async function wordsForRecord(t: VaultTurns, digest: string, addr: string
     const doc = JSON.parse(await openWith(v, seal.key)) as Partial<VaultDoc>, words = typeof doc.mnemonic === "string" ? doc.mnemonic : null;
     const stored = await t.copies().forced(seal);
     if (t.gen() !== gen || !words || digestOf(words) !== digest || !enoughWords(words) || stored?.phrases[digest]?.mark !== "checked") return null; // MUTATE_WORDS_OF_DISK
+    if (!mine && wordsToChoose({ mnemonic: words, keys: stored })) return null; // MUTATE_TYPED_TAKEN
     return doc.accounts?.some((x) => fromPriv(x.priv).addr.toLowerCase() === addr.toLowerCase()) ? words : null;
   });
 }

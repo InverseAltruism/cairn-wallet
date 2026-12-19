@@ -2,10 +2,11 @@
 // outside this file is escaped, and every sentence is one of sentences.ts UPGRADE. upgrade.css draws it.
 import { escapeHtml, fmtCsd, short } from "./clearsign.js";
 import { seedGridHtml } from "./seedgrid.js";
-import { lineOf, type UpgradeLine } from "./sentences.js";
+import { entryLine, lineOf, type UpgradeLine } from "./sentences.js";
 import type { KnownWords, OpensRow, UpgradeRow } from "../core/upgradelist.js";
 import { noSuchCase, type KindState } from "../core/accountkind.js";
-import type { FlowState, RunRow } from "./upgrade-flow.js";
+import { offered, type FlowState, type RunRow } from "./upgrade-flow.js";
+import { enterFieldHtml } from "./enterfield.js";
 
 const L = (key: UpgradeLine, vars?: Readonly<Record<string, string | number>>): string => escapeHtml(lineOf(key, vars));
 /** `one` for 1, else `many` with {n}. */
@@ -14,6 +15,14 @@ const icon = (id: string): string => `<svg class="i" aria-hidden="true"><use hre
 const button = (act: string, text: string, cls = "", off = false): string => `<button type="button" data-act="${act}" class="${cls}"${off ? " disabled" : ""}>${text}</button>`;
 const who = (r: { label: string; addr: string }, under = ""): string => `<span class="u-who"><b>${escapeHtml(r.label)}</b><small class="addr">${escapeHtml(short(r.addr))}</small>${under}</span>`;
 const tag = (text: string, cls = ""): string => `<span class="u-tag ${cls}">${cls === "ok" ? icon("check") : ""}${text}</span>`;
+/** The sentence on who asks for words, on every step that shows or takes them. */
+const whoAsks = (): string => `<p class="dim">${escapeHtml(entryLine("WHO_ASKS"))}</p>`;
+/** A message the page shows, in the user's words where it is the wallet's own short text: a wrong password. */
+export const saidOf = (error: string): string => (/^bad password$/i.test(error) ? lineOf("WRONG_PASSWORD") : error); // MUTATE_RAW_PASSWORD
+/** The place of the field for the words or the private key of an account upgraded elsewhere (enterfield.ts); upgrade.ts
+ *  wires it and keeps it, with what is typed in it, across the page's redraws. */
+export const enterId = (addr: string): string => `ue-${addr.toLowerCase()}`;
+const enterField = (r: UpgradeRow): string => `<div class="u-enter" data-enter="${escapeHtml(r.addr)}">${enterFieldHtml(escapeHtml(enterId(r.addr)))}</div>`;
 
 /** Why an account is not offered, in the user's words. */
 export function whySentence(r: UpgradeRow, least: number): string {
@@ -28,6 +37,7 @@ export function whySentence(r: UpgradeRow, least: number): string {
     case "other": return lineOf("WHY_OTHER");
     case "newOnly": return lineOf("WHY_NEW_ONLY");
     case "unnamed": return lineOf("WHY_UNNAMED");
+    case "payment": return lineOf("WHY_PAYMENT");
     default: return "";
   }
 }
@@ -49,17 +59,19 @@ export function runSentence(r: RunRow, least: number): string {
   }
 }
 
-const chosenOf = (s: FlowState): UpgradeRow[] => s.rows.filter((r) => r.why === null && s.ticked.has(r.addr));
+const chosenOf = (s: FlowState): UpgradeRow[] => s.rows.filter((r) => offered(r) && s.ticked.has(r.addr));
 const accounts = (s: FlowState): string => {
-  const chosen = chosenOf(s).length, ready = s.rows.some((r) => r.why === null), fee = fmtCsd(s.fee);
-  const row = (r: UpgradeRow, i: number): string => r.why === null
-    ? `<button type="button" class="u-row" role="checkbox" aria-checked="${s.ticked.has(r.addr)}" data-act="tick" data-addr="${escapeHtml(r.addr)}" style="--i:${i}"><span class="u-box">${icon("check")}</span>${who(r)}</button>`
-    : `<div class="u-row off" style="--i:${i}"><span class="u-box"></span>${who(r, r.why === "done" ? "" : `<em>${escapeHtml(whySentence(r, s.least))}</em>`)}${r.why === "done" ? tag(L("PQ"), "ok") : ""}</div>`;
+  const chosen = chosenOf(s).length, ready = s.rows.some(offered), fee = fmtCsd(s.fee), away = s.rows.some((r) => r.why === "elsewhere");
+  // A row with a payment that may still wait can be ticked, and says why it is not ticked yet.
+  const row = (r: UpgradeRow, i: number): string => offered(r)
+    ? `<button type="button" class="u-row" role="checkbox" aria-checked="${s.ticked.has(r.addr)}" data-act="tick" data-addr="${escapeHtml(r.addr)}" style="--i:${i}"><span class="u-box">${icon("check")}</span>${who(r, r.why === "payment" ? `<em>${escapeHtml(whySentence(r, s.least))}</em>` : "")}</button>`
+    : `<div class="u-row off" style="--i:${i}"><span class="u-box"></span>${who(r, r.why === "done" ? "" : `<em>${escapeHtml(whySentence(r, s.least))}</em>`)}${r.why === "done" ? tag(L("PQ"), "ok") : ""}</div>${r.why === "elsewhere" ? enterField(r) : ""}`; // MUTATE_NO_FIELD
   const sum = !chosen ? L("SUM_NONE") : chosen === 1 ? L("SUM_ONE", { fee }) : L("SUM_MANY", { fee, n: chosen, total: fmtCsd(s.fee * chosen) });
   return `<h1>${L("ACCOUNTS_TITLE")}</h1>
     <p class="lead">${L("ACCOUNTS_LEAD")}</p>
     <p class="u-line">${L("ACCOUNTS_LINE")}</p>
     <div class="u-list">${s.rows.map(row).join("")}</div>
+    ${away ? whoAsks() : ""}
     ${ready ? `<p class="dim">${L("ACCOUNTS_UNTICK")}</p>
     <p class="u-sum">${sum}</p>` : `<p class="dim">${L("ACCOUNTS_NONE_READY")}</p>`}
     <div class="u-foot">${button("again", L("CHECK_AGAIN"))}${ready ? button("words", L("CONTINUE"), "primary", !chosen || s.busy) : ""}</div>`;
@@ -68,7 +80,9 @@ const accounts = (s: FlowState): string => {
 const words = (s: FlowState): string => {
   const own = s.own, shown = s.words !== null;
   return `<h1>${L(own ? "OWN_TITLE" : "WORDS_TITLE")}</h1>
-    <p class="lead">${own ? L("OWN_LINE") : L("WORDS_LEAD")} ${L("WORDS_NOBODY")}</p>
+    <p class="lead">${own ? L("OWN_LINE") : L("WORDS_LEAD")}</p>
+    ${whoAsks()}
+    ${!own && s.sets > 1 ? `<p class="u-line">${L("SETS", { n: s.sets })}</p>` : ""}
     ${shown ? `<div class="seed-grid u-words">${seedGridHtml(s.words ?? "")}</div>` : `<button type="button" class="mini" data-act="reveal-own">${L("OWN_SHOW")}</button>`}
     <p class="dim">${L("WORDS_KEEP")}</p>
     <div class="u-foot">${button("back", L("BACK"))}${shown ? button("copy", L("COPY")) : ""}${button("saved", L("SAVED"), "primary", s.busy)}</div>`;
@@ -93,6 +107,7 @@ const enter = (s: FlowState): string => {
     <p class="lead">${L("ENTER_LEAD")}</p>
     <textarea id="u-copy" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${L("ENTER_PLACEHOLDER")}" aria-label="${L("ENTER_TITLE")}"${s.wrong ? ` aria-invalid="true" aria-describedby="u-wrong"` : ""}></textarea>
     ${s.wrong ? `<p class="u-err" id="u-wrong" role="alert">${escapeHtml(wrongSentence(s.wrong))}</p>` : ""}
+    ${whoAsks()}
     <p class="u-line">${L("ACCOUNTS_LINE")}</p>
     <p class="u-sum">${chosen.length === 1 ? L("EXACT_ONE", { total }) : L("EXACT_MANY", { n: chosen.length, total })}</p>
     ${leftOut(left)}
@@ -145,7 +160,17 @@ const opens = (s: FlowState): string => {
     ${keys.length + oldKeys.length ? group(L("GROUP_KEY"), keys, oldKeys, "") : ""}
     ${none.length ? group(`${L("GROUP_NOTHING")}<small>${L("GROUP_NOTHING_SUB")}</small>`, none, [], "") : ""}
     ${moving ? `<p class="u-line">${L("KEEP_UNTIL")}</p>` : old ? `<p class="dim">${L("OPENS_KEEP_OTHER")}</p>` : ""}
+    ${whoAsks()}
     <div class="u-foot">${button("list", L("OPENS_COPY"))}${button("again", L("OPENS_MORE"))}</div>`;
+};
+/** Where the wallet's own 24 words were typed in at a restore: these, or new ones (design section 4, "Whose words"). */
+const choose = (): string => {
+  const choice = (act: string, title: UpgradeLine, sub: UpgradeLine): string => `<button type="button" class="u-row" data-act="${act}"><span class="u-who"><b>${L(title)}</b><small>${L(sub)}</small></span></button>`;
+  return `<h1>${L("CHOOSE_TITLE")}</h1>
+    <p class="lead">${L("CHOOSE_LEAD")}</p>
+    <div class="u-list">${choice("mine", "CHOOSE_MINE", "CHOOSE_MINE_SUB")}${choice("new-words", "CHOOSE_NEW", "CHOOSE_NEW_SUB")}</div>
+    ${whoAsks()}
+    <div class="u-foot">${button("back", L("BACK"))}</div>`;
 };
 /** The list as text, for the user's own notes: names, addresses and what opens them, no word and no key. */
 export function listText(o: NonNullable<FlowState["opens"]>): string {
@@ -159,8 +184,9 @@ export function listText(o: NonNullable<FlowState["opens"]>): string {
 const STEPS: Record<FlowState["step"], (s: FlowState) => string> = {
   load: () => `<p class="lead" role="status"><span class="spinner"></span>${L("LOADING")}</p>`,
   setup: () => `<h1>${L("NO_WALLET_TITLE")}</h1><p class="lead">${L("NO_WALLET")}</p>`,
-  locked: (s) => `<h1>${L("UNLOCK_TITLE")}</h1><form data-act="unlock"><input id="u-pw" type="password" placeholder="${L("PASSWORD")}" autocomplete="current-password" aria-label="${L("PASSWORD")}" /><button class="primary"${s.busy ? " disabled" : ""}>${L("UNLOCK")}</button></form>`,
-  accounts, words, enter, run, end, opens,
+  // What the unlock answered stands under the password, in the user's words.
+  locked: (s) => `<h1>${L("UNLOCK_TITLE")}</h1><form data-act="unlock"><input id="u-pw" type="password" placeholder="${L("PASSWORD")}" autocomplete="current-password" aria-label="${L("PASSWORD")}"${s.error ? ` aria-invalid="true" aria-describedby="u-pw-err"` : ""} /><button class="primary"${s.busy ? " disabled" : ""}>${L("UNLOCK")}</button></form>${s.error ? `<p class="u-err" id="u-pw-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}`,
+  accounts, choose, words, enter, run, end, opens,
 };
-/** The page for this state. */
-export const viewOf = (s: FlowState): string => `${s.error ? `<p class="u-err" role="alert">${escapeHtml(s.error)}</p>` : ""}${STEPS[s.step](s)}`;
+/** The page for this state; a step's error above its heading, but for the unlock's, which stands under its field. */
+export const viewOf = (s: FlowState): string => `${s.error && s.step !== "locked" ? `<p class="u-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}${STEPS[s.step](s)}`;

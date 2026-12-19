@@ -588,7 +588,7 @@ export class AccountVault {
   upgradeWords(): Promise<UpgradeWords> { return upgradeWords(this.turns, this.newWords); }
   newUpgradeWords(): Promise<UpgradeWords> { return newUpgradeWords(this.turns, this.newWords); }
   checkWords(digest: string, typed: string): Promise<{ ok: boolean; wrong: number[]; later?: true }> { return checkWords(this.turns, digest, typed); }
-  wordsForRecord(digest: string, addr: string): Promise<string | null> { return wordsForRecord(this.turns, digest, addr); }
+  wordsForRecord(digest: string, addr: string, mine: boolean): Promise<string | null> { return wordsForRecord(this.turns, digest, addr, mine); }
 
   // ── words from elsewhere, and what they open (foundaccounts.ts, restore.ts) ──
   /** The words `digest` names, the wallet's own or others it knows; null when it knows none by that name. */

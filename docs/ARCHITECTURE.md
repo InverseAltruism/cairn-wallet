@@ -891,8 +891,12 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   no site opens or starts it. Its steps: the accounts (`Wallet.upgradeRows`, `upgradelist.ts` `rowOf`: ready ones
   ticked, every other with its reason; one reason is a warning the user may pass, "payment": a payment the account
   sent in the last 36 hours may still wait, by one status read each of at most 8 of its rows, its own key records left
-  out, `history.ts` `paymentWaiting`), the 24 words (`upgradeWords`; the wallet's own against the password,
-  `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
+  out, `history.ts` `paymentWaiting`; that row is unticked until the user ticks it; the row of an account upgraded
+  elsewhere carries `enterfield.ts`, which `upgrade.ts` keeps with its text across the page's redraws), where the
+  wallet's own 24 words were typed in at a restore the choice of those or new ones (`upgradeWords` answers `choose`;
+  new ones from `newUpgradeWords`; the choice of the typed ones goes with the click, `upgradeFees`' `mine`, without
+  which the wallet makes no record from them, `UPGRADE_WORDS`), the 24 words (`upgradeWords`; the wallet's own against
+  the password, `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
   account's marker; the worker keeps that sum, its words and its price under a name, in `chrome.storage.session`, so a
   worker Chrome started again finds it) and each account left out by name with what to keep, the run (`upgradeAccount`
   one account after the other, each sending the sum's name only, each tick after the network's answer; each record

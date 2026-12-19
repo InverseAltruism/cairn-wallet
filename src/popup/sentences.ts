@@ -231,12 +231,20 @@ export const UPGRADE = {
   WHY_OTHER: "An upgrade from another wallet is waiting for it.",
   WHY_NEW_ONLY: "Has a new key already.",
   WHY_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
+  WHY_PAYMENT: "A payment from this account may still be waiting. The upgrade can stop it: wait until it arrives, or tick this anyway.",
   CHECK_AGAIN: "Check again",
   CONTINUE: "Continue",
+  // where the wallet's own 24 words were typed in at a restore (design section 4, "Whose words")
+  CHOOSE_TITLE: "Choose your words",
+  CHOOSE_LEAD: "This wallet's 24 words were typed in when it was restored. The accounts you upgrade will open with the words you choose here.",
+  CHOOSE_MINE: "Continue with my words",
+  CHOOSE_MINE_SUB: "Only you have ever seen them.",
+  CHOOSE_NEW: "Make new words",
+  CHOOSE_NEW_SUB: "Someone gave them to you, or someone else has seen them.",
   // 2. the words
   WORDS_TITLE: "Save these 24 words",
   WORDS_LEAD: "After the upgrade, these words open all the accounts you upgrade.",
-  WORDS_NOBODY: "Nobody from Cairn will ever ask for these words.",
+  SETS: "You will then keep {n} sets of words: these, and the ones you entered before.",
   WORDS_KEEP: "Keep them where you keep your passwords, or on paper. Anyone who has them has your accounts.",
   OWN_TITLE: "Your 24 words",
   OWN_LINE: "These are already your wallet's words.",
@@ -263,6 +271,7 @@ export const UPGRADE = {
   SURE_TITLE: "Upgrade these accounts",
   SURE_LEAD: "Your 24 words were entered before, so they are not asked for again.",
   CHANGED: "Something changed since this page was drawn, perhaps in another tab. Nothing was sent: check the accounts again.",
+  CHANGED_LATER: "Something changed since this page was drawn, perhaps in another tab. The rest was not sent: check the accounts again.",
   // 4. the run
   RUN_TITLE: "Upgrading",
   RUN_ONE: "Upgrading. Keep this page open.",
@@ -317,6 +326,7 @@ export const UPGRADE = {
   UNLOCK_TITLE: "Unlock your wallet",
   UNLOCK: "Unlock",
   PASSWORD: "Password",
+  WRONG_PASSWORD: "Wrong password. Try again.",
   SHOW: "Show",
   // the account list (popup-accounts.ts)
   MARK_UPGRADING_LINE: "Keep the old words or private key until it says Confirmed.",
@@ -344,8 +354,8 @@ export const lineOf = (key: UpgradeLine, vars: Readonly<Record<string, string | 
 // keyforms.ts; design section 7). Drafts for the owner's signature, held to the copy rule
 // (test/sentences-copy.test.mjs). `{list}`: places as "5 and 6"; `{addr}`: an address, shortened.
 export const ENTRY = {
-  // On every screen that shows or takes words, and the same on the site (design section 4), in place of
-  // UPGRADE.WORDS_NOBODY, which said nobody from Cairn would ask one screen before Cairn Wallet asks for all 24.
+  // On every screen that shows or takes words, and the same on the site (design section 4): one screen before the
+  // wallet asks for all 24, "nobody from Cairn will ever ask" was untrue.
   WHO_ASKS: "Only this wallet asks for these words, on a page you opened from its button in the browser's toolbar. No website, e-mail or caller ever needs them.",
   FIELD_LABEL: "Words or private key",
   FIELD_GO: "Add",

@@ -65,6 +65,13 @@
   block that server names and show the record there; a block above them reads "not checked", with no line.
 - One server alone saying that no key holds an address does not make the upgrade send a record again over a
   confirmation the wallet kept: the account stays "Confirmed". Two servers saying so do.
+- The upgrade's page asks, where the wallet's 24 words were typed in at a restore, whose words they are before any are
+  made: "Continue with my words" or "Make new words", and with new words says how many sets of words the user then
+  keeps. A record from typed-in words is made only on a click that carries that choice (`UPGRADE_WORDS` otherwise).
+- On the upgrade's page an account whose payment may still wait is a warning row the user may tick; the row of an
+  account upgraded elsewhere has the field for its words or private key; a wrong password is said in plain words under
+  the field; a run stopped part way no longer says that nothing was sent. Every screen that shows or takes words says
+  who asks for them.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

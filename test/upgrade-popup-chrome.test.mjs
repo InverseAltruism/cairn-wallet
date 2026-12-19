@@ -6,7 +6,8 @@
 //   (2) "Later" folds the card away at once and it stays away when the popup opens again, a month later too, while the
 //       accounts that can pay are the ones "Later" saw; another account that can pay, once opened, brings it back once,
 //       and "Later" again folds it; the row in Settings stays. Under reduced motion the card does not move.
-//   (3) the upgrade, clicked through on its page; the upgraded account does not bring the card back; Settings names
+//   (3) the upgrade, clicked through on its page (restored from typed words, the user keeps his own on the step that
+//       asks); the upgraded account does not bring the card back; Settings names
 //       what opens the accounts; the account list says
 //       "Upgrading" with what to keep, the picture has no ring while the network names no key, and removal asks the
 //       password with the design's sentence. Honest: the other account is removed with a yes, as before.
@@ -127,7 +128,10 @@ try {
     const [up] = await Promise.all([ctx.waitForEvent("page"), p.click("#upgrade-settings-go")]); up.on("pageerror", (e) => errors.push(e.message)); await up.waitForLoadState();
     check(`${t} (3) the row opens the upgrade's page in a tab of its own`, new URL(up.url()).pathname === "/upgrade.html");
     await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Choose"), null, { timeout: 20_000 });
-    await up.click('[data-act="words"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Your 24 words"), null, { timeout: 20_000 });
+    // restored from its 24 words, which the user typed in: whose words they are comes first, and he keeps his
+    await up.click('[data-act="words"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Choose your words"), null, { timeout: 20_000 });
+    const lowChoice = lowest(await up.evaluate(contrasts, "#u .lead, #u .dim, #u .u-row b, #u .u-row small, #u button")); small.push(...await up.evaluate(short, "#u button"));
+    await up.click('[data-act="mine"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Your 24 words"), null, { timeout: 20_000 });
     await up.click('[data-act="reveal-own"]'); await up.fill('form input[type="password"]', PW); await up.keyboard.press("Enter"); await up.waitForSelector(".seed-word");
     const low3 = lowest(await up.evaluate(contrasts, "#u .lead, #u .dim, #u .seed-word, #u button")); small.push(...await up.evaluate(short, "#u button"));
     await up.click('[data-act="saved"]'); await up.waitForSelector("#u-copy"); await up.fill("#u-copy", words);
@@ -171,7 +175,7 @@ try {
     const after = await p.$$eval("#reveal-out .secret", (l) => l.map((x) => x.textContent));
     check(`${t} (5) Reveal key once confirmed: the new line alone`, after.length === 1 && after[0].endsWith(me) && !after.includes(oldKey));
     // (6)
-    const lows = { card: low1, settings: low2, words: low3, copy: low4, opens: low5, list: low6, reveal: low7 };
+    const lows = { card: low1, settings: low2, choice: lowChoice, words: low3, copy: low4, opens: low5, list: low6, reveal: low7 };
     check(`${t} (6) every new text 4.5 to 1 or more (${Object.entries(lows).map(([k, v]) => `${k} ${v.ratio} "${v.text}"`).join("; ")})`, Object.values(lows).every((v) => v.ratio >= 4.5));
     check(`${t} (6) every new control 44 px high or more (${small.join("; ") || "none under"})`, small.length === 0);
     check(`${t} (6) no error on any page (${errors.join("; ")})`, errors.length === 0);

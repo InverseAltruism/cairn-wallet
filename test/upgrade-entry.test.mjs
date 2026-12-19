@@ -37,7 +37,7 @@ import { UPGRADE_SEEN_KEY } from "../src/core/upgradeseen.ts";
 import { stub, PHRASE } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { markOf } from "../src/core/upgradelist.ts";
-import { UPGRADES_KEY, upgradeLeast } from "../src/core/upgrade.ts";
+import { UPGRADES_KEY, UPGRADE_FEE, upgradeLeast } from "../src/core/upgrade.ts";
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
@@ -102,7 +102,7 @@ try {
   // (3)
   const { digest } = await w.upgradeWords();
   check("(3) setup: the wallet's own 24 words serve", digest === digestOf(words) && (await w.checkWords(digest, words)).ok === true);
-  const r = await w.upgradeAccount(me, await clickOf(w, digest, [me]));
+  const r = await w.upgradeAccount(me, await clickOf(w, digest, [me], UPGRADE_FEE, true)); // his own words, typed in at the restore, chosen
   check(`(3) setup: the record is sent (${r.code ?? "ok"})`, r.ok === true && (await w.upgradeState(me)).state === "upgrading");
   const after = await opened();
   check("(2) a record of this wallet: the list of what opens what has something to say, and the upgraded account no longer pays", after.records === true && after.payable.length === 0 && after.offer === false);
@@ -153,11 +153,11 @@ try {
     await b.upgradeRows();
     check("(5) the page read every account: the card names all ten", (await open(b)).o.payable.length === 10);
     const { digest } = await b.upgradeWords(); await b.checkWords(digest, ten);
-    const sent7 = await b.upgradeAccount(all[7], await clickOf(b, digest, [all[7]])), after7 = await open(b);
+    const sent7 = await b.upgradeAccount(all[7], await clickOf(b, digest, [all[7]], UPGRADE_FEE, true)), after7 = await open(b);
     check(`(5) an account not open, upgraded from the page: no longer named (${sent7.ok ? "sent" : sent7.code}; ${after7.o.payable.length})`, sent7.ok === true && after7.o.payable.length === 9 && !after7.o.payable.includes(all[7]));
     c[all[5]] = [mkCoin(20_000, 30, {}, all[5])];
     const seen = await b.store.get(UPGRADE_SEEN_KEY);
-    const run = await b.upgradeAccount(all[5], await clickOf(b, digest, [all[5]])), row = (await b.upgradeRows()).rows.find((r) => r.addr.toLowerCase() === all[5]);
+    const run = await b.upgradeAccount(all[5], await clickOf(b, digest, [all[5]], UPGRADE_FEE, true)), row = (await b.upgradeRows()).rows.find((r) => r.addr.toLowerCase() === all[5]);
     check(`(5) a hint that an account can pay is not what the run or the page go by: refused (${run.code}), shown short (${row?.why})`, seen[all[5]] === true && run.ok === false && run.code === "INSUFFICIENT" && row?.why === "poor");
   }
   // (6)

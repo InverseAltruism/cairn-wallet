@@ -1,7 +1,7 @@
 // The upgrade's page in Chrome (upgrade.html) with the real Wallet behind it: a wallet of 12 words and imported keys, both
 // servers and the headers of this process.
-//   (1) locked first; the list offers what can be upgraded, ticked, and names the one reason of every other; the sum is
-//       for what is ticked.
+//   (1) locked first; a wrong password is said in the page's words under its field; the list offers what can be
+//       upgraded, ticked, and names the one reason of every other; the sum is for what is ticked.
 //   (2) the words: 24, all in sight, gone from the page before the copy is asked for; a wrong copy names its places and
 //       sends nothing; the right one, in a password manager's form, sends one record for each ticked account and none for
 //       another.
@@ -14,7 +14,8 @@
 //       that price is what the run pays.
 //   (7) phone width and desktop, light and dark: nothing wider than the page; no error.
 //   (8) the copy names the exact sum the run then pays, and each account left out by name with what to keep for it.
-//   (9) a wallet with 24 words of its own shows those, against the password, and asks for their copy.
+//   (9) a wallet restored from 24 words of its own asks whose words they are; chosen as his, it shows them against the
+//       password, and asks for their copy.
 //   (10) the list's re-read leaves shown words and a half-typed password where they are, and reads the list again while
 //       neither is shown; leaving the page empties it; [Copy] puts the words in the clipboard and [I saved them] writes
 //       over them; a copy typed and left by a step change is gone; the page follows a change of the system's theme. A
@@ -32,7 +33,7 @@ import { H, imp, bought, shop, world as upgradeWorld } from "./helpers/upgradewo
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { fmtCsd } from "../src/popup/clearsign.ts";
-import { lineOf } from "../src/popup/sentences.ts";
+import { ENTRY, lineOf } from "../src/popup/sentences.ts";
 
 const browser = await launchOrSkip();
 if (!browser) process.exit(0);
@@ -56,7 +57,7 @@ try {
   {
     const { page, ctx, errors } = await open(w);
     await on(page, "Unlock"); await shot(page, "0-locked");
-    await page.fill("#u-pw", "wrong"); await page.keyboard.press("Enter"); await page.waitForSelector(".u-err"); check("(1) a wrong password says so and stays", (await text(page)).includes("bad password"));
+    await page.fill("#u-pw", "wrong"); await page.keyboard.press("Enter"); await page.waitForSelector("#u-pw-err"); check("(1) a wrong password says so in the page's words, under the field, and stays", (await page.textContent("#u-pw-err")) === lineOf("WRONG_PASSWORD") && !/bad password/i.test(await text(page)) && (await page.$("#u-pw")) !== null);
     await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await on(page, "Choose your accounts"); await shot(page, "1-accounts");
     const rows = await page.$$eval(".u-row", (l) => l.map((r) => [r.querySelector("b").textContent, r.getAttribute("aria-checked"), r.querySelector("em")?.textContent ?? ""]));
     check(`(1) three ready and ticked, two with their reason (${JSON.stringify(rows)})`, rows.length === 5 && rows.filter((r) => r[1] === "true").map((r) => r[0]).join() === "Main,Bought key,Shop" && /Needs 0\.00114095 CSD\. It has 0\.0002 CSD/.test(rows[2][2]) && /another wallet/.test(rows[3][2]));
@@ -141,9 +142,11 @@ try {
   // (9)
   {
     const { generateMnemonic } = await import("@scure/bip39"), { wordlist } = await import("@scure/bip39/wordlists/english"), own = generateMnemonic(wordlist, 256);
-    const b = await world(own), { page, ctx, errors } = await list(b.w); await on(page, "Choose your"); await act(page, "words"); await on(page, "Your 24 words");
+    const b = await world(own), { page, ctx, errors } = await list(b.w); await on(page, "Choose your"); await act(page, "words"); await on(page, lineOf("CHOOSE_TITLE"));
+    check("(9) typed in at the restore: the page asks whose words they are first", (await text(page)).includes(lineOf("CHOOSE_MINE")) && (await text(page)).includes(lineOf("CHOOSE_NEW")));
+    await act(page, "mine"); await on(page, "Your 24 words");
     const before = await text(page);
-    check("(9) the wallet's own 24 words: said so, none on the page before the password", before.includes(lineOf("OWN_LINE")) && before.includes(lineOf("WORDS_NOBODY")) && (await page.$$(".seed-word")).length === 0 && !own.split(" ").some((x) => new RegExp(`>${x}<`).test(before)));
+    check("(9) the wallet's own 24 words: said so, with who asks for words, none on the page before the password", before.includes(lineOf("OWN_LINE")) && before.includes(ENTRY.WHO_ASKS) && (await page.$$(".seed-word")).length === 0 && !own.split(" ").some((x) => new RegExp(`>${x}<`).test(before)));
     await act(page, "reveal-own"); await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
     check("(9) against the password they are shown in full, and can be copied", (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ") === own && (await page.$('[data-act="copy"]')) !== null);
     await shot(page, "10-own"); await act(page, "saved"); await on(page, "Enter your");

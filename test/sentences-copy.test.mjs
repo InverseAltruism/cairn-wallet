@@ -124,7 +124,7 @@ for (const k of Object.keys(UPGRADE)) {
   }
   check(`(9) ${k}: ${UPGRADE[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
 }
-check("(9) the design's sentences as it words them (section 4, 5, 7)", UPGRADE.WORDS_NOBODY === "Nobody from Cairn will ever ask for these words." && UPGRADE.OWN_LINE === "These are already your wallet's words."
+check("(9) the design's sentences as it words them (section 4, 5, 7); \"Nobody from Cairn will ever ask\" is gone for ENTRY.WHO_ASKS", !Object.values(UPGRADE).some((t) => /nobody from cairn/i.test(t)) && UPGRADE.CHOOSE_MINE === "Continue with my words" && UPGRADE.CHOOSE_MINE_SUB === "Only you have ever seen them." && UPGRADE.CHOOSE_NEW === "Make new words" && UPGRADE.CHOOSE_NEW_SUB === "Someone gave them to you, or someone else has seen them." && UPGRADE.OWN_LINE === "These are already your wallet's words."
   && UPGRADE.ACCOUNTS_UNTICK === "Does a program or another wallet also use one of these keys? Untick that account first." && UPGRADE.UPGRADING_REMOVE === "This account is being upgraded. Wait until it says Confirmed."
   && UPGRADE.KEY_COPY_ALL === "Copy everything, also the part after the @." && UPGRADE.ENTER_LEAD.startsWith("Open the place where you saved them and paste them from there.")
   && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."

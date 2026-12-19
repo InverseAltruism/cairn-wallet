@@ -33,8 +33,9 @@ export const upgradeLeast = (asked = UPGRADE_FEE): number => asked + TAG_STEP - 
  *  while no server was heard to take it and one may hold it; `mined` the height it was proven at, 6 deep. */
 type Kept = { v: 1; k: number; commitment: string; txid: string; expiresEpoch: number; inputs: string[]; unclear?: true; mined?: number };
 
-/** What the user approved, for every record of the run: the words by their digest, and the fee asked. */
-export type Approval = { digest: string; fee: number };
+/** What the user approved, for every record of the run: the words by their digest, the fee asked, and `mine` where he
+ *  chose words typed in at a restore as his own (words.ts wordsToChoose). */
+export type Approval = { digest: string; fee: number; mine?: true };
 /** What the screen showed at the click that began a run: the approval, the accounts in the order the page runs them, and
  *  the exact sum of their records it showed (Wallet.upgradeFees). */
 export type Click = Approval & { addrs: string[]; total: number };
@@ -63,7 +64,7 @@ export interface UpgradeIo {
   /** The wallet's own headers prove the transaction in the block at this height. */
   provenMined(txid: string, height: number): Promise<boolean>;
   /** The words a record may be made from, read from the disk now (vault.ts wordsForRecord); null: not these. */
-  words(digest: string, addr: string): Promise<string | null>;
+  words(digest: string, addr: string, mine: boolean): Promise<string | null>;
   /** The digest of the words the wallet has in memory, null for none or while locked. */
   digest(): string | null;
   record(histKey: string, r: node.SubmitResult, meta: Record<string, unknown>): Promise<void>;
@@ -264,7 +265,7 @@ export class Upgrades {
     if (stop.aborted) return CLOSED();
     // The words as the disk has them in this very step: the ones approved, checked, and the vault's (vault.ts).
     let words: string | null;
-    try { words = await this.io.words(ok.digest, addr); }
+    try { words = await this.io.words(ok.digest, addr, ok.mine === true); }
     catch (e) { return refusal("UPGRADE_STORAGE", `${e instanceof Error ? e.message : String(e)}; nothing was signed`); }
     if (words === null) return WORDS();
     const made = this.make(words, addr);
