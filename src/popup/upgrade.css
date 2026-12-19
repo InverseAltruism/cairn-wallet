@@ -26,7 +26,7 @@
     display: flex; align-items: center; gap: var(--ui-space-3); width: 100%; min-height: 56px; padding: var(--ui-space-2) 0;
     border: 0; border-bottom: 1px solid var(--ui-line); border-radius: 0; font-size: var(--ui-text-sm); background: none; text-align: left; justify-content: flex-start; white-space: normal;
   }
-  #u[data-enter] .u-row { animation: u-rise var(--ui-dur-4) var(--ui-ease) calc(var(--i, 0) * 35ms) both; }
+  #u[data-enter] .u-row { animation: u-rise var(--ui-dur-4) var(--ui-ease) calc(var(--i, 0) * var(--ui-dur-1) / 4) both; }
   button.u-row:active:not(:disabled) { transform: none; }
   .u-row .u-who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--ui-leading-snug); }
   .u-row b { font-weight: 500; overflow-wrap: anywhere; }
@@ -55,14 +55,15 @@
 
   /* all 24 in sight, in three columns */
   .u-words { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-1) var(--ui-space-4); background: var(--ui-surface); border: 1px solid var(--ui-line); }
-  #u[data-enter] .u-words .seed-word { animation: u-focus var(--ui-dur-4) var(--ui-ease) both; animation-delay: calc(sibling-index() * 35ms); }
+  #u[data-enter] .u-words .seed-word { animation: u-focus var(--ui-dur-4) var(--ui-ease) both; animation-delay: calc(sibling-index() * var(--ui-dur-1) / 4); }
   #u:has(> .u-stones) :is(h1, .lead) { text-align: center; }
   .u-stones { width: 150px; margin: var(--ui-space-5) auto 0; fill: currentColor; overflow: visible; }
   #u[data-enter] .u-stones { animation: none; }
-  #u[data-enter] .u-stones polygon { animation: u-drop 620ms var(--ui-ease) both; }
-  #u[data-enter] .u-stones polygon:nth-child(2) { animation-delay: 160ms; }
-  #u[data-enter] .u-stones polygon:nth-child(3) { animation-delay: 320ms; }
-  #u[data-enter] .u-stones polygon:nth-child(4) { animation-delay: 480ms; }
+  /* about a second: each stone 660 ms, one after the other 120 ms apart */
+  #u[data-enter] .u-stones use { animation: u-drop calc(var(--ui-dur-4) + var(--ui-dur-2)) var(--ui-ease) both; }
+  #u[data-enter] .u-stones use:nth-child(2) { animation-delay: var(--ui-dur-1); }
+  #u[data-enter] .u-stones use:nth-child(3) { animation-delay: calc(var(--ui-dur-1) * 2); }
+  #u[data-enter] .u-stones use:nth-child(4) { animation-delay: calc(var(--ui-dur-1) * 3); }
 
   .u-group { display: flex; flex-direction: column; }
   .u-group h2 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--ui-space-3); font-size: var(--ui-text-md); font-weight: 600; }

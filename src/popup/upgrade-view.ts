@@ -96,7 +96,8 @@ const run = (s: FlowState): string => {
     <div class="u-way"><i style="width:${n ? (done / n) * 100 : 0}%"></i></div>
     <div class="u-list">${s.run.map((r) => `<div class="u-row run ${r.at}"><span class="u-box">${r.at === "sent" ? icon("check") : ""}</span>${who(r)}<span class="u-end">${escapeHtml(runSentence(r, s.least))}</span></div>`).join("")}</div>`;
 };
-export const STONES = `<svg class="u-stones" viewBox="380 330 500 530" aria-hidden="true"><polygon points="465,746 536,840 408,834"/><polygon points="513,626 600,634 777,624 830,733 725,785 820,766 870,830 810,840 680,800 457,708"/><polygon points="578,479 710,490 757,566 666,598 548,556 548,600 528,550"/><polygon points="586,378 643,345 692,380 712,455 677,466 596,430 570,460 566,452"/></svg>`;
+/** The four stones of the mark, lowest first, drawn from the vendored mark's parts (ui/mark.svg) so each can drop. */
+export const STONES = `<svg class="u-stones" viewBox="380 330 500 530" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<use href="ui/mark.svg#mark-stone-${i}"/>`).join("")}</svg>`;
 const end = (s: FlowState): string => {
   const sent = s.run.filter((r) => r.at === "sent").length, rest = s.run.filter((r) => r.at !== "sent"), asked = Math.max(0, ...s.run.map((r) => r.asked ?? 0));
   return `${sent ? STONES : ""}<h1>${sent ? count(sent, "END_ONE", "END_MANY") : L("END_NONE")}</h1>

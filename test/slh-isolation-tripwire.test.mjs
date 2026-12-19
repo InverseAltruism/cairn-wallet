@@ -93,9 +93,9 @@ const r3 = buildWith([["src/core/wallet.ts", plant("src/core/wallet.ts")], ["src
 check(`popup-bridge.ts hoisted into a shared chunk while wallet.ts imports the bundle: the edge no longer leaves popup.js and the walk refuses it (${said(r3)})`, r3.code === 1 && /✗ build aborted: src\/vendor\/csd-slh\.js is in dist\/\S+, which dist\/popup\.js loads through its imports/.test(r3.out));
 
 // The honest shapes: the background, and wallet.ts as the signer will import it.
-const OK = "✓ signer isolation: no csd-slh code in popup.js, approve.js or an output they import";
+const OK = "✓ signer isolation: no csd-slh code in popup.js, approve.js, upgrade.js or an output they import";
 const bg = buildWith([["src/background.ts", plant("src/background.ts")]]);
 check(`honest path: src/background.ts importing csd-slh builds (${said(bg)}) and background.js carries its FIPS 205 transaction context`, bg.code === 0 && bg.out.includes(OK) && bg.read("background.js").includes("csd/tx/v1"));
 const wallet = buildWith([["src/core/wallet.ts", plant("src/core/wallet.ts")]]);
-check(`honest path: src/core/wallet.ts importing csd-slh builds (${said(wallet)}); background.js and the Wallet's chunk wallet.js carry it, popup.js, chunk.js, devshim.js and approve.js do not`, wallet.code === 0 && wallet.out.includes(OK) && wallet.read("background.js").includes("csd/tx/v1") && wallet.read("wallet.js").includes("csd/tx/v1") && !["popup.js", "chunk.js", "devshim.js", "approve.js"].some((f) => wallet.read(f).includes("csd/tx/v1")));
+check(`honest path: src/core/wallet.ts importing csd-slh builds (${said(wallet)}); background.js and the Wallet's chunk wallet.js carry it, popup.js, chunk.js, devshim.js, approve.js and upgrade.js do not`, wallet.code === 0 && wallet.out.includes(OK) && wallet.read("background.js").includes("csd/tx/v1") && wallet.read("wallet.js").includes("csd/tx/v1") && !["popup.js", "chunk.js", "devshim.js", "approve.js", "upgrade.js"].some((f) => wallet.read(f).includes("csd/tx/v1")));
 done("slh-isolation-tripwire");

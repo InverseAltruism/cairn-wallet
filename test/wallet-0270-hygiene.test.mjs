@@ -70,8 +70,8 @@ ok("the names floor is still 29960 (no checkpoint bump) and the release checkpoi
 const build = src("build.mjs");
 ok("popup entry is its own esbuild build with splitting:true",
   /entryPoints: \{ popup: "src\/popup\/popup\.ts" \}/.test(build) && /splitting: true/.test(build));
-ok("background+approve stay splitting:false",
-  /entryPoints: \{ background: "src\/background\.ts", approve: "src\/popup\/approve\.ts" \}/.test(build)
+ok("background, approve and upgrade stay splitting:false",
+  /entryPoints: \{ background: "src\/background\.ts", approve: "src\/popup\/approve\.ts", upgrade: "src\/popup\/upgrade\.ts" \}/.test(build)
   && /splitting: false/.test(build));
 
 const codes = src("WALLET-ERROR-CODES.md");
