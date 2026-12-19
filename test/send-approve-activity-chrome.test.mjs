@@ -11,9 +11,12 @@
 //       Confirm down; a refusal that comes all the same (the balance read before the click) reads [S4_NAME], not the
 //       engine's text; honest: with the coins for it, no note and Confirm up.
 //   (5) both themes: the new texts at 4.5 to 1 or more; no error.
+//   (6) every server refuses for its own price, which it names: a page's send in the approval window, and a name's
+//       set-primary in the popup, say what they ask, in the line and under Details. The honest refusal lines are (4)'s.
 // Mutations (each red): MUTATE_MAX_AWAY -> 1; MUTATE_APPROVE_AWAY (no line, Approve as before) -> 2; MUTATE_AWAY_BEFORE_H
 // (`e.now` not asked) -> none here (the unit test test/unspendable-key.test.mjs holds it); MUTATE_UPGRADED_EARLY -> 3;
-// MUTATE_NAME_SHORT -> 4; MUTATE_NAME_UNWORDED -> 4; the worker's keysElsewhere entry routed to accountMarks -> 1, 2.
+// MUTATE_NAME_SHORT -> 4; MUTATE_NAME_UNWORDED -> 4;
+// MUTATE_ASKED_DROPPED (background.ts: the window's outcome without askedFee) -> 6; MUTATE_NAME_NO_DETAILS -> 6; the worker's keysElsewhere entry routed to accountMarks -> 1, 2.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each screen in each theme.
 // routes the second host itself
@@ -56,9 +59,12 @@ try {
     const t = colorScheme, errors = [], lows = {};
     const w = await freshWorld(); useMadeKeys(wallet);
     // Cairn's list of key records (keyrecordlist.ts), which names "From the desktop" upgraded: what the popup reads it by
+    // `priced`: every server refuses a submit for its own price, which /rules names (w.st.price)
     const inner = globalThis.fetch, k = w.st.key[w.away];
+    let priced = false;
     globalThis.fetch = async (url, init) => (String(url).includes("/explorer/api/proposals")
       ? new Response(JSON.stringify({ at: { height: H + 3, hash: "0x" + "ab".repeat(32) }, rows: [{ domain: "csd.key", height: k.height, pos: 1, proposer: w.away, payload_hash: k.commitment, txid: k.txid, fee: 100_000 }], next: null }), { status: 200 })
+      : priced && String(url).includes("/tx/submit") ? new Response(JSON.stringify({ ok: false, code: "node_price", err: "refused" }), { status: 200 })
       : inner(url, init));
     const open = async (which = "popup", viewport = { width: 360, height: 600 }) => { const o = await openWalletPage(browser, which, {}, { viewport, colorScheme, worker: ask, serve }); o.page.on("pageerror", (e) => errors.push(e.message)); return o; };
     // what the popup's open reads first: the network's keys of every account
@@ -127,6 +133,25 @@ try {
     const covered = await page.evaluate(() => ({ warn: document.getElementById("nc-warn").hidden, confirm: document.getElementById("btn-name-confirm").disabled, after: document.getElementById("nc-after").textContent }));
     check(`${t}: (4) honest: with the coins for it, no note, Confirm up (${JSON.stringify(covered)})`, covered.warn && !covered.confirm && !covered.after.startsWith("-"));
     await ctx.close();
+    // (6)
+    priced = true; w.st.price = 50_000_000;
+    const askedLine = sentenceOf("R4_ASKED", undefined, { fee: "0.5 CSD" }).text, said = (pg) => pg.evaluate(() => ({ text: (document.querySelector("#msg .msg-body") ?? document.getElementById("msg")).firstChild?.textContent ?? "", details: document.querySelector("#msg .msg-details small")?.textContent ?? "" }));
+    r = await request(w.shop);
+    await r.page.click("#btn-approve"); await r.page.waitForFunction(() => /Nothing was sent/.test(document.getElementById("msg").textContent), null, { timeout: 30_000 });
+    const win = await said(r.page);
+    check(`${t}: (6) a page's send every server refuses for its price: the window names what they ask, in the line and under Details (${JSON.stringify(win)})`, win.text === askedLine && win.details.includes("0.5 CSD"));
+    const pageGot = await r.answered;
+    check(`${t}: (6) paired: the page's answer carries no asked fee, as before (${pageGot?.result?.reason})`, pageGot?.ok === true && pageGot.result.reason === "NODE_PRICE" && !("askedFee" in pageGot.result));
+    await r.ctx.close();
+    await via("switchAccount", w.main);
+    ({ page, ctx } = await open()); await loaded(page);
+    await page.click("#nav-names"); await page.click('[data-name="harbour"]'); await page.waitForSelector("#name-detail:not([hidden])");
+    await page.click('[data-nprimary="harbour"]'); await page.waitForSelector("#name-action-form:not([hidden])"); await page.waitForFunction(() => document.getElementById("nc-after").textContent !== "", null, { timeout: 20_000 });
+    await page.click("#btn-name-confirm"); await page.waitForFunction(() => /Nothing was sent/.test(document.getElementById("msg").textContent), null, { timeout: 30_000 });
+    const named = await said(page);
+    check(`${t}: (6) a name's set-primary refused the same way: the line and its Details name what they ask (${JSON.stringify(named)})`, named.text === askedLine && named.details.includes("0.5 CSD"));
+    await shot(page, `${t}-6-name-price`); await ctx.close();
+    priced = false; w.st.price = 0;
     // (5)
     const low = Object.entries(lows).filter(([, x]) => x.ratio < 4.5);
     check(`${t}: (5) the new texts at 4.5 to 1 or more (${low.map(([k, x]) => `${k}: ${x.text} ${x.ratio}`).join("; ") || Object.entries(lows).map(([k, x]) => `${k} ${x.ratio}`).join(", ")}), no error (${errors})`, low.length === 0 && errors.length === 0);

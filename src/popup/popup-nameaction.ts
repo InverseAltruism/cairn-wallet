@@ -3,7 +3,7 @@ import { fmtCsd, fmtBalance, foldNote, balanceShortNote, escapeHtml } from "./cl
 import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
 import { sentenceOutcome } from "./popup-outcome.js";
 import { setWarn } from "./popup-sendflow.js";
-import { $, busy, msg, showFold } from "./popup-dom.js";
+import { $, busy, msg, msgOutcome, showFold } from "./popup-dom.js";
 import { curAddr, namedH, reviewState, dropReviews, bindView, viewCurrent } from "./popup-state.js";
 import { dropStaleView, openPanel } from "./popup-panels.js";
 import { refreshBalance } from "./popup-balance.js";
@@ -88,7 +88,7 @@ async function doNameAction() {
       // INSUFFICIENT is worded here and not for every flow: a merge's means its coins are smaller than the fee.
       const o = r.code === "INSUFFICIENT" ? sentenceOutcome("S4_NAME", r.code) : refusedCopy(r, what); // MUTATE_NAME_UNWORDED
       if (o.maybe) { ($("name-action-form") as HTMLElement).hidden = true; refreshBalance(); }
-      msg(o.text, o.cls);
+      msgOutcome(o); // with its Details: the fee the servers ask, the code // MUTATE_NAME_NO_DETAILS
     }
   } catch (e: any) {
     const m = String(e?.message || e);
