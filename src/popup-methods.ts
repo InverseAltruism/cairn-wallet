@@ -117,9 +117,10 @@ export const POPUP_METHODS = {
   unrevealedSeals: (c: PopupContext, addr: P<"unrevealedSeals", 0>) => c.w.unrevealedSeals(addr),
 };
 type Table = typeof POPUP_METHODS;
-/** The entries that only read: the worker does not count a call of one as the user's activity, so a page that asks again
- *  and again (the approval window's poll, the upgrade's page, the search's progress) never keeps the wallet unlocked
- *  (background.ts, the idle lock). Every other entry is a use of the wallet and moves the idle lock. */
+/** The entries that only read: a call of one is not the user's activity, so a page that asks again and again (the
+ *  approval window's poll, the upgrade's page, the search's progress) does not keep the wallet unlocked. Every other
+ *  entry is a use of the wallet and moves the idle lock. The worker's idle lock reads its own list (background.ts
+ *  READ_ONLY_METHODS) until it takes this one; test/popup-methods.test.mjs holds this to that list and the added reads. */
 export const POPUP_READS: ReadonlySet<string> = new Set<keyof Table>(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere", "searchState", "earlierWallet"]);
 /** The spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other method is
  *  refused that way. */
