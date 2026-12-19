@@ -200,7 +200,7 @@ export class Upgrades {
   }
 
   /** The account's kind; `fresh`: its key is read now, else the last read counts. A record 6 deep under the wallet's
-   *  own headers, and proven there, is kept as confirmed. */
+   *  own headers, and proven there, is kept as confirmed, also in place of one kept for another of the wallet's keys. */
   async state(address: string, fresh = false): Promise<AccountKind> {
     await this.io.settled();
     const addr = address.toLowerCase(), gen = this.gen, pair = this.pair(), was = this.kept.get(addr);
@@ -210,7 +210,7 @@ export class Upgrades {
     }
     const own = this.ownOf(addr, pair.k), [s, tip] = await Promise.all([this.io.keyState(addr, fresh), this.io.verifiedTip()]);
     const kind = await this.kindNow(own, s, tip, pair.h, addr);
-    if (kind.state === "confirmed" && own?.mined === undefined && s?.key.kind === "bound") {
+    if (kind.state === "confirmed" && s?.key.kind === "bound" && !(own?.mined !== undefined && own.commitment === s.key.commitment)) { // MUTATE_KEEP_OTHER
       const { commitment, txid, height } = s.key;
       await this.put(addr, { v: 1, k: pair.k, expiresEpoch: 0, inputs: [], ...(own?.commitment === commitment ? own : {}), commitment, txid, mined: height }, gen)
         .catch((e: unknown) => console.warn("[upgrade] a confirmed upgrade was not kept:", e));
