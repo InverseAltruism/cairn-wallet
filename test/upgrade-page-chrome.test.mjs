@@ -168,7 +168,7 @@ try {
     check(`(10) honest: with nothing shown the list is read again (${reads - r0} reads)`, honest && reads - r0 === 1);
     await page.locator('[data-act="reveal"]').first().click(); await page.fill('form input[type="password"]', PW.slice(0, 4));
     const typing = await reread();
-    check(`(10) a half-typed password stays: the re-read waits (${typing ? "ran" : "waited"})`, (await page.inputValue('form input[type="password"]')) === PW.slice(0, 4));
+    check(`(10) a half-typed password stays: the re-read waits (${typing ? "ran" : "waited"})`, (await page.$eval('form input[type="password"]', (e) => e.value).catch(() => "gone")) === PW.slice(0, 4));
     await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
     const n = (await page.$$(".seed-word")).length, shownNow = await reread();
     check(`(10) the words shown stay: the re-read waits (${n}, then ${(await page.$$(".seed-word")).length}; ${shownNow ? "ran" : "waited"})`, n === 12 && (await page.$$(".seed-word")).length === 12);
