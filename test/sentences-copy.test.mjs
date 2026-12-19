@@ -146,4 +146,5 @@ for (const k of Object.keys(ENTRY)) {
   }
   check(`(10) ${k}: ${ENTRY[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
 }
+check("(10) who asks for words, in place of \"Nobody from Cairn will ever ask\": the wallet alone, on a page it opened", ENTRY.WHO_ASKS === "Only this wallet asks for these words, on a page you opened from its button in the browser's toolbar. No website, e-mail or caller ever needs them.");
 done("sentences-copy");

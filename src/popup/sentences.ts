@@ -344,6 +344,9 @@ export const lineOf = (key: UpgradeLine, vars: Readonly<Record<string, string | 
 // keyforms.ts; design section 7). Drafts for the owner's signature, held to the copy rule
 // (test/sentences-copy.test.mjs). `{list}`: places as "5 and 6"; `{addr}`: an address, shortened.
 export const ENTRY = {
+  // On every screen that shows or takes words, and the same on the site (design section 4), in place of
+  // UPGRADE.WORDS_NOBODY, which said nobody from Cairn would ask one screen before Cairn Wallet asks for all 24.
+  WHO_ASKS: "Only this wallet asks for these words, on a page you opened from its button in the browser's toolbar. No website, e-mail or caller ever needs them.",
   FIELD_LABEL: "Words or private key",
   FIELD_GO: "Add",
   FIELD_ADDR: "Address of the account",
