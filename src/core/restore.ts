@@ -7,7 +7,7 @@
 import type { NetFetch } from "./net.js";
 import { foregroundFetch } from "./netgate.js";
 import { deriveAccount, seedOf } from "./account.js";
-import { readRecordList, type ListedRecord } from "./keyrecords.js";
+import { readRecordList, type ListedRecord } from "./keyrecordlist.js";
 import { readJson } from "./machines.js";
 import { commitmentOf, keyOfPhrase } from "./newkeys.js";
 import { carriesTag, tagKeyOf, tagOf } from "./recordtag.js";

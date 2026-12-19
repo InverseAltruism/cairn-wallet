@@ -2,7 +2,8 @@
 // Handles popup messages (full control) and dApp messages relayed by the content
 // script. dApp WRITE/identity requests require the wallet to be unlocked AND an
 // explicit user approval via the popup (pending-request queue).
-import { Wallet, AUTO_LOCK_MS, HELD_SPENDS } from "./core/wallet.js";
+import { Wallet, AUTO_LOCK_MS } from "./core/wallet.js";
+import { runPopupMethod, type PopupContext, type PopupHost } from "./popup-methods.js";
 import { chromeStore, chromeSessionStore } from "./core/storage.js";
 import { PortRegistry } from "./core/events.js";
 import { APPROVE_REARM, APPROVE_WINDOW } from "./approve-window.js";
@@ -201,107 +202,23 @@ async function emitConnected(event: string, data: unknown): Promise<void> {
   for (const origin of Object.keys(c)) emitToOrigin(origin, event, data);
 }
 
-async function runPopupMethod(method: string, args: any[]): Promise<any> {
-  switch (method) {
-    // The user's "Send anyway" after HEIGHT_UNCONFIRMED (popup-bridge.ts call): the same spend, started
-    // with that choice.
-    case "heldHeight": {
-      const m = String(args[0]);
-      if (!HELD_SPENDS.has(m)) throw new Error(`not a spend: ${m}`);
-      return wallet.spendByHeldHeight(() => runPopupMethod(m, args.slice(1)));
-    }
-    case "status": return wallet.status();
-    case "create": return wallet.create(args[0]);
-    case "restore": return wallet.restore(args[0], args[1]);
-    case "import": return wallet.importKey(args[0], args[1]);
-    case "unlock": return wallet.unlock(args[0]);
-    case "lock": { const r = await wallet.lock(); await emitConnected("accountsChanged", []); await emitConnected("disconnect", { reason: "locked" }); return r; }
-    case "addAccount": return wallet.addAccount(args[0]);
-    case "importAccount": return wallet.importAccount(args[0], args[1]);
-    case "switchAccount": { const r = await wallet.switchAccount(args[0]); await emitConnected("accountsChanged", []); return r; }
-    case "renameAccount": return wallet.renameAccount(args[0], args[1]);
-    case "removeAccount": return wallet.removeAccount(args[0], args[1]); // args[1] = password (A2: imported-key removal re-auth)
-    case "balance": return wallet.balance(args[0]); // args[0] = a review gate's amount (node.ts balance), absent for the plain read
-    case "csdMarket": return wallet.csdMarket(); // the balance's USD line (display only; popup-only, READ_ONLY)
-    // BP4/N11: prewarm the shared PoW light client off the click path (popup open), so the first fill or name
-    // verify skips the O(chain) snapshot restore. Popup-only (never in DAPP_METHODS): it spends no funds and
-    // reveals nothing, and a dApp has no business driving the wallet's header sync. Fire-and-forget, self-healing.
-    // It is ALSO in READ_ONLY_METHODS so merely opening the popup does not extend the idle auto-lock (WL-1/R19).
-    case "prewarmSpv": { wallet.syncSpv(); return { ok: true }; }
-    case "hostsOff": return wallet.hostsOff(); // [M16] on the main screen (popup-only, READ_ONLY, memory)
-    case "epoch": return wallet.epoch();
-    case "tip": return wallet.tip();
-    case "tipVia": return wallet.tipVia(); // the tip and the user's server's origin when it gave it, for [M12] (READ_ONLY)
-    case "defaultsNotice": return silence.notice(); // [M13], [M14]: memory and storage only (popup-only, READ_ONLY)
-    case "tipFloor": return wallet.tipFloor(); // M11/B5b: PoW-backed floor for review-side fee clamping (popup-only; READ_ONLY so it never extends the idle lock)
-    case "send": return wallet.send(args[0], args[1], args[2], args[3], args[4]); // args[3] = expectSigner (A1 popup snapshot), args[4] = the name
-    // popup-only coin maintenance (deliberately NOT in DAPP_METHODS; a dApp must not restructure the user's coins)
-    case "consolidate": return wallet.consolidate(args[0]);
-    // the accounts given a new key this wallet cannot make (keyrecords.ts), popup-only, READ_ONLY
-    case "keysElsewhere": return wallet.keysElsewhere(args[0]);
-    // the upgrade of accounts and what opens them, popup-only (upgrade.html, popup): words and private keys among the answers
-    case "upgradeRows": return wallet.upgradeRows(args[0]);
-    case "upgradeWords": return wallet.upgradeWords();
-    case "checkWords": return wallet.checkWords(args[0], args[1]);
-    case "upgradeAccount": return wallet.upgradeAccount(args[0], args[1]);
-    case "opensWhat": return wallet.opensWhat();
-    case "showWords": return wallet.showWords(args[0], args[1]);
-    case "upgradeFees": return wallet.upgradeFees(args[0], args[1], args[2]);
-    case "upgradeOffer": return wallet.upgradeOffer(); // the card on the main screen and the row in Settings (READ_ONLY)
-    case "accountMarks": return wallet.accountMarks(args[0]); // the account list's state and ring (READ_ONLY)
-    case "showKeys": return wallet.showKeys(args[0], args[1]); // Reveal key: the old key and the new one, against the password
-    case "consolidatePreview": return wallet.consolidatePreview(args[0], args[1] === true); // args[1]: the merge sheet's read (node.ts)
-    case "maxSendable": return wallet.maxSendable(args[0]); // the send sheet's Max (popup-only; verifies coins, signs nothing)
-    case "rewardsWaiting": return wallet.rewardsWaiting(args[0], args[1]); // the line under the balance for rewards that cannot be spent yet; READ_ONLY
-    case "pendingMerge": return wallet.pendingMerge(args[0], args[1], args[2]); // merge-in-flight probe (feeds the popup pending line); writes only its own bookkeeping latches; in READ_ONLY_METHODS because it must never extend the idle lock
-    case "cairnPost": return wallet.cairnPost(args[0]);
-    case "cairnxAssets": return wallet.cairnxAssets();
-    case "cairnxTokens": return wallet.cairnxTokens();
-    case "cairnxTransfer": return wallet.cairnxTransfer(args[0]);
-    case "resolveName": return wallet.resolveName(args[0]);
-    case "confirmName": return wallet.confirmName(args[0]); // 0.2.70: hint-set confirm (popup-only, READ_ONLY)
-    case "nameCheck": return wallet.nameCheck(args[0]); // the send review's status line while resolveName runs (popup-only, READ_ONLY, memory)
-    case "tokenFillQuote": return wallet.tokenFillQuote(args[0]); // M3: token-fill debit preview (read-only)
-    case "tokenDisplayMeta": return wallet.tokenDisplayMeta(args[0]); // CX-35: decimals for approval cards (display only)
-    case "fillOfferView": return wallet.fillOfferView(args[0]); // listing id + listed asset for a CSD-paid fill card (display only)
-    case "attestTarget": return wallet.attestTarget(args[0]); // the target an attest names, for the cancel title (display only)
-    case "cairnxNameRenew": return wallet.cairnxNameRenew(args[0], args[1], args[2], args[3] === true); // args[2] = expectSigner (A1), args[3] = the other-owner acknowledgement
-    case "cairnxNameRenewQuote": return wallet.cairnxNameRenewQuote(args[0]);
-    case "cairnxSetPrimary": return wallet.cairnxSetPrimary(args[0], args[1]); // args[1] = expectSigner (A1)
-    case "setTradeApi": return wallet.setTradeApi(args[0]);
-    case "export": return wallet.exportKey(args[0], args[1]);
-    case "exportMnemonic": return wallet.exportMnemonic(args[0]);
-    case "setRpc": return wallet.setRpc(args[0]);
-    case "setApi": return wallet.setApi(args[0]);
-    // The user's server (Settings): popup-only, in neither list below, so no page can check, set, order, remove or read it.
-    case "checkServer": return wallet.checkServer(args[0]);
-    case "setServer": return wallet.setServer(args[0]);
-    case "setServerFirst": return wallet.setServerFirst(args[0]);
-    case "removeServer": return wallet.removeServer();
-    case "rpcList": return wallet.rpcList();
-    case "addRpc": return wallet.addRpc(args[0]);
-    case "removeRpc": return wallet.removeRpc(args[0]);
-    case "dismissRpcNotice": return wallet.dismissRpcNotice();
-    case "setExplorer": return wallet.setExplorer(args[0]);
-    case "explorerList": return wallet.explorerList();
-    case "addExplorer": return wallet.addExplorer(args[0]);
-    case "removeExplorer": return wallet.removeExplorer(args[0]);
-    // wallet.reset() drops the vault id before its first await and clearApproved() then empties the list with no vault
-    // current, so nothing can refill it; a consent write that throws leaves the wallet and its list untouched.
-    case "reset": { await inConsentChain(async () => { await consentStore.set(CONSENT_KEY, {}); consentChanged((now) => now.clear()); }); const erased = wallet.reset(); clearApproved(); return erased; }
-    case "connectedSites": return listConsents();
-    case "disconnectSite": { const r = await revokeConsent(args[0]); emitToOrigin(args[0], "accountsChanged", []); emitToOrigin(args[0], "disconnect", { reason: "disconnected" }); return r; } // tell the page it lost access (audit DISC-MISSING + EIP disconnect)
-    case "pending": return [...pending.entries()].map(([id, p]) => ({ id, origin: p.origin, method: p.method, params: p.params, first: p.first }));
-    case "openApproval": return openApprovalWindow(); // raise the clear-signing window (toolbar-popup "Review")
-    case "resolve": return resolvePending(args[0], args[1], args[2], args[3], args[4]); // (id, approve, displayedSigner?, displayedTokenQuote?, ack? (a reservation's or a reveal's))
-    case "history": return wallet.history();
-    case "sealClaim": return wallet.sealClaim(args[0], ownOrigin());
-    case "revealClaim": return wallet.revealClaim(args[0], args[1] === true); // args[1] = the second click after SEAL_UNPROVEN
-    case "sealedClaims": return wallet.sealedClaims();
-    case "unrevealedSeals": return wallet.unrevealedSeals(args[0]); // the account removal warning's count (popup-only, READ_ONLY)
-    default: throw new Error("unknown method: " + method);
-  }
-}
+// What the worker does itself among the popup's methods (popup-methods.ts): a lock and an account switch are told to the
+// connected sites, and the sites, the approvals and the notice of silent servers are the worker's own.
+const popupHost: PopupHost = {
+  lock: async () => { await wallet.lock(); await emitConnected("accountsChanged", []); await emitConnected("disconnect", { reason: "locked" }); },
+  switchAccount: async (addr) => { const r = await wallet.switchAccount(addr); await emitConnected("accountsChanged", []); return r; },
+  // wallet.reset() drops the vault id before its first await and clearApproved() then empties the list with no vault
+  // current, so nothing can refill it; a consent write that throws leaves the wallet and its list untouched.
+  reset: async () => { await inConsentChain(async () => { await consentStore.set(CONSENT_KEY, {}); consentChanged((now) => now.clear()); }); const erased = wallet.reset(); clearApproved(); return erased; },
+  defaultsNotice: () => silence.notice(), // [M13], [M14]: memory and storage only (READ_ONLY)
+  connectedSites: () => listConsents(),
+  disconnectSite: async (origin) => { const r = await revokeConsent(origin); emitToOrigin(origin, "accountsChanged", []); emitToOrigin(origin, "disconnect", { reason: "disconnected" }); return r; }, // tell the page it lost access (audit DISC-MISSING + EIP disconnect)
+  pending: () => [...pending.entries()].map(([id, p]) => ({ id, origin: p.origin, method: p.method, params: p.params, first: p.first })),
+  openApproval: () => openApprovalWindow(), // raise the clear-signing window (toolbar-popup "Review")
+  resolve: (id, approve, displayedSigner, displayedTokenQuote, ack) => resolvePending(id, approve, displayedSigner, displayedTokenQuote, ack),
+  ownOrigin,
+};
+const popupContext: PopupContext = { w: wallet, host: popupHost };
 
 // Wallet methods that need the key throw Error("locked") while the vault is locked; that is
 // WALLET_LOCKED, not an internal fault. Anything else thrown stays INTERNAL.
@@ -645,7 +562,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (v: a
         // approval window status/pending-polls every ~1.2s; if those kept the wallet alive, a site
         // that always keeps ≥1 request queued would never let the 15-min idle lock fire (WL-1/R19).
         if (!READ_ONLY_METHODS.has(msg.method)) wallet.touch();
-        sendResponse({ ok: true, result: await runPopupMethod(msg.method, msg.args ?? []) }); return;
+        sendResponse({ ok: true, result: await runPopupMethod(popupContext, msg.method, msg.args ?? []) }); return;
       }
       if (msg?.kind === "dapp") {
         const origin = sender?.origin || sender?.url || "unknown";

@@ -91,6 +91,7 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
     throw e instanceof NetError ? e : new NetError("transport", url, said, e);
   };
   let r: Response;
+  // biome-ignore lint/style/noRestrictedGlobals: the one network edge: every request of the core leaves here
   try { r = await globalThis.fetch(url, { ...rest, credentials: "omit", redirect: "error", signal: call.signal }); }
   catch (e) { return fail(e); }
   const body = r.body as ReadableStream<Uint8Array> | null | undefined;

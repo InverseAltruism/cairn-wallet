@@ -1,7 +1,7 @@
 // The upgrade's world for the page's tests (upgrade-page-chrome, upgrade-flow): both machines over a wallet of 12 words
 // and four imported keys, with the headers of this process at H + 3. Main, "Bought key" and "Shop" can be upgraded;
 // "Small change" holds too little; "From the desktop" was upgraded in another wallet. `st.price` raises the servers'
-// price; `st.key` names an address's key.
+// price; `st.key` names an address's key; `st.silent`: no machine answers a submit.
 // routes the second host itself
 import { PHRASE, stub } from "./signrig.mjs";
 import { mkCoin } from "../_coin.ts";
@@ -30,17 +30,24 @@ export async function world(phrase = PHRASE, { pw, lock = true, wallet }) {
     if (u.pathname.includes("/key/")) return json({ ok: true, address: a, tip_height: st.tip, key_records_from: K, key: st.key[a] ?? null, pending: null });
     if (u.pathname.includes("/utxos/")) return json({ confirmed_balance: 0, utxos: (coins[a] ?? []).map((c) => c.coin) });
     if (u.pathname.endsWith("/rules") && st.price) return json({ ok: true, from_switch_on: { min_fee: { per_byte: 1, per_tx: 10_000 }, node_min_fee: { per_byte: 10, per_tx: st.price }, min_output: 10_000 }, node_min_fee: null });
+    if (u.pathname.includes("/tx/submit") && st.silent) return json({}, 503);
     if (u.pathname.includes("/tx/submit") && feeOf(JSON.parse(init.body)) < st.price) return json({ ok: false, code: "node_price", err: "refused" });
     if (u.pathname.includes("/tx/submit")) paid.set(init.body, feeOf(JSON.parse(init.body))); // each submit goes to both servers
     return s.fetch(url, init);
   };
   const store = memoryStore(), w = wallet ?? new Wallet(store);
-  w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = async () => true;
+  onWorld(w, st, store);
   await w.restore(phrase, pw); await w.renameAccount(main, "Main");
   for (const [i, l] of ["Bought key", "Small change", "From the desktop", "Shop"].entries()) await w.importAccount(imp[i], l);
   st.key[away] = { commitment: "0x" + "0c".repeat(32), txid: "0x" + "05".repeat(32), height: H + 1 };
   if (lock) await w.lock();
   return { w, st, main, store, sent: () => [...new Set(s.submits)], paid: () => [...paid.values()] };
 }
-/** A click as the upgrade's page sends it (upgrade-flow.ts runAll): the approval, the accounts and their exact sum. */
-export const clickOf = (w, digest, addrs, fee = UPGRADE_FEE) => ({ digest, fee, addrs, total: w.upgradeFees(digest, addrs, fee).total });
+/** `w` on the world's heights: its release pair, the headers at `st.tip`, every record proven mined. */
+function onWorld(w, st, store) { w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = async () => true; return w; }
+/** A worker Chrome started again on the stores of one it stopped (chrome.storage.local and .session): its Wallet, unlocked
+ *  from the session as the background's start unlocks it. */
+export async function restarted(local, session, st) { const w = onWorld(new Wallet(local, session), st, local); await w.init(); return w; }
+/** A click as the upgrade's page makes it (upgrade-flow.ts toSum, runAll): the name of the sum the worker made and the
+ *  page showed, which every record of the run sends. */
+export const clickOf = async (w, digest, addrs, fee = UPGRADE_FEE) => (await w.upgradeFees(digest, addrs, fee)).click;

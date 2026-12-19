@@ -11,5 +11,31 @@
       "correctness": { "noUnusedImports": "error" },
       "suspicious": { "noEmptyBlockStatements": "error", "noFocusedTests": "error", "noTsIgnore": "error" }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/core/**", "!src/core/storage.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "chrome": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "indexedDB": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "localStorage": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "sessionStorage": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "document": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "window": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "navigator": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "globalThis": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -21,6 +21,16 @@ export type Origin = { phrase: string; index: number } | "own";
 /** What makes the new key with this fingerprint (commitment): a phrase and the generation. A fact, so it never changes. */
 export interface MadeFrom { addr: string; phrase: string; generation: number }
 
+/** Where the new key of an account with a new key only comes from: a number of a phrase, or the saved secrets. */
+export type Source = { phrase: string; index: number } | "secrets";
+/** A search for a phrase's accounts: finished or not, as `true` or `false`, or with the place it has reached. */
+export type Search = boolean | { done: boolean; place: number };
+export const searchDone = (s: Search | undefined): boolean => (typeof s === "object" ? s.done : s === true);
+/** `s` marked finished or not, its place kept. */
+export const searchMarked = (s: Search | undefined, done: boolean): Search => (typeof s === "object" ? { ...s, done } : done);
+
+/** Version 1 for good: users of 0.4.1 keep it, so the optional fields are those a later release writes, read, kept and
+ *  joined here and used by none of this release's code (design section 3, "The format"). */
 export interface WalletKeys {
   v: 1;
   /** By digest. */
@@ -30,15 +40,20 @@ export interface WalletKeys {
   /** New keys that came in as a private key: 32 or 48 bytes of hex each, every one that was ever entered. */
   secrets: Record<string, string[]>;
   /** The accounts with a new key only. */
-  accounts: Record<string, { label: string }>;
+  accounts: Record<string, { label: string; source?: Source }>;
   /** By commitment. */
   made: Record<string, MadeFrom>;
-  /** By digest: the phrases whose accounts are looked for, true once that was finished. */
-  search: Record<string, boolean>;
+  /** By digest: the phrases whose accounts are looked for, and whether that was finished. */
+  search: Record<string, Search>;
   /** The accounts made here with a random old key that no phrase makes, true once the user said that they saved it. */
   random: Record<string, boolean>;
   /** The open account when it has a new key only, else null: the vault's own mark counts. */
   open: string | null;
+  /** By address, then by the commitment the network names: the names of what was tried and does not make that key (a
+   *  phrase's digest, a saved secret's sha256). */
+  missed?: Record<string, Record<string, string[]>>;
+  /** The addresses the user took off the list while they were unused; the vault keeps their accounts. */
+  hidden?: Record<string, true>;
 }
 export const emptyKeys = (): WalletKeys => ({ v: 1, phrases: {}, origin: {}, secrets: {}, accounts: {}, made: {}, search: {}, random: {}, open: null });
 
@@ -52,16 +67,21 @@ const text = (x: unknown): x is string => typeof x === "string";
 export function readKeys(x: unknown): WalletKeys | null {
   const d = x as WalletKeys | null;
   if (!d || typeof d !== "object" || d.v !== 1) return null;
-  for (const part of [d.phrases, d.origin, d.secrets, d.accounts, d.made, d.search, d.random]) if (!part || typeof part !== "object" || Array.isArray(part)) return null;
-  const flags = (part: Record<string, boolean>, key: RegExp): boolean => Object.entries(part).every(([k, v]) => key.test(k) && typeof v === "boolean");
+  const record = (part: unknown): boolean => !!part && typeof part === "object" && !Array.isArray(part);
+  if (![d.phrases, d.origin, d.secrets, d.accounts, d.made, d.search, d.random].every(record) || ![d.missed, d.hidden].every((p) => p === undefined || record(p))) return null;
   const only = (o: object, ...names: string[]): boolean => Object.keys(o).every((k) => names.includes(k));
-  const every = <T>(part: Record<string, T>, key: RegExp, ok: (v: T, k: string) => boolean): boolean => Object.entries(part).every(([k, v]) => key.test(k) && !!v && ok(v, k));
+  const entries = <T>(part: Record<string, T>, key: RegExp, ok: (v: T, k: string) => boolean): boolean => Object.entries(part).every(([k, v]) => key.test(k) && ok(v, k));
+  const every = <T>(part: Record<string, T>, key: RegExp, ok: (v: T, k: string) => boolean): boolean => entries(part, key, (v, k) => !!v && ok(v, k));
+  const numbered = (o: { phrase: string; index: number }): boolean => DIGEST.test(o.phrase) && whole(o.index) && only(o, "phrase", "index");
   const good = every(d.phrases, DIGEST, (p, k) => text(p.words) && isValidMnemonic(p.words) && digestOf(p.words) === k && typeof p.made === "boolean" && whole(p.at) && MARKS.includes(p.mark) && whole(p.next))
-    && every(d.origin, ADDR, (o) => o === "own" || (DIGEST.test(o.phrase) && whole(o.index) && only(o, "phrase", "index")))
+    && every(d.origin, ADDR, (o) => o === "own" || numbered(o))
     && every(d.secrets, ADDR, (l) => Array.isArray(l) && l.every((s) => text(s) && SECRET.test(s)))
-    && every(d.accounts, ADDR, (a) => text(a.label) && only(a, "label"))
+    && every(d.accounts, ADDR, (a) => text(a.label) && only(a, "label", "source") && (a.source === undefined || a.source === "secrets" || (!!a.source && typeof a.source === "object" && numbered(a.source))))
     && every(d.made, HASH, (m) => ADDR.test(m.addr) && DIGEST.test(m.phrase) && whole(m.generation) && only(m, "addr", "phrase", "generation"))
-    && flags(d.search, DIGEST) && flags(d.random, ADDR) && (d.open === null || (text(d.open) && ADDR.test(d.open)));
+    && entries(d.search, DIGEST, (s) => typeof s === "boolean" || (!!s && typeof s === "object" && typeof s.done === "boolean" && whole(s.place) && only(s, "done", "place")))
+    && entries(d.random, ADDR, (v) => typeof v === "boolean") && (d.open === null || (text(d.open) && ADDR.test(d.open)))
+    && every(d.missed ?? {}, ADDR, (m) => record(m) && every(m, HASH, (l) => Array.isArray(l) && l.every((n) => text(n) && DIGEST.test(n))))
+    && every(d.hidden ?? {}, ADDR, (v) => v === true);
   return good && sameKeys(joinKeys(d, d), d) ? structuredClone(d) : null;
 }
 
@@ -81,18 +101,30 @@ function both<T>(a: Record<string, T>, b: Record<string, T>, pick: (x: T, y: T) 
  *  counts, the copy written first and forced to the disk. */
 export function joinKeys(a: WalletKeys, b: WalletKeys): WalletKeys {
   const first = <T>(x: T): T => x, either = (x: boolean, y: boolean): boolean => x || y, all = <T>(x: readonly T[], y: readonly T[]): T[] => [...new Set([...x, ...y])];
+  const missed = a.missed || b.missed ? { missed: both(a.missed ?? {}, b.missed ?? {}, (x, y) => both(x, y, all)) } : {};
+  const hidden = a.hidden || b.hidden ? { hidden: { ...b.hidden, ...a.hidden } } : {};
   return {
     v: 1, phrases: both(a.phrases, b.phrases, joinPhrase),
     origin: both(a.origin, b.origin, (x, y) => (x === "own" ? y : x)), // a number of a phrase says more than "own"
-    secrets: both(a.secrets, b.secrets, all), accounts: both(a.accounts, b.accounts, first), made: both(a.made, b.made, first),
-    search: both(a.search, b.search, either), random: both(a.random, b.random, either), open: a.open,
+    secrets: both(a.secrets, b.secrets, all), accounts: both(a.accounts, b.accounts, joinAccount), made: both(a.made, b.made, first),
+    search: both(a.search, b.search, joinSearch), random: both(a.random, b.random, either), open: a.open, ...missed, ...hidden,
   };
+}
+/** The name of the first; the source of either, the first's where both have one. */
+function joinAccount(a: WalletKeys["accounts"][string], b: WalletKeys["accounts"][string]): WalletKeys["accounts"][string] {
+  const source = a.source ?? b.source;
+  return source === undefined ? { label: a.label } : { label: a.label, source };
+}
+/** Finished counts, and the further place. */
+function joinSearch(a: Search, b: Search): Search {
+  const done = searchDone(a) || searchDone(b), place = Math.max(typeof a === "object" ? a.place : -1, typeof b === "object" ? b.place : -1);
+  return place < 0 ? done : { done, place };
 }
 
 /** One text for one content, whatever order it was written in. */
 export function keysText(d: WalletKeys): string {
   const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : 1)).map(([k, v]) => [k, sorted(v)])) : x);
-  const lists = { ...d, secrets: Object.fromEntries(Object.entries(d.secrets).map(([k, l]) => [k, [...l].sort()])) };
+  const lists = { ...d, secrets: Object.fromEntries(Object.entries(d.secrets).map(([k, l]) => [k, [...l].sort()])), ...(d.missed ? { missed: Object.fromEntries(Object.entries(d.missed).map(([a, m]) => [a, Object.fromEntries(Object.entries(m).map(([c, l]) => [c, [...l].sort()]))])) } : {}) };
   return JSON.stringify(sorted(lists));
 }
 export const sameKeys = (a: WalletKeys, b: WalletKeys): boolean => keysText(a) === keysText(b);

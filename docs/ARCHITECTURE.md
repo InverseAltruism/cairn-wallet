@@ -33,7 +33,8 @@ The build, plus the tripwires that abort it:
   cannot see; what stops it is that no such code exists and each change's review;
 - popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js`, `dist/approve.js` or
   `dist/upgrade.js`. `approve.js` and `upgrade.js` are built without code splitting, so `approve.ts` and `upgrade.ts`
-  must not import `popup-bridge.ts` (or `devshim.ts`), whose dev path would inline the Wallet;
+  must not import `popup-bridge.ts` (or `devshim.ts`), whose dev path would inline the Wallet: the upgrade's page takes
+  the bridge beneath it, `worker-call.ts` (test/page-bridge.test.mjs);
 - signer isolation: no output `dist/popup.js`, `dist/approve.js` or `dist/upgrade.js` loads, by a static import or a dynamic `import()`,
   holds the vendored csd-slh bundle, the csd-slh package or `@noble/post-quantum`, by esbuild's metafile (each
   output's inputs and imports, walked from the two pages). The one edge not followed is `popup.js`'s dynamic import of
@@ -54,6 +55,12 @@ allowlist (enforced twice: before a request is queued and in `resolvePending`;
 test/resolve-allowlist-second-line.test.mjs drives the second line), the popup sender-origin gate, provider events and
 alarm-driven auto-lock, which a read on the popup channel does not extend (`READ_ONLY_METHODS`;
 test/readonly-no-touch.test.mjs).
+
+The popup's methods are one table, `src/popup-methods.ts` (`POPUP_METHODS`, `runPopupMethod`): each entry forwards to the
+Wallet or to what the worker does itself (`PopupHost`: the sites told of a lock and a switch, the consents, the
+approvals, the notice of silent servers), with the arguments the method takes and no more. The worker and the dev shim
+(`popup/devshim.ts`, with a host that answers for none of those) run the same table, and the pages' calls are typed by its
+names (test/popup-methods.test.mjs). A new popup method is one entry there; `DAPP_METHODS` stays in the worker.
 
 - Queue caps: `MAX_PENDING_GLOBAL` = 32, `MAX_PENDING_PER_ORIGIN` = 5. A request returned to its reservation confirm
   step is re-queued without re-checking them, so a site can sit one above its cap per such request.
@@ -151,7 +158,8 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `account.ts`: BIP-39/32/44, coin type 7779.
 - `csdtx.ts`: the deliberate browser twin of the server tx codec (bincode, txid = sha256d, sighash `CSD_SIG_V1`,
   low-S; `loginDigest` structurally disjoint from a tx sighash). Do not dedupe it into an import.
-- `vault.ts`: the `AccountVault` class: the vault's lifecycle, the accounts and their changes, the
+- `vault.ts`: the `AccountVault` class (with `upgradewords.ts`, the words of an upgrade, and `foundaccounts.ts`, the
+  accounts of words from elsewhere, changes it runs in its turns through `VaultTurns`): the vault's lifecycle, the accounts and their changes, the
   `chrome.storage.session` key rehydrate (fail-closed), the brute-force auth guard (5 failures, then exponential
   lockout), the idle lock's clock, the two reveals. It knows nothing of payments, names or servers; what the wallet does
   around it (parked history and claims, the rules' gate, the header source) stands in its `VaultIo`. What is open is one
@@ -160,7 +168,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   changes nothing, and a lock in between ends it. An account is named by its address; `active` is for display.
 - `walletkeys.ts`, `keycopies.ts`, `strictstore.ts`: the second sealed document, `walletKeys`, under the vault's key and
   salt: the phrases the wallet has known, the origin of every account, the new keys that came in as a private key, and the
-  accounts with a new key only. A release before 0.4.1 refuses a whole vault that holds an account without an old key and
+  accounts with a new key only. Version 1 is kept for good from 0.4.1: it also reads, joins and carries through every
+  write the fields a later release writes, which this one uses nowhere (an account's `source`, a search's place,
+  `missed`, `hidden`; test/walletkeys.test.mjs (8)). A release before 0.4.1 refuses a whole vault that holds an account without an old key and
   drops fields it does not know whenever it changes an account; the vault keeps the form those releases read.
   `walletkeys.ts` is the shape, its strict reading back (a part out of shape, a field this release does not know or a
   later version makes a copy unreadable as a whole) and the one rule for joining two copies: nothing that opens an
@@ -258,7 +268,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   account and the record the upgrade keeps after a read, and lists every disagreement (test/accountkind-golden.test.mjs;
   test/helpers/kind-golden.mjs makes it). `PubAcct.holds` is the half that needs no read: where the
   old key comes from and whether removal takes the password (`holding`, which `AccountVault.removeAccount` enforces).
-- `keyrecords.ts`: which of the wallet's accounts, open or not, were given a new key this wallet cannot make.
+- `keyrecordlist.ts`: which of the wallet's accounts, open or not, were given a new key this wallet cannot make.
   `readRecordList` reads the network's whole list of key records from a host's explorer feed (`/proposals` of topic
   `csd.key`, 1,000 a page, every page on the block the first answer names), so the reading names no address; a reorg
   under the pages, a cursor that does not move on or a server that does not answer gives no list, and a page waits
@@ -271,7 +281,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   the rules read (`syncSpv`), at most every 10 minutes, from 100 blocks below the last end, from K again when an
   account is new to it; a loopback RPC reads no list and asks that node for each account. The popup's lines under the
   balance and in Receive, and the soft line for a claim on the open account: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
-  (test/keyrecords.test.mjs, test/elsewhere-dom.test.mjs).
+  (test/keyrecordlist.test.mjs, test/elsewhere-dom.test.mjs).
 - `words.ts`: the words through an upgrade, as rules over the open state: 24 words of the wallet's own are used as they
   are, any other wallet gets 24 new ones (`AccountVault.upgradeWords`, stored in both copies before they are given out);
   the user's whole copy is compared word for word (`checkWords`); then the words are marked checked, the phrase before
@@ -853,8 +863,11 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   no site opens or starts it. Its steps: the accounts (`Wallet.upgradeRows`, `upgradelist.ts` `rowOf`: ready ones
   ticked, every other with its reason), the 24 words (`upgradeWords`; the wallet's own against the password,
   `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
-  account's marker) and each account left out by name with what to keep, the run (`upgradeAccount` one account after
-  the other, each tick after the network's answer), and what opens what (`opensWhat`). Every step is read from the
+  account's marker; the worker keeps that sum, its words and its price under a name, in `chrome.storage.session`, so a
+  worker Chrome started again finds it) and each account left out by name with what to keep, the run (`upgradeAccount`
+  one account after the other, each sending the sum's name only, each tick after the network's answer; each record
+  checks the click, its accounts with a record under way read afresh, and a click refused is forgotten; an account
+  removed since is refused the same way, never "perhaps sent"), and what opens what (`opensWhat`). Every step is read from the
   wallet, so a closed tab, a lock or a restarted worker is found where it stands; the words leave the page when the
   user goes on, at a lock and when the page is left, and the clipboard is written over at "I saved them".
 - `popup-upgrade.ts`: the card under the balance and the first group of Settings (`Wallet.upgradeOffer`: an account can
@@ -869,7 +882,7 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   the card back. The row in Settings stays. The
   marks of the account list (`Wallet.accountMarks`, `upgradelist.ts` `markOf`): "Upgrading" and "Confirmed", and the
   ring round the picture with "Post-quantum" for a confirmed upgrade alone; an account with a new key only (the vault's
-  flag, read from no network) has no mark. An account whose key the network names (`keyrecords.ts` `ours`) is read
+  flag, read from no network) has no mark. An account whose key the network names (`keyrecordlist.ts` `ours`) is read
   afresh so that it can become confirmed. An account whose record the wallet sent and has not seen confirmed is removed
   only against the password (`Wallet.removeAccount`, `REMOVE_UPGRADING_REAUTH`). Reveal key (`popup-secrets.ts`) asks
   `Wallet.showKeys`: an upgraded account's new line first, and until it is confirmed its old key below it, named as old.
@@ -982,7 +995,7 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   `/api/rpc/key/<a>` on the main host and clarvis (B when clarvis is not working, the saved server by `machines.ts`'s
   rule) and `/explorer/api/key/<a>` on both, at once, or a loopback RPC's `/key` alone (GET 12 s; a background read,
   like the rules read, outside the foreground gate); and one such read at every spend from H.
-- The list of key records (`keyrecords.ts`), only once K is named: after the rules read on popup open, at most every 10
+- The list of key records (`keyrecordlist.ts`), only once K is named: after the rules read on popup open, at most every 10
   minutes, `/explorer/api/proposals?domain=csd.key` on the main host and clarvis, one request and then one per 1,000
   records that are new, each waiting for the foreground gate; then the key state reads above for the listed accounts.
 - Rate limits: the front door rate-limits per IP; the wallet's fan-out is bounded (send-path input verify at 8

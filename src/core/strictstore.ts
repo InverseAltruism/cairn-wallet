@@ -39,6 +39,7 @@ async function run<T>(factory: IDBFactory, mode: IDBTransactionMode, op: (t: IDB
 }
 
 /** Null where there is no IndexedDB (tests in Node); an extension always has it. */
+// biome-ignore lint/style/noRestrictedGlobals: the default of a factory parameter: a shell passes its own IndexedDB
 export function strictStore(factory: IDBFactory | undefined = globalThis.indexedDB): ClearableStore | null {
   if (!factory) return null;
   return {

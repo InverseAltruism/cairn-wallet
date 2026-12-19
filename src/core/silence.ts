@@ -21,6 +21,7 @@ const stored = (v: unknown): Span | null => {
   return s && typeof s === "object" && time(s.start) && time(s.last) && s.start <= s.last ? { start: s.start, last: s.last } : null;
 };
 
+// biome-ignore lint/style/noRestrictedGlobals: the default of a parameter a shell may replace
 export function silenceRecorder(store: Store, now: () => number = Date.now, online: () => boolean = () => globalThis.navigator?.onLine === true) {
   let span: Span | null = null, lastFailed = false;
   // Writes run one after another, each on the value the one before left; a failed write leaves `span` as stored.

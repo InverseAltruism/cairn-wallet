@@ -225,6 +225,7 @@ function wrap(db: IDBDatabase): HeaderStore {
  * Open the store, or null for "no cache this session" (no IndexedDB, a blocked open, a full disk).
  * A VersionError (a newer schema left by a later release, then a rollback) deletes and recreates it.
  */
+// biome-ignore lint/style/noRestrictedGlobals: the default of a factory parameter: a shell passes its own IndexedDB
 export async function openHeaderStore(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<HeaderStore | null> {
   if (!factory) { console.warn("[headerstore] IndexedDB unavailable; running without a header cache"); return null; }
   try {

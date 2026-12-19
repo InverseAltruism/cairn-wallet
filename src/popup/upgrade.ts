@@ -1,19 +1,17 @@
 // The upgrade's page: draws upgrade-view.ts for the state of upgrade-flow.ts and binds the clicks. It holds the words only
 // while they are on the screen, and wipes them when the page is left, hidden behind a lock or closed.
-import { extensionCall } from "./popup-outcome.js";
+import { chrome, workerCall } from "./worker-call.js";
 import { listText, viewOf } from "./upgrade-view.js";
 import { UpgradeFlow, type Step } from "./upgrade-flow.js";
 import { seedGridHtml } from "./seedgrid.js";
 import { lineOf } from "./sentences.js";
 import type { CairnThemeApi } from "../vendor/cairn-ui/theme.js";
 
-const chrome: any = (globalThis as any).chrome;
-const call = (method: string, ...args: unknown[]): Promise<any> => extensionCall(chrome, method, ...args);
 const root = document.getElementById("u")!;
 const STATES_EVERY_MS = 30_000;
 let shown: Step | null = null, typed = "";
 
-const flow = new UpgradeFlow(call, paint, location.hash === "#keep");
+const flow = new UpgradeFlow(workerCall, paint, location.hash === "#keep");
 
 function paint(): void {
   const s = flow.s, next = s.step !== shown, area = root.querySelector<HTMLTextAreaElement>("#u-copy");
@@ -49,7 +47,7 @@ function reveal(b: HTMLElement, digest: string, shown?: (words: string) => void)
   form.onsubmit = async (e) => {
     e.preventDefault();
     try {
-      const words: string = await call("showWords", pw.value, digest);
+      const words: string = await workerCall("showWords", pw.value, digest);
       if (shown) return shown(words);
       const grid = document.createElement("div");
       grid.className = "seed-grid u-words"; grid.innerHTML = seedGridHtml(words); err.remove(); form.replaceWith(grid);

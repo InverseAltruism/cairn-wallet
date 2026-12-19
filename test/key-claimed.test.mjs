@@ -7,7 +7,7 @@
 //   (2) it clears when a second machine disagrees (A2 names no key: a dispute), or when the wallet's own headers do not
 //       show the record where A1 says it is mined.
 //   (3) both machines name the other key: "elsewhere" (whose line under the balance the list of key records gives,
-//       test/keyrecords.test.mjs), no soft line.
+//       test/keyrecordlist.test.mjs), no soft line.
 // Mutations (each red): MUTATE_KIND_CLAIMED (back to "unread") -> 1; MUTATE_CLAIM_PROVEN (the headers not asked) -> 2.
 // Run: npx tsx test/key-claimed.test.mjs   (offline)
 // routes the second host itself
