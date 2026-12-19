@@ -38,6 +38,9 @@
   imported ones among them, in the network's public list. It says when it could not check everything, and goes on later.
 - The private key of an upgraded account is shown, and entered, as one line: the key, `@`, the address, which the node's own
   program takes too. A key that was cut short, or that is not the account's, is pointed out before it is added.
+- Where the wallet's 24 words were typed in at a restore, the upgrade's answer says that the user chooses between those
+  words and new ones, and the wallet makes new words on request also while it has 24: shown, entered again in full,
+  then its own, the typed ones kept as old. Core only: the screen that asks comes later.
 - What the wallet knows about new keys is kept sealed in two places, one of them written through to the disk at once, so a
   power cut takes none of it. Accounts are switched, renamed, shown and removed by their address.
 - The signer signs a transaction whose locktime is not 0 only when it is exactly the wallet's own key record, and a key
