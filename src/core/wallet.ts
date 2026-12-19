@@ -448,7 +448,21 @@ export class Wallet {
   // ── the vault, its session and its accounts: vault.ts ──────────────────────
   create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> { return this.vault.create(password); }
   restore(mnemonic: string, password: string): Promise<{ addr: string }> { return this.vault.restore(mnemonic, password); }
-  importKey(priv: string, password: string): Promise<{ addr: string }> { return this.vault.importKey(priv, password); }
+  /** A first run with a private key: an old one as before (64 characters); the new key of an upgraded account
+   *  (`96@address`, or 96 alone with the address from the list or `more.addr`) is checked with the network as an entered
+   *  key is (enterkey.ts) and makes a wallet of its own (vault.ts importNewKey); what has to be answered first comes back
+   *  in `entered`, nothing made. */
+  async importKey(priv: string, password: string, more: { addr?: string; anyway?: boolean } = {}): Promise<{ addr: string; entered?: Entered } | { addr: null; entered: Entered }> {
+    const f = readForm(String(priv));
+    if (f.kind !== "new") return this.vault.importKey(priv, password); // MUTATE_FIRST_RUN_NEW
+    const net = this.searches.netNow();
+    const entered = await enterKey(f, { addr: more?.addr, anyway: more?.anyway === true }, {
+      named: (a) => this.keyNamed(a), used: (a) => wasUsed(a, net), records: () => wholeList(net),
+      importOld: () => Promise.reject(new Error("a new private key alone has no old key")),
+      addNew: (a, secret) => this.vault.importNewKey(password, a, secret),
+    });
+    return entered.ok ? { addr: entered.addr, entered } : { addr: null, entered };
+  }
   unlock(password: string): Promise<{ addr: string }> { return this.vault.unlock(password); }
   lock(): Promise<void> { return this.vault.lock(); }
   accounts(): PubAcct[] { return this.vault.accounts(); }

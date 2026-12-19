@@ -172,7 +172,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   in at a restore of this release and the explorer's machines say it was never used. Used or not (its history here, or
   `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock, only where the answer can hide it, and kept
   in memory; a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
-  account is always one the list shows, and a spend under way signs only for a listed account (`listedAcct`).
+  account is always one the list shows, and a spend under way signs only for a listed account (`listedAcct`). A first
+  run with the new private key of an upgraded account (`Wallet.importKey` with `96@address` or 96 alone, checked as an
+  entered key is, `enterkey.ts`; `importNewKey`) makes a wallet as "Create" does, its words' first account kept and
+  hidden, with the key's account open; its second document is written, to every copy and read back, before the vault.
 - `walletkeys.ts`, `keycopies.ts`, `strictstore.ts`: the second sealed document, `walletKeys`, under the vault's key and
   salt: the phrases the wallet has known, the origin of every account, the new keys that came in as a private key, and the
   accounts with a new key only. Version 1 is kept for good from 0.4.1: it also reads, joins and carries through every

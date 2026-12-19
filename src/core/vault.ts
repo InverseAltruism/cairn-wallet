@@ -314,21 +314,29 @@ export class AccountVault {
   // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). Failing to
   // note that does not stop the new wallet.
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
-    const next: Open = { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr };
+    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr }, false);
+    if (phrase) try {
+      await this.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(phrase.words)]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [digestOf(phrase.words)]: false } }) } }, out: undefined }));
+    } catch (e) { console.warn("[wallet] where the words come from was not noted:", e); }
+  }
+
+  /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document goes to
+   *  every copy, each read back, before the vault is written, and a failure there leaves no wallet: for a wallet whose
+   *  open account only that document holds. */
+  private async storeFresh(password: string, next: Open, keysFirst: boolean): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
       if (await this.store.get("vault")) throw new Error("wallet already exists"); // made in another window meanwhile
+      this.copies.forget();
+      if (keysFirst) await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, true); // MUTATE_KEYS_FIRST
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
       this.vaultIdNow = vault.salt;
-      this.state = next; this.copies.forget();
+      this.state = next;
       this.wiped = false;
     });
     this.touch();
     await this.persistSession(); // a freshly created/restored wallet is unlocked → persist the session
-    if (phrase) try {
-      await this.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(phrase.words)]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [digestOf(phrase.words)]: false } }) } }, out: undefined }));
-    } catch (e) { console.warn("[wallet] where the words come from was not noted:", e); }
   }
 
   // ── vault lifecycle ────────────────────────────────────────────────────────
@@ -360,6 +368,19 @@ export class AccountVault {
     const a = this.acct(priv, "Account 1", { imported: true }); // fromPriv validates
     await this.sealFresh(password, a, null);
     return { addr: a.addr };
+  }
+
+  /** A first run with the new private key of an upgraded account (design section 7): a wallet as "Create" makes it, 24 new
+   *  words whose first account is kept in the vault and left off the list, and beside it the account of the key, with a
+   *  new key only, open. The key is in the second document before any vault names the wallet. Whoever calls has checked
+   *  the key against the network (enterkey.ts). */
+  async importNewKey(password: string, addr: string, secret: string): Promise<{ addr: string }> {
+    if (await this.store.get("vault")) throw new Error("wallet already exists");
+    const words = newMnemonic(), first = this.hdAcct(words, 0, "Account 2"), k = addr.toLowerCase(), f = first.addr.toLowerCase();
+    const keys: WalletKeys = { ...emptyKeys(), phrases: { [digestOf(words)]: { words, made: true, at: Date.now(), mark: "unchecked", next: 1 } }, secrets: { [k]: [secret] }, accounts: { [k]: { label: "Account 1" } }, hidden: { [f]: true } };
+    await this.storeFresh(password, { mnemonic: words, nextIndex: 1, accts: [first, { addr: k, label: "Account 1", privkey: null }], open: k, keys }, true);
+    this.used.set(f, false); // words made this moment: nothing was ever sent to their first account
+    return { addr: k };
   }
 
   // Brute-force throttle for the password-gated paths (unlock / exportKey / exportMnemonic). PBKDF2-600k

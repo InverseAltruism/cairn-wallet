@@ -18,7 +18,7 @@ const { check, done } = checker("the popup's methods, one table for the worker a
 // The cases of background.ts runPopupMethod at f134a0a, as each routed: "w.x(0,1)" the Wallet's method with those
 // arguments by place, "=1" the argument at 1 compared with true, "origin" the worker's own origin; "host.x" the worker.
 const WORKER_AT_BASE = {
-  status: "w.status()", create: "w.create(0)", restore: "w.restore(0,1)", import: "w.importKey(0,1)", unlock: "w.unlock(0)", lock: "host.lock()",
+  status: "w.status()", create: "w.create(0)", restore: "w.restore(0,1)", import: "w.importKey(0,1,2)", unlock: "w.unlock(0)", lock: "host.lock()",
   addAccount: "w.addAccount(0)", importAccount: "w.importAccount(0,1)", switchAccount: "host.switchAccount(0)", renameAccount: "w.renameAccount(0,1)",
   removeAccount: "w.removeAccount(0,1)", balance: "w.balance(0)", csdMarket: "w.csdMarket()", prewarmSpv: "w.syncSpv()", hostsOff: "w.hostsOff()",
   epoch: "w.epoch()", tip: "w.tip()", tipVia: "w.tipVia()", defaultsNotice: "host.defaultsNotice()", tipFloor: "w.tipFloor()", send: "w.send(0,1,2,3,4)",
