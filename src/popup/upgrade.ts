@@ -96,7 +96,10 @@ root.addEventListener("submit", (e) => {
 });
 // A lock from the popup or by the clock: nothing secret stays on this page.
 chrome?.storage?.session?.onChanged?.addListener?.((c: Record<string, { newValue?: unknown }>) => { if ("session" in c && c.session?.newValue === undefined && flow.s.step !== "run") flow.toLocked(); });
-window.addEventListener("pagehide", () => { root.replaceChildren(); typed = ""; });
+// Left, the page holds no words, also in its state: the browser may hold it for back and forward, and it is drawn
+// again from the state when it is shown, with no words.
+window.addEventListener("pagehide", () => { root.replaceChildren(); typed = ""; flow.s.words = null; }); // MUTATE_WORDS_KEPT_HIDDEN
+window.addEventListener("pageshow", (e) => { if (e.persisted) paint(); });
 // Not while words, or the password form that shows them, are on the page: the redraw would take them away.
 const revealing = (): boolean => root.querySelector(".u-words, form:not([data-act])") !== null;
 setInterval(() => { if (!document.hidden) void flow.refresh(revealing); }, STATES_EVERY_MS); // MUTATE_REFRESH_KEEPS
