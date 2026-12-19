@@ -7,6 +7,7 @@
 // unit-tested in Node against the same code path).
 import { bytesToHex, hexToBytes, randomBytes, utf8ToBytes } from "@noble/hashes/utils";
 
+// biome-ignore lint/style/noRestrictedGlobals: WebCrypto is the platform's, the same in every shell this core runs in
 const SUBTLE = (globalThis.crypto as Crypto).subtle;
 const PBKDF2_ITERS = 600_000;
 // Minimum password length for a NEW vault (create / restore / import). The KDF (600k PBKDF2) raises

@@ -821,6 +821,7 @@ const concatBytes = (parts: Uint8Array[]): Uint8Array => {
 const wakes: (() => void)[] = [];
 let wakeChannel: MessageChannel | null = null;
 export const yieldTask = (): Promise<void> => new Promise<void>((r) => {
+  // biome-ignore lint/style/noRestrictedGlobals: a feature test for setImmediate; the timer is the fallback
   const immediate = (globalThis as { setImmediate?: (f: () => void) => unknown }).setImmediate;
   if (immediate) { immediate(r); return; }
   if (!wakeChannel) {
@@ -1758,6 +1759,7 @@ async function restoreSpvSource(opts: LiveSpvOpts, store: HeaderStore | null): P
   opts.signal?.addEventListener("abort", () => { clearOff(); failAbove(dropped()); }, { once: true }); // MUTATE_DROP_REJECTS
   // No background run offline, with Save-Data on, or within BACKGROUND_GAP_MS of the last one.
   function background(): void {
+    // biome-ignore lint/style/noRestrictedGlobals: onLine and saveData only make the background sync wait; no navigator means no wait
     const nav = globalThis.navigator as { onLine?: boolean; connection?: { saveData?: boolean } } | undefined;
     if (!live() || nav?.onLine === false || nav?.connection?.saveData === true) return;
     const now = Date.now();

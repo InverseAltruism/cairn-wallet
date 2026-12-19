@@ -23,7 +23,7 @@ cairn-substrate.com, and audience-bound Sign in with CSD (SIWC).
 ```bash
 npm ci                        # CI uses --ignore-scripts
 npm run typecheck
-npm run lint                  # Biome, four rules only (biome.json; test/lint-config.test.mjs)
+npm run lint                  # Biome, four rules, and in src/core no host object (biome.json; test/lint-config.test.mjs, test/core-host-globals.test.mjs)
 npm run check:dashes-paths    # em dashes in docs, sibling-checkout reads in code
 npm test                      # test/run.mjs, sequential and offline; one file: npx tsx test/<file>
 npm run build                 # tripwires run here -> dist/ (load it unpacked at chrome://extensions)
