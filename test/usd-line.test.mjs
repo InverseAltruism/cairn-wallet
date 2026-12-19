@@ -76,7 +76,7 @@ check("wallet.ts uses it only in its csdMarket read", (wallet.match(/\bcsdMarket
 const bg = read("src/background.ts");
 const dapp = /const DAPP_METHODS = new Set\(\[([^\]]*)\]\)/.exec(bg)?.[1] ?? "";
 check("csdMarket is not a dApp method", dapp.length > 0 && !dapp.includes('"csdMarket"'));
-check("csdMarket is a read-only popup method (it does not extend the idle lock)", /const READ_ONLY_METHODS = new Set\(\[[^\]]*"csdMarket"/.test(bg) && bg.includes('case "csdMarket": return wallet.csdMarket();'));
+check("csdMarket is a read-only popup method (it does not extend the idle lock)", /const READ_ONLY_METHODS = new Set\(\[[^\]]*"csdMarket"/.test(bg) && /\bcsdMarket: \(c: PopupContext\) => c\.w\.csdMarket\(\)/.test(readFileSync(new URL("../src/popup-methods.ts", import.meta.url), "utf8")));
 check("the market read fetches no host of its own (it reads the configured Cairn API)", !/["'`]https?:/.test(read("src/core/market.ts")) && read("src/core/market.ts").includes("${apiBase.replace("));
 
 done("usd-line");
