@@ -1,34 +1,46 @@
 // Finding the accounts a set of words opens: those the words make by number (the old way), until 20 in a row were never
 // used, and those that were upgraded with them, in the network's whole list of key records. The list is read from both
 // of Cairn's machines without naming an address; a record of this wallet carries a marker in its fee (recordtag.ts), so
-// its own are tried first and found at once; every other record is tried behind them. What is found is proven by its key;
-// "nothing there" counts only while both machines answered at the height of the wallet's own headers.
-// Design: cairn docs/Plans/97-evidence/upgrade-design.md, section 6.
+// its own are tried first and found at once; every other record is tried behind them, from the place an earlier search
+// of these words reached. A record the words fit is then asked about by its address. What is found is proven by its key;
+// "nothing there" counts only while both machines answered, agreed row for row, and stood near the chain's height as the
+// wallet's own headers, synced for the search, give it. An account by its address alone needs one node, any node.
+// Design: cairn docs/Plans/97-evidence/upgrade-design.md, sections 1 and 6.
 import type { NetFetch } from "./net.js";
+import type { Store } from "./storage.js";
+import type { Named } from "./enterkey.js";
 import { foregroundFetch } from "./netgate.js";
 import { deriveAccount, seedOf } from "./account.js";
-import { readRecordList, type ListedRecord } from "./keyrecordlist.js";
+import { LIST_MARGIN, readRecordList, type ListedRecord } from "./keyrecordlist.js";
 import { readJson } from "./machines.js";
-import { commitmentOf, keyOfPhrase } from "./newkeys.js";
+import { commitmentOf, keyOfPhrase, KEY_GENERATIONS } from "./newkeys.js";
 import { carriesTag, tagKeyOf, tagOf } from "./recordtag.js";
 import { EXPLORER_PATH, type Host } from "./sources.js";
+import { epochOf, keyRecordExpiry } from "../vendor/cairnx-spv.js";
 
 /** So many numbers in a row that were never used end the search by number. */
 export const GAP = 20;
-/** The most numbers asked for. */
-const NUMBERS_MAX = 1_000;
-/** How far below the wallet's own verified tip a machine's answer may stand and still say "nothing there". */
+/** The most numbers one search asks for, from its first; past them it says so, and [Look further] goes on. */
+export const NUMBERS_MAX = 1_000;
+/** How far below the chain's height a machine's answer may stand and still say "nothing there". */
 const NEAR = 10;
+/** The newest verified header made longer ago than this, by the computer's clock, is a chain not seen to its end. */
+export const STALE_MS = 3 * 3_600_000;
 
 /** An account the words open: `index` the number its old key has under them, null when only its new key comes from them;
- *  `key`: the new key the network holds for it and the words make, null for an account that was not upgraded. */
+ *  `key`: the new key the network holds for it and the words make, null for an account that was not upgraded and for one
+ *  whose key was not checked. */
 export type Found = { addr: string; index: number | null; key: string | null };
-/** Why a search is not complete: a machine did not answer, or stands behind the wallet's own headers (or they are not
- *  read); there is no list with a node on this computer as the server; it was stopped. */
-export type Incomplete = "servers" | "behind" | "local" | "stopped";
-/** `again`: accounts upgraded with these words and since then with others. */
-export type SearchResult = { found: Found[]; again: string[]; why: Incomplete | null };
-/** Where a running search stands: the numbers asked, then the records tried of all there are. */
+/** Why a search is not complete: a machine did not answer, the two named a record differently, or one alone answered
+ *  for an account the words fit ("servers"); a machine stands behind the chain or the chain was not seen to its end
+ *  ("behind"); there is no list with a node on this computer as the server ("local"); it was stopped; it asked its most
+ *  numbers before 20 in a row were never used ("numbers"); two machines name no key for a record of these words that can
+ *  still be mined ("waiting"). */
+export type Incomplete = "servers" | "behind" | "local" | "stopped" | "numbers" | "waiting";
+/** `again`: accounts upgraded with these words and since then with others, as two machines name it. `unchecked`: accounts
+ *  added on one machine's word. `reached`: the first number not asked, where [Look further] goes on. */
+export type SearchResult = { found: Found[]; again: string[]; unchecked: string[]; why: Incomplete | null; reached: number };
+/** Where a running search stands: the numbers asked, then the records tried of all there are to try. */
 export type Progress = { step: "numbers" | "records"; done: number; of: number | null; found: number };
 
 export interface SearchIo {
@@ -38,28 +50,47 @@ export interface SearchIo {
   paid?(addr: string): Promise<boolean | undefined>;
   /** K, the height from which key records count. */
   k: number;
-  /** The light client's verified tip, null when none is held. */
+  /** The chain's height: the wallet's verified tip once its headers are synced to the server's, or the higher tip the
+   *  server answers; null when neither is known. Asked when the search starts, awaited when it judges. */
   tip(): Promise<number | null>;
-  /** The key the network names for an address now: null for none, undefined when it was not read. */
-  keyNow(addr: string): Promise<string | null | undefined>;
+  /** How long ago the newest verified header was made, by the computer's clock, in milliseconds; null: not known. */
+  age?(): number | null;
+  /** The key the network names for an address now, and whether two machines (or a node on this computer) name it. */
+  keyNow(addr: string): Promise<Named>;
+  /** The wallet's own headers show the transaction in the block at this height. */
+  proven?(txid: string, height: number): Promise<boolean>;
   /** An account was found; the search goes on once it is stored. */
   hit(f: Found): Promise<void>;
   progress?(p: Progress): void;
   signal: AbortSignal;
   fetchImpl?: NetFetch;
+  /** The number the search by number starts at; 0 when absent. */
+  from?: number;
+  /** The height through which every record without the words' marker was tried by an earlier search and left nothing
+   *  open: such records are tried again only above it, less LIST_MARGIN. */
+  place?: number | null;
+  /** The place has grown to `height`. */
+  placed?(height: number): void;
 }
 
 /** What a question about one address or the whole list needs. */
 export type ListNet = Pick<SearchIo, "hosts" | "k" | "paid" | "fetchImpl">;
-/** The records of every machine that gave its list to the end, and how far each has read: null for one that did not. */
-async function readLists(net: ListNet, signal?: AbortSignal): Promise<{ records: ListedRecord[]; ends: (number | null)[] }> {
-  const all = new Map<string, ListedRecord>();
+const sameRow = (a: ListedRecord, b: ListedRecord) => a.addr === b.addr && a.commitment === b.commitment && a.height === b.height && a.pos === b.pos && a.fee === b.fee;
+/** The records of every machine that gave its list to the end, joined by the whole row: where two name one transaction
+ *  differently, both rows are kept and `split` says so. `ends`: how far each has read, null for one that did not. */
+async function readLists(net: ListNet, signal?: AbortSignal): Promise<{ records: ListedRecord[]; ends: (number | null)[]; split: boolean }> {
+  const all = new Map<string, ListedRecord[]>();
+  let split = false;
   const ends = await Promise.all(net.hosts.map(async (h) => {
     const rows: ListedRecord[] = [], end = await readRecordList(h, net.k, (r) => { rows.push(r); }, net.fetchImpl, signal);
-    if (end !== null) for (const r of rows) all.set(r.txid, r);
+    if (end !== null) for (const r of rows) {
+      const had = all.get(r.txid);
+      if (!had) all.set(r.txid, [r]);
+      else if (!had.some((x) => sameRow(x, r))) { had.push(r); split = true; } // MUTATE_ROW_BY_TXID
+    }
     return end;
   }));
-  return { records: [...all.values()], ends };
+  return { records: [...all.values()].flat(), ends, split };
 }
 /** The whole list as both machines have it together, null when neither gave it to its end. */
 export async function wholeList(net: ListNet, signal?: AbortSignal): Promise<ListedRecord[] | null> {
@@ -81,23 +112,30 @@ const usedOf = (addr: string) => (body: unknown): { used: boolean } | null => {
   const b = body as { address?: unknown; chain_stats?: { tx_count?: unknown } } | null, n = b?.chain_stats?.tx_count;
   return typeof b?.address === "string" && b.address.toLowerCase() === addr && typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? { used: n > 0 } : null;
 };
+const byPlace = (a: ListedRecord, b: ListedRecord) => a.height - b.height || a.pos - b.pos;
 
 export async function findAccounts(words: string, io: SearchIo): Promise<SearchResult> {
-  const found = new Map<string, Found>(), again = new Set<string>();
-  let why: Incomplete | null = io.hosts.length ? null : "local";
+  const found = new Map<string, Found>(), again = new Set<string>(), unchecked = new Set<string>(), waits: number[] = [];
+  const from = io.from ?? 0;
+  let why: Incomplete | null = io.hosts.length ? null : "local", reached = from;
   const worse = (w: Incomplete) => { why ??= w; };
-  const result = (): SearchResult => ({ found: [...found.values()], again: [...again], why: io.signal.aborted ? "stopped" : why });
-  // Two machines that stand still together look like an empty wallet: the wallet's own headers say where the chain is.
+  const result = (): SearchResult => ({ found: [...found.values()], again: [...again], unchecked: [...unchecked], why: io.signal.aborted ? "stopped" : why, reached }); // MUTATE_STOPPED_DONE
+  const keep = async (f: Found) => { found.set(f.addr, f); await io.hit(f); };
+  // The chain's height is asked now, since its headers may take a while to sync, and awaited when the search judges.
+  const height = io.tip().catch(() => null);
+  // Two machines that stand still together look like an empty wallet: the chain's height says where it is.
   const done = async (): Promise<SearchResult> => {
-    const at = tip ?? (await io.tip());
-    if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at - NEAR))) worse("behind"); // MUTATE_STANDING_STILL
+    const at = (await height) ?? (await io.tip().catch(() => null));
+    if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at - NEAR) || (io.age?.() ?? 0) > STALE_MS)) worse("behind"); // MUTATE_STANDING_STILL
+    // A record of these words that two machines name no key for can still enter a block until its latest expiry.
+    if (waits.length && (at === null || waits.some((x) => epochOf(at + 1) <= x))) worse("waiting"); // MUTATE_WAIT_EXPIRY
     return result();
   };
 
   // Both lists first: they also say how far each machine has read.
-  const tip = await io.tip(), { records, ends } = await readLists(io, io.signal);
+  const { records, ends, split } = await readLists(io, io.signal);
   if (io.signal.aborted) return result();
-  if (ends.some((e) => e === null)) worse("servers");
+  if (ends.some((e) => e === null) || split) worse("servers"); // MUTATE_LIST_ENDS
   const listed = new Set(records.map((r) => r.addr));
 
   // By number. One machine's "used" is enough; "never used" takes the word of both.
@@ -107,81 +145,145 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
     if (used === undefined) worse("servers");
     return used === true;
   };
-  for (let next = 0, last = -1; next - last <= GAP && next < NUMBERS_MAX;) {
-    const batch = Array.from({ length: Math.min(GAP / 2, last + GAP + 1 - next) }, (_, i) => next + i);
+  let next = from, last = from - 1;
+  while (next - last <= GAP && next < from + NUMBERS_MAX) {
+    const batch = Array.from({ length: Math.min(GAP / 2, last + GAP + 1 - next, from + NUMBERS_MAX - next) }, (_, i) => next + i);
     const addrs: string[] = [];
     for (const i of batch) { addrs.push(deriveAccount(words, i).addr.toLowerCase()); await turn(); }
     const used = await Promise.all(addrs.map(ask));
     if (io.signal.aborted) return result();
-    for (const [j, i] of batch.entries()) if (used[j]) {
-      last = i;
-      const f: Found = { addr: addrs[j]!, index: i, key: null };
-      found.set(f.addr, f); await io.hit(f);
-    }
-    next += batch.length;
-    io.progress?.({ step: "numbers", done: next, of: null, found: found.size });
+    for (const [j, i] of batch.entries()) if (used[j]) { last = i; await keep({ addr: addrs[j]!, index: i, key: null }); }
+    next += batch.length; reached = next;
+    io.progress?.({ step: "numbers", done: next - from, of: null, found: found.size });
   }
+  if (next - last <= GAP) worse("numbers"); // MUTATE_NUMBERS_SILENT
 
-  // By the list: the records whose fee carries the words' marker for their address, then every other one.
+  // By the list: the records whose fee carries the words' marker for their address, then every other one above the place.
   const seed = seedOf(words), tagKey = tagKeyOf(seed); seed.fill(0);
   const own: ListedRecord[] = [], rest: ListedRecord[] = [];
-  for (const r of records) (r.fee !== null && carriesTag(r.fee, tagOf(tagKey, r.addr)) ? own : rest).push(r);
+  const floor = io.place == null ? -1 : io.place - LIST_MARGIN;
+  for (const r of records) {
+    if (r.fee !== null && carriesTag(r.fee, tagOf(tagKey, r.addr))) own.push(r);
+    else if (r.height > floor) rest.push(r); // MUTATE_PLACE_IGNORED
+  }
   tagKey.fill(0);
+  rest.sort(byPlace);
+  // The place grows past a height once every record at or below it was tried and left nothing open; only over lists
+  // both machines gave whole and alike.
+  const placing = !split && ends.length > 0 && ends.every((e) => e !== null);
+  let place = io.place ?? null, held = false, below: number | null = null;
+  const advance = (to: number) => { if (placing && !held && (place === null || to > place)) { place = to; io.placed?.(to); } };
   let tried = 0;
   for (const r of [...own, ...rest]) {
     await turn();
     if (io.signal.aborted) return result();
+    const isRest = tried >= own.length;
+    if (isRest && below !== null && r.height > below) advance(below);
     const key = keyOfPhrase(words, r.addr, 0), hit = commitmentOf(key.publicKey) === r.commitment;
     key.secretKey.fill(0);
     tried++;
-    if (hit && !found.get(r.addr)?.key) {
-      const now = await io.keyNow(r.addr);
-      if (io.signal.aborted) return result();
-      // A record counts as found only when the network names its key for the address now: a later record of an address
-      // that has one binds nothing, and a key not read is no answer (the search then says it could not check all).
-      if (now === undefined) worse("servers"); // MUTATE_UNREAD_FOUND
-      else if (now !== r.commitment) { if (now !== null) again.add(r.addr); } // MUTATE_LATER_KEY
-      else {
-        const f: Found = { addr: r.addr, index: found.get(r.addr)?.index ?? null, key: r.commitment };
-        found.set(f.addr, f); again.delete(f.addr); await io.hit(f);
-      }
-    }
-    if (hit || tried === own.length || tried % 8 === 0) io.progress?.({ step: "records", done: tried, of: records.length, found: found.size });
+    const open = hit && !found.get(r.addr)?.key ? await settle(r) : false;
+    if (io.signal.aborted) return result();
+    if (isRest) { if (open) held = true; below = r.height; }
+    if (hit || tried === own.length || tried === own.length + rest.length || tried % 8 === 0) io.progress?.({ step: "records", done: tried, of: own.length + rest.length, found: found.size });
   }
+  const end = Math.min(...ends.map((e) => e ?? 0));
+  if (placing && end > 0) advance(end);
   return done();
+
+  /** A record these words fit: added as the key the network names for its address allows. True when it leaves the search
+   *  open. A record counts as found only when the network names its key for the address now: a later record of an
+   *  address that has one binds nothing. */
+  async function settle(r: ListedRecord): Promise<boolean> {
+    const now = await io.keyNow(r.addr), index = found.get(r.addr)?.index ?? null;
+    if (io.signal.aborted) return true;
+    if (now.commitment === undefined) { worse("servers"); return true; } // MUTATE_UNREAD_FOUND
+    // One machine's answer, a key or none, is checked by two machines or by the wallet's own headers; unchecked, the
+    // account is added all the same and the search stays open.
+    const checked = now.backed || (now.commitment === r.commitment && (await io.proven?.(r.txid, r.height)) === true);
+    if (!checked) { // MUTATE_ONE_MACHINE_DECIDES
+      unchecked.add(r.addr); worse("servers");
+      await keep({ addr: r.addr, index, key: null });
+      return true;
+    }
+    if (now.commitment === r.commitment) {
+      unchecked.delete(r.addr); again.delete(r.addr);
+      await keep({ addr: r.addr, index, key: r.commitment });
+      return false;
+    }
+    if (now.commitment !== null) { again.add(r.addr); return false; } // MUTATE_LATER_KEY
+    // Two machines name no key: the record is not mined, or was taken back; the words do not open the account now.
+    waits.push(keyRecordExpiry(r.height));
+    return true;
+  }
 }
 
-/** A search as the screens see it: `why` null once it finished and found all there is to find. */
-export type SearchState = { digest: string; running: boolean; progress: Progress | null; found: string[]; again: string[]; why: Incomplete | null };
+/** What an address entered for words came to: added (`checked`: two machines or a node on this computer name its key),
+ *  or why not: two machines name a key these words do not make ("other"), the network names none ("none"), no answer
+ *  that counts or one machine alone naming another key ("unread"), not an address ("address"), stopped. */
+export type ByAddress = { ok: true; found: Found; checked: boolean } | { ok: false; why: "other" | "none" | "unread" | "address" | "stopped" };
+/** The account at `address`, when its new key is one these words make for it: the key the network names is asked of the
+ *  wallet's server, any node, and each of the words' generations of a key for that address is tried against it. */
+export async function findByAddress(words: string, address: string, io: Pick<SearchIo, "keyNow"> & { signal?: AbortSignal }): Promise<ByAddress> {
+  if (!/^0x[0-9a-f]{40}$/i.test(address.trim())) return { ok: false, why: "address" };
+  const addr = address.trim().toLowerCase(), now = await io.keyNow(addr);
+  if (io.signal?.aborted) return { ok: false, why: "stopped" };
+  if (now.commitment === undefined) return { ok: false, why: "unread" };
+  if (now.commitment === null) return { ok: false, why: "none" };
+  for (let g = 0; g < KEY_GENERATIONS; g++) {
+    if (g > 0) await turn();
+    if (io.signal?.aborted) return { ok: false, why: "stopped" };
+    const key = keyOfPhrase(words, addr, g), is = commitmentOf(key.publicKey);
+    key.secretKey.fill(0);
+    // `key` is kept with the generation the upgrade makes; another one is found by the signer's own search.
+    if (is === now.commitment) return { ok: true, found: { addr, index: null, key: now.backed && g === 0 ? is : null }, checked: now.backed }; // MUTATE_BY_ADDRESS_TRIES
+  }
+  return { ok: false, why: now.backed ? "other" : "unread" };
+}
+
+/** A search as the screens see it: `why` null once it finished and found all there is to find; `from` the number it
+ *  started at. */
+export type SearchState = { digest: string; running: boolean; progress: Progress | null; found: string[]; again: string[]; unchecked: string[]; why: Incomplete | null; from: number; reached: number };
+/** Where each phrase's search has reached in the list, by the phrase's digest: outside the sealed document, since a digest
+ *  and a height are no secret. */
+export const SEARCH_PLACES_KEY = "searchPlaces";
 export interface SearchesIo {
   words(digest: string): string | null;
   add(digest: string, f: Found): Promise<unknown>;
   finished(digest: string): Promise<void>;
   /** What a search needs of the network now; aborted by a lock, a reset or a change of server. */
-  net(): Omit<SearchIo, "hit" | "progress" | "signal"> & { stop: AbortSignal };
+  net(): Omit<SearchIo, "hit" | "progress" | "signal" | "from" | "place" | "placed"> & { stop: AbortSignal };
+  /** Where the places are kept; none: a search starts at the list's first record each time. */
+  store?(): Store;
 }
-/** The searches of one wallet, one at a time. What is found is stored at once, so a search that is cut short has lost
- *  nothing but its place. */
+/** The searches of one wallet, one at a time. What is found is stored at once and the place as it grows, so a search that
+ *  is cut short loses only the records it was trying. */
 export class Searches {
   private now: { state: SearchState; stop: AbortController; run: Promise<void> } | null = null;
+  // Bumped by clear(): a place written by a search begun before a reset is not kept.
+  private gen = 0;
+  private placeChain: Promise<unknown> = Promise.resolve();
   constructor(private readonly io: SearchesIo) {}
 
   /** The last search, running or done; null when there was none in this worker. */
   state(): SearchState | null { return this.now?.state ?? null; }
-  /** Starts the search for the accounts of these words, or goes on with the one for them that is running. */
-  start(digest: string): SearchState {
+  /** Starts the search for the accounts of these words, from the number `from` ([Look further]), or goes on with the one
+   *  for them that is running. */
+  start(digest: string, from = 0): SearchState {
     const words = this.io.words(digest);
     if (words === null) throw new Error("this wallet does not know these words");
     if (this.now?.state.running && this.now.state.digest === digest) return this.now.state;
     this.stop();
-    const net = this.io.net(), stop = new AbortController(), state: SearchState = { digest, running: true, progress: null, found: [], again: [], why: null };
+    const at = Number.isSafeInteger(from) && from > 0 ? from : 0;
+    const net = this.io.net(), stop = new AbortController(), gen = this.gen;
+    const state: SearchState = { digest, running: true, progress: null, found: [], again: [], unchecked: [], why: null, from: at, reached: at };
     net.stop.addEventListener("abort", () => stop.abort(), { once: true });
     if (net.stop.aborted) stop.abort();
-    const run = findAccounts(words, {
-      ...net, signal: stop.signal, progress: (p) => { state.progress = p; },
+    const run = this.placeOf(digest).then((place) => findAccounts(words, {
+      ...net, signal: stop.signal, from: at, place, placed: (h) => { void this.keepPlace(digest, h, gen); }, progress: (p) => { state.progress = p; },
       hit: async (f) => { await this.io.add(digest, f); if (!state.found.includes(f.addr)) state.found.push(f.addr); },
-    }).then(async (r) => {
-      state.again = r.again; state.why = r.why;
+    })).then(async (r) => {
+      state.again = r.again; state.unchecked = r.unchecked; state.why = r.why; state.reached = r.reached;
       if (r.why === null) await this.io.finished(digest); // MUTATE_FINISHED
     }).catch((e: unknown) => { console.warn("[wallet] the search for accounts ended:", e); state.why = stop.signal.aborted ? "stopped" : "servers"; })
       .finally(() => { state.running = false; });
@@ -190,9 +292,30 @@ export class Searches {
   }
   stop(): void { this.now?.stop.abort(); }
   /** The network as a search would ask it now. */
-  netNow(): ListNet { return this.io.net(); }
+  netNow(): ReturnType<SearchesIo["net"]> { return this.io.net(); }
   /** Ends once the running search has (a test's and reset's wait). */
-  async settled(): Promise<void> { await this.now?.run; }
-  /** A reset: the search ends, and nothing of it is shown to the next wallet. */
-  async clear(): Promise<void> { this.stop(); await this.settled(); this.now = null; }
+  async settled(): Promise<void> { await this.now?.run; await this.placeChain; }
+  /** A reset: the search ends, its places are deleted, and nothing of it is shown to the next wallet. */
+  async clear(): Promise<void> {
+    this.gen++;
+    this.stop(); await this.settled(); this.now = null;
+    await this.io.store?.().del(SEARCH_PLACES_KEY);
+  }
+
+  private async placeOf(digest: string): Promise<number | null> {
+    const all = await this.io.store?.().get(SEARCH_PLACES_KEY).catch((e: unknown) => { console.warn("[wallet] the search's place not read:", e); return null; });
+    const p = all && typeof all === "object" ? (all as Record<string, unknown>)[digest] : undefined;
+    return Number.isSafeInteger(p) && (p as number) >= 0 ? (p as number) : null;
+  }
+  private keepPlace(digest: string, height: number, gen: number): Promise<void> {
+    const store = this.io.store?.();
+    if (!store) return Promise.resolve();
+    const run = this.placeChain.then(async () => {
+      if (gen !== this.gen) return;
+      const all = await store.get(SEARCH_PLACES_KEY), was = all && typeof all === "object" ? (all as Record<string, number>) : {};
+      if ((was[digest] ?? -1) < height) await store.set(SEARCH_PLACES_KEY, { ...was, [digest]: height });
+    }).catch((e: unknown) => console.warn("[wallet] the search's place not kept:", e));
+    this.placeChain = run;
+    return run;
+  }
 }

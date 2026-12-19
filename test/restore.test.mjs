@@ -16,15 +16,35 @@
 //       remembered until it has finished, over a restart; a lock stops it.
 //   (7) older words entered into a wallet of other words: their accounts come as private keys with their origin kept, the
 //       wallet's own words stay, and the next new account is still theirs; entered twice nothing is there twice.
+//   (8) one machine cannot hide an account: two machines naming one transaction differently keep both rows and leave the
+//       search open, whichever answers last; another key or no key named by one machine alone adds the account as not
+//       checked and leaves the search open, and the wallet's own headers check it; two machines that name no key for a
+//       record of these words: not added, the search open until the record can no longer be mined.
+//   (9) "complete" against the chain's height: a newest verified header hours old is "behind"; through the real Wallet,
+//       both machines standing still while the held headers are the release's checkpoint: the headers are synced first,
+//       and the search is "behind".
+//  (10) the address alone, with no list: the words' key for it found among their generations, checked or not; another
+//       key, none, no answer; [Look further] goes on from the number reached; the end at 1,000 numbers is said.
+//  (11) the place: the records without the marker tried once, again only above the place less the margin; a search cut
+//       short goes on from its place; a record left open holds the place below it; a list one machine did not give whole
+//       moves no place; reset deletes it.
+//  (12) through the real Wallet: a restore starts the search; a list one machine did not give to its end while its
+//       addresses answer is not complete; a search stopped by a change of server is not finished; entered words keep
+//       their search open until one finished; a node on this computer: no request to Cairn's machines; reset ends the
+//       search and the next wallet sees nothing of it.
 // Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND -> 3;
-// MUTATE_FINISHED -> 6;
-// MUTATE_PROVEN_WORDS -> 6.
+// MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY -> 8;
+// MUTATE_TIP_UNSYNCED (wallet.ts) -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED -> 11; MUTATE_RESTORE_NO_SEARCH
+// (wallet.ts), MUTATE_LIST_ENDS, MUTATE_STOPPED_DONE -> 12.
 // Run: npx tsx test/restore.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
-import { findAccounts, GAP } from "../src/core/restore.ts";
+import { findAccounts, findByAddress, GAP, NUMBERS_MAX, SEARCH_PLACES_KEY, STALE_MS, Searches } from "../src/core/restore.ts";
+import { LIST_MARGIN } from "../src/core/keyrecordlist.ts";
+import { epochOf, keyRecordExpiry } from "../src/vendor/cairnx-spv.js";
+import { SPV_NEWEST_HEIGHT } from "../src/core/spvnewest.ts";
 import { deriveAccount, fromPriv, seedOf } from "../src/core/account.ts";
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { tagKeyOf, tagOf, taggedFee } from "../src/core/recordtag.ts";
@@ -32,7 +52,7 @@ import { digestOf } from "../src/core/walletkeys.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
-import { A1, A2 } from "../src/core/sources.ts";
+import { A1, A2, B } from "../src/core/sources.ts";
 import { parseSigArea } from "../src/vendor/csd-slh.js";
 
 const { check, done } = checker("finding the accounts of words:");
@@ -52,6 +72,7 @@ function net(a, b) {
     const u = new URL(String(url)), m = at(u.origin), q = u.searchParams; asked.push(u.pathname + u.search);
     if (!m || m.silent) throw new TypeError("fetch failed");
     if (u.pathname === "/explorer/api/proposals") {
+      if (m.noList) return new Response("{}", { status: 503 });
       const tip = m.tip ?? TIP, hash = h32(tip), [ah, ap] = (q.get("after") ?? "0:0").split(":").map(Number), rows = m.records.filter((r) => r.height > ah || (r.height === ah && r.pos > ap)).slice(0, Number(q.get("limit")));
       return new Response(JSON.stringify({ at: { height: tip, hash }, rows, next: null }), { status: 200 });
     }
@@ -61,11 +82,13 @@ function net(a, b) {
   };
   return { fetch, asked };
 }
-/** A search over those machines. `named`: what the network names for an address, by default the newest record's key. */
+/** A search over those machines. `keyNow`: the key the network names for an address, by default the newest record's,
+ *  named by two machines unless `backed` is false. */
 async function search(words, a, b = a, over = {}) {
   const n = net(a, b), hits = [], steps = [], all = new Map(); for (const r of [...a.records, ...b.records]) all.set(r.proposer, r.payload_hash);
-  const r = await findAccounts(words, { hosts: [A1, A2], k: K, tip: async () => TIP, keyNow: async (x) => all.get(x) ?? null, hit: async (f) => { hits.push(f.addr); }, progress: (p) => steps.push(p), signal: new AbortController().signal, fetchImpl: n.fetch, ...over });
-  return { ...r, hits, steps, asked: n.asked, addresses: n.asked.filter((x) => x.includes("/address/")).length };
+  const { keyNow = async (x) => all.get(x) ?? null, backed = true, ...rest } = over;
+  const r = await findAccounts(words, { hosts: [A1, A2], k: K, tip: async () => TIP, keyNow: async (x) => ({ commitment: await keyNow(x), backed }), hit: async (f) => { hits.push(f); }, progress: (p) => steps.push(p), signal: new AbortController().signal, fetchImpl: n.fetch, ...rest });
+  return { ...r, hits: hits.map((f) => f.addr), hitsWhole: hits, steps, asked: n.asked, addresses: n.asked.filter((x) => x.includes("/address/")).length };
 }
 const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
 
@@ -105,7 +128,8 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
 {
   const used = [num(P12, 0)], full = m([], used);
   const rows = { "one is silent": [full, m([], [], { silent: true }), {}, "servers"], "one gives no addresses": [full, m([], used, { noAddress: true }), {}, "servers"], "one stands still": [full, m([], used, { tip: TIP - 400 }), {}, "behind"], "both stand still": [m([], used, { tip: TIP - 400 }), m([], used, { tip: TIP - 400 }), {}, "behind"],
-    "no headers of the wallet's own": [full, full, { tip: async () => null }, "behind"], "nothing at all": [m([], [], { silent: true }), m([], [], { silent: true }), {}, "servers"], "both a few blocks behind": [m([], used, { tip: TIP - 3 }), m([], used, { tip: TIP - 9 }), {}, null] };
+    "no headers of the wallet's own": [full, full, { tip: async () => null }, "behind"], "nothing at all": [m([], [], { silent: true }), m([], [], { silent: true }), {}, "servers"], "both a few blocks behind": [m([], used, { tip: TIP - 3 }), m([], used, { tip: TIP - 9 }), {}, null],
+    "one machine's list fails alone while its addresses answer": [full, m([], used, { noList: true }), {}, "servers"] };
   for (const [what, [a, b, over, why]] of Object.entries(rows)) {
     const r = await search(P12, a, b, over);
     check(`(4) ${what}: ${r.why ?? "complete"}, ${r.found.length} found`, r.why === why && r.found.length === (what === "nothing at all" ? 0 : 1));
@@ -119,7 +143,79 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   check(`(5) a node on this computer: the account with coins (${r.found.map((f) => f.index)}), never complete (${r.why}), Cairn's machines not asked (${r.asked.length})`, r.found.map((f) => f.index).join() === "4" && r.why === "local" && r.asked.length === 0);
 }
 
-// (6), (7)
+// (8)
+{
+  const imp = fromPriv("0x" + "42".repeat(32)).addr.toLowerCase(), ours = keyFor(W24, imp), honest = record(imp, W24), liar = { ...honest, proposer: "0x" + "e9".repeat(20) };
+  for (const [what, a, b] of [["the liar answers last", m([honest]), m([liar])], ["the liar answers first", m([liar]), m([honest])]]) {
+    const r = await search(W24, a, b);
+    check(`(8) two machines name one transaction differently, ${what}: the account found (${r.found.map((f) => f.addr.slice(0, 6))}), not complete (${r.why})`, r.found.some((f) => f.addr === imp && f.key === ours) && r.why === "servers");
+  }
+  const same = await search(W24, m([honest]), m([honest]));
+  check(`(8) honest path: both name it alike: found and complete (${same.why})`, same.found[0]?.key === ours && same.why === null);
+  const other = await search(W24, m([honest]), m([honest]), { keyNow: async () => OTHER, backed: false });
+  check(`(8) one machine alone names another key: added, not checked (${JSON.stringify(other.hitsWhole)}), the search open (${other.why})`, other.hitsWhole.length === 1 && other.hitsWhole[0].addr === imp && other.hitsWhole[0].key === null && other.unchecked.join() === imp && other.again.length === 0 && other.why === "servers");
+  const none = await search(W24, m([honest]), m([honest]), { keyNow: async () => null, backed: false });
+  check(`(8) one machine alone names no key: added, not checked, the search open (${none.why})`, none.found.map((f) => f.addr).join() === imp && none.unchecked.join() === imp && none.why === "servers");
+  const proven = []; const byHeaders = await search(W24, m([honest]), m([honest]), { backed: false, proven: async (txid, height) => { proven.push([txid, height]); return true; } });
+  check(`(8) one machine names its key and the wallet's own headers show the record: checked (${byHeaders.why})`, byHeaders.found[0]?.key === ours && byHeaders.unchecked.length === 0 && byHeaders.why === null && proven[0]?.[0] === honest.txid && proven[0]?.[1] === honest.height);
+  const notShown = await search(W24, m([honest]), m([honest]), { backed: false, proven: async () => false });
+  check(`(8) the headers do not show it: not checked (${notShown.why})`, notShown.found[0]?.key === null && notShown.unchecked.join() === imp && notShown.why === "servers");
+  const gone = await search(W24, m([honest]), m([honest]), { keyNow: async () => null });
+  check(`(8) two machines name no key for it: not added, open while it can still enter a block (${gone.why})`, gone.found.length === 0 && gone.why === "waiting");
+  let late = TIP; while (epochOf(late + 1) <= keyRecordExpiry(honest.height)) late += 500;
+  const past = await search(W24, m([honest], [], { tip: late }), m([honest], [], { tip: late }), { keyNow: async () => null, tip: async () => late });
+  check(`(8) the same once it can no longer be mined: not added, complete (${past.why})`, past.found.length === 0 && past.why === null);
+}
+// (9)
+{
+  const used = [num(P12, 0)], full = m([], used);
+  const old = await search(P12, full, full, { age: () => STALE_MS + 60_000 }), fresh = await search(P12, full, full, { age: () => 600_000 });
+  check(`(9) the newest verified header hours old: behind (${old.why}); minutes old: complete (${fresh.why})`, old.why === "behind" && fresh.why === null);
+}
+// (10)
+{
+  const imp = fromPriv("0x" + "42".repeat(32)).addr.toLowerCase(), g0 = keyFor(W24, imp), g3 = commitmentOf(keyOfPhrase(W24, imp, 3).publicKey);
+  const by = (commitment, backed = true, addr = imp) => findByAddress(W24, addr, { keyNow: async () => ({ commitment, backed }) });
+  const ok = await by(g0), later = await by(g3), one = await by(g0, false);
+  check(`(10) the words' key named by two machines: found and checked (${JSON.stringify(ok)})`, ok.ok && ok.checked && ok.found.addr === imp && ok.found.key === g0 && ok.found.index === null);
+  check("(10) a later generation of the words: found, its key left to the signer's own search", later.ok && later.checked && later.found.key === null);
+  check("(10) named by one machine alone: found, not checked", one.ok && !one.checked && one.found.key === null);
+  const answers = [await by(OTHER), await by(OTHER, false), await by(null), await by(undefined), await by(g0, true, "0x12")].map((r) => r.ok ? "ok" : r.why);
+  check(`(10) another key by two machines, by one, none, no answer, no address: ${answers}`, answers.join() === "other,unread,none,unread,address");
+  const u = [0, 21].map((i) => num(P12, i)), first = await search(P12, m([], u)), further = await search(P12, m([], u), m([], u), { from: first.reached });
+  check(`(10) accounts 1 and 22: the first search stops at the gap (${first.found.map((f) => f.index)}, reached ${first.reached}, ${first.why ?? "complete"}); [Look further] goes on from there (${further.found.map((f) => f.index)})`, first.found.map((f) => f.index).join() === "0" && first.reached === 21 && further.found.map((f) => f.index).join() === "21");
+  const every = Array.from({ length: NUMBERS_MAX / 10 }, (_, i) => num(P12, i * 10)), far = await search(P12, m([], every));
+  check(`(10) used to the end of its numbers: it says so (${far.why}), reached ${far.reached}`, far.why === "numbers" && far.reached === NUMBERS_MAX);
+}
+// (11)
+{
+  const strangers = Array.from({ length: 30 }, (_, i) => record("0x" + (0xa0 + i).toString(16).repeat(20), h32(500 + i), { height: K + 100 + i * 20 })), end = K + 100 + 29 * 20 + 5;
+  const machine = (over = {}) => m(strangers, [], { tip: end, ...over });
+  const store = memoryStore(), digest = digestOf(W24);
+  /** A search through Searches over `a` and `b`; `stopAt`: the record tried at which it is stopped. */
+  const run = async (a, b = a, { stopAt, keyNow = async () => null, backed = true, st = store } = {}) => {
+    const n = net(a, b), stop = new AbortController(), tries = [];
+    const ss = new Searches({ words: () => W24, add: async () => undefined, finished: async () => undefined, store: () => st,
+      net: () => ({ hosts: [A1, A2], k: K, tip: async () => end, keyNow: async (x) => ({ commitment: await keyNow(x), backed }), fetchImpl: n.fetch, stop: stop.signal }) });
+    const state = ss.start(digest), seen = setInterval(() => { const p = state.progress; if (p?.step === "records") { tries.push(p.done); if (stopAt && p.done >= stopAt) stop.abort(); } }, 0);
+    await ss.settled(); clearInterval(seen);
+    return { state, of: state.progress?.of ?? 0, place: (await st.get(SEARCH_PLACES_KEY))?.[digest], ss };
+  };
+  const one = await run(machine()), two = await run(machine());
+  check(`(11) the first search tries every record (${one.of}) and keeps the list's end as its place (${one.place}); the next tries those above it less the margin (${two.of})`, one.of === 30 && one.place === end && two.of === strangers.filter((r) => r.height > end - LIST_MARGIN).length && two.of < 30);
+  const cutStore = memoryStore(), cut = await run(machine(), machine(), { stopAt: 16, st: cutStore }), on = await run(machine(), machine(), { st: cutStore });
+  check(`(11) cut short (${cut.state.why}) at place ${cut.place}: the next search goes on from there (${on.of} of 30 tried)`, cut.state.why === "stopped" && cut.place > K && cut.place < end && on.of < 30 && on.of > 0);
+  const mine = record("0x" + "b7".repeat(20), W24, { fee: 100_000, height: K + 300 }), heldStore = memoryStore();
+  const held = await run(m([...strangers, mine], [], { tip: end }), undefined, { keyNow: async () => null, backed: false, st: heldStore });
+  check(`(11) a record of these words left open holds the place below it (${held.place})`, held.state.why === "servers" && held.place < K + 300);
+  const halfStore = memoryStore(), half = await run(machine(), m([], [], { silent: true }), { st: halfStore });
+  check(`(11) one machine did not give its list: no place (${half.place})`, half.place === undefined && half.state.why === "servers");
+  await one.ss.clear();
+  check("(11) reset deletes the places", (await store.get(SEARCH_PLACES_KEY)) == null);
+}
+
+// (6), (7): records below the stub's tip again, as the sections before (8) made them.
+txn = 0;
 const origFetch = globalThis.fetch;
 /** A wallet on stores, with the two machines and the main host's stub at once. */
 function walletOn(st, stores = { local: memoryStore(), strict: memoryStore() }) {
@@ -131,7 +227,8 @@ function walletOn(st, stores = { local: memoryStore(), strict: memoryStore() }) 
     if (u.includes("/api/rpc/key/")) { const addr = u.slice(u.lastIndexOf("/") + 1), r = st.a.records.filter((x) => x.proposer === addr).at(-1); return new Response(JSON.stringify({ ok: true, address: addr, tip_height: TIP, key_records_from: K, key: r ? { commitment: r.payload_hash, txid: r.txid, height: r.height } : null, pending: null }), { status: 200 }); }
     return s.fetch(url, init);
   };
-  const w = new Wallet(stores.local); w.vault.copies = new w.vault.copies.constructor(stores.strict, stores.local); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
+  const w = new Wallet(stores.local); w.vault.copies = new w.vault.copies.constructor(stores.strict, stores.local); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } });
+  w.nameSpvForTest = st.spv ?? { heldTip: () => TIP, prepare: async () => ({ verifiedTip: TIP, nodeTip: TIP, servedTip: TIP, tipKnown: true }) };
   return { w, s, stores };
 }
 try {
@@ -170,6 +267,33 @@ try {
     await w.enter(P12); await w.searches.settled();
     check("(7) entered twice, nothing is there twice", w.accounts().length === 4 && new Set(w.accounts().map((x) => x.addr)).size === 4);
     check("(7) words that were entered are not offered as the upgrade's", (await w.upgradeWords()).own === true && (await w.upgradeWords()).digest === digestOf(W24));
+  }
+  // (9) through the Wallet, (12)
+  {
+    const still = { a: m([], [num(W24, 0)], { tip: TIP - 400 }), spv: { heldTip: () => SPV_NEWEST_HEIGHT, prepare: async () => ({ verifiedTip: TIP, nodeTip: TIP, servedTip: TIP, tipKnown: true }) } };
+    const { w } = walletOn(still); await w.restore(W24, PW);
+    const started = w.searchState().now, running = started?.running; await w.searches.settled();
+    check(`(12) a restore starts the search for its words (${started?.digest === digestOf(W24)}, running ${running})`, started?.digest === digestOf(W24) && running === true);
+    check(`(9) both machines stand still, the held headers at the release's checkpoint (${SPV_NEWEST_HEIGHT}): synced first, behind (${w.searchState().now.why})`, w.searchState().now.why === "behind" && w.searchState().unfinished.join() === digestOf(W24));
+    const honest = walletOn({ a: m([], [num(W24, 0)]), spv: still.spv }); await honest.w.restore(W24, PW); await honest.w.searches.settled();
+    check(`(9) honest path: the machines at the synced tip: complete (${honest.w.searchState().now.why})`, honest.w.searchState().now.why === null);
+  }
+  {
+    let go; const gate = new Promise((r) => { go = r; }), st = { a: m([], [num(W24, 0)]), wait: (u) => (u.includes("/address/") ? gate : undefined) };
+    const { w } = walletOn(st); await w.restore(W24, PW); await new Promise((r) => setTimeout(r, 50)); await w.setRpc("http://127.0.0.1:8789"); go(); await w.searches.settled();
+    check(`(12) a change of server stops the search (${w.searchState().now.why}); it is not finished`, w.searchState().now.why === "stopped" && w.searchState().unfinished.join() === digestOf(W24));
+    const quiet = walletOn({ a: m([], [], { silent: true }) }); await quiet.w.create(PW); await quiet.w.enter(P12); await quiet.w.searches.settled();
+    check(`(12) words entered while no machine answers: their search stays open (${quiet.w.searchState().unfinished.length})`, quiet.w.searchState().unfinished.join() === digestOf(P12));
+    let go2; const gate2 = new Promise((r) => { go2 = r; }), r2 = walletOn({ a: m([], [num(W24, 0)]), wait: (u) => (u.includes("/address/") ? gate2 : undefined) });
+    await r2.w.restore(W24, PW); await new Promise((r) => setTimeout(r, 50)); const reset = r2.w.reset(); go2(); await reset;
+    check(`(12) reset ends the search and shows nothing of it (${JSON.stringify(r2.w.searchState().now)})`, r2.w.searchState().now === null && (await r2.w.vault.store.get(SEARCH_PLACES_KEY)) == null);
+  }
+  {
+    const LOCAL = "http://127.0.0.1:8789", { w } = walletOn({ a: m([], [num(W24, 0)]) }), inner = globalThis.fetch, asked = [];
+    globalThis.fetch = (u, i) => { asked.push(String(u)); return inner(u, i); };
+    await w.setRpc(LOCAL); await w.restore(W24, PW); await w.searches.settled(); globalThis.fetch = inner;
+    const cairn = asked.filter((u) => [A1, A2, B].some((h) => u.startsWith(h.origin)));
+    check(`(12) a node on this computer: the search asks it alone (${asked.length} requests, ${cairn.length} to Cairn's machines; ${w.searchState().now.why})`, asked.length > 0 && cairn.length === 0 && w.searchState().now.why === "local");
   }
 } finally { globalThis.fetch = origFetch; }
 done("restore");
