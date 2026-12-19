@@ -15,12 +15,18 @@
 //   (6) through the real worker (background.ts): a price the network raised, agreed to, is read and paid by every
 //       account at that price, and the sum shown is the one paid.
 //   (7) a worker that Chrome stopped and started again (a second Wallet on the first one's chrome.storage.local and
-//       .session) answers a click the first one made as the first would: the rest of a run is sent; the retry of a
-//       record no machine was heard to take is sent though the worker started after the page read the accounts; a click
-//       another tab made stale is still refused (UPGRADE_CHANGED), nothing sent.
+//       .session) answers a click the first one made as the first would: the rest of a run is sent. Main's submit
+//       answered by no machine, "Check again", the step with the sum, the worker restarted, the click: sent once.
+//       Honest: on a restarted worker the click of two names no other account to the servers at its first record, and
+//       its second record, on a worker restarted again, is sent. A tab at the same step, stale since the retry, is
+//       refused on that worker.
+//   (8) a stale tab whose click's first account was removed: tab B upgrades Main alone, the popup removes Main, tab A's
+//       click of three is refused at Main's record (UPGRADE_CHANGED), no row says it may have been sent, and nothing is
+//       sent for the two tab B left out.
 // Mutations (each red): MUTATE_CLICK_HOLDS -> 2, 4; MUTATE_ASK_AGAIN -> 1, 3; the worker's upgradeRows entry without
-// its fee -> 6; MUTATE_CHECK_ONCE (no check) -> 2, 4, 7; MUTATE_CLICK_FRESH (no fresh read) -> 7; the clicks kept in
-// memory only -> 7.
+// its fee -> 6; the click's accounts by the last read only (no fresh read of one under way) -> 7; a fresh read of every
+// account -> 7; the clicks kept in memory only -> 7; a later record not checked -> 8; MUTATE_CLICK_GONE -> 8; a removed
+// account's record throwing again (MUTATE_REMOVED_THROWS) -> 8.
 // Every wallet here takes its new words and keys from test/helpers/upgrade-keys.mjs, made before and checked against the
 // code by test/upgrade-keys.test.mjs.
 // Run: npx tsx test/upgrade-flow.test.mjs   (offline)
@@ -137,41 +143,52 @@ try {
   }
   // (7)
   {
-    /** A world on chrome.storage.local and .session as the worker has them; `on()` is the worker that answers now. */
-    const local = memoryStore(), session = memoryStore(), first = useMadeKeys(new Wallet(local, session));
-    const { main, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: first });
-    let on = first;
-    const call = async (m, ...a) => (await on[m](...a)) ?? null, restart = async () => { on = useMadeKeys(await restarted(local, session, st)); return on; };
-    const { digest, words } = await on.upgradeWords(); await on.checkWords(digest, words);
-    const run = await clickOf(on, digest, [main, bought, shop]), r1 = await on.upgradeAccount(main, run);
-    await restart();
-    const r2 = await on.upgradeAccount(bought, run), r3 = await on.upgradeAccount(shop, run);
-    check(`(7) a restart in a run: the first worker sends Main (${r1.ok ? "sent" : r1.code}), the next one the click's other two (${r2.ok ? "sent" : r2.code}, ${r3.ok ? "sent" : r3.code}; ${(await on.status()).unlocked})`, r1.ok === true && r2.ok === true && r3.ok === true && sent().length === 3);
+    const local = memoryStore(), session = memoryStore(), { w: first, main, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet(local, session)) });
+    let w = first;
+    const { digest, words } = await w.upgradeWords(); await w.checkWords(digest, words);
+    const run = await clickOf(w, digest, [main, bought, shop]), r1 = await w.upgradeAccount(main, run);
+    w = useMadeKeys(await restarted(local, session, st));
+    const r2 = await w.upgradeAccount(bought, run), r3 = await w.upgradeAccount(shop, run);
+    check(`(7) a restart in a run: the first worker sends Main (${r1.ok ? "sent" : r1.code}), the next one the click's other two (${r2.ok ? "sent" : r2.code}, ${r3.ok ? "sent" : r3.code})`, r1.ok === true && r2.ok === true && r3.ok === true && sent().length === 3);
   }
   {
-    const local = memoryStore(), session = memoryStore(), first = useMadeKeys(new Wallet(local, session));
-    const { main, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: first });
-    let on = first;
-    const call = async (m, ...a) => (await on[m](...a)) ?? null, restart = async () => { on = useMadeKeys(await restarted(local, session, st)); return on; };
-    const A = new UpgradeFlow(call, () => undefined); await A.start();
-    A.tick(bought); A.tick(shop); st.silent = true; await A.toWords(); const words = A.s.words; await A.saved(); await A.enter(words); st.silent = false;
-    check(`(7) setup: Main's record was heard by no machine (${A.s.run.map((r) => `${r.label}:${r.at}`)}; ${await states(on, [main])})`, A.s.run[0]?.at === "unclear" && (await states(on, [main])) === "again");
-    await A.again(); await A.toWords();
-    check(`(7) read again: Main can be tried again, at the step with the sum (${A.s.step}; ${ticked(A)})`, A.s.step === "enter" && ticked(A) === "Main");
-    const before = sent().length; await restart(); await A.go();
-    check(`(7) the worker started again after the page read the accounts: the retry is sent at the first click (${A.s.run.map((r) => `${r.label}:${r.at}`)}; ${sent().length - before} sent)`, A.s.step === "end" && A.s.run[0]?.at === "sent" && sent().length - before === 1);
+    const local = memoryStore(), session = memoryStore(), { w: first, st, main, sent } = await world(PHRASE, { pw: PW, wallet: useMadeKeys(new Wallet(local, session)) });
+    const served = globalThis.fetch, asked = []; let down = false, w = first;
+    globalThis.fetch = (url, init) => { asked.push(String(url).toLowerCase()); return down && String(url).includes("/tx/submit") ? Promise.resolve(new Response("{}", { status: 503 })) : served(url, init); };
+    const call = async (m, ...a) => (await w[m](...a)) ?? null, open = async () => { const f = new UpgradeFlow(call, () => undefined); await f.start(); if (f.s.step === "locked") await f.unlock(PW); return f; };
+    const again = async () => { w = useMadeKeys(await restarted(local, session, st)); return w; };
+    const A = await open();
+    A.tick(bought); A.tick(shop); await A.toWords(); const words = A.s.words; await A.saved();
+    down = true; await A.enter(words); down = false;
+    check(`(7) setup: no machine answered Main's submit, Main is to be made again (${A.s.run.map((r) => `${r.label}:${r.at}`)}; ${await states(w, [main])})`, sent().length === 0 && A.s.run[0]?.at === "unclear" && (await states(w, [main])) === "again");
+    await A.again(); await A.toWords(); const B = await open(); B.tick(bought); B.tick(shop); await B.toWords();
+    check(`(7) setup: two tabs at the step with the sum for Main (${button(A)}, ${button(B)})`, A.s.step === "enter" && B.s.step === "enter" && button(A) === "Upgrade 1 account" && button(B) === "Upgrade 1 account");
+    await again();
+    check("(7) setup: the restarted worker is unlocked", (await w.status()).unlocked === true);
+    await A.go();
+    check(`(7) the click on the restarted worker: sent once (${A.s.step}; ${A.s.error}; ${sent().length}; ${await states(w, [main])})`, A.s.step === "end" && A.s.run[0]?.at === "sent" && sent().length === 1 && (await states(w, [main])) === "upgrading");
+    await again();
+    const two = await clickOf(w, A.s.digest, [bought, shop]), n = asked.length, r1 = await w.upgradeAccount(bought, two), named = asked.slice(n).filter((u) => u.includes(shop.slice(2))).length;
+    await again();
+    const r2 = await w.upgradeAccount(shop, two);
+    check(`(7) honest: a click of two on restarted workers, its first record naming no other account (${named}), each sent (${r1.ok ? "sent" : r1.code}, ${r2.ok ? "sent" : r2.code})`, named === 0 && r1.ok === true && r2.ok === true && sent().length === 3);
+    await B.go();
+    check(`(7) the tab stale since the retry, on that worker: refused, nothing sent (${B.s.step}; ${sent().length})`, B.s.step === "accounts" && viewOf(B.s).includes(lineOf("CHANGED")) && sent().length === 3);
+    globalThis.fetch = served;
   }
+  // (8)
   {
-    const local = memoryStore(), session = memoryStore(), first = useMadeKeys(new Wallet(local, session));
-    const { st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: first });
-    let on = first;
-    const call = async (m, ...a) => (await on[m](...a)) ?? null, restart = async () => { on = useMadeKeys(await restarted(local, session, st)); return on; };
-    const A = new UpgradeFlow(call, () => undefined), B = new UpgradeFlow(call, () => undefined); await A.start(); await B.start();
-    await A.toWords(); const words = A.s.words; await A.saved();
-    check(`(7) tab A at the step with the sum for three (${A.s.step}; ${A.s.sum?.each.length}), nothing sent`, A.s.step === "enter" && A.s.sum?.each.length === 3 && sent().length === 0);
-    B.tick(shop); await B.toWords(); await B.saved(); await B.enter(words);
-    const after = sent().length; await restart(); await A.enter(words);
-    check(`(7) tab B sends two of tab A's three (${after}); after a restart tab A's click is still refused (${A.s.step}; ${viewOf(A.s).includes(lineOf("CHANGED"))}), nothing more sent (${sent().length - after})`, after === 2 && A.s.step === "accounts" && viewOf(A.s).includes(lineOf("CHANGED")) && sent().length === after);
+    const { w, main, sent } = await made(PHRASE, { pw: PW }), A = await tab(w), B = await tab(w);
+    B.tick(bought); B.tick(shop); await B.toWords(); const words = B.s.words; await B.saved(); await B.enter(words);
+    await w.switchAccount(shop); await w.removeAccount(main, PW);
+    check(`(8) setup: tab B left Bought key and Shop out and upgraded Main, then Main was removed (${sent().length}; ${w.accounts().length})`, sent().length === 1 && !w.accounts().some((a) => a.addr.toLowerCase() === main));
+    await A.toWords();
+    check(`(8) setup: tab A at the step with the sum for three (${button(A)})`, A.s.step === "enter" && button(A) === "Upgrade 3 accounts");
+    const rows = []; const watch = A.s; await A.go(); rows.push(...watch.run.map((r) => `${r.label}:${r.at}`));
+    check(`(8) tab A's click is refused at Main's record and sends nothing for Bought key or Shop (${sent().length}; ${await states(w, [bought, shop])}; ${rows})`, sent().length === 1 && (await states(w, [bought, shop])) === "old,old" && A.s.step === "accounts" && viewOf(A.s).includes(lineOf("CHANGED")));
+    check(`(8) no row of that click says it may have been sent (${rows})`, rows.every((r) => !/:(unclear|sent)$/.test(r)));
+    const direct = await w.upgradeAccount(main, await clickOf(w, A.s.digest ?? "", [bought]));
+    check(`(8) a record for an account the wallet no longer has is a refusal, nothing sent (${direct.code})`, direct.code === "UPGRADE_CHANGED" && direct.sighashMatch === false && sent().length === 1);
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-flow");

@@ -20,17 +20,21 @@
 //       kept: a fresh worker on the same storage shows "Confirmed" and the ring, and says the words open it, before its
 //       key is read in that worker's life, after a read nobody answered and after one that names its key; two machines
 //       naming another key take both away.
+//   (7) through the real worker (background.ts), after the page read every account: Main's submit answered by no
+//       machine ("again"), Bought key's record sent ("upgrading"). The card names Main, open or not, and never Bought
+//       key, and asks nothing of its own.
 // Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3;
-// MUTATE_CARD_RECORD -> 2; the fresh read of an account named ours dropped from accountMarks -> 4;
-// MUTATE_KIND_NEWONLY_KEPT -> 6.
+// MUTATE_CARD_RECORD -> 5, 7; the fresh read of an account named ours dropped from accountMarks -> 4;
+// MUTATE_KIND_NEWONLY_KEPT -> 6; no account in "again" kept on the card (MUTATE_CARD_AGAIN) -> 7.
 // Run: npx tsx test/upgrade-entry.test.mjs   (offline)
 // routes the second host itself
 import { generateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
 import { checker } from "./helpers/check.mjs";
-import { clickOf } from "./helpers/upgradeworld.mjs";
+import { clickOf, world, bought, shop } from "./helpers/upgradeworld.mjs";
+import { realWorker } from "./helpers/bgworker.mjs";
 import { UPGRADE_SEEN_KEY } from "../src/core/upgradeseen.ts";
-import { stub } from "./helpers/signrig.mjs";
+import { stub, PHRASE } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { markOf } from "../src/core/upgradelist.ts";
 import { UPGRADES_KEY, upgradeLeast } from "../src/core/upgrade.ts";
@@ -188,6 +192,26 @@ try {
     key6[acct] = "0x" + "0f".repeat(32);
     const away = await w2.upgradeState(acct, true); now = await shown(w2);
     check(`(6) two machines name a key the wallet does not make: the kept confirmation does not stand (${away.state}; ${now.mark}; ${now.opens})`, away.state === "elsewhere" && now.mark === "-" && now.opens === "nothing");
+  }
+  // (7)
+  {
+    const { ask, wallet: bw } = await realWorker();
+    const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(r?.error ?? `${m} failed`); return r.result ?? null; };
+    const { main } = await world(PHRASE, { pw: PW, wallet: bw, lock: false });
+    const served = globalThis.fetch, asked = []; let down = false;
+    globalThis.fetch = (url, init) => { asked.push(String(url)); return down && String(url).includes("/tx/submit") ? Promise.resolve(new Response("{}", { status: 503 })) : served(url, init); };
+    await via("upgradeRows");
+    const { digest, words } = await via("upgradeWords"); await via("checkWords", digest, words);
+    down = true; const again = await via("upgradeAccount", main, await clickOf(bw, digest, [main])); down = false;
+    const sent = await via("upgradeAccount", bought, await clickOf(bw, digest, [bought]));
+    const kinds = (await Promise.all([main, bought].map((a) => bw.upgradeState(a)))).map((k) => k.state).join();
+    check(`(7) setup: Main's submit unclear, Bought key's sent (${again.code}, ${sent.ok ? "sent" : sent.code}; ${kinds})`, again.code === "SUBMIT_MAYBE_INFLIGHT" && sent.ok === true && kinds === "again,upgrading");
+    /** The popup's open as far as the card goes, on the worker; `own`: the requests of the card alone. */
+    const open = async (a) => { await via("switchAccount", a); await via("balance"); await via("prewarmSpv"); await via("upgradeOffer"); const n = asked.length, o = await via("upgradeOffer"); return { ...o, own: asked.length - n }; };
+    const onMain = await open(main), onShop = await open(shop);
+    check(`(7) Main open: the card names Main and Shop, not Bought key, and asks nothing of its own (${onMain.payable.map((x) => x.slice(0, 6))}; ${onMain.own})`, onMain.offer === true && onMain.payable.includes(main) && onMain.payable.includes(shop) && !onMain.payable.includes(bought) && onMain.own === 0);
+    check(`(7) Shop open: the card still names Main, not Bought key (${onShop.payable.map((x) => x.slice(0, 6))}; ${onShop.own})`, onShop.payable.includes(main) && !onShop.payable.includes(bought) && onShop.own === 0);
+    globalThis.fetch = served;
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-entry");

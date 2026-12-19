@@ -630,9 +630,9 @@ export class Wallet {
   }
   /** What the main screen and Settings offer, with no request of its own: `open`, the upgrade can be made now (the row in
    *  Settings); `payable`, lower-cased, the accounts that could pay for their record when last seen (upgradeseen.ts), as
-   *  the page's list says it (upgradelist.ts rowOf), but for one with a record of this wallet. The open account is seen
-   *  now, from its coins as the last balance read gave them and its key as the last read left it. Nothing is read before
-   *  the upgrade is open. `records`: an account has a record of this wallet or a new key, so the page of what opens what
+   *  the page's list says it (upgradelist.ts rowOf), but for one with a record of this wallet whose kind by the last read
+   *  is not "again" (under way or confirmed). The open account is seen now, from its coins as the last balance read gave
+   *  them and its key as the last read left it. Nothing is read before the upgrade is open. `records`: an account has a record of this wallet or a new key, so the page of what opens what
    *  has something to say. */
   async upgradeOffer(): Promise<{ offer: boolean; open: boolean; payable: string[]; records: boolean }> {
     const accts = this.vault.accounts(), addrs = accts.map((a) => a.addr);
@@ -644,7 +644,8 @@ export class Wallet {
       await this.upgradeSeen.note(new Map([[seen.addr, can]]), addrs).catch((e: unknown) => console.warn("[wallet] what the card saw was not kept:", e));
     }
     const was = await this.upgradeSeen.read(addrs);
-    const payable = accts.filter((x) => x.holds.old !== null && was.get(x.addr.toLowerCase()) === true && this.upgrades.commitmentOf(x.addr) === null).map((x) => x.addr.toLowerCase()); // MUTATE_CARD_RECORD
+    const again = new Set(await Promise.all(accts.filter((x) => this.upgrades.commitmentOf(x.addr) !== null).map(async (x) => ((await this.upgrades.state(x.addr)).state === "again" ? x.addr : "")))); // MUTATE_CARD_AGAIN
+    const payable = accts.filter((x) => x.holds.old !== null && was.get(x.addr.toLowerCase()) === true && (this.upgrades.commitmentOf(x.addr) === null || again.has(x.addr))).map((x) => x.addr.toLowerCase()); // MUTATE_CARD_RECORD
     return { offer: payable.length > 0, open: true, payable, records };
   }
   /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum, as the
