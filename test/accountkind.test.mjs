@@ -6,15 +6,21 @@
 //       second key, with its own record sent, unclear, expired, kept confirmed or still waiting in a pool, reads
 //       "elsewhere" with two machines and "claimed" with one, never "upgrading", "confirmed" or the ring; a wallet that
 //       holds the first key reads confirmed at depth.
+//   (4) the wallet's own record is signed by the old key whatever is named, and by nothing without one.
 //   (5) one machine alone names another key: "claimed", the old key signs; the wallet's headers are asked of the record
 //       where they reach its block, and a record they do not show there is no claim ("unread", "disputed" beside this
 //       wallet's own record); a dispute (a second machine disagrees) is no claim; two machines agree: "elsewhere".
 //   (6) "no key" carries who says it: from one machine alone it is not final for what is shown (a new key only reads
 //       "unread", not "unnamed"; a kept confirmation stands), while what signs is as for any "no key".
-//   (4) the wallet's own record is signed by the old key whatever is named, and by nothing without one.
+//   (7) a named edge, kept by decision (the rule "this wallet's own txid, or two machines"): this wallet's own record mined
+//       void (sent below H as a second record of an address that had one, which only a test build sends) with one
+//       machine alone naming its key in that very transaction reads "confirmed": the own txid and the wallet's own
+//       headers stand for it. No released wallet holds such a record: a run signs only from H (upgrade.ts runNow), and
+//       from H the node refuses an old-key record for an address that has a key.
 // Mutations (each red): deciding by the record's txid (own.txid in place of the commitment, MUTATE_KEPT_BY_KEY) or by a
-// waiting record before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1; MUTATE_KIND_RECORD_OLD_KEY -> 4;
-// MUTATE_KIND_NEWONLY_KEPT -> 2; MUTATE_KIND_CLAIMED -> 2, 3, 5; MUTATE_CLAIM_PROVEN -> 5; MUTATE_NONE_BY_ONE -> 6.
+// waiting record before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1;
+// MUTATE_KIND_RECORD_OLD_KEY -> 4; MUTATE_KIND_NEWONLY_KEPT -> 2; MUTATE_KIND_CLAIMED -> 2, 3, 5; MUTATE_CLAIM_PROVEN -> 5;
+// MUTATE_NONE_BY_ONE -> 6; MUTATE_ONE_SAYS_DONE dropped for this wallet's own txid -> 7.
 // Run: npx tsx test/accountkind.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { UPGRADE_DEPTH, kindOf } from "../src/core/accountkind.ts";
@@ -86,4 +92,9 @@ check("(6) honest: two machines, or a node on this computer, say no key: unnamed
 check("(6) its old key here, a confirmation kept, one machine says no key: the confirmation stands, the old key signs", text(k({ own: keptMined, net: noneOne })) === "confirmed / old / ring");
 check("(6) honest: two machines say no key: the record was taken back, upgrading, the old key signs", text(k({ own: keptMined })) === "upgrading / old");
 check("(6) a reading that does not say who (the signer's kept binding): as before, final", text(k({ old: false, net: { key: null, by: null } })) === "unnamed / KEY_NOT_NAMED" && k({ old: false, net: { key: null, by: null } }).backing === "none");
+// (7)
+const voidOwn = { commitment: B, txid: TB, expired: false };
+check("(7) edge: this wallet's own record mined void, one machine naming its key in that transaction: confirmed (the own-txid rule)", text(k({ ...holdsB, own: voidOwn, net: named(B, "one", TIP - 20, TB) })) === "confirmed / new / ring");
+check("(7) the same key named by one machine in a transaction not this wallet's: not confirmed", text(k({ ...holdsB, own: voidOwn, net: named(B, "one", TIP - 20, c("3d")) })) === "upgrading / new");
+check("(7) the first record's key named by two machines: elsewhere, whatever this wallet's own record says", text(k({ ...holdsB, own: voidOwn, net: named(A, "two") })) === "elsewhere / KEY_NOT_FOUND");
 done("accountkind");
