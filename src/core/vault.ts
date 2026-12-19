@@ -13,7 +13,7 @@ import { strictStore } from "./strictstore.js";
 import { digestOf, emptyKeys, joinKeys, sameKeys, type MadeFrom, type WalletKeys } from "./walletkeys.js";
 import type { HeldForKeys } from "./newkeys.js";
 import { takenOver, wordsToTakeOver } from "./words.js";
-import { checkWords, upgradeWords, wordsForRecord, type UpgradeWords } from "./upgradewords.js";
+import { checkWords, newUpgradeWords, upgradeWords, wordsForRecord, type UpgradeWords } from "./upgradewords.js";
 import { addFound, addWords, searched } from "./foundaccounts.js";
 import { histKey } from "./history.js";
 import { sealKey } from "./claims.js";
@@ -586,6 +586,7 @@ export class AccountVault {
   /** Makes the new words of an upgrade; a test replaces it with words whose keys were made before. */
   newWords: () => string = newMnemonic;
   upgradeWords(): Promise<UpgradeWords> { return upgradeWords(this.turns, this.newWords); }
+  newUpgradeWords(): Promise<UpgradeWords> { return newUpgradeWords(this.turns, this.newWords); }
   checkWords(digest: string, typed: string): Promise<{ ok: boolean; wrong: number[]; later?: true }> { return checkWords(this.turns, digest, typed); }
   wordsForRecord(digest: string, addr: string): Promise<string | null> { return wordsForRecord(this.turns, digest, addr); }
 

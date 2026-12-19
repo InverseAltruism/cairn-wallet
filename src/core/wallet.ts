@@ -606,6 +606,8 @@ export class Wallet {
 
   // ── the upgrade of accounts (upgrade.ts), and its words (vault.ts) ──
   upgradeWords() { return this.vault.upgradeWords(); }
+  /** New words for the upgrade on request, also while the wallet has 24 (upgradewords.ts newUpgradeWords). */
+  newUpgradeWords() { return this.vault.newUpgradeWords(); }
   checkWords(digest: string, typed: string) { return this.vault.checkWords(digest, typed); }
   /** Whether one machine alone names a key of `addr` that this wallet does not make (the kind "claimed", as the list
    *  reads it): the soft line under the balance and in Reveal key. Not known counts as no. */

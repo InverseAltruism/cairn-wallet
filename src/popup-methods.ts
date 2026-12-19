@@ -52,6 +52,7 @@ export const POPUP_METHODS = {
   keysElsewhere: (c: PopupContext, fresh: P<"keysElsewhere", 0>) => c.w.keysElsewhere(fresh),
   upgradeRows: (c: PopupContext, fee?: P<"upgradeRows", 0>) => c.w.upgradeRows(fee),
   upgradeWords: (c: PopupContext) => c.w.upgradeWords(),
+  newUpgradeWords: (c: PopupContext) => c.w.newUpgradeWords(),
   checkWords: (c: PopupContext, digest: P<"checkWords", 0>, typed: P<"checkWords", 1>) => c.w.checkWords(digest, typed),
   upgradeAccount: (c: PopupContext, addr: P<"upgradeAccount", 0>, ok: P<"upgradeAccount", 1>) => c.w.upgradeAccount(addr, ok),
   opensWhat: (c: PopupContext) => c.w.opensWhat(),
