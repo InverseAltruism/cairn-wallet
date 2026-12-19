@@ -51,7 +51,7 @@ try {
   writeFileSync(profileFile, JSON.stringify({ ...fixture, pqHeight: 450, keyRecordsFrom: 400, localPort: n1 }));
   const stackFile = join(dataDir, "endpoints.json");
   writeFileSync(stackFile, JSON.stringify({
-    dataDir, pqHeight: 450, keyRecordsFrom: 400, gates: 1, n1Rpc: `http://127.0.0.1:${n1}`,
+    dataDir, pqHeight: 450, keyRecordsFrom: 400, gates: 1, chunk: 128, n1Rpc: `http://127.0.0.1:${n1}`,
     machines: { primary: { front: { port: primary, hosts: ["cairn-substrate.com"] } }, clarvis: { front: { port: clarvis, hosts: ["clarvis.cairn-substrate.com", "wallet.cairn-pool.com"] } } },
     tls: { leafSpki: spkiOf(tls.cert), leafCert: join(dataDir, "tls", "c.pem") },
   }));
