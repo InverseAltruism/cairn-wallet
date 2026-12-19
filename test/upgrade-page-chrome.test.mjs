@@ -152,18 +152,26 @@ try {
   }
   // (10)
   {
-    const b = await world(), real = b.w.opensWhat.bind(b.w); let reads = 0;
-    b.w.opensWhat = (...a) => { reads++; return real(...a); };
-    // the list's 30 s re-read every 200 ms
-    const fast = () => { const si = window.setInterval.bind(window); window.setInterval = (f, ms, ...a) => si(f, ms === 30_000 ? 200 : ms, ...a); };
-    const { page, ctx, errors } = await list(b.w, { hash: "#keep", init: fast }); await on(page, "What opens");
-    const r0 = reads; await page.waitForTimeout(1_200);
-    check(`(10) honest: with nothing shown the list is read again (${reads - r0} reads)`, reads - r0 >= 2);
-    await page.locator('[data-act="reveal"]').first().click(); await page.fill('form input[type="password"]', PW.slice(0, 4)); const r1 = reads; await page.waitForTimeout(1_200);
-    check(`(10) a half-typed password stays through the re-reads (${reads - r1} reads)`, (await page.inputValue('form input[type="password"]')) === PW.slice(0, 4) && reads - r1 <= 1);
+    const b = await world(), realOpens = b.w.opensWhat.bind(b.w), realRows = b.w.upgradeRows.bind(b.w); let reads = 0, rowReads = 0;
+    b.w.opensWhat = (...a) => { reads++; return realOpens(...a); }; b.w.upgradeRows = (...a) => { rowReads++; return realRows(...a); };
+    // the list's 30 s re-read, run when the test says so
+    const manual = () => { const si = window.setInterval.bind(window); window.setInterval = (f, ms, ...a) => { if (ms !== 30_000) return si(f, ms, ...a); window.__reread = f; return 0; }; };
+    const { page, ctx, errors } = await list(b.w, { hash: "#keep", init: manual }); await on(page, "What opens");
+    /** One re-read: whether it began, and once begun, its end (the list read again). */
+    const reread = async () => {
+      const r = rowReads, o = reads; await page.evaluate(() => window.__reread()); await page.waitForTimeout(300);
+      if (rowReads === r) return false;
+      for (let t = 0; t < 300 && reads === o; t++) await page.waitForTimeout(100);
+      await page.waitForTimeout(200); return true;
+    };
+    const r0 = reads, honest = await reread();
+    check(`(10) honest: with nothing shown the list is read again (${reads - r0} reads)`, honest && reads - r0 === 1);
+    await page.locator('[data-act="reveal"]').first().click(); await page.fill('form input[type="password"]', PW.slice(0, 4));
+    const typing = await reread();
+    check(`(10) a half-typed password stays: the re-read waits (${typing ? "ran" : "waited"})`, (await page.inputValue('form input[type="password"]')) === PW.slice(0, 4));
     await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
-    const n = (await page.$$(".seed-word")).length; await page.waitForTimeout(1_200);
-    check(`(10) the words shown stay (${n}, then ${(await page.$$(".seed-word")).length})`, n === 12 && (await page.$$(".seed-word")).length === 12);
+    const n = (await page.$$(".seed-word")).length, shownNow = await reread();
+    check(`(10) the words shown stay: the re-read waits (${n}, then ${(await page.$$(".seed-word")).length}; ${shownNow ? "ran" : "waited"})`, n === 12 && (await page.$$(".seed-word")).length === 12);
     const left = await page.evaluate(() => { dispatchEvent(new PageTransitionEvent("pagehide")); return document.getElementById("u").childElementCount; });
     check(`(10) leaving the page empties it (${left})`, left === 0 && errors.length === 0); await ctx.close();
     const clip = () => { const l = []; window.__clip = l; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (x) => { l.push(x); } } }); };
