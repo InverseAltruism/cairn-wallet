@@ -801,15 +801,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "unread no-answer",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "-",
-    "list": "unread no-answer",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "unread",
-    "opens": "unread words own"
+    "watch": "claimed",
+    "keys": "unread claimed",
+    "opens": "claimed words own"
    }
   },
   {
@@ -1700,15 +1700,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa1a1",
-    "opens": "unread words own"
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed words own"
    }
   },
   {
@@ -2599,15 +2599,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa1a1",
-    "opens": "unread words own"
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed words own"
    }
   },
   {
@@ -3498,15 +3498,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa1a1",
-    "opens": "unread words own"
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed words own"
    }
   },
   {
@@ -4397,15 +4397,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 mined 49970",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa1a1",
-    "opens": "unread words own"
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed words own"
    }
   },
   {
@@ -5296,15 +5296,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa2a2 0xb3b3 mined 49970",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa2a2",
-    "opens": "unread words own"
+    "watch": "claimed",
+    "keys": "waiting line 0xa2a2 claimed",
+    "opens": "claimed words own"
    }
   },
   {
@@ -6195,15 +6195,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread no-answer",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "-",
-    "list": "unread no-answer",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "unread",
-    "opens": "unread key"
+    "watch": "claimed",
+    "keys": "unread claimed",
+    "opens": "claimed key"
    }
   },
   {
@@ -7094,15 +7094,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed key"
    }
   },
   {
@@ -7993,15 +7993,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed key"
    }
   },
   {
@@ -8892,15 +8892,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed key"
    }
   },
   {
@@ -9791,15 +9791,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 mined 49970",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed key"
    }
   },
   {
@@ -10690,15 +10690,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "claimed",
     "run": "UPGRADE_UNREAD",
     "kept": "0xa2a2 0xb3b3 mined 49970",
-    "list": "unread disputed",
+    "list": "claimed",
     "mark": "-",
     "why": "unread",
-    "watch": "",
-    "keys": "waiting line 0xa2a2",
-    "opens": "unread key"
+    "watch": "claimed",
+    "keys": "waiting line 0xa2a2 claimed",
+    "opens": "claimed key"
    }
   },
   {

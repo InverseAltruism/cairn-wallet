@@ -27,11 +27,13 @@ export const UPGRADE_DEPTH = 6;
  *  headers.
  *  other: a record of a key this wallet does not make waits for the address.
  *  elsewhere: two machines, or a node on this computer, name a key this wallet does not make.
+ *  claimed: one machine alone names a key this wallet does not make, and the wallet's own headers, where asked, show its
+ *  record where it is said to be: not checked; the old key signs and the node decides.
  *  unnamed: no old key is here, and the network names no key for the address.
  *  unread: it cannot be said now (`why`: the headers or the next block are not at H; H or K are not settled among the
  *  servers; no answer about the key, or one machine against what this wallet kept; the wallet is locked). */
 export type AccountKind =
-  | { state: "old" | "again" | "upgrading" | "newOnly" | "other" | "elsewhere" | "unnamed" }
+  | { state: "old" | "again" | "upgrading" | "newOnly" | "other" | "elsewhere" | "claimed" | "unnamed" }
   | { state: "confirmed"; height: number }
   | { state: "unread"; why: "headers" | "rules" | "no-answer" | "disputed" | "locked" };
 export type KindState = AccountKind["state"];
@@ -85,8 +87,8 @@ export interface KindAnswer {
   readonly backing: Backing;
   /** It may be shown as upgraded: the ring and "Post-quantum". */
   readonly upgraded: boolean;
-  /** The named key is this wallet's and deep enough, and the headers' proof was not asked: ask it of this record and
-   *  call again with `proven`. */
+  /** The headers' proof was not asked of the record the answer rests on (the named key this wallet's and deep enough, or
+   *  one machine alone naming another key): ask it of this record and call again with `proven`. */
   readonly prove: { readonly txid: string; readonly height: number } | null;
 }
 
@@ -106,11 +108,17 @@ export function kindOf(i: KindInput): KindAnswer {
     const keyed = net, { commitment, txid, height } = net.key, has = i.makes(commitment);
     if (has === undefined) return answer({ state: "unread", why: "locked" }, none("LOCKED"));
     if (has === false) {
-      const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE");
+      const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE"), sign = i.old ? OLD : lost, tip = i.headers?.tip ?? null;
       if (keyed.by !== "one") return answer({ state: "elsewhere" }, lost); // MUTATE_KIND_ELSEWHERE_ONE
-      // One machine alone names a key the wallet does not make: the old key signs and the node decides, and this wallet's
-      // own record, kept confirmed, sent, unclear or expired, does not stand against that answer.
-      return answer({ state: "unread", why: since ? "disputed" : "no-answer" }, i.old ? OLD : lost); // MUTATE_KIND_KEPT_CONFIRMED
+      // One machine alone names a key the wallet does not make: a claim, not checked. The old key signs and the node
+      // decides, and this wallet's own record, kept confirmed, sent, unclear or expired, does not stand against it. Where
+      // the answer gives the record's block and the wallet's headers reach it, they are asked: a record they do not show
+      // there is no claim ("disputed" beside this wallet's own record).
+      if (txid !== null && height !== null && tip !== null && tip >= height) {
+        if (i.proven === undefined) return answer({ state: "claimed" }, sign, { txid, height });
+        if (!i.proven) return answer({ state: "unread", why: since ? "disputed" : "no-answer" }, sign); // MUTATE_CLAIM_PROVEN
+      }
+      return answer({ state: "claimed" }, sign); // MUTATE_KIND_CLAIMED
     }
     const sign: SignWith = { by: "new", commitment, from: has }, under: AccountKind = { state: i.old ? "upgrading" : "newOnly" };
     if (own?.commitment === commitment && own.mined !== undefined) return answer({ state: "confirmed", height: own.mined }, sign);

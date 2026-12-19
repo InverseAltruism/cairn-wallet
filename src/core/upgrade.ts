@@ -89,6 +89,7 @@ const refusalOf = (k: AccountKind): UpgradeRefusal | null => {
     case "elsewhere": return refusal("UPGRADE_ELSEWHERE", "this account was upgraded with a key this wallet does not have; nothing was signed");
     case "other": return refusal("UPGRADE_OTHER", "another new key for this account is waiting to be mined; nothing was signed");
     case "unread": return k.why === "no-answer" || k.why === "disputed" ? UNREAD() : CLOSED();
+    case "claimed": return UNREAD();
     case "unnamed": return CLOSED();
     default: return noSuchCase(k);
   }

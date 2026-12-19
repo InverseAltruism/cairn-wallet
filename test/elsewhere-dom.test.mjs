@@ -3,7 +3,9 @@
 // Receive; the open account's own line above its address in Receive; two, and more, named in one line; the lines from
 // the fork height on; what was known is shown before the new reading ends; an account with a new key only that the
 // network names no key for (accountkind.ts "unnamed") gets its own line above its address in Receive and none under the
-// balance.
+// balance; the open account that one server alone names another key for (accountkind.ts "claimed") gets the soft amber
+// line under the balance, and Reveal key the same line above its key (popup-secrets.ts keysHtml), with nothing else
+// changed.
 // Run: npx tsx test/elsewhere-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -12,7 +14,7 @@ import { sentenceOf } from "../src/popup/sentences.ts";
 const { check, done } = checker("the popup's lines for accounts upgraded elsewhere:");
 const { byId } = installFakeDom({ autoCreate: true });
 const ME = "0x" + "ab".repeat(20), TWO = "0x" + "cd".repeat(20), H = 168_000;
-let known = [], unnamed = [], now = false, hold = null;
+let known = [], unnamed = [], claimed = [], now = false, hold = null;
 const accounts = [{ label: "Main", addr: ME }, { label: "Savings", addr: TWO }];
 installBridge({
   status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts, active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
@@ -20,7 +22,7 @@ installBridge({
   cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }), cairnxTokens: () => ({ ok: true, tokens: [] }),
   prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [], defaultsNotice: () => null, hostsOff: () => false,
   connectedSites: () => [], consolidatePreview: () => ({ ok: true, coins: 1 }),
-  keysElsewhere: (fresh) => (fresh && hold ? hold : { accounts: known, unnamed, h: H, now }),
+  keysElsewhere: (fresh) => (fresh && hold ? hold : { accounts: known, unnamed, claimed: fresh ? claimed : [], h: H, now }),
 });
 globalThis.setInterval = () => 0;
 const { render } = await import("../src/popup/popup-render.ts");
@@ -46,4 +48,16 @@ hold = null; known = []; unnamed = [ME]; await again();
 check("the open account with a new key only that the network names no key for: its own line in Receive, none under the balance", main().hidden === true && says(receive(), "KEY_NOT_NAMED_RECEIVE"));
 unnamed = [TWO]; await again();
 check("honest path: another account in that state leaves the open one's Receive without a line", receive().hidden === true);
+const soft = () => byId("key-claimed");
+unnamed = []; claimed = [ME]; await again();
+check(`one server alone names another key for the open account: the soft amber line under the balance, nothing else (${soft().textContent})`, says(soft(), "KEY_CLAIMED") && soft().className === "callout caution" && sentenceOf("KEY_CLAIMED").text === "One server says another key holds this address. Checking." && main().hidden === true && receive().hidden === true);
+claimed = [TWO]; await again();
+check("honest path: another account claimed leaves the open one without the line", soft().hidden === true);
+claimed = []; known = [accounts[0]]; await again();
+check("two machines agree (elsewhere): the red line, no soft line", says(main(), "KEY_ELSEWHERE_NOW", "Main") && soft().hidden === true);
+known = [];
+const { keysHtml } = await import("../src/popup/popup-secrets.ts");
+const OLDKEY = "0x" + "42".repeat(32), shown = keysHtml({ old: OLDKEY, now: null, saved: [], state: "unread", claimed: true }, false) ?? "";
+check("Reveal key, claimed: the same line, amber, above the old key", shown.startsWith(`<p class="callout caution">${sentenceOf("KEY_CLAIMED").text}</p>`) && shown.includes(OLDKEY));
+check("Reveal key, honest: an account with its old key alone and no claim is shown as before (no box of its own)", keysHtml({ old: OLDKEY, now: null, saved: [], state: "old", claimed: false }, false) === null);
 done("elsewhere-dom");

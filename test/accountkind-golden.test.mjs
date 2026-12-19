@@ -13,8 +13,9 @@
 //     ("disputed") until two machines agree.
 //   one: one machine alone names a key this wallet does not make (also a dispute whose first node does). Before: the
 //     line "upgraded somewhere else" and Reveal key's "upgraded in another wallet". Now: as the signer and the list
-//     already read it, not checked ("unread", or "waiting" with this wallet's record): only two machines, or a node on
-//     this computer, make it "elsewhere".
+//     already read it, not checked: the kind "claimed", whose soft line stands under the balance and in Reveal key
+//     ("claimed" in `watch` and `keys`); a dispute, not checked with no line; only two machines, or a node on this
+//     computer, make it "elsewhere".
 // Two columns beside the callers' answers: `opens`, what opens the account (Wallet.opensWhat), may differ only in its state
 // word, or turn to "nothing" where the account now reads "elsewhere"; `kept`, the record the upgrade's store holds after
 // the account's state was read, never differs (the old column of both is 6ce6760's as well).
@@ -38,6 +39,7 @@ function classOf(r, caller, was, now) {
   if ((caller === "keys" || caller === "watch") && (r.named === "other-one" || r.named === "disputed")) return "one";
   if (!r.old) return r.named === "unbound" ? "fifth" : "flag";
   if (r.named === "other-one" && r.own !== "none" && ["state", "list", "run", "mark", "why", "opens"].includes(caller)) return "kept";
+  if (r.named === "other-one" && ["state", "list", "opens"].includes(caller)) return "one";
   return null;
 }
 
@@ -62,8 +64,9 @@ for (const [cls, list] of Object.entries(listed)) {
 // Each class reaches the caller it is about.
 check("fifth: the signer's refusal is its own, KEY_NOT_NAMED, where it was KEY_UNREAD", listed.fifth.some((x) => /sign: old KEY_UNREAD \| new KEY_NOT_NAMED/.test(x)));
 check("kept: a kept confirmation against one machine naming another key no longer reads Confirmed with the ring", listed.kept.some((x) => /mark: old confirmed ring \| new -/.test(x)));
-check("kept: this wallet's own record, sent, unclear or expired, against one machine naming another key no longer reads Upgrading for good", ["sent", "unclear", "expired"].every((o) => listed.kept.some((x) => x.startsWith(`old other-one own:${o} `) && / state: old upgrading \| new unread disputed$/.test(x))));
-check("one: one machine naming another key no longer reads elsewhere", listed.one.some((x) => /watch: old elsewhere \| new $/.test(x)));
+check("kept: this wallet's own record, sent, unclear or expired, against one machine naming another key no longer reads Upgrading for good", ["sent", "unclear", "expired"].every((o) => listed.kept.some((x) => x.startsWith(`old other-one own:${o} `) && / state: old upgrading \| new claimed$/.test(x))));
+check("one: one machine naming another key no longer reads elsewhere, it reads claimed, with the soft line under the balance and in Reveal key", listed.one.some((x) => /^old other-one own:none .* watch: old elsewhere \| new claimed$/.test(x)) && listed.one.some((x) => /^old other-one own:none .* keys: old elsewhere \| new unread claimed$/.test(x)) && listed.one.some((x) => /^old other-one own:none .* state: old unread no-answer \| new claimed$/.test(x)));
+check("one: a dispute (a second machine disagrees) carries no soft line", table.filter((r) => r.id.includes(" disputed ")).every((r) => r.new.watch !== "claimed" && !r.new.keys.endsWith(" claimed") && r.new.state !== "claimed"));
 check("honest paths unchanged: an old account signs the old form and an upgraded one the new form, in old and new alike", ["old unbound own:none headers:at-h waiting:none depth:none", "old ours-two own:mined headers:at-h waiting:none depth:deep"].every((id) => {
   const r = byId.get(id);
   return r && r.old.sign === r.new.sign && (id.includes("ours") ? r.new.sign.startsWith("new") : r.new.sign === "old");

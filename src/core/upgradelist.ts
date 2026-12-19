@@ -26,6 +26,7 @@ export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins:
     case "confirmed": return row("done");
     case "upgrading": return row("waiting");
     case "unread": return row(s.why === "headers" || s.why === "rules" ? "early" : "unread");
+    case "claimed": return row("unread");
     case "old": case "again":
       if (!coins) return row("unread");
       if (coins.free >= least) return row(null);
@@ -51,7 +52,7 @@ export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, orig
   switch (s.state) {
     case "elsewhere": opens = { by: "nothing" }; break;
     case "confirmed": case "upgrading": case "newOnly": case "unnamed": opens = byMaker(); break;
-    case "old": case "again": case "other": case "unread": opens = origin === null ? byMaker() : old; break; // MUTATE_OPENS_NO_OLD
+    case "old": case "again": case "other": case "claimed": case "unread": opens = origin === null ? byMaker() : old; break; // MUTATE_OPENS_NO_OLD
     default: return noSuchCase(s);
   }
   return { addr: a.addr, label: a.label, state: s.state, opens, ...(s.state === "upgrading" && JSON.stringify(old) !== JSON.stringify(opens) ? { until: old } : {}) }; // MUTATE_OLD_WORDS_DONE
@@ -75,7 +76,7 @@ export function markOf(addr: string, s: AccountKind): AccountMark {
   switch (s.state) {
     case "upgrading": return { addr, word: "upgrading", pq: false };
     case "confirmed": return { addr, word: "confirmed", pq: true }; // MUTATE_RING_NOT_CONFIRMED
-    case "old": case "again": case "newOnly": case "other": case "elsewhere": case "unnamed": case "unread": return { addr, word: null, pq: false };
+    case "old": case "again": case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false };
     default: return noSuchCase(s);
   }
 }

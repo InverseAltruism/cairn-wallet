@@ -20,7 +20,7 @@
 //   (10) a key that does not pass its checks signs nothing.
 //   (11) an account upgraded elsewhere with the same words is confirmed; one that left the wallet leaves nothing here.
 //   (12) one server alone: our key named with another transaction's txid is not "confirmed", a strange key not
-//       "elsewhere"; with both naming it, each is.
+//       "elsewhere" but "claimed" (the run signs nothing, UPGRADE_UNREAD); with both naming it, each is.
 //   (13) the key's checks, each with a broken part: the pinned vector, the two makings, the test signature.
 //   (14) the record is kept, as possibly sent, before it leaves the wallet, and refused when that fails; sent, it is kept
 //       as sent, with a row in the history; refused by a server, the unclear one before it is kept again.
@@ -271,7 +271,7 @@ try {
     st.key = (_a, host) => (host === 0 ? at(mine, own) : null); const ownTx = await r.is();
     check(`(12) one server names our key: with a foreign transaction ${one}, with the record this wallet sent ${ownTx}`, one === "upgrading" && kept.mined === undefined && kept.txid === own && ownTx === "confirmed");
     const t = await upgraded({ ...AT, tip: H + 12, verified: H + 12, tips: [H + 12, H + 11], key: (_a, host) => (host === 0 ? at(OTHER, foreign) : null) }), alone = await t.is(), no = await t.go(); t.st.key = () => at(OTHER, foreign); const both = await t.is();
-    check(`(12) one server names a strange key: ${alone} (${no.code}), nothing signed; both: ${both}`, alone === "unread" && no.code === "UPGRADE_UNREAD" && t.s.sent.length === 0 && both === "elsewhere");
+    check(`(12) one server names a strange key: ${alone} (${no.code}), nothing signed; both: ${both}`, alone === "claimed" && no.code === "UPGRADE_UNREAD" && t.s.sent.length === 0 && both === "elsewhere");
   }
   // (13)
   {

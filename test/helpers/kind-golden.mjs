@@ -140,6 +140,7 @@ export async function goldenWallet() {
 async function wallet(w, r) {
   const addr = r.old ? OLD.addr : NEW_ONLY, kept = keptOf(r), tip = tipOf(r), s = keyStateOf(r), cm = namedC(r);
   w.nameSpvForTest = { heldTip: () => tip };
+  w.addr = () => addr; // the row's account is the open one: the soft line of Wallet.keysElsewhere is the open account's
   w.provenMined = async () => proven(r);
   w.keyBinding = () => bindingOf(r);
   w.keyStateNow.clear(); w.keyStateNow.set(addr.toLowerCase(), s);
@@ -150,12 +151,12 @@ async function wallet(w, r) {
   w.keyRecords.kept = { v: 1, k: K, through: H, at: Date.now(), addrs: [addr.toLowerCase()], listed: verdict ? { [addr.toLowerCase()]: H } : {}, verdicts: verdict ? { [addr.toLowerCase()]: verdict } : {} };
   const list = await w.upgradeState(addr);
   const mark = markOf(addr, list), row = rowOf({ addr, label: "A" }, list, { free: 1e9, waiting: 0 }, 1);
-  const away = await w.keysElsewhere(false);
-  const watch = away.accounts.some((a) => a.addr.toLowerCase() === addr.toLowerCase()) ? "elsewhere" : (away.unnamed ?? []).some((a) => a.toLowerCase() === addr.toLowerCase()) ? "unnamed" : "";
+  const away = await w.keysElsewhere(true), on = (list) => (list ?? []).some((a) => (a.addr ?? a).toLowerCase() === addr.toLowerCase());
+  const watch = on(away.accounts) ? "elsewhere" : on(away.unnamed) ? "unnamed" : on(away.claimed) ? "claimed" : "";
   // Reveal key asks the password of an unlocked wallet: a locked one is no row of it.
   const k = r.named === "locked" ? { state: "n/a", now: null } : await w.showKeys(PW, addr);
   const opens = (await w.opensWhat()).rows.find((x) => x.addr.toLowerCase() === addr.toLowerCase());
-  return { list: stateText(list), mark: `${mark.word ?? "-"}${mark.pq ? " ring" : ""}`, why: row.why ?? "-", watch, keys: `${k.state}${k.now ? ` ${k.now}` : ""}`, opens: opensText(w, opens) };
+  return { list: stateText(list), mark: `${mark.word ?? "-"}${mark.pq ? " ring" : ""}`, why: row.why ?? "-", watch, keys: `${k.state}${k.now ? ` ${k.now}` : ""}${k.claimed ? " claimed" : ""}`, opens: opensText(w, opens) };
 }
 
 /** What every caller answers for `r`. */

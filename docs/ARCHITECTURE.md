@@ -236,10 +236,14 @@ test/provider-discovery.test.mjs pins the discovery part.
   the wallet holds for the address (its old key or not, anything a new key is made from, whether it makes a named key)
   and what the network names (the key and who names it: two machines, one, a node on this computer; the waiting
   records; this wallet's own record; the verified headers and their proof) it answers the kind (`old`, `again`,
-  `upgrading`, `newOnly`, `confirmed`, `other`, `elsewhere`, `unnamed`, `unread`), which secret signs (the old key, the
-  named new key, or none with its refusal), who backs the answer and whether it may be shown as upgraded. A key that
-  one machine alone names and the wallet does not make is not "elsewhere": the old key signs and the node decides;
-  neither a kept confirmation nor this wallet's own record waiting stands against it. A kept confirmation stands while
+  `upgrading`, `newOnly`, `confirmed`, `other`, `elsewhere`, `claimed`, `unnamed`, `unread`), which secret signs (the old
+  key, the named new key, or none with its refusal), who backs the answer and whether it may be shown as upgraded. A key
+  that one machine alone names and the wallet does not make is not "elsewhere" but `claimed`: the old key signs and the
+  node decides, the run signs nothing (`UPGRADE_UNREAD`), and one soft line stands under the balance and in Reveal key
+  (`Wallet.keysElsewhere` `claimed`, `Wallet.showKeys` `claimed`, both from the open account's kind as the list reads
+  it); where the answer gives the record's block and the wallet's headers reach it they are asked, and a record they do
+  not show there is no claim, nor is a dispute; neither a kept confirmation nor this wallet's own record waiting stands
+  against it. A kept confirmation stands while
   the key is not read, for an account with a new key only as for one with its old key; what opens an account with no
   old key here is what makes its new key, in every state but "elsewhere" (`upgradelist.ts` `opensOf`). An account with
   a new key only whose address the network names no key for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive
@@ -259,7 +263,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   words or a private key may have come since. Read on popup open after
   the rules read (`syncSpv`), at most every 10 minutes, from 100 blocks below the last end, from K again when an
   account is new to it; a loopback RPC reads no list and asks that node for each account. The popup's lines under the
-  balance and in Receive: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
+  balance and in Receive, and the soft line for a claim on the open account: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
   (test/keyrecords.test.mjs, test/elsewhere-dom.test.mjs).
 - `words.ts`: the words through an upgrade, as rules over the open state: 24 words of the wallet's own are used as they
   are, any other wallet gets 24 new ones (`AccountVault.upgradeWords`, stored in both copies before they are given out);
