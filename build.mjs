@@ -6,7 +6,7 @@ import { assertStampedVersion, assertVersionLockstep, manifestVersionInDist } fr
 import { UI_SHIP, UI_VENDOR_DIR, verifyUiVendor } from "./scripts/check-ui-vendor.mjs";
 import { thirdPartyNotices } from "./scripts/third-party-notices.mjs";
 import { netViolations } from "./scripts/check-net.mjs";
-import { NEVER_FETCHED, hostCoverage, sourceHosts } from "./scripts/check-hosts.mjs";
+import { NEVER_FETCHED, hostCoverage, localNodeOf, loopbackMismatch, sourceHosts } from "./scripts/check-hosts.mjs";
 import { cpSync, mkdirSync, rmSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 
 // F12 tripwire: the popup-isolation argument rests on the extension having NO external message
@@ -39,6 +39,9 @@ const PKG_VERSION = JSON.parse(readFileSync("package.json", "utf8")).version;
     process.exit(1);
   }
   console.log(`✓ source-host coverage: ${[...hosts].filter((h) => !NEVER_FETCHED.has(h)).join(", ")} in connect-src and in host_permissions or the CORS list`);
+  const loop = loopbackMismatch(JSON.parse(readFileSync("public/manifest.json", "utf8")), localNodeOf(readFileSync("src/core/sources.ts", "utf8")));
+  if (loop) { console.error(`✗ build aborted: ${loop}`); process.exit(1); }
+  console.log("✓ loopback host permission: the Settings preset's origin");
 }
 
 // Network tripwire: every request leaves through src/core/net.ts, which applies the origin allowlist, the timeout and the
