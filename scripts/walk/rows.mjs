@@ -193,11 +193,11 @@ const DRIVEN = Object.freeze({
 
 /** The steps a row may need that are not rows: the walk's profiles, set up through the screens. */
 export const STEPS = Object.freeze({
-  profileA: { driver: "setupProfileA", needs: [], what: "profile A: a new wallet of its own words, two more accounts, the miners' two keys imported under Accounts" },
+  profileA: { driver: "setupProfileA", needs: [], what: "profile A: a new wallet of its own words, three more accounts of them, the miners' two keys imported under Accounts" },
   profileB: { driver: "setupProfileB", needs: ["S4.upgrade.old"], what: "profile B: a new wallet with the second miner's key imported, after profile A upgraded that address" },
 });
 
-// Section 4's defaults by action, then by kind (a kind's default wins for New and Unnamed).
+// Section 4's defaults by action; for New and Unnamed the kind's reason wins, except on a row a test holds.
 const S4_DEFAULT = Object.freeze({
   payment: WHY.round2, record: WHY.round2, sealed: WHY.round2, buy: WHY.market, reserve: WHY.market, openupgrade: WHY.market, sell: WHY.market,
   page: WHY.round2, pagerecord: WHY.round2, signin: WHY.signin, receive: WHY.round2, showkey: WHY.round2, restore: WHY.search, restoreaddr: WHY.search,
@@ -288,5 +288,5 @@ export function selectRows(ids) {
     (byId.get(id)?.needs ?? []).forEach(add);
   };
   want.forEach(add);
-  return { rows: ROWS.filter((r) => chosen.has(r.id)), steps: [...steps], asked: new Set(want) };
+  return { rows: ROWS.filter((r) => chosen.has(r.id)), steps: [...steps] };
 }

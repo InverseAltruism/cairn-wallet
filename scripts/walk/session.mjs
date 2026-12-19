@@ -55,6 +55,8 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
       profiles.set(name, p);
       return p;
     },
+    /** The page errors each profile's pages raised so far, by profile. */
+    pageErrors: () => Object.fromEntries([...profiles.values()].map((p) => [p.name, [...p.errors]])),
     async closeAll() {
       for (const p of profiles.values()) await p.ctx.close().catch((e) => log(`walk: profile ${p.name} did not close: ${String(e?.message ?? e).split("\n")[0]}`));
       profiles.clear();

@@ -123,8 +123,13 @@ try {
     const box = await page.$eval("#import-key", (e) => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2 + scrollX), y: Math.round(b.y + b.height / 2 + scrollY) }; });
     const pixels = [];
     for (const f of files) {
-      const url = `data:image/png;base64,${readFileSync(join(shots, f.file)).toString("base64")}`;
-      pixels.push(await page.evaluate(async ([u, x, y]) => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d"); g.drawImage(i, 0, 0); return [...g.getImageData(x * devicePixelRatio, y * devicePixelRatio, 1, 1).data.slice(0, 3)]; }, [url, box.x, box.y]));
+      const b64 = readFileSync(join(shots, f.file)).toString("base64");
+      pixels.push(await page.evaluate(async ([b, x, y]) => {
+        const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b), (ch) => ch.charCodeAt(0))], { type: "image/png" }));
+        const c = new OffscreenCanvas(i.width, i.height), g = c.getContext("2d");
+        g.drawImage(i, 0, 0);
+        return [...g.getImageData(Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio), 1, 1).data.slice(0, 3)];
+      }, [b64, box.x, box.y]));
     }
     const grey = Number.parseInt(MASK_COLOR.slice(1, 3), 16);
     check(`honest: the key field is masked in both themes' screenshots (${files.map((f, i) => `${f.theme}: ${pixels[i]}`).join("; ")})`, files.length === 2 && files.map((f) => f.theme).join() === "light,dark" && pixels.every((p) => p.every((v) => Math.abs(v - grey) <= 2)));

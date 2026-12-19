@@ -81,7 +81,7 @@ export function buildPackages({ out, tree, stack, stackFile, floor, page }) {
 }
 
 /** The whole walk; returns the exit code. */
-export async function main(argv, { drivers: given, chromium: givenChromium } = {}) {
+export async function main(argv) {
   const started = iso();
   let args, config, out;
   try {
@@ -125,8 +125,8 @@ export async function main(argv, { drivers: given, chromium: givenChromium } = {
     const built = buildPackages({ out, tree: head.tree, stack, stackFile, floor: config.floor, page: config.page });
     Object.assign(meta, { version: built.version, profile: { id: built.profile.id, pqHeight: built.profile.pqHeight, keyRecordsFrom: built.profile.keyRecordsFrom, floor: built.profile.table.floor.height }, profileDiff: built.diff });
     log(`walk: head ${head.commit}, ${built.diff}`);
-    const chromium = givenChromium ?? (await (await import("../playwright-core.mjs")).loadChromium());
-    const drivers = given ?? (await import("./drivers.mjs"));
+    const chromium = await (await import("../playwright-core.mjs")).loadChromium();
+    const drivers = await import("./drivers.mjs");
     const { makeSession } = await import("./session.mjs");
     session = makeSession({ chromium, stackFile, profileFile: built.profileFile, pkg: built.pkg, stack, endpoints: JSON.parse(readFileSync(stackFile, "utf8")), out, headed: config.headed, testnet: net, log });
     result = await runRows({ selection, drivers, ctx: session, log });
@@ -135,7 +135,7 @@ export async function main(argv, { drivers: given, chromium: givenChromium } = {
     refusal = String(e?.message ?? e);
     log(refusal);
   } finally {
-    if (session) await session.closeAll();
+    if (session) { meta.pageErrors = session.pageErrors(); await session.closeAll(); }
     if (netStarted) {
       const end = await net("check");
       meta.endCheck = end.code;
