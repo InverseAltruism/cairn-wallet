@@ -464,6 +464,11 @@ export class Wallet {
     return entered.ok ? { addr: entered.addr, entered } : { addr: null, entered };
   }
   unlock(password: string): Promise<{ addr: string }> { return this.vault.unlock(password); }
+  /** Whether this profile has no wallet and holds the new keys of an earlier one, whose vault is gone: the setup screen's
+   *  line. Read from this computer only. */
+  async earlierWallet(): Promise<boolean> { return !(await this.store.get("vault")) && (await this.vault.earlierCopies()) > 0; }
+  /** The earlier wallet made again with its password (vault.ts restoreEarlier), and what it brings back and what not. */
+  restoreEarlier(password: string): ReturnType<AccountVault["restoreEarlier"]> { return this.vault.restoreEarlier(password); }
   lock(): Promise<void> { return this.vault.lock(); }
   accounts(): PubAcct[] { return this.vault.accounts(); }
   addAccount(label?: string): Promise<{ addr: string; index: number }> { return this.vault.addAccount(label); }

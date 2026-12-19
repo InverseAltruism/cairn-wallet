@@ -7,7 +7,7 @@
 // names or servers: what must happen around it stands in VaultIo, which wallet.ts fills in.
 import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic } from "./account.js";
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
-import { KeyCopies, type KeysProblem, type VaultSeal } from "./keycopies.js";
+import { KeyCopies, broughtBack, type BroughtBack, type KeysProblem, type VaultSeal } from "./keycopies.js";
 import type { ClearableStore, Store } from "./storage.js";
 import { strictStore } from "./strictstore.js";
 import { digestOf, emptyKeys, joinKeys, sameKeys, type MadeFrom, type WalletKeys } from "./walletkeys.js";
@@ -381,6 +381,44 @@ export class AccountVault {
     await this.storeFresh(password, { mnemonic: words, nextIndex: 1, accts: [first, { addr: k, label: "Account 1", privkey: null }], open: k, keys }, true);
     this.used.set(f, false); // words made this moment: nothing was ever sent to their first account
     return { addr: k };
+  }
+
+  /** How many forced copies of earlier wallets this profile holds whose vault is gone (keycopies.ts earlier). */
+  async earlierCopies(): Promise<number> { return (await this.copies.earlier(this.vaultIdNow)).length; }
+  /** Makes the wallet again from the forced copy of an earlier wallet whose vault is gone: the first copy `password` opens,
+   *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from new words as
+   *  "Create" does; beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
+   *  keys, its accounts with a new key only, those its words upgraded, and the accounts of its older words with their old
+   *  keys. The words' first account is left off the list unless the copy names it. The copy itself is left as it is. */
+  async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack }> {
+    if (await this.store.get("vault")) throw new Error("wallet already exists");
+    await this.authGuardCheck();
+    let doc: WalletKeys | null = null;
+    for (const salt of await this.copies.earlier(null)) {
+      const v = await this.copies.earlierSealed(salt);
+      if (!v) continue;
+      try { doc = await KeyCopies.openEarlier(v, await deriveVaultKey(password, v.salt, v.iter)); break; }
+      catch (e) { if (!/bad password/.test(String((e as Error)?.message))) throw e; }
+    }
+    await this.authGuardRecord(doc !== null);
+    if (!doc) throw new Error("bad password");
+    const brought = broughtBack(doc), words = brought.words ?? newMnemonic(), d = digestOf(words), first = this.hdAcct(words, 0, "Account 1"), f = first.addr.toLowerCase();
+    const phrases = d in doc.phrases ? doc.phrases : { ...doc.phrases, [d]: { words, made: true, at: Date.now(), mark: "unchecked" as const, next: 1 } };
+    const own: OwnAcct[] = [first];
+    for (const a of brought.fromWords) {
+      const o = doc.origin[a], p = o && o !== "own" ? phrases[o.phrase] : undefined;
+      if (!p || o === "own" || !o) continue;
+      const acct = o.phrase === d ? this.hdAcct(words, o.index, `Account ${own.length + 1}`) : { ...this.hdAcct(p.words, o.index, `Account ${own.length + 1}`), imported: true };
+      if (same(acct.addr, a) && !own.some((x) => same(x.addr, a))) own.push(acct);
+    }
+    // An account its words upgraded and whose old key the vault alone held: opened by its new key from here on.
+    const upgraded = Object.fromEntries(Object.values(doc.made).map((m) => m.addr).filter((a) => !own.some((x) => same(x.addr, a)) && !(a in doc!.accounts)).map((a) => [a, { label: "Account" }]));
+    const named = f in doc.origin || f in doc.secrets || f in doc.accounts || Object.values(doc.made).some((m) => m.addr === f);
+    const keys: WalletKeys = { ...doc, phrases, accounts: { ...doc.accounts, ...upgraded }, open: null, ...(named ? {} : { hidden: { ...doc.hidden, [f]: true } }) };
+    const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
+    const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: first.addr }, keys);
+    await this.storeFresh(password, openListed(next, this.used), true);
+    return { addr: this.must().addr, brought };
   }
 
   // Brute-force throttle for the password-gated paths (unlock / exportKey / exportMnemonic). PBKDF2-600k

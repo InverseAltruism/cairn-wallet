@@ -188,7 +188,13 @@ test/provider-discovery.test.mjs pins the discovery part.
   written: first in IndexedDB with strict durability (`strictstore.ts`; `chrome.storage.local` answers before the disk
   has written), under a name that holds the vault's salt, then in `chrome.storage.local`. The forced copy of another
   wallet is never written over: when `chrome.storage.local` is lost whole it is all that is left of it; a reset deletes
-  every one. A copy that cannot be read is not written over and stops whatever needs both (new words, the removal of an
+  every one. With no vault on the profile, `Wallet.earlierWallet` says such a copy is there (the forced store lists its
+  names; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
+  own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
+  brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from new words as
+  "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
+  the vault held; those the copy names are listed in `lost`. The copy is left as it is. A copy that cannot be read is not written over and stops whatever needs both (new words, the removal of an
   account with a new key); `AccountVault.keysProblem` says which of three it is: `unread` (a restart may help), `newer`
   (a later release wrote it), `damaged`. A database that gives no answer counts as unread after 4 s, so it never keeps
   the wallet shut. A document this release could not read back is refused before a copy is touched. A change that adds to
