@@ -77,7 +77,7 @@ const CHECK_FAILED = () => refusal("UPGRADE_CHECK_FAILED", "the new key did not 
 const WORDS = () => refusal("UPGRADE_WORDS", "these are not the words this wallet has checked and stored; nothing was signed");
 const NOT_KEPT = () => refusal("UPGRADE_NOT_KEPT", "the upgrade could not be saved in this wallet; nothing was signed");
 const IN_PROGRESS = () => refusal("UPGRADE_IN_PROGRESS", "this account is already being upgraded; nothing was signed");
-const CHANGED = () => refusal("UPGRADE_CHANGED", "the accounts or the sum are not what this wallet has now; nothing was signed");
+export const CHANGED = (): UpgradeRefusal => refusal("UPGRADE_CHANGED", "the accounts or the sum are not what this wallet has now; nothing was signed");
 /** An account in one of these states has a record under way or done since a page showed it as one to upgrade. */
 const PAST = new Set<AccountKind["state"]>(["upgrading", "confirmed"]);
 /** Why a run signs nothing for an account of this kind; null when it may sign (old, again). */
@@ -143,8 +143,6 @@ export function makeKey(words: string, addr: string, by: KeyMaking = { derivatio
 export class Upgrades {
   private kept = new Map<string, Kept>();
   private readonly running = new Set<string>();
-  // The last click a record of it refused: the click's later records get the same answer.
-  private refused: string | null = null;
   private gen = 0;
   /** Every write of the stored key runs on this chain; reset waits for it. */
   chain: Promise<unknown> = Promise.resolve();
@@ -212,8 +210,9 @@ export class Upgrades {
     const own = this.ownOf(addr, pair.k), [s, tip] = await Promise.all([this.io.keyState(addr, fresh), this.io.verifiedTip()]);
     const kind = await this.kindNow(own, s, tip, pair.h, addr);
     if (kind.state === "confirmed" && s?.key.kind === "bound" && !(own?.mined !== undefined && own.commitment === s.key.commitment)) { // MUTATE_KEEP_OTHER
-      const { commitment, txid, height } = s.key;
-      await this.put(addr, { v: 1, k: pair.k, expiresEpoch: 0, inputs: [], ...(own?.commitment === commitment ? own : {}), commitment, txid, mined: height }, gen)
+      // A record mined: whether its submit was heard no longer matters.
+      const { commitment, txid, height } = s.key, { unclear: _sent, ...was } = own?.commitment === commitment ? own : { unclear: undefined }; // MUTATE_KEEP_UNCLEAR
+      await this.put(addr, { v: 1, k: pair.k, expiresEpoch: 0, inputs: [], ...was, commitment, txid, mined: height }, gen)
         .catch((e: unknown) => console.warn("[upgrade] a confirmed upgrade was not kept:", e));
     }
     return kind;
@@ -233,20 +232,17 @@ export class Upgrades {
    *  one of its accounts, and at each of its records the click is checked: every account it names is in the wallet, the
    *  sum the wallet makes of them now (`sum`) is the one shown, and none from `addr` on has a record under way or
    *  confirmed (every other state is left to each record's own checks; the accounts before `addr` are this click's own
-   *  earlier records). An account with a record under way is read now, any other as the last read left it. A click once
-   *  refused is refused at its later records too. The page then reads the accounts again. */
+   *  earlier records). An account with a record under way is read now, any other as the last read left it. The caller
+   *  forgets a click refused here, so its later records find none (wallet.ts upgradeAccount). The page then reads the
+   *  accounts again. */
   async clickRefusal(addr: string, ok: Click, sum: (digest: string, addrs: string[], fee: number) => number): Promise<UpgradeRefusal | null> {
     const a = addr.toLowerCase(), addrs = Array.isArray(ok?.addrs) && ok.addrs.every((x) => typeof x === "string") ? ok.addrs.map((x) => x.toLowerCase()) : null;
     if (!addrs || !whole(ok.total) || !addrs.includes(a)) return CHANGED();
-    const click = JSON.stringify([ok.digest, ok.fee, addrs, ok.total]), first = a === addrs[0];
-    if (!first && this.refused === click) return CHANGED();
     let holds = false;
     try {
       holds = addrs.every((x) => this.io.held(x) !== null) && sum(String(ok.digest), addrs, Number(ok.fee)) === ok.total && // MUTATE_CLICK_GONE
         (await Promise.all(addrs.slice(addrs.indexOf(a)).map((x) => this.state(x, this.underWay(x))))).every((s) => !PAST.has(s.state)); // MUTATE_CLICK_HOLDS
     } catch (e) { console.warn("[upgrade] a click was not checked:", e); }
-    if (!holds) this.refused = click;
-    else if (first) this.refused = null;
     return holds ? null : CHANGED();
   }
 
