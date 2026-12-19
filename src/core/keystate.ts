@@ -211,18 +211,20 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
 const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
 const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone: "local", machine: "local", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] });
 
-/** The stored key: per address, the K it was read under, the commitment the signer takes (null: unbound) and `b` true
- *  when it was backed: two machines named it (or named no key), or a node on this computer alone (absent: not); `t`
- *  when it was last read. */
+/** The stored key: per address, the K it was read under, the commitment the last read named (null: unbound) and `b`
+ *  true when it was backed: two machines named it (or named no key), or a node on this computer alone (absent: not); `t`
+ *  when it was last read; `s` the key a backed read named before, kept while reads that are not backed name another key
+ *  or none: the signer takes it (one machine alone does not decide the key). */
 export const KEY_STATES_KEY = "keyStates";
-type Kept = { k: number; c: string | null; b?: true; t?: number };
+type Kept = { k: number; c: string | null; b?: true; t?: number; s?: string };
 
 /** A node on this computer's key per RPC and address, in the browser session's storage (chrome.storage.session). */
 export const KEY_STATES_LOCAL_KEY = "keyStatesLocal";
 const keptOf = (raw: Record<string, unknown>, lower: (k: string) => string): Map<string, Kept> =>
   new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
     const e = obj(v), c = e?.c === null ? null : hash(e?.c);
-    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(e.b === true ? { b: true as const } : {}), ...(height(e.t) ? { t: e.t } : {}) }]] : [];
+    const sure = e?.b === true ? null : hash(e?.s);
+    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(e.b === true ? { b: true as const } : {}), ...(height(e.t) ? { t: e.t } : {}), ...(sure && sure !== c ? { s: sure } : {}) }]] : [];
   }));
 
 /**
@@ -251,10 +253,12 @@ export class KeyStates {
   }
 
   /** What the signer takes for `addr` under `k` on `rpc`: the binding, null for unbound, "unknown" when no read under
-   *  that K gave one. */
+   *  that K gave one. A key two machines named stands against later reads that are not backed: one machine alone, at
+   *  whatever tip, naming another key or none does not stop the sends signed with it, and the node decides. */
   binding(addr: string, k: number | null, rpc: string): Binding | null | "unknown" {
     const e = (isLocal(rpc) ? this.local.get(`${rpc} ${addr.toLowerCase()}`) : this.kept.get(addr.toLowerCase()));
     if (k === null || !e || e.k !== k) return "unknown";
+    if (e.s) return { commitment: e.s, backed: true }; // MUTATE_ONE_MACHINE_KEY
     return e.c === null ? null : { commitment: e.c, backed: e.b === true, ...(isLocal(rpc) && e.b === true ? { local: true } : {}) };
   }
 
@@ -273,9 +277,13 @@ export class KeyStates {
     const live = () => gen === this.gen && !signal?.aborted;
     if (!live() || !pair || s.binding === "unknown") return s;
     const backed = s.binding ? s.binding.backed : s.key.kind === "unbound" && s.key.by !== "one";
-    const e: Kept = { k: pair.k, c: s.binding?.commitment ?? null, ...(backed ? { b: true as const } : {}), t: (this.opts.now ?? Date.now)() }, a = addr.toLowerCase();
+    const a = addr.toLowerCase(), c = s.binding?.commitment ?? null;
     const run = this.chain.then(async () => {
       if (!live()) return;
+      // The key a backed read named, carried while reads that are not backed say otherwise.
+      const before = isLocal(rpc) ? this.local.get(`${rpc} ${a}`) : this.kept.get(a);
+      const sure = backed || before?.k !== pair.k ? null : before.b === true ? before.c : before.s ?? null;
+      const e: Kept = { k: pair.k, c, ...(backed ? { b: true as const } : {}), t: (this.opts.now ?? Date.now)(), ...(sure && sure !== c ? { s: sure } : {}) };
       if (isLocal(rpc)) {
         this.local.set(`${rpc} ${a}`, e);
         try { await this.session?.set(KEY_STATES_LOCAL_KEY, Object.fromEntries(this.local)); }
