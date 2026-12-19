@@ -25,6 +25,8 @@
 - An account upgraded in another wallet gets a field under its red line on the main screen, for the words or the private
   key it was upgraded with. Reveal key for it shows the old key with one Copy button; for an old key alone it says until
   when that key works; while one server alone names another key it no longer calls this wallet's own upgrade "on its way".
+- A first run with the new private key of an upgraded account makes a wallet without words, since none were shown: its
+  "New account" is a random key, marked until [I saved it], as in any wallet without words.
 - On a background that has just started, the upgrade's card shows at the first open for an account whose record is to be
   made again; the card's read asks the servers for no proof of another account's record.
 - The More menu opens on the side of More with more room, above it while the upgrade's card shows, and scrolls when
