@@ -161,7 +161,9 @@ for the other host (test/hosts-short-answer.test.mjs). Neither applies while the
 of this account's coins: after a short or refused answer from the main host the wallet also reads the main host's
 mined coin set (for a gate beside the other host's read, inside the same 1.5 s), and a coin there that the main host's
 available list leaves out, or a set it cannot read within 1.5 s, keeps the main host's answer, as with one host,
-because a host that did not take that payment lists its coins as free (test/hosts-pending-spend.test.mjs). So this
+because a host that did not take that payment lists its coins as free (test/hosts-pending-spend.test.mjs). From the
+fork height that list also leaves out the block rewards no block can spend yet: while the main host's node names such
+rewards (`waiting_balance`), a missing coin that is a reward of under 100 blocks is not read as a pending spend. So this
 serves a spend when one default host is stale or wrong in one answer; a main host that lies in both of its reads, or
 whose mined set cannot be read, still keeps Confirm down: the price of not signing, after a short answer from the main
 host, on a coin it holds as pending. When the main host is slower than the hedge and the other host answers first, the
@@ -781,8 +783,8 @@ proposal's `csd.key ` with a space are other topics to the node, bind nothing, a
 (test/key-record-refused.test.mjs). Wallets up to 0.3.6 sign a proposal in `csd.key` like any other domain, with the
 line that it cannot change CairnX names, tokens or offers.
 
-The one record in `csd.key` the wallet signs is its own, from the popup only (`src/core/binding.ts`; no page method
-reaches it): the kind-2 key of the account's address made from the vault's recovery phrase, its commitment made inside
+The one record in `csd.key` the wallet can sign is its own (`src/core/binding.ts`; in this version no screen and no page
+method reaches it): the kind-2 key of the account's address made from the vault's recovery phrase, its commitment made inside
 the background process and never taken from the popup or a server. A key record counts only when its transaction's
 locktime is K, the height key records count from, so this record carries K: the release's, the one Cairn's machines
 agree on (never one of their servers' answer alone), or, with a node on this computer set as the RPC, that node's
@@ -815,6 +817,13 @@ before H, a server that answers a tip at or above H - 1 makes an address with a 
 honest servers refuse it, the transaction pays the recipient the user chose, and it becomes valid from H, so that
 server holds a payment it can submit then.
 
+The accounts upgraded elsewhere (`src/core/keyrecords.ts`). The wallet reads the network's whole list of key records
+from the main host and clarvis, so that reading names none of its addresses. Only an account the list names is then
+asked for by its address, as the key state above is: one whose key the wallet makes at each reading until its record
+is 100 blocks deep, one upgraded elsewhere at each reading, so a server can see that the listed accounts are asked for from one connection. The
+line is a notice and stops nothing. One of the two servers is enough to have an account asked for; the two, which share
+an operator, can hide a record together, and then the account reads as not upgraded until a payment is refused.
+
 The light client reads blocks by the same H (`src/core/namespv.ts`, `src/core/spvbind.ts`): from H a header's version
 must be 2, a block's coinbase must carry the signature root of its transactions, and a record whose first input is in
 the new form takes its author from the coin it spends. A record whose first input is in the old form is credited to
@@ -836,19 +845,20 @@ its fee, which takes the same answers as above (two of Cairn's machines, or a no
 the same way (test/spv-fee-from-h.test.mjs). A wallet that holds no H at all is in the same place with nobody lying:
 until a release names H, a new install or a reset holds none until two of Cairn's machines agree on `/rules`, and
 while it holds none a record mined from H counts without its fee, so one name source that adds a record which paid
-under the minimum can change a name's verdict. A release that names H ends this. The name check fee-proves every
-record its servers serve for the name, a fill check its lane's (the offer, its reservations, the attests naming either
-and the seller's cancels);
+under the minimum can change a name's verdict. A release that names H ends this. The name check
+folds every record its servers serve for the name, a fill check its lane's (the offer, its reservations, the attests
+naming either and the seller's cancels), and each fee-proves those that decide: a record the rules refuse whatever it
+paid changes nothing a later rule reads, so it is folded without its fee, and a record that would apply without a
+proven fee stops the check (`src/core/folds.ts` `decidingFeesAt`, test/folds-one-door.test.mjs (3));
 a check reads at most 512 source transactions for fees, and the sources read are kept by txid in the codec's stripped
 form, within 2,048 sources and 32 MiB (about 460 sources of 512 inputs and 512 outputs), so the next check continues where one that
-ran out stopped. They are kept in the memory of the wallet's background process, which a restart of it empties. A
-set of sources the store cannot hold beside one check's reads does not complete: a check that holds no more of it
-than the last one that read for it and ran out of reads is refused before reading, with text that says the proof got
-no closer, and the next check reads again. One check fee-proves records spending at most 2,048 inputs in all.
+ran out stopped. One check fee-proves records spending at most 2,048 inputs in all. A fee once proven is kept by the
+record's txid, and a transaction spends at most 512 coins, no more than one check reads sources for, so every check
+finishes at least one record more: large records, up to the 256 a name may have, delay the proof and do not stop it. Sources and fees are kept in
+the memory of the wallet's background process, which a restart of it empties.
 
-From H, a name whose records need more source reads than one check makes is unverified at that lookup, and one whose
-records need more sources than the wallet keeps (2,048, or fewer large ones within 32 MiB) or spend more than 2,048
-inputs stays unverified: the served address shows in amber, "Not
+From H, a name whose records need more source reads than one check makes, or spend more than 2,048 inputs, is
+unverified at that lookup and verifies after a few more: until then the served address shows in amber, "Not
 verified", never a wrong address. Only the proof over every server's records answers; no subset of them answers for a
 record it could not read. Any Cairn server can bring a name there by adding records to its list, which is the
 host-compromise class: it can make the answer unverifiable, not make another one verified
@@ -873,13 +883,17 @@ tip is unread, never dropped, so one name server that lists a record at a height
 the name unverified, the served address shown in amber: the accepted cost of a compromised name server, which can
 take "verified" away but not make another address verified (test/name-above-tip.test.mjs (3)).
 
-Anyone on the chain can do the same from H without a server, and no coin is at risk. Attests naming an offer or one of
-its reservations are fee-proven with the lane, so four of them with 512 inputs each, paying the attest minimum (under
-1 CSD in all), keep a buy of that offer unverifiable ("try again") while they sit in the fill scan's window, 223
-blocks, about 7.5 hours. A renewal of a live lease is accepted from anyone, so five renewals of 512 inputs (about 3
-CSD each for a long name) keep that name unverified for as long as the servers' lists carry them. Whether to prove
-only the records that can apply (for a lane, attests by its seller, taker and reservation holders) is decided before
-the release that names H.
+Anyone on the chain can do the same from H without a server, only with records that apply, and no coin is at risk. A
+stranger's attest naming an offer or its reservation is refused whatever it paid and costs the check its block and one
+coin read (test/fill-holds-v29.test.mjs). A reservation before the buyer's does decide, also one that paid under the
+minimum and holds nothing, for its fee has to be read to know that; a node takes one of 512 inputs for 0.003 to 0.007
+CSD.
+The same goes for the bulk cancels the offer's own seller sends during the buyer's hold, which cancel nothing then.
+Such records delay the buy: the check answers "try again" and gets one to four of them further at each attempt, so a
+person who sends many can make a buyer try many times within the hold (at most 90 blocks), at that price for each
+further attempt. A name is delayed the same way at a higher price: by renewals of a live lease, accepted from anyone,
+for the name's fee each, and by reservations that ran out before somebody registered it, for 0.5 CSD each; 128 of
+these fill the 256 records a name may have, and the name then stays unverified. A restart of the wallet's background process starts the count again.
 
 A name transfer or a profile write takes effect only from the name's owner, on a finalized name whose lease has not
 lapsed, and a transfer only while no open offer locks the name. The approval window reads the name's record from the

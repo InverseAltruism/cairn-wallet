@@ -8,7 +8,9 @@ import { seal, open, importKeyRaw } from "../src/core/keystore.js";
 import { Wallet, explorerLink } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { send } from "../src/core/node.js";
-import { selectInputs } from "../src/vendor/cairnx-spv.js";
+import { selectInputs as selectAt } from "../src/vendor/cairnx-spv.js";
+// The bare selection under the rules from before H; a release that names H takes no selection without its height.
+const selectInputs = (utxos: any[], need: number, exclude?: ReadonlySet<string>) => selectAt(utxos, need, exclude, undefined, null);
 import { mkCoin, txReply } from "./_coin.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { bytesToHex } from "@noble/hashes/utils";
@@ -222,6 +224,7 @@ async function main() {
   const CS = mkCoin(100e8); const COIN = CS.coin;
   const txStub = (submitOk: boolean, fixedTxid?: string) => { let n = 0; return async (url: any) => {
     const u = String(url);
+    if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
     if (u.includes("/utxos/")) return { ok: true, status: 200, json: async () => ({ confirmed_balance: 100e8, utxos: [COIN] }) };
     const tr = txReply(u, [CS]); if (tr) return tr;
     if (u.includes("/tx/submit")) { n++; return { ok: true, status: 200, json: async () => (submitOk ? { ok: true, txid: fixedTxid ?? ("0x" + String(n).padStart(64, "0")) } : { ok: false, err: "rejected" }) }; }
@@ -263,6 +266,7 @@ async function main() {
     w = new Wallet(memoryStore()); await w.create("super-secret-pw");
     (globalThis as any).fetch = (async (url: any) => {
       const u = String(url);
+      if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
       if (u.includes("/utxos/")) return { ok: true, status: 200, json: async () => ({ confirmed_balance: 100e8, utxos: [COIN] }) };
       const tr = txReply(u, [CS]); if (tr) return tr;
       if (u.includes("/tx/submit")) return { ok: true, status: 200, json: async () => ({ ok: false, err: "nope", maybeInflight: true }) };
@@ -326,10 +330,10 @@ async function main() {
     check("different indices → different addresses", a0.addr !== a1.addr);
     check("derived key is a valid CSD account (0x + 40 hex addr)", /^0x[0-9a-f]{40}$/.test(a0.addr));
 
-    // create() mints a 12-word phrase; restore() reproduces the exact same account 0
+    // create() mints a 24-word phrase; restore() reproduces the exact same account 0
     let w = new Wallet(memoryStore());
     const created = await w.create("pw-correct-horse");
-    check("create returns a 12-word recovery phrase", created.mnemonic.split(" ").length === 12 && isValidMnemonic(created.mnemonic));
+    check("create returns a 24-word recovery phrase", created.mnemonic.split(" ").length === 24 && isValidMnemonic(created.mnemonic));
     check("status reports the wallet has a recovery phrase", (await w.status()).hasMnemonic === true);
     const r = await w.addAccount();                       // HD index 1
     const acctAddrs = (await w.status()).accounts.map((a: any) => a.addr);

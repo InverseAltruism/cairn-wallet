@@ -28,6 +28,7 @@ import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { genChain } from "./helpers/genchain.mjs";
 import { memStore, records, hashOf, headerOf, row, SEAL_NEWEST, SEAL_TOP } from "./helpers/spvfixture.mjs";
+import { RELEASE_H } from "../src/core/forkrules.ts";
 
 const { check, done } = checker("adoption by work alone, and a lower adopted tip");
 const C = await cutTableBundle([
@@ -77,7 +78,7 @@ const serve = (chain, tip, extra = {}) => Object.assign(net, { chain, tip, hold:
 const vk = await C.importKeyRaw("0a".repeat(32));
 const sealKey = C.sealKeyGetter(() => vk);
 const K = await sealKey();
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
+const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST), pqHeight: RELEASE_H };
 // The floor and the block it rests on (namespv.ts FloorRest), as the Wallet's two local keys.
 const floorSlot = (v, rest = null) => { const s = { value: v, rest, sets: [], get: async () => s.value, set: async (x) => { s.value = x; s.sets.push(x); }, getRest: async () => s.rest, setRest: async (r) => { s.rest = r; } }; return s; };
 const opts = (st, extra = {}) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, store: async () => st, sealKey, unlocked: () => Promise.resolve(), ...extra });

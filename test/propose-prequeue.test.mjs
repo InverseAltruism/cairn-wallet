@@ -65,6 +65,9 @@ const nx = buildNameXfer({ name: "alice", to: TO });
 // [label, method, params, what the signer does]: the nested code it refuses with, THROWN for a seal refused before any
 // coin is read (wallet.sealClaim throws its sealFields refusal, INTERNAL after approval), or SIGNS.
 const THROWN = "thrown", SIGNS = null;
+// Refused at the signing alone: the least fee of a topic outside the convention changes at H, and the page's check knows
+// no height once a release names H (core/prequeue.ts).
+const LATE = "late";
 const R = "BAD_REQUEST", O = "BAD_OUTPUTS";
 const TABLE = [
   ["a payload hash of 31 bytes", "propose", { ...ok, payloadHash: "0x" + "ab".repeat(31) }, R],
@@ -90,7 +93,7 @@ const TABLE = [
   ["a fee of -1", "propose", { ...ok, fee: -1 }, "BAD_FEE"],
   ["a fee that is an object", "propose", { ...ok, fee: { v: 1 } }, "BAD_FEE"],
   ["a fee of 0", "propose", { ...ok, fee: 0 }, "FEE_TOO_LOW"],
-  ["a fee of 0.2 CSD, below the network's proposal minimum", "propose", { ...ok, fee: 20_000_000 }, "FEE_TOO_LOW"],
+  ["a fee of 0.2 CSD, below the network's proposal minimum before H", "propose", { ...ok, fee: 20_000_000 }, "FEE_TOO_LOW", LATE],
   ["a fee of 101 CSD, over the flat cap", "propose", { ...ok, fee: 101e8 }, "FEE_CAP"],
   ["nine outputs", "propose", { ...ok, outputs: outs(9) }, O],
   ["an output to a short address", "propose", { ...ok, outputs: [{ to: "0x1234", value: 1e6 }] }, O],
@@ -119,8 +122,8 @@ const TABLE = [
 
 // 1. The page's path, then the signer's, for every row.
 const PAGE_REFUSED = /^[a-zA-Z]/;
-for (const [label, method, params, want] of TABLE) {
-  const refused = want !== SIGNS;
+for (const [label, method, params, want, late] of TABLE) {
+  const refused = want !== SIGNS, atPage = refused && late !== LATE;
   const w0 = created.length, q0 = (await pending()).length;
   const r = dapp(method, params); await settle();
   const q = await pending();
@@ -138,7 +141,7 @@ for (const [label, method, params, want] of TABLE) {
     signer = want === THROWN && submits.length === s0 ? { refused: true, error: e.message } : { refused: "threw", error: e.message };
   }
   check(`1. ${label}: page ${page.refused === true ? `refused BAD_REQUEST (${page.error})` : page.refused === false ? "queued, window opened" : JSON.stringify(page.reply)}; signer ${signer.refused === true ? `refused ${want}` : signer.refused === false ? "signed" : JSON.stringify(signer).slice(0, 120)}`,
-    page.refused === refused && signer.refused === refused && (refused ? page.error === signer.error : true));
+    page.refused === atPage && signer.refused === refused && (atPage ? page.error === signer.error : true));
 }
 
 // 2. Refused requests take no queue slot; the per-site cap still holds.

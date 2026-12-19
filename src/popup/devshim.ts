@@ -64,14 +64,13 @@ function dispatch(w: Wallet, spends: { held: ReadonlySet<string>; copy: Readonly
     case "defaultsNotice": return null;
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
-    case "bindingView": return w.bindingView();
-    case "keyRecordCheck": return w.keyRecord(args[0], args[1], false);
-    case "keyRecord": return w.keyRecord(args[0], args[1], true);
+    case "keysElsewhere": return w.keysElsewhere(args[0]);
     case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);
     case "maxSendable": return w.maxSendable(args[0]);
     case "notMinedBeforeH": return w.notMinedBeforeH();
     case "signAgain": return w.signAgain(args[0], args[1]);
     case "pendingMerge": return w.pendingMerge(args[0], args[1], args[2]);
+    case "rewardsWaiting": return w.rewardsWaiting(args[0], args[1]);
     case "cairnPost": return w.cairnPost(args[0]);
     case "cairnxAssets": return w.cairnxAssets();
     case "cairnxTokens": return w.cairnxTokens();

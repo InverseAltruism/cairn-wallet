@@ -34,7 +34,7 @@ English (United States)
 Cairn Wallet is a non-custodial wallet for the Compute Substrate (CSD) network. Your keys are generated and stored only on your device and are never uploaded to any server.
 
 KEY FEATURES
-• Self-custody by design: a 12-word recovery phrase (BIP-39) is generated on your device; the accounts you create derive from it (BIP-32/BIP-44 HD). You can also import a single private key, which the phrase does not back up.
+• Self-custody by design: a 24-word recovery phrase (BIP-39) is generated on your device; the accounts you create derive from it (BIP-32/BIP-44 HD). You can also import a single private key, which the phrase does not back up.
 • Encrypted at rest: your phrase and keys are sealed with AES-256-GCM under your password (PBKDF2-SHA256, 600,000 iterations). A 15-minute idle auto-lock protects an unattended session.
 • Local signing: transactions are built and signed on your device; only the signed transaction is sent to the node. The key never leaves the wallet.
 • Send & receive CSD, with a clear two-step send review that shows the full recipient address, the fee, your balance after, a first-time-recipient warning, and an address-poisoning lookalike warning.

@@ -122,32 +122,13 @@ export const SENTENCES = {
   // The node's refusal of a payment signed with the old key of an account that has a new key (SUBMIT_REJECTED, reason
   // OLD_KEY). A draft for the owner's signature.
   KEY_OLD: { text: "This account has a new key and this payment used the old one. Nothing was sent; try again in a moment.", tone: "red", details: "SUBMIT_REJECTED, classed as OLD_KEY: the network holds a key record for this address, so its old key signs nothing for it. The wallet reads the account's new key again at once." },
-  // The account's new key (core/binding.ts, popup-binding.ts): the design's section 2 lines with "height" for its
-  // "block", split to the rule's two sentences, and the lines it did not word. Drafts for the owner's signature.
-  BIND_CLOSED: { text: "New key: not available yet. It opens when the fork height is announced.", tone: "grey", details: "No height that new keys count from is named yet, so nothing is offered and nothing changes." },
-  BIND_BELOW_K: { text: "New key: available from height {height}.", tone: "grey", details: "New keys count from height {height}. The wallet offers one once the headers it has checked reach that height." },
-  BIND_PAUSED: { text: "Cairn's servers do not agree on the fork height ({host} differs), so new keys are paused.", tone: "amber", details: "The wallet compares the heights each server names and adds no new key while they differ." },
-  BIND_PAUSED_K: { text: "Cairn's servers no longer name the height this wallet kept for new keys, so new keys are paused.", tone: "amber", details: "The height new keys count from moved, or is no longer named, after the wallet had kept it, so it adds no new key until this is settled." },
-  // BIND_OFFER's Details and BIND_EXPLAIN's first sentence: drafts of 2026-12-12 for the owner's sign-off, true also of an
-  // account without a new key (it keeps its current key from the fork height).
-  BIND_OFFER: { text: "Protect this account for the fork.", tone: "grey", details: "Once you add a new key, from the fork height only that key, made from your recovery phrase, can spend this account." },
-  BIND_EXPLAIN: { text: "Once added, from height {height} only this new key can spend this account. It costs {fee}.", tone: "grey", details: "The key is made from your recovery phrase and this account's address. A key record on the network names it." },
-  BIND_EXPLAIN_LOCK: { text: "The first key you add counts and can't be changed before height {height}. Without your recovery phrase, this account is locked from then.", tone: "amber", details: "Keep your recovery phrase: from height {height} only the key made from it can spend this account." },
-  BIND_LOOKUP: { text: "Could not check whether this account already has a new key. If it does, a second one costs {fee} and changes nothing.", tone: "amber", details: "BINDING_LOOKUP: no server answered for this account's new key. Continue anyway adds one." },
-  BIND_DISPUTED: { text: "Could not check whether this account already has a new key. Try again in a moment.", tone: "amber", details: "BINDING_LOOKUP: Cairn's servers name different keys for this account, so the wallet adds none." },
-  BIND_CHECKING: { text: "Making the key. Checking it.", tone: "grey", details: "The wallet makes the key twice from your recovery phrase, signs a test message with it and checks it against a known example." },
-  BIND_CONFIRM: { text: "New key {key}. Fee {fee}.", tone: "grey", details: "Add key signs a key record that names this key for this account, paid from this account." },
-  BIND_SENT: { text: "Your new key is sent and waiting to be mined.", tone: "grey", details: "The wallet reads it back once it is 6 deep." },
-  BIND_UNCLEAR: { text: "Your new key may not have reached the network. Adding it again uses the same coins, so the fee is paid once.", tone: "amber", details: "No server accepted the key record and one may hold it (SUBMIT_MAYBE_INFLIGHT). Add it again signs it anew on the same coins, so at most one is mined." },
-  BIND_WAITING: { text: "A new key for this account is waiting to be mined. Adding another would cost {fee} and change nothing.", tone: "grey", details: "BINDING_WAITING: this wallet's key record for the account is sent and not yet 6 deep." },
-  BIND_DONE: { text: "Your new key is set. From height {height} this wallet signs with it.", tone: "grey", details: "This wallet's key record for the account is 6 deep." },
-  BIND_EXPIRED: { text: "Your new key was not added in time, so nothing was spent.", tone: "amber", details: "The key record was not mined before its expiry. Add it again signs a new one on the same coins while they are unspent." },
-  BIND_LOW: { text: "A new key costs {fee} and leaves at least {least} in the account; this account has {amount}.", tone: "amber", details: "The fee and the least change a key record leaves come from this account." },
-  BIND_OTHER_WAITING: { text: "Another new key for this account is waiting to be mined. If it is mined first, it counts and yours does not.", tone: "amber", details: "BINDING_OTHER_WAITING: a server shows a key record for this account that this wallet did not make." },
-  BIND_SET: { text: "This account already has a new key. Nothing was sent.", tone: "grey", details: "BINDING_SET: the network names a key for this account." },
-  BIND_IN_PROGRESS: { text: "A new key for this account is already being added.", tone: "grey", details: "BINDING_IN_PROGRESS: one key record per account at a time." },
-  BIND_CHECK_FAILED: { text: "The new key did not pass this wallet's checks, so nothing was sent.", tone: "red", details: "BINDING_CHECK_FAILED: the key made twice, the test message, the known example or the vault read again did not agree." },
-  BIND_NOT_NOW: { text: "A new key can't be added for this account right now. Nothing was sent.", tone: "grey", details: "BINDING_CLOSED: no height is named, the servers disagree, the checked headers are below it, the fork height is reached, or this account was not made from the recovery phrase." },
+  // Accounts whose new key this wallet cannot make (core/keyrecords.ts, popup-elsewhere.ts). Drafts for the owner.
+  KEY_ELSEWHERE: { text: "{name} was upgraded somewhere else. From height {height} this wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and the key it names is not one this wallet's recovery phrase makes. From the fork height only that key spends the account. If you did not do this, move its coins before then: until that height the key in this wallet still spends them." },
+  KEY_ELSEWHERE_NOW: { text: "{name} was upgraded somewhere else. This wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and the key it names is not one this wallet's recovery phrase makes. Only that key spends the account: open it with the words it was upgraded with." },
+  KEYS_ELSEWHERE: { text: "{name} were upgraded somewhere else. From height {height} this wallet can't spend them.", tone: "red", details: "As for one account: the network holds a key record for each, and this wallet's recovery phrase makes none of the keys. If you did not do this, move their coins before then." },
+  KEYS_ELSEWHERE_NOW: { text: "{name} were upgraded somewhere else. This wallet can't spend them.", tone: "red", details: "As for one account: only the keys the network holds spend them. Open them with the words they were upgraded with." },
+  KEY_ELSEWHERE_RECEIVE: { text: "This account was upgraded somewhere else. From height {height} this wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. From the fork height only its new key, which this wallet does not have, spends what it receives." },
+  KEY_ELSEWHERE_RECEIVE_NOW: { text: "This account was upgraded somewhere else. This wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. Only its new key, which this wallet does not have, spends what it receives." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;
 /** [A19]'s two buttons in a send review: the review's Confirm and Back, relabelled while the line is shown. */
@@ -173,8 +154,6 @@ export const hostOf = (origin: string): string => { try { return new URL(origin)
 export const SERVER_FIELD = { label: "Custom server", hint: "https://node.example.org", save: "Save" } as const;
 export const SERVER_BUTTONS = { retry: "Try again", first: "Use this server first", confirm: "Confirm", use: "Use this server", cancel: "Cancel", remove: "Remove", useCairn: "Use Cairn's server" } as const;
 export type ReviewButtons = { readonly confirm: string; readonly back: string };
-/** The buttons of the new key's lines and sheet (popup-binding.ts). */
-export const BIND_BUTTONS = { setup: "Set up", later: "Later", go: "Continue", cancel: "Cancel", add: "Add key", retry: "Try again", anyway: "Continue anyway", again: "Add it again", mine: "Add mine anyway" } as const;
 /** [M14]'s two buttons. */
 export const NOTICE_BUTTONS = { add: "Add a server", help: "What is this?" } as const;
 /** {day} of [M14]: the UTC day in one English form ("12 March 2027") whatever the browser's language. */
@@ -188,8 +167,6 @@ const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
   SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD", COPY_SIGNED: "AGAIN_SENT",
-  BINDING_LOOKUP: "BIND_LOOKUP", BINDING_WAITING: "BIND_WAITING", BINDING_OTHER_WAITING: "BIND_OTHER_WAITING", BINDING_SET: "BIND_SET",
-  BINDING_IN_PROGRESS: "BIND_IN_PROGRESS", BINDING_CHECK_FAILED: "BIND_CHECK_FAILED", BINDING_CLOSED: "BIND_NOT_NOW",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
@@ -210,7 +187,6 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
   if (code === "KEY_NOT_FOUND" && reason === "NO_PHRASE") return "SIGN_KEY_NO_PHRASE";
   if (code === "SIGN_AGAIN_REFUSED") return reason === "COINS" ? "AGAIN_COINS" : reason === "HEIGHT" ? "AGAIN_HEIGHT" : reason === "LATE" ? "AGAIN_LATE" : reason === "PAID_SIMILAR" ? "AGAIN_PAID" : "R1";
-  if (code === "BINDING_LOOKUP" && reason === "DISPUTED") return "BIND_DISPUTED";
   const key = flow === "fill" && code === "VERIFY_UNAVAILABLE" ? null : own(BY_CODE, code); // MUTATE_FILL_UNWORDED
   if (key || flow !== "send" || r?.ok === true) return key;
   // S12 names the cap, so a FEE_CAP without one (none reaches a send) reads as R1

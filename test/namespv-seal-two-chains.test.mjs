@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { checker } from "./helpers/check.mjs";
 import { cutTableBundle } from "./helpers/cuttable.mjs";
 import { memStore, records, hashOf, headerOf, has, row, SEAL_NEWEST, SEAL_TOP } from "./helpers/spvfixture.mjs";
+import { RELEASE_H } from "../src/core/forkrules.ts";
 
 const { check, done } = checker("an adoption across sealed chunks: the list and a restart follow the adopted chain");
 const C = await cutTableBundle('export { liveSpvSource, flushSpvStoreWrites } from "./src/core/namespv.ts"; export { sealKeyGetter, checkSeals } from "./src/core/spvseal.ts"; export { importKeyRaw } from "./src/core/keystore.ts"; export { LightClient, serializeHeader } from "./src/vendor/cairnx-spv.js";', { powList: true });
@@ -67,7 +68,7 @@ globalThis.fetch = async (url) => {
 const vk = await C.importKeyRaw("0a".repeat(32));
 const sealKey = C.sealKeyGetter(() => vk);
 const K = await sealKey();
-const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST) };
+const TABLE = { newest: SEAL_NEWEST, newestHash: hashOf(SEAL_NEWEST), pqHeight: RELEASE_H };
 const opts = (st) => ({ rpcBase: `${API}/api/rpc`, headersBase: API, store: async () => st, sealKey, unlocked: () => Promise.resolve() });
 const listOf = (st) => C.checkSeals(K, st.seals, TABLE) ?? [];
 const onChain = (list, chain) => list.filter((e) => e.top === hashOn(chain, topOf(e.k))).length;

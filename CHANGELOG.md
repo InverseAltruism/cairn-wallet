@@ -1,7 +1,36 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
+
+- The screens that offered a new key between the height new keys count from and the fork height are gone: this version
+  comes after the fork, and the upgrade of accounts replaces them.
+- A new wallet gets a recovery phrase of 24 words. A wallet made with 12 keeps them, and both open by "Restore from a
+  recovery phrase".
+- The Post sheet lists at most the first 100 topics the site serves and waits four seconds for them, then shows the
+  built-in ones. Before, it waited without an end, and a topic costs little from the fork height. Every request of the
+  wallet now has a time limit.
+- From the fork height a block reward can be spent 100 blocks after it was mined, and the servers leave it out of the
+  balance until then. The wallet shows the sum that waits under the balance. When the main server cannot serve a miner's
+  payment, such a reward no longer reads as a payment under way, so the second server is asked.
+- The wallet says when one of its accounts, open or not, was upgraded somewhere else, that is, given a new key its
+  recovery phrase does not make: under the balance, and above the address in Receive. It finds them in the network's
+  public list of key records, which it reads whole, and asks for an account's key only when the list names it. An account named
+  that way stays named after a reading from your own node that is still syncing.
+- The purchase check keeps at most 64 MiB of the blocks it reads, and none that hold payments alone; a block it needs
+  again is read again. Before, it kept all 224 whole, so a stretch of full blocks could exhaust the wallet's memory.
+- When both of Cairn's servers refuse a payment for their node's price and your own server is asked next, it has its own
+  four seconds to answer. Before, the wait that began with the first refusal could end it early with "may have been sent".
+- From the fork height the purchase check and the name check prove the fee of a record only where that fee can change
+  the answer (cairnx-core 0.2.21), and a fee once proven is kept for the next attempt. Before, every record naming an
+  offer or a name had its fee proven, all of them in one attempt or none, so a stranger's few large records could keep
+  a buyer from an offer for about 7.5 hours ("try again"); now each attempt gets further.
+- The bundled csd-sdk packages name the network's fork height, 168,000, and the height from which key records count,
+  165,000, so the wallet knows both without asking a server. The bytes it signs below the fork height are the ones it
+  signed before (`test/sign-golden.test.mjs`). A payment now always reads the network's height first; when no server
+  gives it, the wallet says so before anything is signed. After the update the headers an earlier version stored are
+  verified once more from the start.
 - The publish runbook says what a rollback from 0.4.0 to 0.3.x does after the fork height (an account with a new key
   cannot spend until 0.4.x is back; nothing moves) and what 0.3.x makes of 0.4.0's stored data.
 - New key: from the fork height the new-key lines show nothing and [Continue] answers that new keys are not offered

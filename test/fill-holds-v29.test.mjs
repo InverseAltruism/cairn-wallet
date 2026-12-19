@@ -9,7 +9,7 @@
 // Run: npx tsx test/fill-holds-v29.test.mjs
 import "./helpers/backup-host.mjs";
 import assert from "node:assert/strict";
-import { liveFillSpvSource } from "../src/core/fillspv.ts";
+import { liveFillSpvSource, BLOCK_MEMO_BYTES } from "../src/core/fillspv.ts";
 import { verifyFillAt } from "../src/core/folds.ts";
 import { FeeUnproven, SourceUnread } from "../src/core/spvbind.ts";
 import { OfferNotAdmittedError } from "../src/core/fillpreflight.ts";
@@ -74,7 +74,7 @@ const fullOutputs = (id, extra = {}) => requiredFillOutputs(servedShape(id, extr
 
 // Build the four-buys scenario. `fills` maps the index of an earlier buy (0..2) to how it was filled.
 // Each proposeTx spends a fresh prevout, so identical records still get distinct txids.
-function fourBuys({ count = 3, fills = { 0: "full", 1: "full", 2: "full" }, grantAt = H_G, cAt = H_C, fAt = H_F, minOn = [], fillFirst = false, fillExtra = [], offerFee, claimFee, otherClaimFees = {} } = {}) {
+function fourBuys({ count = 3, fills = { 0: "full", 1: "full", 2: "full" }, grantAt = H_G, cAt = H_C, fAt = H_F, minOn = [], fillFirst = false, fillExtra = [], offerFee, claimFee, claimExtra = [], otherClaimFees = {} } = {}) {
   const w = makeWorld();
   const offerIds = Array.from({ length: count }, (_, i) => w.place(H_OFF, proposeTx({ ...pick(offerRec(minOn.includes(i) ? { min: "1000000" } : {})), priv: sellerKey, expiresEpoch: 9e9 }), SELLER));
   const mainOffer = w.place(H_OFF, proposeTx({ ...pick(offerRec()), priv: sellerKey, expiresEpoch: 9e9, ...(offerFee === undefined ? {} : { fee: offerFee }) }), SELLER);
@@ -92,7 +92,7 @@ function fourBuys({ count = 3, fills = { 0: "full", 1: "full", 2: "full" }, gran
     w.place(fAt, attestTx({ proposalId: claims[i], score: how === "notfill" ? 0 : SCORE_FILL, priv: key, outputs: outs, extra: fillExtra }), addrFromPriv(key).toLowerCase());
   });
   if (fillFirst) claimTxs.forEach((t) => w.place(cAt, t, ME));
-  const fourth = w.place(grantAt, proposeTx({ ...pick(fclaim({ offer: mainOffer })), priv: meKey, expiresEpoch: eFor(grantAt), ...(claimFee === undefined ? {} : { fee: claimFee }) }), ME);
+  const fourth = w.place(grantAt, proposeTx({ ...pick(fclaim({ offer: mainOffer })), priv: meKey, expiresEpoch: eFor(grantAt), extra: claimExtra, ...(claimFee === undefined ? {} : { fee: claimFee }) }), ME);
   return { ...w, offerIds, mainOffer, claims, fourth };
 }
 
@@ -293,11 +293,11 @@ await test("from H, a fill whose fee source no host serves is a retry, not a cou
 // the offer's fee and the honest offer is refused as not admitted.
 // What the fclaim lane folds from H, and so reads fees for: the offer's own lane (its fclaims and the attests naming them
 // or the offer) and only the ocancels of the offer's seller of its asset, since another key's ocancel cancels nothing
-// here. Fee reads an attempt makes are capped (spvbind.ts MAX_FEE_SOURCES) and the sources it read are kept for the
-// next attempt. RED-FIRST: every scanned ocancel folded (MUTATE_LANE_OCANCEL) -> the first; no source kept -> the
-// second's second attempt; the eager fee batch removed -> the third (verifyFillSpv refuses instead of a retry); a
-// candidate fill whose first input is unread read as no event (MUTATE_UNREAD_RETRY) -> the fourth and fifth; its offer
-// proven without that check -> the fifth.
+// here; and of those only the fees that decide the replay (folds.ts decidingFeesAt). RED-FIRST: every scanned ocancel
+// folded (MUTATE_LANE_OCANCEL) and every lane fee read -> the first; every lane fee read (MUTATE_LANE_DECIDING) -> the
+// second and third; the fees not read before the verdict -> the fourth (verifyFillSpv refuses instead of a retry); a
+// candidate fill whose first input is unread read as no event (MUTATE_UNREAD_RETRY) -> the fifth and sixth; its offer
+// proven without that check -> the sixth.
 const many = (n) => Array.from({ length: n }, () => 1);
 const strangerTx = (tx, at) => ({ tx, at });
 const withExtra = (s, extra) => { for (const { tx, at } of extra) (s.blocks.get(at) ?? s.blocks.set(at, []).get(at)).push(tx); return s; };
@@ -311,23 +311,71 @@ await test("from H, two strangers' ocancels of 300 inputs each in the window are
   const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
   assert.equal(v.safe, true, v.reason);
 });
-await test("from H, two strangers' attests of 300 inputs naming the offer: the first attempt is a retry, the next one verifies", async () => {
+await test("from H, two strangers' attests of 300 inputs naming the offer cost no fee read: the first attempt verifies", async () => {
   const s = fourBuys();
   withExtra(s, [1, 2].map((n) => strangerTx(attestTx({ proposalId: s.mainOffer, score: 0, priv: "0x" + String(n + 6).repeat(64), extra: many(299) }), H_F + n)));
   const base = fromHSource(s), n = { blocks: 0, sources: 0 };
   const src = { ...base, blockAt: (h) => { n.blocks++; return base.blockAt(h); }, prevoutTx: (t) => { n.sources++; return base.prevoutTx(t); } };
-  await assert.rejects(fourthAt(src, s), (e) => e instanceof FeeUnproven && /next check continues/.test(e.message));
-  const first = n.blocks + n.sources;
   const io = await fourthAt(src, s);
   const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
   assert.equal(v.safe, true, v.reason);
-  console.log(`    requests: first attempt ${first}, both ${n.blocks + n.sources} (${n.blocks} block reads, ${n.sources} source reads)`);
-  assert.ok(first <= 1024 && n.blocks + n.sources <= 1500, "both attempts within the proxy's 1,500 a minute");
+  console.log(`    requests: ${n.blocks + n.sources} (${n.blocks} block reads, ${n.sources} source reads)`);
+  assert.ok(n.sources < 100, `${n.sources} source reads: the attests' 598 fee sources were read`);
 });
-await test("from H, an attest naming the offer whose second input's source no host serves is a retry", async () => {
+// Strangers' reservations before mine that paid a unit under the minimum hold nothing, but their fees decide that, and
+// each spends as many coins as a transaction may. Every attempt keeps the fees it finished, so the buy verifies after as
+// many attempts as there are such records, however many are sent. RED-FIRST: MUTATE_FEES_KEPT (spvbind.ts) -> no attempt
+// verifies.
+await test("from H, five strangers' reservations of 512 inputs under the minimum fee: each attempt gets further and the buy verifies", async () => {
+  const s = fourBuys();
+  withExtra(s, [1, 2, 3, 4, 5].map((n) => strangerTx(proposeTx({ ...pick(fclaim({ offer: s.mainOffer })), priv: "0x" + String(n).repeat(64), expiresEpoch: eFor(H_G - 2), fee: Number(CONVENTION_MIN_FEE_PROPOSE) - 1, extra: many(511) }), H_G - 2)));
+  const src = fromHSource(s), stops = [];
+  let io = null;
+  while (!io && stops.length < 8) io = await fourthAt(src, s).catch((e) => { if (!(e instanceof FeeUnproven) || e.again) throw e; stops.push(e.message); return null; });
+  assert.ok(io, `no attempt of ${stops.length} verified: ${stops.at(-1)}`);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+  assert.ok(stops.length >= 2 && stops.length <= 5, `${stops.length} attempts before`);
+  console.log(`    verified at attempt ${stops.length + 1}`);
+});
+await test("from H, a stranger's attest naming the offer whose second input's source no host serves stops nothing: the buy verifies", async () => {
   const s = fourBuys(), pad = attestTx({ proposalId: s.mainOffer, score: 0, priv: "0x" + "77".repeat(32), extra: [1] });
   withExtra(s, [strangerTx(pad, H_F + 1)]);
-  await assert.rejects(fourthAt(fromHSource(s, new Set([String(pad.inputs[1].prev_txid).toLowerCase()])), s), (e) => e instanceof FeeUnproven);
+  const io = await fourthAt(fromHSource(s, new Set([String(pad.inputs[1].prev_txid).toLowerCase()])), s);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+});
+await test("from H, my own reservation whose second input's source no host serves is a retry: its fee decides", async () => {
+  const s = fourBuys({ claimExtra: [1] });
+  const mine = [...s.blocks.values()].flat().find((tx) => ctxid(rpcTxToTx(tx)).toLowerCase() === s.fourth);
+  await assert.rejects(fourthAt(fromHSource(s, new Set([String(mine.inputs[1].prev_txid).toLowerCase()])), s), (e) => e instanceof FeeUnproven);
+  const io = await fourthAt(fromHSource(s), s);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+});
+// Blocks filled by others do not fill the wallet's memory (fillspv.ts BLOCK_MEMO_BYTES): one of payments alone is not
+// kept, and past the cap the first kept go and are read again when a lane record needs them, with the same verdict. The
+// blocks' weight is a signature area, which the txid leaves out. RED-FIRST: payments kept (MUTATE_KEEP_PAYMENTS) -> the
+// first; no cap (MUTATE_MEMO_BYTES) -> the second.
+const heavy = (tx) => ({ ...tx, inputs: tx.inputs.map((i) => ({ ...i, script_sig: "0x" + "00".repeat(4_500_000) })) });
+const PER_BLOCK = 9_000_000, FULL = Math.ceil(BLOCK_MEMO_BYTES / PER_BLOCK) + 1;
+async function amongFullBlocks(fullTx) {
+  const s = withExtra(fourBuys(), Array.from({ length: FULL }, (_, n) => strangerTx(fullTx(n), H_G + 1 + n)));
+  assert.ok(H_G + FULL < TIP, "fixture: the full blocks lie inside the window");
+  const base = fillSource(s.blocks, TIP), reads = new Map();
+  const io = await fourthAt({ ...base, blockAt: (h) => { reads.set(h, (reads.get(h) ?? 0) + 1); return base.blockAt(h); } }, s);
+  const v = await verifyFillAt(io, s.mainOffer, s.fourth, ME, io, { myLiveHoldsAtGrant: io.myLiveHoldsAtGrant });
+  assert.equal(v.safe, true, v.reason);
+  const again = [...reads.values()].reduce((n, r) => n + r - 1, 0);
+  console.log(`    ${FULL} blocks of ${PER_BLOCK} bytes: ${reads.size} heights read, ${again} read again`);
+  return again;
+}
+await test("a window of full blocks of payments: none is kept, so no block is read twice and the buy verifies", async () => {
+  assert.equal(await amongFullBlocks(() => heavy({ ...FILLER })), 0);
+});
+await test("a window of full blocks of records: the kept ones stay within the cap, the lane's are read again and the buy verifies", async () => {
+  const again = await amongFullBlocks((n) => heavy(attestTx({ proposalId: "0x" + "ee".repeat(32), score: 0, priv: "0x" + String(n % 9 + 1).repeat(64) })));
+  assert.ok(again > 0 && again <= 12, `${again} blocks read again`);
 });
 // The hidden hold is the one that decides: with only it filled, it alone can bring the count under the cap. Where the
 // holds proven closed already do, an unread one changes nothing and the buy verifies, as before this check read fees

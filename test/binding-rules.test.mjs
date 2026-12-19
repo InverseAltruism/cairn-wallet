@@ -20,11 +20,12 @@ import { mkCoin } from "./_coin.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { FORK_RULES_KEY } from "../src/core/forkrules.ts";
+import { ForkRules, FORK_RULES_KEY, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 import { A1, A2, B, setUserHost } from "../src/core/sources.ts";
 
 const { check, done } = checker("the binding with the heights two machines name, across a worker restart:");
-const H = 180_000, K = 175_000, PW = "correct horse battery staple", TIP = K + 10;
+// The heights of this release: csd-tx signs a key record for no other K (keyRecordTiming).
+const H = RELEASE_H, K = RELEASE_K, PW = "correct horse battery staple", TIP = K + 10;
 const rules = ({ h = H, k = K, next = TIP + 1 } = {}) => ({
   ok: true, next_height: next, switch_on_height: h, new_rules: false, key_records_from: k,
   block_rules_from_switch_on: { header_version: 2, max_time_ahead_secs: 600, min_block_spacing_secs: 60, coinbase: { version: 1, fixed_bytes: 41 }, signature: { scheme: "slh-dsa-sha2-128s", context: "csd/tx/v1", bytes: 7_856, key_bytes: 32 } },
@@ -53,6 +54,7 @@ const open = (w) => { w.syncSpv(); return w.bindingView(); };
 /** A worker on `stores`: its Wallet, started as the background starts it. */
 async function worker(stores) {
   const w = new Wallet(stores.local, stores.session);
+  w.forkRules = new ForkRules(stores.local, { release: null });   // the pair comes from the machines here, not from the release
   w.spvBuildForTest = built;
   await w.init();
   return w;

@@ -300,7 +300,10 @@ const BASE = {
 };
 if (process.env.REFILL_CAPTURE) console.log("CAPTURE " + JSON.stringify(firstReads));
 for (const lane of ["offerId", "fclaim"]) {
-  check(`3. ${lane} lane: a first fill makes the fetches it made at d562218 (${firstReads[lane].log.length}: ${digest(firstReads[lane].log).slice(0, 12)})`, digest(firstReads[lane].log) === BASE[lane].log);
+  // A release that names H reads one thing more: the height the payment is built for, right before its coins.
+  const { log } = firstReads[lane], at = log.findLastIndex((x) => JSON.stringify(x).includes("/tip"));
+  const before = log.filter((_, i) => i !== at);
+  check(`3. ${lane} lane: a first fill makes the fetches it made at d562218 (${before.length}: ${digest(before).slice(0, 12)}) and reads the height once more (${at})`, at >= 0 && digest(before) === BASE[lane].log);
   check(`3. ${lane} lane: a first fill submits the transaction it submitted at d562218 (${firstReads[lane].tx.slice(0, 12)})`, firstReads[lane].tx === BASE[lane].tx);
 }
 

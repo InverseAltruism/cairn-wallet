@@ -15,7 +15,7 @@ import "./helpers/backup-host.mjs";
 import { verifyNameUnion } from "../src/core/namespv.ts";
 import { checker } from "./_check.ts";
 import { buildNameRenew } from "../src/core/cairnx.ts";
-import { buildNameClaim, buildNameSet, addrFromPriv, proposeTx, world, source, feeOut, pick, mkFetch } from "./_spvrig.ts";
+import { buildNameClaim, buildNameSet, addrFromPriv, proposeTx, world, source as rigSource, feeOut, pick, mkFetch } from "./_spvrig.ts";
 
 // D2 (2026-09-12): the single-source verifyName twin was deleted; the single-source lapse cases now
 // drive verifyNameUnion with ONE source: the union's lone-usable-source lapse handling IS the
@@ -25,6 +25,8 @@ const unionOne = (nm, claim, evHints, src) =>
   verifyNameUnion(nm, SRC1, src, mkFetch({ [SRC1[0].base]: { ok: true, resolve: claim, events: evHints } }));
 
 const { check, done } = checker("WALLET-LAPSE-TIP-1 (lease-lapse single-source tip):");
+// These worlds lie far above the fork height and their blocks have the form from before it, so their source names no H.
+const source = (...args) => ({ ...rigSource(...args), pqHeight: null });
 
 const keyA = "0x" + "11".repeat(32);
 const A = addrFromPriv(keyA).toLowerCase();

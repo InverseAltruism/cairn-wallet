@@ -138,7 +138,7 @@ async function standalone() {
     await page.fill("#setup-pw", "harness-passphrase-1234");
     await page.click("#btn-create");
     await page.waitForSelector("#view-backup:not([hidden])", { timeout: 60000 });
-    await page.waitForFunction(() => document.querySelectorAll("#seed-words .seed-word").length === 12, null, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelectorAll("#seed-words .seed-word").length === 24, null, { timeout: 15000 });
     await shoot(page, "02-backup");
 
     // 3. acknowledge -> main view

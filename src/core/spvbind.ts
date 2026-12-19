@@ -64,8 +64,7 @@ export function coinAloneAt(src: Pick<PrevoutReader, "pqHeight">, height: number
  *  MAX_TX_INPUTS (512) coins. Sources kept from earlier attempts are not counted, so the next attempt continues. */
 export const MAX_FEE_SOURCES = 512;
 /** Source transactions kept per SPV source across attempts, by txid (a txid fixes the bytes, so an entry cannot go
- *  stale), the least recently used dropped first: four attempts' fee reads, so a proof that needs up to this many
- *  sources finishes over at most four attempts; one that needs more is refused before any read. */
+ *  stale), the least recently used dropped first: four attempts' fee reads. */
 export const SOURCE_STORE_MAX = 2048;
 /** The kept sources' size per SPV source (sourceBytes of the stripped form): an ordinary source takes a few hundred
  *  bytes, so 2,048 of them fit many times over; 461 of 512 inputs and 512 outputs (72,772 bytes each) fill it. */
@@ -86,7 +85,7 @@ export class SourceUnread extends Error {
 }
 /** The fee of a record from H could not be proven now: a source of one of its inputs was not served or does not hold the
  *  coin the input spends (`again`: another try within the same attempt may read it), or the attempt's MAX_FEE_SOURCES
- *  are spent or the proof needs more than SOURCE_STORE_MAX sources (`again` false: only a later attempt can continue). */
+ *  or MAX_FEE_INPUTS are spent (`again` false: only a later attempt can continue). */
 export class FeeUnproven extends SourceUnread {
   constructor(message: string, readonly again = true) { super(message); this.name = "FeeUnproven"; }
 }
@@ -112,15 +111,15 @@ function sourceBytes(tx: Tx): number {
   for (const v of Object.values(tx.app as unknown as Record<string, unknown>)) n += len(v);
   return n;
 }
-/** `stalled`: for a needed set of sources (sorted, joined), how many of them were held when an attempt last ran out of
- *  reads for it; the STALLED_SETS most recent sets. In the worker's memory, like the store. */
-type Store = { txs: Map<string, { tx: Tx; bytes: number }>; bytes: number; stalled: Map<string, number> };
-const STALLED_SETS = 8;
+/** The sources kept for a source of reads and the fees proven with them, in the worker's memory. `fees`: by the record's
+ *  txid, which fixes its inputs and outputs, so a proven fee stays true; the least recently used dropped first. */
+type Store = { txs: Map<string, { tx: Tx; bytes: number }>; bytes: number; fees: Map<string, string> };
+const FEES_KEPT = 16_384;
 const stores = new WeakMap<object, Store>();
 /** The sources kept for `src`, bound by their recomputed txid. */
 function storeOf(src: object): Store {
   let kept = stores.get(src);
-  if (!kept) stores.set(src, (kept = { txs: new Map(), bytes: 0, stalled: new Map() }));
+  if (!kept) stores.set(src, (kept = { txs: new Map(), bytes: 0, fees: new Map() }));
   return kept;
 }
 /** How many sources are kept for `src` and their bytes (tests and diagnostics). */
@@ -144,10 +143,12 @@ export interface ProofReader extends PrevoutReader {
   /** Of `ids` (none held), those a fee proof may read now: those being read already, and new ones while the check's
    *  MAX_FEE_SOURCES last, each counted when reserved; `short` counts the rest. */
   reserve(ids: readonly string[]): { take: string[]; short: number };
-  /** Whether `n` more inputs to fee-hash fit the check's MAX_FEE_INPUTS; `count` counts them when they fit. */
-  hashInputs(n: number, count: boolean): boolean;
-  /** The store's record of needed sets that ran out of reads (Store `stalled`). */
-  readonly stalled: Map<string, number>;
+  /** Counts `n` more inputs to fee-hash when they fit the check's MAX_FEE_INPUTS; false when they do not. */
+  hashInputs(n: number): boolean;
+  /** Runs `read` after those handed here before it. */
+  inTurn<R>(read: () => Promise<R>): Promise<R>;
+  /** The store's proven fees (Store `fees`). */
+  readonly fees: Map<string, string>;
 }
 export function proofReader<T extends PrevoutReader>(src: T): T & ProofReader {
   const kept = storeOf(src);
@@ -205,77 +206,74 @@ export function proofReader<T extends PrevoutReader>(src: T): T & ProofReader {
     }
     return { take, short };
   };
-  const hashInputs = (n: number, count: boolean): boolean => {
+  const hashInputs = (n: number): boolean => {
     if (hashed + n > MAX_FEE_INPUTS) return false; // MUTATE_FEE_INPUTS
-    if (count) hashed += n;
+    hashed += n;
     return true;
   };
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <R>(run: () => Promise<R>): Promise<R> => { const mineNow = last.then(run); last = mineNow.catch(() => undefined); return mineNow; };
   // The source's other members (prepare, blockAt, its hosts) are its own, reached through the prototype.
   return Object.create(src, {
     pqHeight: { value: sourceH(src) }, prevoutTx: { value: read }, feeSource: { value: read }, held: { value: held }, reserve: { value: reserve },
-    hashInputs: { value: hashInputs }, stalled: { value: kept.stalled },
+    hashInputs: { value: hashInputs }, inTurn: { value: inTurn }, fees: { value: kept.fees },
   }) as T & ProofReader;
+}
+
+/** Reads `want` into the check FEE_CHUNK at a time; what stopped it when a read failed or the check's reads are spent.
+ *  The reads are reserved at each chunk's start, synchronously, so calls that run at once cannot pass the budget
+ *  together and one that stops on a failed read has spent nothing on chunks it did not read. */
+async function readSources(want: readonly string[], proof: ProofReader): Promise<FeeUnproven | undefined> {
+  for (let i = 0; i < want.length; i += FEE_CHUNK) {
+    const { take, short } = proof.reserve(want.slice(i, i + FEE_CHUNK).filter((id) => !proof.held(id))); // MUTATE_RESERVE_PER_CHUNK
+    const got = await Promise.all(take.map((id) => proof.feeSource(id).then(
+      (tx) => (tx ? undefined : new FeeUnproven(`no host served the source ${id}`)),
+      (e: unknown) => (e instanceof FeeUnproven ? e : new FeeUnproven(`the source ${id} could not be read (${(e as Error)?.message ?? e})`)))));
+    const failed = got.find((e) => e !== undefined);
+    if (failed) return failed;
+    if (short > 0) return new FeeUnproven(`the fees need ${short + Math.max(0, want.length - i - FEE_CHUNK)} more source transactions than this check reads (${MAX_FEE_SOURCES}); the next check continues`, false);
+  }
+  return undefined;
 }
 
 /**
  * The fee each record paid, as cairnx-core's event `fee` takes it: from H, cairnx-core feeFromSources over the source
  * transaction of every input, each bound by its recomputed txid, read through `proof` FEE_CHUNK at a time over the
- * distinct sources of all `records` together; undefined below H and while H is null, where the fold reads no fee, with
- * no read. Throws FeeUnproven when one does not prove: before any read when the sources needed exceed SOURCE_STORE_MAX,
- * when the records' inputs with those the check hashed before exceed MAX_FEE_INPUTS, or when the set ran out of reads
- * before and no more of it is held now (test/spv-fee-from-h.test.mjs); after reading what the check has left when the
- * sources not held exceed it.
+ * records' distinct sources together, in the records' order; undefined below H and while H is null, where the fold
+ * reads no fee, with no read. A fee proven is kept by the record's txid for later checks. A check that runs out of
+ * reads or of inputs to hash keeps the fees it finished and throws FeeUnproven, as does one that could not read a
+ * source. A transaction spends at most MAX_TX_INPUTS coins (a node rule), no more than a whole check reads
+ * (MAX_FEE_SOURCES), and of proofs that run at once those of more than one chunk read one after the other, so each
+ * check finishes at least one record more and large records delay an answer and cannot stop it
+ * (test/spv-fee-from-h.test.mjs).
  */
 export async function provenFees(records: readonly { tx: Tx; height: number }[], proof: ProofReader): Promise<(string | undefined)[]> {
-  const h = proof.pqHeight;
-  const fromH = (height: number) => h !== null && height >= h;
-  const inputsOf = (tx: Tx) => (tx.inputs ?? []).map((i) => String(i.prevTxid).toLowerCase());
-  const ids = [...new Set(records.flatMap((r) => (fromH(r.height) ? inputsOf(r.tx) : [])))];
-  if (ids.length > SOURCE_STORE_MAX) throw new FeeUnproven(`the fees need ${ids.length} source transactions, more than the ${SOURCE_STORE_MAX} the wallet keeps`, false); // MUTATE_STORE_PRECHECK
-  const inputs = records.reduce((n, r) => n + (fromH(r.height) ? (r.tx.inputs?.length ?? 0) : 0), 0);
-  const tooManyInputs = () => new FeeUnproven(`the records' fees spend more than ${MAX_FEE_INPUTS} inputs, more than one check proves`, false);
-  if (!proof.hashInputs(inputs, false)) throw tooManyInputs();
-  // Every needed source kept goes into the check before any read, so reading the others cannot drop it. The budget is
-  // reserved at each chunk's start, synchronously, so calls that run at once cannot pass it together and a check that
-  // stops on a failed read has spent nothing on chunks it did not read; as many unread sources as the check has left
-  // are read, and the next check finds them kept.
-  const want = ids.filter((id) => !proof.held(id));
-  // A set an earlier check read for and ran out of reads on, of which this check holds no more, got no closer: what an
-  // attempt reads can push out what the last one kept (SOURCE_STORE_BYTES), or another check did. It is refused before
-  // any read, and the record is dropped, so the next check reads again.
-  const key = [...ids].sort().join(), have = ids.length - want.length, before = proof.stalled.get(key);
-  if (before !== undefined && have <= before) { // MUTATE_NO_PROGRESS
-    proof.stalled.delete(key); // MUTATE_NO_PROGRESS_VALVE
-    throw new FeeUnproven(`the fees need ${ids.length} source transactions and this device holds no more of them than when the last check ran out of reads for them, so the proof got no closer here; the next check reads again`, false);
-  }
-  let short = 0, asked = 0;
-  for (let i = 0; i < want.length && short === 0; i += FEE_CHUNK) {
-    const { take, short: over } = proof.reserve(want.slice(i, i + FEE_CHUNK).filter((id) => !proof.held(id))); // MUTATE_RESERVE_PER_CHUNK
-    if (over > 0) short = over + Math.max(0, want.length - i - FEE_CHUNK);
-    asked += take.length;
-    const got = await Promise.all(take.map((id) => proof.feeSource(id).catch((e: unknown) => {
-      throw e instanceof FeeUnproven ? e : new FeeUnproven(`the source ${id} could not be read (${(e as Error)?.message ?? e})`);
-    })));
-    got.forEach((tx, n) => { if (!tx) throw new FeeUnproven(`no host served the source ${take[n]}`); });
-  }
-  if (short > 0) {
-    // Only an attempt that read for the set records it: one whose turn came after the check's reads were spent says
-    // nothing of what the store can hold (test/spv-fee-from-h.test.mjs).
-    if (asked > 0) { // MUTATE_STALL_ASKED
-      proof.stalled.delete(key);
-      proof.stalled.set(key, have);
-      for (const k of proof.stalled.keys()) { if (proof.stalled.size <= STALLED_SETS) break; proof.stalled.delete(k); } // MUTATE_STALLED_EVICT
-    }
-    throw new FeeUnproven(`the fees need ${short} more source transactions than this check reads (${MAX_FEE_SOURCES}); the next check continues`, false);
-  }
-  proof.stalled.delete(key); // MUTATE_STALLED_DONE
-  // Counted when hashed: an attempt that stops before this point hashes nothing, so a lookup's retries are not charged.
-  if (!proof.hashInputs(inputs, true)) throw tooManyInputs();
-  return records.map(({ tx, height }) => {
-    if (!fromH(height)) return undefined;
-    try { return feeFromSources(tx, inputsOf(tx).flatMap((id) => proof.held(id) ?? [])); }
-    catch (e) { throw new FeeUnproven(String((e as Error)?.message ?? e)); }
+  const h = proof.pqHeight, { fees } = proof;
+  const ids = records.map(({ tx, height }) => (h !== null && height >= h ? String(ctxid(tx)).toLowerCase() : undefined));
+  const open = new Map<string, { tx: Tx; from: string[] }>(); // a record without a kept fee, and its inputs' sources
+  records.forEach(({ tx }, i) => {
+    const id = ids[i];
+    if (id === undefined) return;
+    const fee = fees.get(id); // MUTATE_FEES_KEPT
+    if (fee === undefined) open.set(id, { tx, from: (tx.inputs ?? []).map((x) => String(x.prevTxid).toLowerCase()) });
+    else { fees.delete(id); fees.set(id, fee); }
   });
+  // Every needed source kept goes into the check before any read, so reading the others cannot drop it.
+  const want = [...new Set([...open.values()].flatMap(({ from }) => from))].filter((id) => !proof.held(id));
+  let stop = await (want.length > FEE_CHUNK ? proof.inTurn(() => readSources(want, proof)) : readSources(want, proof)); // MUTATE_FEES_IN_TURN
+  for (const [id, { tx, from }] of open) {
+    const sources = from.flatMap((t) => proof.held(t) ?? []);
+    // Counted when hashed, so a lookup's retries are not charged for an attempt that hashed nothing.
+    if (sources.length < from.length || !proof.hashInputs(from.length)) continue; // MUTATE_FEES_PARTIAL
+    try { fees.set(id, feeFromSources(tx, sources)); }
+    catch (e) { stop ??= new FeeUnproven(String((e as Error)?.message ?? e)); }
+  }
+  const out = ids.map((id) => (id === undefined ? undefined : fees.get(id)));
+  const missing = ids.some((id, i) => id !== undefined && out[i] === undefined);
+  // The call's own fees are the newest; none of them is dropped, or a set larger than the bound would never finish.
+  for (const id of fees.keys()) { if (fees.size <= Math.max(FEES_KEPT, records.length)) break; fees.delete(id); }
+  if (missing) throw stop ?? new FeeUnproven(`the records' fees spend more than ${MAX_FEE_INPUTS} inputs, more than one check proves; the next check continues`, false);
+  return out;
 }
 
 /** "no-prevout": the spent coin could not be read or bound to input 0 (missing evidence, not a mismatch);
@@ -346,6 +344,9 @@ export function toChainEvent(tx: Tx, id: string, height: number, pos: number, si
   const conf = Number(tx.app.confidence);
   return { kind: "attest", txid: id.toLowerCase(), proposalId: String(tx.app.proposalId).toLowerCase(), attester: signer, score: Number(tx.app.score), confidence: Number.isSafeInteger(conf) && conf >= 0 ? conf : 0, height, pos, paidTo };
 }
+
+/** The txid of an event's transaction, under whichever name its kind holds it. */
+export const eventTxid = (ev: ChainEvent): string => String(ev.kind === "propose" ? ev.id : ev.txid).toLowerCase();
 
 /** `ev` carrying its proven fee (provenFees) as cairnx-core's event does; `ev` itself, with no `fee` key, below H. */
 export const withFee = <E extends ChainEvent>(ev: E, fee: string | undefined): E => (fee === undefined ? ev : { ...ev, fee });

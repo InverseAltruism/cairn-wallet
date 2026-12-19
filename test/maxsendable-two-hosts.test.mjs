@@ -27,6 +27,7 @@ const list = (coins) => ({ confirmed_balance: coins.reduce((s, c) => s + c.coin.
 // A server listing `coins` (its mined set equals its list): `forge` serves source bodies that do not recompute, `ghost`
 // answers 404 for every source.
 const server = (coins, { forge = false, ghost = false } = {}) => (u) => {
+  if (u.endsWith("/tip")) return json(200, { height: 160_000 });
   if (u.includes("/utxos-all/") || u.includes("/utxos/")) return json(200, list(coins));
   const id = u.match(/\/tx\/(0x[0-9a-f]{64})$/i)?.[1]?.toLowerCase();
   const hit = id && coins.find((c) => c.coin.txid.toLowerCase() === id);

@@ -18,7 +18,7 @@
 //       still asks /tx/:id; a content post's 413 with a broken body is the lasting refusal (its status kept).
 //   (3) timing: a 500 whose body comes 300 ms later is the main host's failure at once, so the second host answers
 //       the read at once; headers at 0 and a body at 300 ms leave the foreground gate quiet 250 ms after the headers.
-//   (4) /api/domains has no timer, as before (its call passes timeoutMs Infinity, which sets none).
+//   (4) no request without a limit: a call that asks for none throws and sends nothing.
 // Run: npx tsx test/net-status-first.test.mjs   (offline)
 import { netFetch } from "../src/core/net.ts";
 import { DEFAULT_RPC, BACKUP_RPC, DEFAULT_TRADE_API } from "../src/core/sources.ts";
@@ -229,20 +229,14 @@ for (const [status, headers] of [[404, {}], [429, { "retry-after": "2" }], [502,
   check(`(3) headers at once, body at 300 ms: the foreground is quiet 250 ms after the headers (${quiet} ms)`, quiet >= 240 && quiet < 300 + 150);
 }
 
-// (4) /api/domains: no timer
+// (4) every request has a limit
 {
   const { netFetch: nf } = await import("../src/core/net.ts");
-  let timers = 0;
-  const realTimeout = AbortSignal.timeout;
-  AbortSignal.timeout = (ms) => { timers++; return realTimeout.call(AbortSignal, ms); };
-  route = () => new Response("{}", { status: 200 });
-  await (await nf("https://cairn-substrate.com/api/domains", { timeoutMs: Number.POSITIVE_INFINITY })).json();
-  AbortSignal.timeout = realTimeout;
-  check(`(4) an unbounded call sets no timer (${timers})`, timers === 0);
-  // the one caller that had no timer on master asks for none (popup-publish.ts, the categories list)
-  const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../src/popup/popup-publish.ts", import.meta.url), "utf8");
-  check("(4) /api/domains is called with no timer, as before", /netFetch\(`\$\{st\.api\}\/api\/domains`, \{ timeoutMs: Number\.POSITIVE_INFINITY \}\)/.test(src));
+  let sent = 0;
+  route = () => { sent++; return new Response("{}", { status: 200 }); };
+  const endless = await nf("https://cairn-substrate.com/api/domains", { timeoutMs: Number.POSITIVE_INFINITY }).then(() => "sent", (e) => e.name);
+  check(`(4) a call with no limit throws and sends nothing (${endless}, ${sent})`, endless === "RangeError" && sent === 0);
+  check("(4) paired: the same call with one goes out", (await nf("https://cairn-substrate.com/api/domains", { timeoutMs: 4_000 })).ok && sent === 1);
 }
 
 done("net-status-first");

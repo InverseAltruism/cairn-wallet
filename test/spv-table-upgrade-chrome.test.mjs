@@ -1,7 +1,9 @@
 // A wallet updated in place to a release whose anchor table has two more entries (147,455 and 151,551): the header store a build
 // with the previous table (newest entry 143,359, as 0.3.5 shipped) wrote and sealed in Chrome's IndexedDB opens under
 // the new table, keeps its headers and its seal record, asks the header source for nothing the previous table's build
-// would not ask, and verifies a name registered below the new entry and one registered above it. Real headers to
+// would not ask, and verifies a name registered below the new entry and one registered above it. The same for a store
+// written while no fork height was named, as 0.3.7 writes it: its seals prove nothing under the named height, and its
+// headers are checked again from the disk, with no more asked of the header source. Real headers to
 // 151,600 and the two names' real blocks and spent coins (test/fixtures/names-147455.json), served to the page by
 // route. Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM, or playwright's own); without
 // them it prints SKIP.
@@ -12,6 +14,7 @@ import { checker } from "./helpers/check.mjs";
 import { serveFixture, hashOf } from "./helpers/spvfixture.mjs";
 import { SPV_ANCHORS } from "../src/core/spvanchors.ts";
 import { DB_NAME } from "../src/core/headerstore.ts";
+import { RELEASE_H } from "../src/core/forkrules.ts";
 import { findChromium } from "../scripts/playwright-core.mjs";
 
 const chromium = await findChromium();
@@ -52,14 +55,14 @@ serveFixture(net);
 const ORIGIN = "https://localhost:9";
 
 // One build of the wallet's header source in the page over the real openHeaderStore(), with a seal key from a fixed
-// vault key; `anchors` null is the release table. Returns what the store holds after it, and each name's verdict.
-async function session({ anchors, tables, names, tip }) {
+// vault key; `anchors` null is the release table, `pqHeight` null a build that names no fork height (absent: the release's). Returns what the store holds after it, and each name's verdict.
+async function session({ anchors, tables, names, tip, pqHeight }) {
   const legacy = { get: async () => null, del: async () => undefined, bytes: async () => null, attempts: { get: async () => 0, set: async () => undefined } };
   const floor = { get: async () => 0, set: async () => undefined };
   const raw = new Uint8Array(32).fill(10);
   const vk = await NS.importKeyRaw([...raw].map((b) => b.toString(16).padStart(2, "0")).join(""));
   const sealKey = NS.sealKeyGetter(() => vk);
-  const src = await NS.liveSpvSource({ rpcBase: location.origin + "/api/rpc", headersBase: location.origin, ...(anchors ? { anchors } : {}), store: () => NS.openHeaderStore(), legacy, floor, sealKey, unlocked: () => Promise.resolve() });
+  const src = await NS.liveSpvSource({ rpcBase: location.origin + "/api/rpc", headersBase: location.origin, ...(anchors ? { anchors } : {}), ...(pqHeight === undefined ? {} : { pqHeight }), store: () => NS.openHeaderStore(), legacy, floor, sealKey, unlocked: () => Promise.resolve() });
   const p = await src.prepare(tip - 12);
   await NS.flushSpvStoreWrites();
   const verdicts = {};
@@ -95,7 +98,8 @@ try {
   });
   const page = await ctx.newPage();
   const run = (arg) => Promise.race([page.evaluate(session, arg), new Promise((_, rej) => setTimeout(() => rej(new Error("timed out after 120 s")), 120_000))]);
-  const tables = { previous: { newest: PREV_NEWEST, newestHash: hashOf(PREV_NEWEST) }, release: { newest: NEW_NEWEST, newestHash: hashOf(NEW_NEWEST) } };
+  const tables = { previous: { newest: PREV_NEWEST, newestHash: hashOf(PREV_NEWEST), pqHeight: RELEASE_H }, release: { newest: NEW_NEWEST, newestHash: hashOf(NEW_NEWEST), pqHeight: RELEASE_H }, unnamed: { newest: PREV_NEWEST, newestHash: hashOf(PREV_NEWEST), pqHeight: null } };
+  const fresh = async () => { await page.evaluate((db) => new Promise((res, rej) => { const q = indexedDB.deleteDatabase(db); q.onsuccess = res; q.onerror = rej; q.onblocked = res; }), DB_NAME); await page.reload(); };
   const histories = Object.fromEntries(Object.entries(NAMES).map(([n, v]) => [n, v.history]));
   const owner = (n) => NAMES[n].history.resolve.owner;
   await page.goto(`${ORIGIN}/`);
@@ -111,8 +115,7 @@ try {
   const same = await run({ anchors: SPV_ANCHORS.slice(0, PREV), tables, names: {}, tip: TIP });
   const sameReqs = [...net.log];
   // The update: a fresh profile written by the previous table, then the release table on it.
-  await page.evaluate((db) => new Promise((res, rej) => { const q = indexedDB.deleteDatabase(db); q.onsuccess = res; q.onerror = rej; q.onblocked = res; }), DB_NAME);
-  await page.reload();
+  await fresh();
   const prevAgain = await run({ anchors: SPV_ANCHORS.slice(0, PREV), tables, names: {}, tip: TIP });
   await page.reload();
   net.log.length = 0;
@@ -126,6 +129,18 @@ try {
     const v = after.verdicts[name];
     t.check(`${name}.csd (${label}) verifies on the release table: ${v.verified ? "verified" : `not verified (${v.reason})`}, owner ${v.owner}`, v.verified === true && v.owner === owner(name) && v.addr === NAMES[name].history.resolve.addr && v.disagree === false);
   }
+  // The update from 0.3.7: the store written with no fork height named, then the release, which names it.
+  await fresh();
+  const old = await run({ anchors: SPV_ANCHORS.slice(0, PREV), tables, names: {}, tip: TIP, pqHeight: null });
+  t.check(`a build that names no fork height: verified tip ${old.tip}, chunk 35 sealed without one (${old.proven.unnamed}), which proves nothing under ${RELEASE_H} (${old.proven.previous.length})`, old.tip === TIP && old.proven.unnamed.join() === "35" && old.proven.previous.length === 0);
+  await page.reload();
+  net.log.length = 0;
+  const named = await run({ anchors: null, tables, names: histories, tip: TIP });
+  t.check(`the release on that store: verified tip ${named.tip}, the stored headers kept, ${net.log.filter((u) => /headers/.test(String(u))).length} header requests`, named.tip === TIP && named.keys.every((k) => named.chunks[k] === old.chunks[k]) && named.keys.join() === old.keys.join() && net.log.length <= sameReqs.length);
+  t.check("  and both names verify", Object.entries(named.verdicts).every(([n, v]) => v.verified === true && v.owner === owner(n)));
+  await page.reload();
+  const next = await run({ anchors: SPV_ANCHORS.slice(0, PREV), tables, names: {}, tip: TIP });
+  t.check(`  once: the list is then sealed under the named height (${next.proven.previous})`, next.tip === TIP && next.proven.previous.join() === "35");
 } catch (e) {
   t.check(`the Chrome session ran (${String(e?.message ?? e).split("\n")[0]})`, false);
 } finally {

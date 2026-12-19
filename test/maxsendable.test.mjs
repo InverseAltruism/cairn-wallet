@@ -34,6 +34,7 @@ function stub({ coins, served, raw = {}, overrides = {}, coinsAfter = null }) {
   globalThis.fetch = async (url, init) => {
     const u = String(url);
     if (u.includes("/tx/submit")) { stats.submits.push(JSON.parse(init?.body ?? "{}")); return { ok: true, status: 200, json: async () => ({ ok: true }) }; }
+    if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
     if (u.includes("/utxos/")) {
       const now = coinsAfter && stats.utxos++ > 0 ? coinsAfter : coins;
       return { ok: true, status: 200, json: async () => ({ confirmed_balance: now.reduce((s, c) => s + c.coin.value, 0), utxos: now.map((c) => c.coin) }) };

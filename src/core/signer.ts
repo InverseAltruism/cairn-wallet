@@ -86,17 +86,36 @@ const generations = new Map<string, number>();
 /** The kind-2 key of `addr` under `seed` that commits to `commitment`: the remembered generation first, then 0 up to
  *  KEY_GENERATIONS - 1; null when none does. Every key derived and not returned is zeroed. */
 function keyFor(seed: Uint8Array, addr: string, commitment: string): SlhKeyPair | null {
-  const want = commitment.toLowerCase(), address = hexToBytes(addr.slice(2));
-  const known = generations.get(addr);
-  const order = known === undefined ? [] : [known];
-  for (let g = 0; g < KEY_GENERATIONS; g++) if (g !== known) order.push(g);
-  for (const generation of order) {
-    const key = deriveKey(seed, { kind: KIND_ADDRESS, address, generation });
-    if (commitmentOf(key.publicKey) === want) { generations.set(addr, generation); return key; }
-    key.secretKey.fill(0);
+  for (const generation of generationsOf(addr)) {
+    const key = keyAt(seed, addr, commitment, generation);
+    if (key) return key;
   }
   generations.delete(addr);
   return null;
+}
+function generationsOf(addr: string): number[] {
+  const known = generations.get(addr), all = Array.from({ length: KEY_GENERATIONS }, (_, g) => g);
+  return known === undefined ? all : [known, ...all.filter((g) => g !== known)];
+}
+function keyAt(seed: Uint8Array, addr: string, commitment: string, generation: number): SlhKeyPair | null {
+  const key = deriveKey(seed, { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation });
+  if (commitmentOf(key.publicKey) === commitment.toLowerCase()) { generations.set(addr, generation); return key; }
+  key.secretKey.fill(0);
+  return null;
+}
+/** Whether keyFor finds a key, for a question no payment waits on: each generation in a turn of its own, since one takes
+ *  about a quarter of a second, with a fresh copy of the seed that is zeroed after it. Undefined once `seed` gives none
+ *  (the wallet locked) or `signal` ended it. */
+export async function canMakeKey(seed: () => Uint8Array | null, addr: string, commitment: string, signal: AbortSignal): Promise<boolean | undefined> {
+  for (const generation of generationsOf(addr)) {
+    await new Promise((r) => setTimeout(r, 0));
+    const s = signal.aborted ? null : seed();
+    if (!s) return undefined;
+    let key: SlhKeyPair | null;
+    try { key = keyAt(s, addr, commitment, generation); } finally { s.fill(0); }
+    if (key) { key.secretKey.fill(0); return true; }
+  }
+  return false;
 }
 
 /** How a spend takes its height. `acceptHeld`: the user chose "Send anyway" after HELD_BELOW_H, so a held tip below

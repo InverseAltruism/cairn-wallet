@@ -79,16 +79,15 @@ export async function netFetch(url: string, init: NetInit): Promise<Response> {
   const ended = (): AbortSignal | undefined => callers.find((s) => s.aborted);
   const capBytes = asked ?? (isLoopbackUrl(url) ? Number.POSITIVE_INFINITY : CAP_BYTES);
   const ms = timeoutMs ?? (String(rest.method ?? "GET").toUpperCase() === "POST" ? POST_TIMEOUT_MS : GET_TIMEOUT_MS);
-  // An unbounded call (timeoutMs Infinity) has no timer, as the call sites that had none.
-  const timer = Number.isFinite(ms) ? AbortSignal.timeout(ms) : undefined;
-  const call = following(timer ? [...callers, timer] : callers);
+  const timer = AbortSignal.timeout(ms);   // every request ends; an endless one throws here, before it is sent
+  const call = following([...callers, timer]);
   const fail = (e: unknown): never => {
     call.done();
     const by = ended();
     if (by) throw by.reason ?? e;
     // The platform's message is kept: a refusal's text shows it as before.
     const said = (e as Error)?.message || String(e);
-    if (timer?.aborted || (e as Error)?.name === "TimeoutError") throw new NetError("timeout", url, said, e);
+    if (timer.aborted || (e as Error)?.name === "TimeoutError") throw new NetError("timeout", url, said, e);
     throw e instanceof NetError ? e : new NetError("transport", url, said, e);
   };
   let r: Response;

@@ -41,6 +41,7 @@ async function sendWith(submit) {
       return json(200, s);
     }
     if (u.startsWith(A2.origin) || u.startsWith(B.origin)) throw new TypeError("Failed to fetch");   // reads come from the main host
+    if (u.endsWith("/tip")) return json(200, { height: 160_000 });
     if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [COIN.coin] });
     const tr = txReply(u, [COIN]); if (tr) return json(200, await tr.json());
     return json(404, {});

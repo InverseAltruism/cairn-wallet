@@ -14,7 +14,9 @@ import { netFetch } from "../core/net.js";
 $("btn-post-t").addEventListener("click", () => { if (openPanel("post-form")) populateDomains(); });
 // Fill the category dropdown from the live Cairn board (/api/domains), with a
 // "+ new category…" option for open domains. Falls back to the built-in vocabulary
-// offline. Cached per popup so reopening is instant.
+// offline and for a server slower than TOPICS_WAIT_MS. Anyone can make a topic, so at most TOPICS_MAX are listed, in the
+// served order; any other is typed as a new one. Cached per popup so reopening is instant.
+const TOPICS_MAX = 100, TOPICS_WAIT_MS = 4_000;
 let domainsCache: string[] | null = null;
 const FALLBACK_DOMAINS = ["csd:apps", "csd:features", "csd:bugs", "csd:bounties", "csd:docs", "csd:tools", "csd:integrations", "csd:signals", "csd:quests"];
 async function populateDomains() {
@@ -25,9 +27,8 @@ async function populateDomains() {
   if (!domainsCache) {
     try {
       const st = await call("status");
-      // No timer, as before: the list falls back to the default vocabulary only when the request fails.
-      const j = await (await netFetch(`${st.api}/api/domains`, { timeoutMs: Number.POSITIVE_INFINITY })).json();
-      if (j && Array.isArray(j.domains) && j.domains.length) { domains = j.domains.map((d: any) => d.key); domainsCache = domains; }
+      const j = await (await netFetch(`${st.api}/api/domains`, { timeoutMs: TOPICS_WAIT_MS })).json();
+      if (j && Array.isArray(j.domains) && j.domains.length) { domains = j.domains.slice(0, TOPICS_MAX).map((d: any) => String(d?.key)); domainsCache = domains; } // MUTATE_TOPICS_MAX
     } catch { /* offline → fallback vocabulary */ }
   }
   sel.innerHTML = domains.map((d) => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("") + `<option value="__custom__">+ New category…</option>`;

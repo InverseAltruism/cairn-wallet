@@ -206,8 +206,21 @@ test/provider-discovery.test.mjs pins the discovery part.
   with the curve key. A read asked while one for the address runs is folded into one more read after it, on the RPC of
   that moment. A spend's key lookup and read stay on the RPC it was built with (`captureSigner`); from H a spend whose
   RPC changed before it signs refuses `SIGN_FAILED` with nothing signed.
-- `binding.ts`: the account's own key record, popup-only (`bindingView`, `keyRecordCheck`, `keyRecord` in
-  background.ts, none in `DAPP_METHODS`). Every existing address binds the kind-2 key of its address, generation 0,
+- `keyrecords.ts`: which of the wallet's accounts, open or not, were given a new key this wallet cannot make.
+  `readRecordList` reads the network's whole list of key records from a host's explorer feed (`/proposals` of topic
+  `csd.key`, 1,000 a page, every page on the block the first answer names), so the reading names no address; a reorg
+  under the pages, a cursor that does not move on or a server that does not answer gives no list, and a page waits
+  while a request the user waits on is in flight (`netgate.ts`). `KeyRecordWatch` reads the main host and clarvis and
+  takes an account named by one alone. A record there is a hint: the key is the one `keystate.ts` reads, asked for the
+  listed accounts only, and `signer.ts` `canMakeKey` says whether the vault's phrase makes it. An account with its own
+  key is asked for again only after a newer record, one upgraded elsewhere at each reading. Read on popup open after
+  the rules read (`syncSpv`), at most every 10 minutes, from 100 blocks below the last end, from K again when an
+  account is new to it; a loopback RPC reads no list and asks that node for each account. The popup's lines under the
+  balance and in Receive: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
+  (test/keyrecords.test.mjs, test/elsewhere-dom.test.mjs).
+- `binding.ts`: the account's own key record. No screen and no method of the worker starts it (its screens, for a key
+  between K and H, were taken out on 2026-12-17); the tests drive it through `Wallet.bindingView` and
+  `Wallet.keyRecord`, and the upgrade of accounts from H is built on it. Every existing address binds the kind-2 key of its address, generation 0,
   from the vault's phrase; an imported account or a vault with no phrase is not offered one here. Offered from a
   verified tip (the light client's held tip) at K (csd-tx `keyRecordTiming` of the next block), with K from `forkrules.ts` `offerK` (the release's, the agreed
   kept one, or a loopback node's; none while the hosts disagree or another K is paused), up to the block before H.
@@ -228,8 +241,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   the window (no verified tip, below K, from H - 1) the run refuses before it reads the key state. The window's
   closing side also takes the spend height a server's tip gives (`spendNext`, the key-less spend context), which can
   only close it: from H the view shows nothing and [Continue] is `BINDING_CLOSED` whatever headers are held
-  (test/binding-after-h.test.mjs). The popup asks for the view only after its
-  opening prewarm (`popup-binding.ts` `afterPrewarm`). The view and
+  (test/binding-after-h.test.mjs). The view and
   the run wait for the popup's rules read. The spend's context (next block and H) is read once and checked against
   the window, and the record is selected, priced and signed at it (`node.ts` `atOnly`). At the signing (`node.ts`
   `BeforeSign`) the record is kept as possibly sent (`unclear`) and the run checks again that no reset, lock or change
@@ -254,7 +266,7 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `forkrules.ts`: H and K, the heights of the network's post-quantum rules (H, from which a block is under them; K,
   the height key records count from), and the wallet's only reader of both (`ForkRules`, one per `Wallet`). In order:
   the release's pair (`RELEASE_PAIR` of `RELEASE_H` and `RELEASE_K`, the vendored csd-codec's `PQ_HEIGHT` and
-  `KEY_RECORDS_FROM`, null in this release), which no server answer replaces and which
+  `KEY_RECORDS_FROM`, 168,000 and 165,000), which no server answer replaces and which
   replaces a kept H that differs at `init`; a loopback node set as the RPC, asked alone, its answer held in memory and
   never written; the stored key `forkRules` { v: 1, h, k }. `refresh` (run by `syncSpv` when the main screen loads,
   unlocked, beside the header sync, at most once per unlock and at most once every 10 minutes, `RULES_GAP_MS`, its
@@ -303,7 +315,7 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `net.ts`: `netFetch`, the one place a request leaves the wallet: the origin check before anything is sent,
   `credentials: "omit"`, `redirect: "error"` whatever the caller asks (a refused redirect rejects as a lost connection
   does and is class transport; no request reaches its Location, test/net-redirect.test.mjs), the timeouts (12 s for a
-  read, 20 s for a POST, unless the caller names one; Infinity sets none, as for `/api/domains`), the answer returned
+  read, 20 s for a POST, unless the caller names one; none is endless), the answer returned
   with its headers as `fetch` returns it, its body a stream that errors `NetError` cap past 16 MiB from a remote host (a
   node on this computer has no cap unless the caller names one; a block body is named `BLOCK_CAP_BYTES`, csd-client's
   `DEFAULT_MAX_RESPONSE_BYTES`, 32 MiB, which holds the node's JSON of an 8 MiB block from H) and that the timer and the caller's signal cover until
@@ -427,7 +439,8 @@ gate past it (test/hosts-weigh-abort.test.mjs). `proposalReads` (and
 `getProposal` on it) asks the other host before "no such proposal" counts and hands a reveal the other hosts'
 proposals. After a short or refused answer from the main host, `node.ts`
 `othersMayServe` reads the main host's mined set (aborted at HEDGE_MS; for a gate beside the other host's read): a coin
-its pending pool holds, or a set it cannot read, keeps the main host's answer. Only the main host's readings clear a history row's maybe mark or set
+its pending pool holds, or a set it cannot read, keeps the main host's answer; a reward of under
+`COINBASE_MATURITY` blocks is no such coin while the node names rewards as waiting (`waiting_balance`, from H). Only the main host's readings clear a history row's maybe mark or set
 `gone` (`history.ts`); `balance()` names the answering host (`host`, the Host as it was asked, never looked up again),
 and the reconcile reads its `clearsMarks` and `role`: a row that is maybe or carries the notice is settled only by the
 main host's coin set or reading, or by a proof; another default's set settles only a plain row and holds a row open
@@ -719,8 +732,9 @@ Beside it:
   and fillspv into a throw (`BodyMismatchError` for a body mismatch of either kind) or a null.
   A record's fee from H (`provenFees`): cairnx-core `feeFromSources` over the source transaction of every input, the
   distinct sources of all the records a fold reads taken 16 at a time; none below H or while H is null. The name proof
-  folds and fee-proves the whole scoped set the servers serve; a fill lane folds its offer, its reservations, the
-  attests on them and its seller's cancels of its asset. One check (a name lookup, a fill preflight, an offer proof)
+  folds the whole scoped set the servers serve; a fill lane folds its offer, its reservations, the attests on them and
+  its seller's cancels of its asset. Of those only the records the rules would apply are fee-proven (`folds.ts`
+  `decidingFeesAt`). One check (a name lookup, a fill preflight, an offer proof)
   reads through one `proofReader`: the source's H read once, each source read at most once by the author binds and the
   fee proofs together and held for the whole check, at most `MAX_FEE_SOURCES` (512) network reads for fees, reserved
   before the reads so fee proofs that run at once share them. A source is held and kept in the codec's stripped form
@@ -730,15 +744,15 @@ Beside it:
   next check continues where one that ran out stopped. From H, when the fill check's count of my other reservations
   would refuse, those of them the cap counts at the buy's place are fee-proven and the ones the resolver voids for
   their fee left out; an other-offer reservation counted only because its coin was not read is `SourceUnread` where it
-  decides the cap. A check whose fees need more than 2,048 sources, or whose records spend more than 2,048 inputs
-  (`MAX_FEE_INPUTS`), is refused before any fee read, as is one that holds no more of a set than the last check that
-  read for it and ran out of reads (the next check reads again). A fee that does not prove
+  decides the cap. A check fee-hashes at most 2,048 inputs (`MAX_FEE_INPUTS`); it keeps each fee it finished by the
+  record's txid (`FEES_KEPT`), also when it then stops, and since a transaction spends at most `MAX_TX_INPUTS` (512)
+  coins each check finishes at least one record more. A fee that does not prove
   (a source no host serves, one without the coin, the budget spent) throws `FeeUnproven`, and a candidate fill's or
   its offer's unread first input in the closed-offer check `SourceUnread`: a name proof is short, a fill check refuses
   `VERIFY_UNAVAILABLE`, never a refusal that reads as final (test/spv-fee-from-h.test.mjs,
   test/fill-holds-v29.test.mjs).
-- `folds.ts`: the one door to the vendored convention folds, `resolve`, `provenOfferRefusal`, `verifyFillSpv` and
-  `myProvenFillClosedOffer`, each called with the H of the source the proof reads (`sourceH`, `LiveSpvOpts.pqHeight`
+- `folds.ts`: the one door to the vendored convention folds, `resolve`, `provenOfferRefusal`, `readDecidingFees`,
+  `verifyFillSpv` and `myProvenFillClosedOffer`, each called with the H of the source the proof reads (`sourceH`, `LiveSpvOpts.pqHeight`
   from `forkrules.ts`), so an H learned from `/rules` reaches every fold with no release; from H each decides an event
   only on its proven fee. No other file under `src/` imports the four (test/folds-one-door.test.mjs).
 
@@ -881,7 +895,7 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   no submit, rule H's one header per unlock and, beside A2, the
   second-opinion reads above (`later()`: a short gate's balance, a refused selection, a missing proposal), nothing
   else (test/second-domain-requests.test.mjs). A loopback RPC has no second host and no B. A seal's reveal reads the headers to the commit's height and one block body.
-- Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains, /api/headers at 15 s with
+- Cairn API (the main host, or a loopback node): auth, /api/content, /api/domains (4 s, the first 100 topics), /api/headers at 15 s with
   Retry-After-aware 429 and 502/503 backoff, the second host's /api/headers for a run whose host stopped working (or
   first while the main host is not working), at most five header pages in flight per sync of a source (`IN_FLIGHT`,
   adapting to the link), one background header run per 60 s (`BACKGROUND_GAP_MS`), none offline or with Save-Data,
@@ -892,6 +906,9 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   `/api/rpc/key/<a>` on the main host and clarvis (B when clarvis is not working, the saved server by `machines.ts`'s
   rule) and `/explorer/api/key/<a>` on both, at once, or a loopback RPC's `/key` alone (GET 12 s; a background read,
   like the rules read, outside the foreground gate); and one such read at every spend from H.
+- The list of key records (`keyrecords.ts`), only once K is named: after the rules read on popup open, at most every 10
+  minutes, `/explorer/api/proposals?domain=csd.key` on the main host and clarvis, one request and then one per 1,000
+  records that are new, each waiting for the foreground gate; then the key state reads above for the listed accounts.
 - Rate limits: the front door rate-limits per IP; the wallet's fan-out is bounded (send-path input verify at 8
   concurrent, the fclaim fill-scan block fetch at 12), so legitimate flows stay under the per-IP budget. From H a
   record's fee reads the sources of its inputs (16 at a time, each once per check, at most 512 network reads per
@@ -905,11 +922,15 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   chain-day) grows with the chain; `chrome.storage.local` holds the vault, history and settings, the connected sites,
   the 500 origins the user approved a request from last (`approvedOrigins`), the lapse floor (`spvNodeTipFloor`), the
   block it rests on (`spvNodeTipFloorRest`, one height and one hash), H and K (`forkRules`) and each address's last
-  key state (`keyStates`: its K and commitment, null for unbound, and whether two machines named it); a loopback
-  node's key states are in `chrome.storage.session` (`keyStatesLocal`).
+  key state (`keyStates`: its K and commitment, null for unbound, and whether two machines named it) and what the list of key
+  records said of the accounts (`keyRecords`: the block it was read to, the accounts, the height each was last listed at,
+  its key's commitment and whether this wallet makes it); a loopback node's key states are in `chrome.storage.session` (`keyStatesLocal`).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.
+- `rewardsWaiting()` (popup-only): the mined rewards the balance leaves out, since from H a reward waits 100 blocks.
+  One read of `/utxos-all` beside each balance the popup shows, at the host that gave it, only for an account whose
+  coins hold a reward or that has none; the node's own sum, display only (test/rewards-waiting.test.mjs).
 - `pendingMerge()` (popup-only) settles open history rows (an unconfirmed merge, a `maybe: true` row) from chain
   state, not the clock, and submits nothing; the rules are in `docs/DESIGN-inclusion-reconcile.md`
   (`src/core/inclusion.ts`, test/inclusion-chain.test.mjs).

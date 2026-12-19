@@ -51,7 +51,7 @@ const CAPTURES = [
 ];
 
 const SCREENS = [
-  { shot: "1-home.png", theme: "dark", kicker: "Self-custody", head: "Your keys stay on your device.", sub: "A 12-word recovery phrase is generated and encrypted on your device with AES-256-GCM. It is never uploaded." },
+  { shot: "1-home.png", theme: "dark", kicker: "Self-custody", head: "Your keys stay on your device.", sub: "A 24-word recovery phrase is generated and encrypted on your device with AES-256-GCM. It is never uploaded." },
   { shot: "2-send-review.png", theme: "dark", kicker: "Review", head: "Check before you sign.", sub: "Every send shows the full address in groups of four, the fee and your balance after, with first-time and look-alike warnings." },
   { shot: "3-approve.png", theme: "dark", kicker: "Websites", head: "Sites ask. You approve.", sub: "A site's request opens in the wallet's approval window: who asks, what leaves your wallet and what it costs, before you sign." },
   { shot: "4-names.png", theme: "dark", kicker: ".csd names", head: "Send to a name, not a string of hex.", sub: "The wallet checks a name's address against block headers it verifies itself, and says how sure it can be." },
@@ -106,7 +106,7 @@ p{font-size:var(--ui-text-xl);line-height:var(--ui-leading-body);color:var(--ui-
 .device{align-self:flex-start;margin-top:var(--ui-space-8)}
 .device img{width:384px;height:640px}`,
 `<div class="m"><div class="txt"><div class="brand">${mark("mark")}Cairn <span>Wallet</span></div><h1>Your keys. Your device.</h1>
-<p>A non-custodial wallet for Compute Substrate: local signing, a 12-word recovery phrase, clear-signed site requests and Sign in with CSD.</p></div>
+<p>A non-custodial wallet for Compute Substrate: local signing, a 24-word recovery phrase, clear-signed site requests and Sign in with CSD.</p></div>
 <div class="device"><img src="data:image/png;base64,${img.data}"></div></div>`);
 
 const browser = await launchOrSkip();

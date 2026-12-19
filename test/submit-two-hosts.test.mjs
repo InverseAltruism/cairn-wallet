@@ -20,7 +20,7 @@
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
-import { B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.js";
+import { B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, hostList, routeOf } from "../src/core/sources.js";
 import { submitEach, MAIN_REFUSED_WAIT_MS } from "../src/core/hosts.js";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { SENTENCES } from "../src/popup/sentences.ts";
@@ -67,6 +67,7 @@ globalThis.fetch = async (url, init) => {
   const host = u.startsWith(BACKUP_RPC + "/") ? "backup" : u.startsWith(B_RPC + "/") ? "b" : u.startsWith(DEFAULT_RPC + "/") ? "main" : "other";
   if (u.endsWith("/tx/submit")) { submits.push({ host, body: init.body, t: realNow() }); return answer(plan[host === "b" ? (plan.b ? "b" : "backup") : host], init); }
   if (host === "backup" || host === "b") throw new TypeError("reads stay on the main host in this file");
+  if (u.endsWith("/tip")) return json(200, { height: 160_000 });
   if (u.includes("/utxos/")) return json(200, { confirmed_balance: 5e8, utxos: [COIN.coin] });
   return txReply(u, [COIN]) ?? json(404, {});
 };
@@ -194,6 +195,29 @@ const rej = await submitEach(DEFAULT_RPC, (h) => (h !== DEFAULT_RPC ? Promise.re
 check(`X2: a host whose send rejects counts as unclear: the outcome is ${rej.outcome.kind}, not a wait`, rej.outcome.kind === "unclear");
 const rejA = await submitEach(DEFAULT_RPC, (h) => (h === DEFAULT_RPC ? Promise.reject(new Error("boom")) : Promise.resolve({ kind: "accepted" })));
 check("X2: paired: the other host's acceptance still decides sent", rejA.outcome.kind === "sent");
+
+// ── the price round's own wait: both hosts refuse for their node's price, the user's server, on another machine, is sent
+// it then, and has the full cap from that moment (MUTATE_PRICE_CAP: the cap that runs since the main host's refusal ends
+// it, and the answer reads as "may have been sent" though it came in time) ──
+{
+  const PRICE = { kind: "refused", reason: "NODE_PRICE", text: "below this node's price" }, CAP = 400;
+  const defaults = hostList().filter((h) => h.role === "default"), [A1, A2] = defaults;
+  const user = { ...A1, origin: "https://own.example", machine: 9, zone: "own", role: "user", layout: "node" };
+  const run = (ownMs, own) => {
+    const t0 = realNow();
+    return submitEach(DEFAULT_RPC, async (h) => {
+      if (h === routeOf(A1, RPC_PATH)) return PRICE;
+      if (h === routeOf(A2, RPC_PATH)) { await sleep(300); return PRICE; }
+      await sleep(ownMs); return own;
+    }, "defaults", undefined, CAP, [...defaults, user]).then((r) => ({ ...r, ms: realNow() - t0 }));
+  };
+  const taken = await run(250, { kind: "accepted" });
+  check(`P1: the user's server takes it 250 ms after it was asked, past the first cap: ${taken.outcome.kind} after ${taken.ms} ms`, taken.outcome.kind === "sent" && !taken.capped && taken.ms > CAP);
+  const same = await run(250, PRICE);
+  check(`P2: it refuses for its price too: ${same.outcome.kind} ${same.outcome.reason ?? ""}, nothing in doubt`, same.outcome.kind === "refused" && same.outcome.reason === "NODE_PRICE" && !same.capped);
+  const hangs = await run(5_000, { kind: "accepted" });
+  check(`P3: it does not answer: unclear at its own cap, ${hangs.ms} ms`, hangs.outcome.kind === "unclear" && hangs.capped && hangs.ms >= 300 + CAP - 20 && hangs.ms < 1_500);
+}
 
 // ── the edge's 502 with a text body, as both hosts answered a POST of {} on 2026-11-22 ──
 const e2 = await sendWith({ main: "E502", backup: "E502" });

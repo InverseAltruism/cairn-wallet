@@ -16,7 +16,7 @@
 //   (4) the price round: when every host sent it refused for its own price alone (NODE_PRICE), the hosts not sent it
 //       yet on a machine none of them is on (the user's server; never B, which is on A2's machine) are sent it once
 //       and decide with it; a refusal that judged it, an unclear answer or a host still out keeps them out; no host is
-//       sent it twice; the round is inside the submit's own wait (the cap on the main host's refusal still ends it)
+//       sent it twice; the hosts it sends to have the cap's full time from then, and it ends the submit
 //       and never after the result.
 // Mutations (each in a copy, each red): no price round, one on any refusal, one to a machine already asked, one after
 // the result, the round before the cap on the main host's refusal is set (4);
@@ -201,8 +201,8 @@ for (const [label, list] of LISTS) {
   check(`(4) A2 silent: no round, the cap ends it (${silentOne.sent}; ${got(silentOne)} capped ${silentOne.result?.capped})`,
     silentOne.sent === "A1@0 A2@0" && got(silentOne) === "unclear+mainRefused" && silentOne.result.capped === true);
   const slow = await submit(four, "defaults", { A1: P, A2: { kind: "price", after: 2_000 } });
-  check(`(4) the round inside the cap: A2's price refusal at 2 s sends U then, and the cap on A1's refusal still ends the submit (${slow.sent}; ${got(slow)} at ${slow.result?.at})`,
-    slow.sent === "A1@0 A2@0 U@2000" && got(slow) === "unclear+mainRefused" && slow.result.capped === true && slow.result.at === 10 + MAIN_REFUSED_WAIT_MS);
+  check(`(4) A2's price refusal at 2 s sends U then, and U, silent, has the cap's full time from that moment (${slow.sent}; ${got(slow)} at ${slow.result?.at})`,
+    slow.sent === "A1@0 A2@0 U@2000" && got(slow) === "unclear+mainRefused" && slow.result.capped === true && slow.result.at === 2_000 + MAIN_REFUSED_WAIT_MS);
   // never after the result: A2's price refusal after the cap is a late answer, and nobody is sent the transaction then
   const after = await submit(four, "defaults", { A1: P, A2: { kind: "price", after: 5_000 }, B: { kind: "accepted" }, U: { kind: "accepted" } });
   check(`(4) A2's price refusal after the cap sends nothing: the result stood at ${after.result?.at} ms (${after.sent}; ${got(after)}; late ${after.late}: ${after.facts})`,

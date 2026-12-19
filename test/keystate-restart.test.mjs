@@ -19,14 +19,15 @@ import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { ForkRules } from "../src/core/forkrules.ts";
+import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 import { KEY_STATES_KEY, KEY_STATES_LOCAL_KEY } from "../src/core/keystate.ts";
 import { seedOf } from "../src/core/account.ts";
 import { deriveKey, parseSigArea, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("a node on this computer's key state across a worker restart:");
-const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20), LOCAL = "http://127.0.0.1:8789", PW = "super-secret-pw";
+// The heights of this release: csd-tx signs a key record for no other K (keyRecordTiming).
+const H = RELEASE_H, K = RELEASE_K, RCPT = "0x" + "11".repeat(20), LOCAL = "http://127.0.0.1:8789", PW = "super-secret-pw";
 const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
 const commitmentOf = (addr) => keyCommitment(hex(deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation: 0 }).publicKey)).toLowerCase();
 

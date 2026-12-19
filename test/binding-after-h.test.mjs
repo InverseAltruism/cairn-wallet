@@ -12,11 +12,12 @@ import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { ForkRules } from "../src/core/forkrules.ts";
+import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 import { A1 } from "../src/core/sources.ts";
 
 const { check, done } = checker("after H the new-key lines show nothing, whatever headers the wallet holds:");
-const H = 50_000, K = 40_000;
+// The heights of this release: csd-tx signs a key record for no other K (keyRecordTiming).
+const H = RELEASE_H, K = RELEASE_K;
 
 /** A seed wallet whose release names H and K, whose light client holds `held`, on a stub whose `/tip` is `tip` (null:
  *  none) and whose node names no key for the account. */

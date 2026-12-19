@@ -267,9 +267,10 @@ console.log("6. every wallet request in src/core and the worker goes through the
   }
   // The gate's own call, the background run's page requests (they give way in runPage) and tip read, and the USD line,
   // which the popup reads in its own context; the rules read (forkrules.ts, a background read beside the header sync)
-  // and the key state read after it (keystate.ts);
+  // and the key state read after it (keystate.ts), and the list of key records, whose pages wait for the gate themselves
+  // (keyrecords.ts quietFetch, test/keyrecords.test.mjs 2);
   // the save check of a server the user adds (userserver.ts, run once per check the user starts in Settings).
-  const allowed = [/^src\/core\/forkrules\.ts: netFetch;/, /^src\/core\/keystate\.ts: netFetch;/, /^src\/core\/userserver\.ts: netFetch\): Promise<ServerCheck>/, /^src\/core\/namespv\.ts: netFetch\);/, /^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{base\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOptsAt\(baseUrl\), stop \? netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/namespv\.ts: netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
+  const allowed = [/^src\/core\/forkrules\.ts: netFetch;/, /^src\/core\/keystate\.ts: netFetch;/, /^src\/core\/keyrecords\.ts: netFetch\(u, i\); };/, /^src\/core\/userserver\.ts: netFetch\): Promise<ServerCheck>/, /^src\/core\/namespv\.ts: netFetch\);/, /^src\/core\/netgate\.ts: netFetch\(u, i\)/, /^src\/core\/namespv\.ts: netFetch\(`\$\{base\}\/api\/headers\//, /^src\/core\/namespv\.ts: csdClient\(rpcOptsAt\(baseUrl\), stop \? netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/namespv\.ts: netFetchUntil\(stop\) : netFetch\)/, /^src\/core\/market\.ts: netFetch\(`\$\{apiBase/];
   const stray = bare.filter((b) => !allowed.some((a) => a.test(b)));
   check(`no request bypasses the gate (${stray.length ? stray.join(" | ") : "none"}; ${bare.length} uses outside the gate, each allowed)`, stray.length === 0 && bare.length === allowed.length);
 }

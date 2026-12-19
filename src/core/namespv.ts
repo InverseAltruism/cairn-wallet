@@ -40,8 +40,8 @@ import { heightOf } from "./chainbound.js";
 import { readPin, walkToPin, latestTimeHolds, pinOf, type PinSlot } from "./spvpin.js";
 import { checkSeals, noSeals, sealRecord, type SealedChunk, type SealKey, type SealTable } from "./spvseal.js";
 import { chunkTop, sealableK, sealSeed, seededClient, SEED, type Seeded } from "./spvseed.js";
-import { bindBlock, bindSigner, bodyAltered, FeeUnproven, proofReader, provenFees, sourceH, toChainEvent, withFee, type BlockBind, type BlockRead, type ChainEvent, type ProofReader, type Taken } from "./spvbind.js";
-import { resolveAt, type HSource } from "./folds.js";
+import { bindBlock, bindSigner, bodyAltered, eventTxid, FeeUnproven, proofReader, provenFees, sourceH, toChainEvent, type BlockBind, type BlockRead, type ChainEvent, type ProofReader, type Taken } from "./spvbind.js";
+import { decidingFeesAt, resolveByRuleAt, type HSource } from "./folds.js";
 import { foreground, foregroundFetch, foregroundQuiet, onForeground } from "./netgate.js";
 import { BLOCK_CAP_BYTES, csdClient, following, netFetch, netFetchUntil, NetError, StatusError, type NetFetch } from "./net.js";
 import { askHosts, mainNotWorking, nameRouteNotFound, replyOfError, setOffCheck, type HostReply, type Later } from "./hosts.js";
@@ -336,7 +336,7 @@ export function completingHeight(name: string, scoped: ChainEvent[], rec: { clai
   if (typeof rec.claimId !== "string" || typeof rec.effectiveHeight !== "number") return last;
   for (const h of heights) {
     if (h < rec.effectiveHeight) continue;
-    const names = resolveAt(at, scoped.filter((e) => e.height <= h), tip).names;
+    const names = resolveByRuleAt(at, scoped.filter((e) => e.height <= h), tip).names;
     const r = Object.hasOwn(names, name) ? (names[name] as { claimId?: unknown; effectiveHeight?: unknown; pending?: unknown }) : undefined;
     if (r && !r.pending && r.claimId === rec.claimId && r.effectiveHeight === rec.effectiveHeight) return h;
   }
@@ -451,28 +451,29 @@ async function replayName(name: string, hints: NameHint[], src: SpvSource, look:
     if (!foundIds.has(String(hint.txid).toLowerCase())) return { ok: false, short: true, reason: `record ${hint.txid} is not in verified block ${hint.height}, which a reorg can still replace` }; // MUTATE_ABSENT_ELSEWHERE
     refute(hint);
   }
-  // From H the resolver decides an event only on its proven fee, so each event of the scoped set carries it. One that
-  // does not prove (a source not served, the fee budget spent) is a read the wallet could not make: short, so no
-  // server's subset without that record answers for it (test/spv-fee-from-h.test.mjs).
+  // From H the resolver applies an event only on its proven fee. Those that decide the name's replay carry it; a record
+  // the rules refuse whatever it paid is folded without (folds.ts decidingFeesAt), so a stranger's such records cost no
+  // read. A fee that decides and does not prove (a source not served, the fee budget spent) is a read the wallet could
+  // not make: short, so no server's subset without that record answers for it (test/spv-fee-from-h.test.mjs).
   const inScope = new Set(nameScopedEvents(name, events.map((e) => e.ev)));
   const kept = events.filter((e) => inScope.has(e.ev));
-  let fees: (string | undefined)[];
-  try { fees = await provenFees(kept.map((e) => ({ tx: e.tx, height: e.ev.height })), proof); }
+  const txOf = new Map(kept.map((e) => [eventTxid(e.ev), e.tx]));
+  let scoped: ChainEvent[];
+  try { scoped = await decidingFeesAt(proof, kept.map((e) => e.ev), lapseTip, (need) => provenFees(need.map((e) => ({ tx: txOf.get(eventTxid(e))!, height: e.height })), proof)); }
   catch (e) {
     if (!(e instanceof FeeUnproven)) throw e;
     return { ok: false, short: true, spent: !e.again, reason: `couldn't verify on-chain (fail-closed): the fee of a record from H could not be proven (${e.message})` }; // MUTATE_FEE_SHORT
   }
   // Replay the AUDITED resolver over ONLY the verified events of this name. `lapseTip` (≥ the node-reported chain
   // tip, monotonic-floored) drives the lease-lapse epoch fail-closed.
-  const scoped = kept.map((e, i) => withFee(e.ev, fees[i]));
-  const state = resolveAt(proof, scoped, lapseTip);
+  const state = resolveByRuleAt(proof, scoped, lapseTip);
   // An own property only: `names` is a plain object, so a name such as "constructor" would read a built-in.
   const rec = Object.hasOwn(state.names, name) ? state.names[name] : undefined;
   if (!rec) return { ok: false, reason: "the verified records don't establish ownership of this name" };
   if (rec.expired) {
     // The vendored resolver re-run at a verified height says whether the lease is over there too; expired only at
     // the served tip, the caller cautions instead of refusing.
-    const expiredAt = (h: number) => { const n = resolveAt(proof, scoped, h).names; return Object.hasOwn(n, name) && n[name]?.expired === true; };
+    const expiredAt = (h: number) => { const n = resolveByRuleAt(proof, scoped, h).names; return Object.hasOwn(n, name) && n[name]?.expired === true; };
     const floor = heightOf(floorTip);
     const floorCorroborated = floor > 0 && expiredAt(floor);
     const verifiedCorroborated = expiredAt(verifiedTip);

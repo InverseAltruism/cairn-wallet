@@ -14,8 +14,11 @@
 //   test/hosts-short-answer.test.mjs keeps MD3's own cases (a short main list with nothing pending lifts the gate).
 //   (3) a mined set the wallet cannot read (busy, hanging past HEDGE_MS, malformed, cut by its node) keeps the main
 //   host's answer, and a hanging read is aborted at HEDGE_MS: the gate read ends within it, nothing left in flight.
+//   (4) a reward that waits (from H, the node's `waiting_balance`) is no pending spend, alone or beside one; a pending
+//   spend of a matured reward as large as the one named waiting is one (the host's two reads from two nodes a block apart).
 // Mutations (in a copy): skip the pending-spend check and (1a) to (1c) fail; let an unreadable set allow the other host
-//   and (3) fails; leave the read at its 12 s timeout and (3) "hang" fails.
+//   and (3) fails; leave the read at its 12 s timeout and (3) "hang" fails; compare the sum of the missing coins with
+//   `waiting_balance` and the last of (4) fails.
 // Run: node --import tsx test/hosts-pending-spend.test.mjs   (offline; about 5 s)
 // routes the second host itself
 import { Wallet } from "../src/core/wallet.ts";
@@ -51,7 +54,7 @@ const minedAnswer = (h, init) => {
       init?.signal?.addEventListener("abort", () => { clearInterval(alive); inflight--; aborted++; rej(init.signal.reason); });
     });
   }
-  return json(200, list(h.mined));
+  return json(200, { ...list(h.mined), waiting_balance: h.waiting ?? 0 });
 };
 let hosts, log;
 const list = (coins) => ({ confirmed_balance: coins.reduce((s, c) => s + c.coin.value, 0), utxos: coins.map((c) => c.coin) });
@@ -152,6 +155,31 @@ try {
     check(`(3) a mined set that is ${how}: the gate read stays the main host's 0 (${gate.confirmed}, via ${gate.via ?? "main"}, ${ms} ms), the send refuses INSUFFICIENT with nothing signed (${p2.code ?? "sent"}, ${sendMs} ms)`,
       gate.confirmed === 0 && gate.via === undefined && ms < HEDGE_MS + 400 && p2.code === "INSUFFICIENT" && submits().length === 0 && sendMs < HEDGE_MS + 400);
     if (how === "hang") check(`(3) ...each hanging read is aborted at HEDGE_MS, none left in flight after the gate read or the send (${leftAfterGate}, ${inflight} in flight, ${aborted} aborted)`, leftAfterGate === 0 && inflight === 0 && aborted === 2);
+  }
+  // (4) from H the main host's available list leaves out the rewards no block can spend yet; its node names their sum
+  {
+    const R = mkCoin(50e8, 2, { coinbase: true, confirmations: 40 }), waits = (h, n) => ({ ...h, waiting: n });
+    nextMinute();
+    const w = new Wallet(memoryStore());
+    await w.create("pending-spend-pw");
+    route(waits(host([], [R]), 50e8), host([A]));
+    const gate = await w.balance(1e8 + 1e6);
+    check(`(4) a waiting reward is no pending spend: the other host's coins lift the gate (${gate.confirmed}, via ${gate.via ?? "main"})`, gate.confirmed === 5e8 && gate.via === "backup");
+    nextMinute();
+    route(waits(host([], [A, R], conflict), 50e8), host([A]));
+    const held = await w.balance(1e8 + 1e6);
+    check(`(4) paired: a pending spend beside it keeps the main host's answer (${held.confirmed})`, held.confirmed === 0 && held.via === undefined);
+    // the payment spends the matured reward P; the list of free coins comes from a node a block ahead, where R is free
+    const P = mkCoin(50e8, 3, { coinbase: true, confirmations: 140 }), young = mkCoin(50e8, 2, { coinbase: true, confirmations: 99 });
+    nextMinute();
+    route(waits(host([young], [P, young], conflict), 50e8), host([P, young]));
+    const apart = await w.balance(80e8);
+    // below H no reward waits and the node names none: a young one missing from the free list is spent by a payment
+    nextMinute();
+    route(host([], [young], conflict), host([young]));
+    const below = await w.balance(1e8);
+    check(`(4) below the fork height a missing young reward is a pending spend (${below.confirmed})`, below.confirmed === 0 && below.via === undefined);
+    check(`(4) a pending spend as large as the reward named waiting keeps the main host's answer (${apart.confirmed})`, apart.confirmed === 50e8 && apart.via === undefined);
   }
 } catch (e) {
   check("no throw: " + (e?.stack ?? e), false);
