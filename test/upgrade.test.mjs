@@ -29,6 +29,9 @@
 // Mutations (each red): MUTATE_BELOW_H -> 2; MUTATE_UNREAD_SIGNS, MUTATE_ELSEWHERE -> 3; MUTATE_WORDS_OF_DISK -> 4;
 // MUTATE_RECORD_OLD_KEY, MUTATE_RECORD_NEW_FORM -> 5; MUTATE_UNCLEAR_COINS -> 6; MUTATE_EXPIRED, MUTATE_BORN_EXPIRED -> 7;
 // MUTATE_DEPTH, MUTATE_PROVEN -> 1; MUTATE_ONE_SAYS_DONE -> 12; MUTATE_TEST_SIGNATURE -> 13.
+// Every case but (1), (13) and the restart of (1) takes its new words and keys from test/helpers/upgrade-keys.mjs, made
+// before and checked against the code by test/upgrade-keys.test.mjs; (1) makes them as the wallet does, makeKey's checks
+// included.
 // Run: npx tsx test/upgrade.test.mjs   (offline)
 // routes the second host itself
 import { bytesToHex } from "@noble/hashes/utils";
@@ -40,7 +43,8 @@ import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 import { UPGRADES_KEY, UPGRADE_FEE, makeKey, upgradeLeast } from "../src/core/upgrade.ts";
 import { derivationHolds } from "../src/core/keyrecord.ts";
-import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
+import { commitmentOf } from "../src/core/newkeys.ts";
+import { keyOf, useMadeKeys } from "./helpers/upgrade-keys.mjs";
 import { tagKeyOf, tagOf, taggedFee } from "../src/core/recordtag.ts";
 import { deriveAccount, fromPriv, seedOf } from "../src/core/account.ts";
 import { signTx } from "../src/core/signer.ts";
@@ -52,7 +56,7 @@ const { check, done } = checker("the upgrade of an account:");
 const H = RELEASE_H, K = RELEASE_K, PW = "super-secret-pw", BOUGHT = "0x" + "42".repeat(32), OTHER = "0x" + "0c".repeat(32);
 const ME = deriveAccount(PHRASE, 0).addr.toLowerCase(), IMP = fromPriv(BOUGHT).addr.toLowerCase();
 const hx = (a) => "0x" + bytesToHex(Uint8Array.from(a));
-const commitmentFor = (words, addr) => commitmentOf(keyOfPhrase(words, addr, 0).publicKey);
+const commitmentFor = (words, addr) => commitmentOf(keyOf(words, addr, 0).publicKey);
 /** A submitted record, read back. */
 const bodyOf = (s) => {
   const t = JSON.parse(s).tx, p = t.app.Propose;
@@ -64,7 +68,9 @@ const bodyOf = (s) => {
 
 /** The network as two machines serve it. `st`: the tip of both (`tips`: each its own), the tip of the wallet's headers,
  *  the key and the waiting record per address, whether /key answers, whether the headers prove what is mined. */
-async function rig(st, { store = memoryStore(), strict = memoryStore(), coins = [mkCoin(3e8, 7, {}, ME), mkCoin(2e8, 8, {}, ME)], session = null } = {}) {
+/** `made`: the wallet's new words and keys are the ones made before (test/helpers/upgrade-keys.mjs); false: made now,
+ *  with makeKey's checks, as the wallet makes them. */
+async function rig(st, { store = memoryStore(), strict = memoryStore(), coins = [mkCoin(3e8, 7, {}, ME), mkCoin(2e8, 8, {}, ME)], session = null, made = true } = {}) {
   const s = stub(coins, { get height() { return Math.max(...(st.tips ?? [st.tip])); } }), reads = [];
   s.answer = null;
   Object.defineProperty(s, "sent", { get: () => [...new Set(s.submits)] }); // each body goes to both machines
@@ -86,6 +92,7 @@ async function rig(st, { store = memoryStore(), strict = memoryStore(), coins = 
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } });
   w.nameSpvForTest = { heldTip: () => st.verified };
   w.provenMined = async () => st.proven !== false;
+  if (made) useMadeKeys(w);
   return { w, s, st, reads, store, strict, coins };
 }
 /** A wallet of 12 words and an imported key whose 24 new words are made, entered and taken over. */
@@ -101,7 +108,7 @@ const origFetch = globalThis.fetch;
 try {
   // (1)
   {
-    const st = { ...AT }, r = await upgraded(st, { coins: [mkCoin(3e8, 7, {}, ME), mkCoin(2e8, 8, {}, ME), mkCoin(4e8, 9, {}, IMP)] });
+    const st = { ...AT }, r = await upgraded(st, { coins: [mkCoin(3e8, 7, {}, ME), mkCoin(2e8, 8, {}, ME), mkCoin(4e8, 9, {}, IMP)], made: false });
     check("(1) both accounts can be upgraded", (await r.is(ME)) === "old" && (await r.is(IMP)) === "old");
     // the stub lists every coin for every address: the wallet takes only the account's own (selectVerified `owner`)
     for (const addr of [IMP, ME]) {
@@ -175,7 +182,7 @@ try {
     const r = await upgraded({ ...AT }); r.w.keyBinding = () => ({ commitment: commitmentFor(r.words, ME), backed: true });
     const a = await r.go();
     check(`(5) the last read named a key, this one names none: signed in the old form all the same (${a.ok ? bodyOf(r.s.sent[0]).areas : a.code})`, a.ok === true && bodyOf(r.s.sent[0]).areas.every((n) => n === 99));
-    const { tx, commitment } = bodyOf(r.s.sent[0]), key = keyOfPhrase(r.words, ME, 0), own = { k: K, commitment };
+    const { tx, commitment } = bodyOf(r.s.sent[0]), key = keyOf(r.words, ME, 0), own = { k: K, commitment };
     const no = signTx(structuredClone(tx), { signer: slhTxSigner(key, ME), commitment: commitmentOf(key.publicKey) }, own);
     check(`(5) a record is signed by no new key (${no?.code})`, no?.code === "SIGN_FAILED");
     await r.w.vault.addNewKey("0x" + "d4".repeat(20), "ab".repeat(48), "Cold");

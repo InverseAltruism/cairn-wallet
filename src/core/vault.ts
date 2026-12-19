@@ -443,6 +443,8 @@ export class AccountVault {
   }
 
   // ── the words of an upgrade (words.ts) ─────────────────────────────────────
+  /** Makes the new words of an upgrade; a test replaces it with words whose keys were made before. */
+  newWords: () => string = newMnemonic;
   /** The words an upgrade makes the new keys from. The wallet's own when it has 24: `words` is then null, they are shown
    *  only against the password (exportMnemonic). Else new ones, the same again until the user has finished with them,
    *  given out only once every copy of the second document holds them, read back. */
@@ -452,7 +454,7 @@ export class AccountVault {
         const digest = digestOf(now.mnemonic), p = now.keys.phrases[digest];
         return { next: null, out: { digest, own: true, made: p?.made === true, checked: p?.mark === "checked", words: null } };
       }
-      const p = unfinishedWords(now.keys) ?? { words: newMnemonic(), made: true, at: Date.now(), mark: "unchecked" as const, next: 0 }, digest = digestOf(p.words);
+      const p = unfinishedWords(now.keys) ?? { words: this.newWords(), made: true, at: Date.now(), mark: "unchecked" as const, next: 0 }, digest = digestOf(p.words);
       return { next: { keys: { ...now.keys, phrases: { ...now.keys.phrases, [digest]: p } } }, out: { digest, own: false, made: true, checked: false, words: p.words } };
     }, { every: true });
   }

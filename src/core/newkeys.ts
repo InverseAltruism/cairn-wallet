@@ -49,8 +49,9 @@ export class NewKeyFinder {
   private readonly ofSecret = new Map<string, string>();
   // What made a fingerprint, as `made`; a fact, so it is kept for good.
   private readonly madeBy = new Map<string, MadeFrom>();
-  /** `held`: asked before each try, null while the wallet is locked. `found`: a phrase's key matched for the first time. */
-  constructor(private readonly held: (addr: string) => HeldForKeys | null, private readonly found: (commitment: string, from: MadeFrom) => void) {}
+  /** `held`: asked before each try, null while the wallet is locked. `found`: a phrase's key matched for the first time.
+   *  `keyOf`: keyOfPhrase, which a test replaces with keys made before (test/helpers/upgrade-keys.mjs). */
+  constructor(private readonly held: (addr: string) => HeldForKeys | null, private readonly found: (commitment: string, from: MadeFrom) => void, private readonly keyOf: typeof keyOfPhrase = keyOfPhrase) {}
 
   /** The key of `addr` that `commitment` names. The caller zeroes its secret; every other key made here is zeroed. */
   async find(addr: string, commitment: string, signal?: AbortSignal): Promise<FoundKey> {
@@ -60,7 +61,7 @@ export class NewKeyFinder {
     const phrases = have.phrases.map((words) => ({ words, digest: digestOf(words) })), known = have.made[want];
     const missOf = (digest: string) => `${want} ${a} ${digest}`;
     const tries: { make: () => SlhKeyPair; from?: MadeFrom; secret?: string }[] = [];
-    const ofPhrase = (p: { words: string; digest: string }, generation: number) => ({ make: () => keyOfPhrase(p.words, a, generation), from: { addr: a, phrase: p.digest, generation } });
+    const ofPhrase = (p: { words: string; digest: string }, generation: number) => ({ make: () => this.keyOf(p.words, a, generation), from: { addr: a, phrase: p.digest, generation } });
     const last = known?.addr === a ? phrases.find((p) => p.digest === known.phrase) : undefined;
     if (known && last) tries.push(ofPhrase(last, known.generation));
     for (const secret of have.secrets) if ((this.ofSecret.get(nameOf(secret)) ?? want) === want) tries.push({ make: () => keyOfSecret(secret), secret });
