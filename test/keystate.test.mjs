@@ -96,7 +96,9 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   check(`(1) the history read and complete (${JSON.stringify(s.history)})`, s.history.kind === "read" && s.history.missing === null && !s.history.cut && s.history.records.length === 1 && s.history.records[0].counts === true && s.history.records[0].binds === true);
   check(`(1) asked: the nodes' /key and the explorer's /key on the main host and clarvis, nothing on B (${seen.join(", ")})`, seen.length === 4 && [A1, A2].every((h) => seen.includes(`${h.origin}/api/rpc/key/${ADDR}`) && seen.includes(`${h.origin}/explorer/api/key/${ADDR}`)));
   const { s: none, asked } = await read({ ...both(nodeBody()), [`${U} rpc`]: ok(nodeBody()) }, { hosts: [A1, A2, B, USER] });
-  check(`(1) unbound: ${JSON.stringify(none.key)}, sign with ${JSON.stringify(none.binding)}, nothing waiting`, none.key.kind === "unbound" && none.binding === null && none.waiting.length === 0);
+  check(`(1) unbound: ${JSON.stringify(none.key)}, sign with ${JSON.stringify(none.binding)}, nothing waiting`, none.key.kind === "unbound" && none.key.by === "two" && none.binding === null && none.waiting.length === 0);
+  const { s: oneNone } = await read({ [`${A1.origin} rpc`]: ok(nodeBody()) });
+  check(`(1) unbound from one machine alone: said so (${JSON.stringify(oneNone.key)}), the signer's binding as for any unbound`, oneNone.key.kind === "unbound" && oneNone.key.by === "one" && oneNone.binding === null);
   check(`(1) the saved server is asked nothing while both machines answer (${asked.length} asked)`, asked.length === 4 && !asked.some((u) => u.startsWith(U)));
 }
 
@@ -304,9 +306,13 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   by = both(nodeBody());
   await ks.read(ADDR, PAIR, DEFAULT_RPC);
   check("(11) unbound is kept as null", ks.binding(ADDR, K, DEFAULT_RPC) === null);
+  check(`(11) who backs it is kept: two machines (${ks.noneBy(ADDR, K, DEFAULT_RPC)})`, ks.noneBy(ADDR, K, DEFAULT_RPC) === "two");
   const again = new KeyStates(store);
   await again.load();
-  check("(11) a worker restart reads it back", again.binding(ADDR, K, DEFAULT_RPC) === null);
+  check("(11) a worker restart reads it back, with who backs it", again.binding(ADDR, K, DEFAULT_RPC) === null && again.noneBy(ADDR, K, DEFAULT_RPC) === "two");
+  by = { [`${A1.origin} rpc`]: ok(nodeBody()) };
+  await ks.read(ADDR, PAIR, DEFAULT_RPC);
+  check(`(11) unbound from one machine alone: kept as null, backed by one (${ks.noneBy(ADDR, K, DEFAULT_RPC)})`, ks.binding(ADDR, K, DEFAULT_RPC) === null && ks.noneBy(ADDR, K, DEFAULT_RPC) === "one");
   const HEXL = "0x" + "ab".repeat(20), HEXU = "0x" + "AB".repeat(20);
   const kx = new KeyStates(memoryStore(), { hosts: () => [A1, A2, B], fetchImpl: net({ [`${A1.origin} rpc`]: ok(nodeBody({ address: HEXL, key: keyAt(C1, T1, 175_500) })) }).f });
   await kx.read(HEXL, PAIR, DEFAULT_RPC);

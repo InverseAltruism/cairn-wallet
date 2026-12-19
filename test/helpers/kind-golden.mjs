@@ -33,15 +33,17 @@ const MINE = c("a1"), MINE2 = c("a2"), OTHER = c("0f"), TX_OWN = c("b1"), TX_NET
 const OLD = deriveAccount(PHRASE, 0), NEW_ONLY = deriveAccount(PHRASE, 7).addr.toLowerCase();
 const TIP = H + 20;
 
-const NAMED = ["unread", "disputed", "unbound", "ours-one", "ours-two", "ours-local", "other-one", "other-two", "other-local", "locked"];
+const NAMED = ["unread", "disputed", "unbound", "unbound-one", "ours-one", "ours-two", "ours-local", "other-one", "other-two", "other-local", "locked"];
 const OWN = ["none", "sent", "unclear", "expired", "mined", "mined-other"];
 /** The rows: a named key is read with the headers at H and no record waiting, at three depths for a key the wallet makes;
- *  no key named, or no answer, with the headers at H, below it or none, and the records that wait. */
+ *  no key named, or no answer, with the headers at H, below it or none, and the records that wait; no key named by one
+ *  machine alone, with the headers at H and nothing waiting. */
 export function rows() {
   const out = [];
   for (const old of [true, false]) for (const own of OWN) {
     for (const named of NAMED) {
-      if (["unread", "disputed", "unbound"].includes(named)) {
+      if (named === "unbound-one") out.push({ old, named, own, headers: "at-h", waiting: "none", depth: "none" });
+      else if (["unread", "disputed", "unbound"].includes(named)) {
         for (const headers of ["at-h", "below-h", "none"]) for (const waiting of named === "unbound" ? ["none", "own", "mine", "other"] : ["none"]) out.push({ old, named, own, headers, waiting, depth: "none" });
       } else for (const depth of named.startsWith("ours") ? ["shallow", "deep", "deep-unproven"] : ["none"]) out.push({ old, named, own, headers: "at-h", waiting: "none", depth });
     }
@@ -69,7 +71,7 @@ function keyStateOf(r) {
   const base = { k: K, tip, low: tip, waiting, history: { kind: "waiting", why: "unread" } };
   if (r.named === "unread") return { ...base, key: { kind: "unavailable", why: "no-answer", hosts: [] }, binding: "unknown" };
   if (r.named === "disputed") return { ...base, key: { kind: "unavailable", why: "disputed", hosts: ["b"] }, binding: { commitment: OTHER, backed: false } };
-  if (r.named === "unbound") return { ...base, key: { kind: "unbound" }, binding: null };
+  if (r.named === "unbound" || r.named === "unbound-one") return { ...base, key: { kind: "unbound", by: r.named === "unbound" ? "two" : "one" }, binding: null };
   const height = r.depth === "shallow" ? TIP - 2 : TIP - 15, txid = kept && kept.commitment === cm ? kept.txid : cm === OTHER ? TX_O : TX_NET;
   const one = r.named.endsWith("-one"), local = r.named.endsWith("-local");
   return { ...base, key: { kind: "bound", commitment: cm, txid, height }, binding: { commitment: cm, backed: !one, ...(local ? { local: true } : {}) } };
@@ -143,6 +145,7 @@ async function wallet(w, r) {
   w.addr = () => addr; // the row's account is the open one: the soft line of Wallet.keysElsewhere is the open account's
   w.provenMined = async () => proven(r);
   w.keyBinding = () => bindingOf(r);
+  w.keyStates.noneBy = () => (r.named === "unbound" ? "two" : r.named === "unbound-one" ? "one" : null);
   w.keyStateNow.clear(); w.keyStateNow.set(addr.toLowerCase(), s);
   w.upgrades.kept = new Map(kept ? [[addr.toLowerCase(), kept]] : []);
   const line = (cmt) => (makes(r, cmt) ? `line ${cmt.slice(0, 6)}` : null);

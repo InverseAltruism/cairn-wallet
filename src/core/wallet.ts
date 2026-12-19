@@ -179,6 +179,10 @@ export class Wallet {
   private coinsSeen: { addr: string; free: number } | null = null;
   /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
   keyBinding: (addr: string, rpc: string) => Binding | null | "unknown" = (a, rpc) => this.keyStates.binding(a, this.forkRules.view(rpc).k, rpc);
+  /** What the network names for an address, as the binding kept for the signer gives it, with who backs a "no key". */
+  private keptNet(addr: string): NetView {
+    return netOfBinding(this.keyBinding(addr, this.rpc), this.keyStates.noneBy(addr, this.forkRules.view(this.rpc).k, this.rpc));
+  }
   /** The spend host for the RPC `rpc()` gives: a spend's is the RPC it was built with (captureSigner), so its H, its
    *  key lookup and its key read stay on that RPC, and the key path refuses once the wallet's RPC has changed
    *  (`current`). Every spend from H (the only time the signer asks) starts a key state read, not awaited: a state never
@@ -538,7 +542,7 @@ export class Wallet {
     const last = Object.entries(this.vault.keys?.made ?? {}).filter(([, from]) => from.addr === a.addr.toLowerCase()).at(-1)?.[0];
     const [boundLine, sentLine, lastLine] = await Promise.all([lineOf(bound), lineOf(own?.commitment), lineOf(last)]);
     const { kind, signWith } = kindOf({
-      old: a.privkey !== null, sources: true, net: netOfBinding(named), own: own && { ...own, expired: false },
+      old: a.privkey !== null, sources: true, net: this.keptNet(a.addr), own: own && { ...own, expired: false },
       makes: (c) => (c === bound ? (boundLine ? "held" : false) : undefined),
     });
     const shown = (state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed", now: string | null) => ({ state, now });
@@ -1152,7 +1156,7 @@ export class Wallet {
    *  makes it, else the key the signer last read. */
   private keptKind(a: PubAcct, k: number | null): AccountKind {
     const v = this.keyRecords.verdict(a.addr, k);
-    const net: NetView = v ? { key: { commitment: v.commitment, txid: null, height: null }, by: v.backed ? "two" : "one" } : netOfBinding(this.keyBinding(a.addr, this.rpc));
+    const net: NetView = v ? { key: { commitment: v.commitment, txid: null, height: null }, by: v.backed ? "two" : "one" } : this.keptNet(a.addr);
     return kindOf({ old: a.holds.old !== null, sources: true, net, makes: (c) => (v && c === v.commitment ? (v.own ? "held" : false) : undefined) }).kind;
   }
   /** The key state reads, one after another; reset waits for the one in flight, and a test for any. */

@@ -47,16 +47,17 @@ export type From = { phrase: string } | "key" | "held";
 export type Refusal = "KEY_UNREAD" | "KEY_NOT_NAMED" | "KEY_NOT_FOUND" | "NO_PHRASE" | "LOCKED" | "SIGN_FAILED";
 /** Which secret signs: the old key, the new key the network names (its commitment and what makes it), or none. */
 export type SignWith = { by: "old" } | { by: "new"; commitment: string; from: From } | { by: "none"; refusal: Refusal };
-/** Who stands behind the key the answer rests on: two machines or more, one, a node on this computer set as the RPC
- *  alone; "none" when no key is named. */
+/** Who stands behind the answer about the key, a key named or none: two machines or more, one, a node on this computer
+ *  set as the RPC alone; "none" when nothing was read, or a reading that does not say. */
 export type Backing = "two" | "one" | "local" | "none";
 
 /** What the network names for the address, as the caller read it: a key (its txid and height when the reading gave
- *  them) and who names it; no key; or no answer that counts (`why`: H or K not settled; none; answers that differ; not
- *  asked, below H or for the wallet's own record). */
+ *  them) or no key, and who says so (null: the reading does not say); or no answer that counts (`why`: H or K not
+ *  settled; none; answers that differ; not asked, below H or for the wallet's own record). One machine's "no key" is
+ *  not final for what is shown; what signs does not read who says it. */
 export type NetView =
   | { readonly key: { readonly commitment: string; readonly txid: string | null; readonly height: number | null }; readonly by: "two" | "one" | "local" }
-  | { readonly key: null }
+  | { readonly key: null; readonly by: "two" | "one" | "local" | null }
   | { readonly key: "unread"; readonly why: "rules" | "no-answer" | "disputed" | "not-asked" };
 /** This wallet's own record for the address (upgrade.ts): `mined` the height it was kept confirmed at; `expired` it can
  *  no longer be mined by the reading at hand. */
@@ -100,7 +101,7 @@ export function kindOf(i: KindInput): KindAnswer {
   const { net } = i, own = i.own ?? null;
   const since: AccountKind | null = own ? (own.mined === undefined ? { state: "upgrading" } : { state: "confirmed", height: own.mined }) : null;
   const answer = (kind: AccountKind, signWith: SignWith, prove: KindAnswer["prove"] = null): KindAnswer => ({
-    kind, prove, backing: net.key !== null && net.key !== "unread" ? net.by : "none", upgraded: kind.state === "confirmed",
+    kind, prove, backing: net.key !== "unread" ? net.by ?? "none" : "none", upgraded: kind.state === "confirmed",
     // A record is signed by the old key and by nothing else, whatever key the network names.
     signWith: i.record ? (i.old ? OLD : none("SIGN_FAILED")) : signWith, // MUTATE_KIND_RECORD_OLD_KEY
   });
@@ -130,16 +131,20 @@ export function kindOf(i: KindInput): KindAnswer {
     if (i.proven === undefined) return answer(under, sign, { txid, height });
     return answer(i.proven ? { state: "confirmed", height } : under, sign); // MUTATE_PROVEN
   }
+  // One machine alone says no key is named: what signs is as for any "no key", what is shown is as for no answer.
+  const noneByOne = net.key === null && net.by === "one"; // MUTATE_NONE_BY_ONE
   if (!i.old) {
-    if (net.key === null) return answer({ state: "unnamed" }, none("KEY_NOT_NAMED")); // MUTATE_KIND_UNNAMED
+    if (net.key === null && !noneByOne) return answer({ state: "unnamed" }, none("KEY_NOT_NAMED")); // MUTATE_KIND_UNNAMED
     // Not read now: a confirmation kept stands, as for an account with its old key; nothing signs until the key is read.
-    return answer(own?.mined !== undefined ? since! : { state: "unread", why: unreadWhy(net.why) }, none("KEY_UNREAD")); // MUTATE_KIND_NEWONLY_KEPT
+    const shown: AccountKind = own?.mined !== undefined ? since! : { state: "unread", why: net.key === "unread" ? unreadWhy(net.why) : "no-answer" };
+    return answer(shown, none(net.key === null ? "KEY_NOT_NAMED" : "KEY_UNREAD")); // MUTATE_KIND_NEWONLY_KEPT
   }
   // The old key is here, and the network names no key or was not read: the old key signs.
   if (net.key === "unread" && net.why === "rules") return answer(own?.mined !== undefined ? since! : { state: "unread", why: "rules" }, OLD);
   const hd = i.headers;
   if (hd && (hd.tip === null || hd.tip + 1 < hd.h)) return answer(since ?? { state: "unread", why: "headers" }, OLD); // MUTATE_BELOW_H
   if (net.key === "unread") return answer(since ?? { state: "unread", why: unreadWhy(net.why) }, OLD); // MUTATE_UNREAD_SIGNS
+  if (noneByOne && own?.mined !== undefined) return answer(since!, OLD);
   // Its own one, past its expiry, can wait in a pool as long as it likes: it is never mined.
   const past = own !== null && own.mined === undefined && own.expired;
   const ours = (i.waiting ?? []).filter((w) => !(past && w.txid.toLowerCase() === own.txid)).map((w) => (w.commitment === own?.commitment ? true : held(i.makes(w.commitment))));
@@ -163,14 +168,15 @@ export function noSuchCase(x: never): never {
  *  answer, whatever the first node names. */
 export function netOfState(s: KeyState | null): NetView {
   if (!s || s.key.kind === "unavailable") return { key: "unread", why: s?.key.kind === "unavailable" && s.key.why === "disputed" ? "disputed" : "no-answer" };
-  if (s.key.kind === "unbound") return { key: null };
+  if (s.key.kind === "unbound") return { key: null, by: s.key.by };
   const b = s.binding !== "unknown" ? s.binding : null;
   return { key: { commitment: s.key.commitment, txid: s.key.txid, height: s.key.height }, by: byOf(b) };
 }
 /** What the network names, from the binding KeyStates kept for the signer (keystate.ts), which carries no txid or
- *  height: "unknown" when no read gave one. */
-export function netOfBinding(b: Binding | null | "unknown"): NetView {
+ *  height: "unknown" when no read gave one. `noneBy`: who backs a kept "no key" (KeyStates.noneBy), null where the
+ *  caller does not read it (the signer, whose choice does not depend on it). */
+export function netOfBinding(b: Binding | null | "unknown", noneBy: "two" | "one" | "local" | null = null): NetView {
   if (b === "unknown") return { key: "unread", why: "no-answer" };
-  return b === null ? { key: null } : { key: { commitment: b.commitment, txid: null, height: null }, by: byOf(b) };
+  return b === null ? { key: null, by: noneBy } : { key: { commitment: b.commitment, txid: null, height: null }, by: byOf(b) };
 }
 const byOf = (b: Binding | null): "two" | "one" | "local" => (b?.local === true ? "local" : b?.backed === true ? "two" : "one");

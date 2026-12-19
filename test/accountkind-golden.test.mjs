@@ -16,8 +16,11 @@
 //     already read it, not checked: the kind "claimed", whose soft line stands under the balance and in Reveal key
 //     ("claimed" in `watch` and `keys`); a dispute, not checked with no line; only two machines, or a node on this
 //     computer, make it "elsewhere".
+//   noneOne: one machine alone names no key (rows `unbound-one`, kept with 6ce6760's answers in `old`). Now: not final for
+//     what is shown: a kept confirmation stands, an account with a new key only reads "unread", not "unnamed". What
+//     signs, and whether a run signs, is as for "no key" from two machines.
 // Two columns beside the callers' answers: `opens`, what opens the account (Wallet.opensWhat), may differ only in its state
-// word, or turn to "nothing" where the account now reads "elsewhere"; `kept`, the record the upgrade's store holds after
+// word and what opens it until it is confirmed, or turn to "nothing" where the account now reads "elsewhere"; `kept`, the record the upgrade's store holds after
 // the account's state was read, never differs (the old column of both is 6ce6760's as well).
 // Mutations (each red): a caller that decides on its own again, e.g. the signer's KEY_UNREAD for an account with a new key
 // only (MUTATE_KIND_UNNAMED), "elsewhere" on one machine (MUTATE_KIND_ELSEWHERE_ONE), the kept confirmation standing
@@ -34,8 +37,9 @@ const CALLERS = ["sign", "signBare", "state", "run", "list", "mark", "why", "wat
 /** The listed disagreement a difference of `caller` in row `r`, `was` against `now`, belongs to, null for none. */
 function classOf(r, caller, was, now) {
   if (caller === "kept") return null;
-  const what = (x) => x.slice(x.indexOf(" ") + 1);
+  const what = (x) => x.slice(x.indexOf(" ") + 1).split(" until ")[0];
   if (caller === "opens" && what(was) !== what(now) && now !== "elsewhere nothing") return null;
+  if (r.named === "unbound-one") return caller === "sign" || caller === "signBare" ? (r.old ? null : "fifth") : "noneOne";
   if ((caller === "keys" || caller === "watch") && (r.named === "other-one" || r.named === "disputed")) return "one";
   if (!r.old) return r.named === "unbound" ? "fifth" : "flag";
   if (r.named === "other-one" && r.own !== "none" && ["state", "list", "run", "mark", "why", "opens"].includes(caller)) return "kept";
@@ -43,7 +47,7 @@ function classOf(r, caller, was, now) {
   return null;
 }
 
-const w = await goldenWallet(), all = rows(), wrongNew = [], unlisted = [], listed = { fifth: [], flag: [], kept: [], one: [] };
+const w = await goldenWallet(), all = rows(), wrongNew = [], unlisted = [], listed = { fifth: [], flag: [], kept: [], one: [], noneOne: [] };
 check(`the table has a row for every input (${all.length} rows, ${table.length} in the fixture)`, all.length === table.length && all.every((r) => byId.has(r.id)));
 for (const r of all) {
   const want = byId.get(r.id);
@@ -67,6 +71,9 @@ check("kept: a kept confirmation against one machine naming another key no longe
 check("kept: this wallet's own record, sent, unclear or expired, against one machine naming another key no longer reads Upgrading for good", ["sent", "unclear", "expired"].every((o) => listed.kept.some((x) => x.startsWith(`old other-one own:${o} `) && / state: old upgrading \| new claimed$/.test(x))));
 check("one: one machine naming another key no longer reads elsewhere, it reads claimed, with the soft line under the balance and in Reveal key", listed.one.some((x) => /^old other-one own:none .* watch: old elsewhere \| new claimed$/.test(x)) && listed.one.some((x) => /^old other-one own:none .* keys: old elsewhere \| new unread claimed$/.test(x)) && listed.one.some((x) => /^old other-one own:none .* state: old unread no-answer \| new claimed$/.test(x)));
 check("one: a dispute (a second machine disagrees) carries no soft line", table.filter((r) => r.id.includes(" disputed ")).every((r) => r.new.watch !== "claimed" && !r.new.keys.endsWith(" claimed") && r.new.state !== "claimed"));
+const pairs = table.filter((r) => r.id.includes(" unbound-one ")).map((r) => [r, byId.get(r.id.replace(" unbound-one ", " unbound "))]);
+check(`noneOne: what signs and whether a run signs are as for "no key" from two machines (${pairs.length} rows)`, pairs.length === 12 && pairs.every(([a, b]) => b && a.new.sign === b.new.sign && a.new.signBare === b.new.signBare && (a.new.run === "go") === (b.new.run === "go")));
+check("noneOne: shown as not final: no \"unnamed\" and no Receive line for one machine's word; a kept confirmation stands", pairs.every(([a]) => a.new.state !== "unnamed" && a.new.watch !== "unnamed" && a.new.keys !== "unnamed") && pairs.filter(([a]) => a.own === "mined" || a.id.includes("own:mined ")).every(([a]) => a.new.state.startsWith("confirmed")));
 check("honest paths unchanged: an old account signs the old form and an upgraded one the new form, in old and new alike", ["old unbound own:none headers:at-h waiting:none depth:none", "old ours-two own:mined headers:at-h waiting:none depth:deep"].every((id) => {
   const r = byId.get(id);
   return r && r.old.sign === r.new.sign && (id.includes("ours") ? r.new.sign.startsWith("new") : r.new.sign === "old");

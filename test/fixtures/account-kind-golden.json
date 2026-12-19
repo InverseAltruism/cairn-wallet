@@ -523,6 +523,35 @@
    }
   },
   {
+   "id": "old unbound-one own:none headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "old",
+    "run": "go",
+    "kept": "-",
+    "list": "old",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "old",
+    "opens": "old words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "old",
+    "run": "go",
+    "kept": "-",
+    "list": "old",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "old",
+    "opens": "old words own"
+   }
+  },
+  {
    "id": "old ours-one own:none headers:at-h waiting:none depth:shallow",
    "old": {
     "sign": "new 0xa1a1",
@@ -1412,6 +1441,35 @@
     "signBare": "old",
     "state": "upgrading",
     "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   }
+  },
+  {
+   "id": "old unbound-one own:sent headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
     "kept": "0xa1a1 0xb1b1 sent",
     "list": "upgrading",
     "mark": "upgrading",
@@ -2321,6 +2379,35 @@
    }
   },
   {
+   "id": "old unbound-one own:unclear headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   }
+  },
+  {
    "id": "old ours-one own:unclear headers:at-h waiting:none depth:shallow",
    "old": {
     "sign": "new 0xa1a1",
@@ -3220,6 +3307,35 @@
    }
   },
   {
+   "id": "old unbound-one own:expired headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   }
+  },
+  {
    "id": "old ours-one own:expired headers:at-h waiting:none depth:shallow",
    "old": {
     "sign": "new 0xa1a1",
@@ -4109,6 +4225,35 @@
     "signBare": "old",
     "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound-one own:mined headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
     "kept": "0xa1a1 0xb1b1 mined 49970",
     "list": "confirmed 49970",
     "mark": "confirmed ring",
@@ -5018,6 +5163,35 @@
    }
   },
   {
+   "id": "old unbound-one own:mined-other headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa2a2 0xb3b3 mined 49970",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa2a2",
+    "opens": "upgrading words d until words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa2a2 0xb3b3 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa2a2",
+    "opens": "confirmed words d"
+   }
+  },
+  {
    "id": "old ours-one own:mined-other headers:at-h waiting:none depth:shallow",
    "old": {
     "sign": "new 0xa1a1",
@@ -5914,6 +6088,35 @@
     "watch": "unnamed",
     "keys": "unnamed",
     "opens": "unnamed key"
+   }
+  },
+  {
+   "id": "newOnly unbound-one own:none headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "old",
+    "run": "go",
+    "kept": "-",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "old",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unread no-answer",
+    "run": "UPGRADE_UNREAD",
+    "kept": "-",
+    "list": "unread no-answer",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "unread",
+    "opens": "unread key"
    }
   },
   {
@@ -6816,6 +7019,35 @@
    }
   },
   {
+   "id": "newOnly unbound-one own:sent headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unread no-answer",
+    "run": "UPGRADE_UNREAD",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "unread no-answer",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "unread words d"
+   }
+  },
+  {
    "id": "newOnly ours-one own:sent headers:at-h waiting:none depth:shallow",
    "old": {
     "sign": "new 0xa1a1",
@@ -7712,6 +7944,35 @@
     "watch": "unnamed",
     "keys": "unnamed",
     "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound-one own:unclear headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unread no-answer",
+    "run": "UPGRADE_UNREAD",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "unread no-answer",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "unread words d"
    }
   },
   {
@@ -8614,6 +8875,35 @@
    }
   },
   {
+   "id": "newOnly unbound-one own:expired headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unread no-answer",
+    "run": "UPGRADE_UNREAD",
+    "kept": "0xa1a1 0xb1b1 sent",
+    "list": "unread no-answer",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "unread words d"
+   }
+  },
+  {
    "id": "newOnly ours-one own:expired headers:at-h waiting:none depth:shallow",
    "old": {
     "sign": "new 0xa1a1",
@@ -9513,6 +9803,35 @@
    }
   },
   {
+   "id": "newOnly unbound-one own:mined headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
    "id": "newOnly ours-one own:mined headers:at-h waiting:none depth:shallow",
    "old": {
     "sign": "new 0xa1a1",
@@ -10409,6 +10728,35 @@
     "watch": "unnamed",
     "keys": "unnamed",
     "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound-one own:mined-other headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa2a2 0xb3b3 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa2a2",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa2a2 0xb3b3 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa2a2",
+    "opens": "confirmed words d"
    }
   },
   {
