@@ -64,19 +64,24 @@ function installRuntime(answers) {
 }
 
 /** Opens `page` ("popup", "approve" or "upgrade") in a fresh context; returns { page, ctx, errors }. `wallet`, a real
- *  Wallet of this process, answers in place of the fixed map; `hash` is the page's. `init` runs in the page before
+ *  Wallet of this process, answers in place of the fixed map; `worker`, the real worker's popup channel
+ *  (helpers/bgworker.mjs `ask`), answers through the worker's own routing; `hash` is the page's. `init` runs in the page before
  *  any of its scripts, after the scripted runtime, with `initArg`. */
-export async function openWalletPage(browser, which, answers, { viewport, colorScheme = "light", deviceScaleFactor = 1, reducedMotion, init, initArg, locale, timezoneId, wallet, hash = "" } = {}) {
-  const js = await bundle(which);
+export async function openWalletPage(browser, which, answers, { viewport, colorScheme = "light", deviceScaleFactor = 1, reducedMotion, init, initArg, locale, timezoneId, wallet, worker, hash = "" } = {}) {
+  await bundle(which);
   const ctx = await browser.newContext({ viewport, colorScheme, deviceScaleFactor, locale, timezoneId, ...(reducedMotion ? { reducedMotion } : {}) });
-  await ctx.route("**/*", (route) => {
+  // Each page's own entry is served, so a page the opened one links to (the popup's link to the upgrade's page) opens
+  // in the same context, with the same worker.
+  await ctx.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== ORIGIN) return route.abort();
-    const body = url.pathname === `/${which}.js` ? js : file(url.pathname);
+    const entry = /^\/(popup|approve|upgrade)\.js$/.exec(url.pathname)?.[1];
+    const body = entry ? await bundle(entry) : file(url.pathname);
     if (body === null) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({ status: 200, contentType: TYPES[url.pathname.split(".").pop()] || "application/octet-stream", body });
   });
   if (wallet) await ctx.exposeFunction("__ask", async (m, args) => { try { return { ok: true, result: (await wallet[m](...args)) ?? null }; } catch (e) { return { ok: false, error: String(e?.message ?? e) }; } });
+  else if (worker) await ctx.exposeFunction("__ask", (m, args) => worker(m, args));
   await ctx.addInitScript(installRuntime, answers);
   if (init) await ctx.addInitScript(init, initArg);
   const page = await ctx.newPage();

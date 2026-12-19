@@ -121,6 +121,12 @@ export class KeyRecordWatch {
     return e && e.k === k ? addrs.filter((a) => e.verdicts[a.toLowerCase()]?.own === false) : [];
   }
 
+  /** The accounts of `addrs` whose key, as the network names it, this wallet makes, under K. */
+  ours(addrs: readonly string[], k: number | null): string[] {
+    const e = this.kept;
+    return e && e.k === k ? addrs.filter((a) => e.verdicts[a.toLowerCase()]?.own === true) : [];
+  }
+
   /** `list` false: every account is asked for by its address and no list is read (a node on this computer). */
   async refresh(addrs: readonly string[], k: number, signal: AbortSignal, list = true): Promise<void> {
     const gen = this.gen, mine = [...new Set(addrs.map((a) => a.toLowerCase()))].sort(), set = new Set(mine);

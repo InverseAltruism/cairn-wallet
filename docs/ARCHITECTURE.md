@@ -31,10 +31,10 @@ The build, plus the tripwires that abort it:
   because `netFetch` sets its own after the caller's options (test/net-redirect.test.mjs (1)). Once `connect-src`
   admits `https:`, neither the manifest nor this check stops a request made outside `netFetch` in a way the check
   cannot see; what stops it is that no such code exists and each change's review;
-- popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js` or `dist/approve.js`.
-  `approve.js` is built without code splitting, so `approve.ts` must not import `popup-bridge.ts` (or `devshim.ts`),
-  whose dev path would inline the Wallet;
-- signer isolation: no output `dist/popup.js` or `dist/approve.js` loads, by a static import or a dynamic `import()`,
+- popup isolation: the `Wallet` class must sit in a split chunk, not in `dist/popup.js`, `dist/approve.js` or
+  `dist/upgrade.js`. `approve.js` and `upgrade.js` are built without code splitting, so `approve.ts` and `upgrade.ts`
+  must not import `popup-bridge.ts` (or `devshim.ts`), whose dev path would inline the Wallet;
+- signer isolation: no output `dist/popup.js`, `dist/approve.js` or `dist/upgrade.js` loads, by a static import or a dynamic `import()`,
   holds the vendored csd-slh bundle, the csd-slh package or `@noble/post-quantum`, by esbuild's metafile (each
   output's inputs and imports, walked from the two pages). The one edge not followed is `popup.js`'s dynamic import of
   the dev shim, which `popup-bridge.ts` alone makes (the build aborts on another importer or a missing shim output);
@@ -816,7 +816,27 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   there also means the offer or its proofs could not be read yet (test/approve-outcome-dom.test.mjs 10). A
   server's free text reaches neither a line nor Details: a submit's `error` is the wallet's sentence (`node.ts`
   `submitResult`), and the other places a served string was shown map it onto a fixed list of words or leave it out
-  (`src/core/servedtext.ts`; test/served-text-off-screen.test.mjs).
+  (`src/core/servedtext.ts`; test/served-text-off-screen.test.mjs). The upgrade's sentences, on its page, the card, the
+  account list and Reveal key, are a second table of the same file (`UPGRADE`, filled by `lineOf`), held to the same
+  rule.
+- The upgrade's page (`upgrade.html`, `upgrade.ts`, `upgrade-flow.ts`, `upgrade-view.ts`, `upgrade.css`): a browser tab
+  of its own, so it stays open while the user saves the words in a password manager. It opens only from the popup (the
+  card and the row in Settings, `popup-upgrade.ts`, links to `upgrade.html` in a new tab) and is not web-accessible, so
+  no site opens or starts it. Its steps: the accounts (`Wallet.upgradeRows`, `upgradelist.ts` `rowOf`: ready ones
+  ticked, every other with its reason), the 24 words (`upgradeWords`; the wallet's own against the password,
+  `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
+  account's marker) and each account left out by name with what to keep, the run (`upgradeAccount` one account after
+  the other, each tick after the network's answer), and what opens what (`opensWhat`). Every step is read from the
+  wallet, so a closed tab, a lock or a restarted worker is found where it stands; the words leave the page when the
+  user goes on, at a lock and when the page is left, and the clipboard is written over at "I saved them".
+- `popup-upgrade.ts`: the card under the balance and the first group of Settings (`Wallet.upgradeOffer`: an account can
+  be upgraded now and holds what its record needs; nothing is read before the wallet's headers stand at H). "Later"
+  keeps the card folded for a week in this browser's localStorage, as the theme is kept; the row in Settings stays. The
+  marks of the account list (`Wallet.accountMarks`, `upgradelist.ts` `markOf`): "Upgrading" and "Confirmed", and the
+  ring round the picture with "Post-quantum" only where the network names a key the wallet makes (`keyrecords.ts`
+  `ours`) or the upgrade is confirmed. An account whose record the wallet sent and has not seen confirmed is removed
+  only against the password (`Wallet.removeAccount`, `REMOVE_UPGRADING_REAUTH`). Reveal key (`popup-secrets.ts`) asks
+  `Wallet.showKeys`: an upgraded account's new line first, and until it is confirmed its old key below it, named as old.
 - `approve.ts`: the clear-signing window. For an `nprofile` or an `nxfer` it reads the name's record once from the
   configured CairnX API (`namegate.ts` `readNameRecord`, bounded at 6 s) after the paint: an `nprofile` fills the
   reserved "Keys removed" row with the current keys the record drops (`clearsign.ts` `profileDropValue`), and both

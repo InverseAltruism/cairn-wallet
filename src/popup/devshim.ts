@@ -60,6 +60,9 @@ function dispatch(w: Wallet, held: ReadonlySet<string>, method: string, args: an
     case "send": return w.send(args[0], args[1], args[2], args[3], args[4]);
     case "consolidate": return w.consolidate(args[0]);
     case "keysElsewhere": return w.keysElsewhere(args[0]);
+    case "upgradeOffer": return w.upgradeOffer();
+    case "accountMarks": return w.accountMarks(args[0]);
+    case "showKeys": return w.showKeys(args[0], args[1]);
     case "consolidatePreview": return w.consolidatePreview(args[0], args[1] === true);
     case "maxSendable": return w.maxSendable(args[0]);
     case "pendingMerge": return w.pendingMerge(args[0], args[1], args[2]);

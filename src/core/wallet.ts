@@ -36,7 +36,7 @@ import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
 import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecords.js";
 import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type UpgradeState } from "./upgrade.js";
-import { opensOf, rowOf, wordsKnown, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
+import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
 import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
 import { seedOf } from "./account.js";
@@ -424,7 +424,16 @@ export class Wallet {
   importAccount(priv: string, label?: string): Promise<{ addr: string; index: number }> { return this.vault.importAccount(priv, label); }
   switchAccount(addr: string): Promise<{ addr: string }> { return this.vault.switchAccount(addr); }
   renameAccount(addr: string, label: string): Promise<void> { return this.vault.renameAccount(addr, label); }
-  removeAccount(addr: string, password?: string): Promise<void> { return this.vault.removeAccount(addr, password); }
+  /** An account whose record this wallet sent and has not seen confirmed is removed only against the password
+   *  (REMOVE_UPGRADING_REAUTH is the popup's signal to ask, with its sentence [UPGRADING_REMOVE]): until its record is
+   *  confirmed, which key opens it is not settled. */
+  async removeAccount(addr: string, password?: string): Promise<void> {
+    if (this.upgrades.underWay(addr)) { // MUTATE_REMOVE_UNDER_WAY
+      if (!password) throw new Error("REMOVE_UPGRADING_REAUTH");
+      await this.vault.checkPassword(password);
+    }
+    return this.vault.removeAccount(addr, password);
+  }
   exportKey(password: string, addr?: string): Promise<string> { return this.vault.exportKey(password, addr); }
   exportMnemonic(password: string): Promise<string> { return this.vault.exportMnemonic(password); }
   touch(): void { this.vault.touch(); }
@@ -551,6 +560,22 @@ export class Wallet {
     const keys = this.vault.keys, full = this.vault.accts?.find((x) => x.addr === addr);
     return keys && full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null;
   }
+  /** Whether the main screen and Settings offer the upgrade (`offer`): an account can be upgraded now and holds what its
+   *  record needs, as the page's list says it (upgradelist.ts rowOf); nothing is read before the upgrade is open, and an
+   *  account's key is read only once its coins are enough, one account after the other until one is found. `records`:
+   *  an account has a record of this wallet or a new key, so the page of what opens what has something to say. */
+  async upgradeOffer(): Promise<{ offer: boolean; records: boolean }> {
+    const accts = this.vault.accounts(), least = upgradeLeast();
+    const records = accts.some((a) => a.newOnly || this.upgrades.commitmentOf(a.addr) !== null);
+    if (!(await this.upgrades.open())) return { offer: false, records }; // MUTATE_OFFER_EARLY
+    for (const a of accts) {
+      if (a.newOnly) continue;
+      const coins = await this.coinsOf(a.addr, 0);
+      if (!coins || coins.free < least) continue;
+      if (rowOf(a, await this.upgradeState(a.addr, true), coins, least).why === null) return { offer: true, records };
+    }
+    return { offer: false, records };
+  }
   /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum: the
    *  price and the marker of the account's new key (recordtag.ts), as the run pays them (upgrade.ts). */
   upgradeFees(digest: string, addrs: string[], fee: number = UPGRADE_FEE): { each: { addr: string; fee: number }[]; total: number } {
@@ -561,6 +586,19 @@ export class Wallet {
       const each = addrs.map((a) => ({ addr: a, fee: taggedFee(asked, tagOf(key, String(a).toLowerCase())) }));
       return { each, total: each.reduce((n, x) => n + x.fee, 0) };
     } finally { key.fill(0); }
+  }
+  /** What the account list shows of each account (upgradelist.ts markOf). `fresh`: the key is read now of an account
+   *  whose record this wallet has not seen confirmed, or whose new key the network names and this wallet has not yet
+   *  seen confirmed; else, and for every other account, what is known counts. */
+  async accountMarks(fresh: unknown = false): Promise<AccountMark[]> {
+    if (fresh === true) await this.keyRecordsRun;
+    const accts = this.vault.accounts(), k = this.forkRules.view(this.rpc).k;
+    const ours = new Set(this.keyRecords.ours(accts.map((a) => a.addr), k).map((a) => a.toLowerCase()));
+    return Promise.all(accts.map(async (a) => {
+      const mine = ours.has(a.addr.toLowerCase()), again = fresh === true && (this.upgrades.underWay(a.addr) || (mine && this.upgrades.commitmentOf(a.addr) === null));
+      const s: UpgradeState | { state: "newOnly" } = await this.upgradeState(a.addr, again).catch((e: unknown) => { console.warn("[wallet] an account's upgrade not read:", e); return { state: "unread", why: "no-answer" } as const; });
+      return markOf(a.addr, s, mine);
+    }));
   }
   /** What opens each account, and the words this wallet knows, for the page that says what to keep. */
   async opensWhat(): Promise<{ rows: OpensRow[]; words: KnownWords[] }> {

@@ -42,9 +42,10 @@ check(`setup: the idle window is 15 minutes (${AUTO_LOCK_MS / MIN})`, AUTO_LOCK_
 check("setup: a wallet from a known key", (await popup("import", PRIV, PW)).ok === true);
 // The approval window's poll and the popup's reads, each one of READ_ONLY_METHODS.
 // `nameCheck` is the send review's 250 ms poll while a name check runs (popup-namecheck.ts).
-// `upgradeRows` and `opensWhat` are asked again every 30 s while the upgrade's page shows its list (upgrade.ts).
+// `upgradeRows` and `opensWhat` are asked again every 30 s while the upgrade's page shows its list (upgrade.ts);
+// `upgradeOffer` and `accountMarks` at every open of the popup (popup-upgrade.ts).
 // `defaultsNotice` is the main screen's notice, asked after every balance read (popup-balance.ts).
-const READS = [["status"], ["pending"], ["history"], ["tipFloor"], ["sealedClaims"], ["connectedSites"], ["rpcList"], ["nameCheck", "alice"], ["defaultsNotice"], ["upgradeRows"], ["opensWhat"]];
+const READS = [["status"], ["pending"], ["history"], ["tipFloor"], ["sealedClaims"], ["connectedSites"], ["rpcList"], ["nameCheck", "alice"], ["defaultsNotice"], ["upgradeRows"], ["opensWhat"], ["upgradeOffer"], ["accountMarks", true]];
 
 // 1. Reads ten minutes after the unlock do not move the idle start.
 {

@@ -6,6 +6,8 @@ import { clearSendDrafts, closeAllPanels, openPanel, syncNav } from "./popup-pan
 import { invalidateAccountViews } from "./popup-assets.js";
 import { render } from "./popup-render.js";
 import { rowAvatarHtml } from "./popup-balance.js";
+import { markFor, markHtml, markLine } from "./popup-upgrade.js";
+import { lineOf } from "./sentences.js";
 
 // Custom account switcher (same visual system as the Explorer/RPC dropdowns; the native
 // <select> popup can't be styled and clashed with them). Each row carries the account's avatar as the header would
@@ -18,7 +20,7 @@ export function renderAcctSelect(accounts: { addr: string; label: string }[], ac
   const menu = $("acct-menu");
   menu.innerHTML = accounts.map((x, i) => `
     <div class="rpc-row${i === active ? " active" : ""}">
-      <button class="rpc-pick" data-acct="${escapeHtml(x.addr)}"${i === active ? ' aria-current="true"' : ""}><span class="acct-pick-line"><span class="acct-av" data-avatar-for="${escapeHtml(x.addr)}" data-active="${i === active ? "1" : "0"}">${rowAvatarHtml(x.addr, i === active)}</span><span class="rpc-label">${escapeHtml(x.label)}</span></span><span class="rpc-url">${escapeHtml(short(x.addr))}</span></button>
+      <button class="rpc-pick" data-acct="${escapeHtml(x.addr)}"${i === active ? ' aria-current="true"' : ""}><span class="acct-pick-line"><span class="acct-av${markFor(x.addr)?.pq ? " pq" : ""}" data-avatar-for="${escapeHtml(x.addr)}" data-active="${i === active ? "1" : "0"}">${rowAvatarHtml(x.addr, i === active)}</span><span class="rpc-label">${escapeHtml(x.label)}</span></span><span class="rpc-url">${escapeHtml(short(x.addr))}</span></button>
     </div>`).join("");
   menu.querySelectorAll<HTMLElement>("[data-acct]").forEach((b) => (b.onclick = () => switchAcct(b.dataset.acct ?? "")));
 }
@@ -38,6 +40,8 @@ async function switchAcct(addr: string) {
 // rename and remove steps happen inside it, without a browser prompt or confirm.
 let acctOpen: string | null = null;   // the lower-cased address of the open row
 let acctEdit: { addr: string; mode: "rename" | "remove" } | null = null;
+// Accounts the wallet asked a password for at removal (REMOVE_UPGRADING_REAUTH) before this popup read their mark.
+const reauth = new Set<string>();
 export async function renderAccts() {
   const st = await call("status");
   const el = $("accts-list");
@@ -49,14 +53,16 @@ export async function renderAccts() {
     const addr = String(a.addr);
     const open = acctOpen === addr.toLowerCase();
     const editing = open && acctEdit && acctEdit.addr.toLowerCase() === addr.toLowerCase();
-    const tag = (a.imported ? ` <span class="badge">Imported</span>` : "") + (i === st.active ? ` <span class="badge">Active</span>` : "");
+    const tag = (a.imported ? ` <span class="badge">Imported</span>` : "") + (i === st.active ? ` <span class="badge">Active</span>` : "") + `<span data-mark-for="${escapeHtml(addr)}">${markHtml(addr)}</span>`;
+    // An account being upgraded is removed only against the password, with [UPGRADING_REMOVE] (Wallet.removeAccount).
+    const upgrading = markFor(addr)?.word === "upgrading" || reauth.has(addr.toLowerCase());
     let actions = "";
     if (editing && acctEdit!.mode === "rename") {
       actions = `<span class="row acct-actions">
           <input class="acct-rename-input" data-addr="${escapeHtml(addr)}" value="${escapeHtml(a.label)}" maxlength="40" />
           <button class="mini" data-save="${escapeHtml(addr)}">Save</button>
           <button class="mini" data-cancel="1">Cancel</button></span>`;
-    } else if (editing && a.guarded) {
+    } else if (editing && (a.guarded || upgrading)) {
       // A key the phrase does not make: a one-click remove was permanent fund loss (A2, Plans/68 F4). Removal takes the
       // password (vault.ts isGuarded enforces it; this collects it), with the irreversibility spelled out. Accounts of
       // the phrase keep the yes/no below.
@@ -75,6 +81,8 @@ export async function renderAccts() {
     }
     // An HD account is not lost with its row, but New account never derives it again (the index only moves forward).
     const removeWarn = !(editing && acctEdit!.mode === "remove") ? ""
+      : upgrading
+        ? checkRow({ tier: "danger", html: escapeHtml(lineOf("UPGRADING_REMOVE")) })
       : a.guarded && !a.imported
         ? checkRow({ tier: "danger", html: "This account's new private key may be <b>nowhere else</b>: removing it without a saved copy loses its funds forever. Save it first, then enter your password to remove it." })
         : a.imported
@@ -85,6 +93,7 @@ export async function renderAccts() {
       <button class="acct-hit" type="button" data-open="${escapeHtml(addr)}" aria-expanded="${open}">
         <span class="tx-top"><span class="tx-kind">${escapeHtml(a.label)}${tag}</span><svg class="i acct-chev" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></span>
         <span class="tx-sub"><code class="addr dim">${groupedAddr(addr)}</code></span>
+        <span data-mark-line="${escapeHtml(addr)}">${markLine(addr)}</span>
       </button>${actions}${removeWarn}${sealWarn}
     </div>`;
   }).join("");
@@ -111,6 +120,7 @@ export async function renderAccts() {
       acctEdit = null; acctOpen = null; msg("Account removed.", "ok"); renderAccts(); render();
     } catch (e: any) {
       const m = String(e?.message || e);
+      if (m === "REMOVE_UPGRADING_REAUTH") { reauth.add(String(b.dataset.confirmRemove).toLowerCase()); renderAccts(); return msg(lineOf("UPGRADING_REMOVE"), "err"); }
       msg(m === "REMOVE_IMPORTED_REAUTH" ? "Enter your wallet password to remove this account." : m, "err");
     }
   });

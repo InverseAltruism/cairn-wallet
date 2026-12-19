@@ -44,7 +44,8 @@ const h = {
   connectedSites: () => [],
   explorerList: () => [],
   create: () => ({ mnemonic: PHRASE, privkey: KEY }),
-  export: (...a) => { exported.push(a); return KEY; },
+  // Reveal key asks Wallet.showKeys by the address on screen; an account with its old key alone has no new line.
+  showKeys: (...a) => { exported.push(a); return { old: KEY, now: null, saved: [], state: "old" }; },
   exportMnemonic: () => PHRASE,
   rpcList: () => rpcs,
   addRpc: (u) => { if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?/.test(u)) throw new Error("RPC must be the Cairn proxy or a node on this computer (http://127.0.0.1:<port> or http://localhost:<port>)"); rpcs.push(u); },

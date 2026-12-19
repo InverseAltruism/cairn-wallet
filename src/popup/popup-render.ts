@@ -15,6 +15,7 @@ import { renderSealed } from "./popup-publish.js";
 import { renderReceive } from "./popup-receive.js";
 import { renderNetworkSettings, showRpcMoved } from "./popup-settings.js";
 import { paintElsewhere } from "./popup-elsewhere.js";
+import { applyMarks, paintMarks, paintOffer } from "./popup-upgrade.js";
 
 export async function render() {
   const st = await call("status");
@@ -30,15 +31,16 @@ export async function render() {
   ($("btn-phrase") as HTMLElement).hidden = !st.hasMnemonic;
   renderAcctSelect(st.accounts || [], st.active || 0);
   $("addr").innerHTML = groupedAddr(String(st.addr || ""));
-  if (st.addr !== curAddr) { setCurAddr(st.addr); clearSendDrafts(); invalidateAccountViews(); forgetBalance(); paintAvatar(null, curAddr); } // new account: old rows inert, reset identity + balance tween base
+  if (st.addr !== curAddr) { setCurAddr(st.addr); clearSendDrafts(); invalidateAccountViews(); forgetBalance(); paintAvatar(null, curAddr); applyMarks(); } // new account: old rows inert, reset identity, its ring and the balance tween base
   if (st.addr) ($("addr-explorer") as HTMLAnchorElement).href = explorerLink(currentExplorer, "addr", st.addr);
   renderNetworkSettings(st);
   // The header sync starts once the balance has its answer, so no header request goes before the balance request
   // (invariant 10 of the WL2 design); refreshBalance settles on a failed read too. Fire-and-forget; the wallet
   // self-heals a failed warm on the real call.
-  // The accounts upgraded elsewhere after the prewarm, which starts the reading of the list.
+  // The accounts upgraded elsewhere, the upgrade's offer and the account list's marks after the prewarm, which starts the
+  // reading of the list.
   const warm = refreshBalance().then(() => call("prewarmSpv"));
-  void warm.then(() => Promise.all([paintHostsNote(), paintElsewhere()])).catch(() => { /* best-effort */ });
+  void warm.then(() => Promise.all([paintHostsNote(), paintElsewhere(), paintOffer((st.accounts || []).length > 1), paintMarks()])).catch(() => { /* best-effort */ });
   renderAssets();
   renderPending();
   // keep open per-account panels in sync after a switch

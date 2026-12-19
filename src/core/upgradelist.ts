@@ -56,3 +56,12 @@ export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWor
   });
 }
 
+/** What the account list shows of an account: `word`, its upgrade under way or confirmed (none for an old account), and
+ *  `pq`, the ring round its picture and "Post-quantum": only where the network names a key this wallet makes for it
+ *  (`ours`, keyrecords.ts) or the upgrade is confirmed; an account whose state cannot be read now has neither. */
+export interface AccountMark { addr: string; word: "upgrading" | "confirmed" | null; pq: boolean }
+export function markOf(addr: string, s: UpgradeState | { state: "newOnly" }, ours: boolean): AccountMark {
+  const word = s.state === "upgrading" || s.state === "confirmed" ? s.state : null;
+  const pq = s.state === "confirmed" || (ours && (s.state === "upgrading" || s.state === "newOnly")); // MUTATE_RING_UNREAD
+  return { addr, word, pq };
+}
