@@ -56,7 +56,7 @@ $("btn-restore").addEventListener("click", async () => {
     await call("restore", ph, pw);
     input("restore-phrase").value = ""; input("restore-pw").value = "";
     msg(line("RESTORED"), "ok");
-    await showFound(line("FIND_TITLE"), [], true);
+    await showFound(line("FIND_TITLE"), [], "own");
   } catch (e: any) { msg(e.message, "err"); }
 });
 $("btn-copy-seed").addEventListener("click", () => copyText("btn-copy-seed", backupPhrase));
@@ -116,27 +116,33 @@ $("btn-earlier").addEventListener("click", async () => {
     input("earlier-pw").value = ""; earlierThere = false;
     const n = ((await call("status")).accounts ?? []).length, lost: string[] = brought.lost;
     const back = [line(brought.words !== null ? "EARLIER_WORDS" : "EARLIER_NEW_WORDS"), n === 1 ? line("BACK_ONE") : line("BACK_MANY", { n })];
-    if (lost.length) back.push(line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }));
+    // The copy names the accounts it cannot bring back once an upgrade recorded where each came from; before that, none.
+    back.push(lost.length ? line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }) : line("EARLIER_CANNOT"));
     msg(line("RESTORED"), "ok");
-    await showFound(line("EARLIER_TITLE"), back, brought.words !== null);
+    await showFound(line("EARLIER_TITLE"), back, brought.words !== null ? "own" : "unfinished");
   } catch (e: any) { msg(e.message, "err"); }
 });
 
-// The page after a restore: the setup's other parts give way to it until [Continue]. `search`: the words' search is
-// followed, and started when none runs (a restore that started its own is followed as it is).
+// The page after a restore: the setup's other parts give way to it until [Continue]. A search that runs is followed (a
+// restore that started its own as it is); else one starts: `own`, for the wallet's words; `unfinished`, for the first
+// words whose search is not finished, and none when there are none.
 let polling: ReturnType<typeof setTimeout> | undefined, shown: string | null = null;
 /** The setup's parts, or the page after a restore; the mark stays over both. */
 function setupParts(on: boolean): void {
   for (const c of $("view-setup").children) if (c instanceof HTMLElement) c.hidden = c.id === "found" ? on : !on || (c.id === "earlier" && !earlierThere);
 }
-async function showFound(title: string, back: readonly string[], search: boolean): Promise<void> {
+async function showFound(title: string, back: readonly string[], words: "own" | "unfinished"): Promise<void> {
   setupParts(false);
   text("found-title", title);
   $("found-back").replaceChildren(...back.map((t) => Object.assign(document.createElement("p"), { textContent: t })));
-  for (const id of ["found-line", "found-not-from", "btn-found-enter"]) $(id).hidden = !search;
   $("found-again").replaceChildren(); $("found-unfinished").hidden = true; $("found-enter").hidden = true;
+  const st = await call("searchState"), digest: string | undefined = words === "own" ? undefined : st.unfinished[0];
+  const search = st.now !== null || words === "own" || digest !== undefined; // MUTATE_NO_UNFINISHED
+  for (const id of ["found-line", "found-not-from", "btn-found-enter"]) $(id).hidden = !search;
   if (!search) return;
-  if (!(await call("searchState")).now) await call("findAccounts"); // MUTATE_NO_SEARCH
+  // No argument for the wallet's own words: the extension's messages carry JSON values, where an undefined argument may
+  // arrive as null, which is no digest.
+  if (!st.now) await (digest === undefined ? call("findAccounts") : call("findAccounts", digest)); // MUTATE_NO_SEARCH
   await follow();
 }
 /** What the search has found, while it runs and at its end; nothing is said to be unused while it could not check all. */

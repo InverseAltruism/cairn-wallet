@@ -409,6 +409,7 @@ export const ONBOARD = {
   EARLIER_NEW_WORDS: "It held no words you had confirmed, so the wallet made new ones: Recovery phrase shows them.",
   BACK_ONE: "1 account is back.",
   BACK_MANY: "{n} accounts are back.",
+  EARLIER_CANNOT: "Private keys you imported and did not upgrade were only in the wallet that is gone. Import them again from your copy.",
   LOST_ONE: "Not brought back: {list}. It was not upgraded, so only its own private key or old words open it.",
   LOST_MANY: "Not brought back: {list}. They were not upgraded, so only their own private keys or old words open them.",
 } as const satisfies Record<string, string>;

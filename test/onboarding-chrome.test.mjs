@@ -10,13 +10,15 @@
 //   (4) honest: a 64-character key makes the wallet at once, "Key imported.".
 //   (5) the new keys of an earlier wallet, its vault gone: the line on the setup screen; a wrong password makes nothing;
 //       its password brings the wallet back, says what came back and names the account it cannot bring back, and the
-//       search for its words starts. Honest: a profile with no such copy shows no line.
+//       search for its words starts. A copy written before any upgrade (no confirmed words, no account named): what it
+//       cannot bring back is said in general, and the search of the words it held starts. Honest: a profile with no
+//       such copy shows no line.
 //   (6) after "Create": the sentence on today's kind of key, the key's own note, the tick box for the words, and who asks
 //       for words.
-// Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; MUTATE_NONE_UNFINISHED (an unfinished search
-// that found nothing says none was used) -> 2; the worker's table routing findAccounts to
-// searchState -> 1; MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; strictstore.ts MUTATE_NO_KEYS (keys
-// answers none) -> 5.
+// Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
+// searchState -> 1; MUTATE_NONE_UNFINISHED (an unfinished search that found nothing says none was used) -> 2;
+// MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; MUTATE_NO_UNFINISHED (no search without confirmed
+// words) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -166,6 +168,20 @@ try {
     check(`(5) the search for its words starts (${s?.digest === digestOf(FIXED_WORDS)})`, s?.digest === digestOf(FIXED_WORDS) && (await lineUntil(page, onboardLine("FOUND_NONE"))) === onboardLine("FOUND_NONE"));
     await page.click("#btn-found-done");
     await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
+    await ctx.close();
+  }
+  {
+    // a copy written before any upgrade: its words typed in at a restore, no confirmed words, no account named as lost
+    const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
+    await first.restore(P12, OLD_PW); await first.importAccount("0x" + "4d".repeat(32), "Own"); await first.vault.addNewKey("0x" + "c1".repeat(20), "ab".repeat(48), "Cold");
+    const { page, ctx } = await fresh({ used: new Set([num(0)]) }, strict);
+    await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+    await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");
+    await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
+    const back = await textOf(page, "found-back"), s = (await via("searchState")).now;
+    check("(5) a copy written before any upgrade: what it cannot bring back is said in general", back.includes(onboardLine("EARLIER_NEW_WORDS")) && back.includes(onboardLine("EARLIER_CANNOT")));
+    const found = await lineUntil(page, onboardLine("FOUND_ONE"));
+    check(`(5) and the search of the words it held starts and finds their account (${found})`, s?.digest === digestOf(P12) && found === onboardLine("FOUND_ONE") && (await via("status")).accounts.some((a) => a.addr.toLowerCase() === num(0)));
     await ctx.close();
   }
   // (6)
