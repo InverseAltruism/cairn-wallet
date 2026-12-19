@@ -14,8 +14,8 @@ import { commitmentOf, type FoundKey } from "./newkeys.js";
 
 /** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state).
  *  `backed`: two machines name that commitment, or a node on this computer set as the RPC names it alone
- *  (keystate.ts). */
-export type Binding = { readonly commitment: string; readonly backed?: boolean };
+ *  (keystate.ts), and then `local`. */
+export type Binding = { readonly commitment: string; readonly backed?: boolean; readonly local?: boolean };
 /** How one transaction is signed: its signer, and the commitment a new-form area must carry (null for the old form). */
 export type Signing = { readonly signer: TxSigner; readonly commitment: string | null };
 /** A refusal before anything is signed. `reason` "HEIGHT" marks the VERIFY_UNAVAILABLE of an unread next block, so the

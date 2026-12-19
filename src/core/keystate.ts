@@ -198,7 +198,7 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
     const s = keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
     // That node is the only host a payment goes to (hosts.ts submitEach), so a key it names refuses the curve key
     // there: its answer backs the key alone.
-    return { ...s, low: s.tip, ...(s.signWith && s.signWith !== "unknown" ? { signWith: { ...s.signWith, backed: true } } : {}) };
+    return { ...s, low: s.tip, ...(s.signWith && s.signWith !== "unknown" ? { signWith: { ...s.signWith, backed: true, local: true } } : {}) };
   }
   const nodes = askMachines(serving("rpc", (opts.hosts ?? hostList)()), (opts.first ?? first)(), (host) => nodeAt(routeOf(host, RPC_PATH)), machines, signal);
   const indexers = askMachines(opts.indexerHosts ?? INDEXER_HOSTS, "defaults", (host) =>
@@ -253,7 +253,7 @@ export class KeyStates {
   binding(addr: string, k: number | null, rpc: string): Binding | null | "unknown" {
     const e = (isLocal(rpc) ? this.local.get(`${rpc} ${addr.toLowerCase()}`) : this.kept.get(addr.toLowerCase()));
     if (k === null || !e || e.k !== k) return "unknown";
-    return e.c === null ? null : { commitment: e.c, backed: e.b === true };
+    return e.c === null ? null : { commitment: e.c, backed: e.b === true, ...(isLocal(rpc) && e.b === true ? { local: true } : {}) };
   }
 
   /** Reads the key state of `addr` and keeps its key; a read `signal` ended or a clear() overtook keeps nothing. */
