@@ -6,6 +6,14 @@
 import type { Binding } from "./signer.js";
 import type { KeyState } from "./keystate.js";
 
+/** What the wallet holds of an account, the kind's half that needs no reading of the network: its old key and where
+ *  that comes from ("words": the wallet's present words, by number; "key": anything else, a private key of its own or
+ *  words given up; null: no old key here), and `guarded`: removing the account deletes a key the present words do not
+ *  make (its old key, or a new private key saved for it), so it takes the password. */
+export type Holding = { readonly old: "words" | "key" | null; readonly guarded: boolean };
+/** The holding of an account whose old key comes from `old`, `saved` when a new private key was entered for it. */
+export const holding = (old: Holding["old"], saved: boolean): Holding => ({ old, guarded: old !== "words" || saved }); // MUTATE_GUARD
+
 /** How deep a record must lie, under headers the wallet verified, before its account reads "confirmed". */
 export const UPGRADE_DEPTH = 6;
 
@@ -42,12 +50,12 @@ export type SignWith = { by: "old" } | { by: "new"; commitment: string; from: Fr
 export type Backing = "two" | "one" | "local" | "none";
 
 /** What the network names for the address, as the caller read it: a key (its txid and height when the reading gave
- *  them) and who names it; no key; or no answer that counts (`why`: H or K not settled; none; answers that differ; the
- *  next block below H, where no key is asked). */
+ *  them) and who names it; no key; or no answer that counts (`why`: H or K not settled; none; answers that differ; not
+ *  asked, below H or for the wallet's own record). */
 export type NetView =
   | { readonly key: { readonly commitment: string; readonly txid: string | null; readonly height: number | null }; readonly by: "two" | "one" | "local" }
   | { readonly key: null }
-  | { readonly key: "unread"; readonly why: "rules" | "no-answer" | "disputed" | "below-h" };
+  | { readonly key: "unread"; readonly why: "rules" | "no-answer" | "disputed" | "not-asked" };
 /** This wallet's own record for the address (upgrade.ts): `mined` the height it was kept confirmed at; `expired` it can
  *  no longer be mined by the reading at hand. */
 export type OwnRecord = { readonly commitment: string; readonly txid: string; readonly mined?: number; readonly unclear?: boolean; readonly expired: boolean };
@@ -134,7 +142,7 @@ export function kindOf(i: KindInput): KindAnswer {
 
 const held = (m: From | false | undefined): boolean | undefined => (m === undefined ? undefined : m !== false);
 const unreadWhy = (why: Extract<NetView, { key: "unread" }>["why"]): Extract<AccountKind, { state: "unread" }>["why"] =>
-  why === "below-h" ? "headers" : why;
+  why === "not-asked" ? "headers" : why;
 
 /** The default of a switch over AccountKind, SignWith or Refusal: the compiler proves it is never reached, so a member
  *  added to a union without its cases fails typecheck (test/accountkind-cases.test.mjs). */
@@ -147,7 +155,7 @@ export function noSuchCase(x: never): never {
 export function netOfState(s: KeyState | null): NetView {
   if (!s || s.key.kind === "unavailable") return { key: "unread", why: s?.key.kind === "unavailable" && s.key.why === "disputed" ? "disputed" : "no-answer" };
   if (s.key.kind === "unbound") return { key: null };
-  const b = s.signWith !== "unknown" ? s.signWith : null;
+  const b = s.binding !== "unknown" ? s.binding : null;
   return { key: { commitment: s.key.commitment, txid: s.key.txid, height: s.key.height }, by: byOf(b) };
 }
 /** What the network names, from the binding KeyStates kept for the signer (keystate.ts), which carries no txid or

@@ -36,12 +36,12 @@ export type HistoryRecord = KeyRef & { binds: boolean; counts: boolean | null };
 export type History =
   | { kind: "read"; records: HistoryRecord[]; through: number; missing: { from: number; to: number } | null; cut: boolean }
   | { kind: "waiting"; why: "k-unknown" | "unread" | "other-rules" | "unreadable" };
-/** What a lookup gives. `signWith`: what the signer takes from it (signer.ts Binding, null for unbound, "unknown");
+/** What a lookup gives. `binding`: what the signer takes from it (signer.ts Binding, null for unbound, "unknown");
  *  in a dispute the key the first node in host order names, which the node refuses if it is wrong, with nothing moved.
  *  A binding is `backed` when the answers that name its commitment come from two machines or more, or from a node on
  *  this computer set as the RPC alone (readKeyState). `tip` is the highest among the answers that count, `low` the
  *  lowest, null unless two machines gave one or a node on this computer is the RPC. */
-export type KeyState = { k: number | null; tip: number | null; low: number | null; key: KeyNow; signWith: Binding | null | "unknown"; waiting: Waiting[]; history: History };
+export type KeyState = { k: number | null; tip: number | null; low: number | null; key: KeyNow; binding: Binding | null | "unknown"; waiting: Waiting[]; history: History };
 
 const HASH = /^0x[0-9a-f]{64}$/;
 const U32 = 2 ** 32;
@@ -119,7 +119,7 @@ const bindingOf = (r: KeyRef | null, parties: readonly { host: Host; key: KeyRef
  * up to the highest tip of any answer that counts marked missing.
  */
 export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers: Answered<IndexerKey>): KeyState {
-  if (!pair) return { k: null, tip: null, low: null, key: { kind: "unavailable", why: "k-unknown", hosts: [] }, signWith: "unknown", waiting: [], history: { kind: "waiting", why: "k-unknown" } };
+  if (!pair) return { k: null, tip: null, low: null, key: { kind: "unavailable", why: "k-unknown", hosts: [] }, binding: "unknown", waiting: [], history: { kind: "waiting", why: "k-unknown" } };
   const { h, k } = pair;
   const counted = nodes.filter((n) => n.reply.k === k && keyFits(n.reply.key, k, n.reply.tip));
   const idx = indexers.filter((i) => i.reply.k === k && i.reply.h === h);
@@ -127,11 +127,11 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
     ...counted.map((n) => ({ host: n.host, tip: n.reply.tip, key: n.reply.key, node: true })),
     ...idx.filter((i) => indexerKeyCounts(i.reply, k)).map((i) => ({ host: i.host, tip: i.reply.tip, key: i.reply.key, node: false })),
   ];
-  let key: KeyNow, signWith: KeyState["signWith"], tip: number | null = null;
+  let key: KeyNow, binding: KeyState["binding"], tip: number | null = null;
   const low = new Set(parties.map((p) => p.host.machine)).size >= 2 ? Math.min(...parties.map((p) => p.tip)) : null;
   if (!parties.length) {
     key = { kind: "unavailable", why: "no-answer", hosts: [] };
-    signWith = "unknown";
+    binding = "unknown";
   } else {
     tip = Math.max(...parties.map((p) => p.tip));
     const atTop = parties.filter((p) => p.tip === tip), ref = atTop[0]!;
@@ -139,10 +139,10 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
     if (differ.length) {
       key = { kind: "unavailable", why: "disputed", hosts: differ.map((p) => p.host.origin) };
       const node = atTop.find((p) => p.node);
-      signWith = node ? bindingOf(node.key, parties) : "unknown";
+      binding = node ? bindingOf(node.key, parties) : "unknown";
     } else {
       key = ref.key ? { kind: "bound", ...ref.key } : { kind: "unbound" };
-      signWith = bindingOf(ref.key, parties);
+      binding = bindingOf(ref.key, parties);
     }
   }
   // An index with unreadable rows gives no history: its list would read as the address's whole record.
@@ -167,7 +167,7 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
     const seen = waiting.find((w) => w.txid === p.txid);
     if (seen) seen.hosts.push(n.host.origin); else waiting.push({ commitment: p.commitment, txid: p.txid, hosts: [n.host.origin] });
   }
-  return { k, tip, low, key, signWith, waiting, history };
+  return { k, tip, low, key, binding, waiting, history };
 }
 
 export type KeyReadOpts = {
@@ -198,7 +198,7 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
     const s = keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
     // That node is the only host a payment goes to (hosts.ts submitEach), so a key it names refuses the curve key
     // there: its answer backs the key alone.
-    return { ...s, low: s.tip, ...(s.signWith && s.signWith !== "unknown" ? { signWith: { ...s.signWith, backed: true, local: true } } : {}) };
+    return { ...s, low: s.tip, ...(s.binding && s.binding !== "unknown" ? { binding: { ...s.binding, backed: true, local: true } } : {}) };
   }
   const nodes = askMachines(serving("rpc", (opts.hosts ?? hostList)()), (opts.first ?? first)(), (host) => nodeAt(routeOf(host, RPC_PATH)), machines, signal);
   const indexers = askMachines(opts.indexerHosts ?? INDEXER_HOSTS, "defaults", (host) =>
@@ -261,8 +261,8 @@ export class KeyStates {
     const gen = this.gen;
     const s = await readKeyState(addr, pair, rpc, this.opts, signal);
     const live = () => gen === this.gen && !signal?.aborted;
-    if (!live() || !pair || s.signWith === "unknown") return s;
-    const e: Kept = { k: pair.k, c: s.signWith?.commitment ?? null, ...(s.signWith?.backed === true ? { b: true as const } : {}), t: (this.opts.now ?? Date.now)() }, a = addr.toLowerCase();
+    if (!live() || !pair || s.binding === "unknown") return s;
+    const e: Kept = { k: pair.k, c: s.binding?.commitment ?? null, ...(s.binding?.backed === true ? { b: true as const } : {}), t: (this.opts.now ?? Date.now)() }, a = addr.toLowerCase();
     const run = this.chain.then(async () => {
       if (!live()) return;
       if (isLocal(rpc)) {

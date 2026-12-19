@@ -4,17 +4,23 @@
 // the keys (walletkeys.ts `made`) and what did not is remembered while the worker lives. Used by the signer and by the
 // line about accounts upgraded elsewhere.
 import { sha256 } from "@noble/hashes/sha256";
-import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
 import { deriveKey, signingSeed, slhKeygen, KIND_ADDRESS, SLH_SEED_BYTES, type SlhKeyPair } from "../vendor/csd-slh.js";
 import { keyCommitment } from "../vendor/cairnx-spv.js";
 import { seedOf } from "./account.js";
 import { digestOf, type MadeFrom } from "./walletkeys.js";
 import { keyLine, seedOfSaved, seedOfWords } from "./keyforms.js";
+import { hash160 } from "./csdtx.js";
 
 /** The generations of an address's key under one phrase that are tried. */
 export const KEY_GENERATIONS = 20;
 /** The fingerprint by which the network names the key with this public key. */
 export const commitmentOf = (pub: Uint8Array): string => keyCommitment(`0x${bytesToHex(pub)}`).toLowerCase();
+
+/** The key's own new-form address: RIPEMD-160 of SHA-256 of the byte 1 and the 32-byte public key, as the node's
+ *  `hash160_new` makes it (its spec, "Keys and addresses"); from H the key spends from it with no key record
+ *  (test/newaddress.test.mjs pins it to the node's own tool). */
+export const newAddressOf = (pub: Uint8Array): string => hash160(concatBytes(Uint8Array.of(1), pub));
 
 /** What a saved private key is called in `ofSecret`: its sha256. */
 const nameOf = (saved: string): string => bytesToHex(sha256(utf8ToBytes(saved)));

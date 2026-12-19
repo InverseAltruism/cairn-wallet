@@ -3,8 +3,9 @@
 // upgrade's state and run (upgrade.ts Upgrades), the account list and the page's row (Wallet.upgradeState, upgradelist.ts
 // markOf and rowOf), the accounts upgraded elsewhere (Wallet.keysElsewhere) and Reveal key (Wallet.showKeys).
 // test/accountkind-golden.test.mjs compares the answers with test/fixtures/account-kind-golden.json; this file with
-// `--write` writes that fixture: `old`, what the callers answer as they stand, and `new`, what the kind predicts for them.
-import { writeFileSync } from "node:fs";
+// `--write` writes that fixture's `new` column from the callers as they stand and keeps its `old` column, what they
+// answered before they read the kind (cairn-wallet 6ce6760).
+import { readFileSync, writeFileSync } from "node:fs";
 import { PHRASE } from "./signrig.mjs";
 import { Wallet } from "../../src/core/wallet.ts";
 import { memoryStore } from "../../src/core/storage.ts";
@@ -14,9 +15,14 @@ import { accountSpender } from "../../src/core/signer.ts";
 import { markOf, rowOf } from "../../src/core/upgradelist.ts";
 import { deriveAccount } from "../../src/core/account.ts";
 import { DEFAULT_RPC } from "../../src/core/sources.ts";
-import { kindOf, netOfBinding, netOfState } from "../../src/core/accountkind.ts";
 
 export const FIXTURE = new URL("../fixtures/account-kind-golden.json", import.meta.url);
+/** Every write to a store of this file once `WRITES.on`, as "<store> <key>" (test/accountkind-nowrite.test.mjs). */
+export const WRITES = { on: false, list: [] };
+const counted = (name) => {
+  const m = memoryStore(), note = (k) => { if (WRITES.on) WRITES.list.push(`${name} ${k}`); };
+  return { ...m, set: (k, v) => { note(k); return m.set(k, v); }, del: (k) => { note(k); return m.del(k); }, clear: () => { note("*"); return m.clear(); } };
+};
 const H = 50_000, K = 40_000, PW = "golden-table-pw";
 const c = (n) => "0x" + n.repeat(32);
 /** MINE and MINE2 the wallet makes; OTHER it does not. */
@@ -58,17 +64,17 @@ function keyStateOf(r) {
   const tip = TIP, cm = namedC(r), kept = keptOf(r);
   const waiting = r.waiting === "none" ? [] : r.waiting === "own" ? [{ commitment: kept?.commitment ?? MINE, txid: kept?.txid ?? TX_OWN, hosts: ["a"] }] : r.waiting === "mine" ? [{ commitment: MINE2, txid: TX_M2, hosts: ["a"] }] : [{ commitment: OTHER, txid: TX_O, hosts: ["a"] }];
   const base = { k: K, tip, low: tip, waiting, history: { kind: "waiting", why: "unread" } };
-  if (r.named === "unread") return { ...base, key: { kind: "unavailable", why: "no-answer", hosts: [] }, signWith: "unknown" };
-  if (r.named === "disputed") return { ...base, key: { kind: "unavailable", why: "disputed", hosts: ["b"] }, signWith: { commitment: OTHER, backed: false } };
-  if (r.named === "unbound") return { ...base, key: { kind: "unbound" }, signWith: null };
+  if (r.named === "unread") return { ...base, key: { kind: "unavailable", why: "no-answer", hosts: [] }, binding: "unknown" };
+  if (r.named === "disputed") return { ...base, key: { kind: "unavailable", why: "disputed", hosts: ["b"] }, binding: { commitment: OTHER, backed: false } };
+  if (r.named === "unbound") return { ...base, key: { kind: "unbound" }, binding: null };
   const height = r.depth === "shallow" ? TIP - 2 : TIP - 15, txid = kept && kept.commitment === cm ? kept.txid : cm === OTHER ? TX_O : TX_NET;
   const one = r.named.endsWith("-one"), local = r.named.endsWith("-local");
-  return { ...base, key: { kind: "bound", commitment: cm, txid, height }, signWith: { commitment: cm, backed: !one, ...(local ? { local: true } : {}) } };
+  return { ...base, key: { kind: "bound", commitment: cm, txid, height }, binding: { commitment: cm, backed: !one, ...(local ? { local: true } : {}) } };
 }
 /** The binding KeyStates keeps for the signer. */
 function bindingOf(r) {
   const s = keyStateOf(r);
-  return s.signWith;
+  return s.binding;
 }
 const makes = (r, cm) => (r.named === "locked" ? undefined : cm === MINE || cm === MINE2);
 const proven = (r) => r.depth !== "deep-unproven";
@@ -89,8 +95,11 @@ async function sign(r, sources) {
 const stateText = (s) => (s.state === "confirmed" ? `confirmed ${s.height}` : s.state === "unread" ? `unread ${s.why}` : s.state);
 /** The upgrade's state and run of the account, through Upgrades over the row's readings. */
 async function upgrades(r) {
-  const store = memoryStore(), kept = keptOf(r), addr = (r.old ? OLD.addr : NEW_ONLY).toLowerCase();
+  const store = counted("upgrades"), kept = keptOf(r), addr = (r.old ? OLD.addr : NEW_ONLY).toLowerCase();
+  // The row's own record, set up before the reads: no read's write.
+  const on = WRITES.on; WRITES.on = false;
   if (kept) await store.set(UPGRADES_KEY, { [addr]: kept });
+  WRITES.on = on;
   const tip = tipOf(r), s = keyStateOf(r);
   const io = {
     store, rpc: () => DEFAULT_RPC, fork: () => ({ view: { h: H, k: K }, offerK: K }), verifiedTip: async () => tip, heldTip: () => tip,
@@ -108,8 +117,8 @@ async function upgrades(r) {
 
 /** One wallet of PHRASE with an account of its old key and one with a new key only, whose readings each row sets. */
 export async function goldenWallet() {
-  const store = memoryStore(), w = new Wallet(store, memoryStore());
-  w.vault.copies = new w.vault.copies.constructor(memoryStore(), store);
+  const store = counted("store"), w = new Wallet(store, counted("session"));
+  w.vault.copies = new w.vault.copies.constructor(counted("strict"), store);
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } });
   await w.restore(PHRASE, PW);
   await w.vault.addFound(w.vault.digest, { addr: NEW_ONLY, index: null, key: null });
@@ -137,57 +146,15 @@ async function wallet(w, r) {
   return { list: stateText(list), mark: `${mark.word ?? "-"}${mark.pq ? " ring" : ""}`, why: row.why ?? "-", watch, keys: `${k.state}${k.now ? ` ${k.now}` : ""}` };
 }
 
-// ── what the kind predicts for each caller, before the callers read it ──
-const signText = (sw) => (sw.by === "old" ? "old" : sw.by === "new" ? `new ${sw.commitment.slice(0, 6)}` : sw.refusal);
-const ownRecord = (r) => { const k = keptOf(r); return k && { commitment: k.commitment, txid: k.txid, ...(k.mined !== undefined ? { mined: k.mined } : {}), ...(k.unclear ? { unclear: true } : {}), expired: r.own === "expired" }; };
-const held = (r) => (cm) => { const m = makes(r, cm); return m === undefined ? undefined : m ? "held" : false; };
-function kindFull(r) {
-  const s = keyStateOf(r), input = { old: r.old, sources: true, makes: held(r), net: netOfState(s), waiting: s.waiting, own: ownRecord(r), headers: { tip: tipOf(r), h: H } };
-  const a = kindOf(input);
-  return a.prove ? kindOf({ ...input, proven: proven(r) }) : a;
-}
-const REFUSED = { upgrading: "UPGRADE_WAITING", confirmed: "UPGRADE_DONE", newOnly: "UPGRADE_DONE", elsewhere: "UPGRADE_ELSEWHERE", other: "UPGRADE_OTHER", unnamed: "UPGRADE_CLOSED" };
-/** The answers the callers give once they read the kind. */
-export async function predicted(r) {
-  const signOf = (sources) => {
-    const b = bindingOf(r), m = b !== null && b !== "unknown" ? makes(r, b.commitment) : null;
-    return signText(kindOf({ old: r.old, sources, makes: () => (m === undefined ? undefined : m ? "held" : false), net: netOfBinding(b) }).signWith);
-  };
-  const k = kindFull(r).kind, tip = tipOf(r);
-  const run = tip === null || tip + 1 < H ? "UPGRADE_CLOSED" : k.state === "old" || k.state === "again" ? "go" : k.state === "unread" ? (k.why === "no-answer" || k.why === "disputed" ? "UPGRADE_UNREAD" : "UPGRADE_CLOSED") : REFUSED[k.state];
-  // rowOf before the kind knows no "unnamed": the row it will give is its own reason.
-  const mark = markOf("0x", k), why = k.state === "unnamed" ? "unnamed" : rowOf({ addr: "0x", label: "A" }, k, { free: 1e9, waiting: 0 }, 1).why ?? "-";
-  const cm = namedC(r), verdict = cm && r.named !== "locked";
-  const away = verdict ? kindOf({ old: r.old, sources: true, makes: () => (makes(r, cm) ? "held" : false), net: { key: { commitment: cm, txid: null, height: null }, by: r.named.endsWith("-one") ? "one" : "two" } }).kind.state : null;
-  const bare = kindOf({ old: r.old, sources: true, makes: held(r), net: netOfBinding(bindingOf(r)) }).kind.state;
-  const watch = away === "elsewhere" ? "elsewhere" : !r.old && bare === "unnamed" ? "unnamed" : "";
-  return { sign: signOf(true), signBare: signOf(false), state: stateText(k), run, list: stateText(k), mark: `${mark.word ?? "-"}${mark.pq ? " ring" : ""}`, why, watch, keys: keysPredicted(r) };
-}
-function keysPredicted(r) {
-  if (r.named === "locked") return "n/a";
-  const b = bindingOf(r), kept = keptOf(r), line = (cmt) => (cmt && makes(r, cmt) ? `line ${cmt.slice(0, 6)}` : null);
-  const a = kindOf({ old: r.old, sources: true, makes: held(r), net: netOfBinding(b), own: kept && { commitment: kept.commitment, txid: kept.txid, ...(kept.mined !== undefined ? { mined: kept.mined } : {}), ...(kept.unclear ? { unclear: true } : {}), expired: false } });
-  const sent = kept?.commitment ?? null, show = (state, now) => `${state}${now ? ` ${now}` : ""}`;
-  const waitingOr = (state) => (line(sent) ? show("waiting", line(sent)) : show(state, null));
-  switch (a.kind.state) {
-    case "confirmed": case "upgrading": case "newOnly": return a.signWith.by === "new" ? show("inUse", line(a.signWith.commitment)) : waitingOr("unread");
-    case "again": return waitingOr("old");
-    case "unread": return waitingOr("unread");
-    case "elsewhere": return show("elsewhere", null);
-    case "unnamed": return show("unnamed", null);
-    case "old": case "other": return show("old", null);
-  }
-}
-
 /** What every caller answers for `r`. */
 export async function answers(w, r) {
   return { sign: await sign(r, true), signBare: await sign(r, false), ...(await upgrades(r)), ...(await wallet(w, r)) };
 }
 
 if (process.argv.includes("--write")) {
-  const w = await goldenWallet(), out = [];
-  // Before the callers read the kind, `old` is what they answer and `new` what the kind predicts for them.
-  for (const r of rows()) out.push({ id: r.id, old: await answers(w, r), new: await predicted(r) });
+  // `old` stays what the callers answered before they read the kind; `new` is what they answer now.
+  const w = await goldenWallet(), was = new Map(JSON.parse(readFileSync(FIXTURE, "utf8")).rows.map((x) => [x.id, x.old])), out = [];
+  for (const r of rows()) out.push({ id: r.id, old: was.get(r.id) ?? null, new: await answers(w, r) });
   writeFileSync(FIXTURE, JSON.stringify({ rows: out }, null, 1) + "\n");
   console.log(`wrote ${out.length} rows`);
   process.exit(0);

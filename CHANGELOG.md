@@ -26,6 +26,16 @@
   power cut takes none of it. Accounts are switched, renamed, shown and removed by their address.
 - The signer signs a transaction whose locktime is not 0 only when it is exactly the wallet's own key record, and a key
   record only with the account's old key.
+- One function decides the kind of an account for the signer, the upgrade, the account list, the line for accounts
+  upgraded elsewhere and Reveal key, from what the wallet holds and what the network names; they no longer disagree. An
+  account with a new key only whose address the network names no key for (its record still waiting or taken back, or
+  the key's own new-form address) is refused with its own code, `KEY_NOT_NAMED`, in place of "try again in a moment",
+  says so above the address in Receive and in Reveal key, and shows no ring. One machine alone naming a key the wallet
+  does not make no longer reads "upgraded somewhere else", and a confirmation the wallet kept no longer stands against
+  it: it reads "not checked" until two machines agree. Reveal key shows a new private key that was entered for an account
+  while the network names none, and Copy never copies an empty text. A private key entered with its own new-form
+  address is kept and said to be one this version cannot send from. A search by the network's list counts an account
+  found only when the network names that key for it now.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

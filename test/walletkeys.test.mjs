@@ -126,7 +126,7 @@ const PW = "pw-accounts-1", NEW = "0x" + "d4".repeat(20), NEW2 = "0x" + "e5".rep
 const idle = async () => undefined;
 const io = () => ({ keyDropped: () => undefined, resumed: () => undefined, opened: idle, locking: () => undefined, sessionEnding: idle, sessionEnded: idle, keepUnrevealedOf: idle, holdingChanged: () => undefined, dropped: [], async dropHistoryOf(a) { this.dropped.push(a); } });
 const vaultOn = (store, session, strict, hooks = io()) => new AccountVault(store, session, hooks, strict);
-const names = (v) => v.accounts().map((a) => `${a.label}${a.newOnly ? "*" : ""}`).join(",");
+const names = (v) => v.accounts().map((a) => `${a.label}${a.holds.old === null ? "*" : ""}`).join(",");
 const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("vault"), v.vaultKey));
 {
   const store = memoryStore(), session = memoryStore(), strict = memoryStore(), hooks = io(), v = vaultOn(store, session, strict, hooks);
@@ -160,7 +160,7 @@ const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("
   const { Wallet } = await import("../src/core/wallet.ts"), store = memoryStore(), w = new Wallet(store);
   await w.create(PW); await w.vault.addNewKey(NEW, SECRET, "Cold");
   const st = await w.status(), kept = await store.get(WALLET_KEYS_KEY);
-  check(`(4) the wallet's status names it, open and marked (${st.accounts.map((a) => a.label).join(", ")})`, st.addr === NEW && st.active === 1 && st.accounts[1].newOnly === true && kept !== null);
+  check(`(4) the wallet's status names it, open and marked (${st.accounts.map((a) => a.label).join(", ")})`, st.addr === NEW && st.active === 1 && st.accounts[1].holds.old === null && kept !== null);
   const no = await w.signInWithCsd({ nonce: "abc123def456" }, "https://app.test").then(() => "signed", (e) => e.message);
   check(`(4) it signs in to no site with an old key (${no})`, /new key only/.test(no));
   await w.reset();
@@ -259,9 +259,9 @@ const said = (p) => p.then(() => "done", (e) => e.message), secretsOf = (v, a) =
 // (7)
 {
   // a private key for the new key of an account the phrase makes
-  const r = await removing(), own = r.v.accounts().find((x) => !x.imported && !x.newOnly), free = r.v.accounts().filter((x) => !x.guarded).length;
+  const r = await removing(), own = r.v.accounts().find((x) => x.holds.old === "words"), free = r.v.accounts().filter((x) => !x.holds.guarded).length;
   await r.v.addNewKey(own.addr, "12".repeat(48));
-  const no = await said(r.v.removeAccount(own.addr)), mark = r.v.accounts().find((x) => x.addr === own.addr).guarded;
+  const no = await said(r.v.removeAccount(own.addr)), mark = r.v.accounts().find((x) => x.addr === own.addr).holds.guarded;
   check(`(7) an account of the phrase asks for no password to be removed (${free}), one that also holds a new private key does (${no})`, free === 1 && no === "REMOVE_IMPORTED_REAUTH" && mark === true && secretsOf(r.v, own.addr) === 1);
   // the copy that alone held a secret could not be read, reads again in a change, and that change fails
   const t = await removing(), words = { [digestOf(P2)]: phrase(P2) }, key0 = t.v.vaultKey, salt = t.v.salt;
@@ -299,7 +299,7 @@ const said = (p) => p.then(() => "done", (e) => e.message), secretsOf = (v, a) =
   // a power cut that took the vault's last write: an account whose new key is there is shown
   const r = await removing(), before = await r.local.get("vault"), far = fromPriv("0x" + "81".repeat(32)); await r.v.importAccount(far.privkey, "Far"); await r.v.addNewKey(far.addr, "34".repeat(48)); await r.local.set("vault", before);
   const back = await r.open();
-  check("(7) a new private key whose account the vault has lost is listed with it", back.accounts().some((x) => x.addr.toLowerCase() === far.addr.toLowerCase() && x.newOnly) && secretsOf(back, far.addr) === 1);
+  check("(7) a new private key whose account the vault has lost is listed with it", back.accounts().some((x) => x.addr.toLowerCase() === far.addr.toLowerCase() && x.holds.old === null) && secretsOf(back, far.addr) === 1);
   // chrome.storage.local lost whole: the next wallet does not write over the copy that is left
   const name = strictNameOf(r.v.salt), copy = JSON.stringify(await r.strict.get(name));
   await r.local.clear(); const next = vaultOn(r.local, null, r.strict); await next.create(PW);

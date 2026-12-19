@@ -79,10 +79,12 @@ try {
     await w.vault.addNewKey(COLD, secret48, "Cold");
     const r = await w.send(RCPT, 5e8, 1e6);
     check(`(2) from H it signs with its private key (${r.ok ? "ok" : r.code})`, r.ok === true && s.submits.length === 1 && keyIn(s.submits[0]) === cold);
-    for (const [what, b] of [["its key not read", "unknown"], ["no key named", null]]) {
-      binding = b; const x = await w.send(RCPT, 5e8, 1e6);
-      check(`(2) ${what}: nothing is signed (${x.code}, ${x.reason})`, x.ok === false && x.code === "VERIFY_UNAVAILABLE" && x.reason === "KEY_STATE" && s.submits.length === 1);
-    }
+    binding = "unknown"; const unread = await w.send(RCPT, 5e8, 1e6);
+    check(`(2) its key not read: nothing is signed, try again (${unread.code}, ${unread.reason})`, unread.ok === false && unread.code === "VERIFY_UNAVAILABLE" && unread.reason === "KEY_STATE" && s.submits.length === 1);
+    // The network names no key for an account that has a new key only (accountkind.ts "unnamed"): its own refusal, no
+    // "try again" for good.
+    binding = null; const unnamed = await w.send(RCPT, 5e8, 1e6);
+    check(`(2) no key named: nothing is signed, KEY_NOT_NAMED (${unnamed.code}, ${unnamed.reason})`, unnamed.ok === false && unnamed.code === "KEY_NOT_NAMED" && unnamed.reason === undefined && s.submits.length === 1);
     for (const backed of [true, false]) {
       binding = { commitment: of(PHRASE), backed }; const x = await w.send(RCPT, 5e8, 1e6);
       check(`(2) another key named, ${backed ? "by two machines" : "by one"}: nothing is signed (${x.code})`, x.ok === false && x.code === "KEY_NOT_FOUND" && s.submits.length === 1);
@@ -167,10 +169,10 @@ try {
     };
     const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => K + 20 };
     await w.restore(PHRASE, PW);
-    const stop = new AbortController().signal, read = async () => { await w.keyRecords.chain; await w.keyRecords.refresh([A], K, stop); return w.keyRecords.elsewhere([A], K).length; };
+    const stop = new AbortController().signal, read = async () => { await w.keyRecords.chain; await w.keyRecords.refresh([A], K, stop); return w.keyRecords.verdict(A, K)?.own === false ? 1 : 0; };
     const before = await read(), still = await read();
     await w.vault.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(OTHER)]: { words: OTHER, made: false, at: 1, mark: "checked", next: 0 } } } }, out: undefined }));
-    check(`(5) named while the words are not known (${before}, ${still}), no longer once they are (${await read()})`, before === 1 && still === 1 && w.keyRecords.elsewhere([A], K).length === 0);
+    check(`(5) named while the words are not known (${before}, ${still}), no longer once they are (${await read()})`, before === 1 && still === 1 && w.keyRecords.verdict(A, K)?.own === true);
   }
 } finally { globalThis.fetch = origFetch; }
 done("newkeys");

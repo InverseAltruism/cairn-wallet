@@ -14,11 +14,11 @@ import type { HeldForKeys } from "./newkeys.js";
 import { checkedWords, enoughWords, takenOver, unfinishedWords, wordsToTakeOver, wrongWords } from "./words.js";
 import { histKey } from "./history.js";
 import { sealKey } from "./claims.js";
+import { holding, type Holding } from "./accountkind.js";
 
-/** An account as the screens know it; `newOnly`: it has a new key and no old one; `unsaved`: its random key exists
- *  nowhere but here until the user says that they saved it; `guarded`: removing it deletes a key the wallet's phrase may
- *  not make, so it takes the password. */
-export interface PubAcct { addr: string; label: string; imported?: boolean; newOnly?: boolean; unsaved?: boolean; guarded?: boolean }
+/** An account as the screens know it: `holds`, what the wallet holds of it (accountkind.ts; what the network names is
+ *  read, never kept here); `unsaved`: its random key exists nowhere but here until the user says that they saved it. */
+export interface PubAcct { addr: string; label: string; holds: Holding; unsaved?: true }
 // An account label is display text in the popup and the approval window's signer line; one line of it is enough.
 export const MAX_LABEL = 40;
 
@@ -28,11 +28,11 @@ export interface Acct { addr: string; label: string; privkey: string | null; ind
 type OwnAcct = Acct & { privkey: string };
 const hasOldKey = (a: Acct): a is OwnAcct => a.privkey !== null;
 const same = (a: string, b: string): boolean => a.toLowerCase() === String(b).toLowerCase();
+/** What the wallet holds of `a` (accountkind.ts holding). */
+const holdsOf = (o: Open, a: Acct): Holding => holding(!hasOldKey(a) ? null : a.imported === true ? "key" : "words", a.addr.toLowerCase() in o.keys.secrets);
 // The account list kept in cleartext beside the vault for the locked screens: no key material.
-const isGuarded = (o: Open, a: Acct): boolean => a.imported === true || !hasOldKey(a) || a.addr.toLowerCase() in o.keys.secrets;
 const pubOf = (o: Open) => (a: Acct): PubAcct => ({
-  addr: a.addr, label: a.label, imported: a.imported, ...(hasOldKey(a) ? {} : { newOnly: true }),
-  ...(o.keys.random[a.addr.toLowerCase()] === false ? { unsaved: true } : {}), ...(isGuarded(o, a) ? { guarded: true } : {}),
+  addr: a.addr, label: a.label, holds: holdsOf(o, a), ...(o.keys.random[a.addr.toLowerCase()] === false ? { unsaved: true as const } : {}),
 });
 /** The accounts after those with an old key: every one the second document names, or holds a private key for. */
 const newOnlyOf = (own: readonly Acct[], keys: WalletKeys): Acct[] =>
@@ -605,7 +605,7 @@ export class AccountVault {
       const target = now.accts.find((x) => same(x.addr, addr));
       if (!target) return { next: null, out: null }; // removed by a click before this one
       if (now.accts.length <= 1) throw new Error("cannot remove the last account: reset the wallet to start over");
-      if (isGuarded(now, target)) { // MUTATE_GUARD
+      if (holdsOf(now, target).guarded) {
         if (!password) throw new Error("REMOVE_IMPORTED_REAUTH");
         const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
         await this.openVaultDoc(v, password); // throws "bad password" (and increments the guard) on failure

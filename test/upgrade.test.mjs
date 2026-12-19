@@ -179,7 +179,8 @@ try {
     const no = signTx(structuredClone(tx), { signer: slhTxSigner(key, ME), commitment: commitmentOf(key.publicKey) }, own);
     check(`(5) a record is signed by no new key (${no?.code})`, no?.code === "SIGN_FAILED");
     await r.w.vault.addNewKey("0x" + "d4".repeat(20), "ab".repeat(48), "Cold");
-    check("(5) an account that has a new key only has no upgrade", (await r.w.upgradeState("0x" + "d4".repeat(20))).state === "newOnly" && (await r.go({}, "0x" + "d4".repeat(20))).ok === false);
+    const cold = "0x" + "d4".repeat(20), coldRun = await r.go({}, cold);
+    check(`(5) an account that has a new key only has no upgrade, and reads what the network names for it: none (${(await r.w.upgradeState(cold)).state}, ${coldRun.code})`, (await r.w.upgradeState(cold)).state === "unnamed" && coldRun.ok === false && coldRun.code === "UPGRADE_CLOSED");
   }
   // (6)
   {

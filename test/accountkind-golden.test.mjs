@@ -1,7 +1,7 @@
 // The kind's golden table (src/core/accountkind.ts, test/fixtures/account-kind-golden.json): every caller that decides
-// an account's kind answers each row of inputs as the table's `new` column says, and that column differs from `old`,
-// what the callers answered before they read the kind (cairn-wallet 6ce6760), only where a row is one of the listed
-// disagreements:
+// an account's kind answers each row of inputs as the table's `new` column says, which the kind predicted for each before
+// they read it (cairn-wallet b9680de), and that column differs from `old`, what the callers answered before they read the
+// kind (6ce6760), only where a row is one of the listed disagreements:
 //   fifth: an account with a new key only whose address the network names no key for. Before: the signer "try again in a
 //     moment" (KEY_UNREAD) for good, the list "newOnly", Reveal key "old" or "waiting", no line at Receive. Now:
 //     "unnamed" everywhere, the signer's own refusal KEY_NOT_NAMED, the Receive line.
@@ -14,10 +14,13 @@
 //     line "upgraded somewhere else" and Reveal key's "upgraded in another wallet". Now: as the signer and the list
 //     already read it, not checked ("unread", or "waiting" with this wallet's record): only two machines, or a node on
 //     this computer, make it "elsewhere".
-// Run: npx tsx test/accountkind-golden.test.mjs   (offline). Regenerate the `new` column: npx tsx test/helpers/kind-golden.mjs --write
+// Mutations (each red): a caller that decides on its own again, e.g. the signer's KEY_UNREAD for an account with a new key
+// only (MUTATE_KIND_UNNAMED), "elsewhere" on one machine (MUTATE_KIND_ELSEWHERE_ONE), the kept confirmation standing
+// (MUTATE_KIND_KEPT_CONFIRMED).
+// Run: npx tsx test/accountkind-golden.test.mjs   (offline)
 import { readFileSync } from "node:fs";
 import { checker } from "./helpers/check.mjs";
-import { FIXTURE, answers, goldenWallet, predicted, rows } from "./helpers/kind-golden.mjs";
+import { FIXTURE, answers, goldenWallet, rows } from "./helpers/kind-golden.mjs";
 
 const { check, done } = checker("the kind's golden table: every caller answers the table, and the old answers differ only where listed:");
 const table = JSON.parse(readFileSync(FIXTURE, "utf8")).rows, byId = new Map(table.map((r) => [r.id, r]));
@@ -31,22 +34,20 @@ function classOf(r, caller) {
   return null;
 }
 
-const w = await goldenWallet(), all = rows(), wrongOld = [], wrongNew = [], unlisted = [], listed = { fifth: [], flag: [], kept: [], one: [] };
+const w = await goldenWallet(), all = rows(), wrongNew = [], unlisted = [], listed = { fifth: [], flag: [], kept: [], one: [] };
 check(`the table has a row for every input (${all.length} rows, ${table.length} in the fixture)`, all.length === table.length && all.every((r) => byId.has(r.id)));
 for (const r of all) {
   const want = byId.get(r.id);
   if (!want) continue;
-  const live = await answers(w, r), kind = await predicted(r);
+  const live = await answers(w, r);
   for (const c of CALLERS) {
-    if (live[c] !== want.old[c]) wrongOld.push(`${r.id} ${c}: ${live[c]} against ${want.old[c]}`);
-    if (kind[c] !== want.new[c]) wrongNew.push(`${r.id} ${c}: ${kind[c]} against ${want.new[c]}`);
+    if (live[c] !== want.new[c]) wrongNew.push(`${r.id} ${c}: ${live[c]} against ${want.new[c]}`);
     if (want.old[c] === want.new[c]) continue;
     const cls = classOf(r, c);
     (cls ? listed[cls] : unlisted).push(`${r.id} ${c}: old ${want.old[c]} | new ${want.new[c]}`);
   }
 }
-check(`the callers as they stand answer the old column (${wrongOld.length} differ${wrongOld.length ? `: ${wrongOld.slice(0, 3).join("; ")}` : ""})`, wrongOld.length === 0);
-check(`the kind answers the new column for every caller (${wrongNew.length} differ${wrongNew.length ? `: ${wrongNew.slice(0, 3).join("; ")}` : ""})`, wrongNew.length === 0);
+check(`every caller answers the new column (${wrongNew.length} differ${wrongNew.length ? `: ${wrongNew.slice(0, 3).join("; ")}` : ""})`, wrongNew.length === 0);
 check(`old and new differ only in the listed disagreements (${unlisted.length} not listed${unlisted.length ? `: ${unlisted.slice(0, 5).join("; ")}` : ""})`, unlisted.length === 0);
 for (const [cls, list] of Object.entries(listed)) {
   check(`disagreement "${cls}": ${list.length} answers, old | new side by side, e.g. ${list.slice(0, 2).join("; ")}`, list.length > 0);

@@ -12,7 +12,7 @@
 //       a worker restart with no request; the list requests name no address; the account's own key is found by its
 //       phrase; an imported key's account with a key record is elsewhere; a node on this computer as the RPC is asked
 //       for each account and the explorer not at all; reset deletes what is kept; the accounts whose key the network
-//       names and this wallet makes (`ours`, read afresh by Wallet.accountMarks), and no ring before Confirmed.
+//       names and this wallet makes (read afresh by Wallet.accountMarks), and no ring before Confirmed.
 // Mutations (each in a copy, each red): MUTATE_LIST_MOVES_ON, MUTATE_LIST_GATE (2); MUTATE_LIST_UNION, MUTATE_NEW_ACCOUNT, MUTATE_LIST_SETTLED,
 // MUTATE_LOCAL_THROUGH (3).
 // Run: npx tsx test/keyrecords.test.mjs   (offline)
@@ -28,6 +28,9 @@ import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 import { A1, A2 } from "../src/core/sources.ts";
 import { foreground, QUIET_MS } from "../src/core/netgate.ts";
+
+/** The accounts of `addrs` whose key, as the watch's last reading under `k` found it, this wallet does not make. */
+const notOurs = (w, addrs, k) => addrs.filter((a) => w.verdict(a, k)?.own === false);
 import { seedOf } from "../src/core/account.ts";
 import { deriveKey, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment } from "../src/vendor/cairnx-spv.js";
@@ -97,42 +100,42 @@ console.log("(3) the watch:");
   const lists = { [A1.origin]: [row(addrOf(5), K + 7)], [A2.origin]: [row(other, K + 10, 1, THEIRS), row(addrOf(5), K + 7)] }, asked = [], keys = { [other]: THEIRS }, keyAsked = [], held = [];
   const store = memoryStore();
   const make = () => new KeyRecordWatch(store, {
-    keyNow: async (a) => { keyAsked.push(a); return keys[a]; }, holds: async (a, c) => { held.push(a); return c === MINE; }, now: () => now,
+    keyNow: async (a) => { keyAsked.push(a); return { commitment: keys[a], backed: true }; }, holds: async (a, c) => { held.push(a); return c === MINE; }, now: () => now,
     fetchImpl: (u) => feed(() => lists[new URL(u).origin], () => tip, asked)(u),
   });
   const w = make(), signal = new AbortController().signal, run = async (addrs = [me, other]) => { asked.length = 0; keyAsked.length = 0; held.length = 0; await w.refresh(addrs, K, signal); };
   await run();
-  check(`listed by one server alone: named (${w.elsewhere([me, other], K).length}), and only that account asked for (${keyAsked.join()})`, w.elsewhere([me, other], K).join() === other && keyAsked.join() === other);
+  check(`listed by one server alone: named (${notOurs(w, [me, other], K).length}), and only that account asked for (${keyAsked.join()})`, notOurs(w, [me, other], K).join() === other && keyAsked.join() === other);
   check(`no request names an account (${asked.length} requests)`, asked.length === 4 && asked.every((u) => !u.includes(other.slice(2)) && !u.includes(me.slice(2))));
-  check("under another K nothing is said", w.elsewhere([me, other], K + 1).length === 0);
+  check("under another K nothing is said", notOurs(w, [me, other], K + 1).length === 0);
   await run(); check("within ten minutes nothing is asked", asked.length === 0);
   now += LIST_GAP_MS; tip += 500; lists[A1.origin].push(row(me, tip - 3, 1, MINE)); keys[me] = MINE;
   await run();
   check(`later: from ${LIST_MARGIN} below the last end; its own key is not "elsewhere", and whether the wallet now makes the known one is asked again (${held.join()})`,
-    asked.some((u) => u.includes(`&after=${K + 1_000 - LIST_MARGIN - 1}:`)) && !asked.some((u) => u.includes(`&after=${K - 1}:`)) && w.elsewhere([me, other], K).join() === other && [...held].sort().join() === [me, other].sort().join());
+    asked.some((u) => u.includes(`&after=${K + 1_000 - LIST_MARGIN - 1}:`)) && !asked.some((u) => u.includes(`&after=${K - 1}:`)) && notOurs(w, [me, other], K).join() === other && [...held].sort().join() === [me, other].sort().join());
   now += LIST_GAP_MS; tip += 500; await run(); now += LIST_GAP_MS; await run();
-  check(`with no record since, its own account is asked for no more, the one upgraded elsewhere is (${keyAsked.join()})`, keyAsked.join() === other && w.elsewhere([me, other], K).join() === other);
+  check(`with no record since, its own account is asked for no more, the one upgraded elsewhere is (${keyAsked.join()})`, keyAsked.join() === other && notOurs(w, [me, other], K).join() === other);
   keys[third] = THEIRS; lists[A2.origin].push(row(third, K + 11, 1, THEIRS));
   await run([me, other, third]);
-  check("an account not watched before: the list from K again, at once", asked.some((u) => u.includes(`&after=${K - 1}:`)) && w.elsewhere([me, other, third], K).join() === [other, third].join());
+  check("an account not watched before: the list from K again, at once", asked.some((u) => u.includes(`&after=${K - 1}:`)) && notOurs(w, [me, other, third], K).join() === [other, third].join());
   now += LIST_GAP_MS; keys[other] = undefined; await run([me, other, third]);
-  check("its key not read: what was known stays", w.elsewhere([other], K).length === 1);
+  check("its key not read: what was known stays", notOurs(w, [other], K).length === 1);
   now += LIST_GAP_MS; keys[other] = null; await run([me, other, third]);
-  check("the network holds no key for it (a record that counted for nothing): not named", w.elsewhere([other], K).length === 0);
+  check("the network holds no key for it (a record that counted for nothing): not named", notOurs(w, [other], K).length === 0);
   const again = make(); await again.load();
-  check("kept over a restart", again.elsewhere([me, other, third], K).join() === third);
+  check("kept over a restart", notOurs(again, [me, other, third], K).join() === third);
   now += LIST_GAP_MS; lists[A1.origin].push(row(me, tip, 2, THEIRS)); keys[me] = THEIRS;
   const reading = again.refresh([me, other, third], K, signal); again.clear(); await reading;
-  check("clear() ends a reading: nothing written after it", again.elsewhere([me, third], K).length === 0 && !(await store.get(KEY_RECORDS_KEY)).verdicts[me]?.commitment.endsWith("22"));
+  check("clear() ends a reading: nothing written after it", notOurs(again, [me, third], K).length === 0 && !(await store.get(KEY_RECORDS_KEY)).verdicts[me]?.commitment.endsWith("22"));
   // a watch of its own for each: what one server has not reached, a key not read, a wallet locked under the search, a
   // key that changes hands
   const two = async (o = {}) => {
     const tips = { [A1.origin]: () => K + 1_000, [A2.origin]: () => o.behind ?? K + 1_000 }, l = { [A1.origin]: [], [A2.origin]: o.rows ?? [] }, st = { key: THEIRS, own: false, asks: 0, now: 1e12, l, tips };
     st.w = new KeyRecordWatch(memoryStore(), {
-      keyNow: async () => st.key, holds: async () => st.own, now: () => st.now,
+      keyNow: async () => ({ commitment: st.key, backed: true }), holds: async () => st.own, now: () => st.now,
       fetchImpl: (u) => { st.asks++; const at = new URL(u).origin; return feed(() => l[at].filter((r) => r.height <= tips[at]()), tips[at], [])(u); },
     });
-    st.run = async (list = true) => { st.asks = 0; await st.w.refresh([me], K, signal, list); return st.w.elsewhere([me], K).length; };
+    st.run = async (list = true) => { st.asks = 0; await st.w.refresh([me], K, signal, list); return notOurs(st.w, [me], K).length; };
     return st;
   };
   const lag = await two({ behind: K + 300, rows: [row(me, K + 500, 1, THEIRS)] });
@@ -158,8 +161,8 @@ console.log("(3) the watch:");
   check("a node on this computer that is still syncing names no key; back on Cairn's servers the account is named again", named === 1 && own === 0 && (await syncing.run()) === 1);
   const alone = await two({ rows: [row(me, K + 5, 1, THEIRS)] }); alone.tips[A1.origin] = () => { throw new TypeError("fetch failed"); };
   check("one server's list is enough while the other does not answer", (await alone.run()) === 1);
-  const down = new KeyRecordWatch(memoryStore(), { keyNow: async () => null, holds: async () => false, fetchImpl: async () => { throw new TypeError("fetch failed"); } });
-  await down.refresh([me], K, signal); check("no server answers: nothing is said", down.elsewhere([me], K).length === 0);
+  const down = new KeyRecordWatch(memoryStore(), { keyNow: async () => ({ commitment: null, backed: false }), holds: async () => false, fetchImpl: async () => { throw new TypeError("fetch failed"); } });
+  await down.refresh([me], K, signal); check("no server answers: nothing is said", notOurs(down, [me], K).length === 0);
 }
 
 console.log("(4) through the Wallet:");
@@ -169,10 +172,16 @@ try {
   const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
   const commitmentAt = (addr, generation) => keyCommitment(hex(deriveKey(seedOf(PHRASE), { kind: KIND_ADDRESS, address: hexToBytes(addr.slice(2)), generation }).publicKey)).toLowerCase(), ownKey = (addr) => commitmentAt(addr, 0);
   const keys = {}, asked = [], list = () => Object.entries(keys).map(([a, c], n) => row(a, K + 3 + n, 1, c));
+  let alone = false;
   globalThis.fetch = async (url, init) => {
     const u = String(url);
     if (u.includes("/explorer/api/proposals")) return feed(list, () => K + 20, asked)(u);
     asked.push(u);
+    // The other machine's index names the same key as the main host's node: two machines (keystate.ts), unless `alone`.
+    if (u.startsWith(`${A2.origin}/explorer/api/key/`) && !alone) {
+      const a = u.slice(u.lastIndexOf("/") + 1), ref = keys[a] ? { commitment: keys[a], txid: h32(2), height: K + 3 } : null;
+      return ok({ ok: true, address: a, tip_height: K + 20, key_records_from: K, pq_height: H, key: ref, records: ref ? [{ ...ref, binds: true, locktime: K }] : [], records_cut: false, records_unreadable: 0 });
+    }
     if (u.includes("/explorer/api/")) return new Response("{}", { status: 404 });
     if (u.includes("/key/")) {
       const a = u.slice(u.lastIndexOf("/") + 1);
@@ -193,7 +202,10 @@ try {
   const r = await read(w);
   check(`the account that is not open, upgraded elsewhere, is named (${r.accounts.map((a) => a.label).join()}), the open one with its own key is not; height ${r.h}, not reached`, r.accounts.length === 1 && r.accounts[0].addr === second && r.h === H && r.now === false);
   const marks = Object.fromEntries((await w.accountMarks(true)).map((m) => [m.addr, m])), state = (await w.upgradeState(first)).state;
-  check(`the account whose key the network names and this wallet makes is ours, the one upgraded elsewhere not; a ring only once confirmed (${state})`, w.keyRecords.ours([first, second], K).join() === first && marks[first].pq === (state === "confirmed") && marks[second].pq === false);
+  check(`the account whose key the network names and this wallet makes is ours, the one upgraded elsewhere not; a ring only once confirmed (${state})`, [first, second].filter((a) => w.keyRecords.verdict(a, K)?.own === true).join() === first && marks[first].pq === (state === "confirmed") && marks[second].pq === false);
+  alone = true; w.keyRecords.clear();
+  check("named by one machine alone, a key this wallet does not make is not called elsewhere (accountkind.ts)", (await read(w)).accounts.length === 0);
+  alone = false; w.keyRecords.clear(); await read(w);
   const lists = asked.filter((u) => u.includes("/proposals"));
   check(`the list requests name no address (${lists.length})`, lists.length === 4 && lists.every((u) => !/[0-9a-f]{40}(?![0-9a-f])/.test(u.replace(/[0-9a-f]{64}/g, ""))));
   const next = walletOn(); await next.init(); asked.length = 0;

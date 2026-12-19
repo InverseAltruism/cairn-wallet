@@ -10,14 +10,18 @@
 //       alone joins it and keeps its name; the other way round too; the same old key twice is refused as before.
 //   (5) showKeys: the password is asked; an account not upgraded; its record under way; in use; made by a key this wallet
 //       does not have, with every key that was entered for it; the key not read: the last one found, and that is said.
-// Mutations (each red): MUTATE_NEVER_USED -> 3; MUTATE_OTHER_KEY -> 2.
+//   (6) a new key with its own new-form address (newkeys.ts newAddressOf, pinned to the node's tool in
+//       test/newaddress.test.mjs), which the network names no key for: kept and said to be a new-form address this version cannot send from; the account reads "unnamed" on the
+//       list, in Receive and in Reveal key, and a payment from it is refused KEY_NOT_NAMED with nothing sent. Paired:
+//       the same key for another address is "not yet", as before.
+// Mutations (each red): MUTATE_NEVER_USED -> 3; MUTATE_OTHER_KEY -> 2; MUTATE_NEW_FORM_NOTE, MUTATE_KIND_UNNAMED -> 6.
 // Run: npx tsx test/enterkey.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { deriveAccount, fromPriv } from "../src/core/account.ts";
-import { commitmentOf, keyOfPhrase, keyOfSecret } from "../src/core/newkeys.ts";
+import { commitmentOf, keyOfPhrase, keyOfSecret, newAddressOf } from "../src/core/newkeys.ts";
 import { keyLine, seedOfWords } from "../src/core/keyforms.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -35,7 +39,7 @@ const origFetch = globalThis.fetch;
 /** A wallet of other words. `net.key`: address to the commitment every server names; `one`: only the main server names
  *  it; `keyDown`, `listDown`, `useDown`: no answer; `used`: the addresses that were used; `records`: the list. */
 async function rig(net = {}) {
-  const coins = [mkCoin(9e8, 7, {}, A), mkCoin(9e8, 8, {}, A)], s = stub(coins, TIP);
+  const coins = [mkCoin(9e8, 7, {}, net.owner ?? A), mkCoin(9e8, 8, {}, net.owner ?? A)], s = stub(coins, TIP);
   globalThis.fetch = async (url, init) => {
     const u = new URL(String(url)), addr = u.pathname.split("/").at(-1).toLowerCase(), main = u.origin === A1.origin || u.origin === A2.origin;
     if (u.pathname.includes("/key/")) {
@@ -90,8 +94,8 @@ try {
   {
     const key = { [A]: commitmentOf(keyOfSecret(S.slice(0, 64)).publicKey) }, both = await rig({ key }), r = await both.enter(OLD + S.slice(0, 64)), acct = both.w.vault.accts.find((x) => x.addr.toLowerCase() === A), shown = await both.w.showKeys(PW, A);
     check(`(4) both keys at once: one account with both (${r.note})`, r.ok && r.note === "inUse" && both.w.accounts().length === 2 && acct.privkey === OLD && shown.old === OLD && shown.state === "inUse" && shown.now?.endsWith(`@${A}`));
-    const { w, enter } = await rig({ key: { [A]: C }, used: [A] }); await enter(keyLine(S, A)); await w.renameAccount(A, "Savings"); const first = w.accounts().find((x) => x.addr === A)?.newOnly, o = await enter(OLD), now = w.accounts().filter((x) => x.addr.toLowerCase() === A);
-    check(`(4) an old key for an account that came with its new one alone joins it (${now.length} account, ${now[0].label})`, first === true && o.ok && now.length === 1 && !now[0].newOnly && now[0].label === "Savings" && (await w.showKeys(PW, A)).now === keyLine(S, A));
+    const { w, enter } = await rig({ key: { [A]: C }, used: [A] }); await enter(keyLine(S, A)); await w.renameAccount(A, "Savings"); const first = w.accounts().find((x) => x.addr === A)?.holds.old === null, o = await enter(OLD), now = w.accounts().filter((x) => x.addr.toLowerCase() === A);
+    check(`(4) an old key for an account that came with its new one alone joins it (${now.length} account, ${now[0].label})`, first === true && o.ok && now.length === 1 && now[0].holds.old !== null && now[0].label === "Savings" && (await w.showKeys(PW, A)).now === keyLine(S, A));
     let twice = ""; try { await w.enter(OLD); } catch (e) { twice = String(e.message); }
     await w.lock(); await w.unlock(PW);
     check(`(4) the same old key twice is refused (${twice}); after an unlock the account is one`, /already in this wallet/.test(twice) && w.accounts().filter((x) => x.addr.toLowerCase() === A).length === 1 && (await w.showKeys(PW, A)).old === OLD);
@@ -102,13 +106,26 @@ try {
     let wrong = ""; try { await w.showKeys("not it", me); } catch (e) { wrong = String(e.message); }
     const before = await w.showKeys(PW, me);
     check(`(5) the password is asked (${wrong}); an account not upgraded shows its old key`, wrong !== "" && before.state === "old" && before.now === null && before.old === deriveAccount(W24, 0).privkey);
-    const words = w.upgrades.commitmentOf; w.upgrades.commitmentOf = (a) => (a === me ? mine : null); const during = await w.showKeys(PW, me); w.upgrades.commitmentOf = words;
+    const record = w.upgrades.recordOf; w.upgrades.recordOf = (a) => (a === me ? { commitment: mine, txid: h32(9) } : null); const during = await w.showKeys(PW, me); w.upgrades.recordOf = record;
     net.key = { [me]: mine }; await w.upgradeState(me, true); const after = await w.showKeys(PW, me.toUpperCase().replace("0X", "0x"));
     check(`(5) its record under way (${during.state}), then in use (${after.state}): the same line, beside the old key`, during.state === "waiting" && during.now === line && after.state === "inUse" && after.now === line && after.old !== null);
     net.keyDown = true; w.keyStates.clear(); w.keyBinding = () => "unknown"; const dark = await w.showKeys(PW, me);
     check(`(5) its key not read now (${dark.state}): the one last found`, dark.state === "unread" && dark.now === line);
     const e = await rig({ key: { [A]: of(W24, B) } }); await e.enter(keyLine(S, A), { anyway: true }); await e.enter(keyLine("ab".repeat(48), A), { anyway: true }); const other = await e.w.showKeys(PW, A);
     check(`(5) a key this wallet does not make (${other.state}): none is called in use, both entered ones are shown`, other.state === "elsewhere" && other.now === null && other.saved.join() === [keyLine(S, A), keyLine("ab".repeat(48), A)].join());
+  }
+  // (6)
+  {
+    const NEW48 = "c5".repeat(48), OWN = newAddressOf(keyOfSecret(NEW48).publicKey);
+    const { w, s, enter } = await rig({ owner: OWN }), r = await enter(`${NEW48}@${OWN}`);
+    check(`(6) a new key with its own address: kept, a new-form address (${r.note})`, r.ok && r.note === "newForm" && !r.same && w.accounts().some((x) => x.addr.toLowerCase() === OWN && x.holds.old === null));
+    const kind = (await w.upgradeState(OWN, true)).state, away = await w.keysElsewhere(false), shown = await w.showKeys(PW, OWN);
+    check(`(6) its kind is "unnamed" on the list (${kind}), in Receive (${away.unnamed.join()}) and in Reveal key (${shown.state})`, kind === "unnamed" && away.unnamed.includes(OWN) && away.accounts.length === 0 && shown.state === "unnamed");
+    await w.switchAccount(OWN);
+    const sent = await w.send(RCPT, 1e8, 1e6);
+    check(`(6) a payment from it: KEY_NOT_NAMED, nothing sent (${sent.code})`, sent.ok === false && sent.code === "KEY_NOT_NAMED" && s.submits.length === 0);
+    const other = await rig(), o = await other.enter(`${NEW48}@${B}`);
+    check(`(6) honest path: the same key for another address is "not yet", as before (${o.note})`, o.ok && o.note === "notYet");
   }
 } finally { globalThis.fetch = origFetch; }
 done("enterkey");

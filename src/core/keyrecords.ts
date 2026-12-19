@@ -1,13 +1,15 @@
-// The network's list of key records, read whole, and what it says of the wallet's accounts: which of them were given a
-// new key this wallet cannot make ("upgraded elsewhere"). The list is every account's records in chain order, from
-// Cairn's explorer feed on both machines, so reading it names none of the wallet's addresses to a server. A record in it
-// is a hint only: the account's key is the one its nodes give (keystate.ts), asked for the listed accounts alone.
+// The network's list of key records, read whole, and what it says of the wallet's accounts: the key each listed account
+// has and whether this wallet makes it, from which the kind reads "upgraded elsewhere" (accountkind.ts). The list is
+// every account's records in chain order, from Cairn's explorer feed on both machines, so reading it names none of the
+// wallet's addresses to a server. A record in it is a hint only: the account's key is the one its nodes give
+// (keystate.ts), asked for the listed accounts alone.
 import type { Store } from "./storage.js";
 import { netFetch, type NetFetch } from "./net.js";
 import { foregroundQuiet } from "./netgate.js";
 import { EXPLORER_PATH, INDEXER_HOSTS, type Host } from "./sources.js";
 import { readJson } from "./machines.js";
 import { KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
+import type { Named } from "./enterkey.js";
 
 /** One record of the list. `fee` is what the indexer names, for a search by its value. */
 export type ListedRecord = { addr: string; commitment: string; txid: string; height: number; pos: number; fee: number | null };
@@ -74,21 +76,23 @@ export async function readRecordList(host: Host, from: number, visit: (r: Listed
 }
 
 /** Where an account's key stands: `own` whether this wallet can make the key that the network holds for it, `seen` the
- *  height it was last listed at when that key was read. */
-export type KeyVerdict = { commitment: string; own: boolean; seen: number };
+ *  height it was last listed at when that key was read, `backed` when two machines named it, or a node on this computer
+ *  set as the RPC. Facts the kind is read from (accountkind.ts), not the kind. */
+export type KeyVerdict = { commitment: string; own: boolean; seen: number; backed?: true };
 type Kept = { v: 1; k: number; through: number; at: number; addrs: string[]; listed: Record<string, number>; verdicts: Record<string, KeyVerdict> };
 
 function keptOf(x: unknown): Kept | null {
   const e = obj(x), listed = obj(e?.listed), verdicts = obj(e?.verdicts);
   if (!e || e.v !== 1 || !count(e.k) || !count(e.through) || !count(e.at) || !Array.isArray(e.addrs) || !e.addrs.every((a) => typeof a === "string") || !listed || !verdicts) return null;
   if (!Object.values(listed).every(count)) return null;
-  for (const v of Object.values(verdicts)) { const w = obj(v); if (!w || !HASH.test(low(w.commitment)) || typeof w.own !== "boolean" || !count(w.seen)) return null; }
+  for (const v of Object.values(verdicts)) { const w = obj(v); if (!w || !HASH.test(low(w.commitment)) || typeof w.own !== "boolean" || !count(w.seen) || (w.backed !== undefined && w.backed !== true)) return null; }
   return { v: 1, k: e.k, through: e.through, at: e.at, addrs: e.addrs as string[], listed: listed as Record<string, number>, verdicts: verdicts as Record<string, KeyVerdict> };
 }
 
 export type WatchIo = {
-  /** The key the network holds for `addr` now: its commitment, null for none, undefined when it was not read. */
-  keyNow: (addr: string, signal: AbortSignal) => Promise<string | null | undefined>;
+  /** The key the network holds for `addr` now: its commitment, null for none, undefined when it was not read; `backed`
+   *  when two machines name it, or a node on this computer set as the RPC (enterkey.ts Named). */
+  keyNow: (addr: string, signal: AbortSignal) => Promise<Named>;
   /** Whether this wallet can make the key with `commitment` for `addr`; undefined when it cannot tell now (locked). */
   holds: (addr: string, commitment: string, signal: AbortSignal) => Promise<boolean | undefined>;
   hosts?: readonly Host[];
@@ -115,16 +119,10 @@ export class KeyRecordWatch {
     if (gen === this.gen) this.kept = k;
   }
 
-  /** The accounts of `addrs` whose key this wallet cannot make, under K. */
-  elsewhere(addrs: readonly string[], k: number | null): string[] {
+  /** What the last reading under K found of `addr`'s key, null for nothing. */
+  verdict(addr: string, k: number | null): KeyVerdict | null {
     const e = this.kept;
-    return e && e.k === k ? addrs.filter((a) => e.verdicts[a.toLowerCase()]?.own === false) : [];
-  }
-
-  /** The accounts of `addrs` whose key, as the network names it, this wallet makes, under K. */
-  ours(addrs: readonly string[], k: number | null): string[] {
-    const e = this.kept;
-    return e && e.k === k ? addrs.filter((a) => e.verdicts[a.toLowerCase()]?.own === true) : [];
+    return e && e.k === k ? e.verdicts[addr.toLowerCase()] ?? null : null;
   }
 
   /** `list` false: every account is asked for by its address and no list is read (a node on this computer). */
@@ -159,16 +157,16 @@ export class KeyRecordWatch {
       // Its own key, read since its last record: only a newer record changes it, so its address goes to no server again. A key
       // of somewhere else is asked for each time, so that a wrong answer does not stay.
       if (list && !anew && old?.own && old.seen === listed[a] && listed[a]! < from) { verdicts[a] = old; continue; } // MUTATE_LIST_SETTLED
-      const key = await this.io.keyNow(a, signal);
+      const { commitment: key, backed } = await this.io.keyNow(a, signal), by = backed ? { backed: true as const } : {};
       if (!live()) return;
       if (key === undefined) { if (old) verdicts[a] = old; continue; }   // not read: what was known stays
       if (key === null) { delete listed[a]; continue; }                  // a record that gave it no key
       // That the key is not the wallet's is asked again at each reading: words or a private key may have come since, and
       // what was tried before costs nothing (newkeys.ts).
-      if (!anew && old?.own && old.commitment === key) { verdicts[a] = { ...old, seen: listed[a]! }; continue; } // MUTATE_OLD_VERDICT
+      if (!anew && old?.own && old.commitment === key) { verdicts[a] = { commitment: key, own: true, seen: listed[a]!, ...by }; continue; } // MUTATE_OLD_VERDICT
       const own = await this.io.holds(a, key, signal);
       if (!live()) return;
-      if (own !== undefined) verdicts[a] = { commitment: key, own, seen: listed[a]! };
+      if (own !== undefined) verdicts[a] = { commitment: key, own, seen: listed[a]!, ...by };
     }
     const next: Kept = { v: 1, k, through, at: now, addrs: mine, listed, verdicts };
     const run = this.chain.then(async () => {

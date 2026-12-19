@@ -26,6 +26,7 @@ export function whySentence(r: UpgradeRow, least: number): string {
     case "elsewhere": return lineOf("WHY_ELSEWHERE");
     case "other": return lineOf("WHY_OTHER");
     case "newOnly": return lineOf("WHY_NEW_ONLY");
+    case "unnamed": return lineOf("WHY_UNNAMED");
     default: return "";
   }
 }
@@ -78,7 +79,7 @@ export function wrongSentence(wrong: number[] | null): string {
   return wrong.length === 1 ? lineOf("WRONG_ONE", { list: wrong[0]! }) : lineOf("WRONG_MANY", { list: `${wrong.slice(0, -1).join(", ")} and ${wrong.at(-1)}` });
 }
 const enter = (s: FlowState): string => {
-  const chosen = chosenOf(s), left = s.rows.filter((r) => r.why !== "done" && r.why !== "newOnly" && !chosen.includes(r));
+  const chosen = chosenOf(s), left = s.rows.filter((r) => r.why !== "done" && r.why !== "newOnly" && r.why !== "unnamed" && !chosen.includes(r));
   const total = s.sum ? fmtCsd(s.sum.total) : "?";
   return `<h1>${L("ENTER_TITLE")}</h1>
     <p class="lead">${L("ENTER_LEAD")}</p>

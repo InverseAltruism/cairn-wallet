@@ -231,13 +231,28 @@ test/provider-discovery.test.mjs pins the discovery part.
   with the curve key. A read asked while one for the address runs is folded into one more read after it, on the RPC of
   that moment. A spend's key lookup and read stay on the RPC it was built with (`captureSigner`); from H a spend whose
   RPC changed before it signs refuses `SIGN_FAILED` with nothing signed.
+- `accountkind.ts`: the kind of an account, one pure function (`kindOf`) for every place that asks: the signer, the
+  upgrade's state and run, the account list and the page's row, the accounts upgraded elsewhere, Reveal key. From what
+  the wallet holds for the address (its old key or not, anything a new key is made from, whether it makes a named key)
+  and what the network names (the key and who names it: two machines, one, a node on this computer; the waiting
+  records; this wallet's own record; the verified headers and their proof) it answers the kind (`old`, `again`,
+  `upgrading`, `newOnly`, `confirmed`, `other`, `elsewhere`, `unnamed`, `unread`), which secret signs (the old key, the
+  named new key, or none with its refusal), who backs the answer and whether it may be shown as upgraded. A key that
+  one machine alone names and the wallet does not make is not "elsewhere": the old key signs and the node decides; a
+  kept confirmation does not stand against it. An account with a new key only whose address the network names no key
+  for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive and Reveal key say so, the list gives no ring. Nothing
+  stores the answer (test/accountkind-nowrite.test.mjs); every caller switches over it with no default case
+  (test/accountkind-cases.test.mjs); its golden table holds what each caller answered before and answers now, the four
+  disagreements listed (test/accountkind-golden.test.mjs). `PubAcct.holds` is the half that needs no read: where the
+  old key comes from and whether removal takes the password (`holding`, which `AccountVault.removeAccount` enforces).
 - `keyrecords.ts`: which of the wallet's accounts, open or not, were given a new key this wallet cannot make.
   `readRecordList` reads the network's whole list of key records from a host's explorer feed (`/proposals` of topic
   `csd.key`, 1,000 a page, every page on the block the first answer names), so the reading names no address; a reorg
   under the pages, a cursor that does not move on or a server that does not answer gives no list, and a page waits
   while a request the user waits on is in flight (`netgate.ts`). `KeyRecordWatch` reads the main host and clarvis and
   takes an account named by one alone. A record there is a hint: the key is the one `keystate.ts` reads, asked for the
-  listed accounts only, and `newkeys.ts` says whether anything the wallet holds makes it. An account with its own
+  listed accounts only, and `newkeys.ts` says whether anything the wallet holds makes it; the watch keeps those facts
+  (the key, whether the wallet makes it, whether two machines named it) and `accountkind.ts` reads "elsewhere" from them. An account with its own
   key is asked for again only after a newer record, one upgraded elsewhere at each reading, where it is settled anew:
   words or a private key may have come since. Read on popup open after
   the rules read (`syncSpv`), at most every 10 minutes, from 100 blocks below the last end, from K again when an
@@ -269,9 +284,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   (test/newkeys.test.mjs).
 - `upgrade.ts`: the upgrade of an account, the wallet's own key record (`Upgrades`, through `Wallet.upgradeState` and
   `Wallet.upgradeAccount`; its page comes with a later change). From H, and for any account that has an old key, whichever
-  is open: the new key is the kind-2 key of its address, generation 0, from the wallet's 24 words. One pure function
-  (`decide`, of the kept record, the key state, the verified tip, H and whether the wallet makes the key that is named or
-  waiting) gives both what the list shows and whether a run may sign: `old` or `again` may, nothing else. It is open once
+  is open: the new key is the kind-2 key of its address, generation 0, from the wallet's 24 words. The account's kind
+  (`accountkind.ts`, of the kept record, the key state, the verified tip, H and whether the wallet makes the key that is
+  named or waiting) gives both what the list shows and whether a run may sign: `old` or `again` may, nothing else. It is open once
   the light client's verified tip is at H - 1, under the H and K of `forkrules.ts` `offerK` (none while the servers
   disagree); a server's tip alone opens nothing. A run takes the user's approval, the words by their digest and the fee,
   for each record: a fresh key read that names no key (no answer or two different ones sign nothing); the words read from

@@ -92,11 +92,11 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
     throw new TypeError("fetch failed");
   };
   const s = await readKeyState(ADDR, PAIR, DEFAULT_RPC);
-  check(`(1) bound: ${JSON.stringify(s.key)}, sign with ${JSON.stringify(s.signWith)}`, s.key.kind === "bound" && s.key.commitment === C1 && s.key.txid === T1 && s.signWith?.commitment === C1 && s.tip === TIP);
+  check(`(1) bound: ${JSON.stringify(s.key)}, sign with ${JSON.stringify(s.binding)}`, s.key.kind === "bound" && s.key.commitment === C1 && s.key.txid === T1 && s.binding?.commitment === C1 && s.tip === TIP);
   check(`(1) the history read and complete (${JSON.stringify(s.history)})`, s.history.kind === "read" && s.history.missing === null && !s.history.cut && s.history.records.length === 1 && s.history.records[0].counts === true && s.history.records[0].binds === true);
   check(`(1) asked: the nodes' /key and the explorer's /key on the main host and clarvis, nothing on B (${seen.join(", ")})`, seen.length === 4 && [A1, A2].every((h) => seen.includes(`${h.origin}/api/rpc/key/${ADDR}`) && seen.includes(`${h.origin}/explorer/api/key/${ADDR}`)));
   const { s: none, asked } = await read({ ...both(nodeBody()), [`${U} rpc`]: ok(nodeBody()) }, { hosts: [A1, A2, B, USER] });
-  check(`(1) unbound: ${JSON.stringify(none.key)}, sign with ${JSON.stringify(none.signWith)}, nothing waiting`, none.key.kind === "unbound" && none.signWith === null && none.waiting.length === 0);
+  check(`(1) unbound: ${JSON.stringify(none.key)}, sign with ${JSON.stringify(none.binding)}, nothing waiting`, none.key.kind === "unbound" && none.binding === null && none.waiting.length === 0);
   check(`(1) the saved server is asked nothing while both machines answer (${asked.length} asked)`, asked.length === 4 && !asked.some((u) => u.startsWith(U)));
 }
 
@@ -105,7 +105,7 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   const ahead = keyAt(C2, T2, 176_005);
   for (const [name, bad] of [["another K", idxBody({ tip: TIP + 10, k: K + 1, key: ahead, records: [rec(C2, T2, 176_005, true, K + 1)] })], ["another pq_height", idxBody({ tip: TIP + 10, h: H + 1, key: ahead, records: [rec(C2, T2, 176_005, true)] })], ["no K", idxBody({ tip: TIP + 10, k: null, key: ahead, records: [rec(C2, T2, 176_005, true)] })]]) {
     const { s } = await read(both(nodeBody(), bad));
-    check(`(2) an indexer answer with ${name}, ahead with another key: the nodes' key (${s.key.kind}), no history (${JSON.stringify(s.history)})`, s.key.kind === "unbound" && s.signWith === null && s.tip === TIP && s.history.kind === "waiting" && s.history.why === "other-rules");
+    check(`(2) an indexer answer with ${name}, ahead with another key: the nodes' key (${s.key.kind}), no history (${JSON.stringify(s.history)})`, s.key.kind === "unbound" && s.binding === null && s.tip === TIP && s.history.kind === "waiting" && s.history.why === "other-rules");
   }
   const { s } = await read(both(nodeBody(), idxBody({ tip: TIP + 10, key: ahead, records: [rec(C2, T2, 176_005, true)] })));
   check(`(2) honest path: the same indexer answer under the agreed K and H counts: its key ahead of the nodes (${s.key.kind} ${s.key.commitment}), its history read`, s.key.kind === "bound" && s.key.commitment === C2 && s.tip === TIP + 10 && s.history.kind === "read");
@@ -115,9 +115,9 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
 {
   const other = nodeBody({ k: K + 1, key: keyAt(C1, T1, 175_500) });
   const { s } = await read({ [`${A1.origin} rpc`]: ok(other), [`${A2.origin} rpc`]: ok(nodeBody({ k: null })) });
-  check(`(3) nodes under another K or none, no indexer: unavailable, never unbound (${JSON.stringify(s.key)}, sign with ${JSON.stringify(s.signWith)})`, s.key.kind === "unavailable" && s.key.why === "no-answer" && s.signWith === "unknown");
+  check(`(3) nodes under another K or none, no indexer: unavailable, never unbound (${JSON.stringify(s.key)}, sign with ${JSON.stringify(s.binding)})`, s.key.kind === "unavailable" && s.key.why === "no-answer" && s.binding === "unknown");
   const { s: honest } = await read({ [`${A1.origin} rpc`]: ok(nodeBody({ key: keyAt(C1, T1, 175_500) })), [`${A2.origin} rpc`]: ok(nodeBody({ k: K + 1 })) });
-  check(`(3) honest path: one node under the agreed K gives the key (${honest.key.kind})`, honest.key.kind === "bound" && honest.signWith?.commitment === C1);
+  check(`(3) honest path: one node under the agreed K gives the key (${honest.key.kind})`, honest.key.kind === "bound" && honest.binding?.commitment === C1);
   check("(3) a body for another address, a bad hash or a fractional tip is no answer", nodeKeyOf(nodeBody({ address: "0x" + "52".repeat(20) }), ADDR) === null && nodeKeyOf(nodeBody({ key: keyAt("0x12", T1, 1) }), ADDR) === null && nodeKeyOf(nodeBody({ tip: 1.5 }), ADDR) === null && nodeKeyOf(nodeBody(), ADDR)?.tip === TIP);
 }
 
@@ -125,7 +125,7 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
 {
   const nodeKey = keyAt(C1, T1, 176_000);
   const { s } = await read(both(nodeBody({ tip: 176_002, key: nodeKey }), idxBody({ tip: 175_990 })));
-  check(`(4) the node's key (${s.key.kind} ${s.key.commitment}) at its tip ${s.tip}`, s.key.kind === "bound" && s.key.commitment === C1 && s.signWith?.commitment === C1 && s.tip === 176_002);
+  check(`(4) the node's key (${s.key.kind} ${s.key.commitment}) at its tip ${s.tip}`, s.key.kind === "bound" && s.key.commitment === C1 && s.binding?.commitment === C1 && s.tip === 176_002);
   check(`(4) the history marked missing the gap (${JSON.stringify(s.history.missing)})`, s.history.kind === "read" && s.history.through === 175_990 && JSON.stringify(s.history.missing) === JSON.stringify({ from: 175_991, to: 176_002 }));
   const { s: level } = await read(both(nodeBody({ tip: 175_990 }), idxBody({ tip: 175_990 })));
   check("(4) honest path: an indexer at the nodes' tip misses nothing", level.history.kind === "read" && level.history.missing === null && level.key.kind === "unbound");
@@ -135,9 +135,9 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
 {
   const { s } = await read({ [`${A1.origin} rpc`]: ok(nodeBody({ key: keyAt(C1, T1, 175_500) })), [`${A2.origin} rpc`]: ok(nodeBody({ key: keyAt(C2, T2, 175_600) })) });
   check(`(5) two nodes at one tip with other keys: disputed, clarvis named (${JSON.stringify(s.key)})`, s.key.kind === "unavailable" && s.key.why === "disputed" && JSON.stringify(s.key.hosts) === JSON.stringify([A2.origin]));
-  check(`(5) the signer tries the key the main host's node names (${JSON.stringify(s.signWith)})`, s.signWith?.commitment === C1);
+  check(`(5) the signer tries the key the main host's node names (${JSON.stringify(s.binding)})`, s.binding?.commitment === C1);
   const { s: none } = await read({ [`${A1.origin} rpc`]: ok(nodeBody()), [`${A2.origin} rpc`]: ok(nodeBody({ key: keyAt(C2, T2, 175_600) })) });
-  check(`(5) a node naming none against one naming a key: disputed, the main host's none tried (${JSON.stringify(none.signWith)})`, none.key.kind === "unavailable" && none.key.why === "disputed" && none.signWith === null);
+  check(`(5) a node naming none against one naming a key: disputed, the main host's none tried (${JSON.stringify(none.binding)})`, none.key.kind === "unavailable" && none.key.why === "disputed" && none.binding === null);
   const { s: apart } = await read({ [`${A1.origin} rpc`]: ok(nodeBody({ key: keyAt(C1, T1, 175_500) })), [`${A2.origin} rpc`]: ok(nodeBody({ tip: TIP - 1, key: keyAt(C2, T2, 175_600) })) });
   check(`(5) honest path: answers at different tips are no dispute; the highest names the key (${apart.key.kind} ${apart.key.commitment})`, apart.key.kind === "bound" && apart.key.commitment === C1);
 }
@@ -186,7 +186,7 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   check("(8) honest path: the record with K in its locktime counts and binds as folded", r[3]?.counts === true && r[3]?.binds === true && s.key.kind === "bound" && s.key.commitment === C1);
   const foreign = idxBody({ tip: TIP + 5, key: keyAt(C2, T2, 175_100), records: [rec(C2, T2, 175_100, true, 0)] });
   const { s: zero } = await read(both(nodeBody(), foreign));
-  check(`(8) an indexer ahead whose key a locktime-0 record set: not taken, the nodes' unbound stands (${zero.key.kind})`, zero.key.kind === "unbound" && zero.signWith === null && zero.tip === TIP);
+  check(`(8) an indexer ahead whose key a locktime-0 record set: not taken, the nodes' unbound stands (${zero.key.kind})`, zero.key.kind === "unbound" && zero.binding === null && zero.tip === TIP);
   const noLock = idxBody({ tip: TIP + 5, key: keyAt(C2, T2, 175_100), records: [rec(C2, T2, 175_100, true, false)] });
   const { s: old } = await read(both(nodeBody(), noLock));
   const o = old.history.kind === "read" ? old.history.records : [];
@@ -196,7 +196,7 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   const { s: ur } = await read(both(nodeBody({ key: keyAt(C1, T1, 175_500) }), unread));
   check(`(8) an index that could not read the address's rows, ahead of bound nodes: the nodes' key (${ur.key.kind}), no history (${JSON.stringify(ur.history)})`, ur.key.kind === "bound" && ur.key.commitment === C1 && ur.tip === TIP && ur.history.kind === "waiting" && ur.history.why === "unreadable");
   const { s: urAlone } = await read({ [`${A1.origin} idx`]: ok(unread), [`${A2.origin} idx`]: ok(unread) });
-  check(`(8) the same index alone: unknown to the signer, never unbound (${JSON.stringify(urAlone.key)}, ${JSON.stringify(urAlone.signWith)})`, urAlone.key.kind === "unavailable" && urAlone.signWith === "unknown");
+  check(`(8) the same index alone: unknown to the signer, never unbound (${JSON.stringify(urAlone.key)}, ${JSON.stringify(urAlone.binding)})`, urAlone.key.kind === "unavailable" && urAlone.binding === "unknown");
   const nul = idxBody({ records: [rec(C2, id("a7"), K - 3, true, null), rec(C1, T1, 175_400, true, K)], key: keyAt(C1, T1, 175_400) });
   const { s: ns } = await read(both(nodeBody({ key: keyAt(C1, T1, 175_400) }), nul));
   const nr = ns.history.kind === "read" ? ns.history.records : [];
@@ -229,29 +229,29 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   const nodesOnly = (b) => ({ [`${A1.origin} rpc`]: ok(b), [`${A2.origin} rpc`]: ok(b) });
   for (const [name, h] of [["below K", K - 1], ["above the answer's tip", TIP + 1]]) {
     const { s } = await read(nodesOnly(nodeBody({ key: keyAt(C1, T1, h) })));
-    check(`(12) nodes naming a binding mined ${name}: their answer does not count (${JSON.stringify(s.key)}, ${JSON.stringify(s.signWith)})`, s.key.kind === "unavailable" && s.signWith === "unknown");
+    check(`(12) nodes naming a binding mined ${name}: their answer does not count (${JSON.stringify(s.key)}, ${JSON.stringify(s.binding)})`, s.key.kind === "unavailable" && s.binding === "unknown");
     const { s: ix } = await read({ [`${A1.origin} idx`]: ok(idxBody({ key: keyAt(C1, T1, h), records: [rec(C1, T1, h, true, K)] })) });
-    check(`(12) an index naming a binding mined ${name}: not taken (${JSON.stringify(ix.signWith)}), its record history (${ix.history.kind === "read" ? ix.history.records.map((r) => `${r.counts}`).join() : ix.history.kind})`, ix.signWith === "unknown" && ix.history.kind === "read");
+    check(`(12) an index naming a binding mined ${name}: not taken (${JSON.stringify(ix.binding)}), its record history (${ix.history.kind === "read" ? ix.history.records.map((r) => `${r.counts}`).join() : ix.history.kind})`, ix.binding === "unknown" && ix.history.kind === "read");
   }
   const { s: atK } = await read(nodesOnly(nodeBody({ key: keyAt(C1, T1, K) })));
-  check(`(12) honest path: a binding mined at K, below the tip, is taken (${atK.key.kind})`, atK.key.kind === "bound" && atK.signWith?.commitment === C1);
+  check(`(12) honest path: a binding mined at K, below the tip, is taken (${atK.key.kind})`, atK.key.kind === "bound" && atK.binding?.commitment === C1);
   const { s: atTip } = await read(nodesOnly(nodeBody({ key: keyAt(C1, T1, TIP) })));
   check(`(12) honest path: a binding mined at the answer's tip is taken (${atTip.key.kind})`, atTip.key.kind === "bound");
   const ixOnly = (body) => read({ [`${A1.origin} idx`]: ok(body) });
   const { s: otherC } = await ixOnly(idxBody({ key: keyAt(C2, T1, 175_400), records: [rec(C1, T1, 175_400, true, K)] }));
-  check(`(12) an index key whose listed record has another commitment: unknown for signing (${JSON.stringify(otherC.signWith)})`, otherC.signWith === "unknown");
+  check(`(12) an index key whose listed record has another commitment: unknown for signing (${JSON.stringify(otherC.binding)})`, otherC.binding === "unknown");
   const { s: otherH } = await ixOnly(idxBody({ key: keyAt(C1, T1, 175_401), records: [rec(C1, T1, 175_400, true, K)] }));
-  check(`(12) an index key whose listed record is at another height: unknown (${JSON.stringify(otherH.signWith)})`, otherH.signWith === "unknown");
+  check(`(12) an index key whose listed record is at another height: unknown (${JSON.stringify(otherH.binding)})`, otherH.binding === "unknown");
   const { s: notB } = await ixOnly(idxBody({ key: keyAt(C1, T1, 175_400), records: [rec(C1, T1, 175_400, false, K)] }));
-  check(`(12) an index key whose record is not marked binding: unknown (${JSON.stringify(notB.signWith)})`, notB.signWith === "unknown");
+  check(`(12) an index key whose record is not marked binding: unknown (${JSON.stringify(notB.binding)})`, notB.binding === "unknown");
   const { s: later } = await ixOnly(idxBody({ key: keyAt(C1, T1, 175_400), records: [rec(C1, T1, 175_400, true, K), rec(C2, T2, 175_500, true, K)] }));
-  check(`(12) an index key that a later binding record replaced: unknown (${JSON.stringify(later.signWith)})`, later.signWith === "unknown");
+  check(`(12) an index key that a later binding record replaced: unknown (${JSON.stringify(later.binding)})`, later.binding === "unknown");
   const { s: nullB } = await ixOnly(idxBody({ key: null, records: [rec(C1, T1, 175_400, true, K)] }));
-  check(`(12) a null index key next to a record marked binding: unknown, not unbound (${JSON.stringify(nullB.signWith)}), history kept`, nullB.signWith === "unknown" && nullB.history.kind === "read");
+  check(`(12) a null index key next to a record marked binding: unknown, not unbound (${JSON.stringify(nullB.binding)}), history kept`, nullB.binding === "unknown" && nullB.history.kind === "read");
   const { s: good } = await ixOnly(idxBody({ key: keyAt(C1, T1, 175_400), records: [rec(C2, T2, 175_100, false, 0), rec(C1, T1, 175_400, true, K)] }));
-  check(`(12) honest path: an index key with its binding record, after a record that counts for nothing: taken (${good.key.kind})`, good.key.kind === "bound" && good.signWith?.commitment === C1);
+  check(`(12) honest path: an index key with its binding record, after a record that counts for nothing: taken (${good.key.kind})`, good.key.kind === "bound" && good.binding?.commitment === C1);
   const { s: none } = await ixOnly(idxBody({ key: null, records: [rec(C2, T2, 175_100, false, 0)] }));
-  check(`(12) honest path: a null index key with no record marked binding: unbound (${none.key.kind})`, none.key.kind === "unbound" && none.signWith === null);
+  check(`(12) honest path: a null index key with no record marked binding: unbound (${none.key.kind})`, none.key.kind === "unbound" && none.binding === null);
   const noKey = nodeBody({ key: keyAt(C1, T1, 175_500) });
   delete noKey.key;
   check("(12) a node answer without its key field is no answer; with an explicit null it is unbound", nodeKeyOf(noKey, ADDR) === null && nodeKeyOf(nodeBody(), ADDR)?.key === null);
@@ -273,7 +273,7 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
 // (9) K unknown
 {
   const { s, asked } = await read(both(nodeBody()), { pair: null });
-  check(`(9) no request (${asked.length}), the key unavailable for K (${JSON.stringify(s.key)})`, asked.length === 0 && s.key.kind === "unavailable" && s.key.why === "k-unknown" && s.signWith === "unknown" && s.history.kind === "waiting" && s.history.why === "k-unknown");
+  check(`(9) no request (${asked.length}), the key unavailable for K (${JSON.stringify(s.key)})`, asked.length === 0 && s.key.kind === "unavailable" && s.key.why === "k-unknown" && s.binding === "unknown" && s.history.kind === "waiting" && s.history.why === "k-unknown");
 }
 
 // (10) who is asked
@@ -326,7 +326,7 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   await ks.chain;
   check("(11) clear() forgets every key, and a read in flight writes nothing after it", ks.binding(ADDR, K, DEFAULT_RPC) === "unknown" && (await store.get(KEY_STATES_KEY))?.[ADDR]?.c === null);
   const pure = keyStateOf(PAIR, [], []);
-  check("(11) no answers at all: unavailable and unknown to the signer", pure.key.kind === "unavailable" && pure.signWith === "unknown");
+  check("(11) no answers at all: unavailable and unknown to the signer", pure.key.kind === "unavailable" && pure.binding === "unknown");
 }
 
 // (13) `backed`: the answers that name the signer's commitment stand on two machines or more.
@@ -335,13 +335,13 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   const ik = (tip, key) => indexerKeyOf(idxBody({ tip, key, records: key ? [rec(key.commitment, key.txid, key.height, true)] : [] }), ADDR);
   const kc = keyAt(C1, T1, 175_500);
   const two = keyStateOf(PAIR, [{ host: A1, reply: nk(TIP, kc) }, { host: A2, reply: nk(TIP, kc) }], []);
-  check(`(13) A1's and A2's nodes name it: backed (${JSON.stringify(two.signWith)})`, two.signWith?.commitment === C1 && two.signWith.backed === true);
+  check(`(13) A1's and A2's nodes name it: backed (${JSON.stringify(two.binding)})`, two.binding?.commitment === C1 && two.binding.backed === true);
   const sameMachine = keyStateOf(PAIR, [{ host: A2, reply: nk(TIP, kc) }, { host: B, reply: nk(TIP, kc) }], []);
-  check(`(13) A2's and B's nodes name it, one machine: not backed (${JSON.stringify(sameMachine.signWith)})`, sameMachine.signWith?.commitment === C1 && sameMachine.signWith.backed === false);
+  check(`(13) A2's and B's nodes name it, one machine: not backed (${JSON.stringify(sameMachine.binding)})`, sameMachine.binding?.commitment === C1 && sameMachine.binding.backed === false);
   const nodeAndIndex = keyStateOf(PAIR, [{ host: A1, reply: nk(TIP, kc) }], [{ host: A2, reply: ik(TIP - 1, kc) }]);
-  check(`(13) A1's node and A2's index a block behind name it: backed (${JSON.stringify(nodeAndIndex.signWith)})`, nodeAndIndex.signWith?.backed === true);
+  check(`(13) A1's node and A2's index a block behind name it: backed (${JSON.stringify(nodeAndIndex.binding)})`, nodeAndIndex.binding?.backed === true);
   const higher = keyStateOf(PAIR, [{ host: A1, reply: nk(TIP + 1, kc) }, { host: A2, reply: nk(TIP, null) }], [{ host: A2, reply: ik(TIP, null) }]);
-  check(`(13) one host at a higher tip names it, the other machine none: bound, not backed (${JSON.stringify(higher.signWith)})`, higher.key.kind === "bound" && higher.signWith?.commitment === C1 && higher.signWith.backed === false);
+  check(`(13) one host at a higher tip names it, the other machine none: bound, not backed (${JSON.stringify(higher.binding)})`, higher.key.kind === "bound" && higher.binding?.commitment === C1 && higher.binding.backed === false);
   const store = memoryStore(), ks = new KeyStates(store, { hosts: () => [A1, A2, B], first: () => "defaults", indexerHosts: [A1, A2], fetchImpl: net(both(nodeBody({ key: kc }))).f });
   await ks.read(ADDR, PAIR, DEFAULT_RPC);
   const again = new KeyStates(store);

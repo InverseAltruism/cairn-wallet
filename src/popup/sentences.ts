@@ -102,6 +102,9 @@ export const SENTENCES = {
   SIGN_HELD: { text: "Could not read the network's height. If it has passed the upgrade, this payment may be refused.", tone: "amber", details: "HEIGHT_UNCONFIRMED: no server gave its tip, and the height this wallet last checked is below the upgrade height. Send anyway signs by that height, in the form used before the upgrade; the payment may be refused, and if it is, nothing moves." },
   // An account with a new key only, its key not read or not named (core/signer.ts KEY_UNREAD). A draft for the owner.
   SIGN_KEY_STATE: { text: "Could not read this account's new key from the network, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: this account has a new key only, and no server said which key the network holds for it now." },
+  // An account with a new key only whose address the network names no key for (core/signer.ts KEY_NOT_NAMED,
+  // accountkind.ts "unnamed"). A draft for the owner.
+  SIGN_KEY_NOT_NAMED: { text: "The network names no new key for this address, so nothing was sent. This wallet cannot move its coins until it does.", tone: "red", details: "KEY_NOT_NAMED: this account has a new key only, and the network names no key for its address: its upgrade may still be waiting, or was taken back, or the address is a new key's own, which this version does not send from." },
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
@@ -119,6 +122,8 @@ export const SENTENCES = {
   KEYS_ELSEWHERE_NOW: { text: "{name} were upgraded somewhere else. This wallet can't spend them.", tone: "red", details: "As for one account: only the keys the network holds spend them. Enter the words or the private keys they were upgraded with." },
   KEY_ELSEWHERE_RECEIVE: { text: "This account was upgraded somewhere else. From height {height} this wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. From the fork height only its new key, which this wallet does not have, spends what it receives." },
   KEY_ELSEWHERE_RECEIVE_NOW: { text: "This account was upgraded somewhere else. This wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. Only its new key, which this wallet does not have, spends what it receives." },
+  // Receive for an account with a new key only that the network names no key for (accountkind.ts "unnamed").
+  KEY_NOT_NAMED_RECEIVE: { text: "The network names no new key for this address. This wallet cannot move its coins until it does.", tone: "red", details: "This account has a new key only, and the network names no key for its address yet. What arrives here stays until it does." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;
 /** [A19]'s two buttons in a send review: the review's Confirm and Back, relabelled while the line is shown. */
@@ -153,6 +158,7 @@ const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
   SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
+  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
@@ -222,6 +228,7 @@ export const UPGRADE = {
   WHY_ELSEWHERE: "Upgraded in another wallet. Enter its words or its private key to use it here.",
   WHY_OTHER: "An upgrade from another wallet is waiting for it.",
   WHY_NEW_ONLY: "Has a new key already.",
+  WHY_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
   CHECK_AGAIN: "Check again",
   CONTINUE: "Continue",
   // 2. the words
@@ -314,6 +321,9 @@ export const UPGRADE = {
   KEY_NEW_IN_USE: "In use. This key alone moves the coins.",
   KEY_NEW_WAITING: "From the upgrade on its way. Until it is confirmed, keep the old key below too.",
   KEY_NEW_UNREAD: "The network could not be asked now. This is the new key the wallet found last.",
+  KEY_NEW_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
+  // a private key entered for its own new-form address (core/enterkey.ts note "newForm")
+  ENTER_NEW_FORM: "This is a new-form address. This version cannot send from it yet.",
   KEY_COPY_ALL: "Copy everything, also the part after the @.",
   KEY_OLD: "Old private key",
   KEY_OLD_UNTIL: "Keep it until the account list says Confirmed.",

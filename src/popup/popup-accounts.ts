@@ -53,7 +53,8 @@ export async function renderAccts() {
     const addr = String(a.addr);
     const open = acctOpen === addr.toLowerCase();
     const editing = open && acctEdit && acctEdit.addr.toLowerCase() === addr.toLowerCase();
-    const tag = (a.imported ? ` <span class="badge">Imported</span>` : "") + (i === st.active ? ` <span class="badge">Active</span>` : "") + `<span data-mark-for="${escapeHtml(addr)}">${markHtml(addr)}</span>`;
+    // The holding half of the account's kind (accountkind.ts Holding): an old key the present words do not make.
+    const tag = (a.holds?.old === "key" ? ` <span class="badge">Imported</span>` : "") + (i === st.active ? ` <span class="badge">Active</span>` : "") + `<span data-mark-for="${escapeHtml(addr)}">${markHtml(addr)}</span>`;
     // An account being upgraded is removed only against the password, with [UPGRADING_REMOVE] (Wallet.removeAccount).
     const upgrading = markFor(addr)?.word === "upgrading" || reauth.has(addr.toLowerCase());
     let actions = "";
@@ -62,7 +63,7 @@ export async function renderAccts() {
           <input class="acct-rename-input" data-addr="${escapeHtml(addr)}" value="${escapeHtml(a.label)}" maxlength="40" />
           <button class="mini" data-save="${escapeHtml(addr)}">Save</button>
           <button class="mini" data-cancel="1">Cancel</button></span>`;
-    } else if (editing && (a.guarded || upgrading)) {
+    } else if (editing && (a.holds?.guarded || upgrading)) {
       // A key the phrase does not make: a one-click remove was permanent fund loss (A2, Plans/68 F4). Removal takes the
       // password (vault.ts isGuarded enforces it; this collects it), with the irreversibility spelled out. Accounts of
       // the phrase keep the yes/no below.
@@ -83,9 +84,9 @@ export async function renderAccts() {
     const removeWarn = !(editing && acctEdit!.mode === "remove") ? ""
       : upgrading
         ? checkRow({ tier: "danger", html: escapeHtml(lineOf("UPGRADING_REMOVE")) })
-      : a.guarded && !a.imported
+      : a.holds?.guarded && a.holds.old !== "key"
         ? checkRow({ tier: "danger", html: "This account's new private key may be <b>nowhere else</b>: removing it without a saved copy loses its funds forever. Save it first, then enter your password to remove it." })
-        : a.imported
+        : a.holds?.old === "key"
         ? checkRow({ tier: "danger", html: "This imported key is <b>not</b> in your recovery phrase: removing it without a saved backup loses its funds forever. Export it first (switch to this account; More › Reveal key then shows its key), then enter your password to confirm." })
         : checkRow({ tier: "caution", html: "New account will not bring this address back. Its coins stay on chain; to reach them again, restore your recovery phrase and add accounts until this one reappears (export any imported keys first)." });
     const sealWarn = !(editing && acctEdit!.mode === "remove") ? "" : sealWarnRow(sealsLeft);

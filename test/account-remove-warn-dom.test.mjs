@@ -11,7 +11,7 @@ const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20), I = "0x" + "c3".re
 const removed = [];
 installBridge({
   removeAccount: (...a) => { removed.push(a); },
-  status: () => ({ hasVault: true, unlocked: true, addr: A, active: 0, accounts: [{ label: "Main", addr: A }, { label: "Second", addr: B }, { label: "Cold", addr: I, imported: true, guarded: true }, { label: "Spare", addr: D }, { label: "Upgraded", addr: N, guarded: true }], rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
+  status: () => ({ hasVault: true, unlocked: true, addr: A, active: 0, accounts: [{ label: "Main", addr: A }, { label: "Second", addr: B }, { label: "Cold", addr: I, holds: { old: "key", guarded: true } }, { label: "Spare", addr: D }, { label: "Upgraded", addr: N, holds: { old: null, guarded: true } }], rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true }),
   balance: () => ({ confirmed: 100e8, utxos: [] }), pendingMerge: () => ({ pending: false, amount: 0, maybe: false, stuck: false }),
   cairnxAssets: () => ({ ok: true, primaryName: null, tipHeight: 1, balances: {}, names: [], nameDetails: [] }), cairnxTokens: () => ({ ok: true, tokens: [] }),
   prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [],

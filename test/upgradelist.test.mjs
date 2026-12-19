@@ -4,7 +4,8 @@
 //   (2) what opens an account: the words its new key is made from, once it is upgraded or being upgraded; what its old key
 //       comes from before; a private key of its own; nothing this wallet has.
 //   (3) the words known, the wallet's own first, named by their first and last word.
-//   (4) through the real Wallet: ten accounts, each kind, read three at a time; a raised price raises what is needed; before
+//   (4) through the real Wallet: ten accounts, each kind (a new key only that the network names no key for: "unnamed",
+//       never offered and never "Post-quantum"), read three at a time; a raised price raises what is needed; before
 //       and after an upgrade the list names what opens each account; the words in full only against the password.
 // Mutations (each red): MUTATE_REWARD -> 1; MUTATE_OLD_WORDS_DONE -> 2.
 // Run: npx tsx test/upgradelist.test.mjs   (offline)
@@ -28,7 +29,7 @@ const A = { addr: "0x" + "a1".repeat(20), label: "Main" }, LEAST = upgradeLeast(
 {
   const why = (s, coins = null) => rowOf(A, s, coins, LEAST).why;
   const rows = [[{ state: "old" }, { free: LEAST, waiting: 0 }, null], [{ state: "again" }, { free: LEAST, waiting: 0 }, null], [{ state: "old" }, { free: LEAST - 1, waiting: 0 }, "poor"], [{ state: "old" }, { free: 0, waiting: LEAST }, "reward"], [{ state: "old" }, { free: 5, waiting: 5 }, "poor"], [{ state: "old" }, null, "unread"],
-    [{ state: "upgrading" }, null, "waiting"], [{ state: "confirmed", height: 1 }, null, "done"], [{ state: "elsewhere" }, null, "elsewhere"], [{ state: "other" }, null, "other"], [{ state: "newOnly" }, null, "newOnly"],
+    [{ state: "upgrading" }, null, "waiting"], [{ state: "confirmed", height: 1 }, null, "done"], [{ state: "elsewhere" }, null, "elsewhere"], [{ state: "other" }, null, "other"], [{ state: "newOnly" }, null, "newOnly"], [{ state: "unnamed" }, { free: LEAST, waiting: 0 }, "unnamed"],
     [{ state: "unread", why: "headers" }, null, "early"], [{ state: "unread", why: "rules" }, null, "early"], [{ state: "unread", why: "no-answer" }, null, "unread"], [{ state: "unread", why: "disputed" }, null, "unread"], [{ state: "unread", why: "locked" }, null, "unread"]];
   const bad = rows.filter(([s, c, want]) => why(s, c) !== want).map(([s, , want]) => `${JSON.stringify(s)}: ${want}`);
   check(`(1) each state has its one reason (${bad.join("; ") || `${rows.length} rows`})`, bad.length === 0);
@@ -69,7 +70,7 @@ try {
   await w.restore(PHRASE, PW); for (const p of imps) await w.importAccount(p); await w.vault.addNewKey("0x" + "d4".repeat(20), "ab".repeat(48), "Cold");
   key[addr[4]] = "0x" + "0c".repeat(32);
   const { digest, words } = await w.upgradeWords(), before = await w.opensWhat(), list = await w.upgradeRows(), why = Object.fromEntries(list.rows.map((r) => [r.addr.toLowerCase(), r.why]));
-  check(`(4) ten accounts, each with its reason (${list.rows.map((r) => r.why ?? "ready")})`, list.rows.length === 10 && why[me] === null && why[addr[0]] === null && why[addr[1]] === "poor" && why[addr[2]] === "reward" && why[addr[3]] === "unread" && why[addr[4]] === "elsewhere" && why[addr[5]] === "poor" && list.rows.at(-1).why === "newOnly");
+  check(`(4) ten accounts, each with its reason (${list.rows.map((r) => r.why ?? "ready")})`, list.rows.length === 10 && why[me] === null && why[addr[0]] === null && why[addr[1]] === "poor" && why[addr[2]] === "reward" && why[addr[3]] === "unread" && why[addr[4]] === "elsewhere" && why[addr[5]] === "poor" && list.rows.at(-1).why === "unnamed");
   const keepOf = Object.fromEntries(list.rows.map((r) => [r.addr.toLowerCase(), r.keep]));
   check("(4) the account of the words keeps its words, an imported one its key", keepOf[me] === "words" && keepOf[addr[0]] === "key");
   const dear = await w.upgradeRows(200_000);

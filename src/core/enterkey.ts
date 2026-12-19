@@ -5,7 +5,7 @@
 // section 7.
 import type { KeyForm } from "./keyforms.js";
 import type { ListedRecord } from "./keyrecords.js";
-import { commitmentOf, keyOfSecret } from "./newkeys.js";
+import { commitmentOf, keyOfSecret, newAddressOf } from "./newkeys.js";
 import { fromPriv } from "./account.js";
 
 /** The key the network names for an address: its commitment, null for none, undefined when no read counted; `backed`
@@ -21,9 +21,10 @@ export interface EnterIo {
   addNew(addr: string, secret: string): Promise<{ addr: string }>;
 }
 /** inUse: the key is the account's. notYet: the network names no key for it (its upgrade may still be waiting).
- *  unchecked: no answer that counts. old: an account's old key, not upgraded. upgraded: an old key of an account that has
- *  a new one, which alone moves its coins. */
-export type Note = "inUse" | "notYet" | "unchecked" | "old" | "upgraded";
+ *  newForm: the address is the key's own new-form address (newkeys.ts newAddressOf), which this version does not send
+ *  from. unchecked: no answer that counts. old: an account's old key, not upgraded. upgraded: an old key of an account
+ *  that has a new one, which alone moves its coins. */
+export type Note = "inUse" | "notYet" | "newForm" | "unchecked" | "old" | "upgraded";
 /** What became of it; or what has to be answered first, with nothing stored: the address the key is for (`candidates`:
  *  those whose record names it), a network that names another key for that address, an address that was never used. */
 export type Entered =
@@ -34,17 +35,17 @@ export type Entered =
 /** `addr`: the address the user named for a key without one; `anyway`: the user's answer to the question before. */
 export async function enterKey(form: Extract<KeyForm, { kind: "old" | "new" | "both" }>, more: { addr?: string; anyway?: boolean }, io: EnterIo): Promise<Entered> {
   if (form.kind === "new") {
-    const commitment = fingerprint(form.secret);
+    const { commitment, own } = fingerprint(form.secret);
     let addr = form.addr ?? (more.addr && /^0x[0-9a-f]{40}$/i.test(more.addr) ? more.addr.toLowerCase() : null);
     if (!addr) {
       const list = await io.records(), candidates = [...new Set((list ?? []).filter((r) => r.commitment === commitment).map((r) => r.addr))];
       if (candidates.length !== 1) return { ok: false, ask: "address", candidates, listRead: list !== null };
       addr = candidates[0]!;
     }
-    return addNew(addr, form.secret, commitment, more.anyway === true, io);
+    return addNew(addr, form.secret, commitment, more.anyway === true, io, undefined, own);
   }
   const { addr } = fromPriv(form.privkey);
-  if (form.kind === "both") return addNew(addr, form.secret, fingerprint(form.secret), more.anyway === true, io, form.privkey);
+  if (form.kind === "both") return addNew(addr, form.secret, fingerprint(form.secret).commitment, more.anyway === true, io, form.privkey);
   const now = await io.named(addr);
   // 96 characters cut to 64 open an empty stranger: said before the account is added, not after coins went there.
   if (!now.commitment && !more.anyway && (await io.used(addr)) === false) return { ok: false, ask: "neverUsed", addr }; // MUTATE_NEVER_USED
@@ -52,16 +53,21 @@ export async function enterKey(form: Extract<KeyForm, { kind: "old" | "new" | "b
   return { ok: true, addr, note: now.commitment ? "upgraded" : now.commitment === null ? "old" : "unchecked" };
 }
 
-const fingerprint = (secret: string): string => {
+/** The key's commitment and its own new-form address. */
+const fingerprint = (secret: string): { commitment: string; own: string } => {
   const key = keyOfSecret(secret);
   key.secretKey.fill(0);
-  return commitmentOf(key.publicKey);
+  return { commitment: commitmentOf(key.publicKey), own: newAddressOf(key.publicKey) };
 };
 const alreadyHere = (e: unknown): void => { if (!/already in this wallet/.test(String((e as Error)?.message))) throw e; };
-async function addNew(addr: string, secret: string, commitment: string, anyway: boolean, io: EnterIo, privkey?: string): Promise<Entered> {
+/** `own`: the key's own new-form address, for a key entered alone. */
+async function addNew(addr: string, secret: string, commitment: string, anyway: boolean, io: EnterIo, privkey?: string, own?: string): Promise<Entered> {
   const now = await io.named(addr), other = typeof now.commitment === "string" && now.commitment !== commitment;
   if (other && now.backed && !anyway) return { ok: false, ask: "otherKey", addr }; // MUTATE_OTHER_KEY
   if (privkey) await io.importOld(privkey).catch(alreadyHere);
   await io.addNew(addr, secret);
-  return { ok: true, addr, note: now.commitment === commitment ? "inUse" : now.commitment === null ? "notYet" : "unchecked" };
+  if (now.commitment === commitment) return { ok: true, addr, note: "inUse" };
+  // Kept as any new key is: whether this version signs for a key's own address is not settled here.
+  if (addr === own) return { ok: true, addr, note: "newForm" }; // MUTATE_NEW_FORM_NOTE
+  return { ok: true, addr, note: now.commitment === null ? "notYet" : "unchecked" };
 }

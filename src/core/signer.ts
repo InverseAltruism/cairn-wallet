@@ -1,8 +1,8 @@
 // How a spend is signed. The next block decides the form: below H, or while H is unknown, every input carries the old
 // curve area, as csdtx.ts has always written it; from H an address bound to a key this wallet makes signs in the new form
 // (csd-slh), its key found for each signature (newkeys.ts) and dropped after it, and every area is checked before the
-// transaction leaves the wallet. An unbound address keeps its curve key from H; an account with a new key only never
-// signs the old form.
+// transaction leaves the wallet. Which key signs is the account's kind (accountkind.ts) and nothing else: an unbound
+// address keeps its curve key from H; an account with a new key only never signs the old form.
 import { hexToBytes } from "@noble/hashes/utils";
 import { addrFromPriv, buildScriptSig, signSighash, sighash as codecSighash, type Tx } from "./csdtx.js";
 import { parseSigArea, slhTxSigner, verifyTxDigest } from "../vendor/csd-slh.js";
@@ -11,6 +11,7 @@ import { NO_H, fromH, type SpendAt } from "./coinverify.js";
 import { nextHeightOf } from "./chainbound.js";
 import { isOwnKeyRecord, type OwnKeyRecord } from "./keyrecord.js";
 import { commitmentOf, type FoundKey } from "./newkeys.js";
+import { kindOf, netOfBinding, noSuchCase, type NetView, type Refusal } from "./accountkind.js";
 
 /** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state).
  *  `backed`: two machines name that commitment, or a node on this computer set as the RPC names it alone
@@ -20,8 +21,8 @@ export type Binding = { readonly commitment: string; readonly backed?: boolean; 
 export type Signing = { readonly signer: TxSigner; readonly commitment: string | null };
 /** A refusal before anything is signed. `reason` "HEIGHT" marks the VERIFY_UNAVAILABLE of an unread next block, so the
  *  popup words it apart from the coin reads that code also covers; "KEY_STATE" the same code for an account with a new
- *  key only whose key the network was not read to name; "NO_PHRASE" a KEY_NOT_FOUND of a wallet that holds nothing a new
- *  key could be made from, whose Details differ (sentences.ts sentenceKeyOf). */
+ *  key only whose key no answer named; "NO_PHRASE" a KEY_NOT_FOUND of a wallet that holds nothing a new key could be made
+ *  from, whose Details differ (sentences.ts sentenceKeyOf). */
 export type SignRefusal = { code: string; error: string; reason?: "HEIGHT" | "KEY_STATE" | "NO_PHRASE" };
 
 /** What a spend captures before its first await: the address whose coins it spends and where its change goes. */
@@ -62,8 +63,10 @@ export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this 
 export const HELD_BELOW_H: SignRefusal = { code: "HEIGHT_UNCONFIRMED", error: "couldn't read the network's height, and the height this wallet holds is below the upgrade height; nothing was signed. Send anyway signs by the held height; the payment may be refused, and if it is, nothing moves" };
 export const HEIGHT_UNKNOWN: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "HEIGHT", error: "couldn't read the chain's height, which decides how this payment is signed; nothing was signed, try again in a moment" };
 export const NO_PHRASE: SignRefusal = { code: "KEY_NOT_FOUND", reason: "NO_PHRASE", error: "this wallet holds no recovery phrase and no new private key to make this address's new key from; nothing was signed" };
-/** An account with a new key only: which key counts was not read, or the network names none (yet). */
+/** An account with a new key only whose key no answer named. */
 export const KEY_UNREAD: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "KEY_STATE", error: "couldn't read which key the network holds for this account; nothing was signed, try again in a moment" };
+/** An account with a new key only whose address the network names no key for (accountkind.ts "unnamed"). */
+export const KEY_NOT_NAMED: SignRefusal = { code: "KEY_NOT_NAMED", error: "the network names no new key for this address, and this wallet cannot move its coins until it does; nothing was signed" };
 export const LOCKED: SignRefusal = { code: "WALLET_LOCKED", error: "the wallet locked before this payment was signed; nothing was signed" };
 export const SIGN_FAILED: SignRefusal = { code: "SIGN_FAILED", error: "this payment could not be signed; nothing was sent" };
 
@@ -123,26 +126,35 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
       const overtaken = () => !!host && newFormAt(at) && host.current?.() === false;
       if (overtaken()) return SIGN_FAILED;
       const { privkey } = acct;
-      if (record) return privkey === null ? SIGN_FAILED : { signer: curveSigner(privkey), commitment: null }; // MUTATE_RECORD_OLD_KEY
-      const bound = host && newFormAt(at) ? host.binding(addr) : null;
-      // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
-      // the curve key with nothing moved (test/sign-keystate.test.mjs (1)).
-      const curve: Signing | SignRefusal = privkey === null ? KEY_UNREAD : { signer: curveSigner(privkey), commitment: null }; // MUTATE_NEVER_OLD_FORM
-      if (!host || !bound || bound === "unknown") return curve;
-      const key = await host.findKey(addr, bound.commitment);
+      // The network's key is asked from H only, and never for the wallet's own record, which the old key signs.
+      const asked = !record && !!host && newFormAt(at), bound = asked ? host.binding(addr) : "unknown";
+      const key = typeof bound === "object" && bound !== null ? await host!.findKey(addr, bound.commitment) : null;
       // The search takes time: everything is asked again after it, whatever it gave.
-      if (now() === null || overtaken()) { if (typeof key !== "string") key.secretKey.fill(0); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
-      if (key === "stopped") return LOCKED;
-      // A key this wallet cannot make that is not backed (two machines, or a node on this computer alone) signs as
-      // unbound too: the node refuses the curve key of a bound address with nothing moved
-      // (test/sign-keystate.test.mjs (3)).
-      if (key === "none" || key === "missing") return bound.backed !== true && privkey !== null ? curve : key === "none" ? NO_PHRASE : KEY_NOT_FOUND;
-      const slh = slhTxSigner(key, addr), secret = key.secretKey;
-      const signer: TxSigner = { addr, signInputs: (digest, inputs) => { try { return slh.signInputs(digest, inputs); } finally { secret.fill(0); } } };
-      return { signer, commitment: bound.commitment.toLowerCase() };
+      if (key !== null && (now() === null || overtaken())) { if (typeof key !== "string") key.secretKey.fill(0); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
+      // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
+      // the curve key with nothing moved (test/sign-keystate.test.mjs (1), (3)).
+      const { signWith } = kindOf({
+        old: privkey !== null, sources: key !== "none", record, net: asked ? netOfBinding(bound) : NOT_ASKED,
+        makes: () => (key === null || key === "stopped" ? undefined : typeof key === "string" ? false : "held"),
+      });
+      switch (signWith.by) {
+        case "old": return privkey === null ? SIGN_FAILED : { signer: curveSigner(privkey), commitment: null }; // MUTATE_NEVER_OLD_FORM
+        case "new": {
+          if (key === null || typeof key === "string") return SIGN_FAILED;
+          const slh = slhTxSigner(key, addr), secret = key.secretKey;
+          const signer: TxSigner = { addr, signInputs: (digest, inputs) => { try { return slh.signInputs(digest, inputs); } finally { secret.fill(0); } } };
+          return { signer, commitment: signWith.commitment.toLowerCase() };
+        }
+        case "none":
+          if (key !== null && typeof key !== "string") key.secretKey.fill(0);
+          return REFUSED[signWith.refusal];
+        default: return noSuchCase(signWith);
+      }
     },
   };
 }
+const NOT_ASKED: NetView = { key: "unread", why: "not-asked" };
+const REFUSED: Record<Refusal, SignRefusal> = { KEY_UNREAD, KEY_NOT_NAMED, KEY_NOT_FOUND, NO_PHRASE, LOCKED, SIGN_FAILED };
 
 /** Whether `areas` are what a new-form spend of `commitment` must carry over `digest`: input 0 in the new form, its key
  *  committing to `commitment` and its signature verifying, every later input in the same form. */
