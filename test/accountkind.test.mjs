@@ -8,7 +8,8 @@
 //       "confirmed" or the ring; a wallet that holds the first key reads confirmed at depth.
 //   (4) the wallet's own record is signed by the old key whatever is named, and by nothing without one.
 // Mutations (each red): deciding by the record's txid (own.txid in place of the commitment) or by a waiting record
-// before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1; MUTATE_KIND_RECORD_OLD_KEY -> 4.
+// before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1; MUTATE_KIND_RECORD_OLD_KEY -> 4;
+// MUTATE_KIND_NEWONLY_KEPT -> 2.
 // Run: npx tsx test/accountkind.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { UPGRADE_DEPTH, kindOf } from "../src/core/accountkind.ts";
@@ -49,6 +50,9 @@ check("(2) at the depth, the proof not asked: upgrading, and the answer asks for
 check("(2) one machine names this wallet's key with another's txid: not confirmed", text(k({ net: named(A, "one", TIP - 20, TB) })) === "upgrading / new");
 check("(2) a reorganisation took the record back (the network names none, the record kept as sent): upgrading, the old key signs", text(k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: false } })) === "upgrading / old");
 check("(2) the same once it expired: made again", text(k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: true } })) === "again / old");
+const keptA = { commitment: A, txid: TA, mined: TIP - 20, expired: false };
+check("(2) a new key only, its confirmation kept, the key not read now: confirmed with the ring, as with its old key; nothing signs until it is read", text(k({ old: false, own: keptA, net: { key: "unread", why: "no-answer" } })) === "confirmed / KEY_UNREAD / ring" && text(k({ old: false, own: keptA, net: { key: "unread", why: "disputed" } })) === "confirmed / KEY_UNREAD / ring");
+check("(2) honest: a new key only, its confirmation kept, one machine naming another key: not confirmed", text(k({ old: false, own: keptA, net: named(B, "one") })) === "unread disputed / KEY_NOT_FOUND");
 check("(2) headers below H: unread, a kept confirmation stands", text(k({ headers: { tip: H - 5, h: H } })) === "unread headers / old" && text(k({ headers: { tip: H - 5, h: H }, own: { commitment: A, txid: TA, mined: 900, expired: false } })) === "confirmed / old / ring");
 // (3)
 const holdsB = { makes: held(B) };

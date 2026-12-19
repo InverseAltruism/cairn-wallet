@@ -1,13 +1,14 @@
 // What the upgrade's page shows of the accounts (src/core/upgradelist.ts; wallet.ts upgradeRows, opensWhat, showWords):
 //   (1) a row for each state: offered only when its key was read, it was never upgraded and it holds what an upgrade needs;
 //       else the one reason, a waiting reward told from too little; what keeps opening it while it is left out.
-//   (2) what opens an account: the words its new key is made from, once it is upgraded or being upgraded; what its old key
-//       comes from before; a private key of its own; nothing this wallet has.
+//   (2) what opens an account: the words its new key is made from, once it is upgraded or being upgraded, and for one with
+//       no old key here in every state but elsewhere; what its old key comes from before; a private key of its own;
+//       nothing this wallet has.
 //   (3) the words known, the wallet's own first, named by their first and last word.
 //   (4) through the real Wallet: ten accounts, each kind (a new key only that the network names no key for: "unnamed",
 //       never offered and never "Post-quantum"), read three at a time; a raised price raises what is needed; before
 //       and after an upgrade the list names what opens each account; the words in full only against the password.
-// Mutations (each red): MUTATE_REWARD -> 1; MUTATE_OLD_WORDS_DONE -> 2.
+// Mutations (each red): MUTATE_REWARD -> 1; MUTATE_OLD_WORDS_DONE -> 2; MUTATE_OPENS_NO_OLD -> 2.
 // Run: npx tsx test/upgradelist.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -44,6 +45,8 @@ const A = { addr: "0x" + "a1".repeat(20), label: "Main" }, LEAST = upgradeLeast(
   const until = (state, origin, maker) => JSON.stringify(opensOf(A, { state }, origin, maker).until);
   check("(2) on its way: what opens it until it is confirmed is named too; confirmed, no more", until("upgrading", { phrase: D, index: 0 }, { phrase: E }) === words(D) && until("upgrading", "own", { phrase: E }) === '{"by":"key"}' && until("confirmed", "own", { phrase: E }) === undefined && until("upgrading", { phrase: E, index: 0 }, { phrase: E }) === undefined);
   check("(2) upgraded elsewhere: nothing this wallet has", by("elsewhere", { phrase: D, index: 0 }, null) === '{"by":"nothing"}');
+  check("(2) no old key here: what makes its new key, in every state but elsewhere, read or not", ["unread", "unnamed", "other", "old", "again"].every((s) => by(s, null, { phrase: E }) === words(E)) && by("unread", null, "key") === '{"by":"key"}' && by("elsewhere", null, { phrase: E }) === '{"by":"nothing"}');
+  check("(2) honest: with its old key here, not read: what its old key comes from, whatever makes a new key", by("unread", { phrase: D, index: 2 }, { phrase: E }) === words(D) && by("other", "own", { phrase: E }) === '{"by":"key"}');
 }
 // (3)
 {

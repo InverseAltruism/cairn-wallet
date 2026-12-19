@@ -16,8 +16,13 @@
 //       the open account, then each one opened since, and every account once the page read them all, but one upgraded
 //       since. What the card saw
 //       is a hint: an account it was told could pay that cannot is refused by the run and shown short by the page.
+//   (6) a wallet restored from its 24 words, with an account of a new key only (the search's hit) whose confirmation was
+//       kept: a fresh worker on the same storage shows "Confirmed" and the ring, and says the words open it, before its
+//       key is read in that worker's life, after a read nobody answered and after one that names its key; two machines
+//       naming another key take both away.
 // Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3;
-// MUTATE_CARD_RECORD -> 2; the fresh read of an account named ours dropped from accountMarks -> 4.
+// MUTATE_CARD_RECORD -> 2; the fresh read of an account named ours dropped from accountMarks -> 4;
+// MUTATE_KIND_NEWONLY_KEPT -> 6.
 // Run: npx tsx test/upgrade-entry.test.mjs   (offline)
 // routes the second host itself
 import { generateMnemonic } from "@scure/bip39";
@@ -28,7 +33,7 @@ import { UPGRADE_SEEN_KEY } from "../src/core/upgradeseen.ts";
 import { stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { markOf } from "../src/core/upgradelist.ts";
-import { upgradeLeast } from "../src/core/upgrade.ts";
+import { UPGRADES_KEY, upgradeLeast } from "../src/core/upgrade.ts";
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
@@ -150,6 +155,39 @@ try {
     const seen = await b.store.get(UPGRADE_SEEN_KEY);
     const run = await b.upgradeAccount(all[5], clickOf(b, digest, [all[5]])), row = (await b.upgradeRows()).rows.find((r) => r.addr.toLowerCase() === all[5]);
     check(`(5) a hint that an account can pay is not what the run or the page go by: refused (${run.code}), shown short (${row?.why})`, seen[all[5]] === true && run.ok === false && run.code === "INSUFFICIENT" && row?.why === "poor");
+  }
+  // (6)
+  {
+    const words6 = generateMnemonic(wordlist, 256), acct = "0x" + "5e".repeat(20), mine = commitmentOf(keyOfPhrase(words6, acct, 0).publicKey), key6 = { [acct]: mine }, net6 = { tip: H + 12 };
+    const store = memoryStore(), session = memoryStore();
+    /** A worker on the one storage: the first restores the words, each later one starts and is unlocked. */
+    const worker = async (first) => {
+      const x = new Wallet(store, session);
+      x.forkRules = new ForkRules(store, { release: { h: H, k: K } }); x.nameSpvForTest = { heldTip: () => net6.tip }; x.provenMined = async () => true;
+      if (first) await x.restore(words6, PW); else { await x.init(); await x.unlock(PW); }
+      return x;
+    };
+    const shown = async (x) => {
+      const m = (await x.accountMarks(true)).find((y) => y.addr.toLowerCase() === acct), o = (await x.opensWhat()).rows.find((y) => y.addr.toLowerCase() === acct);
+      return { mark: `${m?.word ?? "-"}${m?.pq ? " ring" : ""}`, opens: o?.opens.by === "words" && o.opens.digest === x.vault.digest ? "its words" : o?.opens.by ?? "none" };
+    };
+    network({}, key6, net6);
+    const w1 = await worker(true);
+    await w1.vault.addFound(w1.vault.digest, { addr: acct, index: null, key: mine });
+    const s1 = await w1.upgradeState(acct, true), kept = (await store.get(UPGRADES_KEY))?.[acct];
+    check(`(6) setup: restored, the network names the account's key 12 deep: confirmed, and the confirmation kept (${s1.state}, ${kept?.mined})`, s1.state === "confirmed" && kept?.mined === H + 1 && w1.accounts().some((a) => a.addr.toLowerCase() === acct && a.holds.old === null));
+    globalThis.fetch = async () => json({}, 503);
+    const w2 = await worker(false);
+    let now = await shown(w2);
+    check(`(6) a fresh worker, the key not read in its life: "Confirmed", the ring, opened by its words (${now.mark}; ${now.opens})`, now.mark === "confirmed ring" && now.opens === "its words");
+    await w2.upgradeState(acct, true); now = await shown(w2);
+    check(`(6) read now, nobody answers: still "Confirmed", the ring, its words (${now.mark}; ${now.opens})`, now.mark === "confirmed ring" && now.opens === "its words");
+    network({}, key6, net6);
+    await w2.upgradeState(acct, true); now = await shown(w2);
+    check(`(6) read now, two machines name its key: "Confirmed", the ring, its words (${now.mark}; ${now.opens})`, now.mark === "confirmed ring" && now.opens === "its words");
+    key6[acct] = "0x" + "0f".repeat(32);
+    const away = await w2.upgradeState(acct, true); now = await shown(w2);
+    check(`(6) two machines name a key the wallet does not make: the kept confirmation does not stand (${away.state}; ${now.mark}; ${now.opens})`, away.state === "elsewhere" && now.mark === "-" && now.opens === "nothing");
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-entry");

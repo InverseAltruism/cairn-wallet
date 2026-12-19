@@ -124,7 +124,8 @@ export function kindOf(i: KindInput): KindAnswer {
   }
   if (!i.old) {
     if (net.key === null) return answer({ state: "unnamed" }, none("KEY_NOT_NAMED")); // MUTATE_KIND_UNNAMED
-    return answer({ state: "unread", why: unreadWhy(net.why) }, none("KEY_UNREAD"));
+    // Not read now: a confirmation kept stands, as for an account with its old key; nothing signs until the key is read.
+    return answer(own?.mined !== undefined ? since! : { state: "unread", why: unreadWhy(net.why) }, none("KEY_UNREAD")); // MUTATE_KIND_NEWONLY_KEPT
   }
   // The old key is here, and the network names no key or was not read: the old key signs.
   if (net.key === "unread" && net.why === "rules") return answer(own?.mined !== undefined ? since! : { state: "unread", why: "rules" }, OLD);

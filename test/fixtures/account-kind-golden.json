@@ -6319,7 +6319,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -6348,7 +6348,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -6377,7 +6377,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -7218,7 +7218,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -7247,7 +7247,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -7276,7 +7276,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -8117,7 +8117,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -8146,7 +8146,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -8175,7 +8175,7 @@
     "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "unread words d"
    }
   },
   {
@@ -9008,15 +9008,15 @@
    "new": {
     "sign": "KEY_UNREAD",
     "signBare": "KEY_UNREAD",
-    "state": "unread no-answer",
-    "run": "UPGRADE_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
     "kept": "0xa1a1 0xb1b1 mined 49970",
-    "list": "unread no-answer",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "confirmed words d"
    }
   },
   {
@@ -9037,15 +9037,15 @@
    "new": {
     "sign": "KEY_UNREAD",
     "signBare": "KEY_UNREAD",
-    "state": "unread no-answer",
+    "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa1a1 0xb1b1 mined 49970",
-    "list": "unread no-answer",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "confirmed words d"
    }
   },
   {
@@ -9066,15 +9066,15 @@
    "new": {
     "sign": "KEY_UNREAD",
     "signBare": "KEY_UNREAD",
-    "state": "unread no-answer",
+    "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa1a1 0xb1b1 mined 49970",
-    "list": "unread no-answer",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "confirmed words d"
    }
   },
   {
@@ -9095,15 +9095,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
-    "run": "UPGRADE_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
     "kept": "0xa1a1 0xb1b1 mined 49970",
-    "list": "unread disputed",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "elsewhere",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "confirmed key"
    }
   },
   {
@@ -9124,15 +9124,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa1a1 0xb1b1 mined 49970",
-    "list": "unread disputed",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "elsewhere",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "confirmed key"
    }
   },
   {
@@ -9153,15 +9153,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa1a1 0xb1b1 mined 49970",
-    "list": "unread disputed",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "elsewhere",
     "keys": "waiting line 0xa1a1",
-    "opens": "unread key"
+    "opens": "confirmed key"
    }
   },
   {
@@ -9907,15 +9907,15 @@
    "new": {
     "sign": "KEY_UNREAD",
     "signBare": "KEY_UNREAD",
-    "state": "unread no-answer",
-    "run": "UPGRADE_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
     "kept": "0xa2a2 0xb3b3 mined 49970",
-    "list": "unread no-answer",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "",
     "keys": "waiting line 0xa2a2",
-    "opens": "unread key"
+    "opens": "confirmed words d"
    }
   },
   {
@@ -9936,15 +9936,15 @@
    "new": {
     "sign": "KEY_UNREAD",
     "signBare": "KEY_UNREAD",
-    "state": "unread no-answer",
+    "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa2a2 0xb3b3 mined 49970",
-    "list": "unread no-answer",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "",
     "keys": "waiting line 0xa2a2",
-    "opens": "unread key"
+    "opens": "confirmed words d"
    }
   },
   {
@@ -9965,15 +9965,15 @@
    "new": {
     "sign": "KEY_UNREAD",
     "signBare": "KEY_UNREAD",
-    "state": "unread no-answer",
+    "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa2a2 0xb3b3 mined 49970",
-    "list": "unread no-answer",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "",
     "keys": "waiting line 0xa2a2",
-    "opens": "unread key"
+    "opens": "confirmed words d"
    }
   },
   {
@@ -9994,15 +9994,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
-    "run": "UPGRADE_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
     "kept": "0xa2a2 0xb3b3 mined 49970",
-    "list": "unread disputed",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "elsewhere",
     "keys": "waiting line 0xa2a2",
-    "opens": "unread key"
+    "opens": "confirmed key"
    }
   },
   {
@@ -10023,15 +10023,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa2a2 0xb3b3 mined 49970",
-    "list": "unread disputed",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "elsewhere",
     "keys": "waiting line 0xa2a2",
-    "opens": "unread key"
+    "opens": "confirmed key"
    }
   },
   {
@@ -10052,15 +10052,15 @@
    "new": {
     "sign": "KEY_NOT_FOUND",
     "signBare": "NO_PHRASE",
-    "state": "unread disputed",
+    "state": "confirmed 49970",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa2a2 0xb3b3 mined 49970",
-    "list": "unread disputed",
-    "mark": "-",
-    "why": "unread",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
     "watch": "elsewhere",
     "keys": "waiting line 0xa2a2",
-    "opens": "unread key"
+    "opens": "confirmed key"
    }
   },
   {
