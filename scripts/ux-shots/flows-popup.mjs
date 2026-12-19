@@ -117,7 +117,8 @@ async function onboarding(walk) {
   const copies = wallet.vault.copies, strict = strictStore(fakeIdbFactory()), gone = new Wallet(memoryStore());
   try {
     wallet.vault.copies = new KeyCopies(strict, wallet.vault.store); gone.vault.copies = new KeyCopies(strict, gone.vault.store);
-    await gone.importKey("0x" + "4c".repeat(32), PW); await gone.vault.addNewKey("0x" + "c0".repeat(20), "ab".repeat(48), "Cold");
+    await gone.restore("legal winner thank year wave sausage worth useful legal winner thank yellow", PW);
+    await gone.importAccount("0x" + "4c".repeat(32), "Own"); await gone.vault.addNewKey("0x" + "c0".repeat(20), "ab".repeat(48), "Cold");
     ({ page } = await walk.open("popup"));
     await page.waitForSelector("#earlier:not([hidden])", { timeout: 20_000 });
     await walk.shot(page, "onboarding", "17-earlier", "a new installation that still holds an earlier wallet's new keys: the line");
