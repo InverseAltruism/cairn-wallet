@@ -57,6 +57,19 @@
   none, and Copy never copies an empty text. A private key entered with its own new-form
   address is kept and said to be one this version cannot send from. A search by the network's list counts an account
   found only when the network names that key for it now.
+- A restore starts the search for the accounts of its words. An account is also found by its address alone, from any
+  node, with no list and no server of Cairn's: the words' keys for that address are tried against the key it names. A
+  search by number goes on from where the last one stopped ([Look further]) and says when it reached its end before 20
+  unused numbers in a row. It is complete only against the chain's height as the wallet's own headers, synced for it,
+  give it, with both machines answering alike row by row; one machine's other key or "no key" for a found record adds
+  the account as not checked and leaves the search open, and a record two machines name no key for keeps it open while
+  that record can still enter a block. Records already tried are not tried again past the margin of a reorganisation.
+- A new private key entered for an address that was never used and has no key named asks first, as an old key does; a
+  key entered without its address takes the one address the list names only when the nodes name that key for it. Two
+  private keys pasted together on two lines are read as two keys, not as one account's backup.
+- One machine alone, at whatever tip, no longer stops the payments of an upgraded account: a key two machines named
+  stays the one the signer takes while reads that are not backed say otherwise, and the network decides.
+- A record whose submit nobody was heard to take is kept without that mark once it is confirmed.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
