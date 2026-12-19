@@ -70,7 +70,8 @@ try {
     return stub(Object.values(coins).flat(), TIP).fetch(url, init);
   };
   const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = async () => true;
-  await w.restore(PHRASE, PW); for (const p of imps) await w.importAccount(p); await w.vault.addNewKey("0x" + "d4".repeat(20), "ab".repeat(48), "Cold");
+  // A restore starts the search for the words' accounts: it ends before the page's requests are counted.
+  await w.restore(PHRASE, PW); await w.searches.settled(); most = 0; for (const p of imps) await w.importAccount(p); await w.vault.addNewKey("0x" + "d4".repeat(20), "ab".repeat(48), "Cold");
   key[addr[4]] = "0x" + "0c".repeat(32);
   const { digest, words } = await w.upgradeWords(), before = await w.opensWhat(), list = await w.upgradeRows(), why = Object.fromEntries(list.rows.map((r) => [r.addr.toLowerCase(), r.why]));
   check(`(4) ten accounts, each with its reason (${list.rows.map((r) => r.why ?? "ready")})`, list.rows.length === 10 && why[me] === null && why[addr[0]] === null && why[addr[1]] === "poor" && why[addr[2]] === "reward" && why[addr[3]] === "unread" && why[addr[4]] === "elsewhere" && why[addr[5]] === "poor" && list.rows.at(-1).why === "unnamed");
