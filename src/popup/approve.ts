@@ -810,7 +810,11 @@ function enterBody() {
   req.animate(still ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: `translateY(${rise})` }, { opacity: 1, transform: "none" }], { duration: dur, easing: ease });
 }
 
-$("btn-unlock").addEventListener("click", async () => { try { await call("unlock", ($("unlock-pw") as HTMLInputElement).value); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } });
+// The password leaves its field once the worker has answered, whatever the answer.
+$("btn-unlock").addEventListener("click", async () => {
+  const pw = $("unlock-pw") as HTMLInputElement;
+  try { await call("unlock", pw.value); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } finally { pw.value = ""; } // MUTATE_PW_KEPT
+});
 $("btn-approve").addEventListener("click", () => { if (!($("btn-approve") as HTMLButtonElement).disabled) resolve(true); });
 $("btn-reject").addEventListener("click", () => { if (!($("btn-reject") as HTMLButtonElement).disabled) resolve(false); });
 // The background raises this window only after this answer (background.ts focusApprovalWindow), so the painted request

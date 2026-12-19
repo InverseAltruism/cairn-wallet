@@ -13,10 +13,12 @@
 //   (5) both themes: the new texts at 4.5 to 1 or more; no error.
 //   (6) every server refuses for its own price, which it names: a page's send in the approval window, and a name's
 //       set-primary in the popup, say what they ask, in the line and under Details. The honest refusal lines are (4)'s.
+//   (7) the approval window's unlock: the password leaves its field when the worker refuses it and when it unlocks.
 // Mutations (each red): MUTATE_MAX_AWAY -> 1; MUTATE_APPROVE_AWAY (no line, Approve as before) -> 2; MUTATE_AWAY_BEFORE_H
 // (`e.now` not asked) -> none here (the unit test test/unspendable-key.test.mjs holds it); MUTATE_UPGRADED_EARLY -> 3;
 // MUTATE_NAME_SHORT -> 4; MUTATE_NAME_UNWORDED -> 4;
-// MUTATE_ASKED_DROPPED (background.ts: the window's outcome without askedFee) -> 6; MUTATE_NAME_NO_DETAILS -> 6; the worker's keysElsewhere entry routed to accountMarks -> 1, 2.
+// MUTATE_ASKED_DROPPED (background.ts: the window's outcome without askedFee) -> 6; MUTATE_NAME_NO_DETAILS -> 6;
+// MUTATE_PW_KEPT -> 7; the worker's keysElsewhere entry routed to accountMarks -> 1, 2.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each screen in each theme.
 // routes the second host itself
@@ -24,7 +26,7 @@ import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip, openWalletPage } from "./helpers/walletpage.mjs";
 import { useMadeKeys } from "./helpers/upgrade-keys.mjs";
-import { freshWorld, via, ask, answer, wallet } from "../scripts/ux-shots/world.mjs";
+import { freshWorld, via, ask, answer, wallet, PW } from "../scripts/ux-shots/world.mjs";
 import { H } from "./helpers/upgradeworld.mjs";
 import { APPROVE_FRAME_PX, APPROVE_WINDOW } from "../src/approve-window.ts";
 import { SENTENCES, lineOf, sentenceOf } from "../src/popup/sentences.ts";
@@ -152,6 +154,15 @@ try {
     check(`${t}: (6) a name's set-primary refused the same way: the line and its Details name what they ask (${JSON.stringify(named)})`, named.text === askedLine && named.details.includes("0.5 CSD"));
     await shot(page, `${t}-6-name-price`); await ctx.close();
     priced = false; w.st.price = 0;
+    // (7)
+    await via("switchAccount", w.shop); await via("lock");
+    r = { answered: dapp("send", { to: RCPT, amount: 100_000_000, fee: 1_000_000 }), ...(await open("approve", view)) };
+    await r.page.waitForSelector("#view-locked:not([hidden])", { timeout: 20_000 });
+    await r.page.fill("#unlock-pw", "not the password"); await r.page.click("#btn-unlock"); await r.page.waitForFunction(() => /password/i.test(document.getElementById("msg").textContent), null, { timeout: 20_000 });
+    check(`${t}: (7) the approval window's unlock refused: the password leaves its field (${JSON.stringify(await r.page.inputValue("#unlock-pw"))})`, (await r.page.inputValue("#unlock-pw")) === "");
+    await r.page.fill("#unlock-pw", PW); await r.page.click("#btn-unlock"); await r.page.waitForSelector("#view-req:not([hidden])", { timeout: 20_000 });
+    check(`${t}: (7) unlocked: the request shows, and the password has left its field too`, (await r.page.inputValue("#unlock-pw")) === "" && (await r.page.$eval("#view-locked", (e) => e.hidden)));
+    await r.page.waitForTimeout(1_000); await r.page.click("#btn-reject"); await r.answered; await r.ctx.close();
     // (5)
     const low = Object.entries(lows).filter(([, x]) => x.ratio < 4.5);
     check(`${t}: (5) the new texts at 4.5 to 1 or more (${low.map(([k, x]) => `${k}: ${x.text} ${x.ratio}`).join("; ") || Object.entries(lows).map(([k, x]) => `${k} ${x.ratio}`).join(", ")}), no error (${errors})`, low.length === 0 && errors.length === 0);
