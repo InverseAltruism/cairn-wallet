@@ -862,7 +862,8 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   makes no request of its own: it judges the open account from the coins the balance read and the key the prewarm read,
   and the others by what was seen when each was last open or the page last read them all (`upgradeseen.ts`, kept in
   `chrome.storage.local` as `upgradeSeen`, a display hint that the run and the signer never read); an account with a
-  record of this wallet is left out. The row in Settings is there from H on. "Later"
+  record of this wallet is left out unless its kind by the last read is "again" (a record no machine took or not
+  mined in time, which the run makes again). The row in Settings is there from H on. "Later"
   keeps the accounts that could pay then in this browser's localStorage, as the theme is kept, and the card stays folded,
   however long, until an account it did not see can pay; an account that is upgraded no longer pays, so it never brings
   the card back. The row in Settings stays. The
