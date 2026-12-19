@@ -252,11 +252,14 @@ test/provider-discovery.test.mjs pins the discovery part.
   that one machine alone names and the wallet does not make is not "elsewhere" but `claimed`: the old key signs and the
   node decides, the run signs nothing (`UPGRADE_UNREAD`), and one soft line stands under the balance and in Reveal key
   (`Wallet.keysElsewhere` `claimed`, `Wallet.showKeys` `claimed`, both from the open account's kind as the list reads
-  it); where the answer gives the record's block and the wallet's headers reach it they are asked, and a record they do
-  not show there is no claim, nor is a dispute; neither a kept confirmation nor this wallet's own record waiting stands
+  it); it is a claim only where the answer gives the record's block, the wallet's headers reach it and show the record
+  there (`unread` otherwise, `disputed` beside this wallet's own record), and a dispute is no claim; neither a kept confirmation nor this wallet's own record waiting stands
   against it. "No key" carries who says it as a named key does: from one machine alone it is not final for what is
   shown (an account with a new key only reads `unread`, not `unnamed`; a kept confirmation stands), while what signs
-  and whether a run signs are as for any "no key". A kept confirmation stands while
+  is as for any "no key". Whether a run signs is as well, but beside a kept confirmation that reads as expired (one
+  written by a read, with `expiresEpoch` 0, or kept past its own record's expiry): two machines' "no key" make it
+  `again` and a run makes the record again, one machine's leaves it confirmed and the run signs nothing (by decision,
+  test/accountkind-golden.test.mjs `keptExpired`). A kept confirmation stands while
   the key is not read, for an account with a new key only as for one with its old key; what opens an account with no
   old key here is what makes its new key, in every state but "elsewhere" (`upgradelist.ts` `opensOf`). An account with
   a new key only whose address the network names no key for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive
@@ -325,7 +328,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   that names no key, and is then made again on any coins with a later expiry, also while a pool still shows it: it can no
   longer be mined, and both name the same key. One no server was heard to take is made again before that on its own coins
   only. An account is confirmed 6 deep under the wallet's own headers with the record proven in its block (`spvbind.ts`
-  `txidInBlock`), once that record is the one this wallet sent or two machines name it; that is kept (`upgrades`), read on every start and deleted with the account or by reset
+  `txidInBlock`), once that record is the one this wallet sent, by its txid and its key, or two machines name it; that is kept (`upgrades`), read on every start and deleted with the account or by reset
   (test/upgrade.test.mjs, test/upgrade-table.test.mjs, test/upgrade-rules.test.mjs).
 - `price.ts`: what the servers ask for a transaction, read from `/rules` only after every one of them refused it for its
   price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee, on the result as `askedFee`. The send

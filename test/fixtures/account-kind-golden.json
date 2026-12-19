@@ -5569,6 +5569,1862 @@
    }
   },
   {
+   "id": "old unread own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unread own:mined-read headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unread own:mined-read headers:none waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old disputed own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "confirmed words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words own"
+   }
+  },
+  {
+   "id": "old disputed own:mined-read headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "confirmed words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words own"
+   }
+  },
+  {
+   "id": "old disputed own:mined-read headers:none waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "confirmed words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:at-h waiting:own depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:at-h waiting:mine depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:at-h waiting:other depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "other",
+    "run": "UPGRADE_OTHER",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "other",
+    "mark": "-",
+    "why": "other",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "other words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "other",
+    "run": "UPGRADE_OTHER",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "other",
+    "mark": "-",
+    "why": "other",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "other words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:below-h waiting:own depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:below-h waiting:mine depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:below-h waiting:other depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:none waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:none waiting:own depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:none waiting:mine depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-read headers:none waiting:other depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound-one own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-one own:mined-read headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-one own:mined-read headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-one own:mined-read headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-two own:mined-read headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-two own:mined-read headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-two own:mined-read headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-local own:mined-read headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-local own:mined-read headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-local own:mined-read headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old other-one own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "confirmed words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "claimed",
+    "run": "UPGRADE_UNREAD",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "claimed",
+    "mark": "-",
+    "why": "unread",
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed words own"
+   }
+  },
+  {
+   "id": "old other-two own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   }
+  },
+  {
+   "id": "old other-local own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   }
+  },
+  {
+   "id": "old locked own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "LOCKED",
+    "signBare": "LOCKED",
+    "state": "unread locked",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unread locked",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "n/a",
+    "opens": "unread words own"
+   },
+   "new": {
+    "sign": "LOCKED",
+    "signBare": "LOCKED",
+    "state": "unread locked",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unread locked",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "n/a",
+    "opens": "unread words own"
+   }
+  },
+  {
+   "id": "old unread own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unread own:mined-past headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unread own:mined-past headers:none waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old disputed own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "confirmed words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words own"
+   }
+  },
+  {
+   "id": "old disputed own:mined-past headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "confirmed words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words own"
+   }
+  },
+  {
+   "id": "old disputed own:mined-past headers:none waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "confirmed words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:at-h waiting:own depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:at-h waiting:mine depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "upgrading",
+    "mark": "upgrading",
+    "why": "waiting",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "upgrading words d until words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:at-h waiting:other depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "other",
+    "run": "UPGRADE_OTHER",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "other",
+    "mark": "-",
+    "why": "other",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "other words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "other",
+    "run": "UPGRADE_OTHER",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "other",
+    "mark": "-",
+    "why": "other",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "other words own"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:below-h waiting:own depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:below-h waiting:mine depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:below-h waiting:other depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:none waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:none waiting:own depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:none waiting:mine depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound own:mined-past headers:none waiting:other depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old unbound-one own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "again",
+    "mark": "-",
+    "why": "-",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "again words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-one own:mined-past headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-one own:mined-past headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-one own:mined-past headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-two own:mined-past headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-two own:mined-past headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-two own:mined-past headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-local own:mined-past headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-local own:mined-past headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old ours-local own:mined-past headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "old other-one own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "confirmed words own"
+   },
+   "new": {
+    "sign": "old",
+    "signBare": "old",
+    "state": "claimed",
+    "run": "UPGRADE_UNREAD",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "claimed",
+    "mark": "-",
+    "why": "unread",
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed words own"
+   }
+  },
+  {
+   "id": "old other-two own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   }
+  },
+  {
+   "id": "old other-local own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   }
+  },
+  {
+   "id": "old locked own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "LOCKED",
+    "signBare": "LOCKED",
+    "state": "unread locked",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unread locked",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "n/a",
+    "opens": "unread words own"
+   },
+   "new": {
+    "sign": "LOCKED",
+    "signBare": "LOCKED",
+    "state": "unread locked",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unread locked",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "n/a",
+    "opens": "unread words own"
+   }
+  },
+  {
    "id": "newOnly unread own:none headers:at-h waiting:none depth:none",
    "old": {
     "sign": "KEY_UNREAD",
@@ -11128,6 +12984,1862 @@
     "state": "unread locked",
     "run": "UPGRADE_CLOSED",
     "kept": "0xa2a2 0xb3b3 mined 49970",
+    "list": "unread locked",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "n/a",
+    "opens": "unread key"
+   }
+  },
+  {
+   "id": "newOnly unread own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly unread own:mined-read headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly unread own:mined-read headers:none waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly disputed own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed key"
+   }
+  },
+  {
+   "id": "newOnly disputed own:mined-read headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed key"
+   }
+  },
+  {
+   "id": "newOnly disputed own:mined-read headers:none waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed key"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:at-h waiting:own depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:at-h waiting:mine depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:at-h waiting:other depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "other",
+    "run": "UPGRADE_OTHER",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:below-h waiting:own depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:below-h waiting:mine depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:below-h waiting:other depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:none waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:none waiting:own depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:none waiting:mine depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-read headers:none waiting:other depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound-one own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-one own:mined-read headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-one own:mined-read headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-one own:mined-read headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-two own:mined-read headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-two own:mined-read headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-two own:mined-read headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-local own:mined-read headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-local own:mined-read headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-local own:mined-read headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "confirmed 49970",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly other-one own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49970",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "claimed",
+    "run": "UPGRADE_UNREAD",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "claimed",
+    "mark": "-",
+    "why": "unread",
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed key"
+   }
+  },
+  {
+   "id": "newOnly other-two own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   }
+  },
+  {
+   "id": "newOnly other-local own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   }
+  },
+  {
+   "id": "newOnly locked own:mined-read headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "LOCKED",
+    "signBare": "LOCKED",
+    "state": "unread locked",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "n/a",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "LOCKED",
+    "signBare": "LOCKED",
+    "state": "unread locked",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49970",
+    "list": "unread locked",
+    "mark": "-",
+    "why": "unread",
+    "watch": "",
+    "keys": "n/a",
+    "opens": "unread key"
+   }
+  },
+  {
+   "id": "newOnly unread own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly unread own:mined-past headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly unread own:mined-past headers:none waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly disputed own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed key"
+   }
+  },
+  {
+   "id": "newOnly disputed own:mined-past headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed key"
+   }
+  },
+  {
+   "id": "newOnly disputed own:mined-past headers:none waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "elsewhere",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed key"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:at-h waiting:own depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:at-h waiting:mine depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "upgrading",
+    "run": "UPGRADE_WAITING",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:at-h waiting:other depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "other",
+    "run": "UPGRADE_OTHER",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:below-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:below-h waiting:own depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:below-h waiting:mine depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:below-h waiting:other depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:none waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:none waiting:own depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:none waiting:mine depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound own:mined-past headers:none waiting:other depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "unnamed",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "unnamed",
+    "mark": "-",
+    "why": "unnamed",
+    "watch": "unnamed",
+    "keys": "unnamed",
+    "opens": "unnamed words d"
+   }
+  },
+  {
+   "id": "newOnly unbound-one own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_UNREAD",
+    "signBare": "KEY_UNREAD",
+    "state": "again",
+    "run": "go",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "KEY_NOT_NAMED",
+    "signBare": "KEY_NOT_NAMED",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "waiting line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-one own:mined-past headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-one own:mined-past headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-one own:mined-past headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-two own:mined-past headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-two own:mined-past headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-two own:mined-past headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-local own:mined-past headers:at-h waiting:none depth:shallow",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-local own:mined-past headers:at-h waiting:none depth:deep",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly ours-local own:mined-past headers:at-h waiting:none depth:deep-unproven",
+   "old": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "newOnly words d"
+   },
+   "new": {
+    "sign": "new 0xa1a1",
+    "signBare": "new 0xa1a1",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "confirmed 49260",
+    "mark": "confirmed ring",
+    "why": "done",
+    "watch": "",
+    "keys": "inUse line 0xa1a1",
+    "opens": "confirmed words d"
+   }
+  },
+  {
+   "id": "newOnly other-one own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "confirmed 49260",
+    "run": "UPGRADE_DONE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "claimed",
+    "run": "UPGRADE_UNREAD",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "claimed",
+    "mark": "-",
+    "why": "unread",
+    "watch": "claimed",
+    "keys": "waiting line 0xa1a1 claimed",
+    "opens": "claimed key"
+   }
+  },
+  {
+   "id": "newOnly other-two own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   }
+  },
+  {
+   "id": "newOnly other-local own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "KEY_NOT_FOUND",
+    "signBare": "NO_PHRASE",
+    "state": "elsewhere",
+    "run": "UPGRADE_ELSEWHERE",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "elsewhere",
+    "mark": "-",
+    "why": "elsewhere",
+    "watch": "elsewhere",
+    "keys": "elsewhere",
+    "opens": "elsewhere nothing"
+   }
+  },
+  {
+   "id": "newOnly locked own:mined-past headers:at-h waiting:none depth:none",
+   "old": {
+    "sign": "LOCKED",
+    "signBare": "LOCKED",
+    "state": "unread locked",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
+    "list": "newOnly",
+    "mark": "-",
+    "why": "newOnly",
+    "watch": "",
+    "keys": "n/a",
+    "opens": "newOnly key"
+   },
+   "new": {
+    "sign": "LOCKED",
+    "signBare": "LOCKED",
+    "state": "unread locked",
+    "run": "UPGRADE_CLOSED",
+    "kept": "0xa1a1 0xb1b1 mined 49260",
     "list": "unread locked",
     "mark": "-",
     "why": "unread",

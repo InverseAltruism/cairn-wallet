@@ -27,7 +27,7 @@ export const UPGRADE_DEPTH = 6;
  *  headers.
  *  other: a record of a key this wallet does not make waits for the address.
  *  elsewhere: two machines, or a node on this computer, name a key this wallet does not make.
- *  claimed: one machine alone names a key this wallet does not make, and the wallet's own headers, where asked, show its
+ *  claimed: one machine alone names a key this wallet does not make, and the wallet's own headers reach and show its
  *  record where it is said to be: not checked; the old key signs and the node decides.
  *  unnamed: no old key is here, and the network names no key for the address.
  *  unread: it cannot be said now (`why`: the headers or the next block are not at H; H or K are not settled among the
@@ -112,22 +112,22 @@ export function kindOf(i: KindInput): KindAnswer {
       const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE"), sign = i.old ? OLD : lost, tip = i.headers?.tip ?? null;
       if (keyed.by !== "one") return answer({ state: "elsewhere" }, lost); // MUTATE_KIND_ELSEWHERE_ONE
       // One machine alone names a key the wallet does not make: a claim, not checked. The old key signs and the node
-      // decides, and this wallet's own record, kept confirmed, sent, unclear or expired, does not stand against it. Where
-      // the answer gives the record's block and the wallet's headers reach it, they are asked: a record they do not show
-      // there is no claim ("disputed" beside this wallet's own record).
-      if (txid !== null && height !== null && tip !== null && tip >= height) {
-        if (i.proven === undefined) return answer({ state: "claimed" }, sign, { txid, height });
-        if (!i.proven) return answer({ state: "unread", why: since ? "disputed" : "no-answer" }, sign); // MUTATE_CLAIM_PROVEN
-      }
+      // decides, and this wallet's own record, kept confirmed, sent, unclear or expired, does not stand against it. It is
+      // a claim only where the wallet's headers reach the record's block and show it there; else it is not read
+      // ("disputed" beside this wallet's own record).
+      const unread: AccountKind = { state: "unread", why: since ? "disputed" : "no-answer" };
+      if (txid === null || height === null || tip === null || tip < height) return answer(unread, sign); // MUTATE_CLAIM_REACHED
+      if (i.proven === undefined) return answer({ state: "claimed" }, sign, { txid, height });
+      if (!i.proven) return answer(unread, sign); // MUTATE_CLAIM_PROVEN
       return answer({ state: "claimed" }, sign); // MUTATE_KIND_CLAIMED
     }
     const sign: SignWith = { by: "new", commitment, from: has }, under: AccountKind = { state: i.old ? "upgrading" : "newOnly" };
     if (own?.commitment === commitment && own.mined !== undefined) return answer({ state: "confirmed", height: own.mined }, sign); // MUTATE_KEPT_BY_KEY
     const tip = i.headers?.tip ?? null;
     // The headers prove that a transaction of this txid was mined, not that it is the record: it is when this wallet sent
-    // it, or when two machines (or a node on this computer) name it.
+    // it for this key, or when two machines (or a node on this computer) name it.
     if (txid === null || height === null || tip === null || tip - height + 1 < UPGRADE_DEPTH) return answer(under, sign); // MUTATE_DEPTH
-    if (txid !== own?.txid && keyed.by === "one") return answer(under, sign); // MUTATE_ONE_SAYS_DONE
+    if ((txid !== own?.txid || commitment !== own.commitment) && keyed.by === "one") return answer(under, sign); // MUTATE_ONE_SAYS_DONE
     if (i.proven === undefined) return answer(under, sign, { txid, height });
     return answer(i.proven ? { state: "confirmed", height } : under, sign); // MUTATE_PROVEN
   }
@@ -144,7 +144,8 @@ export function kindOf(i: KindInput): KindAnswer {
   const hd = i.headers;
   if (hd && (hd.tip === null || hd.tip + 1 < hd.h)) return answer(since ?? { state: "unread", why: "headers" }, OLD); // MUTATE_BELOW_H
   if (net.key === "unread") return answer(since ?? { state: "unread", why: unreadWhy(net.why) }, OLD); // MUTATE_UNREAD_SIGNS
-  if (noneByOne && own?.mined !== undefined) return answer(since!, OLD);
+  // A confirmation kept stands against one machine's "no key", also once it reads as expired: no record is made again.
+  if (noneByOne && own?.mined !== undefined) return answer(since!, OLD); // MUTATE_NONE_ONE_KEPT
   // Its own one, past its expiry, can wait in a pool as long as it likes: it is never mined.
   const past = own !== null && own.mined === undefined && own.expired;
   const ours = (i.waiting ?? []).filter((w) => !(past && w.txid.toLowerCase() === own.txid)).map((w) => (w.commitment === own?.commitment ? true : held(i.makes(w.commitment))));
