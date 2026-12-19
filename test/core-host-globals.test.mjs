@@ -1,6 +1,6 @@
 // src/core runs in any shell (the extension's worker, a dev page, a test, a later phone shell), so it names none of the
 // browser's own objects: biome.json's override for src/core denies chrome, indexedDB, localStorage, sessionStorage,
-// document, window, navigator and globalThis (through which the others are reached). Its edges: storage.ts, the
+// document, window, navigator, globalThis and self (through which the others are reached). Its edges: storage.ts, the
 // chrome.storage adapter a shell hands the core, is left out whole; every other use carries its own
 // `biome-ignore lint/style/noRestrictedGlobals` with its reason, so no other file gets a pass.
 //   (1) the honest tree lints clean;
@@ -42,6 +42,8 @@ const planted = lintWith(add("src/core/vault.ts", 'export const leak = () => chr
 check(`(2) a chrome.storage call planted in vault.ts fails lint naming it (${planted.status}; ${planted.found.join(", ")})`, planted.status === 1 && planted.found.length === 1 && planted.found[0].endsWith("src/core/vault.ts"));
 const more = lintWith((dir) => { add("src/core/history.ts", 'export const peek = () => localStorage.getItem("x");')(dir); add("src/core/net.ts", "export const other = () => globalThis.location;")(dir); });
 check(`(2) a localStorage read, and a second globalThis use in net.ts, fail too (${more.found.join(", ")})`, more.status === 1 && more.found.length === 2 && more.found.some((p) => p.endsWith("src/core/history.ts")) && more.found.some((p) => p.endsWith("src/core/net.ts")));
+const viaSelf = lintWith(add("src/core/vault.ts", 'export const leak = () => self.chrome.storage.local.get("vault");'));
+check(`(2) the same call reached through \`self\` fails lint too (${viaSelf.status}; ${viaSelf.found.join(", ")})`, viaSelf.status === 1 && viaSelf.found.length === 1 && viaSelf.found[0].endsWith("src/core/vault.ts"));
 const edge = lintWith((dir) => { add("src/core/storage.ts", 'export const again = () => chrome.storage.local.get("x");')(dir); add("src/background.ts", 'export const fine = () => chrome.storage.local.get("x");')(dir); });
 check(`(3) the same in storage.ts and in background.ts passes (${edge.status}; ${edge.found.join(", ") || "no finding"})`, edge.status === 0 && edge.found.length === 0);
 done("core-host-globals");

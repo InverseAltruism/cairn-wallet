@@ -29,7 +29,8 @@
                   "document": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
                   "window": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
                   "navigator": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "globalThis": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)"
+                  "globalThis": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "self": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)"
                 }
               }
             }
