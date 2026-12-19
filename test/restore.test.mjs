@@ -35,7 +35,7 @@
 //       search and the next wallet sees nothing of it.
 // Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND -> 3;
 // MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_OLD_KEY_BY_NUMBER -> 7; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY -> 8;
-// MUTATE_TIP_UNSYNCED (wallet.ts) -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED -> 11; MUTATE_RESTORE_NO_SEARCH
+// MUTATE_TIP_UNSYNCED (wallet.ts) -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED, MUTATE_PLACE_HELD -> 11; MUTATE_RESTORE_NO_SEARCH
 // (wallet.ts), MUTATE_LIST_ENDS, MUTATE_STOPPED_DONE -> 12.
 // Run: npx tsx test/restore.test.mjs   (offline)
 // routes the second host itself
@@ -207,8 +207,12 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   const cutStore = memoryStore(), cut = await run(machine(), machine(), { stopAt: 16, st: cutStore }), on = await run(machine(), machine(), { st: cutStore });
   check(`(11) cut short (${cut.state.why}) at place ${cut.place}: the next search goes on from there (${on.of} of 30 tried)`, cut.state.why === "stopped" && cut.place > K && cut.place < end && on.of < 30 && on.of > 0);
   const mine = record("0x" + "b7".repeat(20), W24, { fee: 100_000, height: K + 300 }), heldStore = memoryStore();
-  const held = await run(m([...strangers, mine], [], { tip: end }), undefined, { keyNow: async () => null, backed: false, st: heldStore });
-  check(`(11) a record of these words left open holds the place below it (${held.place})`, held.state.why === "servers" && held.place < K + 300);
+  let rechecked = 0; const onlyOne = async (x) => { if (x === mine.proposer) rechecked++; return null; };
+  const held = await run(m([...strangers, mine], [], { tip: end }), undefined, { keyNow: onlyOne, backed: false, st: heldStore }), first = rechecked;
+  const heldAgain = await run(m([...strangers, mine], [], { tip: end }), undefined, { keyNow: onlyOne, backed: false, st: heldStore });
+  check(`(11) a record of these words that one machine alone answered for holds the place below it (${held.place}); the next search checks it again (${first}, ${rechecked})`, held.state.why === "servers" && held.place < K + 300 && heldAgain.place === held.place && first === 1 && rechecked === 2);
+  const goneStore = memoryStore(), gone = await run(m([...strangers, mine], [], { tip: end }), undefined, { keyNow: async () => null, backed: true, st: goneStore });
+  check(`(11) one that two machines name no key for holds it too (${gone.place}, ${gone.state.why})`, gone.state.why === "waiting" && gone.place < K + 300);
   const halfStore = memoryStore(), half = await run(machine(), m([], [], { silent: true }), { st: halfStore });
   check(`(11) one machine did not give its list: no place (${half.place})`, half.place === undefined && half.state.why === "servers");
   await one.ss.clear();

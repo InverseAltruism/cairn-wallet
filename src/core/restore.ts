@@ -184,7 +184,7 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
     tried++;
     const open = hit && !found.get(r.addr)?.key ? await settle(r) : false;
     if (io.signal.aborted) return result();
-    if (isRest) { if (open) held = true; below = r.height; }
+    if (isRest) { if (open) held = true; below = r.height; } // MUTATE_PLACE_HELD
     if (hit || tried === own.length || tried === own.length + rest.length || tried % 8 === 0) io.progress?.({ step: "records", done: tried, of: own.length + rest.length, found: found.size });
   }
   const end = Math.min(...ends.map((e) => e ?? 0));
