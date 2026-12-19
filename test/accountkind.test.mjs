@@ -16,11 +16,13 @@
 //       void (sent below H as a second record of an address that had one, which only a test build sends) with one
 //       machine alone naming its key in that very transaction reads "confirmed": the own txid and the wallet's own
 //       headers stand for it. No released wallet holds such a record: a run signs only from H (upgrade.ts runNow), and
-//       from H the node refuses an old-key record for an address that has a key.
+//       from H the node refuses an old-key record for an address that has a key. The own txid counts only with the own
+//       record's key: one machine naming another key of this wallet in that transaction confirms nothing.
 // Mutations (each red): deciding by the record's txid (own.txid in place of the commitment, MUTATE_KEPT_BY_KEY) or by a
 // waiting record before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1;
 // MUTATE_KIND_RECORD_OLD_KEY -> 4; MUTATE_KIND_NEWONLY_KEPT -> 2; MUTATE_KIND_CLAIMED -> 2, 3, 5; MUTATE_CLAIM_PROVEN -> 5;
-// MUTATE_NONE_BY_ONE -> 6; MUTATE_ONE_SAYS_DONE dropped for this wallet's own txid -> 7.
+// MUTATE_NONE_BY_ONE -> 6; MUTATE_ONE_SAYS_DONE dropped for this wallet's own txid -> 7, the own record's key not
+// compared -> 7.
 // Run: npx tsx test/accountkind.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { UPGRADE_DEPTH, kindOf } from "../src/core/accountkind.ts";
@@ -96,5 +98,6 @@ check("(6) a reading that does not say who (the signer's kept binding): as befor
 const voidOwn = { commitment: B, txid: TB, expired: false };
 check("(7) edge: this wallet's own record mined void, one machine naming its key in that transaction: confirmed (the own-txid rule)", text(k({ ...holdsB, own: voidOwn, net: named(B, "one", TIP - 20, TB) })) === "confirmed / new / ring");
 check("(7) the same key named by one machine in a transaction not this wallet's: not confirmed", text(k({ ...holdsB, own: voidOwn, net: named(B, "one", TIP - 20, c("3d")) })) === "upgrading / new");
+check("(7) another key this wallet makes, named by one machine in this wallet's own transaction: not confirmed", text(k({ makes: held(A, B), own: voidOwn, net: named(A, "one", TIP - 20, TB) })) === "upgrading / new" && k({ makes: held(A, B), own: voidOwn, net: named(A, "one", TIP - 20, TB) }).prove === null);
 check("(7) the first record's key named by two machines: elsewhere, whatever this wallet's own record says", text(k({ ...holdsB, own: voidOwn, net: named(A, "two") })) === "elsewhere / KEY_NOT_FOUND");
 done("accountkind");

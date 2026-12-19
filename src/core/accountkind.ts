@@ -125,9 +125,9 @@ export function kindOf(i: KindInput): KindAnswer {
     if (own?.commitment === commitment && own.mined !== undefined) return answer({ state: "confirmed", height: own.mined }, sign); // MUTATE_KEPT_BY_KEY
     const tip = i.headers?.tip ?? null;
     // The headers prove that a transaction of this txid was mined, not that it is the record: it is when this wallet sent
-    // it, or when two machines (or a node on this computer) name it.
+    // it for this key, or when two machines (or a node on this computer) name it.
     if (txid === null || height === null || tip === null || tip - height + 1 < UPGRADE_DEPTH) return answer(under, sign); // MUTATE_DEPTH
-    if (txid !== own?.txid && keyed.by === "one") return answer(under, sign); // MUTATE_ONE_SAYS_DONE
+    if ((txid !== own?.txid || commitment !== own.commitment) && keyed.by === "one") return answer(under, sign); // MUTATE_ONE_SAYS_DONE
     if (i.proven === undefined) return answer(under, sign, { txid, height });
     return answer(i.proven ? { state: "confirmed", height } : under, sign); // MUTATE_PROVEN
   }

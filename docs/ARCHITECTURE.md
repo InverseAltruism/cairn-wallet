@@ -325,7 +325,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   that names no key, and is then made again on any coins with a later expiry, also while a pool still shows it: it can no
   longer be mined, and both name the same key. One no server was heard to take is made again before that on its own coins
   only. An account is confirmed 6 deep under the wallet's own headers with the record proven in its block (`spvbind.ts`
-  `txidInBlock`), once that record is the one this wallet sent or two machines name it; that is kept (`upgrades`), read on every start and deleted with the account or by reset
+  `txidInBlock`), once that record is the one this wallet sent, by its txid and its key, or two machines name it; that is kept (`upgrades`), read on every start and deleted with the account or by reset
   (test/upgrade.test.mjs, test/upgrade-table.test.mjs, test/upgrade-rules.test.mjs).
 - `price.ts`: what the servers ask for a transaction, read from `/rules` only after every one of them refused it for its
   price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee, on the result as `askedFee`. The send
