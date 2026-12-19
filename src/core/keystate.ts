@@ -172,8 +172,8 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
 }
 
 export type KeyReadOpts = {
-  /** The key kept for `addr` is another than the one kept before: `since`, when that one was last read (0: never). Cairn's
-   *  hosts and a saved server only. */
+  /** The key kept for `addr` is another than the one kept before: `since`, when that one was last read, or this read's
+   *  own time when none was kept. Cairn's hosts and a saved server only. */
   changed?: (addr: string, commitment: string | null, since: number) => void;
   now?: () => number;
   hosts?: () => readonly Host[];
@@ -294,7 +294,8 @@ export class KeyStates {
       await this.store.set(KEY_STATES_KEY, Object.fromEntries(next));
       if (gen !== this.gen) return;
       this.kept = next;
-      if ((was?.c ?? null) !== e.c) this.opts.changed?.(addr, e.c, was?.t ?? 0);
+      // A first read is measured from itself: a payment older than the look-back before it is no change of key's.
+      if ((was?.c ?? null) !== e.c) this.opts.changed?.(addr, e.c, was?.t ?? e.t ?? 0); // MUTATE_FIRST_SINCE
     });
     this.chain = run.catch(() => undefined);
     await run;

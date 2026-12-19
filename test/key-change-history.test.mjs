@@ -5,13 +5,13 @@
 //       becomes one with an open answer and after ten blocks carries the notice; mined, it stays as it was.
 //   (2) the same for a wallet opened a week later, also with no earlier read of the key, and for a payment after which
 //       the old key was read once more (each payment starts such a read); only payments from three days before the last
-//       read and earlier are left alone.
+//       read and earlier are left alone; the first read ever measures from itself, so payments years old are left alone.
 //   (3) the key read that overtakes the send: the row is written with the mark.
 //   (4) a payment the new key signed is not touched; nor is anything below the fork height, or while no read counts.
 //   (6) after a worker restart too, from the time of the last read that was kept; also a row whose write has failed so far.
 //   (7) twelve payments the network dropped, eight read per pass: after two passes every one is read.
 //   (5) no answer about a row says nothing: it keeps the mark and reads as before.
-// Mutations (each red): MUTATE_READ_IN_TURN -> 7; MUTATE_SINCE -> 2; MUTATE_RACE -> 3; MUTATE_RECHECK_OPENS -> 1.
+// Mutations (each red): MUTATE_READ_IN_TURN -> 7; MUTATE_SINCE, MUTATE_FIRST_SINCE (keystate.ts) -> 2; MUTATE_RACE -> 3; MUTATE_RECHECK_OPENS -> 1.
 // Run: npx tsx test/key-change-history.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -62,7 +62,12 @@ try {
     check(`(2) a week later, the old key read once more after the last payment: that one is looked at again, one from four days before the read is not (${rows.map((x) => x.recheck === true)})`, late.ok === true && rows.length === 2 && rows.find((x) => x.txid === late.txid).recheck === true && rows.filter((x) => x.recheck).length === 1);
     const t = { tip: H + 2, key: null, status: { state: "unknown", definite: true } }, q = await rig(t); q.w.keyBinding = () => null; q.w.keyStates.read = async () => ({ key: { kind: "unavailable" } });
     await q.w.send(RCPT, 1e8, 1e6); delete q.w.keyStates.read; t.key = NEW; await q.readKey();
-    check("(2) with no earlier read of the key, every payment is looked at again", (await q.rows())[0].recheck === true);
+    check("(2) with no earlier read of the key, a payment of the hour before is looked at again", (await q.rows())[0].recheck === true);
+    // The first read ever measures from itself: payments two years old are not looked at again.
+    const o = { tip: H + 2, key: null, status: { state: "unknown", definite: true } }, old = await rig(o); old.w.keyBinding = () => null; old.w.keyStates.read = async () => ({ key: { kind: "unavailable" } });
+    skew -= 730 * DAY; for (let i = 0; i < 5; i++) await old.w.send(RCPT, 1e7 * (i + 1), 1e6); skew += 730 * DAY - 3_600_000; await old.w.send(RCPT, 9e7, 1e6); skew += 3_600_000;
+    delete old.w.keyStates.read; o.key = NEW; await old.readKey(); const marks = (await old.rows()).map((x) => x.recheck === true);
+    check(`(2) the first read ever names a new key: five payments two years old are left alone, the one of the hour before is looked at (${marks})`, marks.length === 6 && marks.filter(Boolean).length === 1);
   }
   // (3)
   {
