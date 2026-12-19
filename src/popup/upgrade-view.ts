@@ -52,7 +52,7 @@ const accounts = (s: FlowState): string => {
   const chosen = chosenOf(s).length, ready = s.rows.some((r) => r.why === null), fee = fmtCsd(s.fee);
   const row = (r: UpgradeRow, i: number): string => r.why === null
     ? `<button type="button" class="u-row" role="checkbox" aria-checked="${s.ticked.has(r.addr)}" data-act="tick" data-addr="${escapeHtml(r.addr)}" style="--i:${i}"><span class="u-box">${icon("check")}</span>${who(r)}</button>`
-    : `<div class="u-row off" style="--i:${i}"><span class="u-box"></span>${who(r, r.why === "done" || r.why === "newOnly" ? "" : `<em>${escapeHtml(whySentence(r, s.least))}</em>`)}${r.why === "done" || r.why === "newOnly" ? tag(L("PQ"), "ok") : ""}</div>`;
+    : `<div class="u-row off" style="--i:${i}"><span class="u-box"></span>${who(r, r.why === "done" ? "" : `<em>${escapeHtml(whySentence(r, s.least))}</em>`)}${r.why === "done" ? tag(L("PQ"), "ok") : ""}</div>`;
   const sum = !chosen ? L("SUM_NONE") : chosen === 1 ? L("SUM_ONE", { fee }) : L("SUM_MANY", { fee, n: chosen, total: fmtCsd(s.fee * chosen) });
   return `<h1>${L("ACCOUNTS_TITLE")}</h1>
     <p class="lead">${L("ACCOUNTS_LEAD")}</p>
@@ -106,7 +106,7 @@ const end = (s: FlowState): string => {
     ${asked ? `<p class="u-line">${L("END_ASKED", { fee: fmtCsd(asked) })}</p>` : ""}
     <div class="u-foot">${asked ? button("asked", L("END_ASKED_GO")) : rest.length ? button("again", L("CHECK_AGAIN")) : ""}${button("opens", L("OPENS_GO"), sent ? "primary" : "")}</div>`;
 };
-const STATE: Record<string, string> = { confirmed: tag(L("STATE_CONFIRMED"), "ok"), newOnly: tag(L("PQ"), "ok"), upgrading: tag(L("STATE_UPGRADING")), old: tag(L("STATE_OLD")), again: tag(L("STATE_OLD")), unread: tag(L("STATE_UNREAD")), elsewhere: tag(L("STATE_AWAY"), "warn"), other: tag(L("STATE_AWAY"), "warn") };
+const STATE: Record<string, string> = { confirmed: tag(L("STATE_CONFIRMED"), "ok"), upgrading: tag(L("STATE_UPGRADING")), old: tag(L("STATE_OLD")), again: tag(L("STATE_OLD")), unread: tag(L("STATE_UNREAD")), elsewhere: tag(L("STATE_AWAY"), "warn"), other: tag(L("STATE_AWAY"), "warn") };
 const opens = (s: FlowState): string => {
   if (!s.opens) return "";
   const { rows, words: known } = s.opens, line = (r: OpensRow): string => `<div class="u-row flat">${who(r)}${STATE[r.state] ?? ""}</div>`, until = (r: OpensRow): string => `<div class="u-row flat off">${who(r)}${tag(L("STATE_UNTIL"))}</div>`;

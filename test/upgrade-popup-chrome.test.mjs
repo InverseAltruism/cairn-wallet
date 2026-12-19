@@ -3,17 +3,20 @@
 // the headers of this process.
 //   (1) a wallet without coins has no card and no row in Settings; once an account can pay for its record, the card
 //       under the balance opens the upgrade's page in a tab of its own, and Settings begins with the same row.
-//   (2) "Later" folds the card away at once and it stays away when the popup opens again; the row in Settings stays.
-//       Under reduced motion the card does not move.
-//   (3) the upgrade, clicked through on its page; then Settings names what opens the accounts; the account list says
+//   (2) "Later" folds the card away at once and it stays away when the popup opens again, a month later too, while the
+//       accounts that can pay are the ones "Later" saw; a new account that can pay brings it back once, and "Later"
+//       again folds it; the row in Settings stays. Under reduced motion the card does not move.
+//   (3) the upgrade, clicked through on its page; the upgraded account does not bring the card back; Settings names
+//       what opens the accounts; the account list says
 //       "Upgrading" with what to keep, the picture has no ring while the network names no key, and removal asks the
 //       password with the design's sentence. Honest: the other account is removed with a yes, as before.
 //   (4) Reveal key while it is under way: the new line (96 characters, @, the address) with what to copy, and the old
 //       key below it, named as old.
 //   (5) confirmed: the ring round the picture, "Post-quantum" and "Confirmed" in the list; Reveal key shows the new
 //       line alone; removal is a yes again.
-//   (6) both themes: the new texts at 4.5 to 1 or more against what is behind them, popup and page; no error.
-// Mutations (each red): MUTATE_CARD_EMPTY -> 1; MUTATE_OLD_AFTER_CONFIRMED -> 5.
+//   (6) both themes: the new texts at 4.5 to 1 or more against what is behind them, popup and page; every new control
+//       44 px high or more; no error.
+// Mutations (each red): MUTATE_CARD_EMPTY -> 1; MUTATE_LATER_RETURNS -> 2; MUTATE_OLD_AFTER_CONFIRMED -> 5.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each screen.
 // routes the second host itself
@@ -74,6 +77,8 @@ function contrasts(sel) {
     return { text: el.textContent.trim().slice(0, 30), ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100 };
   });
 }
+/** The visible controls under 44 px high, by their layout box (an entrance's scale is not their size). */
+const short = (sel) => [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length && el.offsetHeight < 44).map((el) => `${el.textContent.trim().slice(0, 20)} ${el.offsetHeight}`);
 const lowest = (l) => l.reduce((m, x) => (x.ratio < m.ratio ? x : m), { ratio: 99, text: "" });
 
 try {
@@ -93,31 +98,42 @@ try {
     p = await open(); await unlocked(p); await p.waitForSelector("#upgrade-card:not([hidden])", { timeout: 20_000 }); await shot(p, `up-${colorScheme}-1-card`);
     const card = await p.$eval("#upgrade-card", (e) => ({ text: e.querySelector("#upgrade-card-text").textContent, href: e.querySelector("#upgrade-go").getAttribute("href"), target: e.querySelector("#upgrade-go").target, go: e.querySelector("#upgrade-go").textContent, later: e.querySelector("#upgrade-later").textContent }));
     check(`${t} (1) honest: an account can pay, the card names the upgrade and opens its page in a tab (${JSON.stringify(card)})`, card.text === lineOf("CARD_MANY") && card.href === "upgrade.html" && card.target === "_blank" && card.go === lineOf("CARD_GO") && card.later === lineOf("CARD_LATER"));
-    const low1 = lowest(await p.evaluate(contrasts, "#upgrade-card-text, #upgrade-go, #upgrade-later"));
+    const low1 = lowest(await p.evaluate(contrasts, "#upgrade-card-text, #upgrade-go, #upgrade-later")), small = await p.evaluate(short, "#upgrade-go, #upgrade-later");
     // (2)
     await p.click("#upgrade-later");
     check(`${t} (2) "Later": the card can't be clicked at once`, await p.$eval("#upgrade-card", (e) => e.inert || e.hidden));
     await p.waitForSelector("#upgrade-card", { state: "hidden", timeout: 5_000 });
     p = await open(); await unlocked(p); await settled(p);
     check(`${t} (2) opened again, the card stays folded`, await p.$eval("#upgrade-card", (e) => e.hidden));
+    await ctx.addInitScript(() => { const now = Date.now; Date.now = () => now() + 30 * 86_400_000; });
+    p = await open(); await unlocked(p); await settled(p);
+    check(`${t} (2) a month later, the same accounts: still folded`, await p.$eval("#upgrade-card", (e) => e.hidden));
+    st.coins[second] = [mkCoin(2e8, 2, {}, second)];
+    p = await open(); await unlocked(p); await p.waitForSelector("#upgrade-card:not([hidden])", { timeout: 20_000 });
+    check(`${t} (2) a new account that can pay: the card once more`, !(await p.$eval("#upgrade-card", (e) => e.hidden)));
+    await p.click("#upgrade-later"); await p.waitForSelector("#upgrade-card", { state: "hidden", timeout: 5_000 });
+    p = await open(); await unlocked(p); await settled(p);
+    check(`${t} (2) "Later" again: folded again`, await p.$eval("#upgrade-card", (e) => e.hidden));
+    delete st.coins[second];
     await p.click("#btn-settings"); await p.waitForSelector("#upgrade-settings-go:not([hidden])", { timeout: 10_000 }); await shot(p, `up-${colorScheme}-2-settings`);
     const row = await p.evaluate(() => { const g = document.getElementById("upgrade-settings"); return { first: g === document.querySelector("#settings > .group:not([hidden])"), text: g.querySelector("#upgrade-settings-go").textContent.trim(), href: g.querySelector("#upgrade-settings-go").getAttribute("href"), target: g.querySelector("#upgrade-settings-go").target }; });
     check(`${t} (2) the row in Settings stays, first, and opens the page in a tab (${JSON.stringify(row)})`, row.first && row.text === lineOf("SETTINGS_ROW") && row.href === "upgrade.html" && row.target === "_blank");
-    const low2 = lowest(await p.evaluate(contrasts, "#upgrade-settings .group-title, #upgrade-settings-go-text"));
+    const low2 = lowest(await p.evaluate(contrasts, "#upgrade-settings .group-title, #upgrade-settings-go-text")); small.push(...await p.evaluate(short, "#upgrade-settings a"));
     // (3)
     const [up] = await Promise.all([ctx.waitForEvent("page"), p.click("#upgrade-settings-go")]); up.on("pageerror", (e) => errors.push(e.message)); await up.waitForLoadState();
     check(`${t} (3) the row opens the upgrade's page in a tab of its own`, new URL(up.url()).pathname === "/upgrade.html");
     await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Choose"), null, { timeout: 20_000 });
     await up.click('[data-act="words"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Your 24 words"), null, { timeout: 20_000 });
     await up.click('[data-act="reveal-own"]'); await up.fill('form input[type="password"]', PW); await up.keyboard.press("Enter"); await up.waitForSelector(".seed-word");
-    const low3 = lowest(await up.evaluate(contrasts, "#u .lead, #u .dim, #u .seed-word, #u button"));
+    const low3 = lowest(await up.evaluate(contrasts, "#u .lead, #u .dim, #u .seed-word, #u button")); small.push(...await up.evaluate(short, "#u button"));
     await up.click('[data-act="saved"]'); await up.waitForSelector("#u-copy"); await up.fill("#u-copy", words);
     const low4 = lowest(await up.evaluate(contrasts, "#u .lead, #u .u-line, #u .u-sum, #u .u-row b, #u .u-row em, #u button"));
     await up.click('[data-act="enter"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("1 upgrade sent"), null, { timeout: 30_000 });
     await up.click('[data-act="opens"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("What opens"), null, { timeout: 20_000 });
-    const low5 = lowest(await up.evaluate(contrasts, "#u h2, #u h2 small, #u .u-tag, #u .u-line, #u .u-row b, #u button"));
+    const low5 = lowest(await up.evaluate(contrasts, "#u h2, #u h2 small, #u .u-tag, #u .u-line, #u .u-row b, #u button")); small.push(...await up.evaluate(short, "#u button"));
     check(`${t} (3) the page, clicked through, sent the record`, (await w.upgradeState(me)).state === "upgrading");
     p = await open(); await unlocked(p); await settled(p);
+    check(`${t} (3) the upgraded account does not bring the card back`, await p.$eval("#upgrade-card", (e) => e.hidden));
     await p.click("#btn-settings"); await p.waitForSelector("#upgrade-settings-opens:not([hidden])", { timeout: 10_000 });
     check(`${t} (3) Settings names what opens the accounts`, await p.$eval("#upgrade-settings-opens", (e) => e.getAttribute("href") === "upgrade.html#keep" && e.textContent.trim()) === lineOf("SETTINGS_OPENS"));
     await p.keyboard.press("Escape");
@@ -137,7 +153,7 @@ try {
     const keys = await p.evaluate(() => ({ text: document.getElementById("reveal-out").innerText, secrets: [...document.querySelectorAll("#reveal-out .secret")].map((x) => x.textContent) }));
     const oldKey = await w.exportKey(PW, me);
     check(`${t} (4) Reveal key under way: the new line, what to copy, and the old key named as old (${keys.secrets.map((x) => x.length)})`, /^[0-9a-f]{96}@0x[0-9a-f]{40}$/.test(keys.secrets[0]) && keys.secrets[0].endsWith(me) && keys.text.includes(lineOf("KEY_COPY_ALL")) && keys.text.includes(lineOf("KEY_OLD")) && keys.secrets[1] === oldKey);
-    const low7 = lowest(await p.evaluate(contrasts, "#reveal-out .key-title, #reveal-out .note"));
+    const low7 = lowest(await p.evaluate(contrasts, "#reveal-out .key-title, #reveal-out .note")); small.push(...await p.evaluate(short, "#reveal-out button"));
     // (5)
     st.key[me] = { commitment: commitmentOf(keyOfPhrase(words, me, 0).publicKey), txid: "0x" + "07".repeat(32), height: H + 3 }; st.tip = H + 12;
     p = await open(); await unlocked(p); await p.waitForSelector("#avatar.pq", { timeout: 20_000 }); await shot(p, `up-${colorScheme}-5-ring`);
@@ -153,6 +169,7 @@ try {
     // (6)
     const lows = { card: low1, settings: low2, words: low3, copy: low4, opens: low5, list: low6, reveal: low7 };
     check(`${t} (6) every new text 4.5 to 1 or more (${Object.entries(lows).map(([k, v]) => `${k} ${v.ratio} "${v.text}"`).join("; ")})`, Object.values(lows).every((v) => v.ratio >= 4.5));
+    check(`${t} (6) every new control 44 px high or more (${small.join("; ") || "none under"})`, small.length === 0);
     check(`${t} (6) no error on any page (${errors.join("; ")})`, errors.length === 0);
     await ctx.close();
   }

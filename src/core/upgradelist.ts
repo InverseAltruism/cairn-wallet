@@ -57,11 +57,13 @@ export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWor
 }
 
 /** What the account list shows of an account: `word`, its upgrade under way or confirmed (none for an old account), and
- *  `pq`, the ring round its picture and "Post-quantum": only where the network names a key this wallet makes for it
- *  (`ours`, keyrecords.ts) or the upgrade is confirmed; an account whose state cannot be read now has neither. */
+ *  `pq`, the ring round its picture and "Post-quantum", for a confirmed upgrade alone: the network's bound key at depth,
+ *  proven by the wallet's own headers (upgrade.ts). A key this wallet holds is the address's only once the network names
+ *  it there, so a waiting record, a key the list names but not yet confirmed, and an account with a new key only get no
+ *  ring. The kind "newOnly" is the vault's flag today and gets no mark; the function that replaces the flag decides it
+ *  here. */
 export interface AccountMark { addr: string; word: "upgrading" | "confirmed" | null; pq: boolean }
-export function markOf(addr: string, s: UpgradeState | { state: "newOnly" }, ours: boolean): AccountMark {
+export function markOf(addr: string, s: UpgradeState | { state: "newOnly" }): AccountMark {
   const word = s.state === "upgrading" || s.state === "confirmed" ? s.state : null;
-  const pq = s.state === "confirmed" || (ours && (s.state === "upgrading" || s.state === "newOnly")); // MUTATE_RING_UNREAD
-  return { addr, word, pq };
+  return { addr, word, pq: s.state === "confirmed" }; // MUTATE_RING_NOT_CONFIRMED
 }

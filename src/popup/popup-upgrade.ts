@@ -9,13 +9,19 @@ import { $ } from "./popup-dom.js";
 import { curAddr } from "./popup-state.js";
 import { lineOf } from "./sentences.js";
 
-/** localStorage key of the last "Later": a preference of this browser's popup, as the theme is (themectl.ts). */
+/** localStorage key of what "Later" saw, the accounts that could pay then: a preference of this browser's popup, as
+ *  the theme is (themectl.ts). */
 export const LATER_KEY = "cairn-upgrade-later";
-/** How long "Later" keeps the card folded; the row in Settings stays. */
-export const LATER_MS = 7 * 24 * 3_600_000;
 
-const laterAt = (): number => { const v = Number(localStorage.getItem(LATER_KEY)); return Number.isFinite(v) ? v : 0; };
-const folded = (now = Date.now()): boolean => { const t = laterAt(); return t > 0 && now >= t && now - t < LATER_MS; };
+/** The accounts the last "Later" saw, null before one. */
+const laterSaw = (): Set<string> | null => {
+  try { const v: unknown = JSON.parse(localStorage.getItem(LATER_KEY) ?? "null"); return Array.isArray(v) ? new Set(v.map((x) => String(x).toLowerCase())) : null; }
+  catch (e) { console.warn("[popup] the card's Later was not read:", e); return null; }
+};
+/** After "Later" the card stays folded, however long, until an account it did not see can pay; then it shows once more.
+ *  An account that is upgraded meanwhile no longer pays, so it never brings the card back. */
+export const cardShows = (payable: readonly string[], saw: ReadonlySet<string> | null): boolean =>
+  payable.length > 0 && (saw === null || payable.some((a) => !saw.has(a))); // MUTATE_LATER_RETURNS
 const still = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 $("upgrade-go").textContent = lineOf("CARD_GO");
@@ -35,9 +41,11 @@ function showCard(many: boolean): void {
   card.dataset.enter = "";
   setTimeout(() => { delete card.dataset.enter; }, dur * 2);
 }
-// "Later": the card is folded at once (no motion stands before the click's effect), then leaves the layout.
+let payableNow: string[] = [];
+// "Later": what it saw is kept, and the card is folded at once (no motion stands before the click's effect), then leaves
+// the layout.
 $("upgrade-later").addEventListener("click", () => {
-  localStorage.setItem(LATER_KEY, String(Date.now()));
+  localStorage.setItem(LATER_KEY, JSON.stringify(payableNow));
   const card = $("upgrade-card") as HTMLElement, dur = still() ? null : tokenMs("--ui-dur-3");
   card.inert = true;
   if (dur === null) { card.hidden = true; card.inert = false; return; }
@@ -50,10 +58,11 @@ let seq = 0;
  *  `many`: the wallet has more than one account. */
 export async function paintOffer(many: boolean): Promise<void> {
   const mine = ++seq;
-  let o: { offer: boolean; records: boolean };
+  let o: { offer: boolean; payable: string[]; records: boolean };
   try { o = await call("upgradeOffer"); } catch (e) { console.warn("[popup] the upgrade's offer was not read:", e); return; }
   if (mine !== seq) return;
-  if (o.offer && !folded()) showCard(many); else ($("upgrade-card") as HTMLElement).hidden = true; // MUTATE_CARD_EMPTY
+  payableNow = o.payable;
+  if (cardShows(o.payable, laterSaw())) showCard(many); else ($("upgrade-card") as HTMLElement).hidden = true; // MUTATE_CARD_EMPTY
   ($("upgrade-settings-go") as HTMLElement).hidden = !o.offer;
   ($("upgrade-settings-opens") as HTMLElement).hidden = !o.records;
   ($("upgrade-settings") as HTMLElement).hidden = !o.offer && !o.records;

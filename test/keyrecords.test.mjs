@@ -11,8 +11,8 @@
 //   (4) the real Wallet: two accounts, the one that is not open upgraded elsewhere: named, with the height, and kept over
 //       a worker restart with no request; the list requests name no address; the account's own key is found by its
 //       phrase; an imported key's account with a key record is elsewhere; a node on this computer as the RPC is asked
-//       for each account and the explorer not at all; reset deletes what is kept; the ring (Wallet.accountMarks) is on
-//       the account whose key the network names and this wallet makes.
+//       for each account and the explorer not at all; reset deletes what is kept; the accounts whose key the network
+//       names and this wallet makes (`ours`, read afresh by Wallet.accountMarks), and no ring before Confirmed.
 // Mutations (each in a copy, each red): MUTATE_LIST_MOVES_ON, MUTATE_LIST_GATE (2); MUTATE_LIST_UNION, MUTATE_NEW_ACCOUNT, MUTATE_LIST_SETTLED,
 // MUTATE_LOCAL_THROUGH (3).
 // Run: npx tsx test/keyrecords.test.mjs   (offline)
@@ -192,8 +192,8 @@ try {
   w.keyRecords.clear();
   const r = await read(w);
   check(`the account that is not open, upgraded elsewhere, is named (${r.accounts.map((a) => a.label).join()}), the open one with its own key is not; height ${r.h}, not reached`, r.accounts.length === 1 && r.accounts[0].addr === second && r.h === H && r.now === false);
-  const ring = Object.fromEntries((await w.accountMarks(true)).map((m) => [m.addr, m.pq]));
-  check("the ring: on the account whose key the network names and this wallet makes, not on the one upgraded elsewhere", w.keyRecords.ours([first, second], K).join() === first && ring[first] === true && ring[second] === false);
+  const marks = Object.fromEntries((await w.accountMarks(true)).map((m) => [m.addr, m])), state = (await w.upgradeState(first)).state;
+  check(`the account whose key the network names and this wallet makes is ours, the one upgraded elsewhere not; a ring only once confirmed (${state})`, w.keyRecords.ours([first, second], K).join() === first && marks[first].pq === (state === "confirmed") && marks[second].pq === false);
   const lists = asked.filter((u) => u.includes("/proposals"));
   check(`the list requests name no address (${lists.length})`, lists.length === 4 && lists.every((u) => !/[0-9a-f]{40}(?![0-9a-f])/.test(u.replace(/[0-9a-f]{64}/g, ""))));
   const next = walletOn(); await next.init(); asked.length = 0;

@@ -831,10 +831,13 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   user goes on, at a lock and when the page is left, and the clipboard is written over at "I saved them".
 - `popup-upgrade.ts`: the card under the balance and the first group of Settings (`Wallet.upgradeOffer`: an account can
   be upgraded now and holds what its record needs; nothing is read before the wallet's headers stand at H). "Later"
-  keeps the card folded for a week in this browser's localStorage, as the theme is kept; the row in Settings stays. The
+  keeps the accounts that could pay then in this browser's localStorage, as the theme is kept, and the card stays folded,
+  however long, until an account it did not see can pay; an account that is upgraded no longer pays, so it never brings
+  the card back. The row in Settings stays. The
   marks of the account list (`Wallet.accountMarks`, `upgradelist.ts` `markOf`): "Upgrading" and "Confirmed", and the
-  ring round the picture with "Post-quantum" only where the network names a key the wallet makes (`keyrecords.ts`
-  `ours`) or the upgrade is confirmed. An account whose record the wallet sent and has not seen confirmed is removed
+  ring round the picture with "Post-quantum" for a confirmed upgrade alone; an account with a new key only (the vault's
+  flag, read from no network) has no mark. An account whose key the network names (`keyrecords.ts` `ours`) is read
+  afresh so that it can become confirmed. An account whose record the wallet sent and has not seen confirmed is removed
   only against the password (`Wallet.removeAccount`, `REMOVE_UPGRADING_REAUTH`). Reveal key (`popup-secrets.ts`) asks
   `Wallet.showKeys`: an upgraded account's new line first, and until it is confirmed its old key below it, named as old.
 - `approve.ts`: the clear-signing window. For an `nprofile` or an `nxfer` it reads the name's record once from the

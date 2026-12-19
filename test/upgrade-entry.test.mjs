@@ -1,7 +1,7 @@
 // The upgrade's entry and the account list's state (wallet.ts upgradeOffer, accountMarks, removeAccount; upgradelist.ts
 // markOf):
-//   (1) the marks: "Upgrading" and "Confirmed", nothing for an old account; the ring only where the network names a key
-//       this wallet makes, or the upgrade is confirmed; an account that cannot be read now ("checking") has no ring.
+//   (1) the marks: "Upgrading" and "Confirmed", nothing for an old account; the ring for a confirmed upgrade alone: not
+//       for a waiting record, an account with a new key only (the vault's flag) or one that cannot be read now.
 //   (2) the offer: none for a new wallet without coins, and none before the wallet's own headers stand at H (no key is
 //       read then); once an account holds what its record needs, offered; none while locked. `records` once a record
 //       of this wallet exists.
@@ -9,7 +9,7 @@
 //       sentence, and with a wrong one; done with the right one. Honest: another account is removed as before, and the
 //       upgraded one without a password once its upgrade is confirmed.
 //   (4) the marks through the real Wallet: sent, "Upgrading" without a ring; confirmed, "Confirmed" with it.
-// Mutations (each red): MUTATE_RING_UNREAD -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3.
+// Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3.
 // Run: npx tsx test/upgrade-entry.test.mjs   (offline)
 // routes the second host itself
 import { generateMnemonic } from "@scure/bip39";
@@ -31,12 +31,12 @@ const { check, done } = checker("the upgrade's entry and the account list's stat
 const A = "0x" + "a1".repeat(20);
 // (1)
 {
-  const m = (s, ours) => { const x = markOf(A, s, ours); return `${x.word ?? "-"}/${x.pq ? "ring" : "-"}`; };
-  const rows = [[{ state: "old" }, false, "-/-"], [{ state: "again" }, false, "-/-"], [{ state: "upgrading" }, false, "upgrading/-"], [{ state: "upgrading" }, true, "upgrading/ring"],
-    [{ state: "confirmed", height: 9 }, false, "confirmed/ring"], [{ state: "newOnly" }, true, "-/ring"], [{ state: "newOnly" }, false, "-/-"], [{ state: "elsewhere" }, false, "-/-"], [{ state: "other" }, false, "-/-"]];
-  const bad = rows.filter(([s, o, want]) => m(s, o) !== want).map(([s, o, want]) => `${s.state}${o ? "+ours" : ""}: ${m(s, o)} not ${want}`);
+  const m = (s) => { const x = markOf(A, s); return `${x.word ?? "-"}/${x.pq ? "ring" : "-"}`; };
+  const rows = [[{ state: "old" }, "-/-"], [{ state: "again" }, "-/-"], [{ state: "upgrading" }, "upgrading/-"], [{ state: "confirmed", height: 9 }, "confirmed/ring"],
+    [{ state: "newOnly" }, "-/-"], [{ state: "elsewhere" }, "-/-"], [{ state: "other" }, "-/-"]];
+  const bad = rows.filter(([s, want]) => m(s) !== want).map(([s, want]) => `${s.state}: ${m(s)} not ${want}`);
   check(`(1) each state has its mark (${bad.join("; ") || `${rows.length} rows`})`, bad.length === 0);
-  check("(1) checking has no ring, though the list named its key before", ["no-answer", "disputed", "locked", "headers", "rules"].every((why) => m({ state: "unread", why }, true) === "-/-"));
+  check("(1) a waiting record, a new key only and checking have no ring; a confirmed upgrade has it", m({ state: "upgrading" }).endsWith("/-") && m({ state: "newOnly" }) === "-/-" && ["no-answer", "disputed", "locked", "headers", "rules"].every((why) => m({ state: "unread", why }) === "-/-") && m({ state: "confirmed", height: 1 }) === "confirmed/ring");
 }
 
 const origFetch = globalThis.fetch, H = 50_000, K = 40_000, PW = "pw-entry-1", json = (b, status = 200) => new Response(JSON.stringify(b), { status }), LEAST = upgradeLeast();
@@ -71,16 +71,17 @@ try {
   check(`(2) before the headers stand at H: no card, and no account's key or coins are asked for (${asked.filter((p) => /\/key\/|\/utxos\//.test(p)).length})`, early.offer === false && !asked.some((p) => /\/key\/|\/utxos\//.test(p)));
   net.tip = H + 3;
   const ready = await w.upgradeOffer();
-  check("(2) honest: coins enough for a record at H: the card, and no record yet", ready.offer === true && ready.records === false);
+  check(`(2) honest: coins enough for a record at H: the card, the account named, and no record yet (${ready.payable})`, ready.offer === true && ready.payable.join() === me && ready.records === false);
   const second = (await w.addAccount()).addr.toLowerCase();
   coins[second] = [mkCoin(LEAST - 1, 2, {}, second)];
-  check("(2) an account short of what a record needs is not what offers it", (await w.upgradeOffer()).offer === true);
+  check("(2) an account short of what a record needs is not named", (await w.upgradeOffer()).payable.join() === me);
   // (3)
   const { digest } = await w.upgradeWords();
   check("(3) setup: the wallet's own 24 words serve", digest === digestOf(words) && (await w.checkWords(digest, words)).ok === true);
   const r = await w.upgradeAccount(me, { digest, fee: UPGRADE_FEE });
   check(`(3) setup: the record is sent (${r.code ?? "ok"})`, r.ok === true && (await w.upgradeState(me)).state === "upgrading");
-  check("(2) a record of this wallet: the list of what opens what has something to say", (await w.upgradeOffer()).records === true);
+  const after = await w.upgradeOffer();
+  check("(2) a record of this wallet: the list of what opens what has something to say, and the upgraded account no longer pays", after.records === true && after.payable.length === 0 && after.offer === false);
   const marks = async (fresh) => Object.fromEntries((await w.accountMarks(fresh)).map((m) => [m.addr.toLowerCase(), m]));
   let mk = await marks(true);
   check(`(4) sent: "Upgrading" and no ring while the network names no key (${JSON.stringify(mk[me])})`, mk[me].word === "upgrading" && mk[me].pq === false && mk[second].word === null && mk[second].pq === false);

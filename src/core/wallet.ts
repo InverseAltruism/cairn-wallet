@@ -560,21 +560,21 @@ export class Wallet {
     const keys = this.vault.keys, full = this.vault.accts?.find((x) => x.addr === addr);
     return keys && full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null;
   }
-  /** Whether the main screen and Settings offer the upgrade (`offer`): an account can be upgraded now and holds what its
-   *  record needs, as the page's list says it (upgradelist.ts rowOf); nothing is read before the upgrade is open, and an
-   *  account's key is read only once its coins are enough, one account after the other until one is found. `records`:
-   *  an account has a record of this wallet or a new key, so the page of what opens what has something to say. */
-  async upgradeOffer(): Promise<{ offer: boolean; records: boolean }> {
-    const accts = this.vault.accounts(), least = upgradeLeast();
+  /** What the main screen and Settings offer: `payable`, the accounts that can be upgraded now and hold what a record
+   *  needs, as the page's list says it (upgradelist.ts rowOf), lower-cased; nothing is read before the upgrade is open,
+   *  and an account's key is read only once its coins are enough, one account after the other. `records`: an account
+   *  has a record of this wallet or a new key, so the page of what opens what has something to say. */
+  async upgradeOffer(): Promise<{ offer: boolean; payable: string[]; records: boolean }> {
+    const accts = this.vault.accounts(), least = upgradeLeast(), payable: string[] = [];
     const records = accts.some((a) => a.newOnly || this.upgrades.commitmentOf(a.addr) !== null);
-    if (!(await this.upgrades.open())) return { offer: false, records }; // MUTATE_OFFER_EARLY
+    if (!(await this.upgrades.open())) return { offer: false, payable, records }; // MUTATE_OFFER_EARLY
     for (const a of accts) {
       if (a.newOnly) continue;
       const coins = await this.coinsOf(a.addr, 0);
       if (!coins || coins.free < least) continue;
-      if (rowOf(a, await this.upgradeState(a.addr, true), coins, least).why === null) return { offer: true, records };
+      if (rowOf(a, await this.upgradeState(a.addr, true), coins, least).why === null) payable.push(a.addr.toLowerCase());
     }
-    return { offer: false, records };
+    return { offer: payable.length > 0, payable, records };
   }
   /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum: the
    *  price and the marker of the account's new key (recordtag.ts), as the run pays them (upgrade.ts). */
@@ -588,8 +588,9 @@ export class Wallet {
     } finally { key.fill(0); }
   }
   /** What the account list shows of each account (upgradelist.ts markOf). `fresh`: the key is read now of an account
-   *  whose record this wallet has not seen confirmed, or whose new key the network names and this wallet has not yet
-   *  seen confirmed; else, and for every other account, what is known counts. */
+   *  whose record this wallet has not seen confirmed, or whose new key the network names (keyrecords.ts ours) and this
+   *  wallet has not yet seen confirmed, so that it can become confirmed; else, and for every other account, what is
+   *  known counts. */
   async accountMarks(fresh: unknown = false): Promise<AccountMark[]> {
     if (fresh === true) await this.keyRecordsRun;
     const accts = this.vault.accounts(), k = this.forkRules.view(this.rpc).k;
@@ -597,7 +598,7 @@ export class Wallet {
     return Promise.all(accts.map(async (a) => {
       const mine = ours.has(a.addr.toLowerCase()), again = fresh === true && (this.upgrades.underWay(a.addr) || (mine && this.upgrades.commitmentOf(a.addr) === null));
       const s: UpgradeState | { state: "newOnly" } = await this.upgradeState(a.addr, again).catch((e: unknown) => { console.warn("[wallet] an account's upgrade not read:", e); return { state: "unread", why: "no-answer" } as const; });
-      return markOf(a.addr, s, mine);
+      return markOf(a.addr, s);
     }));
   }
   /** What opens each account, and the words this wallet knows, for the page that says what to keep. */

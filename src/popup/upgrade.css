@@ -11,13 +11,14 @@
   #u .u-sum { font-variant-numeric: tabular-nums; }
   #u form { display: flex; gap: var(--ui-space-2); }
   #u form button { width: auto; flex: none; }
+  #u button { min-height: 44px; }
   #u :is(input, textarea) { width: 100%; padding: var(--ui-space-3); border: 1px solid var(--ui-line-2); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
   #u textarea { font: 400 var(--ui-text-md) / var(--ui-leading-body) var(--ui-font-mono); resize: vertical; }
   #u textarea[aria-invalid] { border-color: var(--ui-down); }
   .u-line { padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-md); background: var(--ui-sunken); font-size: var(--ui-text-sm); }
   .u-err { color: var(--ui-down); font-size: var(--ui-text-sm); }
   .u-foot { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-top: var(--ui-space-2); }
-  .u-foot button { width: auto; min-height: 44px; }
+  .u-foot button { width: auto; }
   .u-foot button.primary { flex: 1 1 auto; }
 
   .u-list { display: flex; flex-direction: column; }

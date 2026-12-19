@@ -3,10 +3,10 @@
 ## 0.4.1 (unreleased)
 
 - The upgrade has its page, in a tab of its own that only the wallet opens: a card under the balance, once an account
-  can pay for its record, and the first row in Settings lead there ("Later" puts the card away for a week). The page asks
-  for the whole copy of the words beside the exact sum it will pay, names each account left out and what to keep for it,
-  and ends with the list of what opens which account, which can be copied without any secret. The account list says
-  "Upgrading" and "Confirmed"; an account whose new key the network names has a green ring and "Post-quantum". Reveal
+  can pay for its record, and the first row in Settings lead there ("Later" puts the card away until another account
+  can pay). The page asks for the whole copy of the words beside the exact sum it will pay, names each account left out
+  and what to keep for it, and ends with the list of what opens which account, which can be copied without any secret.
+  The account list says "Upgrading" and "Confirmed"; a confirmed upgrade has a green ring and "Post-quantum". Reveal
   key shows an upgraded account's new key as one line, with its old key below it, named as old, until Confirmed.
 - Accounts can be upgraded to a post-quantum key: the address, its coins and
   names stay, and from then on only the new key moves them. The new keys of all accounts come from 24 words: the wallet's
