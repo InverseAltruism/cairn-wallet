@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The walk's browser: the one way a test package (or the 0.3.7 leg's) is started. It reads the private network's
-// <dataDir>/endpoints.json (cairn scripts/testnet/) and of it only dataDir, n1Rpc, pqHeight, keyRecordsFrom, each
-// machine's front (port and host names) and tls (leafSpki, leafCert); other fields are left alone. Chromium gets:
+// <dataDir>/endpoints.json (cairn scripts/testnet/) and of it only dataDir, n1Rpc, pqHeight, keyRecordsFrom, gates,
+// chunk, each machine's front (port and host names) and tls (leafSpki, leafCert); other fields are left alone. Chromium
+// gets:
 //   --host-resolver-rules  each of the wallet's three default host names mapped to its machine's front on 127.0.0.1,
 //                          the profile's local node port passed through, and MAP * ~NOTFOUND for every other name,
 //                          IP literals and localhost included (so the live node on 8789 does not resolve);
@@ -37,11 +38,11 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 /** The fields of endpoints.json the launcher reads, typed; a field it reads missing or mistyped is refused. */
 export function readStack(json) {
   if (!isObj(json)) refuse("endpoints.json is not a JSON object");
-  const { dataDir, n1Rpc, pqHeight, keyRecordsFrom, machines, tls } = json;
+  const { dataDir, n1Rpc, pqHeight, keyRecordsFrom, gates, chunk, machines, tls } = json;
   if (typeof dataDir !== "string" || !isAbsolute(dataDir) || normalize(dataDir) !== dataDir) refuse(`dataDir ${JSON.stringify(dataDir)} is not an absolute, normalized path`);
   const n1Port = Number(/^http:\/\/127\.0\.0\.1:(\d+)$/.exec(String(n1Rpc))?.[1]);
   if (typeof n1Rpc !== "string" || !isPort(n1Port)) refuse(`n1Rpc ${JSON.stringify(n1Rpc)} is not http://127.0.0.1:<port>`);
-  for (const [k, v] of [["pqHeight", pqHeight], ["keyRecordsFrom", keyRecordsFrom]]) if (!Number.isSafeInteger(v) || v < 0) refuse(`${k} ${JSON.stringify(v)} is not a whole number`);
+  for (const [k, v] of [["pqHeight", pqHeight], ["keyRecordsFrom", keyRecordsFrom], ["gates", gates], ["chunk", chunk]]) if (!Number.isSafeInteger(v) || v < 0) refuse(`${k} ${JSON.stringify(v)} is not a whole number`);
   if (!isObj(machines) || !Object.keys(machines).length) refuse("machines is not an object of machines");
   const fronts = Object.entries(machines).map(([m, v]) => {
     const f = v?.front;
@@ -49,7 +50,14 @@ export function readStack(json) {
     return { machine: m, port: f.port, hosts: [...f.hosts] };
   });
   if (!isObj(tls) || typeof tls.leafSpki !== "string" || !/^[A-Za-z0-9+/]{43}=$/.test(tls.leafSpki) || typeof tls.leafCert !== "string" || !isAbsolute(tls.leafCert)) refuse("tls is not { leafSpki: base64 SHA-256, leafCert: absolute path }");
-  return Object.freeze({ dataDir, n1Rpc, n1Port, pqHeight, keyRecordsFrom, fronts, leafSpki: tls.leafSpki, leafCert: tls.leafCert });
+  return Object.freeze({ dataDir, n1Rpc, n1Port, pqHeight, keyRecordsFrom, gates, chunk, fronts, leafSpki: tls.leafSpki, leafCert: tls.leafCert });
+}
+
+/** Why the profile is not the network's (its H, K, local node port, gate or chunk differs), or null. */
+export function profileMismatch(stack, profile) {
+  const want = [stack.pqHeight, stack.keyRecordsFrom, stack.n1Port, stack.gates, stack.chunk];
+  const have = [profile.pqHeight, profile.keyRecordsFrom, profile.localPort, profile.gate, profile.table.chunk];
+  return want.every((v, i) => v === have[i]) ? null : `the profile's H ${have[0]}, K ${have[1]}, port ${have[2]}, gate ${have[3]} and chunk ${have[4]} are not the network's ${want.join(", ")}`;
 }
 
 /** The real path of `p`, or of its nearest existing ancestor with the rest appended (a folder not made yet). */
@@ -81,7 +89,8 @@ export function checkWalk(stack, profile, { names = defaultHostNames(), pkg, use
   if (mapped.length !== names.length || !names.every((n) => mapped.includes(n))) refuse(`the fronts name ${mapped.join(", ")}; the wallet's default hosts are exactly ${names.join(", ")}`);
   for (const f of stack.fronts) if (!isPort(f.port) || LIVE_PORTS.includes(f.port)) refuse(`machine ${f.machine}'s front port ${f.port} is not a port outside the live range (7777, 8787 to 8799)`);
   if (LIVE_PORTS.includes(stack.n1Port)) refuse(`n1Rpc's port ${stack.n1Port} is a live port`);
-  if (profile.pqHeight !== stack.pqHeight || profile.keyRecordsFrom !== stack.keyRecordsFrom || profile.localPort !== stack.n1Port) refuse(`the profile's H ${profile.pqHeight}, K ${profile.keyRecordsFrom} and port ${profile.localPort} are not the network's ${stack.pqHeight}, ${stack.keyRecordsFrom} and ${stack.n1Port}`);
+  const mismatch = profileMismatch(stack, profile);
+  if (mismatch) refuse(mismatch);
   const cert = underDataDir(stack.leafCert, stack.dataDir, "tls.leafCert");
   if (spkiOf(readFileSync(cert)) !== stack.leafSpki) refuse("tls.leafSpki is not the SHA-256 of tls.leafCert's public key");
   underDataDir(userData, stack.dataDir, "the user data folder");

@@ -3,7 +3,7 @@
 //   honest: the fixture network (two machines, a leaf certificate under the data root) passes; the rules and both
 //   argument lists are exact; a file with fields the launcher does not read passes.
 //   refused: each field it reads missing or mistyped; a front port 7777, 8789 or 8799; a front naming another host or
-//   one host too few; the profile's H, K or port not the network's; leafSpki not the leaf's key; the certificate or the
+//   one host too few; the profile's H, K, port, gate or chunk not the network's; leafSpki not the leaf's key; the certificate or the
 //   user data folder outside the data root, as written and through a link; the store package or another profile's;
 //   rule strings without the catch-all, mapping a name elsewhere or to a live port, or an EXCLUDE; the blanket
 //   certificate flag in the arguments; a test package under any key but the test key. The seeded preferences turn
@@ -60,6 +60,8 @@ for (const [label, s, re] of [
   ["n1Rpc remote", set("n1Rpc", "https://cairn-substrate.com/api/rpc"), /n1Rpc/],
   ["pqHeight a string", set("pqHeight", "450"), /pqHeight "450"/],
   ["keyRecordsFrom missing", drop("keyRecordsFrom"), /keyRecordsFrom undefined/],
+  ["chunk missing", drop("chunk"), /chunk undefined/],
+  ["gates a string", set("gates", "1"), /gates "1"/],
   ["a front without hosts", drop("machines.clarvis.front.hosts"), /machines\.clarvis\.front/],
   ["tls.leafSpki missing", drop("tls.leafSpki"), /tls is not/],
   ["tls.leafCert relative", set("tls.leafCert", "tls/c.pem"), /tls is not/],
@@ -69,7 +71,7 @@ const other = walk(set("machines.clarvis.front.hosts", ["clarvis.cairn-substrate
 check(`refused: a front naming another host (${other.slice(0, 110)})`, /the wallet's default hosts are exactly/.test(other));
 const fewer = walk(set("machines.clarvis.front.hosts", ["clarvis.cairn-substrate.com"]));
 check(`refused: one host too few (${fewer.slice(0, 90)})`, /the wallet's default hosts are exactly/.test(fewer));
-for (const [label, p] of [["H", { pqHeight: 451 }], ["K", { keyRecordsFrom: 401 }], ["port", { localPort: 29601 }]]) {
+for (const [label, p] of [["H", { pqHeight: 451 }], ["K", { keyRecordsFrom: 401 }], ["port", { localPort: 29601 }], ["gate", { gate: 2 }], ["chunk", { page: 16, table: { ...FIXTURE.table, chunk: 256 } }]]) {
   const r = walk(STACK, parseProfile({ ...FIXTURE, pqHeight: 450, keyRecordsFrom: 400, ...p }));
   check(`refused: the profile's ${label} not the network's (${r.slice(16, 120)})`, /are not the network's/.test(r));
 }

@@ -197,6 +197,55 @@ their three names stay, and the walk's browser maps them.
   profiled build under the store's key would run test heights under the store's extension id: the launcher starts only
   the test key, and `package.mjs --test` packs only the test key.
 
+## The walk
+
+The walk is the test-coin part of Plan 97's tests: the packed test build in Chrome against the private network past
+H, each run from a fresh copy of the network's kept chain, each row ending in evidence. One command drives it:
+
+```
+nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet/testnet.mjs> --config <walk.json> [--rows <id,id,...>]
+```
+
+- The network's CLI is passed by path; the walk reads no sibling checkout. `walk.json` names the network's
+  configuration (`testnet`), the run's output folder (`out`, new or empty), the test build's light-client `floor` and
+  header `page` (16), and `headed`. Every field is required and an unknown one is refused (`scripts/walk/stack.mjs`).
+- In order, `walk.mjs`: starts the network from its archive (`start --archive`) and refuses unless `check` passes with
+  both machines (each front answering for each of its names), all four nodes past H and naming the network's H and K,
+  the machines linked and no switch on; copies the current head (`git archive`, this tree's real `node_modules` copied
+  beside it) into `out/tree`; makes the profile from the network (`netprofile.mjs --make`) and refuses one whose H, K,
+  local node port, gate or chunk is not the network's (`launch.mjs` `profileMismatch`, the launcher's own check);
+  builds and packs the test package and the store package of that copy and refuses on any difference outside the
+  listed constants (`profile-diff.mjs`); starts Chrome only through `launch.mjs`, whose fence and preflight stand;
+  drives the rows; closes Chrome, runs `check` again and stops the network.
+- The rows are data (`scripts/walk/rows.mjs`): every cell of section 4's table (a cell walked in parts, as a payment's
+  send, all coins, merge and to a name, is a row per part), section 7 part 4, the rows added since (W1 to W5) and the
+  handbook's interruptions. Each row has its source line and either a driver (`scripts/walk/drivers.mjs`) or what it
+  waits for (a slice: K2, N, F, S1, 8, 9; the walk's next round, 10.2; the power-cut machine, VM; mainnet; a test; or
+  track S's network) with the reason. Rows that need others (`needs`) run after them; removals run last.
+- Results (`scripts/walk/report.mjs`): PASS only when a driver returned after at least one check and every check held;
+  a throw, a failed check, a driver that checked nothing or one that did not end in time is FAIL. A selected row that
+  waits, names no driver function, or whose need did not pass is NOT DRIVEN with the reason; a row `--rows` did not
+  select is NOT WALKED. The run exits 0 only when every selected row is PASS, 1 otherwise, 2 when it refused.
+  `out/walk.json` and `out/walk.md` hold each row with its result, evidence or reason and time; `out/shots/` the
+  screenshots; `out/network-*.log` and `out/build-*.log` what each command printed.
+- Evidence: for a transaction, the txid read from Activity, the height both machines' nodes name for it and the node's
+  key answer for the address; for a screen, the sentence read from the page against `src/popup/sentences.ts` and a
+  screenshot in each theme.
+- The wallet signs everything; the walk has no signer. The coins come from the network's first miner key, typed into
+  the Accounts sheet's import field (the second miner's key is imported the same way, to be upgraded in one profile
+  and held by its old key in another). A secret (a key, a password, the words) is typed into its field only; every
+  screenshot masks the fields that show or take one (`session.mjs` `SECRET_SELECTORS`), and the report and every log
+  are written with each secret the run handled replaced by `[secret]`.
+- The browser profiles live under the network's data root, which the stop removes; `out/` stays, `out/tree` with its
+  copy of `node_modules` included, and is removed by hand.
+
+Tests without a network: `test/walk-rows.test.mjs` (the registry against its sources: 22 actions and 76 written cells
+of section 4, part 4's 30 rows, the 13 added rows, the 39 interruptions; every driver a function, every wait known),
+`test/walk-report.test.mjs` (the verdicts and the report, a secret kept out), `test/walk-stack.test.mjs` (each refusal
+before a row beside its honest case, through `walk.mjs` with a stand-in network CLI), `test/walk-launch.test.mjs` (the
+profile's gate and chunk) and `test/walk-launch-chrome.test.mjs` (a secret field masked in both themes' screenshots
+of the package; the worker ended and started again). The drivers themselves run only against the network.
+
 ## CI
 
 - `ci.yml`, job `test`: `npm ci --ignore-scripts`, typecheck, lint, `check:dashes-paths`, the suite with its in-Chrome

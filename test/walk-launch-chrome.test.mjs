@@ -6,7 +6,8 @@
 //   mark and its manifest the test name; from its page a loopback port other than the profile's does not resolve.
 //   refused: a front that names another H: the launch stops at the preflight and the package is never installed; a
 //   front answering a mainnet tip; a browser without the catch-all, which reaches the launcher's own loopback port.
-//   The profile keeps Chromium's DNS probe off (seeded before each start).
+//   The profile keeps Chromium's DNS probe off (seeded before each start). The walk's session on the package: a key
+//   field is masked in both themes' screenshots; the worker ended through DevTools starts again at the next message.
 // Needs playwright-core (PLAYWRIGHT_CORE) with a full Chromium (PLAYWRIGHT_CHROMIUM, or the one playwright-core installed) and
 // openssl; prints SKIP without them.
 // Run: npx tsx test/walk-launch-chrome.test.mjs   (binds four ephemeral ports on 127.0.0.1; one build in a tree copy)
@@ -22,6 +23,7 @@ import { testCertificate } from "./helpers/extension-chrome.mjs";
 import { treeCopy } from "./helpers/treecopy.mjs";
 import { ROOT, TEST_KEY, extensionIdOf } from "../scripts/netprofile.mjs";
 import { baseArgs, defaultHostNames, launch, preflight, readStack, seedPreferences, spkiOf } from "../scripts/walk/launch.mjs";
+import { MASK_COLOR, endWorker, maskedShots } from "../scripts/walk/session.mjs";
 import { readProfile } from "../scripts/netprofile.mjs";
 
 const chromium = await findChromium();
@@ -51,7 +53,7 @@ try {
   writeFileSync(profileFile, JSON.stringify({ ...fixture, pqHeight: 450, keyRecordsFrom: 400, localPort: n1 }));
   const stackFile = join(dataDir, "endpoints.json");
   writeFileSync(stackFile, JSON.stringify({
-    dataDir, pqHeight: 450, keyRecordsFrom: 400, gates: 1, n1Rpc: `http://127.0.0.1:${n1}`,
+    dataDir, pqHeight: 450, keyRecordsFrom: 400, gates: 1, chunk: 128, n1Rpc: `http://127.0.0.1:${n1}`,
     machines: { primary: { front: { port: primary, hosts: ["cairn-substrate.com"] } }, clarvis: { front: { port: clarvis, hosts: ["clarvis.cairn-substrate.com", "wallet.cairn-pool.com"] } } },
     tls: { leafSpki: spkiOf(tls.cert), leafCert: join(dataDir, "tls", "c.pem") },
   }));
@@ -109,6 +111,31 @@ try {
     }, stray);
     check(`honest: the popup carries the mark (${seen.mark}) and the test name (${seen.name})`, /TEST NETWORK fixture: not for real coins/.test(seen.mark) && seen.name === "Cairn Wallet TEST fixture");
     check(`honest: from the package's page a loopback port other than the profile's does not resolve (${seen.loose.slice(0, 60)})`, seen.loose !== "answered");
+
+    // The walk's session on this package (scripts/walk/session.mjs): a secret field is a grey box in both themes'
+    // screenshots; the worker ended as Chrome ends an idle one, and the next message starts it again.
+    const shots = join(work, "shots");
+    mkdirSync(shots, { recursive: true });
+    await page.waitForSelector("#view-setup:not([hidden])");
+    await page.click("details:has(#import-key) > summary");
+    await page.fill("#import-key", "f".repeat(64));
+    const files = await maskedShots(page, shots, "setup");
+    const box = await page.$eval("#import-key", (e) => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2 + scrollX), y: Math.round(b.y + b.height / 2 + scrollY) }; });
+    const pixels = [];
+    for (const f of files) {
+      const b64 = readFileSync(join(shots, f.file)).toString("base64");
+      pixels.push(await page.evaluate(async ([b, x, y]) => {
+        const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b), (ch) => ch.charCodeAt(0))], { type: "image/png" }));
+        const c = new OffscreenCanvas(i.width, i.height), g = c.getContext("2d");
+        g.drawImage(i, 0, 0);
+        return [...g.getImageData(Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio), 1, 1).data.slice(0, 3)];
+      }, [b64, box.x, box.y]));
+    }
+    const grey = Number.parseInt(MASK_COLOR.slice(1, 3), 16);
+    check(`honest: the key field is masked in both themes' screenshots (${files.map((f, i) => `${f.theme}: ${pixels[i]}`).join("; ")})`, files.length === 2 && files.map((f) => f.theme).join() === "light,dark" && pixels.every((p) => p.every((v) => Math.abs(v - grey) <= 2)));
+    const ended = await endWorker(r.ctx, id, page);
+    const after = await page.evaluate(() => new Promise((ok) => chrome.runtime.sendMessage({ kind: "popup", method: "status", args: [] }, (x) => ok(chrome.runtime.lastError ? `error: ${chrome.runtime.lastError.message}` : x))));
+    check(`honest: the worker ended (${ended}) and the next message started it again (${JSON.stringify(after).slice(0, 60)})`, ended >= 1 && after?.ok === true);
   } finally { await r.ctx.close(); }
   const prefs2 = JSON.parse(readFileSync(join(dataDir, "chrome", "Default", "Preferences"), "utf8"));
   check(`honest: after the launch the same check finds the package installed, and the profile keeps the DNS probe off (alternate_error_pages.enabled ${prefs2.alternate_error_pages?.enabled})`, installedIn(join(dataDir, "chrome", "Default", "Preferences")) && prefs2.alternate_error_pages?.enabled === false);

@@ -1,0 +1,28 @@
+sockets: every listener of pids 129585,129608,129644,129668,129712,129738,129754,129781,129806,129815,129829,129841 is 127.0.0.1 at a configured port; 30 established connections, each with this run at both ends; no udp
+n1: peer_id 12D3KooWMVqJFZp1JzKjrXfZaXjUhey9UADbr1LehMRD29ja49A9 peer_count 2 known_peers 0; /rules switch_on_height 48 key_records_from 40
+n1b: peer_id 12D3KooWFqbrK5bNWBuADXnXEVqFv7paDUCtE8Pe8UtCCHerBb4G peer_count 1 known_peers 0; /rules switch_on_height 48 key_records_from 40
+n2: peer_id 12D3KooWG3FCSnZwaJHTDTKb1NqUhrATTbBMTmibjVND3o2TZW66 peer_count 2 known_peers 0; /rules switch_on_height 48 key_records_from 40
+n2b: peer_id 12D3KooWGZQY2yZZTcKu5N2v3dGXx4FgmaRC5zcKjdxBZws1Axzb peer_count 1 known_peers 0; /rules switch_on_height 48 key_records_from 40
+since start (n1.log, n1b.log, n2.log, n2b.log, best effort): every start from an empty peer store; no connection, learned or dialed address outside the run's nodes
+chain: n1's blocks 1 to 50 each pay one of this run's miner keys 0xae7f3c03ec27a63ca16febd29f7a4c548752283b, 0xc978c36965f54b379feade28e4a07784c01cdd61: not mainnet's chain
+chain: n2's blocks 1 to 50 each pay one of this run's miner keys 0xae7f3c03ec27a63ca16febd29f7a4c548752283b, 0xc978c36965f54b379feade28e4a07784c01cdd61: not mainnet's chain
+tip n1 50 0x0000007a5117c871c32e9e2aa87ff31cfb6cf2ceb718d6d1b137ccf01cbb7748  peers 2
+tip n1b 50 0x0000007a5117c871c32e9e2aa87ff31cfb6cf2ceb718d6d1b137ccf01cbb7748  peers 1
+tip n2 50 0x0000007a5117c871c32e9e2aa87ff31cfb6cf2ceb718d6d1b137ccf01cbb7748  peers 2
+tip n2b 50 0x0000007a5117c871c32e9e2aa87ff31cfb6cf2ceb718d6d1b137ccf01cbb7748  peers 1
+primary indexer tip_height 50 key_records_from 40 pq_height 48
+primary resolver ok true ready false tipHeight 50
+primary site /api/health {"ok":true,"failover":false,"chainReachable":true,"tipHeight":50,"build":{"commit":null,"version":"0.5.85","startedAt":1797689946272},"authorHold":null,"notice":null}
+primary site header anchor: block 47 0x0000009874817e3c4d9ea8205686745424dc1c5623af3e79267d234507303320, 45 headers held
+primary front https://cairn-substrate.com (127.0.0.1:29611): answers, tipHeight 50
+clarvis indexer tip_height 50 key_records_from 40 pq_height 48
+clarvis resolver ok true ready false tipHeight 50
+clarvis site /api/health {"ok":true,"failover":false,"chainReachable":true,"tipHeight":50,"build":{"commit":null,"version":"0.5.85","startedAt":1797689949231},"authorHold":null,"notice":null}
+clarvis site header anchor: block 47 0x0000009874817e3c4d9ea8205686745424dc1c5623af3e79267d234507303320, 45 headers held
+clarvis front https://clarvis.cairn-substrate.com (127.0.0.1:29615): answers, tipHeight 50
+clarvis front https://wallet.cairn-pool.com (127.0.0.1:29615): answers, tipHeight 50
+switch partition off; machines linked (n2 dials n1); mining: n1 2 thread(s), n2 0
+switch still:primary off
+switch still:clarvis off
+switch drop:primary off
+switch drop:clarvis off
