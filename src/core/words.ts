@@ -12,9 +12,24 @@ export const enoughWords = (words: string): boolean => normalizeMnemonic(words).
 /** What the rules read of the open wallet. */
 export interface WordsState { readonly mnemonic: string | null; readonly nextIndex: number; readonly accts: readonly Acct[]; readonly keys: WalletKeys }
 
-/** Words made for an upgrade that the user has not finished, the newest; null when there are none. */
-export function unfinishedWords(keys: WalletKeys): KnownPhrase | null {
-  return Object.values(keys.phrases).filter((p) => p.made && p.mark === "unchecked" && enoughWords(p.words)).sort((a, b) => b.at - a.at)[0] ?? null;
+/** Words made for an upgrade that the user has not finished, the newest; null when there are none. The wallet's own
+ *  phrase (`mnemonic`) is never one: a wallet made here keeps its words unchecked until their copy is entered. */
+export function unfinishedWords(keys: WalletKeys, mnemonic: string | null = null): KnownPhrase | null {
+  const own = mnemonic === null ? null : digestOf(mnemonic);
+  return Object.entries(keys.phrases).filter(([d, p]) => d !== own && p.made && p.mark === "unchecked" && enoughWords(p.words)).map(([, p]) => p).sort((a, b) => b.at - a.at)[0] ?? null; // MUTATE_FRESH_OWN
+}
+/** Whether the user chooses the words of an upgrade: the wallet's own 24 were typed in, not made here (at a restore, or in
+ *  0.3.7, which kept no entry for them), so somebody else may hold them. His choice: these, or new ones. */
+export function wordsToChoose(s: Pick<WordsState, "mnemonic" | "keys">): boolean {
+  return s.mnemonic !== null && enoughWords(s.mnemonic) && s.keys.phrases[digestOf(s.mnemonic)]?.made !== true; // MUTATE_NO_CHOICE
+}
+/** The sets of 24 words the user keeps once `digest` names the wallet's words: those, the wallet's own, and every other
+ *  set of 24 it knows (entered, or given up), but none made here and never entered. Above 1: the screen says so before
+ *  new words are made. */
+export function setsOf(s: Pick<WordsState, "mnemonic" | "keys">, digest: string): number {
+  const own = s.mnemonic !== null && enoughWords(s.mnemonic) ? [digestOf(s.mnemonic)] : [];
+  const kept = Object.entries(s.keys.phrases).filter(([, p]) => enoughWords(p.words) && !(p.made && p.mark === "unchecked")).map(([d]) => d);
+  return new Set([digest, ...own, ...kept]).size;
 }
 /** Where the user's copy differs from `words`, as places from 1; a missing or a further word counts. Empty: the same. */
 export function wrongWords(words: string, typed: string): number[] {

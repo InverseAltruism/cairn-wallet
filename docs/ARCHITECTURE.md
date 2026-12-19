@@ -287,7 +287,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   the user's whole copy is compared word for word (`checkWords`); then the words are marked checked, the phrase before
   as old with the highest number it used, the origin of every account is kept, and the vault takes the words as its
   phrase with every account as a private key. Checked words that are not yet the vault's (a failed write, a worker that
-  stopped) are taken over before any other change and at the unlock (test/words.test.mjs).
+  stopped) are taken over before any other change and at the unlock (test/words.test.mjs). Where the wallet's own 24
+  were typed in (`made` false, or no entry, as 0.3.7 keeps them) the answer carries `choose` (`wordsToChoose`), and new
+  words are made on request (`upgradewords.ts` `newUpgradeWords`) by the same steps, never the wallet's own; `sets` counts
+  the sets of 24 the user keeps once the answer's words are the wallet's (test/words-choice.test.mjs).
 - `restore.ts`: the accounts a set of words opens (`findAccounts`): by number, until 20 in a row were never used, and by the
   network's whole list of key records, the ones whose fee carries the words' marker first. What is found is added at once
   (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the height of the
