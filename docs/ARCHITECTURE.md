@@ -60,7 +60,8 @@ The popup's methods are one table, `src/popup-methods.ts` (`POPUP_METHODS`, `run
 Wallet or to what the worker does itself (`PopupHost`: the sites told of a lock and a switch, the consents, the
 approvals, the notice of silent servers), with the arguments the method takes and no more. The worker and the dev shim
 (`popup/devshim.ts`, with a host that answers for none of those) run the same table, and the pages' calls are typed by its
-names (test/popup-methods.test.mjs). A new popup method is one entry there; `DAPP_METHODS` stays in the worker.
+names (test/popup-methods.test.mjs). A new popup method is one entry there; `DAPP_METHODS` stays in the worker. Each
+entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of the wallet.
 
 - Queue caps: `MAX_PENDING_GLOBAL` = 32, `MAX_PENDING_PER_ORIGIN` = 5. A request returned to its reservation confirm
   step is re-queued without re-checking them, so a site can sit one above its cap per such request.

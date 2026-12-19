@@ -555,6 +555,8 @@ export class Wallet {
       importOld: (priv) => this.vault.importAccount(priv), addNew: (a, secret) => this.vault.addNewKey(a, secret),
     }) };
   }
+  /** The user saved the private key of `addr`, a random key that no words make (vault.ts savedKey). */
+  savedKey(addr: string): Promise<void> { return this.vault.savedKey(String(addr)); }
   /** Looks for the accounts of words the wallet knows: its own when not named. */
   findAccounts(digest: string | null = this.vault.digest): SearchState {
     if (digest === null) throw new Error("this wallet has no recovery phrase");
