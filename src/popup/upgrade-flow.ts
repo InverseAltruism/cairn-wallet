@@ -2,9 +2,11 @@
 // binds the clicks). Every step is read from the wallet, never remembered by the page, so a closed tab, a lock or a worker
 // that stopped is found where it stands. Design: cairn docs/Plans/97-evidence/upgrade-design.md, section 4.
 import type { KnownWords, OpensRow, UpgradeRow } from "../core/upgradelist.js";
+import type { PopupArgs, PopupMethod } from "../popup-methods.js";
 import { lineOf } from "./sentences.js";
 
-export type Call = (method: string, ...args: unknown[]) => Promise<any>;
+/** The worker's popup methods, as worker-call.ts reaches them. */
+export type Call = <M extends PopupMethod>(method: M, ...args: PopupArgs<M>) => Promise<any>;
 /** The steps in their order; "opens" is the page of what opens what, reached at the end and from Settings. */
 export type Step = "load" | "setup" | "locked" | "accounts" | "words" | "enter" | "run" | "end" | "opens";
 /** An account in a run: waiting for its turn, going, sent, or left with the code of its answer. `unclear`: perhaps sent. */
@@ -17,8 +19,9 @@ export interface FlowState {
   digest: string | null; own: boolean; checked: boolean; words: string | null;
   /** What was wrong with the copy that was entered: the places that differ, or a sentence's name. */
   wrong: number[] | null; error: string | null; busy: boolean;
-  /** The exact fee of each chosen account's record and their sum (Wallet.upgradeFees), read when the copy is asked for. */
-  sum: { each: { addr: string; fee: number }[]; total: number } | null;
+  /** The exact fee of each chosen account's record and their sum (Wallet.upgradeFees), read when the copy is asked for;
+   *  `click` names it in the worker, which keeps the run's words and price with it. */
+  sum: { each: { addr: string; fee: number }[]; total: number; click: string } | null;
   run: RunRow[];
   opens: { rows: OpensRow[]; words: KnownWords[] } | null;
 }
@@ -92,7 +95,7 @@ export class UpgradeFlow {
   }
   /** The step with the exact sum of the chosen accounts' records: the copy is asked there unless the words were entered. */
   private async toSum(): Promise<void> {
-    const sum = await this.call("upgradeFees", this.s.digest, this.chosen.map((r) => r.addr), this.s.fee);
+    const sum = await this.call("upgradeFees", this.s.digest ?? "", this.chosen.map((r) => r.addr), this.s.fee);
     this.set({ step: "enter", sum });
   }
   /** The click on the step with the sum when the words were entered before: the run. */
@@ -115,15 +118,14 @@ export class UpgradeFlow {
     });
   }
   /** One after the other, each tick the network's answer. A refusal of one account does not stop the others; the
-   *  wallet's answer that it has something else now than the screen showed does: the accounts are read again. */
+   *  wallet's answer that it has something else now than the screen showed does: the accounts are read again. Each
+   *  call names the sum the screen showed, nothing more: the words and the price are the worker's (Wallet.upgradeAccount). */
   private async runAll(): Promise<void> {
-    const run: RunRow[] = this.chosen.map((r) => ({ addr: r.addr, label: r.label, at: "next" }));
-    // the click as the screen showed it, which the wallet compares with what it has (upgrade.ts Click)
-    const ok = { digest: this.s.digest, fee: this.s.fee, addrs: run.map((r) => r.addr), total: this.s.sum?.total ?? null };
+    const run: RunRow[] = this.chosen.map((r) => ({ addr: r.addr, label: r.label, at: "next" })), click = this.s.sum?.click ?? "";
     this.set({ step: "run", run });
     for (const row of run) {
       row.at = "going"; this.paint();
-      const r = await this.call("upgradeAccount", row.addr, ok).catch((e: unknown) => ({ ok: false, code: /locked/i.test(String((e as Error)?.message ?? e)) ? "WALLET_LOCKED" : "NO_ANSWER" }));
+      const r = await this.call("upgradeAccount", row.addr, click).catch((e: unknown) => ({ ok: false, code: /locked/i.test(String((e as Error)?.message ?? e)) ? "WALLET_LOCKED" : "NO_ANSWER" }));
       if (r.code === "UPGRADE_CHANGED") { await this.reread(this.s.fee); this.s.error = lineOf("CHANGED"); return; }
       row.at = r.ok ? "sent" : r.code === "SUBMIT_MAYBE_INFLIGHT" || r.code === "NO_ANSWER" ? "unclear" : "not"; // MUTATE_SAYS_SENT
       if (!r.ok) row.code = r.reason ?? r.code;

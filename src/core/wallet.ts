@@ -35,7 +35,7 @@ import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, ty
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
 import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecordlist.js";
-import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Click } from "./upgrade.js";
+import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type Click, type UpgradeRefusal } from "./upgrade.js";
 import { kindOf, netOfBinding, noSuchCase, type AccountKind, type NetView } from "./accountkind.js";
 import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
 import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
@@ -105,13 +105,26 @@ const SET_PRIMARY_EXPIRY_EPOCHS = 100000; // set-primary nset; a long-lived iden
 // (B5d) routes on it. B7e: SINGLE-SOURCED from the vendored cairnx-core (imported above) instead of a local
 // literal, so the wallet, the clearsign/approve popup formatters and the resolver all read the same value.
 
-/** The popup's spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other
- *  method is refused that way. */
-export const HELD_SPENDS: ReadonlySet<string> = new Set(["send", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);
 // So many accounts are read at once for the upgrade's page: each takes a key read of two machines and its coins.
 const ROWS_AT_ONCE = 3;
 /** The price an upgrade is asked to pay: one the network named above the default, else the default. */
 const askedFee = (fee: unknown): number => (typeof fee === "number" && Number.isSafeInteger(fee) && fee > UPGRADE_FEE ? fee : UPGRADE_FEE);
+/** chrome.storage.session key of the upgrade's clicks: each sum the page showed (Wallet.upgradeFees), by its name, where
+ *  a worker that Chrome stopped and started again finds it. */
+const UPGRADE_CLICKS_KEY = "upgradeClicks";
+/** So many shown sums are kept, the newest; a page whose sum newer ones put out is refused (UPGRADE_CHANGED) and reads
+ *  the accounts again. */
+const CLICKS_KEPT = 4;
+/** A sum the page showed: its words, its price, its accounts in the run's order and their total, when it was made, and
+ *  whether a record of it found the click whole. */
+type Shown = Click & { at: number; checked?: true };
+const shownOf = (x: unknown): Shown | null => {
+  const c = x as Partial<Shown> | null, whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+  if (!c || typeof c !== "object" || typeof c.digest !== "string" || !whole(c.fee) || !whole(c.total) || !whole(c.at) || !Array.isArray(c.addrs) || !c.addrs.every((a) => typeof a === "string")) return null;
+  return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at, ...(c.checked === true ? { checked: true as const } : {}) };
+};
+/** A click that names no account: what an unknown or forgotten click counts as, refused for every account. */
+const NO_CLICK: Click = { digest: "", fee: 0, addrs: [], total: 0 };
 
 /** What a list of coins holds, in base units. */
 const freeOf = (utxos: readonly { value?: unknown }[]): number => utxos.reduce((n, u) => n + (Number(u?.value) || 0), 0);
@@ -177,6 +190,9 @@ export class Wallet {
    *  read gave them: the card's display hints, which nothing else reads. */
   private readonly upgradeSeen: UpgradeSeen;
   private coinsSeen: { addr: string; free: number } | null = null;
+  /** The upgrade's clicks where there is no session store (tests, the dev page); one change of them at a time. */
+  private clicksMem: Record<string, Shown> = {};
+  private clickChain: Promise<unknown> = Promise.resolve();
   /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
   keyBinding: (addr: string, rpc: string) => Binding | null | "unknown" = (a, rpc) => this.keyStates.binding(a, this.forkRules.view(rpc).k, rpc);
   /** What the network names for an address, as the binding kept for the signer gives it, with who backs a "no key". */
@@ -207,7 +223,7 @@ export class Wallet {
   private readonly spendHeight: Pick<Spender, "context"> = { context: spendContext(this.hostFor(() => this.rpc), { acceptHeld: true }) };
   // The user's "Send anyway" after HEIGHT_UNCONFIRMED, set only while spendByHeldHeight starts one spend.
   private heldAck = false;
-  /** Starts `run`, a spend method (HELD_SPENDS), with the user's "Send anyway" after HEIGHT_UNCONFIRMED: a spend
+  /** Starts `run`, a spend method (popup-methods.ts HELD_SPENDS), with the user's "Send anyway" after HEIGHT_UNCONFIRMED: a spend
    *  captures its signer before its first await (captureSigner), so the choice reaches that one spend and no other. */
   spendByHeldHeight<T>(run: () => Promise<T>): Promise<T> {
     this.heldAck = true;
@@ -245,6 +261,7 @@ export class Wallet {
       sessionEnding: () => this.hist.clearOtherClocks(),   // another host's clocks kept for the reconcile (history.ts OTHER_CLOCKS_KEY)
       // The next unlock compares the hosts (rule H) and may read the rules again.
       sessionEnded: async () => {
+        await this.inClickTurn(() => this.writeClicks(null)).catch((e: unknown) => console.warn("[wallet] the upgrade's clicks not cleared:", e));
         if (this.session) await patchRuleH(this.ruleHSlot(this.session), (r) => (r?.unlockRan ? { ...r, unlockRan: false } : null));
         try { const g = await this.rulesGate(); if (g?.ran) await this.setRulesGate({ ...g, ran: false }); }
         catch (e) { console.warn("[wallet] the rules read's gate not cleared:", e); }
@@ -630,9 +647,21 @@ export class Wallet {
     const payable = accts.filter((x) => x.holds.old !== null && was.get(x.addr.toLowerCase()) === true && this.upgrades.commitmentOf(x.addr) === null).map((x) => x.addr.toLowerCase()); // MUTATE_CARD_RECORD
     return { offer: payable.length > 0, open: true, payable, records };
   }
-  /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum: the
-   *  price and the marker of the account's new key (recordtag.ts), as the run pays them (upgrade.ts). */
-  upgradeFees(digest: string, addrs: string[], fee: number = UPGRADE_FEE): { each: { addr: string; fee: number }[]; total: number } {
+  /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum, as the
+   *  page shows it before the click; `click` names that sum, the click's words, price and accounts kept in the worker
+   *  for the run (upgradeAccount). */
+  async upgradeFees(digest: string, addrs: string[], fee: number = UPGRADE_FEE): Promise<{ each: { addr: string; fee: number }[]; total: number; click: string }> {
+    const sum = this.feesOf(String(digest), addrs, fee), click = bytesToHex(randomBytes(16));
+    const shown: Shown = { digest: String(digest), fee: askedFee(fee), addrs: sum.each.map((x) => String(x.addr).toLowerCase()), total: sum.total, at: Date.now() };
+    await this.inClickTurn(async () => {
+      const kept = Object.entries(await this.readClicks()).sort(([, a], [, b]) => b.at - a.at).slice(0, CLICKS_KEPT - 1);
+      await this.writeClicks(Object.fromEntries([...kept, [click, shown]]));
+    });
+    return { ...sum, click };
+  }
+  /** The fee of each record and their sum: the price and the marker of the account's new key (recordtag.ts), as the run
+   *  pays them (upgrade.ts). */
+  private feesOf(digest: string, addrs: string[], fee: number): { each: { addr: string; fee: number }[]; total: number } {
     const words = this.vault.wordsOf(String(digest));
     if (words === null) throw new Error("this wallet does not know these words");
     const asked = askedFee(fee), key = tagKeyOf(seedOf(words));
@@ -671,15 +700,48 @@ export class Wallet {
     if (words === null) throw new Error("this wallet does not know these words");
     return words;
   }
-  /** One account of an approved run, whichever is open: `ok` is what the screen showed at the click (upgrade.ts Click),
-   *  refused with UPGRADE_CHANGED, nothing signed, when the wallet has something else now. */
-  async upgradeAccount(addr: string, ok: Click) {
+  /** One account of an approved run, whichever is open: `click` names the sum the page showed (upgradeFees), whose words
+   *  and price every record of the run takes. The first record of a click checks it whole against what the wallet has
+   *  now (upgrade.ts clickRefusal), and the answer is kept with the click; a click refused, unknown or forgotten (a lock)
+   *  is refused for each account with UPGRADE_CHANGED, nothing signed. */
+  async upgradeAccount(addr: string, click: string) {
     const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === addr.toLowerCase());
     if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
-    const ctx = this.captureSigner(a);
-    const changed = await this.upgrades.clickRefusal(ctx.addr, ok, (d, l, f) => this.upgradeFees(d, l, f).total);
-    if (changed) return changed;
-    return this.upgrades.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey }, { digest: String(ok?.digest), fee: Number(ok?.fee) });
+    const ctx = this.captureSigner(a), sum = (d: string, l: string[], f: number) => this.feesOf(d, l, f).total;
+    const ok = await this.clickFor(String(click), ctx.addr.toLowerCase(), sum);
+    if (!ok) return (await this.upgrades.clickRefusal(ctx.addr, NO_CLICK, sum))!;
+    if ("code" in ok) return ok;
+    return this.upgrades.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey }, ok);
+  }
+  /** The approval of the click `name` for the account `addr`: null when no click of that name names it; checked whole at
+   *  its first record, the accounts with a record under way read from the network first, so a worker started since the
+   *  page was drawn judges them as the one that drew it; refused, the click is forgotten. */
+  private clickFor(name: string, addr: string, sum: (digest: string, addrs: string[], fee: number) => number): Promise<Approval | UpgradeRefusal | null> {
+    return this.inClickTurn(async () => {
+      const all = await this.readClicks(), shown = Object.hasOwn(all, name) ? all[name]! : null;
+      if (!shown?.addrs.includes(addr)) return null;
+      if (!shown.checked) { // MUTATE_CHECK_ONCE
+        await Promise.all(shown.addrs.filter((x) => this.upgrades.underWay(x)).map((x) => this.keyStateOf(x, true).catch((e: unknown) => console.warn("[wallet] an account of the click not read:", e)))); // MUTATE_CLICK_FRESH
+        const no = await this.upgrades.clickRefusal(shown.addrs[0]!, shown, sum), { [name]: _was, ...rest } = await this.readClicks();
+        await this.writeClicks(no ? rest : { ...rest, [name]: { ...shown, checked: true } });
+        if (no) return no;
+      }
+      return { digest: shown.digest, fee: shown.fee };
+    });
+  }
+  private inClickTurn<T>(run: () => Promise<T>): Promise<T> {
+    const mine = this.clickChain.then(run, run);
+    this.clickChain = mine.catch(() => undefined);
+    return mine;
+  }
+  private async readClicks(): Promise<Record<string, Shown>> {
+    const raw: unknown = this.session ? await this.session.get(UPGRADE_CLICKS_KEY) : this.clicksMem;
+    return Object.fromEntries(Object.entries(raw && typeof raw === "object" ? raw : {}).flatMap(([k, v]): [string, Shown][] => { const c = shownOf(v); return c ? [[k, c]] : []; }));
+  }
+  /** Keeps `c`; null forgets every click. */
+  private async writeClicks(c: Record<string, Shown> | null): Promise<void> {
+    if (!this.session) { this.clicksMem = c ?? {}; return; }
+    if (c) await this.session.set(UPGRADE_CLICKS_KEY, c); else await this.session.del(UPGRADE_CLICKS_KEY);
   }
   // Timed GET against the CairnX read API. RETURNS the Response and NEVER throws on a non-2xx; every caller
   // discriminates status / parses / catches itself, so each keeps its own fail-soft (display reads) vs

@@ -22,7 +22,7 @@ const bg = src("src/background.ts");
 ok("await ready still sendResponse on init reject",
   /await ready/.test(bg) && /WALLET_UNAVAILABLE/.test(bg) && /failed to initialize/.test(bg));
 ok("openApprovalWindow is single-flight latched", /openingApproval/.test(bg) && /if \(openingApproval\) return openingApproval/.test(bg));
-ok("confirmName is popup-bridged and READ_ONLY", /case "confirmName"/.test(bg) && /"confirmName"/.test(bg));
+ok("confirmName is popup-bridged and READ_ONLY", /\bconfirmName: \(c: PopupContext, name/.test(src("src/popup-methods.ts")) && /READ_ONLY_METHODS = new Set\(\[[^\]]*"confirmName"/.test(bg));
 
 const popup = scriptSource("popup.ts");
 ok("popup has no Wallet value import", !/import\s*\{[^}]*\bWallet\b/.test(popup));
@@ -89,7 +89,8 @@ ok("wallet.ts re-exports explorer (selftest/clearsign keep working)",
 const shim = src("src/popup/devshim.ts");
 ok("devshim throws when chrome.runtime.sendMessage exists",
   /chromeRef\?\.runtime\?\.sendMessage/.test(shim) && /must not load in the extension/.test(shim));
-ok("devshim forwards removeAccount password (args[1])", /removeAccount\(args\[0\], args\[1\]\)/.test(shim));
-ok("devshim forwards send expectSigner (args[3]) and the name for the history row (args[4])", /w\.send\(args\[0\], args\[1\], args\[2\], args\[3\], args\[4\]\)/.test(shim));
+// What the shim forwards (the remove-account password, send's expectSigner and name) is the worker's table, whose routing
+// test/popup-methods.test.mjs (2) holds argument by argument.
+ok("devshim runs the worker's table (popup-methods.ts)", /import \{ runPopupMethod, type PopupContext \} from "\.\.\/popup-methods\.js"/.test(shim));
 
 done("wallet-0270-hygiene");

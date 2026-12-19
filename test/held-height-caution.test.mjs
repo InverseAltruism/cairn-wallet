@@ -18,7 +18,7 @@ import { mkCoin, txReply } from "./_coin.js";
 import { DEFAULT_RPC } from "../src/core/sources.js";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { HELD_SPENDS } from "../src/core/wallet.ts";
+import { HELD_SPENDS } from "../src/popup-methods.ts";
 
 const { check, done } = checker("a spend by a held height below the upgrade waits for \"Send anyway\":");
 const tick = () => new Promise((r) => setTimeout(r, 0));

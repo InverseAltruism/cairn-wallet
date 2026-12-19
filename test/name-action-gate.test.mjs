@@ -1,7 +1,7 @@
 // The wallet's own renew and set primary re-read the name at the sign (src/core/namegate.ts via wallet.ts), so a
 // review primed while the name was the user's cannot pay a fee the resolver ignores after the name turned pending,
 // lapsed, unregistered or someone else's. Drives the real popup.ts (fake DOM) through a bridge that dispatches the
-// name methods to a real Wallet exactly as background.ts runPopupMethod does; fetch answers the node and the trade API.
+// name methods to a real Wallet exactly as the worker's table does (popup-methods.ts); fetch answers the node and the trade API.
 // The name service flips between Review and Confirm, which is the window the popup review leaves open.
 // RED-FIRST: drop the two `if (refusal) throw` lines in wallet.ts and the refusal cases sign (submits grow). Dropping
 // readNameForAct's other server or its records fails the renewal on the other server's record or the set primary on
@@ -55,7 +55,7 @@ globalThis.fetch = async (url, init) => {
   return txReply(u, coins) ?? { ok: false, status: 404, json: async () => ({}) };
 };
 
-// background.ts runPopupMethod: cairnxNameRenew(args[0], args[1], args[2], args[3]), cairnxSetPrimary(args[0], args[1]).
+// popup-methods.ts: cairnxNameRenew(args[0], args[1], args[2], args[3]), cairnxSetPrimary(args[0], args[1]).
 installBridge({
   status: () => w.status(),
   balance: () => ({ confirmed: 1_000_00000000, utxos: [] }),

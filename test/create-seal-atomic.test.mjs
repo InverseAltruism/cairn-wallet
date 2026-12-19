@@ -6,7 +6,7 @@
 // store write after a good seal.
 //   RED-FIRST: restore the `this.accts = [a]` assignment before `await this.sealFresh(...)` in create()
 //   (the 0.2.73 shape) and case (1) fails: status() reads unlocked with an address and no vault.
-//   PAIRED HONEST PATH: (4) the production call shapes (background runPopupMethod passes create(pw),
+//   PAIRED HONEST PATH: (4) the production call shapes (the popup's table passes create(pw),
 //   restore(phrase, pw), import(priv, pw)) with a valid password unlock, store the vault, and the stored
 //   vault reopens to the same address after lock and unlock.
 //

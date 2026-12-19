@@ -17,8 +17,10 @@ import { deriveAccount, fromPriv, seedOf } from "../../src/core/account.ts";
 import { tagKeyOf, tagOf } from "../../src/core/recordtag.ts";
 
 export const FIXED_WORDS = entropyToMnemonic(new Uint8Array(32).fill(0x5c), wordlist);
-/** The addresses of test/upgrade.test.mjs: the test phrase's first account and the imported key 0x42... */
-export const ADDRS = [deriveAccount(PHRASE, 0).addr.toLowerCase(), fromPriv("0x" + "42".repeat(32)).addr.toLowerCase()];
+/** The addresses whose later generations a search tries: the test phrase's first account and the imported key 0x42...
+ *  (test/upgrade.test.mjs), and 0x43..., the account upgraded in another wallet of test/helpers/upgradeworld.mjs, which
+ *  every state read of the page's tests searches. */
+export const ADDRS = [deriveAccount(PHRASE, 0).addr.toLowerCase(), fromPriv("0x" + "42".repeat(32)).addr.toLowerCase(), fromPriv("0x" + "43".repeat(32)).addr.toLowerCase()];
 export const PHRASES = [FIXED_WORDS, PHRASE];
 export const FIXTURE = new URL("../fixtures/upgrade-pubs.json", import.meta.url);
 const name = (words, addr, generation) => `${digestOf(words)} ${addr.toLowerCase()} ${generation}`;
