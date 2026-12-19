@@ -11,7 +11,7 @@ import { chooseDensity, reservesFor } from "./approve-density.js";
 import { tokenMs } from "./motion.js";
 import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceHtml, sentenceOutcome, thrownCopy } from "./popup-outcome.js";
 import { APPROVE_REARM } from "../approve-window.js";
-import { balanceNoteKey, sentenceOf, viaText, HELD_BUTTONS, REVEAL_ANYWAY } from "./sentences.js";
+import { balanceNoteKey, sentenceOf, unspendableKey, viaText, HELD_BUTTONS, REVEAL_ANYWAY, type Unspendable } from "./sentences.js";
 /** The background's tipVia (wallet.ts). */
 type TipVia = { tip: number | null; via: string | null };
 import { netFetch } from "../core/net.js";
@@ -67,7 +67,8 @@ let current: any = null;
 // `nameAck`: the name record's verdict is a caution to acknowledge (namegate.ts `ackable`); Approve reads "Sign anyway".
 // `sealCaution`: the worker returned SEAL_UNPROVEN for this reveal; the window shows [Q5] and "Reveal anyway".
 // `heldCaution`: the worker returned HEIGHT_UNCONFIRMED for this spend; the window shows [SIGN_HELD] and "Send anyway".
-const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true; heldCaution?: true }>();
+// `away`: the account on screen is one this wallet cannot sign for now (fillAway).
+const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; away?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true; heldCaution?: true }>();
 const rs = (id: string) => { let v = reviewState.get(id); if (!v) { v = {}; reviewState.set(id, v); } return v; };
 let renderedId: string | null = null; // only rebuild the request view when the request changes
 // The request whose "could not show" card (render's catch) is the request view now, or null. It describes the screen,
@@ -193,8 +194,9 @@ async function render() {
     // address-poisoning and first-time-recipient warnings silently ABSENT and the token debit quote an
     // empty box. Reset them exactly HERE, where the rebuild happens, and nowhere else: resetting on the
     // 1.2s tick would refetch balance and history twice a second per open approval window.
-    balForId = warnForId = tokenSimForId = revealForId = fillViewForId = profileForId = null;
+    balForId = warnForId = tokenSimForId = revealForId = fillViewForId = profileForId = awayForId = null;
     rs(current.id).balShort = false;   // re-derived by the fillBalance below, which this rebuild re-runs
+    rs(current.id).away = false;       // and by fillAway
     $("ap-signer").innerHTML = `<span>Signing as</span>${acct ? `<b title="${escapeHtml(acct.label)}">${escapeHtml(acct.label)}</b>` : ""}<code class="addr">${groupedAddr(String(st.addr || ""))}</code>`;
     $("req").innerHTML = `${prior}${queued}<div class="req">${describe(current, Number.isSafeInteger(st.pqHeight) ? st.pqHeight : null)}</div>${connectNote}`;
     unpaintableShown = null;   // a retry that paints is an ordinary paint: armButtons below arms Approve as usual
@@ -213,6 +215,7 @@ async function render() {
     tokenPainted = fillTokenSim(current);   // 0.2.71: Approve waits for the token preview of THIS request
     armButtons();         // briefly disable Approve/Reject so a stale click can't land on a freshly-swapped request
     fillBalance(current);
+    fillAway(current, String(st.addr || ""), String(acct?.label ?? ""));
     fillRevealPreview(current); // M14: which secret a revealClaim makes public (local sealedClaims read)
     fillFillView(current);      // a CSD-paid fill: the listing and the asset it gives (display only)
     fillProfileDrop(current, String(st.tradeApi || ""));   // an nprofile: the current keys it removes (display only)
@@ -356,7 +359,7 @@ function applyNfin(id: string, g: NameVerdict) {
   const btn = $("btn-approve") as HTMLButtonElement;
   // render() sets renderedId only to current.id (or null), so here current is the request `id`.
   if (g.block) btn.disabled = true;
-  else if (approveArmedGen === paintGen) btn.disabled = tokenNotReady(current) || !!rs(id).balShort;
+  else if (approveArmedGen === paintGen) btn.disabled = tokenNotReady(current) || !!rs(id).balShort || !!rs(id).away;
 }
 // Called on every poll tick for the request at the head of the queue. Reads the tip at most once per
 // NFIN_REFRESH_MS and refetches the reservation only when the tip moved (resolver state changes per block).
@@ -554,6 +557,23 @@ async function fillBalance(r: any) {
     if (el) el.textContent = "unavailable";
   }
 }
+// A request the signer would refuse for the account on screen (sentences.ts unspendableKey: upgraded elsewhere from H,
+// or a new key only that the network names no key for) says so before the click, at the top, and keeps Approve down;
+// Reject stays. The methods that sign with the account's key; a reveal signs nothing, a sign-in is the site's to judge.
+// A read that does not answer in time leaves the request as it was: the signer still refuses with nothing signed.
+const SIGNS = new Set(["send", "propose", "attest", "sealClaim", "fillOffer"]);
+let awayForId: string | null = null;
+async function fillAway(r: any, addr: string, label: string) {
+  if (!SIGNS.has(String(r.method)) || awayForId === r.id) return; awayForId = r.id;
+  const gen = paintGen;
+  const e = await bounded(call("keysElsewhere", false)) as Unspendable | null;
+  if (gen !== paintGen || renderedId !== r.id) return;
+  const key = unspendableKey(e, addr); // MUTATE_APPROVE_AWAY
+  if (!key) return;
+  rs(r.id).away = true;
+  ($("btn-approve") as HTMLButtonElement).disabled = true;
+  $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "danger", html: sentenceHtml(sentenceOf(key, undefined, { name: label })) }));
+}
 // What a fill card measures the offer's expiry against: the served tip (null when the read gave no height) and
 // chainbound.ts lowestChainHeight of the stored floor, the height the preflight never goes below. clearsign.ts
 // offerExpiryLine counts from the tip only when it is at or above the bound.
@@ -656,7 +676,7 @@ function armButtons() {
   Promise.all([base, Promise.resolve(tokenPainted).catch(() => { /* a failed preview is not "ready", so tokenNotReady keeps Approve disabled; Reject re-enables */ })]).then(() => {
     if (seq !== armSeq || current?.id !== armedId || armedGen !== paintGen) return;   // superseded: the latest arm re-enables
     approveArmedGen = armedGen;
-    ($("btn-approve") as HTMLButtonElement).disabled = nfinBlocked || tokenNotReady(current) || !!rs(armedId!).balShort || unpaintableShown === armedId; ($("btn-reject") as HTMLButtonElement).disabled = false;
+    ($("btn-approve") as HTMLButtonElement).disabled = nfinBlocked || tokenNotReady(current) || !!rs(armedId!).balShort || !!rs(armedId!).away || unpaintableShown === armedId; ($("btn-reject") as HTMLButtonElement).disabled = false;
   });
 }
 async function resolve(approve: boolean) {
@@ -677,6 +697,7 @@ async function resolve(approve: boolean) {
   if (approve && tokenNotReady(current)) { msg("The token amount is not shown yet. Wait for it or reject.", "err"); return; }
   if (approve && rs(id).balShort) { msg("Your spendable balance does not cover this request. Reject it and retry once your pending transaction is mined.", "err"); return; }
   if (approve && unpaintableShown === id) return;
+  if (approve && rs(id).away) return;
   // An nfinalize approval first awaits the finalize-window verdict (bounded: ≤6s fetch + 2.5s tip, plus one
   // 2.5s tip read when the verdict is older than NFIN_CLICK_MAX_AGE_MS), then acts on the latest one recorded.
   // A blocking verdict REFUSES without consuming the request (Reject stays available); a warn-only

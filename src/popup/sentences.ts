@@ -391,6 +391,18 @@ export function maxRefusedText(r: { code?: unknown; reason?: unknown; error?: un
   return `Max is not available: ${String(r?.error ?? "the coins could not be read")}`;
 }
 
+/** What the wallet last read of the accounts it cannot spend (Wallet.keysElsewhere). */
+export type Unspendable = { accounts: readonly { addr: string }[]; unnamed: readonly string[]; now: boolean };
+/** The line for an account this wallet cannot spend now, for Send's Max and the approval window, null for one it can:
+ *  upgraded elsewhere once the upgrade's height is reached (below it the old key still spends), or with a new key only
+ *  that the network names no key for. The signer refuses both the same way. */
+export function unspendableKey(e: Unspendable | null | undefined, addr: string): "KEY_ELSEWHERE_NOW" | "KEY_NOT_NAMED_RECEIVE" | null {
+  const a = String(addr).toLowerCase();
+  if (!e || !a) return null;
+  if (e.now && e.accounts.some((x) => String(x.addr).toLowerCase() === a)) return "KEY_ELSEWHERE_NOW"; // MUTATE_AWAY_BEFORE_H
+  return e.unnamed.some((x) => String(x).toLowerCase() === a) ? "KEY_NOT_NAMED_RECEIVE" : null;
+}
+
 /** A send review's name line, by the copy sheet's tags. A11_SOLE (a source listed records the chain refutes, and fewer
  *  than two sources' records were all proven) and A13_LOW (fewer than NAME_SAFE_DEPTH confirmations) keep their own
  *  texts until the sheet's words are signed. */
