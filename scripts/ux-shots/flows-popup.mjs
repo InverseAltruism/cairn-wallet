@@ -1,6 +1,11 @@
 // The popup's flows (popup.html and its popup-*.ts modules), each over a fresh world, each state reached by clicks a
 // person makes; the world's switches stand in for the network's answers.
-import { freshWorld, via, PW } from "./world.mjs";
+import { freshWorld, via, wallet, PW } from "./world.mjs";
+import { fakeIdbFactory } from "../../test/helpers/fakeidb.mjs";
+import { KeyCopies } from "../../src/core/keycopies.ts";
+import { strictStore } from "../../src/core/strictstore.ts";
+import { Wallet } from "../../src/core/wallet.ts";
+import { memoryStore } from "../../src/core/storage.ts";
 
 const RCPT = "0x" + "31".repeat(20);
 export const loaded = async (page) => {
@@ -79,8 +84,15 @@ async function onboarding(walk) {
   await page.fill("#restore-phrase", "legal winner thank year wave sausage worth useful legal winner thank yellow");
   await page.fill("#restore-pw", PW);
   await page.click("#btn-restore");
+  await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
+  await walk.shot(page, "onboarding", "11-restore-search", "12 words restored: the page of the search for their accounts");
+  await page.waitForFunction(() => !/^Looking/.test(document.getElementById("found-line")?.textContent ?? ""), null, { timeout: 60_000 });
+  await walk.shot(page, "onboarding", "12-restore-found", "the search's end: what it found, what words cannot find (this world's explorer answers no address)");
+  await page.click("#btn-found-enter");
+  await walk.shot(page, "onboarding", "13-restore-enter", "[Enter older words or a private key]: the field", { end: true });
+  await page.click("#btn-found-done");
   await loaded(page);
-  await walk.shot(page, "onboarding", "11-restored", "12 words restored: the main screen and its message");
+  await walk.shot(page, "onboarding", "14-restored", "[Continue]: the main screen");
   await walk.close(); await via("reset");
   ({ page } = await walk.open("popup"));
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 20_000 });
@@ -89,7 +101,33 @@ async function onboarding(walk) {
   await page.fill("#import-pw", PW);
   await page.click("#btn-import");
   await loaded(page);
-  await walk.shot(page, "onboarding", "12-imported", "a private key imported: the main screen and its message");
+  await walk.shot(page, "onboarding", "15-imported", "a private key imported: the main screen and its message");
+  // a new private key alone, which no list names: its address is asked and nothing is made
+  await walk.close(); await via("reset");
+  ({ page } = await walk.open("popup"));
+  await page.waitForSelector("#view-setup:not([hidden])", { timeout: 20_000 });
+  await page.click(".alt-path:nth-of-type(2) summary");
+  await page.fill("#import-key", "5a".repeat(48));
+  await page.fill("#import-pw", PW);
+  await page.click("#btn-import");
+  await page.waitForFunction(() => (document.getElementById("import-line")?.textContent ?? "") !== "", null, { timeout: 20_000 });
+  await walk.shot(page, "onboarding", "16-import-ask-address", "a new private key alone that no list names: the address is asked", { end: true });
+  // the new keys of an earlier wallet, its vault gone: a forced store that lists its names, as IndexedDB's does
+  await walk.close(); await via("reset");
+  const copies = wallet.vault.copies, strict = strictStore(fakeIdbFactory()), gone = new Wallet(memoryStore());
+  try {
+    wallet.vault.copies = new KeyCopies(strict, wallet.vault.store); gone.vault.copies = new KeyCopies(strict, gone.vault.store);
+    await gone.importKey("0x" + "4c".repeat(32), PW); await gone.vault.addNewKey("0x" + "c0".repeat(20), "ab".repeat(48), "Cold");
+    ({ page } = await walk.open("popup"));
+    await page.waitForSelector("#earlier:not([hidden])", { timeout: 20_000 });
+    await walk.shot(page, "onboarding", "17-earlier", "a new installation that still holds an earlier wallet's new keys: the line");
+    await page.fill("#earlier-pw", PW);
+    await page.click("#btn-earlier");
+    await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
+    await walk.shot(page, "onboarding", "18-earlier-back", "its password: what came back, and the account it cannot bring back");
+    await page.click("#btn-found-done");
+    await loaded(page);
+  } finally { await walk.close(); wallet.vault.copies = copies; }
 }
 
 async function lock(walk) {
