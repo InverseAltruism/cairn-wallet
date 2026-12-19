@@ -122,7 +122,7 @@ export function kindOf(i: KindInput): KindAnswer {
       return answer({ state: "claimed" }, sign); // MUTATE_KIND_CLAIMED
     }
     const sign: SignWith = { by: "new", commitment, from: has }, under: AccountKind = { state: i.old ? "upgrading" : "newOnly" };
-    if (own?.commitment === commitment && own.mined !== undefined) return answer({ state: "confirmed", height: own.mined }, sign);
+    if (own?.commitment === commitment && own.mined !== undefined) return answer({ state: "confirmed", height: own.mined }, sign); // MUTATE_KEPT_BY_KEY
     const tip = i.headers?.tip ?? null;
     // The headers prove that a transaction of this txid was mined, not that it is the record: it is when this wallet sent
     // it, or when two machines (or a node on this computer) name it.

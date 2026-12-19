@@ -12,8 +12,8 @@
 //   (6) "no key" carries who says it: from one machine alone it is not final for what is shown (a new key only reads
 //       "unread", not "unnamed"; a kept confirmation stands), while what signs is as for any "no key".
 //   (4) the wallet's own record is signed by the old key whatever is named, and by nothing without one.
-// Mutations (each red): deciding by the record's txid (own.txid in place of the commitment) or by a waiting record
-// before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1; MUTATE_KIND_RECORD_OLD_KEY -> 4;
+// Mutations (each red): deciding by the record's txid (own.txid in place of the commitment, MUTATE_KEPT_BY_KEY) or by a
+// waiting record before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1; MUTATE_KIND_RECORD_OLD_KEY -> 4;
 // MUTATE_KIND_NEWONLY_KEPT -> 2; MUTATE_KIND_CLAIMED -> 2, 3, 5; MUTATE_CLAIM_PROVEN -> 5; MUTATE_NONE_BY_ONE -> 6.
 // Run: npx tsx test/accountkind.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
@@ -65,6 +65,7 @@ for (const [what, own] of [["sent", { commitment: B, txid: TB, expired: false }]
   const two = k({ ...holdsB, own, net: named(A, "two"), waiting: [{ commitment: B, txid: TB }] }), one = k({ ...holdsB, own, net: named(A, "one") });
   check(`(3) holding the second key, its record ${what}: two machines elsewhere (${text(two)}), one not checked (${text(one)}), never upgrading, confirmed or the ring`, two.kind.state === "elsewhere" && !two.upgraded && text(one) === "claimed / old");
 }
+check("(3) the kept confirmation is of the key, not of a transaction: the network names the same key in another transaction, not yet deep: confirmed at the kept height", text(k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: false }, net: named(A, "two", TIP - 1, c("3c")) })) === "confirmed / new / ring" && k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: false }, net: named(A, "two", TIP - 1, c("3c")) }).kind.height === TIP - 20);
 check("(3) honest: holding the first key, its record kept and at depth: confirmed with the ring", text(k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: false }, net: named(A) })) === "confirmed / new / ring");
 // (4)
 check("(4) the wallet's own record: the old key, whatever is named", k({ record: true, net: named(A) }).signWith.by === "old" && k({ record: true, net: named(B) }).signWith.by === "old");
