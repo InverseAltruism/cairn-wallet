@@ -27,7 +27,7 @@ export const UPGRADE_DEPTH = 6;
  *  headers.
  *  other: a record of a key this wallet does not make waits for the address.
  *  elsewhere: two machines, or a node on this computer, name a key this wallet does not make.
- *  claimed: one machine alone names a key this wallet does not make, and the wallet's own headers, where asked, show its
+ *  claimed: one machine alone names a key this wallet does not make, and the wallet's own headers reach and show its
  *  record where it is said to be: not checked; the old key signs and the node decides.
  *  unnamed: no old key is here, and the network names no key for the address.
  *  unread: it cannot be said now (`why`: the headers or the next block are not at H; H or K are not settled among the
@@ -112,13 +112,13 @@ export function kindOf(i: KindInput): KindAnswer {
       const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE"), sign = i.old ? OLD : lost, tip = i.headers?.tip ?? null;
       if (keyed.by !== "one") return answer({ state: "elsewhere" }, lost); // MUTATE_KIND_ELSEWHERE_ONE
       // One machine alone names a key the wallet does not make: a claim, not checked. The old key signs and the node
-      // decides, and this wallet's own record, kept confirmed, sent, unclear or expired, does not stand against it. Where
-      // the answer gives the record's block and the wallet's headers reach it, they are asked: a record they do not show
-      // there is no claim ("disputed" beside this wallet's own record).
-      if (txid !== null && height !== null && tip !== null && tip >= height) {
-        if (i.proven === undefined) return answer({ state: "claimed" }, sign, { txid, height });
-        if (!i.proven) return answer({ state: "unread", why: since ? "disputed" : "no-answer" }, sign); // MUTATE_CLAIM_PROVEN
-      }
+      // decides, and this wallet's own record, kept confirmed, sent, unclear or expired, does not stand against it. It is
+      // a claim only where the wallet's headers reach the record's block and show it there; else it is not read
+      // ("disputed" beside this wallet's own record).
+      const unread: AccountKind = { state: "unread", why: since ? "disputed" : "no-answer" };
+      if (txid === null || height === null || tip === null || tip < height) return answer(unread, sign); // MUTATE_CLAIM_REACHED
+      if (i.proven === undefined) return answer({ state: "claimed" }, sign, { txid, height });
+      if (!i.proven) return answer(unread, sign); // MUTATE_CLAIM_PROVEN
       return answer({ state: "claimed" }, sign); // MUTATE_KIND_CLAIMED
     }
     const sign: SignWith = { by: "new", commitment, from: has }, under: AccountKind = { state: i.old ? "upgrading" : "newOnly" };

@@ -7,9 +7,10 @@
 //       "elsewhere" with two machines and "claimed" with one, never "upgrading", "confirmed" or the ring; a wallet that
 //       holds the first key reads confirmed at depth.
 //   (4) the wallet's own record is signed by the old key whatever is named, and by nothing without one.
-//   (5) one machine alone names another key: "claimed", the old key signs; the wallet's headers are asked of the record
-//       where they reach its block, and a record they do not show there is no claim ("unread", "disputed" beside this
-//       wallet's own record); a dispute (a second machine disagrees) is no claim; two machines agree: "elsewhere".
+//   (5) one machine alone names another key: "claimed", the old key signs, only where the wallet's headers reach the
+//       record's block and show it there; a record they do not reach or do not show is no claim ("unread", "disputed"
+//       beside this wallet's own record); a dispute (a second machine disagrees) is no claim; two machines agree:
+//       "elsewhere".
 //   (6) "no key" carries who says it: from one machine alone it is not final for what is shown (a new key only reads
 //       "unread", not "unnamed"; a kept confirmation stands), while what signs is as for any "no key".
 //   (7) a named edge, kept by decision (the rule "this wallet's own txid, or two machines"): this wallet's own record mined
@@ -21,8 +22,8 @@
 // Mutations (each red): deciding by the record's txid (own.txid in place of the commitment, MUTATE_KEPT_BY_KEY) or by a
 // waiting record before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1;
 // MUTATE_KIND_RECORD_OLD_KEY -> 4; MUTATE_KIND_NEWONLY_KEPT -> 2; MUTATE_KIND_CLAIMED -> 2, 3, 5; MUTATE_CLAIM_PROVEN -> 5;
-// MUTATE_NONE_BY_ONE -> 6; MUTATE_ONE_SAYS_DONE dropped for this wallet's own txid -> 7, the own record's key not
-// compared -> 7.
+// MUTATE_CLAIM_REACHED -> 5; MUTATE_NONE_BY_ONE -> 6; MUTATE_ONE_SAYS_DONE dropped for this wallet's own txid -> 7, the
+// own record's key not compared -> 7.
 // Run: npx tsx test/accountkind.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { UPGRADE_DEPTH, kindOf } from "../src/core/accountkind.ts";
@@ -84,7 +85,10 @@ check("(5) one machine, the headers show its record: claimed, the old key signs,
 const asks = claim({ proven: undefined });
 check("(5) the headers' proof not asked yet: claimed, and the answer asks it of that record", text(asks) === "claimed / old" && asks.prove?.txid === TB && asks.prove.height === TIP - 20);
 check("(5) the headers do not show the record where it is said to be: no claim", text(claim({ proven: false })) === "unread no-answer / old" && text(claim({ proven: false, own: { commitment: A, txid: TA, expired: false } })) === "unread disputed / old");
-check("(5) the headers do not reach its block, or the answer gives none: claimed, nothing asked", [claim({ proven: undefined, headers: { tip: TIP - 30, h: H } }), claim({ proven: undefined, net: named(B, "one", null, null) })].every((a) => text(a) === "claimed / old" && a.prove === null));
+const unreached = [claim({ proven: undefined, headers: { tip: TIP - 30, h: H } }), claim({ proven: undefined, headers: { tip: null, h: H } }), claim({ proven: undefined, net: named(B, "one", null, null) })];
+check("(5) the headers do not reach its block, or the answer gives none: no claim, nothing asked, the old key signs", unreached.every((a) => text(a) === "unread no-answer / old" && a.prove === null));
+check("(5) the same beside this wallet's own record: disputed", text(claim({ proven: undefined, headers: { tip: TIP - 30, h: H }, own: { commitment: A, txid: TA, expired: false } })) === "unread disputed / old");
+check("(5) honest: the headers reach the block exactly: the proof is asked, and claimed", claim({ proven: undefined, headers: { tip: TIP - 20, h: H } }).prove?.height === TIP - 20 && text(claim({ headers: { tip: TIP - 20, h: H } })) === "claimed / old");
 check("(5) a second machine disagrees (a dispute): no claim", text(k({ net: { key: "unread", why: "disputed" } })) === "unread disputed / old");
 check("(5) two machines agree: elsewhere", text(claim({ net: named(B, "two") })) === "elsewhere / KEY_NOT_FOUND");
 // (6)

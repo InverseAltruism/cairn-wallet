@@ -252,8 +252,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   that one machine alone names and the wallet does not make is not "elsewhere" but `claimed`: the old key signs and the
   node decides, the run signs nothing (`UPGRADE_UNREAD`), and one soft line stands under the balance and in Reveal key
   (`Wallet.keysElsewhere` `claimed`, `Wallet.showKeys` `claimed`, both from the open account's kind as the list reads
-  it); where the answer gives the record's block and the wallet's headers reach it they are asked, and a record they do
-  not show there is no claim, nor is a dispute; neither a kept confirmation nor this wallet's own record waiting stands
+  it); it is a claim only where the answer gives the record's block, the wallet's headers reach it and show the record
+  there (`unread` otherwise, `disputed` beside this wallet's own record), and a dispute is no claim; neither a kept confirmation nor this wallet's own record waiting stands
   against it. "No key" carries who says it as a named key does: from one machine alone it is not final for what is
   shown (an account with a new key only reads `unread`, not `unnamed`; a kept confirmation stands), while what signs
   and whether a run signs are as for any "no key". A kept confirmation stands while
