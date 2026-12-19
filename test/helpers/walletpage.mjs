@@ -66,13 +66,17 @@ function installRuntime(answers) {
 /** Opens `page` ("popup", "approve" or "upgrade") in a fresh context; returns { page, ctx, errors }. `wallet`, a real
  *  Wallet of this process, answers in place of the fixed map; `worker`, the real worker's popup channel
  *  (helpers/bgworker.mjs `ask`), answers through the worker's own routing; `hash` is the page's. `init` runs in the page before
- *  any of its scripts, after the scripted runtime, with `initArg`. */
-export async function openWalletPage(browser, which, answers, { viewport, colorScheme = "light", deviceScaleFactor = 1, reducedMotion, init, initArg, locale, timezoneId, wallet, worker, hash = "" } = {}) {
-  await bundle(which);
+ *  any of its scripts, after the scripted runtime, with `initArg`. `serve`, given, is asked first for every request of
+ *  the context (scripts/ux-shots.mjs: the packed build and a fixture network): the options of `route.fulfill`, or null
+ *  to leave the request to the routing below. */
+export async function openWalletPage(browser, which, answers, { viewport, colorScheme = "light", deviceScaleFactor = 1, reducedMotion, init, initArg, locale, timezoneId, wallet, worker, hash = "", serve } = {}) {
+  if (!serve) await bundle(which);
   const ctx = await browser.newContext({ viewport, colorScheme, deviceScaleFactor, locale, timezoneId, ...(reducedMotion ? { reducedMotion } : {}) });
   // Each page's own entry is served, so a page the opened one links to (the popup's link to the upgrade's page) opens
   // in the same context, with the same worker.
   await ctx.route("**/*", async (route) => {
+    const own = serve ? await serve(route.request()) : null;
+    if (own) return route.fulfill(own);
     const url = new URL(route.request().url());
     if (url.origin !== ORIGIN) return route.abort();
     const entry = /^\/(popup|approve|upgrade)\.js$/.exec(url.pathname)?.[1];

@@ -37,8 +37,9 @@ npm run package               # deterministic zips + sha256
   adopt it when touched.
 - The in-Chrome tests (`test/*-chrome.test.mjs`) print SKIP without `PLAYWRIGHT_CORE` and `PLAYWRIGHT_CHROMIUM` (a
   full Chromium); `CAIRN_E2E_REQUIRED=1` turns a SKIP into a failure, and CI sets it.
-- `node scripts/ux-shots.mjs` is the headless UI walk. `tsx scripts/live-e2e.ts` is maintainer-only: it spends about
-  0.03 CSD of real mainnet funds.
+- `node scripts/ux-shots.mjs` (after the build) pictures every screen of every flow in both themes, offline, behind
+  the real worker; what it walks and checks: `docs/TESTING.md`. `tsx scripts/live-e2e.ts` is maintainer-only: it
+  spends about 0.03 CSD of real mainnet funds.
 - CI (`.github/workflows/ci.yml`) runs typecheck, lint, check:dashes-paths, the suite with its in-Chrome tests
   required, the build, verify:vendor and a gitleaks `secrets` job. The runner, the helpers, what the main test files
   cover and the CI pins: `docs/TESTING.md`.

@@ -131,7 +131,23 @@ makes of a body that fails, `spv-page-cut-chrome` for a header page cut half way
 
 Not part of `npm test`:
 
-- `node scripts/ux-shots.mjs`: the UI harness (a headless walk with zero-page-error and element-ID assertions).
+- `node scripts/ux-shots.mjs` (after `npm run build`): the screens of every flow for review. It opens the packed
+  build's pages (`dist/`: the popup, the upgrade's page, the approval window, help-server.html) in headless Chromium
+  through `openWalletPage`'s `serve` option, each behind the real worker in its own process (`helpers/bgworker.mjs`)
+  over a fixture network served there (`scripts/ux-shots/world.mjs`, on `helpers/upgradeworld.mjs`: a tip past H,
+  every kind of account, coins and none, a payment waiting, a refused submit, a raised price). It walks each flow
+  three times: light and dark as the wallet's theme control stores them, and the system's theme under reduced motion.
+  It writes `<flow>/<state>.<theme>.png`, strips of what moves (`<flow>/<state>.motion-<n>.<theme>.png`, frames at
+  fixed times after the trigger), `index.html` (each flow a section, each state a row with its pictures and how it was
+  reached; it loads only its own files), `motion.json` (the animations and durations `document.getAnimations()` held
+  after each trigger) and `states.json` (each state, how it was reached, and the states not reached with why) to
+  `SHOTS_DIR` (default: a folder under the OS temp directory); `SHOTS_FLOWS` and `SHOTS_THEMES` name the flows and the
+  walks to run. It fails on a page error, a console error, a failed request, an element id `popup.ts` or `approve.ts`
+  reads that its page lacks (`scripts/popup-ids.mjs`), an animation running under reduced motion, or a request that
+  left the process (the real fetch is replaced before the worker loads, TCP sockets are counted, and no host resolves
+  in the browser). It prints the pictures per flow, the requests the fixture answered and refused, and the states it
+  could not reach with their reasons. Needs `PLAYWRIGHT_CORE` and `PLAYWRIGHT_CHROMIUM` as the in-Chrome tests do. One
+  Chromium.
 - `tsx scripts/live-e2e.ts`: live mainnet E2E, maintainer-only: it spends about 0.03 CSD of real funds.
 
 ## CI

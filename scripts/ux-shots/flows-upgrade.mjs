@@ -1,0 +1,118 @@
+// The upgrade's page (upgrade.html: upgrade-flow.ts's steps drawn by upgrade-view.ts) and what the popup shows of an
+// upgrade under way and confirmed, as test/upgrade-page-chrome.test.mjs and upgrade-popup-chrome.test.mjs reach them.
+import { generateMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english";
+import { lineOf } from "../../src/popup/sentences.ts";
+import { commitmentOf, keyOfPhrase } from "../../src/core/newkeys.ts";
+import { freshWorld, via, wallet, PW } from "./world.mjs";
+import { later, loaded, press, toHome } from "./flows-popup.mjs";
+import { POPUP } from "./shooter.mjs";
+
+const on = (page, text) => page.waitForFunction((t) => document.querySelector("#u h1")?.textContent.includes(t), text, { timeout: 60_000 });
+const act = (page, name) => page.click(`[data-act="${name}"]`);
+const unlock = async (page) => { if (await page.$("#u-pw")) { await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); } };
+
+async function page_(walk) {
+  const w = await freshWorld();
+  await via("lock");
+  const { page } = await walk.open("upgrade");
+  await on(page, "Unlock");
+  await walk.shot(page, "upgrade-page", "01-locked", "upgrade.html with the wallet locked", { full: true });
+  await page.fill("#u-pw", "wrong"); await page.keyboard.press("Enter"); await page.waitForSelector(".u-err");
+  await walk.shot(page, "upgrade-page", "02-wrong-password", "a wrong password", { full: true });
+  await page.fill("#u-pw", PW); await page.keyboard.press("Enter");
+  await on(page, "Choose your accounts");
+  await walk.shot(page, "upgrade-page", "03-accounts", "unlocked: every account with what it can do, the ready ones ticked", { full: true });
+  await page.click('.u-row:has-text("Shop")');
+  await walk.shot(page, "upgrade-page", "04-accounts-one-unticked", "Shop unticked: the sum for what is ticked", { full: true });
+  await walk.strip(page, "upgrade-page", "05-words", "[Continue]: the 24 new words come into focus", () => act(page, "words"), { at: [0, 120, 260, 420, 650, 1000] });
+  await on(page, "Save these 24 words");
+  await walk.shot(page, "upgrade-page", "05-words", "[Continue]: the 24 new words", { full: true });
+  const words = (await wallet.upgradeWords()).words;
+  await act(page, "saved"); await on(page, "Enter your 24 words");
+  await walk.shot(page, "upgrade-page", "06-enter", "[I saved them]: the copy is asked for", { full: true });
+  const l = words.split(" "), bad = [...l]; [bad[4], bad[5]] = [l[5], l[4]];
+  await page.fill("#u-copy", bad.join(" ")); await act(page, "enter"); await page.waitForSelector("#u-wrong");
+  await walk.shot(page, "upgrade-page", "07-wrong-copy", "two words swapped: the places named, nothing sent", { full: true });
+  await page.fill("#u-copy", words);
+  await walk.strip(page, "upgrade-page", "08-run", "the right copy: each account's record is made and sent, to the end", () => act(page, "enter"), { at: [0, 200, 500, 1000, 2000, 3500] });
+  await on(page, "upgrades sent");
+  await walk.shot(page, "upgrade-page", "09-end", "the run's end: what was sent and what was not", { full: true });
+  await walk.strip(page, "upgrade-page", "10-opens", "[What opens your accounts]", () => act(page, "opens"));
+  await on(page, "What opens");
+  await walk.shot(page, "upgrade-page", "10-opens", "[What opens your accounts]: the list", { full: true });
+  await page.locator('[data-act="reveal"]').first().click();
+  await walk.shot(page, "upgrade-page", "11-show-words-ask", "[Show these words]: the password", { full: true });
+  await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
+  await walk.shot(page, "upgrade-page", "12-show-words", "the password: the words in full", { full: true });
+  // the popup while the records wait
+  const { page: pop } = await walk.open("popup");
+  await loaded(pop);
+  await walk.shot(pop, "upgrade-popup", "01-home-upgrading", "the main screen while Main's record waits: no ring");
+  await later(pop);
+  await press(pop, "btn-accts"); await pop.waitForSelector(`[data-mark-for="${w.main}"] .badge`, { timeout: 15_000 });
+  await walk.shot(pop, "upgrade-popup", "02-accounts-upgrading", "Accounts: 'Upgrading' and what to keep", { end: true });
+  await pop.click(`[data-open="${w.main}"]`); await pop.click(`[data-remove="${w.main}"]`);
+  await walk.shot(pop, "upgrade-popup", "03-remove-upgrading", "[Remove] on an account being upgraded: the password and the sentence");
+  await toHome(pop);
+  await press(pop, "btn-export"); await pop.fill("#reveal-pw", PW); await pop.click("#btn-reveal-go");
+  await pop.waitForSelector("#reveal-out.reveal-keys", { timeout: 15_000 }); await pop.click("#btn-reveal-show");
+  await walk.shot(pop, "upgrade-popup", "04-reveal-upgrading", "Reveal key while it is under way: the new line and the old key", { end: true });
+  await toHome(pop); await pop.click("#btn-activity-t"); await pop.waitForSelector("#history-list > *", { timeout: 15_000 });
+  await walk.shot(pop, "upgrade-popup", "05a-activity", "Activity after the upgrade was sent: how it names the record");
+  await press(pop, "btn-settings"); await pop.waitForSelector("#upgrade-settings-opens:not([hidden])", { timeout: 15_000 });
+  await walk.shot(pop, "upgrade-popup", "05-settings-opens", "Settings: what opens the accounts");
+  // confirmed: the network names Main's key, six blocks deep
+  w.st.key[w.main] = { commitment: commitmentOf(keyOfPhrase(words, w.main, 0).publicKey), txid: "0x" + "07".repeat(32), height: w.st.tip };
+  w.st.tip += 12;
+  const { page: pop2 } = await walk.open("popup");
+  await loaded(pop2); await pop2.waitForSelector("#avatar.pq", { timeout: 30_000 });
+  await walk.shot(pop2, "upgrade-popup", "06-home-confirmed", "Main's record confirmed: the ring round the picture");
+  await later(pop2);
+  await press(pop2, "btn-accts");
+  await pop2.waitForFunction((a) => document.querySelector(`[data-mark-for="${a}"]`)?.textContent.includes("Confirmed"), w.main, { timeout: 15_000 });
+  await walk.shot(pop2, "upgrade-popup", "07-accounts-confirmed", "Accounts: 'Post-quantum' and 'Confirmed'", { end: true });
+  await toHome(pop2);
+  await press(pop2, "btn-export"); await pop2.fill("#reveal-pw", PW); await pop2.click("#btn-reveal-go");
+  await pop2.waitForSelector("#reveal-out.reveal-keys", { timeout: 15_000 }); await pop2.click("#btn-reveal-show");
+  await walk.shot(pop2, "upgrade-popup", "08-reveal-confirmed", "Reveal key once confirmed: the new line alone", { end: true });
+  const { page: again } = await walk.open("upgrade");
+  await unlock(again); await on(again, "Choose your accounts");
+  await walk.shot(again, "upgrade-page", "13-after", "opened again: the upgraded accounts tagged, Shop still offered", { full: true });
+  await act(again, "words"); await on(again, lineOf("SURE_TITLE"));
+  await walk.shot(again, "upgrade-page", "14-sure", "[Continue] for the next account: its exact sum and one button, no words asked again", { full: true });
+}
+
+async function price(walk) {
+  const w = await freshWorld();
+  const { page } = await walk.open("upgrade");
+  await unlock(page); await on(page, "Choose your accounts");
+  await act(page, "words"); await on(page, "Save these");
+  const { words } = await wallet.upgradeWords();
+  await act(page, "saved"); await on(page, "Enter your");
+  w.st.price = 400_000;
+  await page.fill("#u-copy", words); await act(page, "enter"); await on(page, "Nothing was upgraded");
+  await walk.shot(page, "upgrade-page", "15-price-raised", "the network asks a higher fee than shown: nothing sent, the new price asked", { full: true });
+  await act(page, "asked"); await on(page, "Choose your accounts");
+  await walk.shot(page, "upgrade-page", "16-accounts-new-price", "the new price agreed to: the accounts at that price", { full: true });
+  await walk.close();
+  const n = await walk.open("upgrade", { viewport: { width: POPUP.width, height: 800 } });
+  await unlock(n.page); await on(n.page, "Choose your accounts");
+  await walk.shot(n.page, "upgrade-page", "17-accounts-phone-width", "the accounts at 360 px wide", { full: true });
+}
+
+async function own(walk) {
+  await freshWorld({ own24: generateMnemonic(wordlist, 256) });
+  const { page } = await walk.open("upgrade");
+  await unlock(page); await on(page, "Choose your accounts");
+  await act(page, "words"); await on(page, "Your 24 words");
+  await walk.shot(page, "upgrade-page", "18-own-words", "a wallet of 24 words of its own: they are not shown before the password", { full: true });
+  await act(page, "reveal-own"); await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
+  await walk.shot(page, "upgrade-page", "19-own-words-shown", "the password: the wallet's own words", { full: true });
+  await via("reset");
+  const { page: none } = await walk.open("upgrade");
+  await none.waitForSelector("#u h1", { timeout: 20_000 });
+  await walk.shot(none, "upgrade-page", "20-no-wallet", "upgrade.html in an installation with no wallet", { full: true });
+}
+
+export const upgradeFlows = [["upgrade-page", page_], ["upgrade-price", price], ["upgrade-own", own]];
