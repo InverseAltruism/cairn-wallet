@@ -27,7 +27,7 @@
 //   (15) at the signing: another H or K, or headers fallen back below H: nothing is signed.
 //   (16) an expired record is made again on any coin, with a later expiry, also while a server still shows it.
 // Mutations (each red): MUTATE_BELOW_H -> 2; MUTATE_UNREAD_SIGNS, MUTATE_ELSEWHERE -> 3; MUTATE_WORDS_OF_DISK -> 4;
-// MUTATE_RECORD_OLD_KEY, MUTATE_RECORD_NEW_FORM -> 5; MUTATE_UNCLEAR_COINS -> 6; MUTATE_EXPIRED, MUTATE_BORN_EXPIRED -> 7;
+// MUTATE_RECORD_OLD_KEY, MUTATE_RECORD_NEW_FORM -> 5; MUTATE_UNCLEAR_COINS, MUTATE_UNCLEAR_LIST -> 6; MUTATE_EXPIRED, MUTATE_BORN_EXPIRED -> 7;
 // MUTATE_DEPTH, MUTATE_PROVEN -> 1; MUTATE_ONE_SAYS_DONE -> 12; MUTATE_TEST_SIGNATURE -> 13; MUTATE_KEEP_UNCLEAR -> 17;
 // `low` from one machine (keystate.ts) -> 7.
 // Every case but (1), (13) and the restart of (1) takes its new words and keys from test/helpers/upgrade-keys.mjs, made
@@ -203,8 +203,8 @@ try {
     check(`(6) no server was heard to take it (${a.code}): ${s0}; made again on the same coins (${b.ok ? "sent" : b.code})`, a.code === "SUBMIT_MAYBE_INFLIGHT" && s0 === "again" && kept.unclear === true && b.ok === true && two.inputs === [...kept.inputs].sort().join() && (await r.is()) === "upgrading");
     const g = await upgraded({ ...AT }); g.s.answer = () => json({}, 503); await g.go(); g.s.answer = null;
     const lost = (await g.store.get(UPGRADES_KEY))[ME].inputs[0]; g.coins.splice(g.coins.findIndex((c) => `${c.coin.txid}:${c.coin.vout}` === lost), 1, mkCoin(9e8, 12, {}, ME));
-    const c = await g.go();
-    check(`(6) one of its coins gone: it may be the one that is mined, so it waits (${c.code})`, c.code === "UPGRADE_WAITING" && g.s.sent.length === 0);
+    const listed = await g.is(), c = await g.under(g.w, g.ok), clicked = await g.go();
+    check(`(6) one of its coins gone: it may be the one that is mined, so it waits (${c.code}); the list says so (${listed}) and a click naming it is refused (${clicked.code})`, c.code === "UPGRADE_WAITING" && listed === "upgrading" && clicked.code === "UPGRADE_CHANGED" && g.s.sent.length === 0);
     const f = await upgraded({ ...AT }); f.s.answer = () => json({ ok: false, code: "old_key", err: "this address has a key record" }); const n = f.reads.length;
     const d = await f.go(); await f.w.keyStateRun;
     check(`(6) refused for its old key (${d.reason}): forgotten, and the key is read again`, d.reason === "OLD_KEY" && (await f.store.get(UPGRADES_KEY))?.[ME] == null && f.reads.length > n + 2);

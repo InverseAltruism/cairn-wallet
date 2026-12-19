@@ -208,7 +208,10 @@ export class Upgrades {
       return held ? kindOf({ ...held, makes: () => undefined, net: { key: "unread", why: "rules" }, own: was && { ...was, expired: false } }).kind : { state: "unread", why: "locked" };
     }
     const own = this.ownOf(addr, pair.k), [s, tip] = await Promise.all([this.io.keyState(addr, fresh), this.io.verifiedTip()]);
-    const kind = await this.kindNow(own, s, tip, pair.h, addr);
+    let kind = await this.kindNow(own, s, tip, pair.h, addr);
+    // An unclear record whose coins are gone may be the one mined: it waits, as the run does (runNow). Asked with a fresh
+    // read only, so the card under the balance asks nothing of its own.
+    if (fresh && kind.state === "again" && own?.unclear && s && tip !== null && !expiredBy(own, s, tip) && !(await this.sameInputs(this.io.rpc(), addr, own))) kind = { state: "upgrading" }; // MUTATE_UNCLEAR_LIST
     if (kind.state === "confirmed" && s?.key.kind === "bound" && !(own?.mined !== undefined && own.commitment === s.key.commitment)) { // MUTATE_KEEP_OTHER
       // A record mined: whether its submit was heard no longer matters.
       const { commitment, txid, height } = s.key, { unclear: _sent, ...was } = own?.commitment === commitment ? own : { unclear: undefined }; // MUTATE_KEEP_UNCLEAR
