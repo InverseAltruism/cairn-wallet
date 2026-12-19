@@ -4,6 +4,7 @@ import { escapeHtml, fmtCsd, short } from "./clearsign.js";
 import { seedGridHtml } from "./seedgrid.js";
 import { lineOf, type UpgradeLine } from "./sentences.js";
 import type { KnownWords, OpensRow, UpgradeRow } from "../core/upgradelist.js";
+import { noSuchCase, type KindState } from "../core/accountkind.js";
 import type { FlowState, RunRow } from "./upgrade-flow.js";
 
 const L = (key: UpgradeLine, vars?: Readonly<Record<string, string | number>>): string => escapeHtml(lineOf(key, vars));
@@ -117,10 +118,22 @@ const end = (s: FlowState): string => {
     ${asked ? `<p class="u-line">${L("END_ASKED", { fee: fmtCsd(asked) })}</p>` : ""}
     <div class="u-foot">${asked ? button("asked", L("END_ASKED_GO")) : rest.length ? button("again", L("CHECK_AGAIN")) : ""}${button("opens", L("OPENS_GO"), sent ? "primary" : "")}</div>`;
 };
-const STATE: Record<string, string> = { confirmed: tag(L("STATE_CONFIRMED"), "ok"), upgrading: tag(L("STATE_UPGRADING")), old: tag(L("STATE_OLD")), again: tag(L("STATE_OLD")), unread: tag(L("STATE_UNREAD")), elsewhere: tag(L("STATE_AWAY"), "warn"), other: tag(L("STATE_AWAY"), "warn") };
+/** The tag of an account's state on the page of what opens what. An account with a new key only, named or not, has
+ *  none, as in the account list (upgradelist.ts markOf); "claimed" reads as not checked, as before it had a name. */
+function stateTag(s: KindState): string {
+  switch (s) {
+    case "confirmed": return tag(L("STATE_CONFIRMED"), "ok");
+    case "upgrading": return tag(L("STATE_UPGRADING"));
+    case "old": case "again": return tag(L("STATE_OLD"));
+    case "unread": case "claimed": return tag(L("STATE_UNREAD"));
+    case "elsewhere": case "other": return tag(L("STATE_AWAY"), "warn");
+    case "newOnly": case "unnamed": return "";
+    default: return noSuchCase(s);
+  }
+}
 const opens = (s: FlowState): string => {
   if (!s.opens) return "";
-  const { rows, words: known } = s.opens, line = (r: OpensRow): string => `<div class="u-row flat">${who(r)}${STATE[r.state] ?? ""}</div>`, until = (r: OpensRow): string => `<div class="u-row flat off">${who(r)}${tag(L("STATE_UNTIL"))}</div>`;
+  const { rows, words: known } = s.opens, line = (r: OpensRow): string => `<div class="u-row flat">${who(r)}${stateTag(r.state)}</div>`, until = (r: OpensRow): string => `<div class="u-row flat off">${who(r)}${tag(L("STATE_UNTIL"))}</div>`;
   const group = (title: string, l: OpensRow[], still: OpensRow[], empty: string, act = ""): string => `<section class="u-group"><h2>${title}<small>${count(l.length + still.length, "ACCOUNTS_ONE", "ACCOUNTS_MANY")}</small></h2>${l.map(line).join("")}${still.map(until).join("")}${l.length + still.length ? "" : `<p class="dim">${empty}</p>`}${act}</section>`;
   const is = (o: OpensRow["until"], w: KnownWords): boolean => o?.by === "words" && o.digest === w.digest;
   const by = (w: KnownWords): OpensRow[] => rows.filter((r) => is(r.opens, w)), before = (w: KnownWords): OpensRow[] => rows.filter((r) => is(r.until, w));

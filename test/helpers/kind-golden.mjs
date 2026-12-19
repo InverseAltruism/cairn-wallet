@@ -1,10 +1,13 @@
 // The golden table of an account's kind (src/core/accountkind.ts): a table of inputs, and what each caller that decides
 // an account's kind answers for every row, run through the real callers: the signer (signer.ts accountSpender), the
 // upgrade's state and run (upgrade.ts Upgrades), the account list and the page's row (Wallet.upgradeState, upgradelist.ts
-// markOf and rowOf), the accounts upgraded elsewhere (Wallet.keysElsewhere) and Reveal key (Wallet.showKeys).
+// markOf and rowOf), the accounts upgraded elsewhere (Wallet.keysElsewhere), Reveal key (Wallet.showKeys) and what opens
+// the account (Wallet.opensWhat); and `kept`, the record the upgrade's store holds for the account after its state was
+// read (upgrade.ts keeps a confirmation there), so that a write that changes is seen as well as an answer.
 // test/accountkind-golden.test.mjs compares the answers with test/fixtures/account-kind-golden.json; this file with
 // `--write` writes that fixture's `new` column from the callers as they stand and keeps its `old` column, what they
-// answered before they read the kind (cairn-wallet 6ce6760).
+// answered before they read the kind (cairn-wallet 6ce6760). The old `opens` and `kept` were made by this file run in a
+// copy of 6ce6760, with the key state's `binding` named `signWith` as it was there.
 import { readFileSync, writeFileSync } from "node:fs";
 import { PHRASE } from "./signrig.mjs";
 import { Wallet } from "../../src/core/wallet.ts";
@@ -30,15 +33,17 @@ const MINE = c("a1"), MINE2 = c("a2"), OTHER = c("0f"), TX_OWN = c("b1"), TX_NET
 const OLD = deriveAccount(PHRASE, 0), NEW_ONLY = deriveAccount(PHRASE, 7).addr.toLowerCase();
 const TIP = H + 20;
 
-const NAMED = ["unread", "disputed", "unbound", "ours-one", "ours-two", "ours-local", "other-one", "other-two", "other-local", "locked"];
+const NAMED = ["unread", "disputed", "unbound", "unbound-one", "ours-one", "ours-two", "ours-local", "other-one", "other-two", "other-local", "locked"];
 const OWN = ["none", "sent", "unclear", "expired", "mined", "mined-other"];
 /** The rows: a named key is read with the headers at H and no record waiting, at three depths for a key the wallet makes;
- *  no key named, or no answer, with the headers at H, below it or none, and the records that wait. */
+ *  no key named, or no answer, with the headers at H, below it or none, and the records that wait; no key named by one
+ *  machine alone, with the headers at H and nothing waiting. */
 export function rows() {
   const out = [];
   for (const old of [true, false]) for (const own of OWN) {
     for (const named of NAMED) {
-      if (["unread", "disputed", "unbound"].includes(named)) {
+      if (named === "unbound-one") out.push({ old, named, own, headers: "at-h", waiting: "none", depth: "none" });
+      else if (["unread", "disputed", "unbound"].includes(named)) {
         for (const headers of ["at-h", "below-h", "none"]) for (const waiting of named === "unbound" ? ["none", "own", "mine", "other"] : ["none"]) out.push({ old, named, own, headers, waiting, depth: "none" });
       } else for (const depth of named.startsWith("ours") ? ["shallow", "deep", "deep-unproven"] : ["none"]) out.push({ old, named, own, headers: "at-h", waiting: "none", depth });
     }
@@ -66,7 +71,7 @@ function keyStateOf(r) {
   const base = { k: K, tip, low: tip, waiting, history: { kind: "waiting", why: "unread" } };
   if (r.named === "unread") return { ...base, key: { kind: "unavailable", why: "no-answer", hosts: [] }, binding: "unknown" };
   if (r.named === "disputed") return { ...base, key: { kind: "unavailable", why: "disputed", hosts: ["b"] }, binding: { commitment: OTHER, backed: false } };
-  if (r.named === "unbound") return { ...base, key: { kind: "unbound" }, binding: null };
+  if (r.named === "unbound" || r.named === "unbound-one") return { ...base, key: { kind: "unbound", by: r.named === "unbound" ? "two" : "one" }, binding: null };
   const height = r.depth === "shallow" ? TIP - 2 : TIP - 15, txid = kept && kept.commitment === cm ? kept.txid : cm === OTHER ? TX_O : TX_NET;
   const one = r.named.endsWith("-one"), local = r.named.endsWith("-local");
   return { ...base, key: { kind: "bound", commitment: cm, txid, height }, binding: { commitment: cm, backed: !one, ...(local ? { local: true } : {}) } };
@@ -109,11 +114,19 @@ async function upgrades(r) {
   };
   const u = new Upgrades(io);
   await u.load();
-  const state = stateText(await u.state(addr));
+  const state = stateText(await u.state(addr)), after = (await store.get(UPGRADES_KEY))?.[addr];
   await u.load();
   const run = await u.run({ addr, spender: null, histKey: "h" }, { digest: "d", fee: 1e9 });
-  return { state, run: run.code === "UPGRADE_WORDS" ? "go" : run.code };
+  return { state, run: run.code === "UPGRADE_WORDS" ? "go" : run.code, kept: keptText(after) };
 }
+/** The upgrade's stored record of an account: its key, its txid and whether it is kept confirmed, at which height. */
+const keptText = (e) => (e ? `${e.commitment.slice(0, 6)} ${e.txid.slice(0, 6)} ${e.mined === undefined ? "sent" : `mined ${e.mined}`}` : "-");
+/** One row of the page of what opens what: by words (the wallet's own, or "d", those the row's key is made from), by a
+ *  private key, or by nothing; `until`, what opens it until its upgrade is confirmed. */
+const opensText = (w, o) => {
+  const one = (x) => (x.by === "words" ? `words ${x.digest === w.vault.digest ? "own" : x.digest}` : x.by);
+  return o ? `${o.state} ${one(o.opens)}${o.until ? ` until ${one(o.until)}` : ""}` : "none";
+};
 
 /** One wallet of PHRASE with an account of its old key and one with a new key only, whose readings each row sets. */
 export async function goldenWallet() {
@@ -129,8 +142,10 @@ export async function goldenWallet() {
 async function wallet(w, r) {
   const addr = r.old ? OLD.addr : NEW_ONLY, kept = keptOf(r), tip = tipOf(r), s = keyStateOf(r), cm = namedC(r);
   w.nameSpvForTest = { heldTip: () => tip };
+  w.addr = () => addr; // the row's account is the open one: the soft line of Wallet.keysElsewhere is the open account's
   w.provenMined = async () => proven(r);
   w.keyBinding = () => bindingOf(r);
+  w.keyStates.noneBy = () => (r.named === "unbound" ? "two" : r.named === "unbound-one" ? "one" : null);
   w.keyStateNow.clear(); w.keyStateNow.set(addr.toLowerCase(), s);
   w.upgrades.kept = new Map(kept ? [[addr.toLowerCase(), kept]] : []);
   const line = (cmt) => (makes(r, cmt) ? `line ${cmt.slice(0, 6)}` : null);
@@ -139,11 +154,12 @@ async function wallet(w, r) {
   w.keyRecords.kept = { v: 1, k: K, through: H, at: Date.now(), addrs: [addr.toLowerCase()], listed: verdict ? { [addr.toLowerCase()]: H } : {}, verdicts: verdict ? { [addr.toLowerCase()]: verdict } : {} };
   const list = await w.upgradeState(addr);
   const mark = markOf(addr, list), row = rowOf({ addr, label: "A" }, list, { free: 1e9, waiting: 0 }, 1);
-  const away = await w.keysElsewhere(false);
-  const watch = away.accounts.some((a) => a.addr.toLowerCase() === addr.toLowerCase()) ? "elsewhere" : (away.unnamed ?? []).some((a) => a.toLowerCase() === addr.toLowerCase()) ? "unnamed" : "";
+  const away = await w.keysElsewhere(true), on = (list) => (list ?? []).some((a) => (a.addr ?? a).toLowerCase() === addr.toLowerCase());
+  const watch = on(away.accounts) ? "elsewhere" : on(away.unnamed) ? "unnamed" : on(away.claimed) ? "claimed" : "";
   // Reveal key asks the password of an unlocked wallet: a locked one is no row of it.
   const k = r.named === "locked" ? { state: "n/a", now: null } : await w.showKeys(PW, addr);
-  return { list: stateText(list), mark: `${mark.word ?? "-"}${mark.pq ? " ring" : ""}`, why: row.why ?? "-", watch, keys: `${k.state}${k.now ? ` ${k.now}` : ""}` };
+  const opens = (await w.opensWhat()).rows.find((x) => x.addr.toLowerCase() === addr.toLowerCase());
+  return { list: stateText(list), mark: `${mark.word ?? "-"}${mark.pq ? " ring" : ""}`, why: row.why ?? "-", watch, keys: `${k.state}${k.now ? ` ${k.now}` : ""}${k.claimed ? " claimed" : ""}`, opens: opensText(w, opens) };
 }
 
 /** What every caller answers for `r`. */

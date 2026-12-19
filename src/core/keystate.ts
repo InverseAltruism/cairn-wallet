@@ -19,11 +19,12 @@ export type IndexerRecord = KeyRef & { binds: boolean; locktime: number | null }
  *  the list was cut, and how many of the address's rows it could not read (above 0 its key is unknown). */
 export type IndexerKey = { tip: number; k: number | null; h: number | null; key: KeyRef | null; records: IndexerRecord[]; cut: boolean; unreadable: number };
 
-/** The key that spends the address from H: bound to a commitment, unbound, or unavailable (K unknown, no answer that
- *  counts, or answers that differ at the highest tip, each such host named). */
+/** The key that spends the address from H: bound to a commitment, unbound (`by`: the answers that name no key stand on
+ *  two machines or more, one, or a node on this computer set as the RPC alone), or unavailable (K unknown, no answer
+ *  that counts, or answers that differ at the highest tip, each such host named). */
 export type KeyNow =
   | { kind: "bound"; commitment: string; txid: string; height: number }
-  | { kind: "unbound" }
+  | { kind: "unbound"; by: "two" | "one" | "local" }
   | { kind: "unavailable"; why: "k-unknown" | "no-answer" | "disputed"; hosts: string[] };
 /** A record waiting in a node's pool, with the hosts that show it. */
 export type Waiting = { commitment: string; txid: string; hosts: string[] };
@@ -141,7 +142,7 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
       const node = atTop.find((p) => p.node);
       binding = node ? bindingOf(node.key, parties) : "unknown";
     } else {
-      key = ref.key ? { kind: "bound", ...ref.key } : { kind: "unbound" };
+      key = ref.key ? { kind: "bound", ...ref.key } : { kind: "unbound", by: new Set(parties.filter((p) => p.key === null).map((p) => p.host.machine)).size >= 2 ? "two" : "one" };
       binding = bindingOf(ref.key, parties);
     }
   }
@@ -198,7 +199,7 @@ export async function readKeyState(addr: string, pair: Pair | null, rpc: string,
     const s = keyStateOf(pair, typeof g === "object" ? [{ host: loopbackHost(rpc), reply: g }] : [], []);
     // That node is the only host a payment goes to (hosts.ts submitEach), so a key it names refuses the curve key
     // there: its answer backs the key alone.
-    return { ...s, low: s.tip, ...(s.binding && s.binding !== "unknown" ? { binding: { ...s.binding, backed: true, local: true } } : {}) };
+    return { ...s, low: s.tip, ...(s.binding && s.binding !== "unknown" ? { binding: { ...s.binding, backed: true, local: true } } : {}), ...(s.key.kind === "unbound" ? { key: { kind: "unbound", by: "local" } } : {}) };
   }
   const nodes = askMachines(serving("rpc", (opts.hosts ?? hostList)()), (opts.first ?? first)(), (host) => nodeAt(routeOf(host, RPC_PATH)), machines, signal);
   const indexers = askMachines(opts.indexerHosts ?? INDEXER_HOSTS, "defaults", (host) =>
@@ -211,7 +212,8 @@ const isLocal = (rpc: string) => rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
 const loopbackHost = (rpc: string): Host => ({ origin: new URL(rpc).origin, zone: "local", machine: "local", role: "user", clearsMarks: false, layout: "node", provides: ["rpc"] });
 
 /** The stored key: per address, the K it was read under, the commitment the signer takes (null: unbound) and `b` true
- *  when it was backed: two machines named it, or a node on this computer alone (absent: not); `t` when it was last read. */
+ *  when it was backed: two machines named it (or named no key), or a node on this computer alone (absent: not); `t`
+ *  when it was last read. */
 export const KEY_STATES_KEY = "keyStates";
 type Kept = { k: number; c: string | null; b?: true; t?: number };
 
@@ -220,7 +222,7 @@ export const KEY_STATES_LOCAL_KEY = "keyStatesLocal";
 const keptOf = (raw: Record<string, unknown>, lower: (k: string) => string): Map<string, Kept> =>
   new Map(Object.entries(raw).flatMap(([a, v]): [string, Kept][] => {
     const e = obj(v), c = e?.c === null ? null : hash(e?.c);
-    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(c !== null && e.b === true ? { b: true as const } : {}), ...(height(e.t) ? { t: e.t } : {}) }]] : [];
+    return e && height(e.k) && (c !== null || e.c === null) ? [[lower(a), { k: e.k, c, ...(e.b === true ? { b: true as const } : {}), ...(height(e.t) ? { t: e.t } : {}) }]] : [];
   }));
 
 /**
@@ -256,13 +258,22 @@ export class KeyStates {
     return e.c === null ? null : { commitment: e.c, backed: e.b === true, ...(isLocal(rpc) && e.b === true ? { local: true } : {}) };
   }
 
+  /** Who backs the "no key" kept for `addr` under `k` on `rpc` (keystate.ts KeyNow "unbound"), null when what is kept is
+   *  no such answer. A "no key" kept before its backing was kept reads as one machine's. */
+  noneBy(addr: string, k: number | null, rpc: string): "two" | "one" | "local" | null {
+    const e = (isLocal(rpc) ? this.local.get(`${rpc} ${addr.toLowerCase()}`) : this.kept.get(addr.toLowerCase()));
+    if (k === null || !e || e.k !== k || e.c !== null) return null;
+    return e.b !== true ? "one" : isLocal(rpc) ? "local" : "two";
+  }
+
   /** Reads the key state of `addr` and keeps its key; a read `signal` ended or a clear() overtook keeps nothing. */
   async read(addr: string, pair: Pair | null, rpc: string, signal?: AbortSignal): Promise<KeyState> {
     const gen = this.gen;
     const s = await readKeyState(addr, pair, rpc, this.opts, signal);
     const live = () => gen === this.gen && !signal?.aborted;
     if (!live() || !pair || s.binding === "unknown") return s;
-    const e: Kept = { k: pair.k, c: s.binding?.commitment ?? null, ...(s.binding?.backed === true ? { b: true as const } : {}), t: (this.opts.now ?? Date.now)() }, a = addr.toLowerCase();
+    const backed = s.binding ? s.binding.backed : s.key.kind === "unbound" && s.key.by !== "one";
+    const e: Kept = { k: pair.k, c: s.binding?.commitment ?? null, ...(backed ? { b: true as const } : {}), t: (this.opts.now ?? Date.now)() }, a = addr.toLowerCase();
     const run = this.chain.then(async () => {
       if (!live()) return;
       if (isLocal(rpc)) {

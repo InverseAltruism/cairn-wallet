@@ -26,6 +26,7 @@ export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins:
     case "confirmed": return row("done");
     case "upgrading": return row("waiting");
     case "unread": return row(s.why === "headers" || s.why === "rules" ? "early" : "unread");
+    case "claimed": return row("unread");
     case "old": case "again":
       if (!coins) return row("unread");
       if (coins.free >= least) return row(null);
@@ -41,8 +42,9 @@ export type Opens = { by: "words"; digest: string } | { by: "key" } | { by: "not
 export interface OpensRow { addr: string; label: string; state: KindState; opens: Opens; until?: Opens }
 export interface KnownWords { digest: string; own: boolean; made: boolean; mark: Mark; count: number; first: string; last: string }
 
-/** `maker`: what makes the key the network names for an upgraded account, undefined when the wallet does not make it or
- *  that was not read; an account that is not upgraded is opened by what its old key comes from (`origin`). */
+/** `maker`: what makes the key the network names for an upgraded account, null when the wallet does not make it or that
+ *  was not read; an account that is not upgraded is opened by what its old key comes from (`origin`), and one with no old
+ *  key here (`origin` null) by its maker in every state but "elsewhere". */
 export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, origin: Origin | null, maker: { phrase: string } | "key" | null): OpensRow {
   const old: Opens = origin && origin !== "own" ? { by: "words", digest: origin.phrase } : { by: "key" };
   const byMaker = (): Opens => (maker === null ? old : maker === "key" ? { by: "key" } : { by: "words", digest: maker.phrase });
@@ -50,7 +52,7 @@ export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, orig
   switch (s.state) {
     case "elsewhere": opens = { by: "nothing" }; break;
     case "confirmed": case "upgrading": case "newOnly": case "unnamed": opens = byMaker(); break;
-    case "old": case "again": case "other": case "unread": opens = old; break;
+    case "old": case "again": case "other": case "claimed": case "unread": opens = origin === null ? byMaker() : old; break; // MUTATE_OPENS_NO_OLD
     default: return noSuchCase(s);
   }
   return { addr: a.addr, label: a.label, state: s.state, opens, ...(s.state === "upgrading" && JSON.stringify(old) !== JSON.stringify(opens) ? { until: old } : {}) }; // MUTATE_OLD_WORDS_DONE
@@ -74,7 +76,7 @@ export function markOf(addr: string, s: AccountKind): AccountMark {
   switch (s.state) {
     case "upgrading": return { addr, word: "upgrading", pq: false };
     case "confirmed": return { addr, word: "confirmed", pq: true }; // MUTATE_RING_NOT_CONFIRMED
-    case "old": case "again": case "newOnly": case "other": case "elsewhere": case "unnamed": case "unread": return { addr, word: null, pq: false };
+    case "old": case "again": case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false };
     default: return noSuchCase(s);
   }
 }

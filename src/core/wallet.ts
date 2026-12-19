@@ -179,6 +179,10 @@ export class Wallet {
   private coinsSeen: { addr: string; free: number } | null = null;
   /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
   keyBinding: (addr: string, rpc: string) => Binding | null | "unknown" = (a, rpc) => this.keyStates.binding(a, this.forkRules.view(rpc).k, rpc);
+  /** What the network names for an address, as the binding kept for the signer gives it, with who backs a "no key". */
+  private keptNet(addr: string): NetView {
+    return netOfBinding(this.keyBinding(addr, this.rpc), this.keyStates.noneBy(addr, this.forkRules.view(this.rpc).k, this.rpc));
+  }
   /** The spend host for the RPC `rpc()` gives: a spend's is the RPC it was built with (captureSigner), so its H, its
    *  key lookup and its key read stay on that RPC, and the key path refuses once the wallet's RPC has changed
    *  (`current`). Every spend from H (the only time the signer asks) starts a key state read, not awaited: a state never
@@ -527,8 +531,9 @@ export class Wallet {
    *  `now`: the new key as a line, when the network names it and this wallet makes it (`inUse`), when this wallet's own
    *  record names it and the network names none yet (`waiting`), or, with the key not read now (`unread`) or the network
    *  naming none for an account with a new key only (`unnamed`), the one this wallet last found to be the account's.
-   *  `elsewhere`: the network names a key this wallet does not make. `saved`: every other new key entered for the account. */
-  async showKeys(password: string, addr: string): Promise<{ old: string | null; now: string | null; saved: string[]; state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed" }> {
+   *  `elsewhere`: the network names a key this wallet does not make. `saved`: every other new key entered for the account.
+   *  `claimed`: the account's kind as the list reads it (upgradeState) is "claimed", one machine alone naming another key. */
+  async showKeys(password: string, addr: string): Promise<{ old: string | null; now: string | null; saved: string[]; state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed"; claimed: boolean }> {
     await this.vault.checkPassword(password);
     const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === String(addr).toLowerCase());
     if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
@@ -537,7 +542,7 @@ export class Wallet {
     const last = Object.entries(this.vault.keys?.made ?? {}).filter(([, from]) => from.addr === a.addr.toLowerCase()).at(-1)?.[0];
     const [boundLine, sentLine, lastLine] = await Promise.all([lineOf(bound), lineOf(own?.commitment), lineOf(last)]);
     const { kind, signWith } = kindOf({
-      old: a.privkey !== null, sources: true, net: netOfBinding(named), own: own && { ...own, expired: false },
+      old: a.privkey !== null, sources: true, net: this.keptNet(a.addr), own: own && { ...own, expired: false },
       makes: (c) => (c === bound ? (boundLine ? "held" : false) : undefined),
     });
     const shown = (state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed", now: string | null) => ({ state, now });
@@ -546,7 +551,7 @@ export class Wallet {
     switch (kind.state) {
       case "confirmed": case "upgrading": case "newOnly": s = signWith.by === "new" ? shown("inUse", boundLine) : waitingOr("unread"); break;
       case "again": s = waitingOr("old"); break;
-      case "unread": s = waitingOr("unread"); break;
+      case "unread": case "claimed": s = waitingOr("unread"); break;
       case "elsewhere": s = shown("elsewhere", null); break;
       case "unnamed": s = shown("unnamed", lastLine); break;
       case "old": case "other": s = shown("old", null); break;
@@ -556,13 +561,19 @@ export class Wallet {
     // A key the network has not named, or not been read for, is still the account's to show: the last one entered when no
     // words made one.
     const now = s.now ?? (s.state === "unnamed" || s.state === "unread" ? held.at(-1) ?? null : null), saved = held.filter((x) => x !== now);
+    const claimed = await this.claimedNow(a.addr);
     if (!this.vault.accts) throw new Error("locked");
-    return { old: a.privkey, now, saved, state: s.state };
+    return { old: a.privkey, now, saved, state: s.state, claimed };
   }
 
   // ── the upgrade of accounts (upgrade.ts), and its words (vault.ts) ──
   upgradeWords() { return this.vault.upgradeWords(); }
   checkWords(digest: string, typed: string) { return this.vault.checkWords(digest, typed); }
+  /** Whether one machine alone names a key of `addr` that this wallet does not make (the kind "claimed", as the list
+   *  reads it): the soft line under the balance and in Reveal key. Not known counts as no. */
+  private claimedNow(addr: string): Promise<boolean> {
+    return this.upgradeState(addr).then((s) => s.state === "claimed", (e: unknown) => { console.warn("[wallet] an account's kind not read:", e); return false; });
+  }
   /** The kind of an account (accountkind.ts), for the list and the upgrade's page; `fresh`: its key is read from the
    *  network now. */
   async upgradeState(addr: string, fresh = false): Promise<AccountKind> {
@@ -1126,23 +1137,31 @@ export class Wallet {
   keyRecordsRun: Promise<void> = Promise.resolve();
   /** The accounts whose kind (accountkind.ts), as last read, is "elsewhere": given a new key this wallet cannot make;
    *  and `unnamed`, the addresses of accounts with a new key only that the network names no key for. `fresh`: once the
-   *  reading the popup's prewarm started has ended. `h`: the height from which only the named key spends them; `now`: it
-   *  is reached. */
-  async keysElsewhere(fresh: unknown): Promise<{ accounts: { addr: string; label: string }[]; unnamed: string[]; h: number | null; now: boolean }> {
+   *  reading the popup's prewarm started has ended; then also `claimed`, the open account's address when its kind as the
+   *  list reads it (upgradeState, its key as the prewarm read it) is "claimed". `h`: the height from which only the named
+   *  key spends them; `now`: it is reached. */
+  async keysElsewhere(fresh: unknown): Promise<{ accounts: { addr: string; label: string }[]; unnamed: string[]; claimed: string[]; h: number | null; now: boolean }> {
     if (fresh === true) await this.keyRecordsRun;
     const v = this.forkRules.view(this.rpc), tip = this.spvBuilt()?.heldTip?.() ?? null, accts = this.vault.accts ? this.vault.accounts() : [];
-    const kinds = accts.map((a) => ({ a, kind: this.keptKind(a, v.k).state }));
-    return {
-      accounts: kinds.filter((x) => x.kind === "elsewhere").map(({ a }) => ({ addr: a.addr, label: a.label })),
-      unnamed: kinds.filter((x) => x.kind === "unnamed").map(({ a }) => a.addr),
-      h: v.h, now: v.h !== null && tip !== null && tip + 1 >= v.h,
-    };
+    const accounts: { addr: string; label: string }[] = [], unnamed: string[] = [];
+    for (const a of accts) {
+      const kind = this.keptKind(a, v.k);
+      switch (kind.state) {
+        case "elsewhere": accounts.push({ addr: a.addr, label: a.label }); break;
+        case "unnamed": unnamed.push(a.addr); break;
+        case "old": case "again": case "upgrading": case "newOnly": case "confirmed": case "other": case "claimed": case "unread": break;
+        default: noSuchCase(kind);
+      }
+    }
+    const open = fresh === true ? accts.find((a) => a.addr.toLowerCase() === this.addr().toLowerCase()) : undefined;
+    const claimed = open && (await this.claimedNow(open.addr)) ? [open.addr] : [];
+    return { accounts, unnamed, claimed, h: v.h, now: v.h !== null && tip !== null && tip + 1 >= v.h };
   }
   /** The kind of `a` from what was kept, with no read: the key the list's last reading found and whether this wallet
    *  makes it, else the key the signer last read. */
   private keptKind(a: PubAcct, k: number | null): AccountKind {
     const v = this.keyRecords.verdict(a.addr, k);
-    const net: NetView = v ? { key: { commitment: v.commitment, txid: null, height: null }, by: v.backed ? "two" : "one" } : netOfBinding(this.keyBinding(a.addr, this.rpc));
+    const net: NetView = v ? { key: { commitment: v.commitment, txid: null, height: null }, by: v.backed ? "two" : "one" } : this.keptNet(a.addr);
     return kindOf({ old: a.holds.old !== null, sources: true, net, makes: (c) => (v && c === v.commitment ? (v.own ? "held" : false) : undefined) }).kind;
   }
   /** The key state reads, one after another; reset waits for the one in flight, and a test for any. */

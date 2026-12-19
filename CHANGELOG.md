@@ -43,9 +43,14 @@
   account with a new key only whose address the network names no key for (its record still waiting or taken back, or
   the key's own new-form address) is refused with its own code, `KEY_NOT_NAMED`, in place of "try again in a moment",
   says so above the address in Receive and in Reveal key, and shows no ring. One machine alone naming a key the wallet
-  does not make no longer reads "upgraded somewhere else", and a confirmation the wallet kept no longer stands against
-  it: it reads "not checked" until two machines agree. Reveal key shows a new private key that was entered for an account
-  while the network names none, and Copy never copies an empty text. A private key entered with its own new-form
+  does not make no longer reads "upgraded somewhere else": a soft line under the balance and in Reveal key says "One
+  server says another key holds this address. Checking." until a second server or the wallet's own headers disagree,
+  or two servers agree; nothing is refused for it, payments are signed as before. Neither a confirmation the wallet
+  kept nor the wallet's own record still waiting stands against it ("Upgrading" no longer stays for good): it reads
+  "not checked" until two machines agree. A wallet restored from its 24 words shows "Confirmed" and the ring on each
+  account whose upgrade it saw confirmed, also before that account's key is read again, and the page of what opens what
+  says the words open it. Reveal key shows a new private key that was entered for an account while the network names
+  none, and Copy never copies an empty text. A private key entered with its own new-form
   address is kept and said to be one this version cannot send from. A search by the network's list counts an account
   found only when the network names that key for it now.
 ## 0.4.0

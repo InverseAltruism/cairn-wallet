@@ -219,12 +219,13 @@ test/provider-discovery.test.mjs pins the discovery part.
   later record marked binding); a null key only with no record marked binding; a cut list without that record is no
   evidence. An index with unreadable rows knows no key (its empty list and null key are not "unbound") and gives no
   history; a missing or null locktime is one not given (csd-indexer gives none before its 0.3.24: its records are history, its key is not
-  taken). The key is the one named at the highest tip among the answers that count (bound, unbound, or unavailable: K
-  unknown, no answer that counts, or a dispute at that tip naming the hosts); waiting records come from the nodes
+  taken). The key is the one named at the highest tip among the answers that count (bound, unbound with who says so:
+  two machines, one or a loopback node, or unavailable: K unknown, no answer that counts, or a dispute at that tip
+  naming the hosts); waiting records come from the nodes
   alone, less any the chain holds; the history is the readable indexer's at its tip, marked missing up to the highest
   tip. `KeyStates` keeps per address the K and the commitment the signer takes (in a dispute the first node's), in
   `chrome.storage.local` (`keyStates`) for Cairn's hosts and the saved server (with `b` when two machines named the
-  commitment) and in `chrome.storage.session` (`keyStatesLocal`, per RPC and address) for a loopback node, so a
+  commitment, or named no key: `KeyStates.noneBy`) and in `chrome.storage.session` (`keyStatesLocal`, per RPC and address) for a loopback node, so a
   worker restart keeps it and the browser's close empties it (test/keystate-restart.test.mjs); a read with no answer
   that counts changes nothing; reset deletes both. The Wallet reads the active account's after each
   rules read on popup open (`syncSpv`) and at every spend from H (not awaited); a state never read signs as unbound,
@@ -236,14 +237,26 @@ test/provider-discovery.test.mjs pins the discovery part.
   the wallet holds for the address (its old key or not, anything a new key is made from, whether it makes a named key)
   and what the network names (the key and who names it: two machines, one, a node on this computer; the waiting
   records; this wallet's own record; the verified headers and their proof) it answers the kind (`old`, `again`,
-  `upgrading`, `newOnly`, `confirmed`, `other`, `elsewhere`, `unnamed`, `unread`), which secret signs (the old key, the
-  named new key, or none with its refusal), who backs the answer and whether it may be shown as upgraded. A key that
-  one machine alone names and the wallet does not make is not "elsewhere": the old key signs and the node decides; a
-  kept confirmation does not stand against it. An account with a new key only whose address the network names no key
-  for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive and Reveal key say so, the list gives no ring. Nothing
-  stores the answer (test/accountkind-nowrite.test.mjs); every caller switches over it with no default case
-  (test/accountkind-cases.test.mjs); its golden table holds what each caller answered before and answers now, the four
-  disagreements listed (test/accountkind-golden.test.mjs). `PubAcct.holds` is the half that needs no read: where the
+  `upgrading`, `newOnly`, `confirmed`, `other`, `elsewhere`, `claimed`, `unnamed`, `unread`), which secret signs (the old
+  key, the named new key, or none with its refusal), who backs the answer and whether it may be shown as upgraded. A key
+  that one machine alone names and the wallet does not make is not "elsewhere" but `claimed`: the old key signs and the
+  node decides, the run signs nothing (`UPGRADE_UNREAD`), and one soft line stands under the balance and in Reveal key
+  (`Wallet.keysElsewhere` `claimed`, `Wallet.showKeys` `claimed`, both from the open account's kind as the list reads
+  it); where the answer gives the record's block and the wallet's headers reach it they are asked, and a record they do
+  not show there is no claim, nor is a dispute; neither a kept confirmation nor this wallet's own record waiting stands
+  against it. "No key" carries who says it as a named key does: from one machine alone it is not final for what is
+  shown (an account with a new key only reads `unread`, not `unnamed`; a kept confirmation stands), while what signs
+  and whether a run signs are as for any "no key". A kept confirmation stands while
+  the key is not read, for an account with a new key only as for one with its old key; what opens an account with no
+  old key here is what makes its new key, in every state but "elsewhere" (`upgradelist.ts` `opensOf`). An account with
+  a new key only whose address the network names no key for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive
+  and Reveal key say so, the list gives no ring. Nothing stores the answer (test/accountkind-nowrite.test.mjs). Every
+  caller switches over it, its default a `noSuchCase` the compiler proves unreachable: the signer, the run's refusal,
+  the page's row, what opens an account, the list's mark, Reveal key, `Wallet.keysElsewhere` and the tag on the page of
+  what opens what (`upgrade-view.ts` `stateTag`), which test/accountkind-cases.test.mjs compiles with one member more.
+  Its golden table holds what each caller answered before the kind (6ce6760) and answers now, with what opens each
+  account and the record the upgrade keeps after a read, and lists every disagreement (test/accountkind-golden.test.mjs;
+  test/helpers/kind-golden.mjs makes it). `PubAcct.holds` is the half that needs no read: where the
   old key comes from and whether removal takes the password (`holding`, which `AccountVault.removeAccount` enforces).
 - `keyrecords.ts`: which of the wallet's accounts, open or not, were given a new key this wallet cannot make.
   `readRecordList` reads the network's whole list of key records from a host's explorer feed (`/proposals` of topic
@@ -257,7 +270,7 @@ test/provider-discovery.test.mjs pins the discovery part.
   words or a private key may have come since. Read on popup open after
   the rules read (`syncSpv`), at most every 10 minutes, from 100 blocks below the last end, from K again when an
   account is new to it; a loopback RPC reads no list and asks that node for each account. The popup's lines under the
-  balance and in Receive: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
+  balance and in Receive, and the soft line for a claim on the open account: `popup-elsewhere.ts`. Kept in `chrome.storage.local` (`keyRecords`), deleted by reset
   (test/keyrecords.test.mjs, test/elsewhere-dom.test.mjs).
 - `words.ts`: the words through an upgrade, as rules over the open state: 24 words of the wallet's own are used as they
   are, any other wallet gets 24 new ones (`AccountVault.upgradeWords`, stored in both copies before they are given out);

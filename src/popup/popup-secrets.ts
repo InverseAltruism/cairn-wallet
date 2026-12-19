@@ -5,28 +5,30 @@ import { openPanel } from "./popup-panels.js";
 import { curAddr } from "./popup-state.js";
 import { seedGridHtml } from "./seedgrid.js";
 import { escapeHtml } from "./clearsign.js";
-import { lineOf, type UpgradeLine } from "./sentences.js";
+import { lineOf, sentenceOf, TONE_CLASS, type UpgradeLine } from "./sentences.js";
 import { markFor } from "./popup-upgrade.js";
 
 let revealedKey = "", revealedOld = "", revealedPhrase = "";
 /** The private keys of an account as Wallet.showKeys gives them: `now` its new key as a line (96 characters, @, the
- *  address), `old` its old key, `saved` other new keys entered for it. */
-export type ShownKeys = { old: string | null; now: string | null; saved: string[]; state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed" };
+ *  address), `old` its old key, `saved` other new keys entered for it; `claimed`, one server alone names another key. */
+export type ShownKeys = { old: string | null; now: string | null; saved: string[]; state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed"; claimed: boolean };
 /** The sentence under a new key's title, by the account's state. */
 const STATUS: Record<ShownKeys["state"], UpgradeLine> = { inUse: "KEY_NEW_IN_USE", waiting: "KEY_NEW_WAITING", unnamed: "KEY_NEW_UNNAMED", unread: "KEY_NEW_UNREAD", old: "KEY_NEW_UNREAD", elsewhere: "KEY_NEW_UNREAD" };
 /** Reveal key for an account with a new key (design section 7): the new line first, with what to copy, and its state
  *  in its sentence; until the upgrade is confirmed the old key below it, named as old; then every other new key entered
  *  for it. Null for an account with its old key alone, shown as before. An account the network names another key for,
- *  or none while this wallet holds no new key for it, says so in place of a key: never an empty box. */
+ *  or none while this wallet holds no new key for it, says so in place of a key: never an empty box. While one server
+ *  alone names another key, its soft line stands first, above the old key alone as well. */
 export function keysHtml(k: ShownKeys, confirmed: boolean): string | null {
   const warn = k.state === "elsewhere" ? "KEY_ELSEWHERE" : k.state === "unnamed" && k.now === null ? "KEY_NEW_UNNAMED" : null;
-  if (k.now === null && warn === null && k.saved.length === 0) return null;
+  const claim = k.claimed === true ? `<p class="${TONE_CLASS[sentenceOf("KEY_CLAIMED").tone]}">${escapeHtml(sentenceOf("KEY_CLAIMED").text)}</p>` : "";
+  if (k.now === null && warn === null && k.saved.length === 0) return claim && k.old !== null ? `${claim}<div class="secret">${escapeHtml(k.old)}</div>` : null;
   const block = (title: string, line: string, key: string, copy: string) => `<div class="key-block"><p class="key-title"><b>${escapeHtml(title)}</b> ${escapeHtml(line)}</p><div class="secret">${escapeHtml(key)}</div>${copy}</div>`;
   const status = lineOf(STATUS[k.state]);
   const now = (warn ? `<p class="callout danger">${escapeHtml(lineOf(warn))}</p>` : "") + (k.now === null ? "" : `${block(lineOf("KEY_NEW"), status, k.now, "")}<p class="note">${escapeHtml(lineOf("KEY_COPY_ALL"))}</p>`);
   const old = k.old !== null && !confirmed ? block(lineOf("KEY_OLD"), lineOf("KEY_OLD_UNTIL"), k.old, `<button id="btn-reveal-copy-old" class="mini" type="button">${escapeHtml(lineOf("COPY"))}</button>`) : ""; // MUTATE_OLD_AFTER_CONFIRMED
   const saved = k.saved.length ? `<div class="key-block"><p class="key-title"><b>${escapeHtml(lineOf("KEY_SAVED"))}</b></p>${k.saved.map((x) => `<div class="secret">${escapeHtml(x)}</div>`).join("")}</div>` : "";
-  return now + old + saved;
+  return claim + now + old + saved;
 }
 // C-8 / PH-16 (2026-09-09): the "auto-clears" clipboard promise was FALSE (the clear needs a
 // clipboardRead permission the manifest lacks, and the beforeunload path never settles in the
