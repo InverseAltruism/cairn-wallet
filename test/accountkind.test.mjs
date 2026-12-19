@@ -3,9 +3,9 @@
 //   (2) the boundaries: one machine against two and a node on this computer; no answer; a record under the depth and at
 //       it, proven or not; a reorganisation that takes the record back; headers below H.
 //   (3) two records for one address, the first binding (a later one binds nothing below H): a wallet that holds the
-//       second key, with its own record sent, kept confirmed or still waiting in a pool, reads "elsewhere" with two
-//       machines and "unread" with one, never "confirmed" and never the ring; a wallet that holds the first key reads
-//       confirmed at depth.
+//       second key, with its own record sent, unclear, expired, kept confirmed or still waiting in a pool, reads
+//       "elsewhere" with two machines and "unread" ("disputed", beside its own record) with one, never "upgrading",
+//       "confirmed" or the ring; a wallet that holds the first key reads confirmed at depth.
 //   (4) the wallet's own record is signed by the old key whatever is named, and by nothing without one.
 // Mutations (each red): deciding by the record's txid (own.txid in place of the commitment) or by a waiting record
 // before the named key -> 3; MUTATE_KIND_ELSEWHERE_ONE -> 2; MUTATE_KIND_UNNAMED -> 1; MUTATE_KIND_RECORD_OLD_KEY -> 4.
@@ -52,9 +52,9 @@ check("(2) the same once it expired: made again", text(k({ own: { commitment: A,
 check("(2) headers below H: unread, a kept confirmation stands", text(k({ headers: { tip: H - 5, h: H } })) === "unread headers / old" && text(k({ headers: { tip: H - 5, h: H }, own: { commitment: A, txid: TA, mined: 900, expired: false } })) === "confirmed / old / ring");
 // (3)
 const holdsB = { makes: held(B) };
-for (const [what, own] of [["sent", { commitment: B, txid: TB, expired: false }], ["kept confirmed", { commitment: B, txid: TB, mined: TIP - 20, expired: false }]]) {
+for (const [what, own] of [["sent", { commitment: B, txid: TB, expired: false }], ["unclear", { commitment: B, txid: TB, unclear: true, expired: false }], ["expired", { commitment: B, txid: TB, expired: true }], ["kept confirmed", { commitment: B, txid: TB, mined: TIP - 20, expired: false }]]) {
   const two = k({ ...holdsB, own, net: named(A, "two"), waiting: [{ commitment: B, txid: TB }] }), one = k({ ...holdsB, own, net: named(A, "one") });
-  check(`(3) holding the second key, its record ${what}: two machines elsewhere (${text(two)}), one not checked (${text(one)}), never confirmed or the ring`, two.kind.state === "elsewhere" && !two.upgraded && one.kind.state !== "confirmed" && !one.upgraded && one.signWith.by === "old");
+  check(`(3) holding the second key, its record ${what}: two machines elsewhere (${text(two)}), one not checked (${text(one)}), never upgrading, confirmed or the ring`, two.kind.state === "elsewhere" && !two.upgraded && text(one) === "unread disputed / old");
 }
 check("(3) honest: holding the first key, its record kept and at depth: confirmed with the ring", text(k({ own: { commitment: A, txid: TA, mined: TIP - 20, expired: false }, net: named(A) })) === "confirmed / new / ring");
 // (4)

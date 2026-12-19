@@ -108,9 +108,9 @@ export function kindOf(i: KindInput): KindAnswer {
     if (has === false) {
       const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE");
       if (keyed.by !== "one") return answer({ state: "elsewhere" }, lost); // MUTATE_KIND_ELSEWHERE_ONE
-      // One machine alone names a key the wallet does not make: the old key signs and the node decides, and a kept
-      // confirmation does not stand against that answer.
-      return answer(i.old && since?.state === "upgrading" ? since : { state: "unread", why: since ? "disputed" : "no-answer" }, i.old ? OLD : lost); // MUTATE_KIND_KEPT_CONFIRMED
+      // One machine alone names a key the wallet does not make: the old key signs and the node decides, and this wallet's
+      // own record, kept confirmed, sent, unclear or expired, does not stand against that answer.
+      return answer({ state: "unread", why: since ? "disputed" : "no-answer" }, i.old ? OLD : lost); // MUTATE_KIND_KEPT_CONFIRMED
     }
     const sign: SignWith = { by: "new", commitment, from: has }, under: AccountKind = { state: i.old ? "upgrading" : "newOnly" };
     if (own?.commitment === commitment && own.mined !== undefined) return answer({ state: "confirmed", height: own.mined }, sign);

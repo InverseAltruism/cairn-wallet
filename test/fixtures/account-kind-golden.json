@@ -1700,15 +1700,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "upgrading",
-    "run": "UPGRADE_WAITING",
+    "state": "unread disputed",
+    "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "upgrading",
-    "mark": "upgrading",
-    "why": "waiting",
+    "list": "unread disputed",
+    "mark": "-",
+    "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "upgrading words own"
+    "opens": "unread words own"
    }
   },
   {
@@ -2599,15 +2599,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "upgrading",
-    "run": "UPGRADE_WAITING",
+    "state": "unread disputed",
+    "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "upgrading",
-    "mark": "upgrading",
-    "why": "waiting",
+    "list": "unread disputed",
+    "mark": "-",
+    "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "upgrading words own"
+    "opens": "unread words own"
    }
   },
   {
@@ -3498,15 +3498,15 @@
    "new": {
     "sign": "old",
     "signBare": "old",
-    "state": "upgrading",
-    "run": "UPGRADE_WAITING",
+    "state": "unread disputed",
+    "run": "UPGRADE_UNREAD",
     "kept": "0xa1a1 0xb1b1 sent",
-    "list": "upgrading",
-    "mark": "upgrading",
-    "why": "waiting",
+    "list": "unread disputed",
+    "mark": "-",
+    "why": "unread",
     "watch": "",
     "keys": "waiting line 0xa1a1",
-    "opens": "upgrading words own"
+    "opens": "unread words own"
    }
   },
   {
