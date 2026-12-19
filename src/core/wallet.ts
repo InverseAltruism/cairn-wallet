@@ -266,6 +266,7 @@ export class Wallet {
         catch (e) { console.warn("[wallet] the rules read's gate not cleared:", e); }
       },
       keepUnrevealedOf: (a) => this.claims.keepUnrevealedOf(a),
+      askUsed: (a) => { this.firstUsedRun = this.firstUsedRun.then(() => this.readUsed(a)); },
       holdingChanged: () => this.keyRecords.unsettle(),
       // P75-6: ride the chain so a parked write for this account cannot land after the delete and resurrect a removed
       // account's history; its parked retries go too.
@@ -496,7 +497,7 @@ export class Wallet {
   // an unlock after it included, leaves the spend no key (test/sign-lock.test.mjs).
   private captureSigner(a: Pick<Acct, "addr"> = this.must()): SignerCtx {
     const rpc = this.rpc, gen = this.vault.sessionGen, addr = a.addr;
-    const now = () => (gen === this.vault.sessionGen ? this.vault.accts?.find((x) => x.addr === addr) ?? null : null);
+    const now = () => (gen === this.vault.sessionGen ? this.vault.listedAcct(addr) : null);
     return { addr, spender: accountSpender(addr, now, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
@@ -1225,6 +1226,15 @@ export class Wallet {
     const v = this.keyRecords.verdict(a.addr, k);
     const net: NetView = v ? { key: { commitment: v.commitment, txid: null, height: null }, by: v.backed ? "two" : "one" } : this.keptNet(a.addr);
     return kindOf({ old: a.holds.old !== null, sources: true, net, makes: (c) => (v && c === v.commitment ? (v.own ? "held" : false) : undefined) }).kind;
+  }
+  /** The reads of whether the words' first account was used (vault.ts listedOf), one after another; a test waits for them. */
+  firstUsedRun: Promise<void> = Promise.resolve();
+  /** Whether `addr` was used: its history here, else whether it was ever paid or spent from (restore.ts wasUsed, which a
+   *  key record counts in); undefined for no answer. */
+  private async readUsed(addr: string): Promise<void> {
+    const local: unknown = await this.store.get(histKey(addr)), net = this.searches.netNow();
+    const used = Array.isArray(local) && local.length > 0 ? true : await wasUsed(addr, net).catch((e: unknown) => { console.warn("[wallet] whether an account was used not read:", e); return undefined; });
+    await this.vault.noteUsed(addr, used).catch((e: unknown) => console.warn("[wallet] whether an account was used not noted:", e));
   }
   /** The key state reads, one after another; reset waits for the one in flight, and a test for any. */
   keyStateRun: Promise<void> = Promise.resolve();

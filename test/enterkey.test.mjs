@@ -93,7 +93,7 @@ try {
   // (4)
   {
     const key = { [A]: commitmentOf(keyOfSecret(S.slice(0, 64)).publicKey) }, both = await rig({ key }), r = await both.enter(OLD + S.slice(0, 64)), acct = both.w.vault.accts.find((x) => x.addr.toLowerCase() === A), shown = await both.w.showKeys(PW, A);
-    check(`(4) both keys at once: one account with both (${r.note})`, r.ok && r.note === "inUse" && both.w.accounts().length === 2 && acct.privkey === OLD && shown.old === OLD && shown.state === "inUse" && shown.now?.endsWith(`@${A}`));
+    check(`(4) both keys at once: one account with both (${r.note})`, r.ok && r.note === "inUse" && both.w.vault.accts.length === 2 && acct.privkey === OLD && shown.old === OLD && shown.state === "inUse" && shown.now?.endsWith(`@${A}`));
     const { w, enter } = await rig({ key: { [A]: C }, used: [A] }); await enter(keyLine(S, A)); await w.renameAccount(A, "Savings"); const first = w.accounts().find((x) => x.addr === A)?.holds.old === null, o = await enter(OLD), now = w.accounts().filter((x) => x.addr.toLowerCase() === A);
     check(`(4) an old key for an account that came with its new one alone joins it (${now.length} account, ${now[0].label})`, first === true && o.ok && now.length === 1 && now[0].holds.old !== null && now[0].label === "Savings" && (await w.showKeys(PW, A)).now === keyLine(S, A));
     let twice = ""; try { await w.enter(OLD); } catch (e) { twice = String(e.message); }

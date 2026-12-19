@@ -166,6 +166,13 @@ test/provider-discovery.test.mjs pins the discovery part.
   value (`Open`), replaced whole: every change of the accounts, an unlock and a new vault run one after another
   (`persistChain`), each on what the one before wrote; a change is written first and taken over then, so a failed write
   changes nothing, and a lock in between ends it. An account is named by its address; `active` is for display.
+  The words' first account (number 0 of the vault's phrase) never leaves the vault, so that a release before 0.4.1
+  always finds an account there; the list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
+  it off when the user removed it (`walletKeys` `hidden`, which is all "Remove" does to it) or when its words were typed
+  in at a restore of this release and the explorer's machines say it was never used. Used or not (its history here, or
+  `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock, only where the answer can hide it, and kept
+  in memory; a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
+  account is always one the list shows, and a spend under way signs only for a listed account (`listedAcct`).
 - `walletkeys.ts`, `keycopies.ts`, `strictstore.ts`: the second sealed document, `walletKeys`, under the vault's key and
   salt: the phrases the wallet has known, the origin of every account, the new keys that came in as a private key, and the
   accounts with a new key only. Version 1 is kept for good from 0.4.1: it also reads, joins and carries through every
