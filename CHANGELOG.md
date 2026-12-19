@@ -60,6 +60,8 @@
 - One server naming another key of this wallet in the transaction of the wallet's own record confirms nothing.
 - One server's word that another key holds an address shows its soft line only where the wallet's own headers reach the
   block that server names and show the record there; a block above them reads "not checked", with no line.
+- One server alone saying that no key holds an address does not make the upgrade send a record again over a
+  confirmation the wallet kept: the account stays "Confirmed". Two servers saying so do.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

@@ -18,6 +18,7 @@ import { accountSpender } from "../../src/core/signer.ts";
 import { markOf, rowOf } from "../../src/core/upgradelist.ts";
 import { deriveAccount } from "../../src/core/account.ts";
 import { DEFAULT_RPC } from "../../src/core/sources.ts";
+import { keyRecordExpiry } from "../../src/vendor/cairnx-spv.js";
 
 export const FIXTURE = new URL("../fixtures/account-kind-golden.json", import.meta.url);
 /** Every write to a store of this file once `WRITES.on`, as "<store> <key>" (test/accountkind-nowrite.test.mjs). */
@@ -32,9 +33,11 @@ const c = (n) => "0x" + n.repeat(32);
 const MINE = c("a1"), MINE2 = c("a2"), OTHER = c("0f"), TX_OWN = c("b1"), TX_NET = c("b2"), TX_M2 = c("b3"), TX_O = c("b4");
 const OLD = deriveAccount(PHRASE, 0), NEW_ONLY = deriveAccount(PHRASE, 7).addr.toLowerCase();
 const TIP = H + 20;
+/** Mined one block after its send, so long before TIP that its expiry (24 epochs of 30 blocks) has passed. */
+const MINED_PAST = TIP - 24 * 30 - 40;
 
 const NAMED = ["unread", "disputed", "unbound", "unbound-one", "ours-one", "ours-two", "ours-local", "other-one", "other-two", "other-local", "locked"];
-const OWN = ["none", "sent", "unclear", "expired", "mined", "mined-other"];
+const OWN = ["none", "sent", "unclear", "expired", "mined", "mined-other", "mined-read", "mined-past"];
 /** The rows: a named key is read with the headers at H and no record waiting, at three depths for a key the wallet makes;
  *  no key named, or no answer, with the headers at H, below it or none, and the records that wait; no key named by one
  *  machine alone, with the headers at H and nothing waiting. */
@@ -63,6 +66,10 @@ function keptOf(r) {
     case "expired": return { ...base, expiresEpoch: 0 };
     case "mined": return { ...base, mined: H - 30 };
     case "mined-other": return { ...base, commitment: MINE2, txid: TX_M2, mined: H - 30 };
+    // A confirmation as the wallet keeps it: written by a read (Upgrades.state: no inputs, expiresEpoch 0), or kept from
+    // this wallet's own send with that record's expiry, which has passed at TIP. Both read as expired.
+    case "mined-read": return { ...base, expiresEpoch: 0, inputs: [], mined: H - 30 };
+    case "mined-past": return { ...base, expiresEpoch: keyRecordExpiry(MINED_PAST - 1), mined: MINED_PAST };
   }
 }
 function keyStateOf(r) {

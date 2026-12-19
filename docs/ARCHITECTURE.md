@@ -256,7 +256,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   there (`unread` otherwise, `disputed` beside this wallet's own record), and a dispute is no claim; neither a kept confirmation nor this wallet's own record waiting stands
   against it. "No key" carries who says it as a named key does: from one machine alone it is not final for what is
   shown (an account with a new key only reads `unread`, not `unnamed`; a kept confirmation stands), while what signs
-  and whether a run signs are as for any "no key". A kept confirmation stands while
+  is as for any "no key". Whether a run signs is as well, but beside a kept confirmation that reads as expired (one
+  written by a read, with `expiresEpoch` 0, or kept past its own record's expiry): two machines' "no key" make it
+  `again` and a run makes the record again, one machine's leaves it confirmed and the run signs nothing (by decision,
+  test/accountkind-golden.test.mjs `keptExpired`). A kept confirmation stands while
   the key is not read, for an account with a new key only as for one with its old key; what opens an account with no
   old key here is what makes its new key, in every state but "elsewhere" (`upgradelist.ts` `opensOf`). An account with
   a new key only whose address the network names no key for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive

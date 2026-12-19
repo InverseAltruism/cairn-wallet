@@ -144,7 +144,8 @@ export function kindOf(i: KindInput): KindAnswer {
   const hd = i.headers;
   if (hd && (hd.tip === null || hd.tip + 1 < hd.h)) return answer(since ?? { state: "unread", why: "headers" }, OLD); // MUTATE_BELOW_H
   if (net.key === "unread") return answer(since ?? { state: "unread", why: unreadWhy(net.why) }, OLD); // MUTATE_UNREAD_SIGNS
-  if (noneByOne && own?.mined !== undefined) return answer(since!, OLD);
+  // A confirmation kept stands against one machine's "no key", also once it reads as expired: no record is made again.
+  if (noneByOne && own?.mined !== undefined) return answer(since!, OLD); // MUTATE_NONE_ONE_KEPT
   // Its own one, past its expiry, can wait in a pool as long as it likes: it is never mined.
   const past = own !== null && own.mined === undefined && own.expired;
   const ours = (i.waiting ?? []).filter((w) => !(past && w.txid.toLowerCase() === own.txid)).map((w) => (w.commitment === own?.commitment ? true : held(i.makes(w.commitment))));
