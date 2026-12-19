@@ -566,6 +566,15 @@
   @supports (anchor-name: --a) {
     .more-menu { position-anchor: --more; top: anchor(bottom); right: anchor(right); margin-top: var(--ui-space-2); }
   }
+  /* with position-area: below More, or above it when that side has more room (the upgrade card pushes the actions
+     down), held to the room of its side and scrolled within it, so every item stays inside the popup; a Chrome with
+     anchor() but without position-area keeps the rule above, below More only */
+  @supports (position-area: bottom) {
+    .more-menu {
+      top: auto; right: auto; position-area: bottom span-left;
+      max-height: calc(100% - var(--ui-space-2)); position-try: most-height flip-block;
+    }
+  }
   /* without anchor positioning (Chrome before 125) the menu keeps the browser's default popover place, centred */
   @supports not (anchor-name: --a) {
     .more-menu { inset: 0; margin: auto; height: fit-content; }

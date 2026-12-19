@@ -132,6 +132,31 @@ try {
     }
   }
 
+  // The More menu with and without the upgrade card above the actions: every item lies inside the popup and takes the
+  // click at its centre (the card pushes the actions down, so a menu that only opens downward runs past the foot).
+  for (const card of [true, false]) {
+    const upgradeOffer = { offer: card, open: card, payable: card ? [ME] : [], records: false };
+    const { page, ctx, errors } = await openWalletPage(browser, "popup", { ...base, pending: [], upgradeOffer }, { viewport });
+    try {
+      await page.waitForSelector("#view-main:not([hidden])");
+      await page.waitForTimeout(600);
+      const shown = await page.evaluate(() => !document.getElementById("upgrade-card").hidden);
+      await page.click(".act-more");
+      await page.waitForSelector("#more-menu:popover-open");
+      await page.waitForTimeout(600);
+      const items = await page.evaluate(() => [...document.querySelectorAll("#more-menu button")].map((b) => {
+        const r = b.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { text: b.textContent.trim(), inside: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth, hit: hit === b || b.contains(hit) };
+      }));
+      const bad = items.filter((i) => !i.inside || !i.hit).map((i) => `${i.text}${i.inside ? "" : " outside"}${i.hit ? "" : " covered"}`);
+      t.check(`card ${card ? "shown" : "absent"} (${shown}): every More item (${items.length}) is inside the popup and takes the click (${bad.join(", ") || "all"})`, shown === card && items.length === 6 && bad.length === 0);
+      t.check(`card ${card ? "shown" : "absent"}: no page error (${errors.join(" | ") || "none"})`, errors.length === 0);
+    } finally {
+      await ctx.close();
+    }
+  }
+
   // A refused send's line with its Details (popup-outcome.ts detailsHtml): the toast stays inside the popup's width,
   // its Details takes a tap through the toast's pointer-events: none, and an opened Details keeps the line past the
   // 8 s an error line otherwise holds.
