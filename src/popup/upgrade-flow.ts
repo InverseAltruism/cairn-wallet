@@ -2,6 +2,7 @@
 // binds the clicks). Every step is read from the wallet, never remembered by the page, so a closed tab, a lock or a worker
 // that stopped is found where it stands. Design: cairn docs/Plans/97-evidence/upgrade-design.md, section 4.
 import type { KnownWords, OpensRow, UpgradeRow } from "../core/upgradelist.js";
+import { lineOf } from "./sentences.js";
 
 export type Call = (method: string, ...args: unknown[]) => Promise<any>;
 /** The steps in their order; "opens" is the page of what opens what, reached at the end and from Settings. */
@@ -71,14 +72,15 @@ export class UpgradeFlow {
   }
   get chosen(): UpgradeRow[] { return this.s.rows.filter((r) => r.why === null && this.s.ticked.has(r.addr)); }
 
-  /** From the accounts on: words that were entered once are not asked for again; new ones are shown, the wallet's own
-   *  are shown against the password (upgrade.ts). No words are made while nothing is chosen. */
+  /** From the accounts on: words that were entered once are not asked for again, and the step with the exact sum comes
+   *  next; new ones are shown, the wallet's own are shown against the password (upgrade.ts). Nothing is sent from here.
+   *  No words are made while nothing is chosen. */
   toWords(): Promise<void> {
     return this.busy(async () => {
       if (!this.chosen.length) return;
       const w = await this.call("upgradeWords");
       this.set({ digest: w.digest, own: w.own, checked: w.checked, words: w.words, wrong: null });
-      if (w.checked) return this.runAll(); // MUTATE_ASK_AGAIN
+      if (w.checked) return this.toSum(); // MUTATE_ASK_AGAIN
       this.set({ step: "words" });
     });
   }
@@ -86,11 +88,15 @@ export class UpgradeFlow {
   saved(): Promise<void> {
     if (this.s.busy) return Promise.resolve();
     this.set({ words: null, wrong: null, error: null });
-    return this.busy(async () => {
-      const sum = await this.call("upgradeFees", this.s.digest, this.chosen.map((r) => r.addr), this.s.fee);
-      this.set({ step: "enter", sum });
-    });
+    return this.busy(() => this.toSum());
   }
+  /** The step with the exact sum of the chosen accounts' records: the copy is asked there unless the words were entered. */
+  private async toSum(): Promise<void> {
+    const sum = await this.call("upgradeFees", this.s.digest, this.chosen.map((r) => r.addr), this.s.fee);
+    this.set({ step: "enter", sum });
+  }
+  /** The click on the step with the sum when the words were entered before: the run. */
+  go(): Promise<void> { return this.busy(async () => { if (this.s.checked && this.s.step === "enter") await this.runAll(); }); }
   /** The wallet's own words, shown against the password on the words' step (Wallet.showWords). */
   revealed(words: string): void { if (this.s.step === "words" && this.s.own) this.set({ words }); }
   /** The words once more, the same ones. */
@@ -108,13 +114,17 @@ export class UpgradeFlow {
       await this.runAll();
     });
   }
-  /** One after the other, each tick the network's answer. A refusal of one account does not stop the others. */
+  /** One after the other, each tick the network's answer. A refusal of one account does not stop the others; the
+   *  wallet's answer that it has something else now than the screen showed does: the accounts are read again. */
   private async runAll(): Promise<void> {
-    const run: RunRow[] = this.chosen.map((r) => ({ addr: r.addr, label: r.label, at: "next" })), ok = { digest: this.s.digest, fee: this.s.fee };
+    const run: RunRow[] = this.chosen.map((r) => ({ addr: r.addr, label: r.label, at: "next" }));
+    // the click as the screen showed it, which the wallet compares with what it has (upgrade.ts Click)
+    const ok = { digest: this.s.digest, fee: this.s.fee, addrs: run.map((r) => r.addr), total: this.s.sum?.total ?? null };
     this.set({ step: "run", run });
     for (const row of run) {
       row.at = "going"; this.paint();
       const r = await this.call("upgradeAccount", row.addr, ok).catch((e: unknown) => ({ ok: false, code: /locked/i.test(String((e as Error)?.message ?? e)) ? "WALLET_LOCKED" : "NO_ANSWER" }));
+      if (r.code === "UPGRADE_CHANGED") { await this.reread(this.s.fee); this.s.error = lineOf("CHANGED"); return; }
       row.at = r.ok ? "sent" : r.code === "SUBMIT_MAYBE_INFLIGHT" || r.code === "NO_ANSWER" ? "unclear" : "not"; // MUTATE_SAYS_SENT
       if (!r.ok) row.code = r.reason ?? r.code;
       if (r.askedFee) row.asked = r.askedFee;
@@ -126,11 +136,12 @@ export class UpgradeFlow {
 
   openList(): Promise<void> { return this.call("opensWhat").then((opens) => this.set({ step: "opens", opens })); }
   toOpens(): Promise<void> { return this.busy(() => this.openList()); }
-  /** The states again, quietly, while the list is on the screen. */
-  async refresh(): Promise<void> {
-    if (this.s.step !== "opens" || this.s.busy) return;
+  /** The states again, quietly, while the list is on the screen; not while `keep` says the screen holds what a redraw
+   *  would take away (upgrade.ts), asked again once the answers are in. */
+  async refresh(keep: () => boolean = () => false): Promise<void> {
+    if (this.s.step !== "opens" || this.s.busy || keep()) return;
     await this.call("upgradeRows").catch(() => null);
     const opens = await this.call("opensWhat").catch(() => null);
-    if (opens && (this.s.step as Step) === "opens") this.set({ opens });
+    if (opens && (this.s.step as Step) === "opens" && !keep()) this.set({ opens });
   }
 }

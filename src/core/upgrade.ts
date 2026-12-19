@@ -45,6 +45,9 @@ export type UpgradeState =
   | { state: "unread"; why: "headers" | "rules" | "no-answer" | "disputed" | "locked" };
 /** What the user approved, for every record of the run: the words by their digest, and the fee asked. */
 export type Approval = { digest: string; fee: number };
+/** What the screen showed at the click that began a run: the approval, the accounts in the order the page runs them, and
+ *  the exact sum of their records it showed (Wallet.upgradeFees). */
+export type Click = Approval & { addrs: string[]; total: number };
 /** The account of one record, captured before the first await (wallet.ts captureSigner). */
 export type UpgradeAccount = { addr: string; spender: Spender; histKey: string };
 export type UpgradeRefusal = { ok: false; code: string; error: string; sighashMatch: false };
@@ -82,6 +85,9 @@ const CHECK_FAILED = () => refusal("UPGRADE_CHECK_FAILED", "the new key did not 
 const WORDS = () => refusal("UPGRADE_WORDS", "these are not the words this wallet has checked and stored; nothing was signed");
 const NOT_KEPT = () => refusal("UPGRADE_NOT_KEPT", "the upgrade could not be saved in this wallet; nothing was signed");
 const IN_PROGRESS = () => refusal("UPGRADE_IN_PROGRESS", "this account is already being upgraded; nothing was signed");
+const CHANGED = () => refusal("UPGRADE_CHANGED", "the accounts or the sum are not what this wallet has now; nothing was signed");
+/** An account in one of these states has a record under way or done since a page showed it as one to upgrade. */
+const PAST = new Set<UpgradeState["state"]>(["upgrading", "confirmed"]);
 /** Why a run signs nothing for an account in this state. */
 const refusalOf = (s: UpgradeState): UpgradeRefusal => {
   switch (s.state) {
@@ -166,6 +172,8 @@ export function makeKey(words: string, addr: string, by: KeyMaking = { derivatio
 export class Upgrades {
   private kept = new Map<string, Kept>();
   private readonly running = new Set<string>();
+  // The last click its first record refused: the click's later records get the same answer.
+  private refused: string | null = null;
   private gen = 0;
   /** Every write of the stored key runs on this chain; reset waits for it. */
   chain: Promise<unknown> = Promise.resolve();
@@ -235,6 +243,22 @@ export class Upgrades {
     this.running.add(addr);
     try { return await this.runNow(acct, addr, ok); }
     finally { this.running.delete(addr); }
+  }
+
+  /** Null while the record of `addr` belongs to a click that names what the wallet has now, else the refusal. `addr` is
+   *  one of its accounts; and at its first record the click is checked whole: the sum the wallet makes of its accounts
+   *  now (`sum`) is the one shown, and none of them has a record under way or confirmed by the last read (every other
+   *  state is left to each record's own checks). The page then reads the accounts again. */
+  async clickRefusal(addr: string, ok: Click, sum: (digest: string, addrs: string[], fee: number) => number): Promise<UpgradeRefusal | null> {
+    const a = addr.toLowerCase(), addrs = Array.isArray(ok?.addrs) && ok.addrs.every((x) => typeof x === "string") ? ok.addrs.map((x) => x.toLowerCase()) : null;
+    if (!addrs || !whole(ok.total) || !addrs.includes(a)) return CHANGED();
+    const click = JSON.stringify([ok.digest, ok.fee, addrs, ok.total]);
+    if (a !== addrs[0]) return this.refused === click ? CHANGED() : null;
+    let holds = false;
+    try { holds = sum(String(ok.digest), addrs, Number(ok.fee)) === ok.total && (await Promise.all(addrs.map((x) => this.state(x)))).every((s) => !PAST.has(s.state)); } // MUTATE_CLICK_HOLDS
+    catch (e) { console.warn("[upgrade] a click was not checked:", e); }
+    this.refused = holds ? null : click;
+    return holds ? null : CHANGED();
   }
 
   private async runNow(acct: UpgradeAccount, addr: string, ok: Approval): Promise<node.SubmitResult | UpgradeRefusal> {

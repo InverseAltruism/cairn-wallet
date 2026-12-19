@@ -94,6 +94,7 @@ The strings are unchanged from earlier releases; only the machine `code` is new.
 | `UPGRADE_NOT_KEPT` | The record could not be saved in the wallet before it would have been sent. Nothing was signed. | Yes. | `upgrade.ts` |
 | `UPGRADE_CHECK_FAILED` | The new key did not pass the wallet's checks: the derivation's pinned vector, the key made twice alike, a test digest signed and verified. Nothing was signed. | No. | `upgrade.ts` |
 | `UPGRADE_IN_PROGRESS` | This account is being upgraded by another request. Nothing was signed by this one. | No: wait for the first. | `upgrade.ts` |
+| `UPGRADE_CHANGED` | The click that started the run no longer names what the wallet has: it carries the accounts, their exact sum and the words as the page showed them, and an account it names has a record under way or confirmed since (another tab sent it), the sum differs, or the account is not one it names. The whole click is refused at its first record, and its later records with it. Nothing was signed. | Yes, after the page has read the accounts again. | `upgrade.ts` |
 
 ## Code-less strings consumers must still know
 

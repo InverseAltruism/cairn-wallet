@@ -60,7 +60,7 @@ const accounts = (s: FlowState): string => {
     <div class="u-list">${s.rows.map(row).join("")}</div>
     ${ready ? `<p class="dim">${L("ACCOUNTS_UNTICK")}</p>
     <p class="u-sum">${sum}</p>` : `<p class="dim">${L("ACCOUNTS_NONE_READY")}</p>`}
-    <div class="u-foot">${button("again", L("CHECK_AGAIN"))}${ready ? button("words", s.checked ? count(chosen, "GO_ONE", "GO_MANY") : L("CONTINUE"), "primary", !chosen || s.busy) : ""}</div>`;
+    <div class="u-foot">${button("again", L("CHECK_AGAIN"))}${ready ? button("words", L("CONTINUE"), "primary", !chosen || s.busy) : ""}</div>`;
 };
 /** The words to save: new ones as they were made; the wallet's own once the password showed them. */
 const words = (s: FlowState): string => {
@@ -77,18 +77,27 @@ export function wrongSentence(wrong: number[] | null): string {
   if (!wrong.length || wrong.length > 6) return lineOf("WRONG_ALL");
   return wrong.length === 1 ? lineOf("WRONG_ONE", { list: wrong[0]! }) : lineOf("WRONG_MANY", { list: `${wrong.slice(0, -1).join(", ")} and ${wrong.at(-1)}` });
 }
+/** The exact sum and its one button; the copy is asked here unless the words were entered before (`checked`). */
 const enter = (s: FlowState): string => {
   const chosen = chosenOf(s), left = s.rows.filter((r) => r.why !== "done" && r.why !== "newOnly" && !chosen.includes(r));
-  const total = s.sum ? fmtCsd(s.sum.total) : "?";
+  const total = s.sum ? fmtCsd(s.sum.total) : "?", go = button(s.checked ? "go" : "enter", count(chosen.length, "GO_ONE", "GO_MANY"), "primary", s.busy || !s.sum);
+  if (s.checked) return `<h1>${L("SURE_TITLE")}</h1>
+    <p class="lead">${L("SURE_LEAD")}</p>
+    <p class="u-line">${L("ACCOUNTS_LINE")}</p>
+    <p class="u-sum">${chosen.length === 1 ? L("EXACT_ONE", { total }) : L("EXACT_MANY", { n: chosen.length, total })}</p>
+    ${leftOut(left)}
+    <div class="u-foot">${button("back", L("BACK"))}${go}</div>`;
   return `<h1>${L("ENTER_TITLE")}</h1>
     <p class="lead">${L("ENTER_LEAD")}</p>
     <textarea id="u-copy" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="${L("ENTER_PLACEHOLDER")}" aria-label="${L("ENTER_TITLE")}"${s.wrong ? ` aria-invalid="true" aria-describedby="u-wrong"` : ""}></textarea>
     ${s.wrong ? `<p class="u-err" id="u-wrong" role="alert">${escapeHtml(wrongSentence(s.wrong))}</p>` : ""}
     <p class="u-line">${L("ACCOUNTS_LINE")}</p>
     <p class="u-sum">${chosen.length === 1 ? L("EXACT_ONE", { total }) : L("EXACT_MANY", { n: chosen.length, total })}</p>
-    ${left.length ? `<div class="u-list">${left.map((r) => `<div class="u-row off flat"><span class="u-box"></span>${who(r, `<em>${L(r.keep === "words" ? "LEFT_WORDS" : "LEFT_KEY")}</em>`)}</div>`).join("")}</div>` : ""}
-    <div class="u-foot">${button("back", L("BACK"))}${s.own ? "" : button("show", L("SHOW_AGAIN"))}${button("enter", count(chosen.length, "GO_ONE", "GO_MANY"), "primary", s.busy || !s.sum)}</div>`;
+    ${leftOut(left)}
+    <div class="u-foot">${button("back", L("BACK"))}${s.own ? "" : button("show", L("SHOW_AGAIN"))}${go}</div>`;
 };
+/** Each account left out of the run, by name, with what to keep for it. */
+const leftOut = (left: UpgradeRow[]): string => left.length ? `<div class="u-list">${left.map((r) => `<div class="u-row off flat"><span class="u-box"></span>${who(r, `<em>${L(r.keep === "words" ? "LEFT_WORDS" : "LEFT_KEY")}</em>`)}</div>`).join("")}</div>` : "";
 const run = (s: FlowState): string => {
   const done = s.run.filter((r) => r.at !== "next" && r.at !== "going").length, n = s.run.length;
   return `<h1>${L("RUN_TITLE")}</h1>

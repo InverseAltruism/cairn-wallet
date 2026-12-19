@@ -80,9 +80,10 @@ Signing and funds:
   (test/dapp-page-tx.test.mjs). Every transaction the wallet signs carries locktime 0 but its own key record, which
   carries K (`signer.ts` `signableLocktime`, test/sign-locktime.test.mjs). The key record (`upgrade.ts`)
   takes no commitment, topic or locktime from a caller, is made only from words the user entered and the disk holds, is
-  signed by the old key alone from a verified tip at H, one per address at a time (one whose submit was unclear may be
-  made again at once on its own inputs only), and an expired one is made again on the same inputs while they are unspent,
-  never sent again (test/upgrade.test.mjs).
+  signed by the old key alone from a verified tip at H, only on a click that names what the wallet has (the accounts,
+  their exact sum and the words the page showed; else `UPGRADE_CHANGED` for the whole click, test/upgrade-flow.test.mjs),
+  one per address at a time (one whose submit was unclear may be made again at once on its own inputs only), and an
+  expired one is made again on the same inputs while they are unspent, never sent again (test/upgrade.test.mjs).
 - `assembleValueTx` (`src/core/node.ts`) is the single chokepoint for every value tx. Verify before sign, fail closed
   per class: tamper refuses the whole spend; transient is a retryable refusal; a ghost (notfound) coin is skipped,
   never spent unverified. Nothing is signed on any verify failure (test/ghostcoin.test.mjs). With Cairn's two

@@ -35,7 +35,7 @@ import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, ty
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
 import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecords.js";
-import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type UpgradeState } from "./upgrade.js";
+import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Click, type UpgradeState } from "./upgrade.js";
 import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
 import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
@@ -618,11 +618,14 @@ export class Wallet {
     if (words === null) throw new Error("this wallet does not know these words");
     return words;
   }
-  /** One account of an approved run, whichever is open: `ok` names the words and the fee the user approved. */
-  async upgradeAccount(addr: string, ok: Approval) {
+  /** One account of an approved run, whichever is open: `ok` is what the screen showed at the click (upgrade.ts Click),
+   *  refused with UPGRADE_CHANGED, nothing signed, when the wallet has something else now. */
+  async upgradeAccount(addr: string, ok: Click) {
     const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === addr.toLowerCase());
     if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
     const ctx = this.captureSigner(a);
+    const changed = await this.upgrades.clickRefusal(ctx.addr, ok, (d, l, f) => this.upgradeFees(d, l, f).total);
+    if (changed) return changed;
     return this.upgrades.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey }, { digest: String(ok?.digest), fee: Number(ok?.fee) });
   }
   // Timed GET against the CairnX read API. RETURNS the Response and NEVER throws on a non-2xx; every caller

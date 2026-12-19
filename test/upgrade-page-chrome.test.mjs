@@ -7,61 +7,39 @@
 //       another.
 //   (3) the end says what was sent and what was not; the list says what opens what, and shows words only against the
 //       password; the list as text holds no word but the two that name a phrase.
-//   (4) opened again: upgrading, then confirmed; the next account needs no words again.
+//   (4) opened again: upgrading, then confirmed; the next account needs no words again, and is sent from the step that
+//       shows its exact sum, with one click there.
 //   (5) a closed page in the middle: the words it shows next time are the same.
-//   (6) a lock wipes the words; a price the network raised is asked before anything more is sent.
+//   (6) a lock wipes the words; a price the network raised is asked before anything more is sent, and the sum shown at
+//       that price is what the run pays.
 //   (7) phone width and desktop, light and dark: nothing wider than the page; no error.
 //   (8) the copy names the exact sum the run then pays, and each account left out by name with what to keep for it.
 //   (9) a wallet with 24 words of its own shows those, against the password, and asks for their copy.
-// Mutations (each red): MUTATE_ASK_AGAIN -> 4; MUTATE_SAYS_SENT -> 6.
+//   (10) the list's re-read leaves shown words and a half-typed password where they are, and reads the list again while
+//       neither is shown; leaving the page empties it; [Copy] puts the words in the clipboard and [I saved them] writes
+//       over them; a copy typed and left by a step change is gone; the page follows a change of the system's theme.
+// Mutations (each red): MUTATE_ASK_AGAIN -> 4; MUTATE_SAYS_SENT -> 6; MUTATE_REFRESH_KEEPS, MUTATE_THEME_SYNC -> 10.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each step.
 // routes the second host itself
 import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip, openWalletPage } from "./helpers/walletpage.mjs";
-import { PHRASE, stub } from "./helpers/signrig.mjs";
-import { mkCoin } from "./_coin.ts";
-import { Wallet } from "../src/core/wallet.ts";
-import { memoryStore } from "../src/core/storage.ts";
-import { ForkRules } from "../src/core/forkrules.ts";
+import { PHRASE } from "./helpers/signrig.mjs";
+import { H, imp, bought, shop, world as upgradeWorld } from "./helpers/upgradeworld.mjs";
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
-import { deriveAccount, fromPriv } from "../src/core/account.ts";
-import { A1, A2 } from "../src/core/sources.ts";
+import { deriveAccount } from "../src/core/account.ts";
 import { fmtCsd } from "../src/popup/clearsign.ts";
 import { lineOf } from "../src/popup/sentences.ts";
 
 const browser = await launchOrSkip();
 if (!browser) process.exit(0);
 const { check, done } = checker("the upgrade's page in Chrome:");
-const H = 50_000, K = 40_000, PW = "pw-page-1", json = (b, status = 200) => new Response(JSON.stringify(b), { status }), origFetch = globalThis.fetch;
-const me = deriveAccount(PHRASE, 0).addr.toLowerCase(), imp = ["41", "42", "43", "44"].map((x) => "0x" + x.repeat(32)), [bought, poor, away, shop] = imp.map((p) => fromPriv(p).addr.toLowerCase());
+const PW = "pw-page-1", origFetch = globalThis.fetch;
+const me = deriveAccount(PHRASE, 0).addr.toLowerCase();
 
-/** The fee of a record: every account here holds one coin, of a round value. */
-const feeOf = ({ tx }) => Math.min(...[3e8, 4e8, 6e8].map((v) => v - tx.outputs[0].value).filter((x) => x >= 0));
-/** The network as both machines serve it, and a wallet on it. */
-async function world(phrase = PHRASE) {
-  const main = deriveAccount(phrase, 0).addr.toLowerCase(), st = { tip: H + 3, key: {}, price: 0 }, paid = new Map(), coins = { [main]: [mkCoin(3e8, 1, {}, main)], [bought]: [mkCoin(4e8, 2, {}, bought)], [poor]: [mkCoin(2e4, 3, {}, poor)], [away]: [mkCoin(5e8, 4, {}, away)], [shop]: [mkCoin(6e8, 5, {}, shop)] };
-  const s = stub(Object.values(coins).flat(), { get height() { return st.tip; } });
-  globalThis.fetch = async (url, init) => {
-    const u = new URL(String(url)), a = u.pathname.split("/").at(-1).toLowerCase();
-    if (u.origin !== A1.origin && u.origin !== A2.origin) return json({}, 503);
-    if (u.pathname.startsWith("/explorer/api/")) return json({}, 404);
-    if (u.pathname.includes("/key/")) return json({ ok: true, address: a, tip_height: st.tip, key_records_from: K, key: st.key[a] ?? null, pending: null });
-    if (u.pathname.includes("/utxos/")) return json({ confirmed_balance: 0, utxos: (coins[a] ?? []).map((c) => c.coin) });
-    if (u.pathname.endsWith("/rules") && st.price) return json({ ok: true, from_switch_on: { min_fee: { per_byte: 1, per_tx: 10_000 }, node_min_fee: { per_byte: 10, per_tx: st.price }, min_output: 10_000 }, node_min_fee: null });
-    if (u.pathname.includes("/tx/submit") && feeOf(JSON.parse(init.body)) < st.price) return json({ ok: false, code: "node_price", err: "refused" });
-    if (u.pathname.includes("/tx/submit")) paid.set(init.body, feeOf(JSON.parse(init.body))); // each submit goes to both servers
-    return s.fetch(url, init);
-  };
-  const store = memoryStore(), w = new Wallet(store);
-  w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = async () => true;
-  await w.restore(phrase, PW); await w.renameAccount(main, "Main");
-  for (const [i, l] of ["Bought key", "Small change", "From the desktop", "Shop"].entries()) await w.importAccount(imp[i], l);
-  st.key[away] = { commitment: "0x" + "0c".repeat(32), txid: "0x" + "05".repeat(32), height: H + 1 };
-  await w.lock();
-  return { w, st, sent: () => [...new Set(s.submits)], paid: () => [...paid.values()] };
-}
+/** The network as both machines serve it, and a wallet on it, locked. */
+const world = (phrase = PHRASE) => upgradeWorld(phrase, { pw: PW });
 const SHOTS = process.env.SHOTS, shot = async (page, n) => { if (SHOTS) { await page.waitForTimeout(1_700); await page.screenshot({ path: join(SHOTS, `${n}.png`), fullPage: true }); } };
 const on = (page, text) => page.waitForFunction((t) => document.querySelector("#u h1")?.textContent.includes(t), text, { timeout: 20_000 });
 const act = (page, name) => page.click(`[data-act="${name}"]`);
@@ -122,9 +100,12 @@ try {
     const keep = await list(w, { hash: "#keep" }); await on(keep.page, "What opens"); await keep.page.waitForTimeout(100);
     const { page, ctx } = await list(w); await on(page, "Choose your accounts"); await shot(page, "7-after");
     const rows = await page.$$eval(".u-row", (l) => l.map((r) => [r.querySelector("b").textContent, r.getAttribute("aria-checked"), r.querySelector(".u-tag")?.textContent ?? ""]));
-    check(`(4) opened again, the two are upgraded and the one left is offered (${JSON.stringify(rows)})`, rows[0][2] === "Post-quantum" && rows[1][2] === "Post-quantum" && rows[4][1] === "true" && (await page.textContent('[data-act="words"]')) === "Upgrade 1 account");
-    const n = sent().length; await act(page, "words"); await on(page, "1 upgrade sent"); // MUTATE_ASK_AGAIN shows the words' step here
-    check("(4) the next account needs no words again", sent().length === n + 1 && (await w.upgradeState(shop)).state === "upgrading");
+    check(`(4) opened again, the two are upgraded and the one left is offered (${JSON.stringify(rows)})`, rows[0][2] === "Post-quantum" && rows[1][2] === "Post-quantum" && rows[4][1] === "true" && (await page.textContent('[data-act="words"]')) === lineOf("CONTINUE"));
+    const n = sent().length; await act(page, "words"); await on(page, lineOf("SURE_TITLE")); // MUTATE_ASK_AGAIN shows the words' step here
+    const sure = await text(page);
+    check(`(4) the next account needs no words again: its exact sum and one button, nothing sent yet (${await page.textContent(".u-sum")})`, sent().length === n && !(await page.$("#u-copy")) && /^1 account, 0\.00\d+ CSD, paid from that account\./.test(await page.textContent(".u-sum")) && (await page.textContent('[data-act="go"]')) === "Upgrade 1 account" && sure.includes(lineOf("ACCOUNTS_LINE")));
+    await act(page, "go"); await on(page, "1 upgrade sent");
+    check("(4) one click on that step sends its one record", sent().length === n + 1 && (await w.upgradeState(shop)).state === "upgrading");
     await act(page, "opens"); await on(page, "What opens"); check("(4) the list says Confirmed for the first two", ((await text(page)).match(/Confirmed\n/g) ?? []).length >= 2); await shot(page, "8-confirmed");
     await ctx.close(); await keep.ctx.close();
   }
@@ -141,8 +122,10 @@ try {
     b.st.price = 400_000;
     await two.page.fill("#u-copy", first); await act(two.page, "enter"); await on(two.page, "Nothing was upgraded"); await shot(two.page, "9-price"); const t = await text(two.page);
     check(`(6) a raised price: nothing is called sent, and the new price is asked (${t.replace(/\s+/g, " ").slice(0, 220)})`, /higher fee/.test(t) && /asks 0\.\d+ CSD for each account now/.test(t) && b.sent().length === 0);
-    await act(two.page, "asked"); await on(two.page, "Choose your accounts"); const dear = await text(two.page); await act(two.page, "words"); await on(two.page, "3 upgrades sent");
-    check("(6) agreed to, the accounts are shown at that price, and the same words serve without being asked again", /About 0\.004 CSD for each/.test(dear) && b.sent().length === 3);
+    await act(two.page, "asked"); await on(two.page, "Choose your accounts"); const dear = await text(two.page); await act(two.page, "words"); await on(two.page, lineOf("SURE_TITLE"));
+    const sum = (await two.page.textContent(".u-sum")) ?? ""; await act(two.page, "go"); await on(two.page, "3 upgrades sent");
+    const fees = b.paid(), total = fees.reduce((n, x) => n + x, 0);
+    check(`(6) agreed to, the accounts are shown at that price, the same words serve without being asked again, and the sum shown is what the run paid (${sum}; paid ${fees.join(" + ")})`, /About 0\.004 CSD for each/.test(dear) && b.sent().length === 3 && sum === lineOf("EXACT_MANY", { n: 3, total: fmtCsd(total) }));
     await two.ctx.close();
   }
   // (7)
@@ -166,6 +149,36 @@ try {
     check("(9) at [I saved them] they leave the page", !own.split(" ").some((x) => new RegExp(`>${x}<`).test(after)));
     await page.fill("#u-copy", own); await act(page, "enter"); await on(page, "3 upgrades sent");
     check(`(9) their copy upgrades with them (${b.sent().length}), no error (${errors})`, b.sent().length === 3 && errors.length === 0); await ctx.close();
+  }
+  // (10)
+  {
+    const b = await world(), real = b.w.opensWhat.bind(b.w); let reads = 0;
+    b.w.opensWhat = (...a) => { reads++; return real(...a); };
+    // the list's 30 s re-read every 200 ms
+    const fast = () => { const si = window.setInterval.bind(window); window.setInterval = (f, ms, ...a) => si(f, ms === 30_000 ? 200 : ms, ...a); };
+    const { page, ctx, errors } = await list(b.w, { hash: "#keep", init: fast }); await on(page, "What opens");
+    const r0 = reads; await page.waitForTimeout(1_200);
+    check(`(10) honest: with nothing shown the list is read again (${reads - r0} reads)`, reads - r0 >= 2);
+    await page.locator('[data-act="reveal"]').first().click(); await page.fill('form input[type="password"]', PW.slice(0, 4)); const r1 = reads; await page.waitForTimeout(1_200);
+    check(`(10) a half-typed password stays through the re-reads (${reads - r1} reads)`, (await page.inputValue('form input[type="password"]')) === PW.slice(0, 4) && reads - r1 <= 1);
+    await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
+    const n = (await page.$$(".seed-word")).length; await page.waitForTimeout(1_200);
+    check(`(10) the words shown stay (${n}, then ${(await page.$$(".seed-word")).length})`, n === 12 && (await page.$$(".seed-word")).length === 12);
+    const left = await page.evaluate(() => { dispatchEvent(new PageTransitionEvent("pagehide")); return document.getElementById("u").childElementCount; });
+    check(`(10) leaving the page empties it (${left})`, left === 0 && errors.length === 0); await ctx.close();
+    const clip = () => { const l = []; window.__clip = l; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (x) => { l.push(x); } } }); };
+    const c = await list((await world()).w, { init: clip }); await on(c.page, "Choose your"); await act(c.page, "words"); await on(c.page, "Save these");
+    const shown = (await c.page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ");
+    await act(c.page, "copy"); await act(c.page, "saved"); await on(c.page, "Enter your"); const writes = await c.page.evaluate(() => window.__clip);
+    check(`(10) [Copy] puts the words in the clipboard, [I saved them] writes over them (${writes.length} writes, the last ${JSON.stringify(writes.at(-1))})`, writes.length === 2 && writes[0] === shown && writes[1] === "");
+    await c.page.fill("#u-copy", shown.split(" ").slice(0, 5).join(" ")); await act(c.page, "back"); await on(c.page, "Choose your"); await act(c.page, "words"); await on(c.page, "Save these"); await act(c.page, "saved"); await on(c.page, "Enter your");
+    check("(10) a copy typed and left by a step change is gone when the step comes back", (await c.page.inputValue("#u-copy")) === "");
+    await c.ctx.close();
+    const t = await list((await world()).w, { colorScheme: "dark" }); await on(t.page, "Choose your");
+    const before = await t.page.evaluate(() => document.documentElement.dataset.theme); await t.page.emulateMedia({ colorScheme: "light" });
+    const after = await t.page.waitForFunction(() => document.documentElement.dataset.theme === "light", null, { timeout: 3_000 }).then(() => "light", () => "dark");
+    check(`(10) the system's theme switched after load: the page follows (${before}, then ${after})`, before === "dark" && after === "light");
+    await t.ctx.close();
   }
 } finally { globalThis.fetch = origFetch; await browser.close(); }
 done("upgrade-page-chrome");

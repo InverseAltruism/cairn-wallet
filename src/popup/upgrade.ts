@@ -5,6 +5,7 @@ import { listText, viewOf } from "./upgrade-view.js";
 import { UpgradeFlow, type Step } from "./upgrade-flow.js";
 import { seedGridHtml } from "./seedgrid.js";
 import { lineOf } from "./sentences.js";
+import type { CairnThemeApi } from "../vendor/cairn-ui/theme.js";
 
 const chrome: any = (globalThis as any).chrome;
 const call = (method: string, ...args: unknown[]): Promise<any> => extensionCall(chrome, method, ...args);
@@ -72,6 +73,7 @@ root.addEventListener("click", (e) => {
     case "show": void flow.showAgain(); break;
     case "back": flow.back(); break;
     case "enter": void flow.enter(root.querySelector<HTMLTextAreaElement>("#u-copy")?.value ?? ""); break;
+    case "go": void flow.go(); break;
     case "opens": void flow.toOpens(); break;
     case "list": if (s.opens) void toClipboard(listText(s.opens), b); break;
     case "reveal": reveal(b, b.dataset.digest ?? ""); break;
@@ -87,6 +89,10 @@ root.addEventListener("submit", (e) => {
 // A lock from the popup or by the clock: nothing secret stays on this page.
 chrome?.storage?.session?.onChanged?.addListener?.((c: Record<string, { newValue?: unknown }>) => { if ("session" in c && c.session?.newValue === undefined && flow.s.step !== "run") flow.toLocked(); });
 window.addEventListener("pagehide", () => { root.replaceChildren(); typed = ""; });
-setInterval(() => { if (!document.hidden) void flow.refresh(); }, STATES_EVERY_MS);
+// Not while words, or the password form that shows them, are on the page: the redraw would take them away.
+const revealing = (): boolean => root.querySelector(".u-words, form:not([data-act])") !== null;
+setInterval(() => { if (!document.hidden) void flow.refresh(revealing); }, STATES_EVERY_MS); // MUTATE_REFRESH_KEEPS
+// Follow the system's theme, and one chosen in the popup's Settings, while this page is open (theme.js, loaded by upgrade.html).
+(globalThis as { CairnTheme?: CairnThemeApi }).CairnTheme?.startSync(); // MUTATE_THEME_SYNC
 paint();
 void flow.start();

@@ -8,17 +8,20 @@
 //   (3) removal while a record is under way: refused without the password with the popup's signal for the design's
 //       sentence, and with a wrong one; done with the right one. Honest: another account is removed as before, and the
 //       upgraded one without a password once its upgrade is confirmed.
-//   (4) the marks through the real Wallet: sent, "Upgrading" without a ring; confirmed, "Confirmed" with it.
-// Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3.
+//   (4) the marks through the real Wallet: sent, "Upgrading" without a ring; confirmed, "Confirmed" with it; a restored
+//       wallet's account whose key the network names and the wallet makes is read afresh, and confirmed with the ring.
+// Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3; the fresh
+// read of an account named ours dropped from accountMarks -> 4.
 // Run: npx tsx test/upgrade-entry.test.mjs   (offline)
 // routes the second host itself
 import { generateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
 import { checker } from "./helpers/check.mjs";
+import { clickOf } from "./helpers/upgradeworld.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { markOf } from "../src/core/upgradelist.ts";
-import { UPGRADE_FEE, upgradeLeast } from "../src/core/upgrade.ts";
+import { upgradeLeast } from "../src/core/upgrade.ts";
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
@@ -78,7 +81,7 @@ try {
   // (3)
   const { digest } = await w.upgradeWords();
   check("(3) setup: the wallet's own 24 words serve", digest === digestOf(words) && (await w.checkWords(digest, words)).ok === true);
-  const r = await w.upgradeAccount(me, { digest, fee: UPGRADE_FEE });
+  const r = await w.upgradeAccount(me, clickOf(w, digest, [me]));
   check(`(3) setup: the record is sent (${r.code ?? "ok"})`, r.ok === true && (await w.upgradeState(me)).state === "upgrading");
   const after = await w.upgradeOffer();
   check("(2) a record of this wallet: the list of what opens what has something to say, and the upgraded account no longer pays", after.records === true && after.payable.length === 0 && after.offer === false);
@@ -96,6 +99,12 @@ try {
   mk = await marks(true);
   check(`(4) confirmed: "Confirmed" with the ring (${JSON.stringify(mk[me])})`, mk[me].word === "confirmed" && mk[me].pq === true && (await w.upgradeState(me)).state === "confirmed");
   check("(3) honest: confirmed, the account is removed without a password", (await refused()) === "removed" && w.accounts().length === 1);
+  // (4) a restored wallet: no record of its own, the network names the account's key 12 deep
+  {
+    const r = await walletOf(words, net); r.keyRecords.ours = (l) => l.filter((a) => a.toLowerCase() === me);
+    const m = (await r.accountMarks(true)).find((x) => x.addr.toLowerCase() === me);
+    check(`(4) restored: the account whose key the network names and the wallet makes is read afresh, "Confirmed" with the ring (${JSON.stringify(m)})`, m?.word === "confirmed" && m.pq === true);
+  }
   await w.lock();
   check("(2) locked: no card", (await w.upgradeOffer()).offer === false);
 } finally { globalThis.fetch = origFetch; }
