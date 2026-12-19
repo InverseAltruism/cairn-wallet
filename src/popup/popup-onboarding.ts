@@ -125,8 +125,9 @@ $("btn-earlier").addEventListener("click", async () => {
 // The page after a restore: the setup's other parts give way to it until [Continue]. `search`: the words' search is
 // followed, and started when none runs (a restore that started its own is followed as it is).
 let polling: ReturnType<typeof setTimeout> | undefined, shown: string | null = null;
+/** The setup's parts, or the page after a restore; the mark stays over both. */
 function setupParts(on: boolean): void {
-  for (const c of $("view-setup").children) (c as HTMLElement).hidden = c.id === "found" ? on : !on || (c.id === "earlier" && !earlierThere);
+  for (const c of $("view-setup").children) if (c instanceof HTMLElement) c.hidden = c.id === "found" ? on : !on || (c.id === "earlier" && !earlierThere);
 }
 async function showFound(title: string, back: readonly string[], search: boolean): Promise<void> {
   setupParts(false);
@@ -138,16 +139,20 @@ async function showFound(title: string, back: readonly string[], search: boolean
   if (!(await call("searchState")).now) await call("findAccounts"); // MUTATE_NO_SEARCH
   await follow();
 }
+/** What the search has found, while it runs and at its end; nothing is said to be unused while it could not check all. */
+function searchLine(s: SearchState): string {
+  const n = s.found.length, p = s.progress;
+  if (s.running) return p?.step === "records" ? line("FIND_RECORDS", { done: p.done, of: p.of ?? p.done, n }) : line("FIND_NUMBERS", { n });
+  if (n === 0) return s.why === null ? line("FOUND_NONE") : ""; // MUTATE_NONE_UNFINISHED
+  return n === 1 ? line("FOUND_ONE") : line("FOUND_MANY", { n });
+}
 /** Paints the search as the worker has it, and asks again while it runs and the page shows. */
 async function follow(): Promise<void> {
   clearTimeout(polling);
   const s: SearchState | null = (await call("searchState")).now;
   if (!s) return;
   shown = s.digest;
-  const n = s.found.length, p = s.progress;
-  text("found-line", s.running
-    ? p?.step === "records" ? line("FIND_RECORDS", { done: p.done, of: p.of ?? p.done, n }) : line("FIND_NUMBERS", { n })
-    : n === 0 ? line("FOUND_NONE") : n === 1 ? line("FOUND_ONE") : line("FOUND_MANY", { n }));
+  text("found-line", searchLine(s));
   $("found-again").replaceChildren(...s.again.map((a) => Object.assign(document.createElement("p"), { textContent: line("AGAIN", { addr: short(a) }) })));
   $("found-unfinished").hidden = s.running || s.why === null;
   if (s.running && !$("found").hidden) polling = setTimeout(() => void follow().catch((e: unknown) => text("found-line", String((e as Error)?.message ?? e))), 1_000);

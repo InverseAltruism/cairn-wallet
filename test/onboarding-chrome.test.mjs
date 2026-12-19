@@ -3,7 +3,8 @@
 // (popup-onboarding.ts; design sections 3, 6 and 7).
 //   (1) a restore of 12 words whose accounts 2 and 3 were used: the page of the search says what it found and what words
 //       cannot find, and [Continue] opens on a used account, the unused first one off the list.
-//   (2) one of Cairn's machines silent: "Could not check everything", and [Try again] once it answers finishes the search.
+//   (2) one of Cairn's machines silent: "Could not check everything", not "no account was used"; [Try again] once it
+//       answers finishes the search.
 //   (3) a new private key alone that no list names: the address is asked and no wallet is made; with the address the
 //       wallet is made and says that the key opens the account and that it made 24 words.
 //   (4) honest: a 64-character key makes the wallet at once, "Key imported.".
@@ -12,7 +13,8 @@
 //       search for its words starts. Honest: a profile with no such copy shows no line.
 //   (6) after "Create": the sentence on today's kind of key, the key's own note, the tick box for the words, and who asks
 //       for words.
-// Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
+// Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; MUTATE_NONE_UNFINISHED (an unfinished search
+// that found nothing says none was used) -> 2; the worker's table routing findAccounts to
 // searchState -> 1; MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; strictstore.ts MUTATE_NO_KEYS (keys
 // answers none) -> 5.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
@@ -99,11 +101,12 @@ try {
   }
   // (2)
   {
-    const { page, ctx } = await fresh({ used: new Set([num(0)]), silent: new Set([A2.origin]) });
+    const { page, ctx } = await fresh({ silent: new Set([A2.origin]) });
     await restore(page, P12);
     await page.waitForSelector("#found-unfinished:not([hidden])", { timeout: 20_000 }).catch(() => undefined);
     check("(2) a machine silent: could not check everything, [Try again] offered", (await visible(page, "found-unfinished")) && (await textOf(page, "found-unfinished-line")) === onboardLine("UNFINISHED"));
-    net.silent.clear();
+    check(`(2) and it does not say that no account was used ("${await textOf(page, "found-line")}")`, (await textOf(page, "found-line")) === "");
+    net.silent.clear(); net.used.add(num(0));
     await page.click("#btn-found-again");
     const found = await lineUntil(page, onboardLine("FOUND_ONE"));
     await page.waitForTimeout(300);
