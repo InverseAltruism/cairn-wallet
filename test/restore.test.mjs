@@ -5,7 +5,9 @@
 //       tries; a record without the marker, or with no fee in the list, behind them; records of others are none; no
 //       request names an address of the list.
 //   (3) the key counts that the network names now: upgraded again with other words is said, not added; a key not read is
-//       added and the search is not complete.
+//       not added and the search is not complete; two records for one address of which the first binds (a later one
+//       binds nothing below H): the second's key, which these words make, is not found, whether the key read names the
+//       first or fails.
 //   (4) "nothing there" needs both machines at the height of the wallet's own headers: one silent, one standing still,
 //       both standing still, no headers: never complete, with the reason; what was found all the same is kept.
 //   (5) a node on this computer: coins found by number, never complete.
@@ -14,7 +16,8 @@
 //       remembered until it has finished, over a restart; a lock stops it.
 //   (7) older words entered into a wallet of other words: their accounts come as private keys with their origin kept, the
 //       wallet's own words stay, and the next new account is still theirs; entered twice nothing is there twice.
-// Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY -> 3; MUTATE_FINISHED -> 6;
+// Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND -> 3;
+// MUTATE_FINISHED -> 6;
 // MUTATE_PROVEN_WORDS -> 6.
 // Run: npx tsx test/restore.test.mjs   (offline)
 // routes the second host itself
@@ -90,7 +93,11 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   const a = "0x" + "d3".repeat(20), b = "0x" + "d4".repeat(20), rec = [record(a, W24), record(a, OTHER), record(b, W24)];
   const r = await search(W24, m(rec)), q = await search(W24, m(rec), m(rec), { keyNow: async (x) => (x === a ? OTHER : undefined) });
   check(`(3) upgraded again with other words: said (${r.again}), not added`, r.again.join() === a && r.found.map((f) => f.addr).join() === b && r.why === null);
-  check(`(3) a key that was not read: added, and not complete (${q.why})`, q.found.map((f) => f.addr).join() === b && q.why === "servers");
+  check(`(3) a key that was not read: not added, and not complete (${q.why})`, q.found.length === 0 && q.why === "servers");
+  const first = [record(a, OTHER), record(a, W24)], named = await search(W24, m(first), m(first), { keyNow: async () => OTHER }), unread = await search(W24, m(first), m(first), { keyNow: async () => undefined });
+  check(`(3) two records, the first binding: the second's key is not found with the first named (${named.found.length}) or the key not read (${unread.found.length}, ${unread.why})`, named.found.length === 0 && named.again.join() === a && unread.found.length === 0 && unread.why === "servers");
+  const mineFirst = [record(a, W24), record(a, OTHER)], ours = keyFor(W24, a), honest = await search(W24, m(mineFirst), m(mineFirst), { keyNow: async () => ours });
+  check("(3) honest path: the first record's key, which these words make, named: found", honest.found.map((f) => f.addr).join() === a && honest.found[0].key === ours);
   const back = await search(W24, m([record(a, W24), record(a, OTHER), record(a, W24)]));
   check("(3) the words' own key named last: found, and not called changed", back.found.length === 1 && back.again.length === 0);
 }
@@ -134,7 +141,7 @@ try {
     await w.restore(W24, PW); const before = w.searchState().unfinished.length;
     const first = w.findAccounts(), again = w.findAccounts(); await w.searches.settled(); const now = w.searchState();
     check(`(6) restored from 24 words: ${now.now.found.length} accounts found besides the first (${before} search open before, ${now.unfinished.length} after)`, first === again && before === 1 && now.unfinished.length === 0 && now.now.why === null && now.now.running === false && [imp, old0, old1, mine].every((x) => w.accounts().some((y) => y.addr === x)) && w.accounts().length === 5);
-    check("(6) the account of the words has its old key, the others a new one only, removed with the password", w.accounts().filter((x) => x.newOnly && x.guarded).length === 3 && w.vault.accts.find((x) => x.addr === mine).index === 2);
+    check("(6) the account of the words has its old key, the others a new one only, removed with the password", w.accounts().filter((x) => x.holds.old === null && x.holds.guarded).length === 3 && w.vault.accts.find((x) => x.addr === mine).index === 2);
     check("(6) words that opened an upgraded account are not asked for again", (await w.upgradeWords()).checked === true);
     let ok = 0; for (const addr of [imp, old0, old1, mine]) {
       await w.switchAccount(addr); s.submits.length = 0; const coins = [mkCoin(9e8, 7, {}, addr)], t = stub(coins, TIP), inner = globalThis.fetch;

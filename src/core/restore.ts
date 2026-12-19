@@ -137,8 +137,10 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
     if (hit && !found.get(r.addr)?.key) {
       const now = await io.keyNow(r.addr);
       if (io.signal.aborted) return result();
-      if (now === undefined) worse("servers");
-      if (now !== undefined && now !== r.commitment) { if (now !== null) again.add(r.addr); } // MUTATE_LATER_KEY
+      // A record counts as found only when the network names its key for the address now: a later record of an address
+      // that has one binds nothing, and a key not read is no answer (the search then says it could not check all).
+      if (now === undefined) worse("servers"); // MUTATE_UNREAD_FOUND
+      else if (now !== r.commitment) { if (now !== null) again.add(r.addr); } // MUTATE_LATER_KEY
       else {
         const f: Found = { addr: r.addr, index: found.get(r.addr)?.index ?? null, key: r.commitment };
         found.set(f.addr, f); again.delete(f.addr); await io.hit(f);
