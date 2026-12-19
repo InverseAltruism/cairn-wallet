@@ -1,8 +1,8 @@
 // The new key of an account, found among everything this wallet holds. The network names a key by its fingerprint (the
 // commitment); which of the wallet's phrases or saved secrets makes it is not stored as an answer but tried, since each
 // try proves itself. A try takes about a quarter of a second, so each has a turn of its own, what matched is kept with
-// the keys (walletkeys.ts `made`) and what did not is remembered while the worker lives. Used by the signer and by the
-// line about accounts upgraded elsewhere.
+// the keys (walletkeys.ts `made`) and what did not is remembered while the worker lives, and handed to the caller to keep
+// by name (`missed`). Used by the signer and by the line about accounts upgraded elsewhere.
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
 import { deriveKey, signingSeed, slhKeygen, KIND_ADDRESS, SLH_SEED_BYTES, type SlhKeyPair } from "../vendor/csd-slh.js";
@@ -36,8 +36,10 @@ export function keyOfSecret(secret: string): SlhKeyPair {
   try { return slhKeygen(seed); } finally { bytes.fill(0); seed.fill(0); }
 }
 
-/** What can make a new key of one account: the phrases, the wallet's own first, and the secrets saved for it. */
-export interface HeldForKeys { readonly phrases: readonly string[]; readonly secrets: readonly string[]; readonly made: Readonly<Record<string, MadeFrom>> }
+/** What can make a new key of one account: the phrases, the wallet's own first, and the secrets saved for it; `missed`,
+ *  for this account by the commitment the network names, the names of what was tried and does not make it (a phrase's
+ *  digest, a saved secret's sha256; walletkeys.ts `missed`). */
+export interface HeldForKeys { readonly phrases: readonly string[]; readonly secrets: readonly string[]; readonly made: Readonly<Record<string, MadeFrom>>; readonly missed?: Readonly<Record<string, readonly string[]>> }
 /** The key, or why there is none: "none", nothing is held that could make one; "missing", nothing held makes this one;
  *  "stopped", the wallet locked or `signal` ended the search. */
 export type FoundKey = SlhKeyPair | "none" | "missing" | "stopped";
@@ -53,7 +55,9 @@ export class NewKeyFinder {
   private readonly asking = new Map<string, Promise<boolean | undefined>>();
   /** `held`: asked before each try, null while the wallet is locked. `found`: a phrase's key matched for the first time.
    *  `keyOf`: keyOfPhrase, which a test replaces with keys made before (test/helpers/upgrade-keys.mjs). */
-  constructor(private readonly held: (addr: string) => HeldForKeys | null, private readonly found: (commitment: string, from: MadeFrom) => void, private readonly keyOf: typeof keyOfPhrase = keyOfPhrase) {}
+  constructor(private readonly held: (addr: string) => HeldForKeys | null, private readonly found: (commitment: string, from: MadeFrom) => void, private readonly keyOf: typeof keyOfPhrase = keyOfPhrase,
+    /** Nothing held makes the key: the names of what was tried, to be kept beside `made`. */
+    private readonly lost?: (addr: string, commitment: string, names: string[]) => void) {}
 
   /** The key of `addr` that `commitment` names. The caller zeroes its secret; every other key made here is zeroed. */
   async find(addr: string, commitment: string, signal?: AbortSignal): Promise<FoundKey> {
@@ -66,9 +70,12 @@ export class NewKeyFinder {
     const ofPhrase = (p: { words: string; digest: string }, generation: number) => ({ make: () => this.keyOf(p.words, a, generation), from: { addr: a, phrase: p.digest, generation } });
     const last = known?.addr === a ? phrases.find((p) => p.digest === known.phrase) : undefined;
     if (known && last) tries.push(ofPhrase(last, known.generation));
-    for (const secret of have.secrets) if ((this.ofSecret.get(nameOf(secret)) ?? want) === want) tries.push({ make: () => keyOfSecret(secret), secret });
+    // A kept miss names what it tried, so a phrase or a secret that came since is tried, whatever the list holds.
+    const kept = new Set(have.missed?.[want] ?? []);
+    const secrets = have.secrets.filter((x) => !kept.has(nameOf(x)) && (this.ofSecret.get(nameOf(x)) ?? want) === want); // MUTATE_MISSED_BY_NAME
+    for (const secret of secrets) tries.push({ make: () => keyOfSecret(secret), secret });
     // Every phrase's first generation before any second one: the wallet makes the first, unless words were changed.
-    const open = phrases.filter((p) => !this.misses.has(missOf(p.digest)));
+    const open = phrases.filter((p) => !this.misses.has(missOf(p.digest)) && !kept.has(p.digest));
     for (let g = 0; g < KEY_GENERATIONS; g++) for (const p of open) tries.push(ofPhrase(p, g));
     for (const [i, t] of tries.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, 0));
@@ -80,6 +87,7 @@ export class NewKeyFinder {
       return key;
     }
     for (const p of open) this.misses.add(missOf(p.digest));
+    if (open.length || secrets.length) this.lost?.(a, want, [...open.map((p) => p.digest), ...secrets.map(nameOf)]);
     return "missing";
   }
   /** What among `have` is known to make the key: the words with the generation, or a saved private key. */

@@ -12,9 +12,10 @@
 //       second document that was silent at the unlock is asked again before "not found" counts.
 //   (7) two questions at once about one key share one search (holds); a caller whose own signal holds is not told
 //       "cannot tell" because another caller's signal ended it.
+//   (8) a kept miss (walletkeys.ts `missed`) is skipped by name: a phrase added since is tried.
 //   (5) "upgraded elsewhere" goes once the words that make the key are known, at the next reading, with the same key.
 // Mutations (each red): MUTATE_FIND_STOPS -> 1; MUTATE_NEVER_OLD_FORM -> 2; MUTATE_SIGN_AFTER_LOCK -> 4; MUTATE_OLD_VERDICT -> 5;
-// MUTATE_HOLDS_UNSHARED (no shared search) -> 7.
+// MUTATE_HOLDS_UNSHARED (no shared search) -> 7; MUTATE_MISSED_BY_NAME (a kept miss skips every phrase) -> 8.
 // Run: npx tsx test/newkeys.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
@@ -71,6 +72,21 @@ const secret32 = bytesToHex(deriveSecret(seedOf(OTHER), { kind: KIND_ADDRESS, ad
   const first = g.holds(A, c5, stop.signal), second = g.holds(A, c5); stop.abort();
   const [a, b] = await Promise.all([first, second]);
   check(`(7) the first caller's signal ended its search (${a}); the second, its own signal live, searched again and found it (${b})`, a === undefined && b === true);
+}
+
+// (8) a kept miss names what it tried: those are not tried again, a phrase or a secret that came since is, whatever a
+//     stale list a lost write brought back holds; a miss is handed out by name.
+{
+  let made = 0; const count = (w, a, g) => { made++; return keyOfPhrase(w, a, g); }, want = of(OTHER, 4), lost = [];
+  const f = new NewKeyFinder(() => ({ phrases: [PHRASE, OTHER], secrets: [], made: {}, missed: { [want]: [digestOf(PHRASE)] } }), () => undefined, count);
+  const got = wipe(await f.find(A, want));
+  check(`(8) a stale miss list names the old phrase alone: the phrase added since is tried and makes it (${got}, ${made} tries)`, got === "found" && made === 5);
+  made = 0; const g = new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [], made: {}, missed: { [want]: [digestOf(PHRASE)] } }), () => undefined, count, (...x) => lost.push(x));
+  const none = await g.find(A, want);
+  check(`(8) what the list names is not tried again (${none}, ${made} tries), and nothing new is handed out`, none === "missing" && made === 0 && lost.length === 0);
+  const h = new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [secret48], made: {} }), () => undefined, keyOfPhrase, (...x) => lost.push(x));
+  await h.find(A, want);
+  check(`(8) a miss is handed out by name: the phrase's digest and the secret's sha256 (${lost[0]?.[2]?.length})`, lost.length === 1 && lost[0][0] === A && lost[0][1] === want && lost[0][2].includes(digestOf(PHRASE)) && lost[0][2].length === 2);
 }
 
 // (2) to (5)
