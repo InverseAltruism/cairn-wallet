@@ -17,11 +17,14 @@
 //   (8) new words, and the fee read failing at [I saved them]: the words' step offers "Show the words again", not the
 //       password button that only the wallet's own words answer; honest: the own words still show against the password.
 //   (9) the line on the sets of words kept stands whenever there are more than one, the wallet's own words chosen too.
+//   (10) the one time for the old words: the end says to keep them, and the extension, for one more day; what opens
+//       what names them, with that line, for an account confirmed 10 deep; honest: OLD_WORDS_DEPTH deep, no more.
 // Mutations (each red): MUTATE_NO_CHOICE_PAGE (no step "choose") -> 1; MUTATE_MINE_DROPPED (the click without the
 // choice) -> 2; the worker's newUpgradeWords entry routed to upgradeWords -> 1; MUTATE_PAYMENT_TICK (only `why === null`
 // offered) -> 3; MUTATE_CHANGED_NOTHING (always "Nothing was sent") -> 4; MUTATE_RAW_PASSWORD -> 5; MUTATE_NO_FIELD -> 6;
 // MUTATE_DUP_NOT_SENT (SUBMIT_DUPLICATE read as not sent) -> 7; the password button for new words -> 8; the sets'
-// line for new words only -> 9.
+// line for new words only -> 9;
+// MUTATE_UNTIL_CONFIRMED -> 10.
 // Run: npx tsx test/upgrade-choice.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -34,6 +37,8 @@ import { ENTRY, lineOf } from "../src/popup/sentences.ts";
 import { commitmentOf } from "../src/core/newkeys.ts";
 import { escapeHtml } from "../src/popup/clearsign.ts";
 import { histKey } from "../src/core/history.ts";
+import { OLD_WORDS_DEPTH } from "../src/core/upgradelist.ts";
+import { PHRASE as PHRASE12 } from "./helpers/signrig.mjs";
 import { digestOf } from "../src/core/walletkeys.ts";
 
 const { check, done } = checker("the upgrade's page, the screens of slices 1 to 5:");
@@ -179,6 +184,21 @@ try {
     const { tab: B } = await fresh(P24);
     only(B, bought); await B.toWords(); await B.keepTyped();
     check(`(9) honest: one set kept, no such line (${B.s.sets})`, B.s.sets === 1 && !viewOf(B.s).includes("You will then keep"));
+  }
+  // (10)
+  {
+    const { tab: A, st, main } = await fresh(PHRASE12);
+    only(A, main); await A.toWords(); const words = A.s.words; await A.saved(); await A.enter(words);
+    check("(10) the end: keep the old words, and the extension, for one more day; not \"until Confirmed\"", A.s.step === "end" && shows(viewOf(A.s), lineOf("KEEP_UNTIL")) && /one more day/.test(lineOf("KEEP_UNTIL")) && !/Confirmed/.test(lineOf("KEEP_UNTIL")));
+    const rec = bw.upgrades.recordOf(main);
+    st.key[main] = { commitment: rec.commitment, txid: rec.txid, height: H + 4 }; st.tip = H + 13;
+    // the states read afresh, as the page's quiet re-read does (upgrade-flow.ts refresh)
+    await via("upgradeRows"); await A.toOpens();
+    const row = () => A.s.opens.rows.find((r) => r.addr.toLowerCase() === main);
+    check(`(10) confirmed 10 deep: the old words are still named, with the line to keep them (${row()?.state}; ${JSON.stringify(row()?.until)})`, row()?.state === "confirmed" && row()?.until?.by === "words" && shows(viewOf(A.s), lineOf("STATE_UNTIL")) && shows(viewOf(A.s), lineOf("KEEP_UNTIL")));
+    st.tip = H + 4 + OLD_WORDS_DEPTH - 1;
+    await via("upgradeRows"); await A.toOpens();
+    check(`(10) honest: ${OLD_WORDS_DEPTH} deep, they are no longer needed: neither named nor the line (${JSON.stringify(row()?.until)})`, row()?.state === "confirmed" && row()?.until === undefined && !shows(viewOf(A.s), lineOf("STATE_UNTIL")) && !shows(viewOf(A.s), lineOf("KEEP_UNTIL")));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-choice");

@@ -715,9 +715,10 @@ export class Wallet {
   async opensWhat(): Promise<{ rows: OpensRow[]; words: KnownWords[] }> {
     const keys = this.vault.keys, accts = this.vault.accts;
     if (!keys || !accts) throw new Error("locked");
+    const at = { tip: this.spvBuilt()?.heldTip?.() ?? null, h: this.forkRules.view(this.rpc).h };
     const rows = await Promise.all(this.vault.accounts().map(async (a) => {
       const s = await this.upgradeState(a.addr), named = this.keyBinding(a.addr, this.rpc), c = named !== null && named !== "unknown" ? named.commitment : this.upgrades.commitmentOf(a.addr), full = accts.find((x) => x.addr === a.addr);
-      return opensOf(a, s, full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null, c ? await this.newKeys.makerOf(a.addr, c) : null);
+      return opensOf(a, s, full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null, c ? await this.newKeys.makerOf(a.addr, c) : null, at);
     }));
     return { rows, words: wordsKnown(keys, this.vault.digest) };
   }

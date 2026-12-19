@@ -152,14 +152,14 @@ const opens = (s: FlowState): string => {
   const group = (title: string, l: OpensRow[], still: OpensRow[], empty: string, act = ""): string => `<section class="u-group"><h2>${title}<small>${count(l.length + still.length, "ACCOUNTS_ONE", "ACCOUNTS_MANY")}</small></h2>${l.map(line).join("")}${still.map(until).join("")}${l.length + still.length ? "" : `<p class="dim">${empty}</p>`}${act}</section>`;
   const is = (o: OpensRow["until"], w: KnownWords): boolean => o?.by === "words" && o.digest === w.digest;
   const by = (w: KnownWords): OpensRow[] => rows.filter((r) => is(r.opens, w)), before = (w: KnownWords): OpensRow[] => rows.filter((r) => is(r.until, w));
-  const keys = rows.filter((r) => r.opens.by === "key"), oldKeys = rows.filter((r) => r.until?.by === "key"), none = rows.filter((r) => r.opens.by === "nothing"), moving = rows.some((r) => r.state === "upgrading");
+  const keys = rows.filter((r) => r.opens.by === "key"), oldKeys = rows.filter((r) => r.until?.by === "key"), none = rows.filter((r) => r.opens.by === "nothing"), keepOld = rows.some((r) => r.until !== undefined);
   const shown = known.filter((w) => by(w).length || before(w).length || w.own || w.mark !== "unchecked"), old = shown.some((w) => w.mark === "old");
   const title = (w: KnownWords): string => w.own ? L("GROUP_OWN", { count: w.count }) : w.mark === "old" ? L("GROUP_OLD", { count: w.count }) : L("GROUP_OTHER", { count: w.count, first: w.first, last: w.last });
   return `<h1>${L("OPENS_TITLE")}</h1>
     ${shown.map((w) => group(title(w), by(w), before(w), L(w.mark === "old" ? "OPENS_KEEP_OTHER" : "OPENS_NOTHING_YET"), `<button type="button" class="mini" data-act="reveal" data-digest="${escapeHtml(w.digest)}">${L("OPENS_SHOW")}</button>`)).join("")}
     ${keys.length + oldKeys.length ? group(L("GROUP_KEY"), keys, oldKeys, "") : ""}
     ${none.length ? group(`${L("GROUP_NOTHING")}<small>${L("GROUP_NOTHING_SUB")}</small>`, none, [], "") : ""}
-    ${moving ? `<p class="u-line">${L("KEEP_UNTIL")}</p>` : old ? `<p class="dim">${L("OPENS_KEEP_OTHER")}</p>` : ""}
+    ${keepOld ? `<p class="u-line">${L("KEEP_UNTIL")}</p>` : old ? `<p class="dim">${L("OPENS_KEEP_OTHER")}</p>` : ""}
     ${whoAsks()}
     <div class="u-foot">${button("list", L("OPENS_COPY"))}${button("again", L("OPENS_MORE"))}</div>`;
 };

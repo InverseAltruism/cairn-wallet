@@ -46,8 +46,10 @@ export interface KnownWords { digest: string; own: boolean; made: boolean; mark:
 
 /** `maker`: what makes the key the network names for an upgraded account, null when the wallet does not make it or that
  *  was not read; an account that is not upgraded is opened by what its old key comes from (`origin`), and one with no old
- *  key here (`origin` null) by its maker in every state but "elsewhere". */
-export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, origin: Origin | null, maker: { phrase: string } | "key" | null): OpensRow {
+ *  key here (`origin` null) by its maker in every state but "elsewhere". `until` stands while the old words or the old
+ *  private key are still needed: the one time of the account list (markOf `keep`), the upgrade under way or less than
+ *  OLD_WORDS_DEPTH deep by the wallet's headers at `at`. */
+export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, origin: Origin | null, maker: { phrase: string } | "key" | null, at?: { tip: number | null; h: number | null }): OpensRow {
   const old: Opens = origin && origin !== "own" ? { by: "words", digest: origin.phrase } : { by: "key" };
   const byMaker = (): Opens => (maker === null ? old : maker === "key" ? { by: "key" } : { by: "words", digest: maker.phrase });
   let opens: Opens;
@@ -57,7 +59,8 @@ export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, orig
     case "old": case "again": case "other": case "claimed": case "unread": opens = origin === null ? byMaker() : old; break; // MUTATE_OPENS_NO_OLD
     default: return noSuchCase(s);
   }
-  return { addr: a.addr, label: a.label, state: s.state, opens, ...(s.state === "upgrading" && JSON.stringify(old) !== JSON.stringify(opens) ? { until: old } : {}) }; // MUTATE_OLD_WORDS_DONE
+  const keep = (s.state === "upgrading" || s.state === "confirmed") && markOf(a.addr, s, at).keep !== null; // MUTATE_UNTIL_CONFIRMED
+  return { addr: a.addr, label: a.label, state: s.state, opens, ...(keep && JSON.stringify(old) !== JSON.stringify(opens) ? { until: old } : {}) }; // MUTATE_OLD_WORDS_DONE
 }
 
 /** The words the wallet knows, its own first, then the newest: the first and the last word name them on screen. */

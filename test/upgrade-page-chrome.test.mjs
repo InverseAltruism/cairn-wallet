@@ -86,7 +86,7 @@ try {
     // (3)
     await act(page, "opens"); await on(page, "What opens your accounts"); await shot(page, "6-opens"); const t = await text(page);
     check("(3) grouped by what opens them: the new words, a key of its own, nothing here", /Your 24 words\s*2 accounts/.test(t) && /Only its own private key/.test(t) && /Nothing in this wallet/.test(t) && t.indexOf("Main") < t.indexOf("Shop") && t.includes(lineOf("KEEP_UNTIL")));
-    check("(3) until they are confirmed, the old words and the old key still stand for the two", (t.match(/Until it is confirmed/g) ?? []).length === 2 && /Your old 12 words\s*1 account\s*Main/.test(t));
+    check("(3) until they are confirmed, the old words and the old key still stand for the two", (t.match(new RegExp(lineOf("STATE_UNTIL"), "g")) ?? []).length === 2 && /Your old 12 words\s*1 account\s*Main/.test(t));
     await page.locator('[data-act="reveal"]').first().click(); await page.fill('form input[type="password"]', "nope"); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.querySelector(".u-err")?.textContent);
     check("(3) the words are shown only against the password", (await page.$$(".seed-word")).length === 0);
     await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word"); check("(3) ... and then in full", (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ") === words);

@@ -292,7 +292,7 @@ export const UPGRADE = {
   END_MANY: "{n} upgrades sent",
   END_NONE: "Nothing was upgraded",
   END_LEAD: "They are usually confirmed within half an hour. You can close this page; the account list shows when they are done.",
-  KEEP_UNTIL: "Keep your old words and private keys until the account list says Confirmed. Don't remove the extension before that.",
+  KEEP_UNTIL: "Keep your old words and private keys, and this extension, for one more day. The account list says when you no longer need them.",
   END_ASKED: "The network asks {fee} for each account now.",
   END_ASKED_GO: "Continue with this fee",
   // 5. what opens what
@@ -319,7 +319,7 @@ export const UPGRADE = {
   STATE_OLD: "Not upgraded",
   STATE_UNREAD: "Not checked",
   STATE_AWAY: "Not in this wallet",
-  STATE_UNTIL: "Until it is confirmed",
+  STATE_UNTIL: "Needed for a day after the upgrade",
   PQ: "Post-quantum",
   // the page's other states
   LOADING: "Reading your accounts",
