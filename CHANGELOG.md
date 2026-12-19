@@ -65,6 +65,8 @@
   block that server names and show the record there; a block above them reads "not checked", with no line.
 - One server alone saying that no key holds an address does not make the upgrade send a record again over a
   confirmation the wallet kept: the account stays "Confirmed". Two servers saying so do.
+- The worker's `export` while locked, with no address, takes the open account as the unlock reads it: an account with a
+  new key only is refused as it is while unlocked, and no other account's key is given in its place.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

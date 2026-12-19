@@ -720,9 +720,12 @@ export class AccountVault {
   }
   async exportKey(password: string, addr: string | undefined = this.state?.open): Promise<string> {
     const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
-    const { parsed, legacyPriv } = await this.openVaultDoc(v, password);
+    const { key, parsed, legacyPriv } = await this.openVaultDoc(v, password);
     if (!parsed) return legacyPriv; // legacy single-key vault (plaintext IS the raw privkey, 0x-normalized)
-    const acct = addr === undefined ? parsed.accounts[Math.min(parsed.active ?? 0, parsed.accounts.length - 1)] : parsed.accounts.find((x) => same(fromPriv(x.priv).addr, addr));
+    // Locked, the open account is read as the unlock reads it (open): the second document's mark first, which names an
+    // open account with a new key only; the vault's `active` then counts the first account in its place.
+    const open = addr ?? (await this.copies.stored({ key, salt: v.salt, iter: v.iter }))?.open ?? undefined; // MUTATE_EXPORT_ACTIVE
+    const acct = open === undefined ? parsed.accounts[Math.min(parsed.active ?? 0, parsed.accounts.length - 1)] : parsed.accounts.find((x) => same(fromPriv(x.priv).addr, open));
     if (!acct) throw new Error("this wallet holds no such private key for this account");
     return acct.priv;
   }
