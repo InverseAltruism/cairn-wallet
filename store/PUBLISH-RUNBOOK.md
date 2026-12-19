@@ -162,7 +162,8 @@ daily one, with a copy of that profile:
 1. `npm ci && npm run build` (the store build: no profile).
 2. Copy `dist/` to a folder outside the tree; in that copy's `manifest.json` only, add `"key"`: the store item's
    public key (from the Developer Dashboard's package page). Its extension id is then
-   nnjiejlalkcfckfojhihbbcpfhimfemd, the installed wallet's, so it opens that profile's storage.
+   nnjiejlalkcfckfojhihbbcpfhimfemd, the installed wallet's, so Chrome is expected to open that profile's storage for it
+   (inferred: shown for two unpacked folders under one key, not run against a store-installed wallet).
 3. Load that folder unpacked into the copied profile. Never zip it: `npm run package` rebuilds `dist/` and refuses a
    manifest with a key, and `package.mjs --test` packs only the test build's key. Never put the key in
    `public/manifest.json`, and never start this folder or a test build under the store's key through the walk's

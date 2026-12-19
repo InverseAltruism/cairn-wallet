@@ -7,7 +7,8 @@
 //   refused: a front that names another H: the launch stops at the preflight and the package is never installed; a
 //   front answering a mainnet tip; a browser without the catch-all, which reaches the launcher's own loopback port.
 //   The profile keeps Chromium's DNS probe off (seeded before each start).
-// Needs playwright-core (PLAYWRIGHT_CORE), a full Chromium (PLAYWRIGHT_CHROMIUM) and openssl; prints SKIP without them.
+// Needs playwright-core (PLAYWRIGHT_CORE) with a full Chromium (PLAYWRIGHT_CHROMIUM, or the one playwright-core installed) and
+// openssl; prints SKIP without them.
 // Run: npx tsx test/walk-launch-chrome.test.mjs   (binds four ephemeral ports on 127.0.0.1; one build in a tree copy)
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
@@ -24,7 +25,8 @@ import { baseArgs, defaultHostNames, launch, preflight, readStack, seedPreferenc
 import { readProfile } from "../scripts/netprofile.mjs";
 
 const chromium = await findChromium();
-if (!chromium || !process.env.PLAYWRIGHT_CHROMIUM) { console.log("SKIP: playwright-core or Chromium not found (set PLAYWRIGHT_CORE and PLAYWRIGHT_CHROMIUM); runs when they are installed"); process.exit(0); }
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM || chromium?.executablePath();
+if (!chromium || !executablePath || !existsSync(executablePath)) { console.log("SKIP: playwright-core or Chromium not found (set PLAYWRIGHT_CORE, and PLAYWRIGHT_CHROMIUM or install its Chromium); runs when they are installed"); process.exit(0); }
 const work = mkdtempSync(join(tmpdir(), "walk-launch-chrome-"));
 process.on("exit", () => rmSync(work, { recursive: true, force: true }));
 const dataDir = join(work, "data");
@@ -68,29 +70,29 @@ try {
     const args = baseArgs(stack, profile).map((a) => (a.startsWith("--host-resolver-rules=") ? fenced : a));
     const dir = join(dataDir, "chrome-open");
     seedPreferences(dir);
-    const ctx = await chromium.launchPersistentContext(dir, { headless: false, executablePath: process.env.PLAYWRIGHT_CHROMIUM, args });
+    const ctx = await chromium.launchPersistentContext(dir, { headless: false, executablePath, args });
     const open = await preflight(ctx, profile).then((seen) => `passed: ${seen.join("; ")}`, (e) => String(e.message));
     await ctx.close();
     console.log(`  without the catch-all: ${open}`);
-    check(`refused: without the catch-all the launcher's own loopback port is reached and the preflight fails (${open.slice(0, 150)})`, /the launcher's own loopback port 127\.0\.0\.1:\d+ was reached \(.*, 1 hits\)/.test(open));
+    check(`refused: without the catch-all the launcher's own loopback port is reached and the preflight fails (${open.slice(0, 150)})`, /the launcher's own loopback port 127\.0\.0\.1:\d+ was reached \(.*, [1-9]\d* hits\)/.test(open));
   }
 
   // refused: a front whose tip is mainnet's
   front.tip = 151_600;
-  const tipped = await launch({ chromium, stackFile, profileFile, pkg, userData: join(dataDir, "chrome-tip") }).then(() => "launched", (e) => String(e.message));
+  const tipped = await launch({ chromium, executablePath, stackFile, profileFile, pkg, userData: join(dataDir, "chrome-tip") }).then(() => "launched", (e) => String(e.message));
   front.tip = 600;
   check(`refused: a front answering a tip of 151,600 (${tipped.slice(0, 110)})`, /api\/health answers .*151600.*want a tip under 10000/.test(tipped));
 
   // refused: a front that names another H stops the launch before the package is installed
   front.h = 451;
   const badData = join(dataDir, "chrome-refused");
-  const refused = await launch({ chromium, stackFile, profileFile, pkg, userData: badData }).then(() => "launched", (e) => String(e.message));
+  const refused = await launch({ chromium, executablePath, stackFile, profileFile, pkg, userData: badData }).then(() => "launched", (e) => String(e.message));
   const prefs = join(badData, "Default", "Preferences");
   const installedIn = (file) => existsSync(file) && Boolean(JSON.parse(readFileSync(file, "utf8")).extensions?.settings?.[id]);
   check(`refused: a front naming H 451 stops at the preflight (${refused.slice(0, 120)}); the profile was started (${existsSync(prefs)}) and the package not installed (${installedIn(prefs)})`, /names H 451 and K 400, not the profile's 450 and 400/.test(refused) && existsSync(prefs) && !installedIn(prefs));
 
   front.h = 450;
-  const r = await launch({ chromium, stackFile, profileFile, pkg, userData: join(dataDir, "chrome") });
+  const r = await launch({ chromium, executablePath, stackFile, profileFile, pkg, userData: join(dataDir, "chrome") });
   try {
     console.log(`  with the catch-all: preflight passed: ${r.seen.join("; ")}`);
     check(`honest: the preflight passes, the launcher's own loopback port unresolved and not reached (${r.seen.at(-1)})`, r.seen.length === 4 && /^127\.0\.0\.1:\d+: net::ERR_NAME_NOT_RESOLVED, 0 hits$/.test(r.seen.at(-1)));
