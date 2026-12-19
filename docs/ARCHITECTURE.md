@@ -865,8 +865,9 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
   account's marker; the worker keeps that sum, its words and its price under a name, in `chrome.storage.session`, so a
   worker Chrome started again finds it) and each account left out by name with what to keep, the run (`upgradeAccount`
-  one account after the other, each sending the sum's name only, each tick after the network's answer; the click is
-  checked whole at its first record, its accounts with a record under way read afresh), and what opens what (`opensWhat`). Every step is read from the
+  one account after the other, each sending the sum's name only, each tick after the network's answer; each record
+  checks the click, its accounts with a record under way read afresh, and a click refused is forgotten; an account
+  removed since is refused the same way, never "perhaps sent"), and what opens what (`opensWhat`). Every step is read from the
   wallet, so a closed tab, a lock or a restarted worker is found where it stands; the words leave the page when the
   user goes on, at a lock and when the page is left, and the clipboard is written over at "I saved them".
 - `popup-upgrade.ts`: the card under the balance and the first group of Settings (`Wallet.upgradeOffer`: an account can

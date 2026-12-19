@@ -115,13 +115,12 @@ const UPGRADE_CLICKS_KEY = "upgradeClicks";
 /** So many shown sums are kept, the newest; a page whose sum newer ones put out is refused (UPGRADE_CHANGED) and reads
  *  the accounts again. */
 const CLICKS_KEPT = 4;
-/** A sum the page showed: its words, its price, its accounts in the run's order and their total, when it was made, and
- *  whether a record of it found the click whole. */
-type Shown = Click & { at: number; checked?: true };
+/** A sum the page showed: its words, its price, its accounts in the run's order and their total, and when it was made. */
+type Shown = Click & { at: number };
 const shownOf = (x: unknown): Shown | null => {
   const c = x as Partial<Shown> | null, whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
   if (!c || typeof c !== "object" || typeof c.digest !== "string" || !whole(c.fee) || !whole(c.total) || !whole(c.at) || !Array.isArray(c.addrs) || !c.addrs.every((a) => typeof a === "string")) return null;
-  return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at, ...(c.checked === true ? { checked: true as const } : {}) };
+  return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at };
 };
 /** A click that names no account: what an unknown or forgotten click counts as, refused for every account. */
 const NO_CLICK: Click = { digest: "", fee: 0, addrs: [], total: 0 };
@@ -702,31 +701,28 @@ export class Wallet {
     return words;
   }
   /** One account of an approved run, whichever is open: `click` names the sum the page showed (upgradeFees), whose words
-   *  and price every record of the run takes. The first record of a click checks it whole against what the wallet has
-   *  now (upgrade.ts clickRefusal), and the answer is kept with the click; a click refused, unknown or forgotten (a lock)
-   *  is refused for each account with UPGRADE_CHANGED, nothing signed. */
+   *  and price every record of the run takes. Each record checks the click against what the wallet has now (upgrade.ts
+   *  clickRefusal); a click refused there is forgotten. A click refused, unknown or forgotten (a lock), and an account
+   *  the wallet no longer has, answer UPGRADE_CHANGED, nothing signed. */
   async upgradeAccount(addr: string, click: string) {
-    const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === addr.toLowerCase());
-    if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
-    const ctx = this.captureSigner(a), sum = (d: string, l: string[], f: number) => this.feesOf(d, l, f).total;
+    if (!this.vault.accts) throw new Error("locked");
+    const a = this.vault.accts.find((x) => x.addr.toLowerCase() === String(addr).toLowerCase()), sum = (d: string, l: string[], f: number) => this.feesOf(d, l, f).total;
+    // An account removed since the page was drawn: a refusal the page reads as one, never as a record perhaps sent.
+    if (!a) return (await this.upgrades.clickRefusal(String(addr), NO_CLICK, sum))!; // MUTATE_REMOVED_THROWS
+    const ctx = this.captureSigner(a);
     const ok = await this.clickFor(String(click), ctx.addr.toLowerCase(), sum);
     if (!ok) return (await this.upgrades.clickRefusal(ctx.addr, NO_CLICK, sum))!;
     if ("code" in ok) return ok;
     return this.upgrades.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey }, ok);
   }
-  /** The approval of the click `name` for the account `addr`: null when no click of that name names it; checked whole at
-   *  its first record, the accounts with a record under way read from the network first, so a worker started since the
-   *  page was drawn judges them as the one that drew it; refused, the click is forgotten. */
+  /** The approval of the click `name` for the account `addr`, checked at this record; null when no click of that name
+   *  names the account; refused, the click is forgotten, so a worker started since refuses its later records too. */
   private clickFor(name: string, addr: string, sum: (digest: string, addrs: string[], fee: number) => number): Promise<Approval | UpgradeRefusal | null> {
     return this.inClickTurn(async () => {
       const all = await this.readClicks(), shown = Object.hasOwn(all, name) ? all[name]! : null;
       if (!shown?.addrs.includes(addr)) return null;
-      if (!shown.checked) { // MUTATE_CHECK_ONCE
-        await Promise.all(shown.addrs.filter((x) => this.upgrades.underWay(x)).map((x) => this.keyStateOf(x, true).catch((e: unknown) => console.warn("[wallet] an account of the click not read:", e)))); // MUTATE_CLICK_FRESH
-        const no = await this.upgrades.clickRefusal(shown.addrs[0]!, shown, sum), { [name]: _was, ...rest } = await this.readClicks();
-        await this.writeClicks(no ? rest : { ...rest, [name]: { ...shown, checked: true } });
-        if (no) return no;
-      }
+      const no = await this.upgrades.clickRefusal(addr, shown, sum);
+      if (no) { const { [name]: _was, ...rest } = await this.readClicks(); await this.writeClicks(rest); return no; } // MUTATE_CLICK_FORGOTTEN
       return { digest: shown.digest, fee: shown.fee };
     });
   }
