@@ -139,10 +139,14 @@ export function testZipName(manifest) {
   return `cairn-wallet-test-${manifest.version}-${id[2]}.zip`;
 }
 
-function main(argv) {
+async function main(argv) {
   // The store packer takes no argument; a test build is packed only by `--test`, from dist-test/ alone.
   if (argv.length === 1 && argv[0] === "--test") {
-    const name = testZipName(JSON.parse(readFileSync(join(DIST_TEST, "manifest.json"), "utf8")));
+    const manifest = JSON.parse(readFileSync(join(DIST_TEST, "manifest.json"), "utf8"));
+    // A test package carries the test key alone: under any other key (the store's) it would take that extension's id.
+    const { TEST_KEY } = await import("./netprofile.mjs");
+    if (manifest.key !== TEST_KEY) throw new Error("✗ package aborted: dist-test/manifest.json's key is not the test build's key (scripts/netprofile.mjs TEST_KEY); a test package is packed under the test key only");
+    const name = testZipName(manifest);
     assertStampedVersion(DIST_TEST, PKG_VERSION);
     emit(name, "", DIST_TEST);
     return;
@@ -165,5 +169,5 @@ function main(argv) {
 // Run the packaging only when invoked directly (`node scripts/package.mjs`); importing this module (the
 // test) gets the pure helpers without writing any artifact or touching dist/.
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
-  try { main(process.argv.slice(2)); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(1); }
+  main(process.argv.slice(2)).catch((e) => { console.error(e instanceof Error ? e.message : String(e)); process.exit(1); });
 }

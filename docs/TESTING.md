@@ -166,8 +166,16 @@ their three names stay, and the walk's browser maps them.
   three host names to the network's fronts on 127.0.0.1 and everything else to nothing (`MAP * ~NOTFOUND` also refuses
   IP literals, so the live node does not resolve), trusts the front's one leaf key
   (`--ignore-certificate-errors-spki-list`, never `--ignore-certificate-errors`), keeps the user data folder under the
-  network's data root, and before installing the package checks in the same browser that each name answers as the
-  private network. `test/walk-launch.test.mjs` and `test/walk-launch-chrome.test.mjs` pin its refusals.
+  network's data root, starts only a package under the test key, and seeds the profile with Chromium's DNS probe off
+  (`alternate_error_pages.enabled` false: the probe asks for google.com through a resolver the host rules do not wrap).
+  Before installing the package it checks in the same browser that each name answers as the private network and that a
+  loopback port the launcher listens on is not reached (no answer, 0 hits): the browser it starts honours the
+  catch-all for IP literals. `test/walk-launch.test.mjs` and `test/walk-launch-chrome.test.mjs` pin its refusals.
+- Row T3 of Plan 97's mainnet list (the store's update on a real profile) uses no test build: the store build (no
+  profile), `dist/` copied to a folder outside the tree, the store item's public key added to that copy's
+  `manifest.json` only, loaded unpacked into a copy of the real profile (`store/PUBLISH-RUNBOOK.md`, "Row T3"). A
+  profiled build under the store's key would run test heights under the store's extension id: the launcher starts only
+  the test key, and `package.mjs --test` packs only the test key.
 
 ## CI
 

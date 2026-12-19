@@ -4,7 +4,9 @@
 //   honest: the preflight without the package passes (each name: a tip under 10,000, the profile's H and K; an
 //   unmapped name does not resolve); the package then loads under the test key's id; its pages carry the TEST NETWORK
 //   mark and its manifest the test name; from its page a loopback port other than the profile's does not resolve.
-//   refused: a front that names another H: the launch stops at the preflight and the package is never installed.
+//   refused: a front that names another H: the launch stops at the preflight and the package is never installed; a
+//   front answering a mainnet tip; a browser without the catch-all, which reaches the launcher's own loopback port.
+//   The profile keeps Chromium's DNS probe off (seeded before each start).
 // Needs playwright-core (PLAYWRIGHT_CORE), a full Chromium (PLAYWRIGHT_CHROMIUM) and openssl; prints SKIP without them.
 // Run: npx tsx test/walk-launch-chrome.test.mjs   (binds four ephemeral ports on 127.0.0.1; one build in a tree copy)
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,7 +20,8 @@ import { checker } from "./helpers/check.mjs";
 import { testCertificate } from "./helpers/extension-chrome.mjs";
 import { treeCopy } from "./helpers/treecopy.mjs";
 import { ROOT, TEST_KEY, extensionIdOf } from "../scripts/netprofile.mjs";
-import { defaultHostNames, launch, spkiOf } from "../scripts/walk/launch.mjs";
+import { baseArgs, defaultHostNames, launch, preflight, readStack, seedPreferences, spkiOf } from "../scripts/walk/launch.mjs";
+import { readProfile } from "../scripts/netprofile.mjs";
 
 const chromium = await findChromium();
 if (!chromium || !process.env.PLAYWRIGHT_CHROMIUM) { console.log("SKIP: playwright-core or Chromium not found (set PLAYWRIGHT_CORE and PLAYWRIGHT_CHROMIUM); runs when they are installed"); process.exit(0); }
@@ -30,10 +33,10 @@ const tls = testCertificate(join(dataDir, "tls"), defaultHostNames());
 if (!tls) { console.log("SKIP: openssl could not make a test certificate; runs where openssl is installed"); process.exit(0); }
 const { check, done } = checker("=== the walk's launcher in Chromium ===");
 
-const front = { h: 450 };
+const front = { h: 450, tip: 600 };
 const answer = (q, r) => {
   const send = (status, body) => { r.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*" }); r.end(JSON.stringify(body)); };
-  if (q.url === "/api/health") return send(200, { ok: true, tipHeight: 600 });
+  if (q.url === "/api/health") return send(200, { ok: true, tipHeight: front.tip });
   if (q.url === "/api/rpc/rules") return send(200, { ok: true, switch_on_height: front.h, key_records_from: 400 });
   send(404, { ok: false });
 };
@@ -56,7 +59,29 @@ try {
   const pkg = join(copy, "dist-test");
   const id = await extensionIdOf(TEST_KEY);
 
-  // refused first: a front that names another H stops the launch before the package is installed
+  // refused: a browser without the catch-all (the three names mapped, public names refused by suffix only, as RF57's
+  // probe): the launcher's own loopback port answers it, so the preflight refuses.
+  {
+    const stack = readStack(JSON.parse(readFileSync(stackFile, "utf8"))), profile = readProfile(profileFile);
+    const loose = ["com", "org", "net", "google", "io", "dev", "app", "goog"].map((t) => `MAP *.${t} ~NOTFOUND`);
+    const fenced = `--host-resolver-rules=${stack.fronts.flatMap((f) => f.hosts.map((h) => `MAP ${h} 127.0.0.1:${f.port}`)).join(", ")}, ${loose.join(", ")}`;
+    const args = baseArgs(stack, profile).map((a) => (a.startsWith("--host-resolver-rules=") ? fenced : a));
+    const dir = join(dataDir, "chrome-open");
+    seedPreferences(dir);
+    const ctx = await chromium.launchPersistentContext(dir, { headless: false, executablePath: process.env.PLAYWRIGHT_CHROMIUM, args });
+    const open = await preflight(ctx, profile).then((seen) => `passed: ${seen.join("; ")}`, (e) => String(e.message));
+    await ctx.close();
+    console.log(`  without the catch-all: ${open}`);
+    check(`refused: without the catch-all the launcher's own loopback port is reached and the preflight fails (${open.slice(0, 150)})`, /the launcher's own loopback port 127\.0\.0\.1:\d+ was reached \(.*, 1 hits\)/.test(open));
+  }
+
+  // refused: a front whose tip is mainnet's
+  front.tip = 151_600;
+  const tipped = await launch({ chromium, stackFile, profileFile, pkg, userData: join(dataDir, "chrome-tip") }).then(() => "launched", (e) => String(e.message));
+  front.tip = 600;
+  check(`refused: a front answering a tip of 151,600 (${tipped.slice(0, 110)})`, /api\/health answers .*151600.*want a tip under 10000/.test(tipped));
+
+  // refused: a front that names another H stops the launch before the package is installed
   front.h = 451;
   const badData = join(dataDir, "chrome-refused");
   const refused = await launch({ chromium, stackFile, profileFile, pkg, userData: badData }).then(() => "launched", (e) => String(e.message));
@@ -67,7 +92,8 @@ try {
   front.h = 450;
   const r = await launch({ chromium, stackFile, profileFile, pkg, userData: join(dataDir, "chrome") });
   try {
-    check(`honest: the preflight passes (${r.seen.join("; ")})`, r.seen.length === 3);
+    console.log(`  with the catch-all: preflight passed: ${r.seen.join("; ")}`);
+    check(`honest: the preflight passes, the launcher's own loopback port unresolved and not reached (${r.seen.at(-1)})`, r.seen.length === 4 && /^127\.0\.0\.1:\d+: net::ERR_NAME_NOT_RESOLVED, 0 hits$/.test(r.seen.at(-1)));
     check("honest: the second start's arguments are the first's plus the two extension flags", JSON.stringify(r.second) === JSON.stringify([...r.first, `--disable-extensions-except=${pkg}`, `--load-extension=${pkg}`]) && !r.first.includes("--ignore-certificate-errors"));
     const sw = r.ctx.serviceWorkers()[0] ?? await r.ctx.waitForEvent("serviceworker");
     check(`honest: the package loads under the test key's id (${new URL(sw.url()).host})`, new URL(sw.url()).host === id);
@@ -82,6 +108,7 @@ try {
     check(`honest: the popup carries the mark (${seen.mark}) and the test name (${seen.name})`, /TEST NETWORK fixture: not for real coins/.test(seen.mark) && seen.name === "Cairn Wallet TEST fixture");
     check(`honest: from the package's page a loopback port other than the profile's does not resolve (${seen.loose.slice(0, 60)})`, seen.loose !== "answered");
   } finally { await r.ctx.close(); }
-  check("honest: after the launch the same check finds the package installed", installedIn(join(dataDir, "chrome", "Default", "Preferences")));
+  const prefs2 = JSON.parse(readFileSync(join(dataDir, "chrome", "Default", "Preferences"), "utf8"));
+  check(`honest: after the launch the same check finds the package installed, and the profile keeps the DNS probe off (alternate_error_pages.enabled ${prefs2.alternate_error_pages?.enabled})`, installedIn(join(dataDir, "chrome", "Default", "Preferences")) && prefs2.alternate_error_pages?.enabled === false);
 } finally { for (const s of servers) s.close(); }
 done("walk-launch-chrome");

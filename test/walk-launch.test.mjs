@@ -6,7 +6,8 @@
 //   one host too few; the profile's H, K or port not the network's; leafSpki not the leaf's key; the certificate or the
 //   user data folder outside the data root, as written and through a link; the store package or another profile's;
 //   rule strings without the catch-all, mapping a name elsewhere or to a live port, or an EXCLUDE; the blanket
-//   certificate flag in the arguments.
+//   certificate flag in the arguments; a test package under any key but the test key. The seeded preferences turn
+//   Chromium's DNS probe off and keep the rest.
 // Mutations (red): checkRules without the catch-all test; the data-root check on the written path only.
 // Run: node test/walk-launch.test.mjs   (offline; needs openssl, prints SKIP without it; one temporary folder, removed)
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
 import { testCertificate } from "./helpers/extension-chrome.mjs";
 import { ROOT, markManifest, parseProfile } from "../scripts/netprofile.mjs";
-import { baseArgs, checkArgs, checkRules, checkWalk, defaultHostNames, hostRules, readStack, spkiOf, withPackage } from "../scripts/walk/launch.mjs";
+import { baseArgs, checkArgs, checkRules, checkWalk, defaultHostNames, hostRules, readStack, seedPreferences, spkiOf, withPackage } from "../scripts/walk/launch.mjs";
 
 const work = mkdtempSync(join(tmpdir(), "walk-launch-"));
 process.on("exit", () => rmSync(work, { recursive: true, force: true }));
@@ -97,4 +98,12 @@ for (const [label, rules] of [
 ]) { const r = refusal(() => checkRules(rules)); check(`refused: rules with ${label} (${r.slice(16, 100)})`, /host rule|do not end in MAP \* ~NOTFOUND/.test(r)); }
 const blanket = refusal(() => checkArgs([...first, "--ignore-certificate-errors"]));
 check(`refused: the blanket certificate flag (${blanket.slice(16)})`, /blanket --ignore-certificate-errors/.test(blanket));
+const fresh = JSON.parse(readFileSync(seedPreferences(join(dataDir, "chrome", "fresh")), "utf8"));
+mkdirSync(join(dataDir, "chrome", "used", "Default"), { recursive: true });
+writeFileSync(join(dataDir, "chrome", "used", "Default", "Preferences"), JSON.stringify({ extensions: { settings: { x: 1 } }, alternate_error_pages: { enabled: true, backup: false } }));
+const used = JSON.parse(readFileSync(seedPreferences(join(dataDir, "chrome", "used")), "utf8"));
+check(`the seeded profile has Chromium's DNS probe off (new: ${fresh.alternate_error_pages?.enabled}; a used one: ${used.alternate_error_pages?.enabled}, its other settings kept: ${JSON.stringify(used.extensions)})`,
+  fresh.alternate_error_pages?.enabled === false && used.alternate_error_pages?.enabled === false && used.alternate_error_pages.backup === false && used.extensions?.settings?.x === 1);
+const storeKeyed = walk(STACK, PROFILE, { pkg: pkgOf("store-key", { ...markManifest(pub, PROFILE), key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAstore" }) });
+check(`refused: a test package under another key, the store's for instance (${storeKeyed.slice(16, 90)})`, /is not a test package of the profile fixture/.test(storeKeyed));
 done("walk-launch");

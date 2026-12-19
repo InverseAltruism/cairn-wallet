@@ -9,12 +9,15 @@
 //   a user data directory under the network's data root. Never --ignore-certificate-errors.
 // Before the package is installed (its worker reads at install), the same profile is started without it and each name
 // must answer as the private network: /api/health with a tip under 10,000 and /api/rpc/rules with the profile's H and K;
-// an unmapped name must not resolve. The second start's arguments are the first's plus the two extension flags.
+// and a loopback port the launcher listens on must not be reached (the catch-all in force for IP literals, as for
+// 127.0.0.1:8789). The second start's arguments are the first's plus the two extension flags. The profile is seeded with
+// Chromium's DNS probe off (`seedPreferences`), the one request host rules do not cover.
 //   node scripts/walk/launch.mjs --stack <dataDir>/endpoints.json --profile <file> --package <dist-test dir>
 //        --user-data <dir under dataDir> [--headed]
 // docs/TESTING.md, "The test build".
 import { X509Certificate, createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, isAbsolute, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LIVE_PORTS, MAX_TEST_TIP, ROOT, TEST_KEY, readProfile } from "../netprofile.mjs";
@@ -117,7 +120,27 @@ export function checkArgs(args) {
 }
 export const withPackage = (args, pkg) => [...args, `--disable-extensions-except=${pkg}`, `--load-extension=${pkg}`];
 
-/** The preflight in a started browser: each name answers as the private network, an unmapped name does not resolve. */
+/** The preferences written into the user data folder before each start: Chromium's probe of an alternate error page
+ *  (google.com, by a resolver of its own that the host rules do not wrap) off. Other preferences are kept. */
+export const SEEDED_PREFERENCES = Object.freeze({ alternate_error_pages: Object.freeze({ enabled: false }) });
+export function seedPreferences(userData) {
+  const file = join(userData, "Default", "Preferences");
+  mkdirSync(dirname(file), { recursive: true });
+  const prefs = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  writeFileSync(file, JSON.stringify({ ...prefs, alternate_error_pages: { ...prefs.alternate_error_pages, ...SEEDED_PREFERENCES.alternate_error_pages } }));
+  return file;
+}
+
+/** A loopback listener of the launcher's own, counting what reaches it. */
+async function fenceListener() {
+  let hits = 0;
+  const server = createServer((_q, r) => { hits++; r.end("reached"); });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  return { port: server.address().port, hits: () => hits, close: () => new Promise((ok) => server.close(() => ok())) };
+}
+
+/** The preflight in a started browser: each name answers as the private network, and the launcher's own loopback port
+ *  is not reached from it (the navigation fails and the listener counts 0). */
 export async function preflight(ctx, profile, names = defaultHostNames()) {
   const page = await ctx.newPage();
   const get = async (url) => {
@@ -132,8 +155,12 @@ export async function preflight(ctx, profile, names = defaultHostNames()) {
     if (rules.body?.switch_on_height !== profile.pqHeight || rules.body?.key_records_from !== profile.keyRecordsFrom) refuse(`${n}/api/rpc/rules names H ${rules.body?.switch_on_height} and K ${rules.body?.key_records_from}, not the profile's ${profile.pqHeight} and ${profile.keyRecordsFrom}`);
     seen.push(`${n}: tip ${tip}, H ${profile.pqHeight}, K ${profile.keyRecordsFrom}`);
   }
-  const loose = await get("https://unmapped.cairn-walk.invalid/");
-  if (!/ERR_NAME_NOT_RESOLVED/.test(loose.error ?? "")) refuse(`an unmapped name answered (${JSON.stringify(loose)}); the catch-all is not in force`);
+  const fence = await fenceListener();
+  try {
+    const loose = await get(`http://127.0.0.1:${fence.port}/`);
+    if (!loose.error || fence.hits() !== 0) refuse(`the launcher's own loopback port 127.0.0.1:${fence.port} was reached (${JSON.stringify(loose).slice(0, 80)}, ${fence.hits()} hits): the catch-all is not in force for IP literals, so 127.0.0.1:8789 would answer`);
+    seen.push(`127.0.0.1:${fence.port}: ${loose.error.replace(/^.*?(net::\S+).*$/, "$1")}, ${fence.hits()} hits`);
+  } finally { await fence.close(); }
   await page.close();
   return seen;
 }
@@ -147,7 +174,7 @@ export async function launch({ chromium, stackFile, profileFile, pkg, userData, 
   const profile = readProfile(profileFile);
   checkWalk(stack, profile, { names, pkg: resolve(pkg), userData });
   const first = baseArgs(stack, profile, { headed });
-  const start = (args) => chromium.launchPersistentContext(resolve(userData), { headless: false, executablePath, args, ignoreDefaultArgs: ["--disable-extensions"] });
+  const start = (args) => { seedPreferences(resolve(userData)); return chromium.launchPersistentContext(resolve(userData), { headless: false, executablePath, args, ignoreDefaultArgs: ["--disable-extensions"] }); };
   const pre = await start(first);
   let seen;
   try { seen = await preflight(pre, profile, names); } finally { await pre.close(); }

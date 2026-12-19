@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // The 0.3.7 leg's test package: a copy of the v0.3.7 tag built by its own build.mjs with the network profile's plugin
 // (scripts/netprofile.mjs, target "0.3.7": the gates, the table, the page and the local node, at that tree's lines),
-// then marked as a test package and zipped. Its diff against the store's 0.3.7 package is held to the same listed
-// sites: node scripts/profile-diff.mjs --store <0.3.7 store zip> --test <out> --profile <file> --tree <copy> --target 0.3.7
+// then moved to the copy's dist-test/, marked as a test package and zipped. Its diff against the store's 0.3.7 package
+// is held to the same listed sites:
+//   node scripts/profile-diff.mjs --store <0.3.7 store zip> --test <out> --profile <file> --tree <copy> --target 0.3.7
 //   node scripts/walk/legacy-build.mjs --tree <a git archive of v0.3.7 with a real node_modules> --profile <file> --out <zip>
 // The copy's build.mjs is not changed: the build runs from build-profile.mjs, written beside it, which is build.mjs
 // with the plugin added to its esbuild options.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -27,7 +28,10 @@ export function legacyBuild({ tree, profileFile, out }) {
   writeFileSync(join(tree, "build-profile.mjs"), head + build.replace(COMMON, COMMON.replace(" };", ", plugins: [__plug.plugin] };")));
   const r = spawnSync(process.execPath, ["build-profile.mjs"], { cwd: tree, encoding: "utf8" });
   if (r.status !== 0) throw new Error(`legacy-build: the build failed:\n${r.stderr}`);
-  const dist = join(tree, "dist");
+  // The output leaves dist/ before it is marked: 0.3.7's own packer zips dist/ under the store's file names.
+  const dist = join(tree, "dist-test");
+  rmSync(dist, { recursive: true, force: true });
+  renameSync(join(tree, "dist"), dist);
   writeFileSync(join(dist, "manifest.json"), `${JSON.stringify(markManifest(JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8")), profile), null, 2)}\n`);
   appendFileSync(join(dist, "popup.css"), markCss(profile));
   writeFileSync(out, zipDir(dist));

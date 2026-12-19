@@ -5,7 +5,8 @@
 //   refused: a byte in background.js outside a site; one more constant moved (MIN_FEE_TX); an extra manifest
 //   permission; an extra file; a file missing on the test side; the test's H not the profile's; a store side with a
 //   test value; a byte in popup.html and in an icon; a byte in popup.css before the mark, and a second block after it;
-//   a site line with the right value and more code after it.
+//   a site line with the right value and more code after it; the anchor table changed on either side (a hash, an entry's
+//   height comment, an entry added). Every page of the test package links popup.css, so each carries the mark.
 // Mutation (red): the comparison outside the sites dropped: the extra byte passes.
 // Run: npx tsx test/profile-diff.test.mjs   (offline; two builds in a temporary copy of the tree, removed)
 import { spawnSync } from "node:child_process";
@@ -58,4 +59,15 @@ const css = STORE.get("popup.css").toString();
 refused("a byte in popup.css before the mark", STORE, new Map([...TEST, ["popup.css", Buffer.from(css.replace("{", "{ ") + markCss(profile))]]), /popup\.css/);
 refused("a second block after the mark", STORE, new Map([...TEST, ["popup.css", Buffer.from(css + markCss(profile) + markCss(profile))]]), /popup\.css/);
 refused("a site line with the right value and more code after it", STORE, edit(TEST, "background.js", (t) => t.replace("var PQ_HEIGHT = 1e3;", "var PQ_HEIGHT = 1e3; globalThis.x = 1;")), /pqHeight occurs 1 times on the store side and 0 on the test side|differs outside the sites/);
+const H44 = `0x${"44".repeat(32)}`;
+refused("a table hash changed on the test side", STORE, edit(TEST, "wallet.js", (t) => t.replace(profile.table.anchors[0], H44)), /wallet\.js: the test side's table/);
+refused("an entry's height comment changed on the test side", STORE, edit(TEST, "wallet.js", (t) => t.replace("\n  // 127\n", "\n  // 128\n")), /wallet\.js: the test side's table/);
+refused("an entry added on the test side", STORE, edit(TEST, "wallet.js", (t) => t.replace(`"${profile.table.anchors[1]}"\n  // 255\n];`, `"${profile.table.anchors[1]}",\n  // 255\n  "${H44}"\n  // 383\n];`)), /wallet\.js: the test side's table/);
+const storeAnchor = /^var SPV_ANCHORS = \[\n {2}"(0x[0-9a-f]{64})"/m.exec(STORE.get("wallet.js").toString())[1];
+refused("a table hash changed on the store side", edit(STORE, "wallet.js", (t) => t.replace(storeAnchor, H44)), TEST, /wallet\.js: the store side's table/);
+const linksCss = (files) => [...files.keys()].filter((f) => f.endsWith(".html")).map((f) => [f, /<link rel="stylesheet" href="popup\.css" ?\/?>/.test(files.get(f).toString())]);
+const pages = linksCss(TEST);
+check(`every page of the test package links popup.css (${pages.map(([f, ok]) => `${f} ${ok}`).join(", ")})`, pages.length >= 4 && pages.every(([, ok]) => ok));
+const bare = linksCss(new Map([...TEST, ["bare.html", Buffer.from("<!doctype html><title>x</title>")]]));
+check("    the same check names a page without it", bare.some(([f, ok]) => f === "bare.html" && !ok));
 done("profile-diff");

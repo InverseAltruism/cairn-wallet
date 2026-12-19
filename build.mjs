@@ -178,7 +178,9 @@ if (existsSync("public/icons")) {
   _mkdirSync(`${OUT}/icons`, { recursive: true });
   for (const f of SHIP_ICONS) if (existsSync(`public/icons/${f}`)) cpSync(`public/icons/${f}`, `${OUT}/icons/${f}`);
 }
-console.log(`✓ built ${OUT}/: load it unpacked in chrome://extensions (Developer mode → Load unpacked → ${OUT}/)`);
+console.log(profile
+  ? `✓ built ${OUT}/: start it only through the walk's launcher, node scripts/walk/launch.mjs (docs/TESTING.md, "The test build"); loaded any other way it reads from the real hosts`
+  : `✓ built ${OUT}/: load it unpacked in chrome://extensions (Developer mode → Load unpacked → ${OUT}/)`);
 
 // Output check: the stamp must have landed in every bundle and the manifest.
 assertStampedVersion(OUT, PKG_VERSION);

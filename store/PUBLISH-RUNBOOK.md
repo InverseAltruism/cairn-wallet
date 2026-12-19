@@ -155,6 +155,19 @@ name makes a stale local file self-evident.
    install differs from them by `update_url` and `_metadata/`, so a user checks the store build with step 8's CRX
    comparison, not with the sha256 alone. The website links the release and restates neither (cairn 0.5.43).
 
+## Row T3: the store build on a real profile, before the upload
+
+To see the update in place over a real 0.3.7 profile (Plan 97's mainnet row T3), on a machine that is not the owner's
+daily one, with a copy of that profile:
+1. `npm ci && npm run build` (the store build: no profile).
+2. Copy `dist/` to a folder outside the tree; in that copy's `manifest.json` only, add `"key"`: the store item's
+   public key (from the Developer Dashboard's package page). Its extension id is then
+   nnjiejlalkcfckfojhihbbcpfhimfemd, the installed wallet's, so it opens that profile's storage.
+3. Load that folder unpacked into the copied profile. Never zip it: `npm run package` rebuilds `dist/` and refuses a
+   manifest with a key, and `package.mjs --test` packs only the test build's key. Never put the key in
+   `public/manifest.json`, and never start this folder or a test build under the store's key through the walk's
+   launcher (it starts only the test key).
+
 ## Rolling back from 0.4.0 to 0.3.x
 The Chrome Web Store can roll the listing back to the version before. From the fork height H a 0.3.x wallet signs
 every payment with the account's old key: for an address with a key record the network refuses it with nothing

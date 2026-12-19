@@ -5,7 +5,8 @@
 //   honest: the store build packs as before; --test packs dist-test/ into cairn-wallet-test-<version>-<id>.zip and
 //   writes no store zip.
 //   refused: --profile; a test build's output copied into dist/; dist/manifest.json with only a `key` added; --test
-//   without dist-test/.
+//   without dist-test/; --test on a test build whose key is not the test key (the store's, for instance). A test build
+//   names the walk's launcher, not chrome://extensions, as the way to start it.
 // Mutations (red): main() without the manifest comparison; main() reading its arguments no more.
 // Run: node test/package-release-refusal.test.mjs   (offline; two builds in a temporary copy of the tree, removed)
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -23,6 +24,13 @@ const version = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).vers
 
 const test = run("build.mjs", "--profile", "test/fixtures/netprofile-fixture.json");
 check(`a test build writes dist-test/ and no dist/ (${said(test)})`, test.status === 0 && existsSync(join(dir, "dist-test", "manifest.json")) && !existsSync(join(dir, "dist")));
+const last = test.stdout.trim().split("\n").filter((l) => l.startsWith("✓ built")).join(" ");
+check(`the test build's line names the launcher, not chrome://extensions (${last.slice(0, 110)})`, /scripts\/walk\/launch\.mjs/.test(last) && !/chrome:\/\/extensions/.test(last));
+const testManifest = join(dir, "dist-test", "manifest.json"), marked = readFileSync(testManifest, "utf8");
+writeFileSync(testManifest, `${JSON.stringify({ ...JSON.parse(marked), key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAstore" }, null, 2)}\n`);
+const otherKey = run("scripts/package.mjs", "--test");
+check(`--test refuses a test build under another key (${said(otherKey)}); no zip (${zips().join(", ") || "none"})`, otherKey.status === 1 && /key is not the test build's key/.test(otherKey.stderr) && zips().length === 0);
+writeFileSync(testManifest, marked);
 const noTestZip = run("scripts/package.mjs");
 check(`the store packer without a store build refuses (${said(noTestZip)}); no zip (${zips().join(", ") || "none"})`, noTestZip.status === 1 && zips().length === 0);
 const packed = run("scripts/package.mjs", "--test");

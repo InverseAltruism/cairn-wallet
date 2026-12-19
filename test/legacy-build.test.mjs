@@ -1,7 +1,8 @@
 // The 0.3.7 leg's test package (scripts/walk/legacy-build.mjs): a copy of the v0.3.7 tag built by its own build.mjs,
 // once as is (the store's 0.3.7) and once with the fixture profile at that tree's sites (target "0.3.7": the gates, the
 // table, the page, the local node in Settings) and marked. The constant-only diff (scripts/profile-diff.mjs) holds the
-// pair to the listed sites and the marks, as for the current tree; a copy that is not 0.3.7 is refused.
+// pair to the listed sites and the marks, as for the current tree; the test output is in dist-test/, where 0.3.7's own
+// packer does not zip it; a copy that is not 0.3.7 is refused.
 // Needs the v0.3.7 tag in this clone; prints SKIP without it (a shallow clone), runs where the tags are fetched.
 // Run: node test/legacy-build.test.mjs   (offline; one temporary folder, removed)
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
@@ -29,6 +30,9 @@ cpSync(join(tree, "dist"), join(work, "store"), { recursive: true });
 const profileFile = join(ROOT, "test", "fixtures", "netprofile-fixture.json");
 const out = legacyBuild({ tree, profileFile, out: join(work, "test.zip") });
 const profile = readProfile(profileFile, { root: tree });
+const own = spawnSync(process.execPath, ["scripts/package.mjs"], { cwd: tree, encoding: "utf8" });
+check(`the test build leaves dist/ (${existsSync(join(tree, "dist"))}) for dist-test/ (${existsSync(join(tree, "dist-test", "manifest.json"))}), so 0.3.7's own packer finds nothing to zip under the store's names (exit ${own.status})`,
+  !existsSync(join(tree, "dist")) && existsSync(join(tree, "dist-test", "manifest.json")) && own.status !== 0 && !existsSync(join(tree, "cairn-wallet-store-0.3.7.zip")));
 const r = diffPackages(readDir(join(work, "store")), readZip(readFileSync(out)), profile, { tree, target: "0.3.7" });
 const keys = [...new Set(r.allowed.map((a) => a.key))];
 check(`the copy builds as 0.3.7 (exit ${store.status}) and with the profile; the pair differs only at the listed sites and marks (${r.problems.join("; ") || "no problem"}): ${keys.filter((k) => !k.startsWith("gate:")).join(", ")} and ${keys.filter((k) => k.startsWith("gate:")).length} gates`,
