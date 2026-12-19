@@ -143,11 +143,13 @@ Not part of `npm test`:
   after each trigger) and `states.json` (each state, how it was reached, and the states not reached with why) to
   `SHOTS_DIR` (default: a folder under the OS temp directory); `SHOTS_FLOWS` and `SHOTS_THEMES` name the flows and the
   walks to run. It fails on a page error, a console error, a failed request, an element id `popup.ts` or `approve.ts`
-  reads that its page lacks (`scripts/popup-ids.mjs`), an animation running under reduced motion, or a request that
-  left the process (the real fetch is replaced before the worker loads, TCP sockets are counted, and no host resolves
-  in the browser). It prints the pictures per flow, the requests the fixture answered and refused, and the states it
-  could not reach with their reasons. Needs `PLAYWRIGHT_CORE` and `PLAYWRIGHT_CHROMIUM` as the in-Chrome tests do. One
-  Chromium.
+  reads that its page lacks (`scripts/popup-ids.mjs`), an animation running under reduced motion, a failed check of a
+  flow (the review's first-time warning, a review closed by its close button leaves the form editable, the revealed
+  key wiped when another sheet opens and at the lock, the QR drawn, each sheet's close bringing the main screen back;
+  `STRICT_CONFIRM=1` adds [Confirm send] after the warning and inside the popup), or a request that left the process
+  (the real fetch is replaced before the worker loads, TCP sockets are counted, and no host resolves in the browser).
+  It prints the pictures per flow, the requests the fixture answered and refused, and the states it could not reach
+  with their reasons. Needs `PLAYWRIGHT_CORE` and `PLAYWRIGHT_CHROMIUM` as the in-Chrome tests do. One Chromium.
 - `tsx scripts/live-e2e.ts`: live mainnet E2E, maintainer-only: it spends about 0.03 CSD of real funds.
 
 ## CI

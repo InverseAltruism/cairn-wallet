@@ -130,6 +130,15 @@ async function home(walk) {
   await page.waitForSelector("#activity:not([hidden])");
   await walk.shot(page, "home", "06-activity-empty", "the Activity tab before anything was sent");
   await page.click("#nav-home");
+  // every sheet and tab opens from its button and its own close (or the Assets tab) brings the main screen back
+  for (const [btn, panel] of [["btn-accts", "accts-panel"], ["btn-send-t", "send-form"], ["btn-post-t", "post-form"], ["btn-seal-t", "seal-form"], ["btn-activity-t", "activity"], ["btn-phrase", "phrase-panel"], ["btn-export", "reveal-panel"], ["btn-settings", "settings"], ["btn-receive", "receive-panel"]]) {
+    await press(page, btn);
+    await page.waitForSelector(`#${panel}:not([hidden])`, { timeout: 5000 });
+    const back = await page.$(`#${panel} .panel-back`);
+    if (back) await back.click(); else await page.click("#nav-home");
+    await page.waitForFunction((p) => document.getElementById(p).hidden, panel, { timeout: 5000 });
+    walk.check(await page.evaluate(() => document.getElementById("home")?.offsetParent !== null), `${panel}: its close brings the main screen back`);
+  }
   const open = async (addr) => { await via("switchAccount", addr); ({ page } = await walk.open("popup")); await loaded(page); };
   await open(w.savings);
   await walk.shot(page, "home", "07-no-coins", "an account with no coins (Savings)");
@@ -158,7 +167,7 @@ async function home(walk) {
   await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
   await walk.shot(page, "home", "15-loading", "every answer 2.5 s late: the main screen while it loads", { settle: 100 });
   w.st.slow = 0;
-  walk.record.skip("home", "servers-silent", "the notice needs Cairn's servers to have failed every read for 7 days, a span the worker keeps from its start (core/silence.ts); the walk's one worker is not given one without a change in src/");
+  walk.record.skip("home", "servers-silent", "the notice shows 7 days after the first read every Cairn server failed, counted only while the browser says it is online (core/silence.ts); the walk's worker runs in Node, whose navigator has no onLine, on the real clock, and moving the clock 7 days would also pass the idle lock (test/silence-notice-chrome.test.mjs checks the notice on a scripted background)");
 }
 
 async function send(walk) {
@@ -182,8 +191,24 @@ async function send(walk) {
   await walk.shot(page, "send", "04-filled", "an address and 0.5 CSD typed: the estimate");
   await page.click("#btn-send");
   await page.waitForSelector("#send-confirm:not([hidden])", { timeout: 30_000 });
+  walk.check(await page.evaluate(() => { const x = document.getElementById("c-warn"); return !!x && !x.hidden && x.offsetHeight > 0; }), "the first-time warning shows in the review");
   await walk.shot(page, "send", "05-review-first-time", "[Review send]: the review, the first-time warning");
+  // Confirm follows the warning in flow and is inside the popup once scrolled to (a metric; STRICT_CONFIRM=1 holds it)
+  const after = await page.evaluate(() => document.getElementById("btn-send-confirm").getBoundingClientRect().top >= document.getElementById("c-warn").getBoundingClientRect().bottom);
+  await page.locator("#btn-send-confirm").scrollIntoViewIfNeeded();
+  const box = await page.locator("#btn-send-confirm").boundingBox(), inside = !!box && box.y >= 0 && box.y + box.height <= page.viewportSize().height;
+  if (process.env.STRICT_CONFIRM === "1") walk.check(after && inside, `[Confirm send] after the warning (${after}) and inside the popup once scrolled to (${inside})`);
   await walk.shot(page, "send", "05-review-first-time-end", "the same review, scrolled to its end", { end: true });
+  // an armed review left by the sheet's close button leaves the form editable
+  await page.click("#send-form .panel-back");
+  await page.waitForFunction(() => document.getElementById("send-form").hidden, null, { timeout: 5000 });
+  await press(page, "btn-send-t");
+  await page.waitForSelector("#send-form:not([hidden])");
+  walk.check(await page.evaluate(() => !document.getElementById("s-to").disabled && !document.getElementById("s-amt").disabled), "a review closed by the sheet's close button leaves the inputs editable");
+  await page.fill("#s-to", RCPT);
+  await page.fill("#s-amt", "0.5");
+  await page.click("#btn-send");
+  await page.waitForSelector("#send-confirm:not([hidden])", { timeout: 30_000 });
   await walk.shot(page, "send", "06-sent", said(await withMsg(page, () => walk.strip(page, "send", "06-sent", "[Confirm send]: the message bar", () => page.click("#btn-send-confirm"), { at: [0, 300, 700, 1200, 2000, 3000] })), "[Confirm send]: sent"));
   await msgGone(page);
   await toHome(page);
@@ -219,6 +244,15 @@ async function receive(walk) {
   await walk.strip(page, "receive", "01-main", "[Receive]: the sheet comes up", () => press(page, "btn-receive"));
   await page.waitForSelector("#receive-panel:not([hidden])");
   await walk.shot(page, "receive", "01-main", "[Receive] for Main, its primary name above the address");
+  walk.check(await page.evaluate(() => {
+    const c = document.getElementById("receive-qr");
+    if (!c?.width) return false;
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let dark = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 128) dark++;
+    return dark > 50;
+  }), "the receive QR is drawn");
+  walk.check(await page.evaluate(() => (document.getElementById("receive-addr")?.textContent ?? "").replace(/\s/g, "").length === 42), "Receive shows the whole address");
   await walk.strip(page, "receive", "02-copied", "[Copy address]: the message bar", () => page.click("#btn-receive-copy"));
   await via("switchAccount", w.unnamedAddr);
   ({ page } = await walk.open("popup")); await loaded(page);
@@ -318,6 +352,21 @@ async function secrets(walk) {
   await walk.shot(page, "reveal", "03-old-hidden", "Main, an account of the words: the old key, hidden");
   await page.click("#btn-reveal-show");
   await walk.shot(page, "reveal", "04-old-shown", "[Show / hide]");
+  // the key leaves the page when another sheet opens (the scrim covers the button for a pointer; a keyboard reaches it)
+  await page.evaluate(() => document.getElementById("btn-settings").click());
+  await page.waitForSelector("#settings:not([hidden])", { timeout: 5000 });
+  walk.check(await page.evaluate(() => { const o = document.getElementById("reveal-out"); return o.textContent === "" && o.hidden; }), "the revealed key is wiped when another sheet opens");
+  await toHome(page);
+  await sheet(page, "btn-export", "reveal-panel");
+  await page.fill("#reveal-pw", PW);
+  await page.click("#btn-reveal-go");
+  await page.waitForSelector("#reveal-out:not([hidden])", { timeout: 15_000 });
+  await page.evaluate(() => document.getElementById("btn-lock").click());
+  await page.waitForSelector("#view-locked:not([hidden])", { timeout: 5000 });
+  walk.check(await page.evaluate(() => { const o = document.getElementById("reveal-out"); return o.textContent === "" && o.hidden; }), "the revealed key is wiped at the lock");
+  await page.fill("#unlock-pw", PW);
+  await page.click("#btn-unlock");
+  await loaded(page);
   for (const [state, addr, how] of [["05-unnamed", w.unnamedAddr, "an account added by its new key, the network naming none"], ["06-new-key-only", w.newAddr, "an account with its new key only"], ["07-imported", w.bought, "an imported private key"], ["08-upgraded-elsewhere", w.away, "an account upgraded in another wallet"]]) {
     await via("switchAccount", addr);
     ({ page } = await walk.open("popup")); await loaded(page); await later(page);

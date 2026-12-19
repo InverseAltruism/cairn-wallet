@@ -17,7 +17,7 @@ if (!chromium) throw new Error("playwright-core not found: set PLAYWRIGHT_CORE (
 mkdirSync(OUT, { recursive: true });
 
 const t0 = Date.now(), record = new Record(), failures = [], lines = [];
-let pages = 0, ids = { popup: 0, approve: 0 };
+let pages = 0, checks = 0, ids = { popup: 0, approve: 0 };
 // No host name resolves in this browser, so a request no route answers reaches no named host.
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined, args: ["--no-sandbox", "--disable-dev-shm-usage", "--host-resolver-rules=MAP * ~NOTFOUND"] });
 try {
@@ -30,7 +30,7 @@ try {
       try { await flow(walk); }
       catch (e) { walk.fail(`${name}: the walk stopped: ${String(e?.stack ?? e).split("\n").slice(0, 3).join(" | ")}`); }
       finally { await walk.close(); }
-      pages += walk.pages; failures.push(...walk.failures);
+      pages += walk.pages; checks += walk.passed ?? 0; failures.push(...walk.failures);
       for (const k of Object.keys(ids)) ids[k] = Math.max(ids[k], walk.idsSeen?.[k] ?? 0);
       console.log(`  ${name}: ${walk.failures.length ? `${walk.failures.length} problem(s)` : "ok"}`);
     }
@@ -49,6 +49,7 @@ lines.push(`requests that left the process: ${traffic.left.length}${traffic.left
 if (traffic.left.length) failures.push(`${traffic.left.length} request(s) left the process`);
 lines.push(`pages opened: ${pages}; page errors, console errors and failed requests: ${failures.filter((f) => /page error|console error|request failed/.test(f)).length}`);
 lines.push(`element ids the scripts read, present: popup.ts ${ids.popup}, approve.ts ${ids.approve}; missing: ${failures.filter((f) => /ids missing/.test(f)).length}`);
+lines.push(`checks of the flows: ${checks} passed, ${failures.filter((f) => /check failed/.test(f)).length} failed`);
 lines.push(`animations running under reduced motion: ${failures.filter((f) => /reduced motion/.test(f)).length} pictures with one`);
 console.log("");
 for (const l of lines) console.log(l);

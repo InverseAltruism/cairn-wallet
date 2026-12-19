@@ -34,6 +34,8 @@ export class Walk {
     Object.assign(this, { browser, mode, out, record, failures: [], pages: 0, ctxs: [] });
   }
   fail(s) { this.failures.push(`[${this.mode.name}] ${s}`); }
+  /** A check of a flow's behaviour (the ones the walk kept from its first version): a failure when `ok` is false. */
+  check(ok, what) { if (ok) this.passed = (this.passed ?? 0) + 1; else this.fail(`check failed: ${what}`); }
 
   /** The request routing of every context: the packed build on the pages' origin, everything else from the fixture. */
   serve = async (request) => {
