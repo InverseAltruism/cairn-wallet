@@ -2,6 +2,7 @@
 // and four imported keys, with the headers of this process at H + 3. Main, "Bought key" and "Shop" can be upgraded;
 // "Small change" holds too little; "From the desktop" was upgraded in another wallet. `st.price` raises the servers'
 // price; `st.key` names an address's key.
+// routes the second host itself
 import { PHRASE, stub } from "./signrig.mjs";
 import { mkCoin } from "../_coin.ts";
 import { Wallet } from "../../src/core/wallet.ts";
