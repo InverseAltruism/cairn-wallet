@@ -19,13 +19,13 @@
 //       answered by no machine, "Check again", the step with the sum, the worker restarted, the click: sent once.
 //       Honest: on a restarted worker the click of two names no other account to the servers at its first record, and
 //       its second record, on a worker restarted again, is sent. A tab at the same step, stale since the retry, is
-//       refused on that worker.
+//       refused on that worker. A click refused at one record is refused at its next on a worker started since.
 //   (8) a stale tab whose click's first account was removed: tab B upgrades Main alone, the popup removes Main, tab A's
 //       click of three is refused at Main's record (UPGRADE_CHANGED), no row says it may have been sent, and nothing is
 //       sent for the two tab B left out.
 // Mutations (each red): MUTATE_CLICK_HOLDS -> 2, 4; MUTATE_ASK_AGAIN -> 1, 3; the worker's upgradeRows entry without
 // its fee -> 6; the click's accounts by the last read only (no fresh read of one under way) -> 7; a fresh read of every
-// account -> 7; the clicks kept in memory only -> 7; a later record not checked -> 8; MUTATE_CLICK_GONE -> 8; a removed
+// account -> 7; the clicks kept in memory only -> 7; a refused click not forgotten (MUTATE_CLICK_FORGOTTEN) -> 7; a later record not checked -> 8; MUTATE_CLICK_GONE -> 8; a removed
 // account's record throwing again (MUTATE_REMOVED_THROWS) -> 8.
 // Every wallet here takes its new words and keys from test/helpers/upgrade-keys.mjs, made before and checked against the
 // code by test/upgrade-keys.test.mjs.
@@ -175,6 +175,13 @@ try {
     await B.go();
     check(`(7) the tab stale since the retry, on that worker: refused, nothing sent (${B.s.step}; ${sent().length})`, B.s.step === "accounts" && viewOf(B.s).includes(lineOf("CHANGED")) && sent().length === 3);
     globalThis.fetch = served;
+  }
+  {
+    const local = memoryStore(), session = memoryStore(), { w: first, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet(local, session)) });
+    const { digest, words } = await first.upgradeWords(); await first.checkWords(digest, words);
+    const stale = await clickOf(first, digest, [bought, shop]), one = await first.upgradeAccount(bought, await clickOf(first, digest, [bought])), refused = await first.upgradeAccount(bought, stale);
+    const next = useMadeKeys(await restarted(local, session, st)), later = await next.upgradeAccount(shop, stale);
+    check(`(7) a click refused at its first record (${refused.code}) is refused at its next on a worker started since (${later.code}); Shop not sent (${one.ok ? "sent" : one.code}; ${sent().length})`, one.ok === true && refused.code === "UPGRADE_CHANGED" && later.code === "UPGRADE_CHANGED" && sent().length === 1);
   }
   // (8)
   {
