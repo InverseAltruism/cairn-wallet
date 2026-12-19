@@ -26,9 +26,13 @@
 //   (8) a record of another account sent, which the network names 8 deep while its block cannot be read: the card's
 //       reads, the first and the later ones, start no proof; the account list's refresh does that work. Honest: the
 //       card still names the open account and not the one under way.
+//   (9) a wallet restored from 24 words on another computer, whose first account the network names a key for that the
+//       words make (upgraded elsewhere with them, no record of this wallet): Settings names what opens the accounts.
+//       Honest: a wallet of other words, no key named: it does not.
 // Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3;
 // MUTATE_CARD_RECORD -> 5, 7; the fresh read of an account named ours dropped from accountMarks -> 4;
-// MUTATE_KIND_NEWONLY_KEPT -> 6; no account in "again" kept on the card (MUTATE_CARD_AGAIN) -> 7; MUTATE_CARD_PROVES -> 8.
+// MUTATE_KIND_NEWONLY_KEPT -> 6; no account in "again" kept on the card (MUTATE_CARD_AGAIN) -> 7; MUTATE_CARD_PROVES -> 8;
+// MUTATE_RECORDS_OWN_ONLY -> 9.
 // Run: npx tsx test/upgrade-entry.test.mjs   (offline)
 // routes the second host itself
 import { generateMnemonic } from "@scure/bip39";
@@ -234,6 +238,28 @@ try {
     check(`(8) setup: Bought key's record sent, named 8 deep, its block unread (${sent.ok ? "sent" : sent.code}; ${(await x.upgradeState(bought)).state}; the list's refresh made ${listProofs} proof read(s))`, sent.ok === true && listProofs > 0);
     check(`(8) the card's reads start no proof: first ${first.proofs}, later ${later.map((c) => c.proofs).join(" and ")}`, first.proofs === 0 && later.every((c) => c.proofs === 0));
     check(`(8) honest: the card names Main, open, and not Bought key (${later[1].o.payable.map((a) => a.slice(0, 6))})`, later[1].o.payable.includes(main) && !later[1].o.payable.includes(bought));
+  }
+  // (9)
+  {
+    const second = async (words, named) => {
+      const me = deriveAccount(words, 0).addr.toLowerCase(), c = commitmentOf(keyOfPhrase(words, me, 0).publicKey), tip = H + 20;
+      const key = named ? { commitment: c, txid: "0x" + "09".repeat(32), height: H + 2 } : null;
+      globalThis.fetch = async (url, init) => {
+        const u = new URL(String(url)), a = u.pathname.split("/").at(-1).toLowerCase();
+        if (u.origin !== A1.origin && u.origin !== A2.origin) return json({}, 503);
+        if (u.pathname.includes("/explorer/api/proposals")) return json({ at: { height: tip, hash: "0x" + "ee".repeat(32) }, rows: key ? [{ domain: "csd.key", proposer: me, payload_hash: c, txid: key.txid, height: key.height, pos: 0 }] : [], next: null });
+        if (u.pathname.includes("/explorer/api/address/")) return json({ address: a, chain_stats: { tx_count: a === me ? 2 : 0 } });
+        if (u.pathname.startsWith("/explorer/")) return json({}, 404);
+        if (u.pathname.includes("/key/")) return json({ ok: true, address: a, tip_height: tip, key_records_from: K, key: a === me ? key : null, pending: null });
+        return stub([], tip).fetch(url, init);
+      };
+      const x = new Wallet(memoryStore());
+      x.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); x.nameSpvForTest = { heldTip: () => tip }; x.provenMined = async () => true;
+      await x.restore(words, PW); x.syncSpv(); await x.keyRecordsRun;
+      return (await x.upgradeOffer()).records;
+    };
+    check("(9) restored on another computer, the network naming a key its words make: what opens the accounts is named", await second(generateMnemonic(wordlist, 256), true));
+    check("(9) honest: a wallet whose account has no key named: not named", !(await second(generateMnemonic(wordlist, 256), false)));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-entry");
