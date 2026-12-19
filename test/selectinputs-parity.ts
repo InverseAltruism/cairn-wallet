@@ -3,9 +3,11 @@
 // expectations below are a neutral oracle: largest-first greedy, non-coinbase preference with coinbase
 // fallback, maturity, duplicate and garbage hardening, the exclude key contract (lower-case `txid:vout`,
 // a key with or without `0x` matches either spelling, a mixed-case key matches nothing) and the null cases.
+// The bundle names the fork height, so selectInputs takes the height it selects for: sections 1 to 7 run under the
+// rules before it (no height named, the wallet's NO_H), section 8 on both sides of it, as the wallet's callers pass it.
 // Run: npx tsx test/selectinputs-parity.ts
-import { selectInputs } from "../src/vendor/cairnx-spv.js";
-import { spendableCoins, opKey } from "../src/core/coinverify.js";
+import { selectInputs as selectAt, PQ_HEIGHT, COINBASE_MATURITY } from "../src/vendor/cairnx-spv.js";
+import { spendableCoins, opKey, type SpendAt } from "../src/core/coinverify.js";
 import { checker } from "./helpers/check.mjs";
 
 const { check, done } = checker("selectinputs-parity");
@@ -14,6 +16,8 @@ const u = (txid: string, vout: number, value: number, extra: Record<string, unkn
 const picked = (s: { inputs: { txid: string; vout: number }[] } | null) =>
   s ? s.inputs.map((i) => `${i.txid}:${i.vout}`).join(",") : "null";
 const H = "ab".repeat(32);
+// The rules before the fork height: what a spend with no height named selects (coinverify.ts NO_H).
+const selectInputs = (utxos: any[], need: number, exclude?: ReadonlySet<string>) => selectAt(utxos, need, exclude, undefined, null);
 
 // 1. largest-first greedy stops at sufficiency
 check("largest-first: picks 500 then 300 for need 700",
@@ -88,6 +92,35 @@ check("opKey gives both spellings one key, in the 0x form the node serves",
     spendableCoins([u("0xbb", 0, 5), u("0xaa", 0, 900)])[0]!.txid === "0xbb");
   check("spendableCoins skips a null entry and a null list",
     spendableCoins([null, u("0xaa", 0, 900)]).length === 1 && spendableCoins(null as unknown as any[]).length === 0);
+}
+
+// 8. From the fork height a block reward needs COINBASE_MATURITY confirmations; below it one. The wallet passes the
+//    height of the block a spend is built for and the fork height (coinverify.ts selectOnHost and spendableCoins).
+{
+  const fork = PQ_HEIGHT as number;
+  const at = (next: number): SpendAt => ({ next, h: fork });
+  const reward = (confirmations: number) => u("0xaa", 0, 900, { coinbase: true, confirmations });
+  check("the bundle names the fork height and a maturity of 100", Number.isSafeInteger(fork) && fork > 0 && COINBASE_MATURITY === 100);
+  check("from H: a reward one confirmation short of maturity is not selected",
+    selectAt([reward(COINBASE_MATURITY - 1)], 100, undefined, fork, fork) === null);
+  check("from H: a reward at maturity is selected",
+    picked(selectAt([reward(COINBASE_MATURITY)], 100, undefined, fork, fork)) === "0xaa:0");
+  check("below H (the block before it): the same young reward is selected",
+    picked(selectAt([reward(COINBASE_MATURITY - 1)], 100, undefined, fork - 1, fork)) === "0xaa:0");
+  let threw = "";
+  try { selectAt([u("0xbb", 0, 900)], 100); } catch (e) { threw = String((e as Error).message); }
+  check("a named fork height with no block height is refused, so every caller has to pass one",
+    /height .* is required/.test(threw));
+  const pool = [reward(COINBASE_MATURITY - 1), u("0xbb", 0, 800), u("0xcc", 1, 5, { coinbase: true, confirmations: COINBASE_MATURITY })];
+  const setOf = (xs: { txid: string; vout: number }[]) => xs.map((i) => `${i.txid}:${i.vout}`).sort().join(",");
+  for (const [name, next] of [["from H", fork], ["below H", fork - 1]] as const) {
+    const spend = spendableCoins(pool, undefined, at(next));
+    const total = spend.reduce((s, c) => s + c.value, 0);
+    const sel = selectAt(pool, total, undefined, next, fork);
+    check(`filter parity ${name}: spendableCoins takes exactly what selectInputs takes`, !!sel && setOf(sel.inputs) === setOf(spend));
+  }
+  check("from H the young reward is left out by spendableCoins too",
+    !spendableCoins(pool, undefined, at(fork)).some((c) => c.txid === "0xaa"));
 }
 
 done("selectinputs-parity");
