@@ -237,7 +237,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "send": return wallet.send(args[0], args[1], args[2], args[3], args[4]); // args[3] = expectSigner (A1 popup snapshot), args[4] = the name
     // popup-only coin maintenance (deliberately NOT in DAPP_METHODS; a dApp must not restructure the user's coins)
     case "consolidate": return wallet.consolidate(args[0]);
-    // the accounts given a new key this wallet cannot make (keyrecords.ts), popup-only, READ_ONLY
+    // the accounts given a new key this wallet cannot make (keyrecordlist.ts), popup-only, READ_ONLY
     case "keysElsewhere": return wallet.keysElsewhere(args[0]);
     // the upgrade of accounts and what opens them, popup-only (upgrade.html, popup): words and private keys among the answers
     case "upgradeRows": return wallet.upgradeRows(args[0]);

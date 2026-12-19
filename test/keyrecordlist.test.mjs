@@ -1,4 +1,4 @@
-// The network's list of key records and the accounts upgraded elsewhere (src/core/keyrecords.ts, Wallet.keysElsewhere):
+// The network's list of key records and the accounts upgraded elsewhere (src/core/keyrecordlist.ts, Wallet.keysElsewhere):
 //   (1) a page as the explorer serves it, and bodies that are none.
 //   (2) the list read: one row first, for the block the pages stand on, then whole pages from `from` with that block
 //       and the cursor; a reorg under the pages, a cursor that does not move on and a server that does not answer give
@@ -15,13 +15,13 @@
 //       names and this wallet makes (read afresh by Wallet.accountMarks), and no ring before Confirmed.
 // Mutations (each in a copy, each red): MUTATE_LIST_MOVES_ON, MUTATE_LIST_GATE (2); MUTATE_LIST_UNION, MUTATE_NEW_ACCOUNT, MUTATE_LIST_SETTLED,
 // MUTATE_LOCAL_THROUGH (3).
-// Run: npx tsx test/keyrecords.test.mjs   (offline)
+// Run: npx tsx test/keyrecordlist.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
-import { KeyRecordWatch, KEY_RECORDS_KEY, LIST_GAP_MS, LIST_MARGIN, LIST_PAGE, readRecordList, recordPageOf } from "../src/core/keyrecords.ts";
+import { KeyRecordWatch, KEY_RECORDS_KEY, LIST_GAP_MS, LIST_MARGIN, LIST_PAGE, readRecordList, recordPageOf } from "../src/core/keyrecordlist.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { NewKeyFinder } from "../src/core/newkeys.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -228,4 +228,4 @@ try {
   const third = commitmentAt(first.toLowerCase(), 3), finder = new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [], made: {} }), () => undefined);
   check("the key of generation 3 is found, one the phrase does not make is not", (await finder.holds(first, third)) === true && (await finder.holds(first, h32(0x56))) === false);
 } finally { globalThis.fetch = origFetch; }
-done("keyrecords");
+done("keyrecordlist");

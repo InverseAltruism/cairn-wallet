@@ -4,7 +4,7 @@
 // entered replaces what the wallet has (vault.ts addNewKey). Design: cairn docs/Plans/97-evidence/upgrade-design.md,
 // section 7.
 import type { KeyForm } from "./keyforms.js";
-import type { ListedRecord } from "./keyrecords.js";
+import type { ListedRecord } from "./keyrecordlist.js";
 import { commitmentOf, keyOfSecret, newAddressOf } from "./newkeys.js";
 import { fromPriv } from "./account.js";
 

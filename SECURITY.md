@@ -814,7 +814,7 @@ before H, a server that answers a tip at or above H - 1 makes an address with a 
 honest servers refuse it, the transaction pays the recipient the user chose, and it becomes valid from H, so that
 server holds a payment it can submit then.
 
-The accounts upgraded elsewhere (`src/core/keyrecords.ts`). The wallet reads the network's whole list of key records
+The accounts upgraded elsewhere (`src/core/keyrecordlist.ts`). The wallet reads the network's whole list of key records
 from the main host and clarvis, so that reading names none of its addresses. Only an account the list names is then
 asked for by its address, as the key state above is: one whose key the wallet makes at each reading until its record
 is 100 blocks deep, one upgraded elsewhere at each reading, so a server can see that the listed accounts are asked for from one connection. The

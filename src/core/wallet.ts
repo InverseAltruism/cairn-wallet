@@ -34,7 +34,7 @@ import { DEFAULT_HOSTS, DEFAULT_RPC, DEFAULT_API, DEFAULT_TRADE_API, INDEXER_HOS
 import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, type ServerCheck } from "./userserver.js";
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
-import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecords.js";
+import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecordlist.js";
 import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Click } from "./upgrade.js";
 import { kindOf, netOfBinding, noSuchCase, type AccountKind, type NetView } from "./accountkind.js";
 import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
@@ -642,7 +642,7 @@ export class Wallet {
     } finally { key.fill(0); }
   }
   /** What the account list shows of each account (upgradelist.ts markOf). `fresh`: the key is read now of an account
-   *  whose record this wallet has not seen confirmed, or whose new key the network names (keyrecords.ts ours) and this
+   *  whose record this wallet has not seen confirmed, or whose new key the network names (keyrecordlist.ts ours) and this
    *  wallet has not yet seen confirmed, so that it can become confirmed; else, and for every other account, what is
    *  known counts. */
   async accountMarks(fresh: unknown = false): Promise<AccountMark[]> {
