@@ -69,7 +69,8 @@ export interface VaultTurns {
   /** Moves on at every lock and reset. */
   gen(): number;
   readonly store: Store;
-  readonly copies: KeyCopies;
+  /** The vault's copies of the second document, as they are now. */
+  copies(): KeyCopies;
   label(label: string | undefined, fallback: string): string;
   hdAcct(words: string, index: number, label: string): OwnAcct;
   /** `o` with `a` added and opened. */
@@ -150,7 +151,7 @@ export class AccountVault {
     this.turns = {
       change: (op, how) => this.change(op, how), inTurn: (run) => this.inTurn(run), open: () => this.state, seal: () => this.seal(), gen: () => this.sessionGen,
       learned: (keys) => { this.state = withKeys(this.state!, keys); this.copies.behind = true; },
-      store, copies: this.copies, label: AccountVault.label, hdAcct: (words, index, label) => this.hdAcct(words, index, label), placed: AccountVault.with,
+      store, copies: () => this.copies, label: AccountVault.label, hdAcct: (words, index, label) => this.hdAcct(words, index, label), placed: AccountVault.with,
     };
   }
   private readonly turns: VaultTurns;

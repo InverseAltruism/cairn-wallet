@@ -362,7 +362,7 @@ const said = (p) => p.then(() => "done", (e) => e.message), secretsOf = (v, a) =
   await new KeyCopies(strict, store).save(doc, { key: v.vaultKey, salt: v.salt, iter: v.iter }); await v.lock(); await v.unlock(PW);
   check(`(8) the vault opens it and lists every account (${names(v)})`, names(v) === "Account 1,Later*,Saved*" && v.keysProblem === null);
   await v.renameAccount(NEW, "Renamed"); await v.addAccount("Two"); await v.searched(D);
-  const copies = await Promise.all([strict.get(strictNameOf(v.salt)), store.get(WALLET_KEYS_KEY)].map(async (x) => readKeys(JSON.parse(await openWith(x, v.vaultKey)))));
+  const copies = await Promise.all([strict.get(strictNameOf(v.salt)), store.get(WALLET_KEYS_KEY)].map(async (x) => readKeys(JSON.parse(await openWith(await x, v.vaultKey)))));
   const want = { ...doc, accounts: { ...doc.accounts, [NEW]: { label: "Renamed", source: { phrase: D, index: 3 } } }, search: { [D]: { done: true, place: 170_000 } } };
   check(`(8) after three changes both copies hold them, the search finished at its place (${JSON.stringify(copies[0]?.search[D])})`, copies.every((c) => c !== null && JSON.stringify([c.accounts, c.search, c.missed, c.hidden]) === JSON.stringify([want.accounts, want.search, want.missed, want.hidden])));
 }

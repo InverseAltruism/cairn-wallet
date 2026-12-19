@@ -31,7 +31,7 @@ export async function checkWords(t: VaultTurns, digest: string, typed: string): 
   try { return await compareWords(t, digest, typed); }
   catch (e) {
     const done = await t.inTurn(async () => {
-      const s = t.open(), stored = s ? await t.copies.stored(t.seal()) : null;
+      const s = t.open(), stored = s ? await t.copies().stored(t.seal()) : null;
       if (!s || t.open() !== s || stored?.phrases[digest]?.mark !== "checked" || s.keys.phrases[digest]?.mark === "old") return false;
       t.learned(joinKeys(s.keys, stored));
       return true;
@@ -60,7 +60,7 @@ export async function wordsForRecord(t: VaultTurns, digest: string, addr: string
     const seal = t.seal(), gen = t.gen(), v: Vault | null = await t.store.get("vault");
     if (!v || v.salt !== seal.salt) return null;
     const doc = JSON.parse(await openWith(v, seal.key)) as Partial<VaultDoc>, words = typeof doc.mnemonic === "string" ? doc.mnemonic : null;
-    const stored = await t.copies.forced(seal);
+    const stored = await t.copies().forced(seal);
     if (t.gen() !== gen || !words || digestOf(words) !== digest || !enoughWords(words) || stored?.phrases[digest]?.mark !== "checked") return null; // MUTATE_WORDS_OF_DISK
     return doc.accounts?.some((x) => fromPriv(x.priv).addr.toLowerCase() === addr.toLowerCase()) ? words : null;
   });
