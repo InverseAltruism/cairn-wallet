@@ -128,7 +128,7 @@ check("(9) the design's sentences as it words them (section 4, 5, 7)", UPGRADE.W
   && UPGRADE.ACCOUNTS_UNTICK === "Does a program or another wallet also use one of these keys? Untick that account first." && UPGRADE.UPGRADING_REMOVE === "This account is being upgraded. Wait until it says Confirmed."
   && UPGRADE.KEY_COPY_ALL === "Copy everything, also the part after the @." && UPGRADE.ENTER_LEAD.startsWith("Open the place where you saved them and paste them from there.")
   && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."
-  && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys until the account list says Confirmed. Don't remove the extension before that.");
+  && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys for one more day. The account list says when you no longer need them.");
 check("(9) a part a caller does not give reads ?, and a part is filled wherever it stands", lineOf("WHY_POOR", { least: "1 CSD" }) === "Needs 1 CSD. It has ?." && lineOf("GO_MANY", { n: 3 }) === "Upgrade 3 accounts");
 // (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts) under the same rule, filled with short
 // and long parts.

@@ -71,16 +71,18 @@ export async function paintOffer(many: boolean): Promise<void> {
 const marks = new Map<string, AccountMark>();
 /** What the last read said of an account, null before one. */
 export const markFor = (addr: string): AccountMark | null => marks.get(addr.toLowerCase()) ?? null;
-/** An account's state in the account list: "Upgrading" with what to keep, "Confirmed", "Post-quantum"; nothing for an
- *  old account or before a read. */
+/** An account's state in the account list: "Upgrading", "Confirmed", "Post-quantum", and "Not upgraded" for an old
+ *  account from H (the mark's word "old"); nothing before H or before a read. */
 export function markHtml(addr: string): string {
   const m = markFor(addr);
   if (!m) return "";
   const tag = (text: string, ok: boolean) => ` <span class="badge${ok ? " ok" : ""}">${escapeHtml(text)}</span>`;
-  return (m.pq ? tag(lineOf("PQ"), true) : "") + (m.word === "confirmed" ? tag(lineOf("STATE_CONFIRMED"), true) : m.word === "upgrading" ? tag(lineOf("STATE_UPGRADING"), false) : "");
+  const word = m.word === "confirmed" ? tag(lineOf("STATE_CONFIRMED"), true) : m.word === "upgrading" ? tag(lineOf("STATE_UPGRADING"), false) : m.word === "old" ? tag(lineOf("STATE_OLD"), false) : ""; // MUTATE_NO_OLD_WORD
+  return (m.pq ? tag(lineOf("PQ"), true) : "") + word;
 }
-/** The line under an account that is being upgraded, in the account list. */
-export const markLine = (addr: string): string => (markFor(addr)?.word === "upgrading" ? `<span class="tx-sub dim">${escapeHtml(lineOf("MARK_UPGRADING_LINE"))}</span>` : "");
+/** The line under an account whose old words or old private key are still needed (the mark's `keep`: its upgrade is
+ *  under way or lies less than a day deep), in the account list. */
+export const markLine = (addr: string): string => (markFor(addr)?.keep ? `<span class="tx-sub dim">${escapeHtml(lineOf("MARK_UPGRADING_LINE"))}</span>` : ""); // MUTATE_LINE_UPGRADING_ONLY
 /** The ring on the header's picture and on each picture of the account menu, and the state in the account list, from
  *  what is known now; no request. */
 export function applyMarks(): void {

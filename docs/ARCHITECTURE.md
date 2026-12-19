@@ -906,7 +906,10 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   and the others by what was seen when each was last open or the page last read them all (`upgradeseen.ts`, kept in
   `chrome.storage.local` as `upgradeSeen`, a display hint that the run and the signer never read); an account with a
   record of this wallet is left out unless its kind by the last read is "again" (a record no machine took or not
-  mined in time, which the run makes again). The row in Settings is there from H on. "Later"
+  mined in time, which the run makes again). The card asks for no proof: "again" comes only where the network names no
+  key, so an account whose last read names one is not asked, and the proof stays with the account list's refresh. The
+  popup paints the card again once the marks' read has ended, since on a worker that has just started that read is
+  what learns the kind of the accounts that are not open. The row in Settings is there from H on. "Later"
   keeps the accounts that could pay then in this browser's localStorage, as the theme is kept, and the card stays folded,
   however long, until an account it did not see can pay; an account that is upgraded no longer pays, so it never brings
   the card back. The row in Settings stays. The
@@ -918,7 +921,15 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   flag, read from no network) has no mark. An account whose key the network names (`keyrecordlist.ts` `ours`) is read
   afresh so that it can become confirmed. An account whose record the wallet sent and has not seen confirmed is removed
   only against the password (`Wallet.removeAccount`, `REMOVE_UPGRADING_REAUTH`). Reveal key (`popup-secrets.ts`) asks
-  `Wallet.showKeys`: an upgraded account's new line first, and until it is confirmed its old key below it, named as old.
+  `Wallet.showKeys`: an upgraded account's new line first, and its old key below it, named as old, until it is
+  confirmed and `keep` is gone; the line to keep it only while `keep` stands (not for an account upgraded elsewhere), and
+  a Copy button of its own only beside a new key. The Accounts sheet (`popup-accounts.ts`): the removal step names
+  what brings the account back (its new key once it has one, else its own private key); [Find accounts]
+  (`Wallet.findAccounts`, followed by `searchState` while it runs); import through `enterfield.ts` (`Wallet.enter`:
+  every form of a private key, or words); and in a wallet without words, "New account" opens Reveal key for the new
+  account, whose row says to keep its key until [I saved it] (`Wallet.savedKey`). The main screen (`popup-elsewhere.ts`)
+  holds the field for the words or key of an account upgraded elsewhere under its red line, and the line for a search
+  that could not check everything, with [Try again].
 - `approve.ts`: the clear-signing window. For an `nprofile` or an `nxfer` it reads the name's record once from the
   configured CairnX API (`namegate.ts` `readNameRecord`, bounded at 6 s) after the paint: an `nprofile` fills the
   reserved "Keys removed" row with the current keys the record drops (`clearsign.ts` `profileDropValue`), and both

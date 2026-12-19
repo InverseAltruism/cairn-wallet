@@ -14,6 +14,19 @@
   and the wallet refuses the whole click, signing nothing, when it has something else by then (an account upgraded in
   another tab of the page meanwhile); the page then shows the accounts again. Words entered before are not asked for
   again, and the run starts from the step that shows the exact sum, not from the list of accounts.
+- The old words and the old private key of an upgraded account are needed for one day after its upgrade is confirmed
+  (720 blocks), not until "Confirmed": the account list keeps its line to keep them, and Reveal key the old key below
+  the new one, until then. The account list says "Not upgraded" for an account that is not, from the switch-on height on.
+- Accounts: [Find accounts] looks for the accounts of the wallet's words at any time, and says what it found or that it
+  could not check everything; the main screen keeps that line, with [Try again]. Import takes every form of a private key
+  (also the new key as one line, `@`, the address) and words, through one field. Removing an account names the key that
+  brings it back, the new key for an upgraded one. In a wallet without words, "New account" shows the new key at once,
+  and its row says to keep it until [I saved it].
+- An account upgraded in another wallet gets a field under its red line on the main screen, for the words or the private
+  key it was upgraded with. Reveal key for it shows the old key with one Copy button; for an old key alone it says until
+  when that key works; while one server alone names another key it no longer calls this wallet's own upgrade "on its way".
+- On a background that has just started, the upgrade's card shows at the first open for an account whose record is to be
+  made again; the card's read asks the servers for no proof of another account's record.
 - The More menu opens on the side of More with more room, above it while the upgrade's card shows, and scrolls when
   that side is short, so each of its items stays inside the popup and can be clicked.
 - The card under the balance asks the servers nothing of its own: it goes by the open account (the coins the balance read,
