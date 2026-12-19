@@ -1143,14 +1143,19 @@ export class Wallet {
   async keysElsewhere(fresh: unknown): Promise<{ accounts: { addr: string; label: string }[]; unnamed: string[]; claimed: string[]; h: number | null; now: boolean }> {
     if (fresh === true) await this.keyRecordsRun;
     const v = this.forkRules.view(this.rpc), tip = this.spvBuilt()?.heldTip?.() ?? null, accts = this.vault.accts ? this.vault.accounts() : [];
-    const kinds = accts.map((a) => ({ a, kind: this.keptKind(a, v.k).state }));
+    const accounts: { addr: string; label: string }[] = [], unnamed: string[] = [];
+    for (const a of accts) {
+      const kind = this.keptKind(a, v.k);
+      switch (kind.state) {
+        case "elsewhere": accounts.push({ addr: a.addr, label: a.label }); break;
+        case "unnamed": unnamed.push(a.addr); break;
+        case "old": case "again": case "upgrading": case "newOnly": case "confirmed": case "other": case "claimed": case "unread": break;
+        default: noSuchCase(kind);
+      }
+    }
     const open = fresh === true ? accts.find((a) => a.addr.toLowerCase() === this.addr().toLowerCase()) : undefined;
     const claimed = open && (await this.claimedNow(open.addr)) ? [open.addr] : [];
-    return {
-      accounts: kinds.filter((x) => x.kind === "elsewhere").map(({ a }) => ({ addr: a.addr, label: a.label })),
-      unnamed: kinds.filter((x) => x.kind === "unnamed").map(({ a }) => a.addr),
-      claimed, h: v.h, now: v.h !== null && tip !== null && tip + 1 >= v.h,
-    };
+    return { accounts, unnamed, claimed, h: v.h, now: v.h !== null && tip !== null && tip + 1 >= v.h };
   }
   /** The kind of `a` from what was kept, with no read: the key the list's last reading found and whether this wallet
    *  makes it, else the key the signer last read. */
