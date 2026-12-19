@@ -38,14 +38,16 @@ async function run<T>(factory: IDBFactory, mode: IDBTransactionMode, op: (t: IDB
   try { return await Promise.race([work, over]); } finally { clearTimeout(timer); } // MUTATE_NO_LIMIT
 }
 
-/** Null where there is no IndexedDB (tests in Node); an extension always has it. */
+/** Null where there is no IndexedDB (tests in Node); an extension always has it. `keys`: the names it holds, by which the
+ *  copies of wallets that are gone are found (keycopies.ts earlier). */
 // biome-ignore lint/style/noRestrictedGlobals: the default of a factory parameter: a shell passes its own IndexedDB
-export function strictStore(factory: IDBFactory | undefined = globalThis.indexedDB): ClearableStore | null {
+export function strictStore(factory: IDBFactory | undefined = globalThis.indexedDB): (ClearableStore & { keys(): Promise<string[]> }) | null {
   if (!factory) return null;
   return {
     async get(k) { return (await run(factory, "readonly", (t) => t.get(k))) ?? null; },
     async set(k, v) { await run(factory, "readwrite", (t) => t.put(v, k)); },
     async del(k) { await run(factory, "readwrite", (t) => t.delete(k)); },
     async clear() { await run(factory, "readwrite", (t) => t.clear()); },
+    async keys() { return (await run(factory, "readonly", (t) => t.getAllKeys())).filter((k): k is string => typeof k === "string"); }, // MUTATE_NO_KEYS
   };
 }
