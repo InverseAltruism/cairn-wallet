@@ -13,13 +13,13 @@
 // Run: npx tsx test/upgrade-rules.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
+import { clickOf } from "./helpers/upgradeworld.mjs";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules, FORK_RULES_KEY, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
-import { UPGRADE_FEE } from "../src/core/upgrade.ts";
 import { A1, A2, B, setUserHost } from "../src/core/sources.ts";
 
 const { check, done } = checker("the upgrade with the heights two machines name, across a worker restart:");
@@ -51,7 +51,7 @@ const built = async () => ({ prepare: async () => ({ verifiedTip: TIP, nodeTip: 
  *  account's state, which waits for the rules read. */
 const open = (w) => { w.syncSpv(); return w.upgradeState(w.addr(), true); };
 /** A wallet of 12 words whose 24 are made, entered and taken over: its address and what the user approved. */
-async function ready(w) { const { addr } = await w.restore(PHRASE, PW), { digest, words } = await w.upgradeWords(); await w.checkWords(digest, words); return { addr, ok: { digest, fee: UPGRADE_FEE } }; }
+async function ready(w) { const { addr } = await w.restore(PHRASE, PW), { digest, words } = await w.upgradeWords(); await w.checkWords(digest, words); return { addr, ok: clickOf(w, digest, [addr]) }; }
 /** A worker on `stores`: its Wallet, started as the background starts it. */
 async function worker(stores) {
   const w = new Wallet(stores.local, stores.session);

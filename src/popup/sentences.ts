@@ -258,6 +258,9 @@ export const UPGRADE = {
   WRONG_ALL: "These are not the words the wallet showed you. Nothing was sent.",
   WRONG_ONE: "Word {list} is not the same as in the wallet. Nothing was sent.",
   WRONG_MANY: "Words {list} are not the same as in the wallet. Nothing was sent.",
+  SURE_TITLE: "Upgrade these accounts",
+  SURE_LEAD: "Your 24 words were entered before, so they are not asked for again.",
+  CHANGED: "Something changed since this page was drawn, perhaps in another tab. Nothing was sent: check the accounts again.",
   // 4. the run
   RUN_TITLE: "Upgrading",
   RUN_ONE: "Upgrading. Keep this page open.",

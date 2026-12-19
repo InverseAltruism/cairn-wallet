@@ -35,9 +35,10 @@ import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, ty
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
 import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecords.js";
-import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval } from "./upgrade.js";
+import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Click } from "./upgrade.js";
 import { kindOf, netOfBinding, noSuchCase, type AccountKind, type NetView } from "./accountkind.js";
 import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
+import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
 import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
 import { seedOf } from "./account.js";
@@ -112,6 +113,9 @@ const ROWS_AT_ONCE = 3;
 /** The price an upgrade is asked to pay: one the network named above the default, else the default. */
 const askedFee = (fee: unknown): number => (typeof fee === "number" && Number.isSafeInteger(fee) && fee > UPGRADE_FEE ? fee : UPGRADE_FEE);
 
+/** What a list of coins holds, in base units. */
+const freeOf = (utxos: readonly { value?: unknown }[]): number => utxos.reduce((n, u) => n + (Number(u?.value) || 0), 0);
+
 export class Wallet {
   // The accounts, the phrase and the vault they are sealed in (vault.ts), and what the rest of the wallet does around it.
   private readonly vault: AccountVault;
@@ -169,6 +173,10 @@ export class Wallet {
   });
   /** The upgrades of the accounts (upgrade.ts): the wallet's own key records. */
   readonly upgrades: Upgrades;
+  /** What the upgrade's card last saw of each account (upgradeseen.ts), and the open account's coins as the last balance
+   *  read gave them: the card's display hints, which nothing else reads. */
+  private readonly upgradeSeen: UpgradeSeen;
+  private coinsSeen: { addr: string; free: number } | null = null;
   /** An address's key record (signer.ts Binding) for `rpc` under its K, from keyStates; a test replaces it. */
   keyBinding: (addr: string, rpc: string) => Binding | null | "unknown" = (a, rpc) => this.keyStates.binding(a, this.forkRules.view(rpc).k, rpc);
   /** The spend host for the RPC `rpc()` gives: a spend's is the RPC it was built with (captureSigner), so its H, its
@@ -252,6 +260,7 @@ export class Wallet {
       keyNow: (a, signal) => this.keyNamed(a, signal),
       holds: (a, commitment, signal) => this.newKeys.holds(a, commitment, signal),
     });
+    this.upgradeSeen = new UpgradeSeen(store);
     this.upgrades = new Upgrades({
       store, rpc: () => this.rpc,
       fork: () => ({ view: this.forkRules.view(this.rpc), offerK: this.forkRules.offerK(this.rpc) }),
@@ -575,6 +584,7 @@ export class Wallet {
       const s = await this.upgradeState(a.addr, true);
       return rowOf(a, s, s.state === "old" || s.state === "again" ? await this.coinsOf(a.addr, least) : null, least, this.originNow(a.addr));
     })));
+    await this.upgradeSeen.note(new Map(rows.map((r) => [r.addr.toLowerCase(), r.why === null])), accts.map((a) => a.addr)).catch((e: unknown) => console.warn("[wallet] what the card saw was not kept:", e));
     const own = this.vault.digest;
     return { rows, fee: asked, least, checked: own !== null && this.vault.keys?.phrases[own]?.mark === "checked" };
   }
@@ -582,7 +592,7 @@ export class Wallet {
   private async coinsOf(addr: string, least: number): Promise<Coins | null> {
     const b = await node.balance(this.rpc, addr).catch(() => null);
     if (!b) return null;
-    const free = b.utxos.reduce((n, u) => n + (Number(u?.value) || 0), 0);
+    const free = freeOf(b.utxos);
     return { free, waiting: free < least ? await this.rewardsWaiting(b.utxos, b.host, addr).catch(() => 0) : 0 };
   }
   /** What the old key of an account comes from, null while locked. */
@@ -590,21 +600,24 @@ export class Wallet {
     const keys = this.vault.keys, full = this.vault.accts?.find((x) => x.addr === addr);
     return keys && full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null;
   }
-  /** What the main screen and Settings offer: `payable`, the accounts that can be upgraded now and hold what a record
-   *  needs, as the page's list says it (upgradelist.ts rowOf), lower-cased; nothing is read before the upgrade is open,
-   *  and an account's key is read only once its coins are enough, one account after the other. `records`: an account
-   *  has a record of this wallet or a new key, so the page of what opens what has something to say. */
-  async upgradeOffer(): Promise<{ offer: boolean; payable: string[]; records: boolean }> {
-    const accts = this.vault.accounts(), least = upgradeLeast(), payable: string[] = [];
+  /** What the main screen and Settings offer, with no request of its own: `open`, the upgrade can be made now (the row in
+   *  Settings); `payable`, lower-cased, the accounts that could pay for their record when last seen (upgradeseen.ts), as
+   *  the page's list says it (upgradelist.ts rowOf), but for one with a record of this wallet. The open account is seen
+   *  now, from its coins as the last balance read gave them and its key as the last read left it. Nothing is read before
+   *  the upgrade is open. `records`: an account has a record of this wallet or a new key, so the page of what opens what
+   *  has something to say. */
+  async upgradeOffer(): Promise<{ offer: boolean; open: boolean; payable: string[]; records: boolean }> {
+    const accts = this.vault.accounts(), addrs = accts.map((a) => a.addr);
     const records = accts.some((a) => a.holds.old === null || this.upgrades.commitmentOf(a.addr) !== null);
-    if (!(await this.upgrades.open())) return { offer: false, payable, records }; // MUTATE_OFFER_EARLY
-    for (const a of accts) {
-      if (a.holds.old === null) continue;
-      const coins = await this.coinsOf(a.addr, 0);
-      if (!coins || coins.free < least) continue;
-      if (rowOf(a, await this.upgradeState(a.addr, true), coins, least).why === null) payable.push(a.addr.toLowerCase());
+    if (!(await this.upgrades.open())) return { offer: false, open: false, payable: [], records }; // MUTATE_OFFER_EARLY
+    const seen = this.coinsSeen, a = seen && accts.find((x) => x.addr.toLowerCase() === seen.addr && x.addr.toLowerCase() === this.addr().toLowerCase());
+    if (seen && a && a.holds.old !== null) {
+      const can = rowOf(a, await this.upgrades.state(a.addr), { free: seen.free, waiting: 0 }, upgradeLeast()).why === null;
+      await this.upgradeSeen.note(new Map([[seen.addr, can]]), addrs).catch((e: unknown) => console.warn("[wallet] what the card saw was not kept:", e));
     }
-    return { offer: payable.length > 0, payable, records };
+    const was = await this.upgradeSeen.read(addrs);
+    const payable = accts.filter((x) => x.holds.old !== null && was.get(x.addr.toLowerCase()) === true && this.upgrades.commitmentOf(x.addr) === null).map((x) => x.addr.toLowerCase()); // MUTATE_CARD_RECORD
+    return { offer: payable.length > 0, open: true, payable, records };
   }
   /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum: the
    *  price and the marker of the account's new key (recordtag.ts), as the run pays them (upgrade.ts). */
@@ -647,11 +660,14 @@ export class Wallet {
     if (words === null) throw new Error("this wallet does not know these words");
     return words;
   }
-  /** One account of an approved run, whichever is open: `ok` names the words and the fee the user approved. */
-  async upgradeAccount(addr: string, ok: Approval) {
+  /** One account of an approved run, whichever is open: `ok` is what the screen showed at the click (upgrade.ts Click),
+   *  refused with UPGRADE_CHANGED, nothing signed, when the wallet has something else now. */
+  async upgradeAccount(addr: string, ok: Click) {
     const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === addr.toLowerCase());
     if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
     const ctx = this.captureSigner(a);
+    const changed = await this.upgrades.clickRefusal(ctx.addr, ok, (d, l, f) => this.upgradeFees(d, l, f).total);
+    if (changed) return changed;
     return this.upgrades.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey }, { digest: String(ok?.digest), fee: Number(ok?.fee) });
   }
   // Timed GET against the CairnX read API. RETURNS the Response and NEVER throws on a non-2xx; every caller
@@ -677,8 +693,8 @@ export class Wallet {
   // `need`: the amount a gate compares the balance with (node.ts balance); anything but a non-negative safe integer reads
   // as none, the plain read.
   balance(need?: unknown) {
-    const answer = node.balance(this.rpc, this.addr(), Number.isSafeInteger(need) && Number(need) >= 0 ? Number(need) : undefined);
-    answer.then(() => this.releaseHeaders(), () => this.releaseHeaders());
+    const addr = this.addr(), answer = node.balance(this.rpc, addr, Number.isSafeInteger(need) && Number(need) >= 0 ? Number(need) : undefined);
+    answer.then((b) => { this.releaseHeaders(); if (Array.isArray(b?.utxos)) this.coinsSeen = { addr: addr.toLowerCase(), free: freeOf(b.utxos) }; }, () => this.releaseHeaders());
     return answer;
   }
   // The CSD/USD rate for the balance's USD line, from the configured Cairn API; display only (market.ts).
@@ -1342,6 +1358,7 @@ export class Wallet {
     this.keyRecords.clear();
     this.keyStateNow.clear();
     this.upgrades.clear();
+    this.upgradeSeen.clear(); this.coinsSeen = null;
     this.endpointChanged();
     await this.rulesOpen();
     try { await this.session?.del("spvPin"); } catch (e) { console.warn("[wallet] session pin not cleared at reset:", e); }
@@ -1367,7 +1384,7 @@ export class Wallet {
     for (const w of wallets) { await this.store.del(histKey(w.addr)); await this.store.del(sealKey(w.addr)); }
     await this.claims.dropKept();
     // The vault first: stopped in between, the wallet is gone and only sealed copies no one can list are left over.
-    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY, KEY_RECORDS_KEY, UPGRADES_KEY]) await this.store.del(k);
+    for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent", USER_SERVER_KEY, FORK_RULES_KEY, KEY_STATES_KEY, KEY_RECORDS_KEY, UPGRADES_KEY, UPGRADE_SEEN_KEY]) await this.store.del(k);
     await this.vault.wipeKeys();
   }
 }

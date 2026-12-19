@@ -8,6 +8,16 @@
   and what to keep for it, and ends with the list of what opens which account, which can be copied without any secret.
   The account list says "Upgrading" and "Confirmed"; a confirmed upgrade has a green ring and "Post-quantum". Reveal
   key shows an upgraded account's new key as one line, with its old key below it, named as old, until Confirmed.
+- The upgrade's button sends only what its page showed: the accounts, their exact sum and the words go with the click,
+  and the wallet refuses the whole click, signing nothing, when it has something else by then (an account upgraded in
+  another tab of the page meanwhile); the page then shows the accounts again. Words entered before are not asked for
+  again, and the run starts from the step that shows the exact sum, not from the list of accounts.
+- The card under the balance asks the servers nothing of its own: it goes by the open account (the coins the balance read,
+  the key the wallet reads at the popup's open anyway) and remembers what it saw of each account when that account was
+  open, or when the upgrade's page last read them all. The row in Settings is there from the switch-on height on.
+- "What opens your accounts" keeps words it shows, and a password being typed to show them, on the screen: the page's
+  quiet re-read of the list waits while they are there. The upgrade's page follows a change of the system's theme, and
+  a theme chosen in Settings, while it is open.
 - Accounts can be upgraded to a post-quantum key: the address, its coins and
   names stay, and from then on only the new key moves them. The new keys of all accounts come from 24 words: the wallet's
   own when it has 24, else new ones, which the wallet shows, has entered again in full, and then takes as its own; every

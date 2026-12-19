@@ -3,22 +3,32 @@
 //   (1) the marks: "Upgrading" and "Confirmed", nothing for an old account; the ring for a confirmed upgrade alone: not
 //       for a waiting record, an account with a new key only (the vault's flag) or one that cannot be read now.
 //   (2) the offer: none for a new wallet without coins, and none before the wallet's own headers stand at H (no key is
-//       read then); once an account holds what its record needs, offered; none while locked. `records` once a record
-//       of this wallet exists.
+//       read then); once the open account holds what its record needs, offered; an account seen short when it was open
+//       is not named, and one seen able to pay stays named while another is open; none while locked. `records` once a
+//       record of this wallet exists. The row in Settings from H on, coins or not.
 //   (3) removal while a record is under way: refused without the password with the popup's signal for the design's
 //       sentence, and with a wrong one; done with the right one. Honest: another account is removed as before, and the
 //       upgraded one without a password once its upgrade is confirmed.
-//   (4) the marks through the real Wallet: sent, "Upgrading" without a ring; confirmed, "Confirmed" with it.
-// Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3.
+//   (4) the marks through the real Wallet: sent, "Upgrading" without a ring; confirmed, "Confirmed" with it; a restored
+//       wallet's account whose key the network names and the wallet makes is read afresh, and confirmed with the ring.
+//   (5) a popup open of a wallet of ten accounts, each of which can pay: no request names an account other than the open
+//       one, the card asks nothing, and the open makes as many requests as one of a wallet of one account; the card names
+//       the open account, then each one opened since, and every account once the page read them all, but one upgraded
+//       since. What the card saw
+//       is a hint: an account it was told could pay that cannot is refused by the run and shown short by the page.
+// Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3;
+// MUTATE_CARD_RECORD -> 2; the fresh read of an account named ours dropped from accountMarks -> 4.
 // Run: npx tsx test/upgrade-entry.test.mjs   (offline)
 // routes the second host itself
 import { generateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
 import { checker } from "./helpers/check.mjs";
+import { clickOf } from "./helpers/upgradeworld.mjs";
+import { UPGRADE_SEEN_KEY } from "../src/core/upgradeseen.ts";
 import { stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { markOf } from "../src/core/upgradelist.ts";
-import { UPGRADE_FEE, upgradeLeast } from "../src/core/upgrade.ts";
+import { upgradeLeast } from "../src/core/upgrade.ts";
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
@@ -63,24 +73,29 @@ async function walletOf(words, net) {
 try {
   const words = generateMnemonic(wordlist, 256), me = deriveAccount(words, 0).addr.toLowerCase(), coins = {}, key = {}, net = { tip: H + 3 };
   const asked = network(coins, key, net), w = await walletOf(words, net);
+  /** The popup's open as far as the card goes: the balance, then the offer. */
+  const opened = async (x = w) => { await x.balance(); x.syncSpv(); await x.keyStateRun; return x.upgradeOffer(); };
   // (2)
-  check("(2) a new wallet without coins: no card", (await w.upgradeOffer()).offer === false);
+  const none = await opened();
+  check("(2) a new wallet without coins: no card, and the row in Settings from H", none.offer === false && none.open === true);
   coins[me] = [mkCoin(3e8, 1, {}, me)];
   net.tip = H - 10; asked.length = 0;
   const early = await w.upgradeOffer();
-  check(`(2) before the headers stand at H: no card, and no account's key or coins are asked for (${asked.filter((p) => /\/key\/|\/utxos\//.test(p)).length})`, early.offer === false && !asked.some((p) => /\/key\/|\/utxos\//.test(p)));
+  check(`(2) before the headers stand at H: no card and no row, and no account's key or coins are asked for (${asked.filter((p) => /\/key\/|\/utxos\//.test(p)).length})`, early.offer === false && early.open === false && !asked.some((p) => /\/key\/|\/utxos\//.test(p)));
   net.tip = H + 3;
-  const ready = await w.upgradeOffer();
+  const ready = await opened();
   check(`(2) honest: coins enough for a record at H: the card, the account named, and no record yet (${ready.payable})`, ready.offer === true && ready.payable.join() === me && ready.records === false);
   const second = (await w.addAccount()).addr.toLowerCase();
   coins[second] = [mkCoin(LEAST - 1, 2, {}, second)];
-  check("(2) an account short of what a record needs is not named", (await w.upgradeOffer()).payable.join() === me);
+  await w.switchAccount(second);
+  check("(2) an account short of what a record needs is not named; the one seen able to pay before still is", (await opened()).payable.join() === me);
+  await w.switchAccount(me);
   // (3)
   const { digest } = await w.upgradeWords();
   check("(3) setup: the wallet's own 24 words serve", digest === digestOf(words) && (await w.checkWords(digest, words)).ok === true);
-  const r = await w.upgradeAccount(me, { digest, fee: UPGRADE_FEE });
+  const r = await w.upgradeAccount(me, clickOf(w, digest, [me]));
   check(`(3) setup: the record is sent (${r.code ?? "ok"})`, r.ok === true && (await w.upgradeState(me)).state === "upgrading");
-  const after = await w.upgradeOffer();
+  const after = await opened();
   check("(2) a record of this wallet: the list of what opens what has something to say, and the upgraded account no longer pays", after.records === true && after.payable.length === 0 && after.offer === false);
   const marks = async (fresh) => Object.fromEntries((await w.accountMarks(fresh)).map((m) => [m.addr.toLowerCase(), m]));
   let mk = await marks(true);
@@ -96,7 +111,45 @@ try {
   mk = await marks(true);
   check(`(4) confirmed: "Confirmed" with the ring (${JSON.stringify(mk[me])})`, mk[me].word === "confirmed" && mk[me].pq === true && (await w.upgradeState(me)).state === "confirmed");
   check("(3) honest: confirmed, the account is removed without a password", (await refused()) === "removed" && w.accounts().length === 1);
+  // (4) a restored wallet: no record of its own, the network names the account's key 12 deep
+  {
+    const r = await walletOf(words, net); r.keyRecords.verdict = (a) => (a.toLowerCase() === me ? { commitment: key[me], own: true, seen: 1 } : null);
+    const m = (await r.accountMarks(true)).find((x) => x.addr.toLowerCase() === me);
+    check(`(4) restored: the account whose key the network names and the wallet makes is read afresh, "Confirmed" with the ring (${JSON.stringify(m)})`, m?.word === "confirmed" && m.pq === true);
+  }
   await w.lock();
   check("(2) locked: no card", (await w.upgradeOffer()).offer === false);
+  // (5)
+  {
+    const one = generateMnemonic(wordlist, 256), ten = generateMnemonic(wordlist, 256), c = {}, n = { tip: H + 3 }, paths = network(c, {}, n);
+    const a = await walletOf(one, n), b = await walletOf(ten, n);
+    for (let i = 0; i < 9; i++) await b.addAccount();
+    const all = b.accounts().map((x) => x.addr.toLowerCase()), first = deriveAccount(one, 0).addr.toLowerCase();
+    for (const [i, x] of [first, ...all].entries()) c[x] = [mkCoin(3e8, 10 + i, {}, x)];
+    await b.switchAccount(all[0]);
+    /** The popup's open (popup-render.ts): the balance, the prewarm, the accounts upgraded elsewhere, the card, the marks. */
+    const open = async (x) => {
+      paths.length = 0; await x.balance(); x.syncSpv(); await x.keyStateRun; await x.keysElsewhere(false);
+      const o = await x.upgradeOffer(); await x.accountMarks(false); await x.accountMarks(true);
+      const n = paths.length, named = all.filter((y) => paths.some((p) => p.toLowerCase().includes(y.slice(2))));
+      await x.upgradeOffer();
+      return { o, own: paths.length - n, n, named };
+    };
+    const base = await open(a), opened10 = await open(b);
+    check(`(5) ten accounts: the open names the open account alone (${opened10.named.length}), the card asks nothing of its own (${opened10.own}), and the open makes ${opened10.n} requests, as a wallet of one account (${base.n})`, opened10.named.join() === all[0] && opened10.own === 0 && opened10.n === base.n && base.n > 0);
+    check(`(5) the card names the open account (${opened10.o.payable.length})`, opened10.o.offer === true && opened10.o.payable.join() === all[0]);
+    await b.switchAccount(all[3]);
+    const later = await open(b);
+    check(`(5) another account opened: it is named beside the first, and only it is asked for (${later.o.payable.length}; ${later.named.length})`, later.o.payable.join() === [all[0], all[3]].join() && later.named.join() === all[3]);
+    await b.upgradeRows();
+    check("(5) the page read every account: the card names all ten", (await open(b)).o.payable.length === 10);
+    const { digest } = await b.upgradeWords(); await b.checkWords(digest, ten);
+    const sent7 = await b.upgradeAccount(all[7], clickOf(b, digest, [all[7]])), after7 = await open(b);
+    check(`(5) an account not open, upgraded from the page: no longer named (${sent7.ok ? "sent" : sent7.code}; ${after7.o.payable.length})`, sent7.ok === true && after7.o.payable.length === 9 && !after7.o.payable.includes(all[7]));
+    c[all[5]] = [mkCoin(20_000, 30, {}, all[5])];
+    const seen = await b.store.get(UPGRADE_SEEN_KEY);
+    const run = await b.upgradeAccount(all[5], clickOf(b, digest, [all[5]])), row = (await b.upgradeRows()).rows.find((r) => r.addr.toLowerCase() === all[5]);
+    check(`(5) a hint that an account can pay is not what the run or the page go by: refused (${run.code}), shown short (${row?.why})`, seen[all[5]] === true && run.ok === false && run.code === "INSUFFICIENT" && row?.why === "poor");
+  }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-entry");

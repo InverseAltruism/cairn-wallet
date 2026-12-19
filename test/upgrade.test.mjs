@@ -51,6 +51,7 @@ import { signTx } from "../src/core/signer.ts";
 import { A1, A2 } from "../src/core/sources.ts";
 import { deriveKey, signTxDigest, slhTxSigner, verifyTx, verifyTxDigest } from "../src/vendor/csd-slh.js";
 import { epochOf, txid as txidOf } from "../src/vendor/cairnx-spv.js";
+import { clickOf } from "./helpers/upgradeworld.mjs";
 
 const { check, done } = checker("the upgrade of an account:");
 const H = RELEASE_H, K = RELEASE_K, PW = "super-secret-pw", BOUGHT = "0x" + "42".repeat(32), OTHER = "0x" + "0c".repeat(32);
@@ -100,7 +101,9 @@ async function upgraded(st, opts) {
   const r = await rig(st, opts);
   await r.w.restore(PHRASE, PW); await r.w.importAccount(BOUGHT, "Bought"); await r.w.switchAccount(ME);
   const { digest, words } = await r.w.upgradeWords(); await r.w.checkWords(digest, words);
-  return { ...r, words, digest, ok: { digest, fee: UPGRADE_FEE }, go: (over = {}, addr = ME) => r.w.upgradeAccount(addr, { digest, fee: UPGRADE_FEE, ...over }), is: async (addr = ME, fresh = true) => (await r.w.upgradeState(addr, fresh)).state };
+  // `go`: a click of the page for one account; `under`: the record's own checks beneath the click (Upgrades.run)
+  const under = (w, ok, addr = ME) => w.upgrades.run(w.captureSigner(w.vault.accts.find((a) => a.addr.toLowerCase() === addr)), ok);
+  return { ...r, words, digest, ok: clickOf(r.w, digest, [ME]), under, go: (over = {}, addr = ME) => r.w.upgradeAccount(addr, { ...clickOf(r.w, digest, [addr], over.fee ?? UPGRADE_FEE), ...over }), is: async (addr = ME, fresh = true) => (await r.w.upgradeState(addr, fresh)).state };
 }
 const AT = { tip: H + 3, verified: H + 3 }, json = (b, status = 200) => new Response(JSON.stringify(b), { status });
 
@@ -121,8 +124,8 @@ try {
       check(`(1) ... and the node's rules take it at H + 4 (${node.ok ? "ok" : node.code})`, node.ok === true);
     }
     check("(1) the open account stayed open", r.w.addr().toLowerCase() === ME && r.s.sent.length === 2);
-    const again = await r.go();
-    check(`(1) asked again it waits (${again.code}), nothing more is signed`, again.code === "UPGRADE_WAITING" && r.s.sent.length === 2 && (await r.is()) === "upgrading");
+    const again = await r.go(), wait = await r.under(r.w, r.ok);
+    check(`(1) asked again, the click names an account under way (${again.code}) and the record waits (${wait.code}); nothing more is signed`, again.code === "UPGRADE_CHANGED" && wait.code === "UPGRADE_WAITING" && r.s.sent.length === 2 && (await r.is()) === "upgrading");
     const c = commitmentFor(r.words, ME), tx = txidOf(bodyOf(r.s.sent[1]).tx), mined = { commitment: c, txid: tx, height: H + 4 };
     st.key = (a) => (a === ME ? mined : null);
     const seen = [];
@@ -131,8 +134,8 @@ try {
     const next = await rig(st, { store: r.store, strict: r.strict }); await next.w.init(); await next.w.unlock(PW); next.reads.length = 0;
     const s0 = await next.w.upgradeState(ME);
     check(`(1) after a worker restart it is confirmed at its height with no request for it (${s0.state} ${s0.height}, ${next.reads.length})`, s0.state === "confirmed" && s0.height === H + 4);
-    const d = await next.w.upgradeAccount(ME, r.ok);
-    check(`(1) and is upgraded no second time (${d.code})`, d.code === "UPGRADE_DONE" && next.s.sent.length === 0);
+    const d = await next.w.upgradeAccount(ME, r.ok), done2 = await r.under(next.w, r.ok);
+    check(`(1) and is upgraded no second time (${d.code}, the record ${done2.code})`, d.code === "UPGRADE_CHANGED" && done2.code === "UPGRADE_DONE" && next.s.sent.length === 0);
   }
   // (2)
   for (const [tip, verified, want] of [[H - 2, H - 2, "UPGRADE_CLOSED"], [H + 5, H - 2, "UPGRADE_CLOSED"], [H + 5, null, "UPGRADE_CLOSED"], [H - 1, H - 1, "ok"]]) {
@@ -152,29 +155,29 @@ try {
   }
   // (4)
   {
-    const r = await upgraded({ ...AT }), a = await r.go({ digest: "ab".repeat(32) });
-    check(`(4) an approval for other words: ${a.code}`, a.code === "UPGRADE_WORDS" && r.s.sent.length === 0);
-    const u = await rig({ ...AT }); await u.w.restore(PHRASE, PW); const before = await u.store.get("vault"), w = await u.w.upgradeWords(), b = await u.w.upgradeAccount(ME, { digest: w.digest, fee: UPGRADE_FEE });
+    const r = await upgraded({ ...AT }), a = await r.go({ digest: "ab".repeat(32) }), a2 = await r.under(r.w, { digest: "ab".repeat(32), fee: UPGRADE_FEE });
+    check(`(4) an approval for other words: the click (${a.code}), the record (${a2.code})`, a.code === "UPGRADE_CHANGED" && a2.code === "UPGRADE_WORDS" && r.s.sent.length === 0);
+    const u = await rig({ ...AT }); await u.w.restore(PHRASE, PW); const before = await u.store.get("vault"), w = await u.w.upgradeWords(), b = await u.w.upgradeAccount(ME, clickOf(u.w, w.digest, [ME]));
     check(`(4) words shown and not entered: ${b.code}`, b.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
     const half = await u.strict.get([`walletKeys:${u.w.vault.salt}`][0]); await u.w.checkWords(w.digest, w.words);
     const after = await u.store.get("vault"); await u.store.set("vault", before);
-    const c = await u.w.upgradeAccount(ME, { digest: w.digest, fee: UPGRADE_FEE });
+    const c = await u.w.upgradeAccount(ME, clickOf(u.w, w.digest, [ME]));
     check(`(4) a disk that went back to the old phrase: ${c.code}`, c.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
     await u.store.set("vault", after); await u.strict.set(`walletKeys:${u.w.vault.salt}`, half);
-    const d = await u.w.upgradeAccount(ME, { digest: w.digest, fee: UPGRADE_FEE });
+    const d = await u.w.upgradeAccount(ME, clickOf(u.w, w.digest, [ME]));
     check(`(4) a forced copy that does not call them checked: ${d.code}`, d.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
     const P24 = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless", mem = u.w.vault.state;
     await u.w.checkWords(w.digest, w.words); await u.w.vault.change(() => ({ next: { mnemonic: P24 }, out: undefined })); u.w.vault.state = mem;
-    const x = await u.w.upgradeAccount(ME, { digest: w.digest, fee: UPGRADE_FEE });
+    const x = await u.w.upgradeAccount(ME, clickOf(u.w, w.digest, [ME]));
     check(`(4) a disk that holds other 24 words than the wallet has open: ${x.code}`, x.code === "UPGRADE_WORDS" && u.s.sent.length === 0);
     const set = u.store.set, got = u.store.get; u.store.get = async (k) => { if (k === "vault") throw new Error("read failed"); return got(k); };
-    const e = await u.w.upgradeAccount(ME, { digest: w.digest, fee: UPGRADE_FEE }); u.store.get = got; u.store.set = set;
+    const e = await u.w.upgradeAccount(ME, clickOf(u.w, w.digest, [ME])); u.store.get = got; u.store.set = set;
     check(`(4) a storage error: ${e.code}`, e.code === "UPGRADE_STORAGE" && u.s.sent.length === 0);
     // checked, and the vault's write failed: the record waits for the take-over, which is then made first
     const t = await rig({ ...AT }); await t.w.restore(PHRASE, PW); const tw = await t.w.upgradeWords(), real = t.store.set; let full = true;
     t.store.set = async (k, v) => { if (full && k === "vault") throw new Error("disk full"); return real(k, v); };
-    const no = await t.w.checkWords(tw.digest, tw.words).then((x) => (x.later ? "later" : "ok"), (x) => x.message), f = await t.w.upgradeAccount(ME, { digest: tw.digest, fee: UPGRADE_FEE }); full = false;
-    const g = await t.w.upgradeAccount(ME, { digest: tw.digest, fee: UPGRADE_FEE });
+    const no = await t.w.checkWords(tw.digest, tw.words).then((x) => (x.later ? "later" : "ok"), (x) => x.message), f = await t.w.upgradeAccount(ME, clickOf(t.w, tw.digest, [ME])); full = false;
+    const g = await t.w.upgradeAccount(ME, clickOf(t.w, tw.digest, [ME]));
     check(`(4) words checked and not yet the vault's (${no}): ${f.code}; taken over, then signed (${g.ok ? "sent" : g.code})`, no === "later" && f.code === "UPGRADE_STORAGE" && g.ok === true && t.s.sent.length === 1 && t.w.vault.mnemonic === tw.words && bodyOf(t.s.sent[0]).commitment === commitmentFor(tw.words, ME));
   }
   // (5)
@@ -256,7 +259,7 @@ try {
     const st = { tip: H + 20, verified: H + 20 }, r = await upgraded(st), c = commitmentFor(r.words, ME); st.key = (a) => (a === ME ? { commitment: c, txid: "0x" + "a7".repeat(32), height: H + 2 } : null);
     check("(11) upgraded on another computer with the same words: confirmed", (await r.is()) === "confirmed" && (await r.store.get(UPGRADES_KEY))[ME].mined === H + 2);
     const p = { ...AT }, q = await upgraded(p); p.pending = () => ({ commitment: commitmentFor(q.words, ME), txid: "0x" + "a8".repeat(32) });
-    check("(11) the same, still waiting to be mined: upgrading, and no second one is signed", (await q.is()) === "upgrading" && (await q.go()).code === "UPGRADE_WAITING" && q.s.sent.length === 0);
+    check("(11) the same, still waiting to be mined: upgrading, and no second one is signed (the click and the record beneath it refused)", (await q.is()) === "upgrading" && (await q.go()).code === "UPGRADE_CHANGED" && (await q.under(q.w, q.ok)).code === "UPGRADE_WAITING" && q.s.sent.length === 0);
     await r.w.removeAccount(ME, PW);
     check("(11) removed from the wallet, nothing of it is kept", (await r.store.get(UPGRADES_KEY))?.[ME] == null);
   }
