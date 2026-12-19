@@ -830,7 +830,11 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   wallet, so a closed tab, a lock or a restarted worker is found where it stands; the words leave the page when the
   user goes on, at a lock and when the page is left, and the clipboard is written over at "I saved them".
 - `popup-upgrade.ts`: the card under the balance and the first group of Settings (`Wallet.upgradeOffer`: an account can
-  be upgraded now and holds what its record needs; nothing is read before the wallet's headers stand at H). "Later"
+  be upgraded now and holds what its record needs; nothing is read before the wallet's headers stand at H). The card
+  makes no request of its own: it judges the open account from the coins the balance read and the key the prewarm read,
+  and the others by what was seen when each was last open or the page last read them all (`upgradeseen.ts`, kept in
+  `chrome.storage.local` as `upgradeSeen`, a display hint that the run and the signer never read); an account with a
+  record of this wallet is left out. The row in Settings is there from H on. "Later"
   keeps the accounts that could pay then in this browser's localStorage, as the theme is kept, and the card stays folded,
   however long, until an account it did not see can pay; an account that is upgraded no longer pays, so it never brings
   the card back. The row in Settings stays. The
@@ -967,7 +971,8 @@ bundle yet; the build keeps it out of the popup and the approval window (signer 
   block it rests on (`spvNodeTipFloorRest`, one height and one hash), H and K (`forkRules`) and each address's last
   key state (`keyStates`: its K and commitment, null for unbound, and whether two machines named it) and what the list of key
   records said of the accounts (`keyRecords`: the block it was read to, the accounts, the height each was last listed at,
-  its key's commitment and whether this wallet makes it); a loopback node's key states are in `chrome.storage.session` (`keyStatesLocal`).
+  its key's commitment and whether this wallet makes it), and what the upgrade's card last saw of each account
+  (`upgradeSeen`: per address, whether it could pay for its record); a loopback node's key states are in `chrome.storage.session` (`keyStatesLocal`).
 - Consensus caps: `MAX_TX_INPUTS` = 512, `MAX_TX_BYTES` = 100 KB; an all-coinbase holder tops out around 25,600 CSD
   per tx. `consolidate()` is the wallet-side answer. A proposal's domain and uri: `MAX_DOMAIN_BYTES` = 128 and
   `MAX_URI_BYTES` = 512 UTF-8 bytes, vendored from csd-codec.

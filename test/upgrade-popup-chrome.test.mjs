@@ -1,11 +1,11 @@
 // The upgrade as a user reaches it from the popup, in Chrome, every click answered by the real worker (background.ts,
 // helpers/bgworker.mjs) as in the packed extension: a wallet of 24 words of its own and two accounts, both servers and
 // the headers of this process.
-//   (1) a wallet without coins has no card and no row in Settings; once an account can pay for its record, the card
-//       under the balance opens the upgrade's page in a tab of its own, and Settings begins with the same row.
+//   (1) a wallet without coins has no card, and Settings begins with the row that opens the upgrade (from H on); once
+//       the open account can pay for its record, the card under the balance opens the upgrade's page in a tab of its own.
 //   (2) "Later" folds the card away at once and it stays away when the popup opens again, a month later too, while the
-//       accounts that can pay are the ones "Later" saw; a new account that can pay brings it back once, and "Later"
-//       again folds it; the row in Settings stays. Under reduced motion the card does not move.
+//       accounts that can pay are the ones "Later" saw; another account that can pay, once opened, brings it back once,
+//       and "Later" again folds it; the row in Settings stays. Under reduced motion the card does not move.
 //   (3) the upgrade, clicked through on its page; the upgraded account does not bring the card back; Settings names
 //       what opens the accounts; the account list says
 //       "Upgrading" with what to keep, the picture has no ring while the network names no key, and removal asks the
@@ -93,7 +93,7 @@ try {
     const t = `${colorScheme}:`;
     // (1)
     let p = pop.page; await unlocked(p); await settled(p);
-    check(`${t} (1) no coins: no card and no row in Settings`, await p.$eval("#upgrade-card", (e) => e.hidden) && await p.$eval("#upgrade-settings", (e) => e.hidden));
+    check(`${t} (1) no coins: no card, and the row in Settings from H`, await p.$eval("#upgrade-card", (e) => e.hidden) && !(await p.$eval("#upgrade-settings", (e) => e.hidden)) && !(await p.$eval("#upgrade-settings-go", (e) => e.hidden)));
     st.coins[me] = [mkCoin(3e8, 1, {}, me)];
     p = await open(); await unlocked(p); await p.waitForSelector("#upgrade-card:not([hidden])", { timeout: 20_000 }); await shot(p, `up-${colorScheme}-1-card`);
     const card = await p.$eval("#upgrade-card", (e) => ({ text: e.querySelector("#upgrade-card-text").textContent, href: e.querySelector("#upgrade-go").getAttribute("href"), target: e.querySelector("#upgrade-go").target, go: e.querySelector("#upgrade-go").textContent, later: e.querySelector("#upgrade-later").textContent }));
@@ -109,9 +109,13 @@ try {
     p = await open(); await unlocked(p); await settled(p);
     check(`${t} (2) a month later, the same accounts: still folded`, await p.$eval("#upgrade-card", (e) => e.hidden));
     st.coins[second] = [mkCoin(2e8, 2, {}, second)];
+    p = await open(); await unlocked(p); await settled(p);
+    check(`${t} (2) another account can pay, not opened: nothing is asked of it, the card stays folded`, await p.$eval("#upgrade-card", (e) => e.hidden));
+    await via("switchAccount", second);
     p = await open(); await unlocked(p); await p.waitForSelector("#upgrade-card:not([hidden])", { timeout: 20_000 });
-    check(`${t} (2) a new account that can pay: the card once more`, !(await p.$eval("#upgrade-card", (e) => e.hidden)));
+    check(`${t} (2) that account opened: the card once more`, !(await p.$eval("#upgrade-card", (e) => e.hidden)));
     await p.click("#upgrade-later"); await p.waitForSelector("#upgrade-card", { state: "hidden", timeout: 5_000 });
+    await via("switchAccount", me);
     p = await open(); await unlocked(p); await settled(p);
     check(`${t} (2) "Later" again: folded again`, await p.$eval("#upgrade-card", (e) => e.hidden));
     delete st.coins[second];

@@ -12,6 +12,9 @@
   and the wallet refuses the whole click, signing nothing, when it has something else by then (an account upgraded in
   another tab of the page meanwhile); the page then shows the accounts again. Words entered before are not asked for
   again, and the run starts from the step that shows the exact sum, not from the list of accounts.
+- The card under the balance asks the servers nothing of its own: it goes by the open account (the coins the balance read,
+  the key the wallet reads at the popup's open anyway) and remembers what it saw of each account when that account was
+  open, or when the upgrade's page last read them all. The row in Settings is there from the switch-on height on.
 - "What opens your accounts" keeps words it shows, and a password being typed to show them, on the screen: the page's
   quiet re-read of the list waits while they are there. The upgrade's page follows a change of the system's theme, and
   a theme chosen in Settings, while it is open.

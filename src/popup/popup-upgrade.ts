@@ -54,18 +54,18 @@ $("upgrade-later").addEventListener("click", () => {
 });
 
 let seq = 0;
-/** The card and the Settings rows from Wallet.upgradeOffer; an answer that does not come leaves them as they were.
- *  `many`: the wallet has more than one account. */
+/** The card and the Settings rows from Wallet.upgradeOffer; an answer that does not come leaves them as they were. The
+ *  row that opens the upgrade stays from the moment it can be made. `many`: the wallet has more than one account. */
 export async function paintOffer(many: boolean): Promise<void> {
   const mine = ++seq;
-  let o: { offer: boolean; payable: string[]; records: boolean };
+  let o: { offer: boolean; open: boolean; payable: string[]; records: boolean };
   try { o = await call("upgradeOffer"); } catch (e) { console.warn("[popup] the upgrade's offer was not read:", e); return; }
   if (mine !== seq) return;
   payableNow = o.payable;
   if (cardShows(o.payable, laterSaw())) showCard(many); else ($("upgrade-card") as HTMLElement).hidden = true; // MUTATE_CARD_EMPTY
-  ($("upgrade-settings-go") as HTMLElement).hidden = !o.offer;
+  ($("upgrade-settings-go") as HTMLElement).hidden = !o.open;
   ($("upgrade-settings-opens") as HTMLElement).hidden = !o.records;
-  ($("upgrade-settings") as HTMLElement).hidden = !o.offer && !o.records;
+  ($("upgrade-settings") as HTMLElement).hidden = !o.open && !o.records;
 }
 
 const marks = new Map<string, AccountMark>();
