@@ -860,6 +860,11 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   reading of a Reject's answer, which the popup takes through `popup-bridge.ts` and the approval window directly:
   `approve.js` is built without code splitting, so it must not import `popup-bridge.ts`, whose dev path would inline
   the Wallet; `build.mjs` aborts if it does.
+- `enterfield.ts`: the one field for words or a private key that open an account, an account upgraded elsewhere
+  included (the main screen's line and a row of the upgrade's page place it): it sends the text to `Wallet.enter`
+  through the channel its page passes in, says what became of it (`sentences.ts` `ENTRY`), asks the question the wallet
+  asks first (the address, "Keep it anyway", "Add it anyway") and sends again with the answer, and lets go of the text
+  once the wallet has it (test/enterfield.test.mjs, through the real worker).
 - `sentences.ts`: the copy. Every line the wallet's results put on screen is an entry of one table keyed by the copy
   sheet's tag (`R1`, `S4`, ...): its text, its level (grey, amber, red) and its Details, the technical sentence one
   tap away under the line. A selector chooses the key from a result's code and refusal reason, not from a text, so

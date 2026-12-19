@@ -340,6 +340,37 @@ export type UpgradeLine = keyof typeof UPGRADE;
 export const lineOf = (key: UpgradeLine, vars: Readonly<Record<string, string | number>> = {}): string =>
   fillParts(UPGRADE[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
 
+// Words or a private key entered for an account, an account upgraded elsewhere included (enterfield.ts; core/enterkey.ts,
+// keyforms.ts; design section 7). Drafts for the owner's signature, held to the copy rule
+// (test/sentences-copy.test.mjs). `{list}`: places as "5 and 6"; `{addr}`: an address, shortened.
+export const ENTRY = {
+  FIELD_LABEL: "Words or private key",
+  FIELD_GO: "Add",
+  FIELD_ADDR: "Address of the account",
+  KEEP_ANYWAY: "Keep it anyway",
+  ADD_ANYWAY: "Add it anyway",
+  WORDS: "These words are kept. The wallet looks for the accounts they open.",
+  KEY_IN_USE: "Added. This key moves the account's coins.",
+  KEY_NOT_YET: "Saved. The network has not confirmed this key for the account yet; the wallet checks again by itself.",
+  KEY_UNCHECKED: "Saved. It could not be checked now; the wallet checks again by itself.",
+  KEY_OLD: "Added. This account was not upgraded, so this key moves its coins.",
+  KEY_UPGRADED: "This account was upgraded, so this private key can't move coins any more. Enter the new private key or the 24 words.",
+  ASK_ADDRESS: "Which account is this key for? Enter its address.",
+  ASK_CANDIDATE: "This key may be for {addr}. Enter the address it is for.",
+  ASK_OTHER_KEY: "This account now uses another new key than the one you entered.",
+  ASK_NEVER_USED: "This account has not been used before. Is the key complete?",
+  NONE_EMPTY: "Enter words or a private key.",
+  NONE_LENGTH: "This is not a whole private key or a set of words. Check that nothing was cut off.",
+  NONE_ADDRESS: "The part after the @ is not an address.",
+  NONE_COUNT: "A set of words has 12, 15, 18, 21 or 24 words.",
+  NONE_WORDS: "Not a word a wallet uses, at place {list}.",
+  NONE_CHECKSUM: "These words are not in the right order, or one of them is wrong.",
+} as const satisfies Record<string, string>;
+export type EntryLine = keyof typeof ENTRY;
+/** An entry line with its parts filled. */
+export const entryLine = (key: EntryLine, vars: Readonly<Record<string, string | number>> = {}): string =>
+  fillParts(ENTRY[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
+
 /** The send sheet's note when Max is refused: the height refusal's own line ([SIGN_HEIGHT]), else the engine's words
  *  after "Max is not available: ". */
 export function maxRefusedText(r: { code?: unknown; reason?: unknown; error?: unknown } | null | undefined): string {
