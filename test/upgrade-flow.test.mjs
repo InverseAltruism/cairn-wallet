@@ -14,15 +14,22 @@
 //   (5) the words leave the page's state at [I saved them], at "Back" and at a lock.
 //   (6) through the real worker (background.ts): a price the network raised, agreed to, is read and paid by every
 //       account at that price, and the sum shown is the one paid.
+//   (7) a worker restart (a second Wallet on the first one's storage): Main's submit answered by no machine, "Check
+//       again", the step with the sum, the worker restarted, the click: sent once. Honest: on a restarted worker the
+//       click of two names no other account to the servers at its first record, and its second record, on a worker
+//       restarted again, is sent. A tab at the same step, stale since the retry, is refused on that worker.
+//   (8) a stale tab whose click's first account was removed: tab B upgrades Main alone, the popup removes Main, tab A's
+//       click of three sends nothing for the two tab B left out.
 // Mutations (each red): MUTATE_CLICK_HOLDS -> 2, 4; MUTATE_ASK_AGAIN -> 1, 3; the worker's upgradeRows case without
-// its fee -> 6.
+// its fee -> 6; the click's accounts by the last read only (no fresh read of one under way) -> 7; a fresh read of every
+// account -> 7; a later record not checked -> 8; MUTATE_CLICK_GONE -> 8.
 // Run: npx tsx test/upgrade-flow.test.mjs   (offline)
 // routes the second host itself
 import { generateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
 import { checker } from "./helpers/check.mjs";
 import { PHRASE } from "./helpers/signrig.mjs";
-import { bought, shop, world, clickOf } from "./helpers/upgradeworld.mjs";
+import { bought, shop, world, clickOf, H, K } from "./helpers/upgradeworld.mjs";
 import { UpgradeFlow } from "../src/popup/upgrade-flow.ts";
 import { viewOf } from "../src/popup/upgrade-view.ts";
 import { lineOf } from "../src/popup/sentences.ts";
@@ -31,6 +38,9 @@ import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { UPGRADE_FEE } from "../src/core/upgrade.ts";
 import { realWorker } from "./helpers/bgworker.mjs";
+import { Wallet } from "../src/core/wallet.ts";
+import { memoryStore } from "../src/core/storage.ts";
+import { ForkRules } from "../src/core/forkrules.ts";
 
 const { check, done } = checker("the upgrade's page: a click sends what the screen showed:");
 const PW = "pw-flow-1", origFetch = globalThis.fetch;
@@ -40,6 +50,13 @@ const callOf = (w) => async (m, ...args) => (await w[m](...args)) ?? null;
 async function tab(w) { const f = new UpgradeFlow(callOf(w), () => undefined); await f.start(); if (f.s.step === "locked") await f.unlock(PW); return f; }
 const button = (f) => /data-act="(?:words|go|enter)"[^>]*>([^<]*)</.exec(viewOf(f.s))?.[1] ?? null;
 const ticked = (f) => f.chosen.map((r) => r.label).join();
+/** A worker started again on the storage of the one before (`local`, `session`), with the same stand-ins as world(). */
+async function restarted(local, session, st) {
+  const w = new Wallet(local, session);
+  w.forkRules = new ForkRules(local, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = async () => true;
+  await w.init();
+  return w;
+}
 const states = async (w, l) => (await Promise.all(l.map((a) => w.upgradeState(a, true)))).map((x) => x.state).join();
 
 try {
@@ -123,6 +140,42 @@ try {
     await A.toWords(); const shownSum = A.s.sum?.total; await A.go();
     const fees = paid(), total = fees.reduce((n, x) => n + x, 0);
     check(`(6) the words are not asked again; three records sent, and the sum shown is the one paid (${shownSum}; ${fees.join(" + ")})`, sent().length === 3 && fees.length === 3 && total === shownSum && A.s.run.every((r) => r.at === "sent"));
+  }
+  // (7)
+  {
+    const local = memoryStore(), session = memoryStore(), { w: first, st, main, sent } = await world(PHRASE, { pw: PW, wallet: new Wallet(local, session) });
+    const served = globalThis.fetch, asked = []; let down = false, w = first;
+    globalThis.fetch = (url, init) => { asked.push(String(url).toLowerCase()); return down && String(url).includes("/tx/submit") ? Promise.resolve(new Response("{}", { status: 503 })) : served(url, init); };
+    const call = async (m, ...a) => (await w[m](...a)) ?? null, open = async () => { const f = new UpgradeFlow(call, () => undefined); await f.start(); if (f.s.step === "locked") await f.unlock(PW); return f; };
+    const A = await open();
+    A.tick(bought); A.tick(shop); await A.toWords(); const words = A.s.words; await A.saved();
+    down = true; await A.enter(words); down = false;
+    check(`(7) setup: no machine answered Main's submit, Main is to be made again (${A.s.run.map((r) => `${r.label}:${r.at}`)}; ${await states(w, [main])})`, sent().length === 0 && A.s.run[0]?.at === "unclear" && (await states(w, [main])) === "again");
+    await A.again(); await A.toWords(); const B = await open(); B.tick(bought); B.tick(shop); await B.toWords();
+    check(`(7) setup: two tabs at the step with the sum for Main (${button(A)}, ${button(B)})`, A.s.step === "enter" && B.s.step === "enter" && button(A) === "Upgrade 1 account" && button(B) === "Upgrade 1 account");
+    w = await restarted(local, session, st);
+    check("(7) setup: the restarted worker is unlocked", (await w.status()).unlocked === true);
+    await A.go();
+    check(`(7) the click on the restarted worker: sent once (${A.s.step}; ${A.s.error}; ${sent().length}; ${await states(w, [main])})`, A.s.step === "end" && A.s.run[0]?.at === "sent" && sent().length === 1 && (await states(w, [main])) === "upgrading");
+    w = await restarted(local, session, st);
+    const two = clickOf(w, A.s.digest, [bought, shop]), n = asked.length, r1 = await w.upgradeAccount(bought, two), named = asked.slice(n).filter((u) => u.includes(shop.slice(2))).length;
+    w = await restarted(local, session, st);
+    const r2 = await w.upgradeAccount(shop, two);
+    check(`(7) honest: a click of two on restarted workers, its first record naming no other account (${named}), each sent (${r1.ok ? "sent" : r1.code}, ${r2.ok ? "sent" : r2.code})`, named === 0 && r1.ok === true && r2.ok === true && sent().length === 3);
+    await B.go();
+    check(`(7) the tab stale since the retry, on that worker: refused, nothing sent (${B.s.step}; ${sent().length})`, B.s.step === "accounts" && viewOf(B.s).includes(lineOf("CHANGED")) && sent().length === 3);
+    globalThis.fetch = served;
+  }
+  // (8)
+  {
+    const { w, main, sent } = await world(PHRASE, { pw: PW }), A = await tab(w), B = await tab(w);
+    B.tick(bought); B.tick(shop); await B.toWords(); const words = B.s.words; await B.saved(); await B.enter(words);
+    await w.switchAccount(shop); await w.removeAccount(main, PW);
+    check(`(8) setup: tab B left Bought key and Shop out and upgraded Main, then Main was removed (${sent().length}; ${w.accounts().length})`, sent().length === 1 && !w.accounts().some((a) => a.addr.toLowerCase() === main));
+    await A.toWords();
+    check(`(8) setup: tab A at the step with the sum for three (${button(A)})`, A.s.step === "enter" && button(A) === "Upgrade 3 accounts");
+    await A.go();
+    check(`(8) tab A's click sends nothing for Bought key or Shop (${sent().length}; ${await states(w, [bought, shop])}; ${A.s.run.map((r) => `${r.label}:${r.at}`)})`, sent().length === 1 && (await states(w, [bought, shop])) === "old,old" && A.s.step === "accounts" && viewOf(A.s).includes(lineOf("CHANGED")));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-flow");

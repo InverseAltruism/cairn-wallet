@@ -17,8 +17,10 @@
 //   (9) a wallet with 24 words of its own shows those, against the password, and asks for their copy.
 //   (10) the list's re-read leaves shown words and a half-typed password where they are, and reads the list again while
 //       neither is shown; leaving the page empties it; [Copy] puts the words in the clipboard and [I saved them] writes
-//       over them; a copy typed and left by a step change is gone; the page follows a change of the system's theme.
-// Mutations (each red): MUTATE_ASK_AGAIN -> 4; MUTATE_SAYS_SENT -> 6; MUTATE_REFRESH_KEEPS, MUTATE_THEME_SYNC -> 10.
+//       over them; a copy typed and left by a step change is gone; the page follows a change of the system's theme. A
+//       re-read whose answer comes after a reveal began leaves the shown words and a half-typed password too.
+// Mutations (each red): MUTATE_ASK_AGAIN -> 4; MUTATE_SAYS_SENT -> 6; MUTATE_REFRESH_KEEPS, MUTATE_THEME_SYNC -> 10;
+// upgrade-flow.ts refresh without its second keep() -> 10.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each step.
 // routes the second host itself
@@ -174,6 +176,32 @@ try {
     check(`(10) the words shown stay: the re-read waits (${n}, then ${(await page.$$(".seed-word")).length}; ${shownNow ? "ran" : "waited"})`, n === 12 && (await page.$$(".seed-word")).length === 12);
     const left = await page.evaluate(() => { dispatchEvent(new PageTransitionEvent("pagehide")); return document.getElementById("u").childElementCount; });
     check(`(10) leaving the page empties it (${left})`, left === 0 && errors.length === 0); await ctx.close();
+    // A re-read that begins before a reveal and whose answer comes after it: the list's answer waits until the test lets it go.
+    let gate = null, answered = 0;
+    const counted = b.w.opensWhat;
+    b.w.opensWhat = async (...a) => { const r = await counted(...a); if (gate) await gate; answered++; return r; };
+    const straddle = async (show) => {
+      const o = await list(b.w, { hash: "#keep", init: manual }); await on(o.page, "What opens");
+      await o.page.evaluate(() => { document.querySelector("#u h1").dataset.mark = "drawn-before"; });
+      let go; gate = new Promise((res) => { go = res; });
+      const was = reads, done = answered; await o.page.evaluate(() => window.__reread());
+      for (let t = 0; t < 200 && reads === was; t++) await o.page.waitForTimeout(50);
+      const began = reads === was + 1;
+      await show(o.page); gate = null; go();
+      for (let t = 0; t < 200 && answered === done; t++) await o.page.waitForTimeout(50);
+      await o.page.waitForTimeout(400);
+      return { ...o, began, redrawn: await o.page.evaluate(() => document.querySelector("#u h1").dataset.mark !== "drawn-before") };
+    };
+    const reveal = (page) => page.locator('[data-act="reveal"]').first().click();
+    const half = await straddle(async (page) => { await reveal(page); await page.fill('form input[type="password"]', PW.slice(0, 4)); });
+    const kept = await half.page.$eval('form input[type="password"]', (e) => e.value).catch(() => "gone");
+    check(`(10) a re-read that began before the form (${half.began}) and ended after it: the half-typed password stays (${kept === "gone" ? "the form is gone" : `${kept.length} characters`})`, half.began && kept === PW.slice(0, 4) && half.errors.length === 0); await half.ctx.close();
+    let n12 = 0;
+    const words12 = await straddle(async (page) => { await reveal(page); await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word"); n12 = (await page.$$(".seed-word")).length; });
+    const after12 = (await words12.page.$$(".seed-word")).length;
+    check(`(10) a re-read that began before the words were shown (${words12.began}) and ended after: they stay (${n12}, then ${after12})`, words12.began && n12 === 12 && after12 === 12 && words12.errors.length === 0); await words12.ctx.close();
+    const plain = await straddle(async () => undefined);
+    check(`(10) honest: with nothing shown, the held-back answer draws the list again (${plain.began}, ${plain.redrawn})`, plain.began && plain.redrawn); await plain.ctx.close();
     const clip = () => { const l = []; window.__clip = l; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (x) => { l.push(x); } } }); };
     const c = await list((await world()).w, { init: clip }); await on(c.page, "Choose your"); await act(c.page, "words"); await on(c.page, "Save these");
     const shown = (await c.page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ");

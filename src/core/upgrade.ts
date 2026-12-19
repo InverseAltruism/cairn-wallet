@@ -142,7 +142,7 @@ export function makeKey(words: string, addr: string, by: KeyMaking = { derivatio
 export class Upgrades {
   private kept = new Map<string, Kept>();
   private readonly running = new Set<string>();
-  // The last click its first record refused: the click's later records get the same answer.
+  // The last click a record of it refused: the click's later records get the same answer.
   private refused: string | null = null;
   private gen = 0;
   /** Every write of the stored key runs on this chain; reset waits for it. */
@@ -229,18 +229,23 @@ export class Upgrades {
   }
 
   /** Null while the record of `addr` belongs to a click that names what the wallet has now, else the refusal. `addr` is
-   *  one of its accounts; and at its first record the click is checked whole: the sum the wallet makes of its accounts
-   *  now (`sum`) is the one shown, and none of them has a record under way or confirmed by the last read (every other
-   *  state is left to each record's own checks). The page then reads the accounts again. */
+   *  one of its accounts, and at each of its records the click is checked: every account it names is in the wallet, the
+   *  sum the wallet makes of them now (`sum`) is the one shown, and none from `addr` on has a record under way or
+   *  confirmed (every other state is left to each record's own checks; the accounts before `addr` are this click's own
+   *  earlier records). An account with a record under way is read now, any other as the last read left it. A click once
+   *  refused is refused at its later records too. The page then reads the accounts again. */
   async clickRefusal(addr: string, ok: Click, sum: (digest: string, addrs: string[], fee: number) => number): Promise<UpgradeRefusal | null> {
     const a = addr.toLowerCase(), addrs = Array.isArray(ok?.addrs) && ok.addrs.every((x) => typeof x === "string") ? ok.addrs.map((x) => x.toLowerCase()) : null;
     if (!addrs || !whole(ok.total) || !addrs.includes(a)) return CHANGED();
-    const click = JSON.stringify([ok.digest, ok.fee, addrs, ok.total]);
-    if (a !== addrs[0]) return this.refused === click ? CHANGED() : null;
+    const click = JSON.stringify([ok.digest, ok.fee, addrs, ok.total]), first = a === addrs[0];
+    if (!first && this.refused === click) return CHANGED();
     let holds = false;
-    try { holds = sum(String(ok.digest), addrs, Number(ok.fee)) === ok.total && (await Promise.all(addrs.map((x) => this.state(x)))).every((s) => !PAST.has(s.state)); } // MUTATE_CLICK_HOLDS
-    catch (e) { console.warn("[upgrade] a click was not checked:", e); }
-    this.refused = holds ? null : click;
+    try {
+      holds = addrs.every((x) => this.io.held(x) !== null) && sum(String(ok.digest), addrs, Number(ok.fee)) === ok.total && // MUTATE_CLICK_GONE
+        (await Promise.all(addrs.slice(addrs.indexOf(a)).map((x) => this.state(x, this.underWay(x))))).every((s) => !PAST.has(s.state)); // MUTATE_CLICK_HOLDS
+    } catch (e) { console.warn("[upgrade] a click was not checked:", e); }
+    if (!holds) this.refused = click;
+    else if (first) this.refused = null;
     return holds ? null : CHANGED();
   }
 
