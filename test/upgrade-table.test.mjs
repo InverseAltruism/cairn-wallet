@@ -1,5 +1,5 @@
-// Where an account stands and what a run may do with it: one decision for both (src/core/upgrade.ts decide, through
-// Upgrades.state and Upgrades.run), over every row of the inputs that matter:
+// Where an account with its old key stands and what a run may do with it: one decision for both (the kind, through
+// upgrade.ts Upgrades.state and Upgrades.run, src/core/accountkind.ts), over every row of the inputs that matter:
 //   the kept record: none / sent / unclear (no server was heard to take it) / expired / confirmed;
 //   the key the servers name: none / one of the wallet's words, 1, 5 or 6 deep / another / two at one tip / no answer;
 //   the waiting record: none / this wallet's / another key's;
@@ -46,7 +46,7 @@ for (const [tipName, tip] of Object.entries(TIPS)) for (const lag of [0, 100]) f
   let reached = 0;
   const u = new Upgrades({
     store, rpc: () => "http://127.0.0.1:9", settled: async () => undefined, stop: () => new AbortController().signal, fork: () => ({ view: { h: H, k: K, kPaused: false, status: { kind: "agreed" } }, offerK: K }),
-    verifiedTip: async () => tip, heldTip: () => tip, keyState: async () => s, holds: async (_a, c) => c === MINE, provenMined: async () => true,
+    verifiedTip: async () => tip, heldTip: () => tip, keyState: async () => s, holds: async (_a, c) => c === MINE, held: () => ({ old: true, sources: true }), provenMined: async () => true,
     words: async () => { reached++; return null; }, digest: () => "d", record: async () => undefined,
   });
   await u.load();
