@@ -132,6 +132,9 @@ export const DEFAULT_TRADE_API = A1.origin + TRADE_PATH;
 export const CLARVIS_TRADE_API = A2.origin + TRADE_PATH;
 /** The second host of the default RPC (hosts.ts). rpcAllowed (endpoints.ts) refuses it as a setting. */
 export const BACKUP_RPC = A2.origin + RPC_PATH;
+/** The Settings preset for a node on this computer, at the node's default RPC port. The manifest's loopback host
+ *  permission names the same origin (scripts/check-hosts.mjs `loopbackMismatch`, which build.mjs runs). */
+export const LOCAL_NODE = "http://127.0.0.1:8789";
 
 /** The route base of `path` on `host`; a bare node serves the RPC at its root. */
 export const routeOf = (host: Host, path: string): string => (host.layout === "node" && path === RPC_PATH ? host.origin : host.origin + path);

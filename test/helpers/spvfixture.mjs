@@ -132,12 +132,12 @@ export function forge(r) {
 export const rehash = (r) => ({ ...r, hash: hex(sha256d(serializeHeader(r.header))) });
 
 /** An in-memory HeaderStore with headerstore.ts write semantics (deleteAbove, then del, then put, then head, seals and
- *  replaced). */
-export function memStore({ failWrite = () => false } = {}) {
+ *  replaced). `firstK` is the table's first chunk (FIRST_CHUNK; 7 for the release table). */
+export function memStore({ failWrite = () => false, firstK = 7 } = {}) {
   const chunks = new Map();
   const st = {
     chunks, head: null, seals: null, replaced: null, writes: [], reads: 0, readKeys: [],
-    async listChunks() { return [...chunks.keys()].filter((k) => k >= 7 && k <= 7 + 4096).sort((a, b) => a - b); },
+    async listChunks() { return [...chunks.keys()].filter((k) => k >= firstK && k <= firstK + 4096).sort((a, b) => a - b); },
     async getChunk(k) { st.reads++; st.readKeys.push(k); const v = chunks.get(k); return v ? v.slice() : null; },
     async getHead() { return st.head ? { ...st.head } : null; },
     async getSeals() { return st.seals ? structuredClone(st.seals) : null; },

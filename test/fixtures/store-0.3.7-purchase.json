@@ -1,0 +1,76 @@
+{
+ "made": "by the code of the v0.3.7 tag (test/fixtures/store-0.3.7-purchase.make.mjs)",
+ "password": "correct horse battery staple",
+ "mnemonic": "describe grain tape hurt keen oppose decline negative seven stumble diagram brief",
+ "imported": "e641ebd7b3b1be638fb9f73dd27e812866cd0a56e0c762e998c1a98d1d847c39",
+ "accounts": [
+  {
+   "addr": "0xa0993e384e20918ca520414ab79c766af94cbef0",
+   "label": "Account 1"
+  },
+  {
+   "addr": "0xe18f56b84723384141eb1f9997b40c9e8c597ead",
+   "label": "Second"
+  },
+  {
+   "addr": "0x38f654a972c1c1946d98747c948ed5bb50d69d6f",
+   "label": "Imported",
+   "imported": true
+  }
+ ],
+ "ts": 1797681600000,
+ "offer": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+ "fill": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+ "commit": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+ "store": {
+  "active": 0,
+  "sealedClaims:0xa0993e384e20918ca520414ab79c766af94cbef0": [
+   {
+    "txid": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+    "domain": "cairnx:names",
+    "enc": {
+     "v": 1,
+     "iter": 600000,
+     "salt": "4cc1c5b545ec9d594d70d113595bf6d7",
+     "iv": "bea5b3719448fd0d074e9fd7",
+     "ct": "bcd29bbb3e79b15ae18fb12b1d101c44dc18071c53a3064cbf1fa1b542dff422b6a5e1a73831f6b28e05c819d9aef39205c2def8bb8ea01c301836f3c9b9807c8722e360d2da780e82127b531c52f7d5e54bcdd6642141ac1fdababef399d2deb65abc7b21e9f5739fde8df2ab912a71"
+    },
+    "committedTs": 1797681600000,
+    "revealed": false
+   }
+  ],
+  "txHistory:0xa0993e384e20918ca520414ab79c766af94cbef0": [
+   {
+    "txid": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+    "ts": 1797681600000,
+    "type": "fillOffer",
+    "target": "0x0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+    "to": "0x5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+    "amount": 150000000,
+    "fee": 100000
+   }
+  ],
+  "vault": {
+   "v": 1,
+   "iter": 600000,
+   "salt": "4cc1c5b545ec9d594d70d113595bf6d7",
+   "iv": "c302b9b8a98204c9dfe3f608",
+   "ct": "9147929743d67fb631eee4ce51e3e481e320cae2c122655022345b09f9f9b8d8f558b0bcca4563017c54db8ab2bd6defefbbd166b9894641cf999b4393431604b98868e1c50ad90a4d70c3f38d255b1a3c712875473b94ae66bd4ee97bd876fd1839a3ff6a45e4dc4371815e6b0102ab1f8c22954dcc0280bf28c06cfee0de27c6b89d9776841b7e3176285f52d05cc211b631c9c603accf60da7211df4ef23ba395d582de01799fa8b8fcd6804a94c969785ff8a260b13f708491bd92764299e727dece3e72c2dde41e87ebe92aa4c676ac375f046c772330445b2ae9791c203898ebcbd64f7a36baf222c80ec07bec77e3a01375b899f7fb382b420496d44977ce3fa764cc893bd5a626829cb5c86ecdb8ad5dfa57ae02131ae1db68fd5dfca00de07a0591afa1114fb9c5979c0a47bc9993a1ef33edeaa69c9b44536ac19b05c52de838f91714d7f64fd0365bc72118d507889f44345c8079ffc74014d8c855e88ad8a48104e6f7f78cc49837a02ec371917e14e7176e8205c3c7b480e6fbc16f2f89f6b0c34f2dee1a47fb47aeb6d262d2a01a451437a7388c8d6142f6b0e88fa4f94b2243901c6103849c36304023284f63537ac5c23b5f6b6aa93ed3e65257550dbb4959c6cb6449aaf307b2e5c4608da8105479def98a01e4bf297da63f7b"
+  },
+  "wallets": [
+   {
+    "addr": "0xa0993e384e20918ca520414ab79c766af94cbef0",
+    "label": "Account 1"
+   },
+   {
+    "addr": "0xe18f56b84723384141eb1f9997b40c9e8c597ead",
+    "label": "Second"
+   },
+   {
+    "addr": "0x38f654a972c1c1946d98747c948ed5bb50d69d6f",
+    "label": "Imported",
+    "imported": true
+   }
+  ]
+ }
+}

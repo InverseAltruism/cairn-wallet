@@ -2,6 +2,8 @@
 
 ## 0.4.1 (unreleased)
 
+- A test build for a private test network: `node build.mjs --profile <file>` builds a package marked "TEST" with its own
+  extension id, into dist-test/; the store packer refuses it. Tools only: the store package is built as before.
 - The upgrade has its page, in a tab of its own that only the wallet opens: a card under the balance, once an account
   can pay for its record, and the first row in Settings lead there ("Later" puts the card away until another account
   can pay). The page asks for the whole copy of the words beside the exact sum it will pay, names each account left out

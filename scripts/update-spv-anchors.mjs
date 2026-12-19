@@ -81,8 +81,9 @@ export async function fetchPage(base, from, pageSize, io) {
   return rows;
 }
 
-/** Walks from the floor pin to max(tops); returns the walked hash at each top. */
-export async function walkTops({ floor, tops, base, pageSize = PAGE, paceMs = 550, io = {} }) {
+/** Walks from the floor pin to max(tops); returns the walked hash at each top. `pqHeight` is the chain's H (a test
+ *  chain's, from its network profile; the release's when left out), from which the walk holds headers to H's rules. */
+export async function walkTops({ floor, tops, base, pageSize = PAGE, paceMs = 550, pqHeight, io = {} }) {
   const sleep = io.sleep ?? defaultSleep;
   const pages = new Map();
   const row = async (h) => {
@@ -98,7 +99,7 @@ export async function walkTops({ floor, tops, base, pageSize = PAGE, paceMs = 55
     for (let h = from; h < from + count; h++) { const r = await row(h); out.push({ header: r.header, hash: r.hash }); }
     return out;
   };
-  const lc = new LightClient({ headersBatchProvider: batch, checkpoints: { [floor.height]: floor.hash } });
+  const lc = new LightClient({ headersBatchProvider: batch, checkpoints: { [floor.height]: floor.hash }, ...(pqHeight === undefined ? {} : { pqHeight }) });
   await lc.syncFromCheckpoint(floor.height, floor.hash);
   await lc.sync(Math.max(...tops));
   return tops.map((h) => String(lc.at(h).hash).toLowerCase());
