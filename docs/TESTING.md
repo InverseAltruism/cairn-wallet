@@ -133,6 +133,42 @@ Not part of `npm test`:
 - `node scripts/ux-shots.mjs`: the UI harness (a headless walk with zero-page-error and element-ID assertions).
 - `tsx scripts/live-e2e.ts`: live mainnet E2E, maintainer-only: it spends about 0.03 CSD of real funds.
 
+## The test build
+
+The wallet as built runs on mainnet only: H and K, the cairnx-core gates and the header table are release constants.
+The walk on a private test network (cairn `scripts/testnet/`) runs the store build passed through one network profile
+at build time. Decided 2026-12-19 (Plan 97, slice T): the default servers are not per-network values in this build;
+their three names stay, and the walk's browser maps them.
+
+- The profile is a JSON file (`test/fixtures/netprofile-fixture.json` shows its fields), parsed once by
+  `scripts/netprofile.mjs` `parseProfile`. It names H, K, one value for the 20 gates, the header page, the anchor table
+  (floor, chunk, entries) and the local node's port. The geometry must run in the wallet's code in mainnet's order:
+  whole pages per chunk, at least 46 records in a chunk and above the floor in the floor's chunk (a light client is
+  seeded from the last 46), a chunk above `REPLACED_DEPTH` (read from `src/core/headerstore.ts`). The walk's geometry is
+  page 16, chunk 128. `node scripts/netprofile.mjs --make --stack <dataDir>/endpoints.json --floor <h> --page 16
+  --chunk 128` writes the walk's profile from the network (H, K, the gate and the node's port from its file, the
+  entries walked from its headers and checked at its node).
+- `node build.mjs --profile <file>` builds into `dist-test/` with the profile's values at each value's one line in
+  `src/` (`SITES` in `scripts/netprofile.mjs`), substituted as esbuild loads the files; no file under `src/` changes.
+  Without a profile the build is the store build, unchanged. The package is marked: "Cairn Wallet TEST <id>",
+  `version_name` "<version> test <id>", a manifest `key` of its own (the extension id
+  polmgjkdbljenajdfclgicbngmkfgjbi in every folder and computer), and a frame and label on every page.
+- `node scripts/package.mjs --test` zips `dist-test/` into `cairn-wallet-test-<version>-<id>.zip`. The store packer
+  takes no argument and refuses a `dist/manifest.json` that is not `public/manifest.json` with the version.
+- `node scripts/profile-diff.mjs --store <store zip> --test <test zip> --profile <file>` holds the two packages to the
+  listed values and the marks, and exits 1 on any other difference. Run against the final store zip on release day, it
+  says whether the walked code is the uploaded code; any code change after the walk fails it and orders the walk again.
+  It ends with the list of the test files that run the header code at the release's own chunk and page.
+- `scripts/walk/legacy-build.mjs` makes the 0.3.7 leg's test package from a copy of the v0.3.7 tag, by its own build
+  with the same profile at 0.3.7's lines; `profile-diff.mjs --tree <copy> --target 0.3.7` checks it against the store's
+  0.3.7 package.
+- `scripts/walk/launch.mjs` is the one way a test package starts: it reads the network's `endpoints.json`, maps the
+  three host names to the network's fronts on 127.0.0.1 and everything else to nothing (`MAP * ~NOTFOUND` also refuses
+  IP literals, so the live node does not resolve), trusts the front's one leaf key
+  (`--ignore-certificate-errors-spki-list`, never `--ignore-certificate-errors`), keeps the user data folder under the
+  network's data root, and before installing the package checks in the same browser that each name answers as the
+  private network. `test/walk-launch.test.mjs` and `test/walk-launch-chrome.test.mjs` pin its refusals.
+
 ## CI
 
 - `ci.yml`, job `test`: `npm ci --ignore-scripts`, typecheck, lint, `check:dashes-paths`, the suite with its in-Chrome

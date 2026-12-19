@@ -37,6 +37,8 @@ npm run package               # deterministic zips + sha256
   adopt it when touched.
 - The in-Chrome tests (`test/*-chrome.test.mjs`) print SKIP without `PLAYWRIGHT_CORE` and `PLAYWRIGHT_CHROMIUM` (a
   full Chromium); `CAIRN_E2E_REQUIRED=1` turns a SKIP into a failure, and CI sets it.
+- The test build for the private test network (`node build.mjs --profile <file>` into dist-test/, its constant-only
+  diff and the walk's launcher): `docs/TESTING.md`, "The test build". The store packer refuses it.
 - `node scripts/ux-shots.mjs` is the headless UI walk. `tsx scripts/live-e2e.ts` is maintainer-only: it spends about
   0.03 CSD of real mainnet funds.
 - CI (`.github/workflows/ci.yml`) runs typecheck, lint, check:dashes-paths, the suite with its in-Chrome tests

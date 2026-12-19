@@ -104,8 +104,13 @@ name makes a stale local file self-evident.
    `cairn-wallet-store-X.Y.Z.zip` + its `.sha256`, the byte-identical `cairn-wallet-store.zip`, and
    `cairn-wallet.zip`, via a deterministic (fixed-timestamp, sorted, STORE) zip writer, byte-identical across
    machines. The packager also HARD-FAILS if the manifest baked into the zip does not match `package.json`, so
-   a stale `dist/` is not packaged silently. `node_modules` must be the real directory `npm ci` creates: a
-   symlinked one makes esbuild write different source-path comments, and the hash no longer matches.
+   a stale `dist/` is not packaged silently, and refuses a `dist/manifest.json` that is not `public/manifest.json`
+   with the version, so a test build (`build.mjs --profile`, marked "TEST") is not packaged as the store zip.
+   `node_modules` must be the real directory `npm ci` creates: a symlinked one makes esbuild write different
+   source-path comments, and the hash no longer matches. When the release was walked on the test network, its walked
+   test zip must pass against this store zip: `node scripts/profile-diff.mjs --store cairn-wallet-store-X.Y.Z.zip
+   --test <walked test zip> --profile <walk's profile>` (docs/TESTING.md, "The test build"); a failure orders the walk
+   again.
 6. **Cross-check the artifact:** after `release.yml` finishes for the tag, the sha256 of the local
    `cairn-wallet-store-X.Y.Z.zip` must equal the release's `cairn-wallet-store.zip.sha256`. Two builds made on
    different machines (CI and yours) agreeing is the check; a mismatch stops the release.
