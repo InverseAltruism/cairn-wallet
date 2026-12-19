@@ -17,6 +17,12 @@
       <svg class="hero-mark" viewBox="300 330 590 530" aria-hidden="true"><use href="ui/mark.svg#mark"/></svg>
       <h1 class="view-title">Cairn Wallet</h1>
       <p class="lead">Create a non-custodial CSD wallet. A 24-word recovery phrase is generated on this device and encrypted under your password. It is never uploaded.</p>
+      <!-- the new keys of an earlier wallet whose vault is gone, still in this browser (popup-onboarding.ts) -->
+      <div id="earlier" class="stack" hidden>
+        <p id="earlier-line" class="infobox"></p>
+        <input id="earlier-pw" type="password" autocomplete="current-password" />
+        <button id="btn-earlier"></button>
+      </div>
       <div class="stack">
         <input id="setup-pw" type="password" placeholder="Choose a password" autocomplete="new-password" />
         <div id="setup-pw-hint" class="pw-hint"></div>
@@ -26,19 +32,39 @@
         <details class="alt-path">
           <summary>Restore from a recovery phrase<svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></summary>
           <div class="alt-body">
+            <p id="restore-who" class="infobox"></p>
             <textarea id="restore-phrase" rows="3" placeholder="Enter your recovery phrase (12 or 24 words)"></textarea>
             <input id="restore-pw" type="password" placeholder="Password to encrypt it" autocomplete="new-password" />
             <button id="btn-restore">Restore wallet</button>
           </div>
         </details>
         <details class="alt-path">
-          <summary>Import a single private key<svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></summary>
+          <summary><span id="import-summary"></span><svg class="i" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></summary>
           <div class="alt-body">
-            <input id="import-key" type="password" placeholder="Private key (0x…64 hex)" />
+            <input id="import-key" type="password" autocomplete="off" />
+            <p id="import-hint" class="pw-hint"></p>
+            <input id="import-addr" hidden autocomplete="off" spellcheck="false" placeholder="0x" />
             <input id="import-pw" type="password" placeholder="Password to encrypt it" autocomplete="new-password" />
             <button id="btn-import">Import key</button>
+            <button id="btn-import-anyway" hidden></button>
+            <p id="import-line" class="pw-hint" role="status"></p>
           </div>
         </details>
+      </div>
+      <!-- after a restore: the search for the accounts of the words, and what an earlier wallet brought back (popup-onboarding.ts) -->
+      <div id="found" class="stack" hidden>
+        <h1 id="found-title" class="view-title"></h1>
+        <div id="found-back" class="stack"></div>
+        <p id="found-line" class="lead" role="status"></p>
+        <div id="found-again" class="stack"></div>
+        <div id="found-unfinished" class="stack" hidden>
+          <p id="found-unfinished-line"></p>
+          <button id="btn-found-again"></button>
+        </div>
+        <p id="found-not-from" class="pw-hint"></p>
+        <button id="btn-found-enter"></button>
+        <div id="found-enter" hidden></div>
+        <button id="btn-found-done" class="primary"></button>
       </div>
     </section>
 
@@ -47,6 +73,7 @@
       <p class="lead">Write down your recovery phrase. Anyone with it controls every account you create from it, and we can't recover it for you.</p>
       <div id="seed-words" class="seed-grid"></div>
       <button id="btn-copy-seed" class="mini">Copy phrase</button>
+      <p id="backup-who" class="infobox"></p>
       <div class="infobox">
         <div class="infohead">Recovery phrase: your primary backup</div>
         These 24 words restore every account you create from them in Cairn Wallet, and in any CSD wallet that uses the same derivation path (<code>m/44'/7779'/0'/0/i</code>). This is your primary backup. A private key you import later is not in them: keep its own backup.
@@ -56,12 +83,13 @@
       <div id="backup-priv" class="secret shown"></div>
       <button id="btn-copy-priv" class="mini">Copy key</button>
       <div class="infobox">
-        <div class="infohead">Private key: portable, one account</div>
-        A plain CSD key for this account only. It's the <b>portable</b> backup: import it into the <code>csd</code> CLI (<code>csd wallet recover</code>) or any CSD wallet to use this account elsewhere. (The phrase above already covers it; this is for moving a single account.)
+        <div id="backup-key-head" class="infohead"></div>
+        <span id="backup-key-note"></span>
       </div>
+      <p id="backup-after" class="lead"></p>
 
       <div class="backup-cta">
-        <label class="ack"><input id="ack-backup" type="checkbox" /> I've saved my recovery phrase (and/or private key) somewhere safe</label>
+        <label class="ack"><input id="ack-backup" type="checkbox" /> <span id="ack-backup-text"></span></label>
         <button id="btn-backup-done" class="primary" disabled>Continue</button>
       </div>
     </section>
