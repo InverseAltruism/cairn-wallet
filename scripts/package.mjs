@@ -16,6 +16,8 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = join(import.meta.dirname, "..");
 const DIST = join(ROOT, "dist");
+/** A test build's output (build.mjs --profile): packed only by `--test`, into a zip whose name says so. */
+const DIST_TEST = join(ROOT, "dist-test");
 
 // collect dist files, sorted for a stable order
 function walk(dir) {
@@ -34,11 +36,11 @@ function crc32(buf) { let c = ~0; for (let i = 0; i < buf.length; i++) c = CRC[(
 
 const DOS_TIME = 0, DOS_DATE = 0x21; // fixed 1980-01-01 00:00:00 → deterministic
 
-// Build one deterministic STORE zip from dist/, optionally under a path prefix.
-function buildZip(prefix) {
-  const distFiles = walk(DIST);   // lazy: only the packaging path touches dist/, so importing this module (the test) never does
+// Build one deterministic STORE zip from `dir` (dist/ or dist-test/), optionally under a path prefix.
+function buildZip(prefix, dir = DIST) {
+  const distFiles = walk(dir);   // lazy: only the packaging path touches dist/, so importing this module (the test) never does
   const files = distFiles.map((abs) => ({
-    name: (prefix ? prefix + "/" : "") + relative(DIST, abs).split("\\").join("/"),
+    name: (prefix ? prefix + "/" : "") + relative(dir, abs).split("\\").join("/"),
     data: readFileSync(abs),
   })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   const locals = [], central = [];
@@ -69,8 +71,8 @@ function buildZip(prefix) {
   return { zip: Buffer.concat([localPart, centralPart, eocd]), count: files.length };
 }
 
-function emit(outName, prefix) {
-  const { zip, count } = buildZip(prefix);
+function emit(outName, prefix, dir = DIST) {
+  const { zip, count } = buildZip(prefix, dir);
   const sha = createHash("sha256").update(zip).digest("hex");
   writeFileSync(join(ROOT, outName), zip);
   writeFileSync(join(ROOT, outName + ".sha256"), sha + "  " + outName + "\n");
@@ -95,6 +97,9 @@ export const storeZipName = (version) => `cairn-wallet-store-${version}.zip`;
 // time, but package.mjs can be pointed at a stale dist/ when run standalone (OP-01 prep packaged an
 // existing dist), so this is the backstop that turns "package a stale build" into a hard failure rather
 // than a silent wrong-version zip. Pinned by test/package-assert.test.mjs.
+/** dist/manifest.json as build.mjs writes it: public/manifest.json with package.json's version and nothing else. */
+export const releaseManifestText = (publicText, version) => `${JSON.stringify({ ...JSON.parse(publicText), version }, null, 2)}\n`;
+
 export function manifestVersionInDist(distDir) {
   return JSON.parse(readFileSync(join(distDir, "manifest.json"), "utf8")).version;
 }
@@ -118,9 +123,32 @@ export function assertStampedVersion(distDir, pkgVersion) {
   }
 }
 
-function main() {
+/** Why the built manifest is not the store's (public/manifest.json with the version, byte for byte), or null. A test
+ *  build's marks (name, version_name, key, its loopback port) or any later change fail this one comparison. */
+export function releaseManifestProblem(distManifestText, publicText, version) {
+  return distManifestText === releaseManifestText(publicText, version) ? null : "dist/manifest.json is not public/manifest.json with the version (a test build's manifest, or one edited after the build)";
+}
+
+/** The test zip's name: the version and the profile's id, read from dist-test/manifest.json's version_name. */
+export function testZipName(manifest) {
+  const id = /^(\S+) test ([a-z0-9-]{1,24})$/.exec(String(manifest.version_name ?? ""));
+  if (!id || id[1] !== manifest.version) throw new Error(`✗ package aborted: dist-test/manifest.json's version_name ${JSON.stringify(manifest.version_name)} is not "<version> test <id>"`);
+  return `cairn-wallet-test-${manifest.version}-${id[2]}.zip`;
+}
+
+function main(argv) {
+  // The store packer takes no argument; a test build is packed only by `--test`, from dist-test/ alone.
+  if (argv.length === 1 && argv[0] === "--test") {
+    const name = testZipName(JSON.parse(readFileSync(join(DIST_TEST, "manifest.json"), "utf8")));
+    assertStampedVersion(DIST_TEST, PKG_VERSION);
+    emit(name, "", DIST_TEST);
+    return;
+  }
+  if (argv.length) throw new Error(`✗ package aborted: the store packer takes no argument (got ${argv.join(" ")}); a network profile is a test build's (node build.mjs --profile <file>, then node scripts/package.mjs --test)`);
   // fail HARD before writing any artifact if the built manifest drifted from package.json
   assertVersionLockstep(PKG_VERSION, manifestVersionInDist(DIST));
+  const bad = releaseManifestProblem(readFileSync(join(DIST, "manifest.json"), "utf8"), readFileSync(join(ROOT, "public", "manifest.json"), "utf8"), PKG_VERSION);
+  if (bad) throw new Error(`✗ package aborted: ${bad}; rebuild with npm run build.`);
   assertStampedVersion(DIST, PKG_VERSION);
   // the CWS upload artifact (manifest at root) FIRST, version-STAMPED so a stale local file can't be
   // silently uploaded. The stable name stays too (release.yml attaches it), byte-identical to the stamped
@@ -133,4 +161,6 @@ function main() {
 
 // Run the packaging only when invoked directly (`node scripts/package.mjs`); importing this module (the
 // test) gets the pure helpers without writing any artifact or touching dist/.
-if (import.meta.url === pathToFileURL(process.argv[1] || "").href) main();
+if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
+  try { main(process.argv.slice(2)); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exit(1); }
+}

@@ -16,24 +16,13 @@
 // imports the shim, or with no shim output.
 // Run: node test/slh-isolation-tripwire.test.mjs   (offline; copies src/, public/ and scripts/ to temporary folders,
 // removed at the end)
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
+import { treeCopy } from "./helpers/treecopy.mjs";
 
 const { check, done } = checker("=== build.mjs keeps the signer's code out of the popup and approval pages ===");
-const ROOT = join(import.meta.dirname, "..");
-// The copies this file made, removed at the end and on exit: the node_modules link first, so the removal of a copy
-// never reaches the real folder.
-const made = [];
-process.on("exit", () => {
-  for (const dir of made) {
-    if (!existsSync(dir)) continue;
-    unlinkSync(join(dir, "node_modules"));
-    rmSync(dir, { recursive: true });
-  }
-});
 // The import line for `page`: the vendored bundle by a path relative to it, or a package by name; static, or a dynamic
 // import() whose module is kept.
 function plant(page, { from = "vendor", dynamic = false, name = from === "@noble/post-quantum/slh-dsa.js" ? "slh_dsa_sha2_128s" : "slhKeygen" } = {}) {
@@ -45,11 +34,7 @@ function plant(page, { from = "vendor", dynamic = false, name = from === "@noble
 // A copy of the tree with `plants` ([file, line]) appended, and `edits` ([file, from, to]) replaced, built as build.mjs
 // builds it.
 function buildWith(plants, edits = []) {
-  const dir = mkdtempSync(join(tmpdir(), "slh-iso-"));
-  made.push(dir);
-  for (const f of ["src", "public", "scripts"]) cpSync(join(ROOT, f), join(dir, f), { recursive: true });
-  for (const f of ["build.mjs", "package.json"]) cpSync(join(ROOT, f), join(dir, f));
-  symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "dir");
+  const dir = treeCopy("slh-iso-");
   for (const [file, line] of plants) appendFileSync(join(dir, file), line);
   for (const [file, from, to] of edits) {
     const text = readFileSync(join(dir, file), "utf8");

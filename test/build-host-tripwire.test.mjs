@@ -7,31 +7,16 @@
 // build.mjs not copying help-server.html; B dropped from the CORS list; build.mjs not running loopbackMismatch.
 // Run: node test/build-host-tripwire.test.mjs   (offline; copies src/, public/ and scripts/ to two temporary folders,
 // removed at the end)
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
+import { removeTreeCopies, treeCopies, treeCopy } from "./helpers/treecopy.mjs";
 
 const { check, done } = checker("=== build.mjs aborts on an uncovered host ===");
 const ROOT = join(import.meta.dirname, "..");
-// The copies this file made, removed at the end and on exit: the node_modules link first, so the removal of a copy
-// never reaches the real folder.
-const made = [];
-const removeCopies = () => {
-  for (const dir of made) {
-    if (!existsSync(dir)) continue;
-    unlinkSync(join(dir, "node_modules"));
-    rmSync(dir, { recursive: true });
-  }
-};
-process.on("exit", removeCopies);
 function copy(extraPermission, { plant = true, emptyCors = false, loopback = null } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "build-host-"));
-  made.push(dir);
-  for (const f of ["src", "public", "scripts"]) cpSync(join(ROOT, f), join(dir, f), { recursive: true });
-  for (const f of ["build.mjs", "package.json"]) cpSync(join(ROOT, f), join(dir, f));
-  symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "dir");
+  const dir = treeCopy("build-host-");
   if (plant) writeFileSync(join(dir, "src", "core", "planted.ts"), 'export const PLANTED = "https://unlisted.example/api";\n');
   if (emptyCors) {
     const f = join(dir, "scripts", "check-hosts.mjs"), text = readFileSync(f, "utf8");
@@ -67,6 +52,6 @@ const noCors = run(copy(null, { plant: false, emptyCors: true }));
 check(`B in neither list aborts the build (exit ${noCors.status}): ${(noCors.stderr.match(/- wallet[^\n]*/) ?? [""])[0]}`, noCors.status === 1 && /wallet\.cairn-pool\.com \(connect-src:ok, host_permissions or CORS list:MISSING\)/.test(noCors.stderr));
 const loop = run(copy(null, { plant: false, loopback: "http://127.0.0.1:8790/*" }));
 check(`a loopback host permission other than LOCAL_NODE's aborts the build (exit ${loop.status}): ${(loop.stderr.match(/✗ build aborted: [^\n]*/) ?? [""])[0].slice(0, 160)}`, loop.status === 1 && /host_permissions names http:\/\/127\.0\.0\.1:8790\/\*; the Settings preset LOCAL_NODE/.test(loop.stderr));
-removeCopies();
-check(`the copies are removed, the real node_modules stays (${made.filter((d) => existsSync(d)).length} left)`, made.length === 4 && made.every((d) => !existsSync(d)) && existsSync(join(ROOT, "node_modules", "typescript")));
+removeTreeCopies();
+check(`the copies are removed, the real node_modules stays (${treeCopies.filter((d) => existsSync(d)).length} left)`, treeCopies.length === 4 && treeCopies.every((d) => !existsSync(d)) && existsSync(join(ROOT, "node_modules", "typescript")));
 done("build-host-tripwire");
