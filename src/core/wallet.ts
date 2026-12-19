@@ -603,15 +603,18 @@ export class Wallet {
     const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === addr.toLowerCase()), have = this.vault.heldFor(addr);
     return a && have ? { old: a.privkey !== null, sources: have.phrases.length > 0 || have.secrets.length > 0 } : null;
   }
-  /** Every account for the upgrade's page (upgradelist.ts), its key and its coins read now, a few accounts at a time;
-   *  `least`: what an account needs at the price `fee`; `checked`: the wallet's own words serve and were entered once. */
+  /** Every account for the upgrade's page (upgradelist.ts), its key and its coins read now, a few accounts at a time, and
+   *  for one that could be upgraded whether a payment of its own may still wait (history.ts paymentWaiting); `least`:
+   *  what an account needs at the price `fee`; `checked`: the wallet's own words serve and were entered once. */
   async upgradeRows(fee: number = UPGRADE_FEE): Promise<{ rows: UpgradeRow[]; fee: number; least: number; checked: boolean }> {
     const asked = askedFee(fee), least = upgradeLeast(asked), accts = this.vault.accounts(), rows: UpgradeRow[] = [];
     for (let i = 0; i < accts.length; i += ROWS_AT_ONCE) rows.push(...await Promise.all(accts.slice(i, i + ROWS_AT_ONCE).map(async (a) => {
-      const s = await this.upgradeState(a.addr, true);
-      return rowOf(a, s, s.state === "old" || s.state === "again" ? await this.coinsOf(a.addr, least) : null, least, this.originNow(a.addr));
+      const s = await this.upgradeState(a.addr, true), coins = s.state === "old" || s.state === "again" ? await this.coinsOf(a.addr, least) : null;
+      const paying = coins !== null && coins.free >= least && await this.hist.paymentWaiting(a.addr).catch((e: unknown) => { console.warn("[wallet] an account's payments not read:", e); return true; });
+      return rowOf(a, s, coins, least, this.originNow(a.addr), paying);
     })));
-    await this.upgradeSeen.note(new Map(rows.map((r) => [r.addr.toLowerCase(), r.why === null])), accts.map((a) => a.addr)).catch((e: unknown) => console.warn("[wallet] what the card saw was not kept:", e));
+    // A payment that waits does not stop an account from paying for its record: the card counts it.
+    await this.upgradeSeen.note(new Map(rows.map((r) => [r.addr.toLowerCase(), r.why === null || r.why === "payment"])), accts.map((a) => a.addr)).catch((e: unknown) => console.warn("[wallet] what the card saw was not kept:", e));
     const own = this.vault.digest;
     return { rows, fee: asked, least, checked: own !== null && this.vault.keys?.phrases[own]?.mark === "checked" };
   }

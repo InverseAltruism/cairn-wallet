@@ -861,7 +861,9 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   of its own, so it stays open while the user saves the words in a password manager. It opens only from the popup (the
   card and the row in Settings, `popup-upgrade.ts`, links to `upgrade.html` in a new tab) and is not web-accessible, so
   no site opens or starts it. Its steps: the accounts (`Wallet.upgradeRows`, `upgradelist.ts` `rowOf`: ready ones
-  ticked, every other with its reason), the 24 words (`upgradeWords`; the wallet's own against the password,
+  ticked, every other with its reason; one reason is a warning the user may pass, "payment": a payment the account
+  sent in the last 36 hours may still wait, by one status read each of at most 8 of its rows, its own key records left
+  out, `history.ts` `paymentWaiting`), the 24 words (`upgradeWords`; the wallet's own against the password,
   `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
   account's marker; the worker keeps that sum, its words and its price under a name, in `chrome.storage.session`, so a
   worker Chrome started again finds it) and each account left out by name with what to keep, the run (`upgradeAccount`

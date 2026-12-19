@@ -10,15 +10,17 @@ import type { Mark, Origin, WalletKeys } from "./walletkeys.js";
  *  yet (reward); its key or its coins were not read (unread); the network's switch is not there yet, or the wallet cannot
  *  tell (early); its upgrade is under way (waiting) or done; its key is made by words or a key this wallet does not have
  *  (elsewhere), or another record of it waits (other); it has a new key alone and needs none (newOnly); it has a new key
- *  alone that the network names for nothing (unnamed). */
-export type WhyNot = "poor" | "reward" | "unread" | "early" | "waiting" | "done" | "elsewhere" | "other" | "newOnly" | "unnamed";
+ *  alone that the network names for nothing (unnamed). One reason is a warning only: it could be upgraded, and a payment
+ *  of its own may still wait, which the nodes can drop once its record is mined (payment); the user may tick it. */
+export type WhyNot = "poor" | "reward" | "unread" | "early" | "waiting" | "done" | "elsewhere" | "other" | "newOnly" | "unnamed" | "payment";
 /** `keep`: what opens the account as long as it is not upgraded, the words of the wallet or its own private key. */
 export interface UpgradeRow { addr: string; label: string; why: WhyNot | null; has: number | null; state: KindState; keep: "words" | "key" }
 /** The coins of an account: what it can spend now, and its rewards that wait. */
 export type Coins = { free: number; waiting: number };
 
-/** `least`: what an account needs (upgrade.ts upgradeLeast); `origin`: what its old key comes from. */
-export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins: Coins | null, least: number, origin: Origin | null = null): UpgradeRow {
+/** `least`: what an account needs (upgrade.ts upgradeLeast); `origin`: what its old key comes from; `paying`: a payment of
+ *  its own may still wait (history.ts paymentWaiting). */
+export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins: Coins | null, least: number, origin: Origin | null = null, paying = false): UpgradeRow {
   const keep = origin && origin !== "own" ? "words" : "key";
   const row = (why: WhyNot | null): UpgradeRow => ({ addr: a.addr, label: a.label, why, has: coins?.free ?? null, state: s.state, keep });
   switch (s.state) {
@@ -29,7 +31,7 @@ export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins:
     case "claimed": return row("unread");
     case "old": case "again":
       if (!coins) return row("unread");
-      if (coins.free >= least) return row(null);
+      if (coins.free >= least) return row(paying ? "payment" : null); // MUTATE_PAYMENT_ROW
       return row(coins.free + coins.waiting >= least ? "reward" : "poor"); // MUTATE_REWARD
     default: return noSuchCase(s);
   }
