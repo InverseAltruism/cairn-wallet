@@ -328,6 +328,9 @@ export const UPGRADE = {
   PASSWORD: "Password",
   WRONG_PASSWORD: "Wrong password. Try again.",
   SHOW: "Show",
+  // Activity (popup-history.ts): an upgrade's record
+  ACTIVITY_SENT: "Upgrade sent",
+  ACTIVITY_DONE: "Upgraded",
   // the account list (popup-accounts.ts)
   MARK_UPGRADING_LINE: "Keep the old words or private key until it says Confirmed.",
   UPGRADING_REMOVE: "This account is being upgraded. Wait until it says Confirmed.",

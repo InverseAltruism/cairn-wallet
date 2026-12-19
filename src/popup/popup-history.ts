@@ -7,6 +7,8 @@ import { call } from "./popup-bridge.js";
 import { $ } from "./popup-dom.js";
 import { curAddr, currentExplorer } from "./popup-state.js";
 import { openPanel } from "./popup-panels.js";
+import { lineOf } from "./sentences.js";
+import { KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
 
 // A label says what this wallet sent, not what the market or the resolver made of it: the history records no
 // verdict, so a fill the offer refused and a token transfer the balance did not cover still read as sent.
@@ -23,8 +25,18 @@ export function whenText(ts: number): string {
 // The sprite's external-link icon after a link's text, in place of an arrow character.
 export const EXTERNAL_ICON = `<svg class="i ext" aria-hidden="true"><use href="icons.svg#i-external-link"/></svg>`;
 const TX_ICON: Record<string, string> = { send: "i-arrow-up-right", tokenSend: "i-arrow-up-right", fillOffer: "i-arrow-left-right", consolidate: "i-refresh-cw", post: "i-message-square-text", propose: "i-stamp" };
+/** An upgrade's key record (upgrade.ts records it as a proposal in the key record topic). */
+const isUpgrade = (t: any): boolean => t?.type === "propose" && t.domain === KEY_RECORD_DOMAIN;
+/** The row that reads "Upgraded": the open account's newest record not gone, once its mark says Confirmed (upgradelist.ts
+ *  markOf: the key the network names is this wallet's, deep enough and proven by its own headers); every other record
+ *  reads "Upgrade sent". The wallet makes one record of an account at a time, and none once it is confirmed. */
+function upgradedRow(h: any[], marks: { addr: string; word: string | null }[]): any | null {
+  if (!marks.some((m) => m.addr.toLowerCase() === curAddr.toLowerCase() && m.word === "confirmed")) return null; // MUTATE_UPGRADED_EARLY
+  return h.filter((t) => isUpgrade(t) && !t.gone).reduce((a: any, t: any) => (a === null || Number(t.ts) > Number(a.ts) ? t : a), null);
+}
 export async function renderHistory() {
-  const h: any[] = await call("history");
+  const [h, marks]: [any[], any[]] = await Promise.all([call("history"), call("accountMarks", false).catch((e: unknown) => { console.warn("[popup] the accounts' marks were not read:", e); return []; })]);
+  const done = upgradedRow(h, marks);
   const el = $("history-list");
   if (!h.length) { el.innerHTML = `<div class="dim" style="padding:8px 0">No transactions yet. Send, post, or support something and it'll appear here.</div>`; return; }
   el.innerHTML = h.map((t) => {
@@ -38,8 +50,9 @@ export async function renderHistory() {
         : fmtBalance(Number(t.amount ?? t.fee ?? 0)) + " CSD";
     // A post whose text the server refused for good (flushPending): the proposal is on chain, the post is not published.
     const refusedBody = t.type === "post" && Number(t.bodyRefused) > 0;
-    const kind = refusedBody ? "Not posted" : TX_LABEL[t.type] || t.type;
-    const detail = (t.type === "send" || t.type === "fillOffer" || t.type === "tokenSend") ? `to ${escapeHtml(String(t.to || "").slice(0, 12))}…`
+    const upgrade = isUpgrade(t);
+    const kind = refusedBody ? "Not posted" : upgrade ? lineOf(t === done ? "ACTIVITY_DONE" : "ACTIVITY_SENT") : TX_LABEL[t.type] || t.type;
+    const detail = upgrade ? "" : (t.type === "send" || t.type === "fillOffer" || t.type === "tokenSend") ? `to ${escapeHtml(String(t.to || "").slice(0, 12))}…`
       : t.type === "consolidate" ? `${Number(t.merged) || "?"} coins → 1${t.amount ? ` · ${fmtBalance(Number(t.amount))} CSD` : ""}`
       : t.title ? escapeHtml(String(t.title).slice(0, 28))
       : t.domain ? escapeHtml(String(t.domain))

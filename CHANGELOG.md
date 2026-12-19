@@ -72,6 +72,7 @@
   account upgraded elsewhere has the field for its words or private key; a wrong password is said in plain words under
   the field; a run stopped part way no longer says that nothing was sent. Every screen that shows or takes words says
   who asks for them.
+- Activity names an upgrade "Upgrade sent", and "Upgraded" once the account list says Confirmed.
 - Max on an account this wallet cannot spend (upgraded elsewhere, from the upgrade's height on, or with a new key only
   that the network names no key for) says so instead of filling an amount; the approval window says so above such a
   request and keeps Approve down, Reject up.
