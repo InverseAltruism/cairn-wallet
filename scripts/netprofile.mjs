@@ -60,7 +60,7 @@ export const SITES = Object.freeze([
   },
   { key: "localPort", file: "src/core/sources.ts", source: /^export const LOCAL_NODE = "http:\/\/127\.0\.0\.1:(\d+)";$/gm, output: /^var LOCAL_NODE = "http:\/\/127\.0\.0\.1:(\d+)";$/gm, value: (p) => p.localPort, targets: ["current"] },
   { key: "localPort", file: "src/popup/popup-settings.ts", source: /^ {4}if \(host === "cairn-substrate\.com" \|\| host === "127\.0\.0\.1:(\d+)"\) return null;$/gm, output: /^ {4}if \(host === "cairn-substrate\.com" \|\| host === "127\.0\.0\.1:(\d+)"\) return null;$/gm, value: (p) => p.localPort, targets: ["0.3.7"] },
-  { key: "localPort", file: "src/popup/popup-settings.ts", source: /^ {2}\{ label: "Local node", url: "http:\/\/127\.0\.0\.1:(\d+)" \},$/gm, output: /^ {2}\{ label: "Local node", url: "http:\/\/127\.0\.0\.1:(\d+)" \},$/gm, value: (p) => p.localPort, targets: ["0.3.7"] },
+  { key: "localPort", file: "src/popup/popup-settings.ts", source: /^ {2}\{ label: "Local node", url: "http:\/\/127\.0\.0\.1:(\d+)" \},$/gm, output: /^ {2}\{ label: "Local node", url: "http:\/\/127\.0\.0\.1:(\d+)" \},?$/gm, value: (p) => p.localPort, targets: ["0.3.7"] },
 ]);
 export const TARGETS = Object.freeze(["current", "0.3.7"]);
 export const sitesOf = (target) => {
