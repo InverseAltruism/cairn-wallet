@@ -16,10 +16,12 @@
 //       honest: a record refused for the network's price keeps its own sentence.
 //   (8) new words, and the fee read failing at [I saved them]: the words' step offers "Show the words again", not the
 //       password button that only the wallet's own words answer; honest: the own words still show against the password.
+//   (9) the line on the sets of words kept stands whenever there are more than one, the wallet's own words chosen too.
 // Mutations (each red): MUTATE_NO_CHOICE_PAGE (no step "choose") -> 1; MUTATE_MINE_DROPPED (the click without the
 // choice) -> 2; the worker's newUpgradeWords entry routed to upgradeWords -> 1; MUTATE_PAYMENT_TICK (only `why === null`
 // offered) -> 3; MUTATE_CHANGED_NOTHING (always "Nothing was sent") -> 4; MUTATE_RAW_PASSWORD -> 5; MUTATE_NO_FIELD -> 6;
-// MUTATE_DUP_NOT_SENT (SUBMIT_DUPLICATE read as not sent) -> 7; the password button for new words -> 8.
+// MUTATE_DUP_NOT_SENT (SUBMIT_DUPLICATE read as not sent) -> 7; the password button for new words -> 8; the sets'
+// line for new words only -> 9.
 // Run: npx tsx test/upgrade-choice.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -167,6 +169,16 @@ try {
     fail = 1; await B.saved();
     const own = [...viewOf(B.s).matchAll(/data-act="([a-z-]+)"/g)].map((m) => m[1]);
     check(`(8) honest: the wallet's own words still show against the password (${own})`, B.s.own && own.includes("reveal-own"));
+  }
+  // (9)
+  {
+    const { tab: A } = await fresh(P24);
+    await via("enter", "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title");
+    only(A, bought); await A.toWords(); await A.keepTyped();
+    check(`(9) his own words chosen, other 24 entered before: the line on the ${A.s.sets} sets kept`, A.s.own && A.s.sets === 2 && shows(viewOf(A.s), lineOf("SETS", { n: 2 })));
+    const { tab: B } = await fresh(P24);
+    only(B, bought); await B.toWords(); await B.keepTyped();
+    check(`(9) honest: one set kept, no such line (${B.s.sets})`, B.s.sets === 1 && !viewOf(B.s).includes("You will then keep"));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-choice");
