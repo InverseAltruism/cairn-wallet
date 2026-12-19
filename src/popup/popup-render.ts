@@ -38,9 +38,10 @@ export async function render() {
   // (invariant 10 of the WL2 design); refreshBalance settles on a failed read too. Fire-and-forget; the wallet
   // self-heals a failed warm on the real call.
   // The accounts upgraded elsewhere, the upgrade's offer and the account list's marks after the prewarm, which starts the
-  // reading of the list.
-  const warm = refreshBalance().then(() => call("prewarmSpv"));
-  void warm.then(() => Promise.all([paintHostsNote(), paintElsewhere(), paintOffer((st.accounts || []).length > 1), paintMarks()])).catch(() => { /* best-effort */ });
+  // reading of the list. The card is painted again once the marks' read has ended: on a worker that has just started,
+  // that read is what learns the kind of the accounts that are not open, and the first paint did not know it.
+  const warm = refreshBalance().then(() => call("prewarmSpv")), many = (st.accounts || []).length > 1;
+  void warm.then(() => Promise.all([paintHostsNote(), paintElsewhere(), paintOffer(many), paintMarks().then(() => paintOffer(many))])).catch(() => { /* best-effort */ }); // MUTATE_CARD_ONCE
   renderAssets();
   renderPending();
   // keep open per-account panels in sync after a switch

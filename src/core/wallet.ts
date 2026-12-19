@@ -670,7 +670,11 @@ export class Wallet {
       await this.upgradeSeen.note(new Map([[seen.addr, can]]), addrs).catch((e: unknown) => console.warn("[wallet] what the card saw was not kept:", e));
     }
     const was = await this.upgradeSeen.read(addrs);
-    const again = new Set(await Promise.all(accts.filter((x) => this.upgrades.commitmentOf(x.addr) !== null).map(async (x) => ((await this.upgrades.state(x.addr)).state === "again" ? x.addr : "")))); // MUTATE_CARD_AGAIN
+    // "again" (accountkind.ts kindOf) is answered only for a record not seen mined while the network names no key, and only
+    // a named key asks the headers for a proof: an account whose last read names one is not asked, so the card starts no
+    // proof (the account list's refresh does that work).
+    const mayBeAgain = (x: PubAcct) => this.upgrades.recordOf(x.addr)?.mined === undefined && this.keyStateNow.get(x.addr.toLowerCase())?.key.kind !== "bound"; // MUTATE_CARD_PROVES
+    const again = new Set(await Promise.all(accts.filter((x) => this.upgrades.commitmentOf(x.addr) !== null && mayBeAgain(x)).map(async (x) => ((await this.upgrades.state(x.addr)).state === "again" ? x.addr : "")))); // MUTATE_CARD_AGAIN
     const payable = accts.filter((x) => x.holds.old !== null && was.get(x.addr.toLowerCase()) === true && (this.upgrades.commitmentOf(x.addr) === null || again.has(x.addr))).map((x) => x.addr.toLowerCase()); // MUTATE_CARD_RECORD
     return { offer: payable.length > 0, open: true, payable, records };
   }

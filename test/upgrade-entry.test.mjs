@@ -23,9 +23,12 @@
 //   (7) through the real worker (background.ts), after the page read every account: Main's submit answered by no
 //       machine ("again"), Bought key's record sent ("upgrading"). The card names Main, open or not, and never Bought
 //       key, and asks nothing of its own.
+//   (8) a record of another account sent, which the network names 8 deep while its block cannot be read: the card's
+//       reads, the first and the later ones, start no proof; the account list's refresh does that work. Honest: the
+//       card still names the open account and not the one under way.
 // Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3;
 // MUTATE_CARD_RECORD -> 5, 7; the fresh read of an account named ours dropped from accountMarks -> 4;
-// MUTATE_KIND_NEWONLY_KEPT -> 6; no account in "again" kept on the card (MUTATE_CARD_AGAIN) -> 7.
+// MUTATE_KIND_NEWONLY_KEPT -> 6; no account in "again" kept on the card (MUTATE_CARD_AGAIN) -> 7; MUTATE_CARD_PROVES -> 8.
 // Run: npx tsx test/upgrade-entry.test.mjs   (offline)
 // routes the second host itself
 import { generateMnemonic } from "@scure/bip39";
@@ -212,6 +215,25 @@ try {
     check(`(7) Main open: the card names Main and Shop, not Bought key, and asks nothing of its own (${onMain.payable.map((x) => x.slice(0, 6))}; ${onMain.own})`, onMain.offer === true && onMain.payable.includes(main) && onMain.payable.includes(shop) && !onMain.payable.includes(bought) && onMain.own === 0);
     check(`(7) Shop open: the card still names Main, not Bought key (${onShop.payable.map((x) => x.slice(0, 6))}; ${onShop.own})`, onShop.payable.includes(main) && !onShop.payable.includes(bought) && onShop.own === 0);
     globalThis.fetch = served;
+  }
+  // (8)
+  {
+    const { w: x, st, main } = await world(PHRASE, { pw: PW, lock: false });
+    await x.upgradeRows();
+    const { digest, words } = await x.upgradeWords(); await x.checkWords(digest, words);
+    const sent = await x.upgradeAccount(bought, await clickOf(x, digest, [bought])), rec = x.upgrades.recordOf(bought);
+    st.key[bought] = { commitment: rec.commitment, txid: rec.txid, height: H + 3 }; st.tip = H + 10;
+    let proofs = 0;
+    x.provenMined = async () => { proofs++; return false; };
+    await x.switchAccount(main); await x.balance();
+    const card = async () => { proofs = 0; const o = await x.upgradeOffer(); return { o, proofs }; };
+    const first = await card();
+    await x.accountMarks(true);
+    const listProofs = proofs;
+    const later = [await card(), await card()];
+    check(`(8) setup: Bought key's record sent, named 8 deep, its block unread (${sent.ok ? "sent" : sent.code}; ${(await x.upgradeState(bought)).state}; the list's refresh made ${listProofs} proof read(s))`, sent.ok === true && listProofs > 0);
+    check(`(8) the card's reads start no proof: first ${first.proofs}, later ${later.map((c) => c.proofs).join(" and ")}`, first.proofs === 0 && later.every((c) => c.proofs === 0));
+    check(`(8) honest: the card names Main, open, and not Bought key (${later[1].o.payable.map((a) => a.slice(0, 6))})`, later[1].o.payable.includes(main) && !later[1].o.payable.includes(bought));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-entry");
