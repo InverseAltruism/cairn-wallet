@@ -78,6 +78,7 @@
   request and keeps Approve down, Reject up.
 - A name's renewal or set-primary that the confirmed balance does not cover shows Send's warning and keeps Confirm down;
   a refusal for the balance reads as a sentence, not the engine's text.
+- The help page on servers carries the wallet's name and a link back to the wallet.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
