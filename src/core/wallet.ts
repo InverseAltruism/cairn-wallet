@@ -42,7 +42,7 @@ import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
 import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
 import { seedOf } from "./account.js";
-import type { Origin } from "./walletkeys.js";
+import { searchDone, type Origin } from "./walletkeys.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
 const RULES_READ_KEY = "rulesRead";
@@ -525,7 +525,7 @@ export class Wallet {
     return this.searches.start(digest);
   }
   searchState(): { now: SearchState | null; unfinished: string[] } {
-    return { now: this.searches.state(), unfinished: Object.entries(this.vault.keys?.search ?? {}).filter(([, done]) => !done).map(([d]) => d) };
+    return { now: this.searches.state(), unfinished: Object.entries(this.vault.keys?.search ?? {}).filter(([, s]) => !searchDone(s)).map(([d]) => d) };
   }
   /** The private keys of an account, against the password, by its kind (accountkind.ts) as last read. `old`: its old key.
    *  `now`: the new key as a line, when the network names it and this wallet makes it (`inUse`), when this wallet's own

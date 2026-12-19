@@ -18,14 +18,18 @@
 //       reads late is kept though that change fails; a copy that fell behind is written by the next change; a private key
 //       whose account the vault lost is listed; another wallet's forced copy is not written over, and a reset deletes
 //       it; a lock while the document is read; two wallets made at once; a database that never answers.
-// Mutations (each red): MUTATE_GUARD, MUTATE_BEHIND, MUTATE_WIPE_ONE, MUTATE_UNLOCK_READ, MUTATE_NO_LIMIT, MUTATE_LATE_WRITE
+//   (8) the format kept for good: the fields a later release writes (an account's source, a search's place, the misses,
+//       the addresses taken off the list) are read whole, joined by their own rules and carried through this release's
+//       writes; one of them out of shape, or a field no version 1 knows, still makes the copy unreadable.
+// Mutations (each red): an account's source not read, the misses not joined, searchMarked dropping the place -> 8;
+// MUTATE_GUARD, MUTATE_BEHIND, MUTATE_WIPE_ONE, MUTATE_UNLOCK_READ, MUTATE_NO_LIMIT, MUTATE_LATE_WRITE
 // -> 7; MUTATE_REMOVE_ORDER, MUTATE_UNCHECKED_SAVE -> 6; MUTATE_OVER_UNREAD, MUTATE_NO_READ_BACK, MUTATE_EVERY -> 3; the mark joined the other way, secrets
 // taken from one copy -> 2; MUTATE_UNLOCK_AFTER_LOCK -> 5.
 // Run: npx tsx test/walletkeys.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { memoryStore } from "../src/core/storage.ts";
 import { KeyCopies, WALLET_KEYS_KEY, strictNameOf } from "../src/core/keycopies.ts";
-import { digestOf, emptyKeys, joinKeys, keysText, readKeys, sameKeys } from "../src/core/walletkeys.ts";
+import { digestOf, emptyKeys, joinKeys, keysText, readKeys, sameKeys, searchDone } from "../src/core/walletkeys.ts";
 import { AccountVault } from "../src/core/vault.ts";
 import { strictStore } from "../src/core/strictstore.ts";
 import { openWith, sealWith, sealNew } from "../src/core/keystore.ts";
@@ -334,5 +338,32 @@ const said = (p) => p.then(() => "done", (e) => e.message), secretsOf = (v, a) =
   check(`(7) a write given up on is not made when the database answers after all (${late}; ${puts})`, opens === 1 && /did not answer/.test(late) && puts.join() === "closed");
   const n = vaultOn(memoryStore(), null, strictStore({ open: () => ({}) })), t3 = Date.now(), made = await said(n.create(PW)), t4 = Date.now(), next = await said(n.addAccount("Two"));
   check(`(7) a wallet can be made without it (${made}, ${t4 - t3} ms), and only that once is it waited for (${next}, ${Date.now() - t4} ms)`, made === "done" && t4 - t3 < 6_000 && next === "done" && Date.now() - t4 < 500);
+}
+// (8)
+{
+  const later = (over = {}) => ({ ...full(), accounts: { [B]: { label: "Bought", source: { phrase: D1, index: 3 } }, [A]: { label: "Saved", source: "secrets" } }, search: { [D1]: { done: false, place: 170_000 }, [D2]: true }, missed: { [A]: { [C1]: [D2, "ee".repeat(32)] } }, hidden: { [B]: true }, ...over });
+  check("(8) a document with every field a later release writes reads back whole", sameKeys(readKeys(JSON.parse(JSON.stringify(later()))), later()) && sameKeys(readKeys(full()), full()));
+  const bad = {
+    "a source with a field more": (d) => { d.accounts[B].source.extra = 1; }, "a source that is neither": (d) => { d.accounts[A].source = "words"; }, "a place below 0": (d) => { d.search[D1].place = -1; },
+    "a place without done": (d) => { d.search[D1] = { place: 3 }; }, "a miss that is no name": (d) => { d.missed[A][C1] = ["x"]; }, "misses by no commitment": (d) => { d.missed[A] = { "0x12": [D1] }; },
+    "a hidden mark that is not true": (d) => { d.hidden[B] = false; }, "hidden as a list": (d) => { d.hidden = [B]; }, "a field no version 1 knows, beside them": (d) => { d.later = {}; },
+  };
+  const passed = Object.entries(bad).filter(([, f]) => { const d = later(); f(d); return readKeys(d) !== null; }).map(([n]) => n);
+  check(`(8) each of ${Object.keys(bad).length} of them out of shape makes it unreadable (${passed.join(", ") || "all refused"})`, passed.length === 0);
+  const a = later(), b = { ...emptyKeys(), accounts: { [B]: { label: "Other" }, [A]: { label: "Saved", source: { phrase: D2, index: 0 } } }, search: { [D1]: { done: true, place: 160_000 }, [D2]: { done: false, place: 5 } }, missed: { [A]: { [C1]: [D1] }, [B]: { [C1]: [D2] } }, hidden: { [A]: true } };
+  const j = joinKeys(a, b), k = joinKeys(b, a);
+  check(`(8) joined: a source of either, the first's where both have one (${JSON.stringify(j.accounts[A].source)}, ${JSON.stringify(k.accounts[B].source)})`, j.accounts[A].source === "secrets" && j.accounts[B].source?.index === 3 && k.accounts[B].label === "Other" && k.accounts[B].source?.index === 3);
+  check(`(8) joined: finished counts and the further place (${JSON.stringify(j.search)})`, JSON.stringify(j.search[D1]) === JSON.stringify({ done: true, place: 170_000 }) && JSON.stringify(j.search[D2]) === JSON.stringify({ done: true, place: 5 }) && searchDone(k.search[D2]));
+  check("(8) joined: the misses and the hidden addresses of both", JSON.stringify([...j.missed[A][C1]].sort()) === JSON.stringify([D1, D2, "ee".repeat(32)].sort()) && j.missed[B][C1][0] === D2 && j.hidden[A] === true && j.hidden[B] === true && sameKeys(j, k) === false && sameKeys(joinKeys(j, j), j));
+  check("(8) a document without them stays without them", !("missed" in joinKeys(full(), emptyKeys())) && !("hidden" in joinKeys(full(), emptyKeys())));
+  // the vault of this release: such a document is read at the unlock, shown, and carried whole through its own writes
+  const store = memoryStore(), strict = memoryStore(), v = vaultOn(store, null, strict), { mnemonic: words } = await v.create(PW), D = digestOf(words);
+  const doc = { ...v.keys, accounts: { [NEW]: { label: "Later", source: { phrase: D, index: 3 } }, [NEW2]: { label: "Saved", source: "secrets" } }, secrets: { [NEW2]: [SECRET] }, search: { [D]: { done: false, place: 170_000 } }, missed: { [A]: { [C1]: [D1] } }, hidden: { [B]: true } };
+  await new KeyCopies(strict, store).save(doc, { key: v.vaultKey, salt: v.salt, iter: v.iter }); await v.lock(); await v.unlock(PW);
+  check(`(8) the vault opens it and lists every account (${names(v)})`, names(v) === "Account 1,Later*,Saved*" && v.keysProblem === null);
+  await v.renameAccount(NEW, "Renamed"); await v.addAccount("Two"); await v.searched(D);
+  const copies = await Promise.all([strict.get(strictNameOf(v.salt)), store.get(WALLET_KEYS_KEY)].map(async (x) => readKeys(JSON.parse(await openWith(x, v.vaultKey)))));
+  const want = { ...doc, accounts: { ...doc.accounts, [NEW]: { label: "Renamed", source: { phrase: D, index: 3 } } }, search: { [D]: { done: true, place: 170_000 } } };
+  check(`(8) after three changes both copies hold them, the search finished at its place (${JSON.stringify(copies[0]?.search[D])})`, copies.every((c) => c !== null && JSON.stringify([c.accounts, c.search, c.missed, c.hidden]) === JSON.stringify([want.accounts, want.search, want.missed, want.hidden])));
 }
 done("walletkeys");
