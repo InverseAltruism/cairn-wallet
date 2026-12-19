@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
 
 - The screens that offered a new key between the height new keys count from and the fork height are gone: this version
   comes after the fork, and the upgrade of accounts replaces them.
