@@ -10,6 +10,9 @@ import { markFor } from "./popup-upgrade.js";
 import type { AccountMark } from "../core/upgradelist.js";
 
 let revealedKey = "", revealedOld = "", revealedPhrase = "";
+// Each reset (a lock, a panel switch, Done) starts a new generation: a reveal whose password check was still running
+// paints nothing once it ends in a later one, or after its panel closed or the open account changed.
+let revealGen = 0, phraseGen = 0;
 /** The private keys of an account as Wallet.showKeys gives them: `now` its new key as a line (96 characters, @, the
  *  address), `old` its old key, `saved` other new keys entered for it; `claimed`, one server alone names another key. */
 export type ShownKeys = { old: string | null; now: string | null; saved: string[]; state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed"; claimed: boolean };
@@ -43,10 +46,12 @@ export function keysHtml(k: ShownKeys, mark: KeyMark | null): string | null {
 // shipped build). The machinery is deleted rather than repaired - a clipboard-read permission on a
 // wallet is a Chrome Web Store red flag disproportionate to a cosmetic label.
 export function resetRevealPanel() {
+  revealGen++;
   revealedKey = ""; revealedOld = ""; const o = $("reveal-out"); o.textContent = ""; o.className = "secret"; (o as HTMLElement).hidden = true; ($("reveal-note") as HTMLElement).hidden = true;
   ($("reveal-actions") as HTMLElement).hidden = true; ($("reveal-pw") as HTMLInputElement).value = "";
 }
 export function resetPhrasePanel() {
+  phraseGen++;
   revealedPhrase = ""; const o = $("phrase-out"); o.innerHTML = ""; o.classList.remove("shown"); o.classList.add("blur"); (o as HTMLElement).hidden = true;
   ($("phrase-actions") as HTMLElement).hidden = true; ($("phrase-pw") as HTMLInputElement).value = "";
 }
@@ -55,8 +60,11 @@ export function resetPhrasePanel() {
 $("btn-export").addEventListener("click", () => { openPanel("reveal-panel"); });
 $("btn-reveal-go").addEventListener("click", async () => {
   const pw = val("reveal-pw"); if (!pw) return msg("Enter your password.", "err");
+  const gen = revealGen, addr = curAddr;
   try {
-    const k: ShownKeys = await call("showKeys", pw, curAddr), out = $("reveal-out") as HTMLElement, html = keysHtml(k, markFor(curAddr));
+    const k: ShownKeys = await call("showKeys", pw, addr);
+    if (gen !== revealGen || addr !== curAddr || ($("reveal-panel") as HTMLElement).hidden) return; // MUTATE_REVEAL_AFTER_LOCK
+    const out = $("reveal-out") as HTMLElement, html = keysHtml(k, markFor(addr));
     revealedKey = k.now ?? k.old ?? k.saved[0] ?? ""; revealedOld = k.old ?? "";
     if (html === null) { out.className = "secret"; out.textContent = revealedKey; }
     else { out.className = "reveal-keys"; out.innerHTML = html; }
@@ -82,8 +90,11 @@ $("phrase-who").textContent = ENTRY.WHO_ASKS;
 $("btn-phrase").addEventListener("click", () => { openPanel("phrase-panel"); });
 $("btn-phrase-go").addEventListener("click", async () => {
   const pw = val("phrase-pw"); if (!pw) return msg("Enter your password.", "err");
+  const gen = phraseGen;
   try {
-    revealedPhrase = await call("exportMnemonic", pw);
+    const words: string = await call("exportMnemonic", pw);
+    if (gen !== phraseGen || ($("phrase-panel") as HTMLElement).hidden) return; // MUTATE_PHRASE_AFTER_LOCK
+    revealedPhrase = words;
     const out = $("phrase-out") as HTMLElement;
     out.innerHTML = seedGridHtml(revealedPhrase); out.classList.add("blur"); out.classList.remove("shown"); out.hidden = false;
     ($("phrase-actions") as HTMLElement).hidden = false; ($("phrase-pw") as HTMLInputElement).value = ""; msg("");

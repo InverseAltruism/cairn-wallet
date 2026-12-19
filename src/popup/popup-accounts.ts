@@ -216,6 +216,8 @@ $("btn-find-accts").addEventListener("click", async () => {
 // Import: every form of a private key, or words, through the one field (enterfield.ts; Wallet.enter), and the label for
 // the account a key adds. Words start the search for their accounts.
 $("imp-acct-field").innerHTML = enterFieldHtml("imp-acct");
+/** Wipes a key or words typed into the import field and not yet taken (the lock). */
+export function clearImportField(): void { for (const id of ["imp-acct-text", "imp-acct-addr"]) ($(id) as HTMLInputElement).value = ""; }
 $("imp-acct-who").textContent = ENTRY.WHO_ASKS;
 wireEnterField("imp-acct", call, { done: (r: EnterAnswer) => void imported(r) });
 async function imported(r: EnterAnswer): Promise<void> {

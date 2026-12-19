@@ -39,6 +39,11 @@ $("elsewhere-enter-open").textContent = lineOf("ELSEWHERE_ENTER");
 $("elsewhere-enter-field").innerHTML = `${enterFieldHtml("elsewhere-enter")}<p class="note">${escapeHtml(ENTRY.WHO_ASKS)}</p>`;
 $("elsewhere-enter-open").addEventListener("click", () => { ($("elsewhere-enter-open") as HTMLElement).hidden = true; ($("elsewhere-enter-field") as HTMLElement).hidden = false; });
 wireEnterField("elsewhere-enter", call, { done: (r) => { if (r.form === "words") void followSearch(true); else void render(); } });
+/** Wipes a key or words typed into the field and not yet taken, and folds it (the lock). */
+export function clearElsewhereField(): void {
+  for (const id of ["elsewhere-enter-text", "elsewhere-enter-addr"]) ($(id) as HTMLInputElement).value = "";
+  ($("elsewhere-enter-open") as HTMLElement).hidden = false; ($("elsewhere-enter-field") as HTMLElement).hidden = true;
+}
 /** Shows the field's button while an account is upgraded elsewhere; folds the field when none is. */
 function paintField(any: boolean): void {
   const box = $("elsewhere-enter-box") as HTMLElement;
