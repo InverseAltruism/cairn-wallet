@@ -15,7 +15,8 @@
 //       and one of older words, all upgraded, and each signs from H; the words are not asked for again; the search is
 //       remembered until it has finished, over a restart; a lock stops it.
 //   (7) older words entered into a wallet of other words: their accounts come as private keys with their origin kept, the
-//       wallet's own words stay, and the next new account is still theirs; entered twice nothing is there twice.
+//       wallet's own words stay, and the next new account is still theirs; entered twice nothing is there twice; an
+//       account with a new key alone gets its old key once the words make it by number.
 //   (8) one machine cannot hide an account: two machines naming one transaction differently keep both rows and leave the
 //       search open, whichever answers last; another key or no key named by one machine alone adds the account as not
 //       checked and leaves the search open, and the wallet's own headers check it; two machines that name no key for a
@@ -33,7 +34,7 @@
 //       their search open until one finished; a node on this computer: no request to Cairn's machines; reset ends the
 //       search and the next wallet sees nothing of it.
 // Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND -> 3;
-// MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY -> 8;
+// MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_OLD_KEY_BY_NUMBER -> 7; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY -> 8;
 // MUTATE_TIP_UNSYNCED (wallet.ts) -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED -> 11; MUTATE_RESTORE_NO_SEARCH
 // (wallet.ts), MUTATE_LIST_ENDS, MUTATE_STOPPED_DONE -> 12.
 // Run: npx tsx test/restore.test.mjs   (offline)
@@ -267,6 +268,9 @@ try {
     await w.enter(P12); await w.searches.settled();
     check("(7) entered twice, nothing is there twice", w.accounts().length === 4 && new Set(w.accounts().map((x) => x.addr)).size === 4);
     check("(7) words that were entered are not offered as the upgrade's", (await w.upgradeWords()).own === true && (await w.upgradeWords()).digest === digestOf(W24));
+    const third = num(W24, 3); await w.vault.addFound(digestOf(W24), { addr: third, index: null, key: null }); const was = w.vault.accts.find((x) => x.addr.toLowerCase() === third)?.privkey;
+    await w.vault.addFound(digestOf(W24), { addr: third, index: 3, key: null }); const now = w.vault.accts.find((x) => x.addr.toLowerCase() === third);
+    check(`(7) an account with a new key alone gets its old key once the words make it by number (${was === null}, ${now?.privkey === deriveAccount(W24, 3).privkey})`, was === null && now?.privkey === deriveAccount(W24, 3).privkey);
   }
   // (9) through the Wallet, (12)
   {

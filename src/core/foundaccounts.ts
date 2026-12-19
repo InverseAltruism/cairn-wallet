@@ -27,7 +27,7 @@ export function addFound(t: VaultTurns, digest: string, f: { addr: string; index
     if (!words) throw new Error("this wallet does not know these words");
     const p = now.keys.phrases[digest] ?? { words: normalizeMnemonic(words), made: false, at: Date.now(), mark: "unchecked" as const, next: own ? now.nextIndex : 0 };
     const had = now.accts.find((x) => x.addr.toLowerCase() === k), label = t.label(undefined, had?.label ?? `Account ${now.accts.length + 1}`);
-    const key = f.index === null || (had && had.privkey !== null) ? null : t.hdAcct(words, f.index, label);
+    const key = f.index === null || (had && had.privkey !== null) ? null : t.hdAcct(words, f.index, label); // MUTATE_OLD_KEY_BY_NUMBER
     if (key && key.addr.toLowerCase() !== k) throw new Error("these words do not open this account");
     const next = f.index === null ? 0 : f.index + 1, mark = own && f.key !== null && p.mark === "unchecked" && enoughWords(words) ? "checked" as const : p.mark; // MUTATE_PROVEN_WORDS
     const keys: WalletKeys = { ...now.keys, phrases: { ...now.keys.phrases, [digest]: { ...p, next: Math.max(p.next, next), mark } } };

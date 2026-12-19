@@ -11,8 +11,9 @@
 //   (4) old and new key together: one account with both. An old key entered for an account that came with its new key
 //       alone joins it and keeps its name; the other way round too; both keys for an account whose old key is here: the
 //       new one joins it; the same old key twice is refused as before.
-//   (5) showKeys: the password is asked; an account not upgraded; its record under way; in use; made by a key this wallet
-//       does not have, with every key that was entered for it; the key not read: the last one found, and that is said.
+//   (5) showKeys: the password is asked; an account not upgraded; its record under way; in use; the key the network names
+//       before the wallet's own record; one server alone naming a key this wallet does not make is not "elsewhere"; made
+//       by a key this wallet does not have, with every key that was entered for it; the key not read: the last one found.
 //   (6) a new key with its own new-form address (newkeys.ts newAddressOf, pinned to the node's tool in
 //       test/newaddress.test.mjs), which the network names no key for: kept and said to be a new-form address this version cannot send from; the account reads "unnamed" on the
 //       list, in Receive and in Reveal key, and a payment from it is refused KEY_NOT_NAMED with nothing sent. Paired:
@@ -121,6 +122,12 @@ try {
     check(`(5) its record under way (${during.state}), then in use (${after.state}): the same line, beside the old key`, during.state === "waiting" && during.now === line && after.state === "inUse" && after.now === line && after.old !== null);
     net.keyDown = true; w.keyStates.clear(); w.keyBinding = () => "unknown"; const dark = await w.showKeys(PW, me);
     check(`(5) its key not read now (${dark.state}): the one last found`, dark.state === "unread" && dark.now === line);
+    w.keyBinding = (a, rpc) => w.keyStates.binding(a, w.forkRules.view(rpc).k, rpc); net.keyDown = false;
+    const gen1 = commitmentOf(keyOfPhrase(W24, me, 1).publicKey), line1 = keyLine(seedOfWords(W24, { addr: me, generation: 1 }), me);
+    net.key = { [me]: gen1 }; await w.upgradeState(me, true); w.upgrades.recordOf = (a) => (a === me ? { commitment: mine, txid: h32(9) } : null); const named = await w.showKeys(PW, me); w.upgrades.recordOf = record;
+    check(`(5) the network names another key of this wallet than its own record: that one is in use (${named.state})`, named.state === "inUse" && named.now === line1);
+    net.key = { [me]: "0x" + "0c".repeat(32) }; net.one = true; w.keyStates.clear(); await w.upgradeState(me, true); const one = await w.showKeys(PW, me); net.one = false; net.key = { [me]: mine }; await w.upgradeState(me, true);
+    check(`(5) one server alone names a key this wallet does not make: not "elsewhere" (${one.state})`, one.state !== "elsewhere");
     const e = await rig({ key: { [A]: of(W24, B) } }); await e.enter(keyLine(S, A), { anyway: true }); await e.enter(keyLine("ab".repeat(48), A), { anyway: true }); const other = await e.w.showKeys(PW, A);
     check(`(5) a key this wallet does not make (${other.state}): none is called in use, both entered ones are shown`, other.state === "elsewhere" && other.now === null && other.saved.join() === [keyLine(S, A), keyLine("ab".repeat(48), A)].join());
   }
