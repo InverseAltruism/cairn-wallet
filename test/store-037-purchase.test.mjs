@@ -29,7 +29,8 @@ Date.now = () => F.ts + 5 * 60_000;
 
 const w = new Wallet(store, null);
 const opened = await w.unlock(F.password).then((r) => r, (e) => ({ error: String(e?.message ?? e) }));
-const accounts = w.accounts().map((a) => ({ addr: a.addr, label: a.label, imported: !!a.imported }));
+// An imported account is one whose old key is held as a key, not made from the phrase (accountkind.ts Holding).
+const accounts = w.accounts().map((a) => ({ addr: a.addr, label: a.label, imported: a.holds.old === "key" }));
 const want = F.accounts.map((a) => ({ addr: a.addr, label: a.label, imported: !!a.imported }));
 check(`(1) it opens with the 0.3.7 password (${opened.addr ?? opened.error}) and keeps every account: ${accounts.map((a) => `${a.label}${a.imported ? " (imported)" : ""}`).join(", ")}`, opened.addr === F.accounts[0].addr && JSON.stringify(accounts) === JSON.stringify(want));
 const words = await w.exportMnemonic(F.password);
