@@ -49,6 +49,8 @@ export class NewKeyFinder {
   private readonly ofSecret = new Map<string, string>();
   // What made a fingerprint, as `made`; a fact, so it is kept for good.
   private readonly madeBy = new Map<string, MadeFrom>();
+  // The search `holds` runs for an address and fingerprint, shared by the callers that ask while it runs.
+  private readonly asking = new Map<string, Promise<boolean | undefined>>();
   /** `held`: asked before each try, null while the wallet is locked. `found`: a phrase's key matched for the first time.
    *  `keyOf`: keyOfPhrase, which a test replaces with keys made before (test/helpers/upgrade-keys.mjs). */
   constructor(private readonly held: (addr: string) => HeldForKeys | null, private readonly found: (commitment: string, from: MadeFrom) => void, private readonly keyOf: typeof keyOfPhrase = keyOfPhrase) {}
@@ -101,11 +103,24 @@ export class NewKeyFinder {
     const have = this.held(addr.toLowerCase()), by = have && this.source(have, addr, commitment.toLowerCase());
     return by ? ("saved" in by ? "key" : { phrase: by.from.phrase }) : null;
   }
-  /** Whether this wallet makes it; undefined when it cannot tell now. What made it before is not tried again. */
+  /** Whether this wallet makes it; undefined when it cannot tell now. What made it before is not tried again. Callers
+   *  that ask at once about one key of one address share one search; one whose own signal still holds, told "cannot
+   *  tell" because the search ended with another caller's signal, searches again on its own. */
   async holds(addr: string, commitment: string, signal?: AbortSignal): Promise<boolean | undefined> {
-    const have = this.held(addr.toLowerCase()), want = commitment.toLowerCase();
+    const a = addr.toLowerCase(), have = this.held(a), want = commitment.toLowerCase();
     if (!have) return undefined;
-    if (this.source(have, addr, want)) return true;
+    if (this.source(have, a, want)) return true;
+    const id = `${a} ${want}`;
+    let run = this.asking.get(id);
+    if (!run) { // MUTATE_HOLDS_UNSHARED
+      run = this.search(a, want, signal).finally(() => { if (this.asking.get(id) === run) this.asking.delete(id); });
+      this.asking.set(id, run);
+      return run;
+    }
+    const got = await run;
+    return got === undefined && !signal?.aborted && this.held(a) ? this.search(a, want, signal) : got;
+  }
+  private async search(addr: string, commitment: string, signal?: AbortSignal): Promise<boolean | undefined> {
     const key = await this.find(addr, commitment, signal);
     if (typeof key === "string") return key === "stopped" ? undefined : false;
     key.secretKey.fill(0);
