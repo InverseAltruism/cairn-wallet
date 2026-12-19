@@ -3,7 +3,7 @@
 // script. dApp WRITE/identity requests require the wallet to be unlocked AND an
 // explicit user approval via the popup (pending-request queue).
 import { Wallet, AUTO_LOCK_MS } from "./core/wallet.js";
-import { runPopupMethod, type PopupContext, type PopupHost } from "./popup-methods.js";
+import { POPUP_READS, runPopupMethod, type PopupContext, type PopupHost } from "./popup-methods.js";
 import { chromeStore, chromeSessionStore } from "./core/storage.js";
 import { PortRegistry } from "./core/events.js";
 import { APPROVE_REARM, APPROVE_WINDOW } from "./approve-window.js";
@@ -400,7 +400,7 @@ const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd"
 // defeating the 15-min idle lock (WL-1/R19). Genuine user actions (unlock/send/propose/…)
 // still touch(). The DENY-list is intentionally conservative; anything NOT listed here
 // (i.e. any write/sign/settings method) keeps extending the unlock as before.
-const READ_ONLY_METHODS = new Set(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere"]);
+const READ_ONLY_METHODS = POPUP_READS;
 
 // dApp request → queue for approval and pop a MetaMask-style approval window.
 let approveWinId: number | null = null; // track the approval popup so we can raise it for queued requests
