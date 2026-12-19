@@ -13,7 +13,8 @@
 //       wallet's account whose key the network names and the wallet makes is read afresh, and confirmed with the ring.
 //   (5) a popup open of a wallet of ten accounts, each of which can pay: no request names an account other than the open
 //       one, the card asks nothing, and the open makes as many requests as one of a wallet of one account; the card names
-//       the open account, then each one opened since, and every account once the page read them all. What the card saw
+//       the open account, then each one opened since, and every account once the page read them all, but one upgraded
+//       since. What the card saw
 //       is a hint: an account it was told could pay that cannot is refused by the run and shown short by the page.
 // Mutations (each red): MUTATE_RING_NOT_CONFIRMED -> 1; MUTATE_OFFER_EARLY -> 2; MUTATE_REMOVE_UNDER_WAY -> 3;
 // MUTATE_CARD_RECORD -> 2; the fresh read of an account named ours dropped from accountMarks -> 4.
@@ -142,8 +143,11 @@ try {
     check(`(5) another account opened: it is named beside the first, and only it is asked for (${later.o.payable.length}; ${later.named.length})`, later.o.payable.join() === [all[0], all[3]].join() && later.named.join() === all[3]);
     await b.upgradeRows();
     check("(5) the page read every account: the card names all ten", (await open(b)).o.payable.length === 10);
+    const { digest } = await b.upgradeWords(); await b.checkWords(digest, ten);
+    const sent7 = await b.upgradeAccount(all[7], clickOf(b, digest, [all[7]])), after7 = await open(b);
+    check(`(5) an account not open, upgraded from the page: no longer named (${sent7.ok ? "sent" : sent7.code}; ${after7.o.payable.length})`, sent7.ok === true && after7.o.payable.length === 9 && !after7.o.payable.includes(all[7]));
     c[all[5]] = [mkCoin(20_000, 30, {}, all[5])];
-    const seen = await b.store.get(UPGRADE_SEEN_KEY), { digest } = await b.upgradeWords(); await b.checkWords(digest, ten);
+    const seen = await b.store.get(UPGRADE_SEEN_KEY);
     const run = await b.upgradeAccount(all[5], clickOf(b, digest, [all[5]])), row = (await b.upgradeRows()).rows.find((r) => r.addr.toLowerCase() === all[5]);
     check(`(5) a hint that an account can pay is not what the run or the page go by: refused (${run.code}), shown short (${row?.why})`, seen[all[5]] === true && run.ok === false && run.code === "INSUFFICIENT" && row?.why === "poor");
   }
