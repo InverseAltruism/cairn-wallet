@@ -2,11 +2,14 @@
 //   (1) "Not upgraded" for an account that is not upgraded once the next block is at H or above by the wallet's own
 //       headers; before that, or with H or the headers not known, no word; the other states keep theirs.
 //   (2) through the real Wallet: an old account reads "Not upgraded" with the headers at H, none below it.
-// Mutations (each red): MUTATE_OLD_WORD (no word for an old account) -> 1, 2.
+//   (3) the one time for the old words: an upgrade under way or confirmed keeps them, with how deep its record lies by
+//       the wallet's own headers, until it lies OLD_WORDS_DEPTH (720) deep; then nothing is to be kept. Not known
+//       without headers. An account that is not upgraded keeps nothing of this kind.
+// Mutations (each red): MUTATE_OLD_WORD (no word for an old account) -> 1, 2; MUTATE_KEEP_DEPTH (kept at any depth) -> 3.
 // Run: npx tsx test/account-marks.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
-import { markOf } from "../src/core/upgradelist.ts";
+import { markOf, OLD_WORDS_DEPTH } from "../src/core/upgradelist.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -22,6 +25,16 @@ const word = (s, at) => markOf(A, s, at).word;
   check("(1) honest: below H, with H not named, with no headers, or not asked: no word", word({ state: "old" }, { tip: H - 2, h: H }) === null && word({ state: "old" }, { tip: H, h: null }) === null && word({ state: "old" }, { tip: null, h: H }) === null && word({ state: "old" }) === null);
   const at = { tip: H + 50, h: H };
   check("(1) the other states keep their words", word({ state: "upgrading" }, at) === "upgrading" && word({ state: "confirmed", height: H + 1 }, at) === "confirmed" && ["newOnly", "other", "elsewhere", "claimed", "unnamed"].every((s) => word({ state: s }, at) === null) && word({ state: "unread", why: "no-answer" }, at) === null);
+}
+// (3)
+{
+  const keep = (s, at) => JSON.stringify(markOf(A, s, at).keep), c = { state: "confirmed", height: H + 1 };
+  check(`(3) the day is ${OLD_WORDS_DEPTH} blocks`, OLD_WORDS_DEPTH === 720);
+  check("(3) under way: kept, depth not known", keep({ state: "upgrading" }, { tip: H + 50, h: H }) === '{"depth":null}');
+  check("(3) confirmed 6 deep: kept, 6 deep; 719 deep: kept", keep(c, { tip: H + 6, h: H }) === '{"depth":6}' && keep(c, { tip: H + 719, h: H }) === '{"depth":719}');
+  check("(3) 720 deep: nothing to keep any more", keep(c, { tip: H + 720, h: H }) === "null" && keep(c, { tip: H + 9000, h: H }) === "null");
+  check("(3) no headers: kept, depth not known", keep(c, { tip: null, h: H }) === '{"depth":null}' && keep(c) === '{"depth":null}');
+  check("(3) honest: an account that is not upgraded, or upgraded elsewhere, keeps nothing of this kind", keep({ state: "old" }, { tip: H + 5, h: H }) === "null" && keep({ state: "elsewhere" }, { tip: H + 5, h: H }) === "null");
 }
 // (2)
 const origFetch = globalThis.fetch, json = (b, status = 200) => new Response(JSON.stringify(b), { status });

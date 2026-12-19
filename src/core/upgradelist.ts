@@ -73,15 +73,23 @@ export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWor
  *  `pq`, the ring round its picture and "Post-quantum", for a confirmed upgrade alone: the network's bound key at depth,
  *  proven by the wallet's own headers (accountkind.ts). A key this wallet holds is the address's only once the network
  *  names it there, so a waiting record, a key the list names but not yet confirmed, and an account with a new key only
- *  that the network names no key for get no ring. */
-export interface AccountMark { addr: string; word: "upgrading" | "confirmed" | "old" | null; pq: boolean }
+ *  that the network names no key for get no ring. `keep`: the account's upgrade is under way or lies less than
+ *  OLD_WORDS_DEPTH deep, so its old words or old private key are still needed; `depth`, how deep its record lies by the
+ *  wallet's own headers, null while that is not known (under way, or no headers). Null when nothing old is to be kept. */
+export interface AccountMark { addr: string; word: "upgrading" | "confirmed" | "old" | null; pq: boolean; keep: { depth: number | null } | null }
+/** How deep an upgrade lies before the old words and the old private key of its account may go: a day of blocks. A record
+ *  that deep is not taken back (design section 5), whatever "Confirmed" says. */
+export const OLD_WORDS_DEPTH = 720;
 /** `at`: the tip of the wallet's verified headers and H, null where not known; without it no account reads "old". */
 export function markOf(addr: string, s: AccountKind, at?: { tip: number | null; h: number | null }): AccountMark {
   switch (s.state) {
-    case "upgrading": return { addr, word: "upgrading", pq: false };
-    case "confirmed": return { addr, word: "confirmed", pq: true }; // MUTATE_RING_NOT_CONFIRMED
-    case "old": case "again": return { addr, word: at && at.h !== null && at.tip !== null && at.tip + 1 >= at.h ? "old" : null, pq: false }; // MUTATE_OLD_WORD
-    case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false };
+    case "upgrading": return { addr, word: "upgrading", pq: false, keep: { depth: null } };
+    case "confirmed": {
+      const depth = at?.tip != null ? Math.max(0, at.tip - s.height + 1) : null;
+      return { addr, word: "confirmed", pq: true, keep: depth !== null && depth >= OLD_WORDS_DEPTH ? null : { depth } }; // MUTATE_RING_NOT_CONFIRMED MUTATE_KEEP_DEPTH
+    }
+    case "old": case "again": return { addr, word: at && at.h !== null && at.tip !== null && at.tip + 1 >= at.h ? "old" : null, pq: false, keep: null }; // MUTATE_OLD_WORD
+    case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false, keep: null };
     default: return noSuchCase(s);
   }
 }
