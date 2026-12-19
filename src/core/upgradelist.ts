@@ -68,17 +68,20 @@ export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWor
   });
 }
 
-/** What the account list shows of an account: `word`, its upgrade under way or confirmed (none for an old account), and
+/** What the account list shows of an account: `word`, its upgrade under way or confirmed, or "old" for an account that
+ *  is not upgraded once the network's switch is on (the next block at H or above, by the wallet's own headers), and
  *  `pq`, the ring round its picture and "Post-quantum", for a confirmed upgrade alone: the network's bound key at depth,
  *  proven by the wallet's own headers (accountkind.ts). A key this wallet holds is the address's only once the network
  *  names it there, so a waiting record, a key the list names but not yet confirmed, and an account with a new key only
  *  that the network names no key for get no ring. */
-export interface AccountMark { addr: string; word: "upgrading" | "confirmed" | null; pq: boolean }
-export function markOf(addr: string, s: AccountKind): AccountMark {
+export interface AccountMark { addr: string; word: "upgrading" | "confirmed" | "old" | null; pq: boolean }
+/** `at`: the tip of the wallet's verified headers and H, null where not known; without it no account reads "old". */
+export function markOf(addr: string, s: AccountKind, at?: { tip: number | null; h: number | null }): AccountMark {
   switch (s.state) {
     case "upgrading": return { addr, word: "upgrading", pq: false };
     case "confirmed": return { addr, word: "confirmed", pq: true }; // MUTATE_RING_NOT_CONFIRMED
-    case "old": case "again": case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false };
+    case "old": case "again": return { addr, word: at && at.h !== null && at.tip !== null && at.tip + 1 >= at.h ? "old" : null, pq: false }; // MUTATE_OLD_WORD
+    case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false };
     default: return noSuchCase(s);
   }
 }

@@ -674,17 +674,18 @@ export class Wallet {
       return { each, total: each.reduce((n, x) => n + x.fee, 0) };
     } finally { key.fill(0); }
   }
-  /** What the account list shows of each account (upgradelist.ts markOf). `fresh`: the key is read now of an account
+  /** What the account list shows of each account (upgradelist.ts markOf), "Not upgraded" from H by the wallet's own
+   *  headers. `fresh`: the key is read now of an account
    *  whose record this wallet has not seen confirmed, or whose new key the network names (keyrecordlist.ts ours) and this
    *  wallet has not yet seen confirmed, so that it can become confirmed; else, and for every other account, what is
    *  known counts. */
   async accountMarks(fresh: unknown = false): Promise<AccountMark[]> {
     if (fresh === true) await this.keyRecordsRun;
-    const accts = this.vault.accounts(), k = this.forkRules.view(this.rpc).k;
+    const accts = this.vault.accounts(), { k, h } = this.forkRules.view(this.rpc), tip = this.spvBuilt()?.heldTip?.() ?? null;
     return Promise.all(accts.map(async (a) => {
       const mine = this.keyRecords.verdict(a.addr, k)?.own === true, again = fresh === true && (this.upgrades.underWay(a.addr) || (mine && this.upgrades.commitmentOf(a.addr) === null));
       const s: AccountKind = await this.upgradeState(a.addr, again).catch((e: unknown) => { console.warn("[wallet] an account's upgrade not read:", e); return { state: "unread", why: "no-answer" } as const; });
-      return markOf(a.addr, s);
+      return markOf(a.addr, s, { tip, h });
     }));
   }
   /** What opens each account, and the words this wallet knows, for the page that says what to keep. */

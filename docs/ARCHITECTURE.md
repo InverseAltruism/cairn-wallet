@@ -889,7 +889,8 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   keeps the accounts that could pay then in this browser's localStorage, as the theme is kept, and the card stays folded,
   however long, until an account it did not see can pay; an account that is upgraded no longer pays, so it never brings
   the card back. The row in Settings stays. The
-  marks of the account list (`Wallet.accountMarks`, `upgradelist.ts` `markOf`): "Upgrading" and "Confirmed", and the
+  marks of the account list (`Wallet.accountMarks`, `upgradelist.ts` `markOf`): "Upgrading" and "Confirmed", from H
+  (the next block at H or above by the wallet's own headers) "old" for an account that is not upgraded, and the
   ring round the picture with "Post-quantum" for a confirmed upgrade alone; an account with a new key only (the vault's
   flag, read from no network) has no mark. An account whose key the network names (`keyrecordlist.ts` `ours`) is read
   afresh so that it can become confirmed. An account whose record the wallet sent and has not seen confirmed is removed
