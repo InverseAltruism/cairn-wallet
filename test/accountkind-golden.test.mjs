@@ -14,6 +14,9 @@
 //     line "upgraded somewhere else" and Reveal key's "upgraded in another wallet". Now: as the signer and the list
 //     already read it, not checked ("unread", or "waiting" with this wallet's record): only two machines, or a node on
 //     this computer, make it "elsewhere".
+// Two columns beside the callers' answers: `opens`, what opens the account (Wallet.opensWhat), may differ only in its state
+// word, or turn to "nothing" where the account now reads "elsewhere"; `kept`, the record the upgrade's store holds after
+// the account's state was read, never differs (the old column of both is 6ce6760's as well).
 // Mutations (each red): a caller that decides on its own again, e.g. the signer's KEY_UNREAD for an account with a new key
 // only (MUTATE_KIND_UNNAMED), "elsewhere" on one machine (MUTATE_KIND_ELSEWHERE_ONE), the kept confirmation standing
 // (MUTATE_KIND_KEPT_CONFIRMED).
@@ -24,13 +27,16 @@ import { FIXTURE, answers, goldenWallet, rows } from "./helpers/kind-golden.mjs"
 
 const { check, done } = checker("the kind's golden table: every caller answers the table, and the old answers differ only where listed:");
 const table = JSON.parse(readFileSync(FIXTURE, "utf8")).rows, byId = new Map(table.map((r) => [r.id, r]));
-const CALLERS = ["sign", "signBare", "state", "run", "list", "mark", "why", "watch", "keys"];
+const CALLERS = ["sign", "signBare", "state", "run", "list", "mark", "why", "watch", "keys", "opens", "kept"];
 
-/** The listed disagreement a difference of `caller` in row `r` belongs to, null for none. */
-function classOf(r, caller) {
+/** The listed disagreement a difference of `caller` in row `r`, `was` against `now`, belongs to, null for none. */
+function classOf(r, caller, was, now) {
+  if (caller === "kept") return null;
+  const what = (x) => x.slice(x.indexOf(" ") + 1);
+  if (caller === "opens" && what(was) !== what(now) && now !== "elsewhere nothing") return null;
   if ((caller === "keys" || caller === "watch") && (r.named === "other-one" || r.named === "disputed")) return "one";
   if (!r.old) return r.named === "unbound" ? "fifth" : "flag";
-  if (r.named === "other-one" && (r.own === "mined" || r.own === "mined-other") && ["state", "list", "run", "mark", "why"].includes(caller)) return "kept";
+  if (r.named === "other-one" && (r.own === "mined" || r.own === "mined-other") && ["state", "list", "run", "mark", "why", "opens"].includes(caller)) return "kept";
   return null;
 }
 
@@ -43,7 +49,7 @@ for (const r of all) {
   for (const c of CALLERS) {
     if (live[c] !== want.new[c]) wrongNew.push(`${r.id} ${c}: ${live[c]} against ${want.new[c]}`);
     if (want.old[c] === want.new[c]) continue;
-    const cls = classOf(r, c);
+    const cls = classOf(r, c, want.old[c], want.new[c]);
     (cls ? listed[cls] : unlisted).push(`${r.id} ${c}: old ${want.old[c]} | new ${want.new[c]}`);
   }
 }

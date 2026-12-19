@@ -1,10 +1,13 @@
 // The golden table of an account's kind (src/core/accountkind.ts): a table of inputs, and what each caller that decides
 // an account's kind answers for every row, run through the real callers: the signer (signer.ts accountSpender), the
 // upgrade's state and run (upgrade.ts Upgrades), the account list and the page's row (Wallet.upgradeState, upgradelist.ts
-// markOf and rowOf), the accounts upgraded elsewhere (Wallet.keysElsewhere) and Reveal key (Wallet.showKeys).
+// markOf and rowOf), the accounts upgraded elsewhere (Wallet.keysElsewhere), Reveal key (Wallet.showKeys) and what opens
+// the account (Wallet.opensWhat); and `kept`, the record the upgrade's store holds for the account after its state was
+// read (upgrade.ts keeps a confirmation there), so that a write that changes is seen as well as an answer.
 // test/accountkind-golden.test.mjs compares the answers with test/fixtures/account-kind-golden.json; this file with
 // `--write` writes that fixture's `new` column from the callers as they stand and keeps its `old` column, what they
-// answered before they read the kind (cairn-wallet 6ce6760).
+// answered before they read the kind (cairn-wallet 6ce6760). The old `opens` and `kept` were made by this file run in a
+// copy of 6ce6760, with the key state's `binding` named `signWith` as it was there.
 import { readFileSync, writeFileSync } from "node:fs";
 import { PHRASE } from "./signrig.mjs";
 import { Wallet } from "../../src/core/wallet.ts";
@@ -109,11 +112,19 @@ async function upgrades(r) {
   };
   const u = new Upgrades(io);
   await u.load();
-  const state = stateText(await u.state(addr));
+  const state = stateText(await u.state(addr)), after = (await store.get(UPGRADES_KEY))?.[addr];
   await u.load();
   const run = await u.run({ addr, spender: null, histKey: "h" }, { digest: "d", fee: 1e9 });
-  return { state, run: run.code === "UPGRADE_WORDS" ? "go" : run.code };
+  return { state, run: run.code === "UPGRADE_WORDS" ? "go" : run.code, kept: keptText(after) };
 }
+/** The upgrade's stored record of an account: its key, its txid and whether it is kept confirmed, at which height. */
+const keptText = (e) => (e ? `${e.commitment.slice(0, 6)} ${e.txid.slice(0, 6)} ${e.mined === undefined ? "sent" : `mined ${e.mined}`}` : "-");
+/** One row of the page of what opens what: by words (the wallet's own, or "d", those the row's key is made from), by a
+ *  private key, or by nothing; `until`, what opens it until its upgrade is confirmed. */
+const opensText = (w, o) => {
+  const one = (x) => (x.by === "words" ? `words ${x.digest === w.vault.digest ? "own" : x.digest}` : x.by);
+  return o ? `${o.state} ${one(o.opens)}${o.until ? ` until ${one(o.until)}` : ""}` : "none";
+};
 
 /** One wallet of PHRASE with an account of its old key and one with a new key only, whose readings each row sets. */
 export async function goldenWallet() {
@@ -143,7 +154,8 @@ async function wallet(w, r) {
   const watch = away.accounts.some((a) => a.addr.toLowerCase() === addr.toLowerCase()) ? "elsewhere" : (away.unnamed ?? []).some((a) => a.toLowerCase() === addr.toLowerCase()) ? "unnamed" : "";
   // Reveal key asks the password of an unlocked wallet: a locked one is no row of it.
   const k = r.named === "locked" ? { state: "n/a", now: null } : await w.showKeys(PW, addr);
-  return { list: stateText(list), mark: `${mark.word ?? "-"}${mark.pq ? " ring" : ""}`, why: row.why ?? "-", watch, keys: `${k.state}${k.now ? ` ${k.now}` : ""}` };
+  const opens = (await w.opensWhat()).rows.find((x) => x.addr.toLowerCase() === addr.toLowerCase());
+  return { list: stateText(list), mark: `${mark.word ?? "-"}${mark.pq ? " ring" : ""}`, why: row.why ?? "-", watch, keys: `${k.state}${k.now ? ` ${k.now}` : ""}`, opens: opensText(w, opens) };
 }
 
 /** What every caller answers for `r`. */
