@@ -62,22 +62,26 @@
 // first wait (25); the retry offered below K (26); changed()'s held-tip clause dropped (27); the pending check
 // dropped from decide (28); the closed window decided after the key read (29). Every row of decide's inputs:
 // test/binding-table.test.mjs.
+// Every case but (2) and (3) takes its keys' commitments from test/helpers/binding-made.mjs, made before and checked
+// against the code by test/binding-commitments.test.mjs; (2) and (3) make them as the wallet does, makeKey's checks
+// included.
 // Run: npx tsx test/binding.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
-import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
+import { bytesToHex } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
+import { commitmentOf, make } from "./helpers/binding-made.mjs";
 import { BINDINGS_KEY } from "../src/core/binding.ts";
 import { KEY_STATES_KEY } from "../src/core/keystate.ts";
 import { derivationHolds } from "../src/core/keyrecord.ts";
-import { deriveAccount, seedOf } from "../src/core/account.ts";
+import { deriveAccount } from "../src/core/account.ts";
 import { A1 } from "../src/core/sources.ts";
-import { deriveKey, KIND_ADDRESS, KIND_NEW_ADDRESS } from "../src/vendor/csd-slh.js";
-import { keyCommitment, epochOf } from "../src/vendor/cairnx-spv.js";
+import { KIND_NEW_ADDRESS } from "../src/vendor/csd-slh.js";
+import { epochOf } from "../src/vendor/cairnx-spv.js";
 
 const { check, done } = checker("the wallet's own key record: offered from a verified K, kept, read back, made again when it expired:");
 // The heights of this release: csd-tx signs a key record for no other K (keyRecordTiming).
@@ -85,8 +89,6 @@ const H = RELEASE_H, K = RELEASE_K, PW = "super-secret-pw";
 // A coin of the account the rig restores (a key record spends only the account's own coins).
 const ME = deriveAccount(PHRASE, 0).addr.toLowerCase();
 const coin = (value, vout) => mkCoin(value, vout, {}, ME);
-const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
-const commitmentOf = (addr, kind = KIND_ADDRESS) => keyCommitment(hex(deriveKey(seedOf(PHRASE), kind === KIND_ADDRESS ? { kind, address: hexToBytes(addr.slice(2)), generation: 0 } : { kind, index: 0 }).publicKey)).toLowerCase();
 // A submitted body in the node's form, read back as hex: the Propose's fields, each input's outpoint, each output.
 const hx = (a) => "0x" + bytesToHex(Uint8Array.from(a));
 const bodyOf = (s) => {
@@ -98,7 +100,9 @@ const bodyOf = (s) => {
 /** A wallet of PHRASE whose release names H and K. `st` is the network as the stubs serve it: the tip, the verified
  *  tip, the node's key (null, or { commitment, txid, height }), its waiting record, whether `/key` answers and the tip
  *  it gives (`keyTip`, else the tip). */
-async function rig(st, { pair = { h: H, k: K }, store = memoryStore(), coins = [coin(3e8, 7), coin(2e8, 8)] } = {}) {
+/** `made`: the wallet's keys are the ones made before (test/helpers/binding-made.mjs); false: made now by makeKey, its
+ *  checks included, as the wallet makes them. */
+async function rig(st, { pair = { h: H, k: K }, store = memoryStore(), coins = [coin(3e8, 7), coin(2e8, 8)], made = true } = {}) {
   const s = stub(coins, { get height() { return st.tip; } });
   const keyReads = [];
   globalThis.fetch = async (url, init) => {
@@ -115,6 +119,7 @@ async function rig(st, { pair = { h: H, k: K }, store = memoryStore(), coins = [
   const w = new Wallet(store);
   w.forkRules = new ForkRules(store, { release: pair });
   w.nameSpvForTest = { heldTip: () => st.verified };
+  if (made) w.bindings.make = make;
   return { w, s, keyReads, store, coins };
 }
 /** What a popup open does before it draws the new key's lines (popup-render.ts): the prewarm (syncSpv, which reads the
@@ -153,7 +158,7 @@ try {
   // (2) and (3)
   {
     const st = { tip: K + 10, verified: K + 10, key: () => null };
-    const { w, s, addr, store } = await restored(st);
+    const { w, s, addr, store } = await restored(st, { made: false });
     const view = await w.bindingView();
     check(`(2) the view offers a new key at a verified K (${view.state}, fee ${view.fee}, least ${view.least})`, view.state === "offer" && view.fee === 25_000_000 && view.least === 1 && view.h === H && view.k === K);
     const c = await w.keyRecord(addr, {}, false);
