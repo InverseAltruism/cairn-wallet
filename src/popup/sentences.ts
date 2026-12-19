@@ -183,11 +183,147 @@ export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknow
  *  machine code's shape, never a server's text. */
 export function sentenceOf(key: SentenceKey, code?: unknown, vars: Vars = {}): Sentence {
   const s: Sentence = SENTENCES[key];
-  const fill = (t: string) => t.replace(/\{(amount|cap|name|pct|blocks|host|day|height|fee|least|key)\}/g, (_m, k: keyof Vars) => vars[k] ?? "?");
+  const fill = (t: string) => fillParts(t, vars);
   const details = fill(s.details);
   return { ...s, text: fill(s.text), details: typeof code === "string" && CODE_SHAPE.test(code) ? `${details} (${code})` : details };
 }
 const CODE_SHAPE = /^[A-Z][A-Z0-9_]{0,47}$/;
+/** A line's variable parts `{name}` filled from `vars`; a part `vars` lacks reads "?". */
+const fillParts = (t: string, vars: Readonly<Record<string, string | undefined>>): string => t.replace(/\{([a-z]+)\}/g, (_m, k: string) => vars[k] ?? "?");
+
+// The upgrade of accounts (cairn docs/Plans/97-evidence/upgrade-design.md, sections 4, 5 and 7): the card on the main
+// screen and the row in Settings, the upgrade's page (upgrade-view.ts), the account list and Reveal key. Drafts for the
+// owner's signature, held to the copy rule (test/sentences-copy.test.mjs). The caller fills the parts: `{n}`, `{i}` and
+// `{count}` numbers, `{fee}`, `{total}`, `{least}` and `{has}` amounts as "0.001 CSD", `{list}` places as "5 and 6",
+// `{first}` and `{last}` words, `{name}` an account's label.
+export const UPGRADE = {
+  CARD_ONE: "Upgrade this account to a post-quantum key. Address, coins, tokens and names stay the same.",
+  CARD_MANY: "Upgrade your accounts to post-quantum keys. Addresses, coins, tokens and names stay the same.",
+  CARD_GO: "Upgrade",
+  CARD_LATER: "Later",
+  SETTINGS_GROUP: "Post-quantum keys",
+  SETTINGS_ROW: "Upgrade your accounts",
+  SETTINGS_OPENS: "What opens your accounts",
+  // 1. the accounts
+  ACCOUNTS_TITLE: "Choose your accounts",
+  ACCOUNTS_LEAD: "Each account gets a new, post-quantum key. Addresses, coins, tokens and names stay the same.",
+  ACCOUNTS_LINE: "After the upgrade, the words or the private key you have today can no longer move coins from that account. This can't be undone.",
+  ACCOUNTS_UNTICK: "Does a program or another wallet also use one of these keys? Untick that account first.",
+  ACCOUNTS_NONE_READY: "No account can be upgraded now.",
+  SUM_NONE: "No account is chosen.",
+  SUM_ONE: "About {fee}, paid from that account.",
+  SUM_MANY: "About {fee} for each account, paid from that account. {n} accounts, about {total} together.",
+  WHY_POOR: "Needs {least}. It has {has}.",
+  WHY_REWARD: "Its mined reward can't be spent yet. Try again in a few hours.",
+  WHY_UNREAD: "Could not be checked now.",
+  WHY_EARLY: "Not possible yet: the wallet is still reading the network, or the network's upgrade has not come.",
+  WHY_WAITING: "Its upgrade is under way.",
+  WHY_DONE: "Upgraded already.",
+  WHY_ELSEWHERE: "Upgraded in another wallet. Enter its words or its private key to use it here.",
+  WHY_OTHER: "An upgrade from another wallet is waiting for it.",
+  WHY_NEW_ONLY: "Has a new key already.",
+  CHECK_AGAIN: "Check again",
+  CONTINUE: "Continue",
+  // 2. the words
+  WORDS_TITLE: "Save these 24 words",
+  WORDS_LEAD: "After the upgrade, these words open all the accounts you upgrade.",
+  WORDS_NOBODY: "Nobody from Cairn will ever ask for these words.",
+  WORDS_KEEP: "Keep them where you keep your passwords, or on paper. Anyone who has them has your accounts.",
+  OWN_TITLE: "Your 24 words",
+  OWN_LINE: "These are already your wallet's words.",
+  OWN_SHOW: "Show the words",
+  COPY: "Copy",
+  COPIED: "Copied",
+  COPY_FAILED: "Could not copy",
+  SAVED: "I saved them",
+  BACK: "Back",
+  // 3. the copy
+  ENTER_TITLE: "Enter your 24 words",
+  ENTER_LEAD: "Open the place where you saved them and paste them from there. This makes sure that your copy is complete.",
+  ENTER_PLACEHOLDER: "All 24 words, in order",
+  SHOW_AGAIN: "Show the words again",
+  EXACT_ONE: "1 account, {total}, paid from that account. Nothing has been sent yet.",
+  EXACT_MANY: "{n} accounts, {total} together, each paid from its own account. Nothing has been sent yet.",
+  LEFT_KEY: "Not upgraded: keep its private key.",
+  LEFT_WORDS: "Not upgraded: keep your old words.",
+  GO_ONE: "Upgrade 1 account",
+  GO_MANY: "Upgrade {n} accounts",
+  WRONG_ALL: "These are not the words the wallet showed you. Nothing was sent.",
+  WRONG_ONE: "Word {list} is not the same as in the wallet. Nothing was sent.",
+  WRONG_MANY: "Words {list} are not the same as in the wallet. Nothing was sent.",
+  // 4. the run
+  RUN_TITLE: "Upgrading",
+  RUN_ONE: "Upgrading. Keep this page open.",
+  RUN_MANY: "Upgrading {i} of {n}. Keep this page open.",
+  RUN_GOING: "Upgrading",
+  RUN_SENT: "Sent",
+  RUN_UNCLEAR: "Perhaps sent. The wallet looks for it.",
+  RUN_POOR: "Needs {least} it can spend now.",
+  RUN_ELSEWHERE: "Upgraded, or being upgraded, in another wallet.",
+  RUN_PRICE: "The network asks for a higher fee now.",
+  RUN_LOCKED: "The wallet was locked.",
+  RUN_NOT_KEPT: "This computer could not save it. Nothing was sent.",
+  RUN_NOT_SENT: "Not sent. Nothing has changed for this account.",
+  // the end
+  END_ONE: "1 upgrade sent",
+  END_MANY: "{n} upgrades sent",
+  END_NONE: "Nothing was upgraded",
+  END_LEAD: "They are usually confirmed within half an hour. You can close this page; the account list shows when they are done.",
+  KEEP_UNTIL: "Keep your old words and private keys until the account list says Confirmed. Don't remove the extension before that.",
+  END_ASKED: "The network asks {fee} for each account now.",
+  END_ASKED_GO: "Continue with this fee",
+  // 5. what opens what
+  OPENS_GO: "What opens what",
+  OPENS_TITLE: "What opens your accounts",
+  GROUP_OWN: "Your {count} words",
+  GROUP_OLD: "Your old {count} words",
+  GROUP_OTHER: "Other {count} words: {first} ... {last}",
+  GROUP_KEY: "Only its own private key",
+  GROUP_NOTHING: "Nothing in this wallet",
+  GROUP_NOTHING_SUB: "upgraded in another wallet",
+  ACCOUNTS_ONE: "1 account",
+  ACCOUNTS_MANY: "{n} accounts",
+  OPENS_NOTHING_YET: "These words open nothing yet.",
+  OPENS_KEEP_OTHER: "Keep old words if you use them on another computer.",
+  OPENS_SHOW: "Show these words",
+  OPENS_COPY: "Copy this list (no secrets)",
+  OPENS_MORE: "Upgrade accounts",
+  LIST_WORDS: "{count} words, {first} ... {last}",
+  LIST_KEY: "its own private key",
+  LIST_NOTHING: "nothing in this wallet",
+  STATE_CONFIRMED: "Confirmed",
+  STATE_UPGRADING: "Upgrading",
+  STATE_OLD: "Not upgraded",
+  STATE_UNREAD: "Not checked",
+  STATE_AWAY: "Not in this wallet",
+  STATE_UNTIL: "Until it is confirmed",
+  PQ: "Post-quantum",
+  // the page's other states
+  LOADING: "Reading your accounts",
+  NO_WALLET_TITLE: "No wallet yet",
+  NO_WALLET: "Make or restore a wallet first: click the Cairn Wallet button of your browser.",
+  UNLOCK_TITLE: "Unlock your wallet",
+  UNLOCK: "Unlock",
+  PASSWORD: "Password",
+  SHOW: "Show",
+  // the account list (popup-accounts.ts)
+  MARK_UPGRADING_LINE: "Keep the old words or private key until it says Confirmed.",
+  UPGRADING_REMOVE: "This account is being upgraded. Wait until it says Confirmed.",
+  // Reveal key for an upgraded account (popup-secrets.ts)
+  KEY_NEW: "New private key",
+  KEY_NEW_IN_USE: "In use. This key alone moves the coins.",
+  KEY_NEW_WAITING: "From the upgrade on its way. Until it is confirmed, keep the old key below too.",
+  KEY_NEW_UNREAD: "The network could not be asked now. This is the new key the wallet found last.",
+  KEY_COPY_ALL: "Copy everything, also the part after the @.",
+  KEY_OLD: "Old private key",
+  KEY_OLD_UNTIL: "Keep it until the account list says Confirmed.",
+  KEY_ELSEWHERE: "This account was upgraded in another wallet. Neither key here moves its coins.",
+  KEY_SAVED: "Other new keys entered for this account",
+} as const satisfies Record<string, string>;
+export type UpgradeLine = keyof typeof UPGRADE;
+/** An upgrade line with its parts filled. */
+export const lineOf = (key: UpgradeLine, vars: Readonly<Record<string, string | number>> = {}): string =>
+  fillParts(UPGRADE[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
 
 /** The send sheet's note when Max is refused: the height refusal's own line ([SIGN_HEIGHT]), else the engine's words
  *  after "Max is not available: ". */

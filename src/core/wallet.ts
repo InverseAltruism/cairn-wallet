@@ -37,7 +37,10 @@ import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "
 import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecords.js";
 import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type UpgradeState } from "./upgrade.js";
 import { opensOf, rowOf, wordsKnown, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
+import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
+import { seedOf } from "./account.js";
+import type { Origin } from "./walletkeys.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
 const RULES_READ_KEY = "rulesRead";
@@ -105,6 +108,8 @@ const SET_PRIMARY_EXPIRY_EPOCHS = 100000; // set-primary nset; a long-lived iden
 export const HELD_SPENDS: ReadonlySet<string> = new Set(["send", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);
 // So many accounts are read at once for the upgrade's page: each takes a key read of two machines and its coins.
 const ROWS_AT_ONCE = 3;
+/** The price an upgrade is asked to pay: one the network named above the default, else the default. */
+const askedFee = (fee: unknown): number => (typeof fee === "number" && Number.isSafeInteger(fee) && fee > UPGRADE_FEE ? fee : UPGRADE_FEE);
 
 export class Wallet {
   // The accounts, the phrase and the vault they are sealed in (vault.ts), and what the rest of the wallet does around it.
@@ -526,10 +531,10 @@ export class Wallet {
   /** Every account for the upgrade's page (upgradelist.ts), its key and its coins read now, a few accounts at a time;
    *  `least`: what an account needs at the price `fee`; `checked`: the wallet's own words serve and were entered once. */
   async upgradeRows(fee: number = UPGRADE_FEE): Promise<{ rows: UpgradeRow[]; fee: number; least: number; checked: boolean }> {
-    const asked = Number.isSafeInteger(fee) && fee > UPGRADE_FEE ? fee : UPGRADE_FEE, least = upgradeLeast(asked), accts = this.vault.accounts(), rows: UpgradeRow[] = [];
+    const asked = askedFee(fee), least = upgradeLeast(asked), accts = this.vault.accounts(), rows: UpgradeRow[] = [];
     for (let i = 0; i < accts.length; i += ROWS_AT_ONCE) rows.push(...await Promise.all(accts.slice(i, i + ROWS_AT_ONCE).map(async (a) => {
       const s = await this.upgradeState(a.addr, true);
-      return rowOf(a, s, s.state === "old" || s.state === "again" ? await this.coinsOf(a.addr, least) : null, least);
+      return rowOf(a, s, s.state === "old" || s.state === "again" ? await this.coinsOf(a.addr, least) : null, least, this.originNow(a.addr));
     })));
     const own = this.vault.digest;
     return { rows, fee: asked, least, checked: own !== null && this.vault.keys?.phrases[own]?.mark === "checked" };
@@ -540,6 +545,22 @@ export class Wallet {
     if (!b) return null;
     const free = b.utxos.reduce((n, u) => n + (Number(u?.value) || 0), 0);
     return { free, waiting: free < least ? await this.rewardsWaiting(b.utxos, b.host, addr).catch(() => 0) : 0 };
+  }
+  /** What the old key of an account comes from, null while locked. */
+  private originNow(addr: string): Origin | null {
+    const keys = this.vault.keys, full = this.vault.accts?.find((x) => x.addr === addr);
+    return keys && full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null;
+  }
+  /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum: the
+   *  price and the marker of the account's new key (recordtag.ts), as the run pays them (upgrade.ts). */
+  upgradeFees(digest: string, addrs: string[], fee: number = UPGRADE_FEE): { each: { addr: string; fee: number }[]; total: number } {
+    const words = this.vault.wordsOf(String(digest));
+    if (words === null) throw new Error("this wallet does not know these words");
+    const asked = askedFee(fee), key = tagKeyOf(seedOf(words));
+    try {
+      const each = addrs.map((a) => ({ addr: a, fee: taggedFee(asked, tagOf(key, String(a).toLowerCase())) }));
+      return { each, total: each.reduce((n, x) => n + x.fee, 0) };
+    } finally { key.fill(0); }
   }
   /** What opens each account, and the words this wallet knows, for the page that says what to keep. */
   async opensWhat(): Promise<{ rows: OpensRow[]; words: KnownWords[] }> {

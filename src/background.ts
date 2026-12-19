@@ -246,6 +246,7 @@ async function runPopupMethod(method: string, args: any[]): Promise<any> {
     case "upgradeAccount": return wallet.upgradeAccount(args[0], args[1]);
     case "opensWhat": return wallet.opensWhat();
     case "showWords": return wallet.showWords(args[0], args[1]);
+    case "upgradeFees": return wallet.upgradeFees(args[0], args[1], args[2]);
     case "consolidatePreview": return wallet.consolidatePreview(args[0], args[1] === true); // args[1]: the merge sheet's read (node.ts)
     case "maxSendable": return wallet.maxSendable(args[0]); // the send sheet's Max (popup-only; verifies coins, signs nothing)
     case "rewardsWaiting": return wallet.rewardsWaiting(args[0], args[1]); // the line under the balance for rewards that cannot be spent yet; READ_ONLY

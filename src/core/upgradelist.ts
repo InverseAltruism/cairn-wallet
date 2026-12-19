@@ -11,13 +11,15 @@ import type { Mark, Origin, WalletKeys } from "./walletkeys.js";
  *  tell (early); its upgrade is under way (waiting) or done; its key is made by words or a key this wallet does not have
  *  (elsewhere), or another record of it waits (other); it has a new key alone and needs none (newOnly). */
 export type WhyNot = "poor" | "reward" | "unread" | "early" | "waiting" | "done" | "elsewhere" | "other" | "newOnly";
-export interface UpgradeRow { addr: string; label: string; why: WhyNot | null; has: number | null; state: UpgradeState["state"] | "newOnly" }
+/** `keep`: what opens the account as long as it is not upgraded, the words of the wallet or its own private key. */
+export interface UpgradeRow { addr: string; label: string; why: WhyNot | null; has: number | null; state: UpgradeState["state"] | "newOnly"; keep: "words" | "key" }
 /** The coins of an account: what it can spend now, and its rewards that wait. */
 export type Coins = { free: number; waiting: number };
 
-/** `least`: what an account needs (upgrade.ts upgradeLeast). */
-export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: UpgradeState | { state: "newOnly" }, coins: Coins | null, least: number): UpgradeRow {
-  const row = (why: WhyNot | null): UpgradeRow => ({ addr: a.addr, label: a.label, why, has: coins?.free ?? null, state: s.state });
+/** `least`: what an account needs (upgrade.ts upgradeLeast); `origin`: what its old key comes from. */
+export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: UpgradeState | { state: "newOnly" }, coins: Coins | null, least: number, origin: Origin | null = null): UpgradeRow {
+  const keep = origin && origin !== "own" ? "words" : "key";
+  const row = (why: WhyNot | null): UpgradeRow => ({ addr: a.addr, label: a.label, why, has: coins?.free ?? null, state: s.state, keep });
   switch (s.state) {
     case "newOnly": case "elsewhere": case "other": return row(s.state);
     case "confirmed": return row("done");
@@ -53,3 +55,4 @@ export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWor
     return { digest, own: digest === ownDigest, made: p.made, mark: p.mark, count: w.length, first: w[0]!, last: w.at(-1)! };
   });
 }
+

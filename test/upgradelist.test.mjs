@@ -1,6 +1,6 @@
 // What the upgrade's page shows of the accounts (src/core/upgradelist.ts; wallet.ts upgradeRows, opensWhat, showWords):
 //   (1) a row for each state: offered only when its key was read, it was never upgraded and it holds what an upgrade needs;
-//       else the one reason, a waiting reward told from too little.
+//       else the one reason, a waiting reward told from too little; what keeps opening it while it is left out.
 //   (2) what opens an account: the words its new key is made from, once it is upgraded or being upgraded; what its old key
 //       comes from before; a private key of its own; nothing this wallet has.
 //   (3) the words known, the wallet's own first, named by their first and last word.
@@ -32,6 +32,8 @@ const A = { addr: "0x" + "a1".repeat(20), label: "Main" }, LEAST = upgradeLeast(
     [{ state: "unread", why: "headers" }, null, "early"], [{ state: "unread", why: "rules" }, null, "early"], [{ state: "unread", why: "no-answer" }, null, "unread"], [{ state: "unread", why: "disputed" }, null, "unread"], [{ state: "unread", why: "locked" }, null, "unread"]];
   const bad = rows.filter(([s, c, want]) => why(s, c) !== want).map(([s, , want]) => `${JSON.stringify(s)}: ${want}`);
   check(`(1) each state has its one reason (${bad.join("; ") || `${rows.length} rows`})`, bad.length === 0);
+  const keep = (origin) => rowOf(A, { state: "old" }, null, LEAST, origin).keep;
+  check("(1) what to keep for an account left out: its words when it comes from a phrase, else its own private key", keep({ phrase: D, index: 3 }) === "words" && keep("own") === "key" && keep(null) === "key");
 }
 // (2)
 {
@@ -68,6 +70,8 @@ try {
   key[addr[4]] = "0x" + "0c".repeat(32);
   const { digest, words } = await w.upgradeWords(), before = await w.opensWhat(), list = await w.upgradeRows(), why = Object.fromEntries(list.rows.map((r) => [r.addr.toLowerCase(), r.why]));
   check(`(4) ten accounts, each with its reason (${list.rows.map((r) => r.why ?? "ready")})`, list.rows.length === 10 && why[me] === null && why[addr[0]] === null && why[addr[1]] === "poor" && why[addr[2]] === "reward" && why[addr[3]] === "unread" && why[addr[4]] === "elsewhere" && why[addr[5]] === "poor" && list.rows.at(-1).why === "newOnly");
+  const keepOf = Object.fromEntries(list.rows.map((r) => [r.addr.toLowerCase(), r.keep]));
+  check("(4) the account of the words keeps its words, an imported one its key", keepOf[me] === "words" && keepOf[addr[0]] === "key");
   const dear = await w.upgradeRows(200_000);
   check(`(4) a raised price raises what is needed (${list.least}, ${dear.least})`, list.fee === UPGRADE_FEE && dear.fee === 200_000 && dear.least === upgradeLeast(200_000) && dear.rows.find((r) => r.addr.toLowerCase() === addr[0]).why === "poor" && (await w.upgradeRows(1)).fee === UPGRADE_FEE);
   const at = (o, a) => JSON.stringify(o.rows.find((r) => r.addr.toLowerCase() === a).opens), own = digestOf(PHRASE);

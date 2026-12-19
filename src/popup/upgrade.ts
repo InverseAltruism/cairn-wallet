@@ -4,6 +4,7 @@ import { extensionCall } from "./popup-outcome.js";
 import { listText, viewOf } from "./upgrade-view.js";
 import { UpgradeFlow, type Step } from "./upgrade-flow.js";
 import { seedGridHtml } from "./seedgrid.js";
+import { lineOf } from "./sentences.js";
 
 const chrome: any = (globalThis as any).chrome;
 const call = (method: string, ...args: unknown[]): Promise<any> => extensionCall(chrome, method, ...args);
@@ -34,19 +35,22 @@ function paint(): void {
 
 async function toClipboard(text: string, b: HTMLElement): Promise<void> {
   const was = b.textContent;
-  try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Copy failed"; }
+  try { await navigator.clipboard.writeText(text); b.textContent = lineOf("COPIED"); } catch { b.textContent = lineOf("COPY_FAILED"); }
   setTimeout(() => { b.textContent = was; }, 1_400);
 }
-/** The words `digest` names, shown in place of the button against the password, until the page is drawn again. */
-function reveal(b: HTMLElement, digest: string): void {
+/** The words `digest` names, against the password, in place of the button: `shown` takes them (the wallet's own words on
+ *  the words' step, held by the flow), else they stand in a grid until the page is drawn again. */
+function reveal(b: HTMLElement, digest: string, shown?: (words: string) => void): void {
   const form = document.createElement("form"), pw = document.createElement("input"), go = document.createElement("button"), err = document.createElement("p");
-  pw.type = "password"; pw.placeholder = "Password"; pw.autocomplete = "current-password"; pw.setAttribute("aria-label", "Password");
-  go.className = "primary"; go.textContent = "Show"; err.className = "u-err"; err.setAttribute("role", "alert");
+  pw.type = "password"; pw.placeholder = lineOf("PASSWORD"); pw.autocomplete = "current-password"; pw.setAttribute("aria-label", lineOf("PASSWORD"));
+  go.className = "primary"; go.textContent = lineOf("SHOW"); err.className = "u-err"; err.setAttribute("role", "alert");
   form.append(pw, go); b.replaceWith(form); form.after(err); pw.focus();
   form.onsubmit = async (e) => {
     e.preventDefault();
     try {
-      const words = await call("showWords", pw.value, digest), grid = document.createElement("div");
+      const words: string = await call("showWords", pw.value, digest);
+      if (shown) return shown(words);
+      const grid = document.createElement("div");
       grid.className = "seed-grid u-words"; grid.innerHTML = seedGridHtml(words); err.remove(); form.replaceWith(grid);
     } catch (x) { err.textContent = x instanceof Error ? x.message : String(x); pw.select(); }
   };
@@ -63,7 +67,8 @@ root.addEventListener("click", (e) => {
     case "words": void flow.toWords(); break;
     case "copy": if (s.words) void toClipboard(s.words, b); break;
     // the clipboard is written over, so that the copy that is asked for next comes from where it was saved
-    case "saved": navigator.clipboard?.writeText("").catch(() => undefined); flow.saved(); break;
+    case "saved": navigator.clipboard?.writeText("").catch((x: unknown) => console.warn("[upgrade] the clipboard was not written over:", x)); void flow.saved(); break;
+    case "reveal-own": if (s.digest) reveal(b, s.digest, (w) => flow.revealed(w)); break;
     case "show": void flow.showAgain(); break;
     case "back": flow.back(); break;
     case "enter": void flow.enter(root.querySelector<HTMLTextAreaElement>("#u-copy")?.value ?? ""); break;
