@@ -14,10 +14,12 @@
 //       asks for words; no other row does.
 //   (7) a record a server already holds (SUBMIT_DUPLICATE): the row reads sent, as the wallet keeps it ("upgrading");
 //       honest: a record refused for the network's price keeps its own sentence.
+//   (8) new words, and the fee read failing at [I saved them]: the words' step offers "Show the words again", not the
+//       password button that only the wallet's own words answer; honest: the own words still show against the password.
 // Mutations (each red): MUTATE_NO_CHOICE_PAGE (no step "choose") -> 1; MUTATE_MINE_DROPPED (the click without the
 // choice) -> 2; the worker's newUpgradeWords entry routed to upgradeWords -> 1; MUTATE_PAYMENT_TICK (only `why === null`
 // offered) -> 3; MUTATE_CHANGED_NOTHING (always "Nothing was sent") -> 4; MUTATE_RAW_PASSWORD -> 5; MUTATE_NO_FIELD -> 6;
-// MUTATE_DUP_NOT_SENT (SUBMIT_DUPLICATE read as not sent) -> 7.
+// MUTATE_DUP_NOT_SENT (SUBMIT_DUPLICATE read as not sent) -> 7; the password button for new words -> 8.
 // Run: npx tsx test/upgrade-choice.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -148,6 +150,23 @@ try {
     const B = new UpgradeFlow(via, () => undefined); await B.start();
     only(B, bought); await B.toWords(); await B.keepTyped(); await B.saved(); await B.enter(FIXED_WORDS);
     check(`(7) honest: a record the network refuses for its price keeps its sentence (${B.s.run[0]?.at}; ${B.s.run[0]?.code})`, B.s.run[0]?.at === "not" && runSentence(B.s.run[0], B.s.least) === lineOf("RUN_PRICE"));
+  }
+  // (8)
+  {
+    let fail = 0;
+    const wrap = (m, ...a) => (m === "upgradeFees" && fail-- > 0 ? Promise.reject(new Error("Could not establish connection. Receiving end does not exist.")) : via(m, ...a));
+    const { tab: A } = await fresh(P24, wrap);
+    only(A, bought); await A.toWords(); await A.makeNew();
+    fail = 1; await A.saved();
+    const acts = [...viewOf(A.s).matchAll(/data-act="([a-z-]+)"/g)].map((m) => m[1]);
+    check(`(8) new words, the fee not read: the step offers them again, not the password button (${A.s.step}; ${acts})`, A.s.step === "words" && A.s.words === null && acts.includes("show") && !acts.includes("reveal-own"));
+    await A.showAgain();
+    check("(8) ... which shows the same new words", A.s.words === FIXED_WORDS);
+    const { tab: B } = await fresh(P24, wrap);
+    only(B, bought); await B.toWords(); await B.keepTyped();
+    fail = 1; await B.saved();
+    const own = [...viewOf(B.s).matchAll(/data-act="([a-z-]+)"/g)].map((m) => m[1]);
+    check(`(8) honest: the wallet's own words still show against the password (${own})`, B.s.own && own.includes("reveal-own"));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-choice");

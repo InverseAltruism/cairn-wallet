@@ -83,7 +83,7 @@ const words = (s: FlowState): string => {
     <p class="lead">${own ? L("OWN_LINE") : L("WORDS_LEAD")}</p>
     ${whoAsks()}
     ${!own && s.sets > 1 ? `<p class="u-line">${L("SETS", { n: s.sets })}</p>` : ""}
-    ${shown ? `<div class="seed-grid u-words">${seedGridHtml(s.words ?? "")}</div>` : `<button type="button" class="mini" data-act="reveal-own">${L("OWN_SHOW")}</button>`}
+    ${shown ? `<div class="seed-grid u-words">${seedGridHtml(s.words ?? "")}</div>` : own ? `<button type="button" class="mini" data-act="reveal-own">${L("OWN_SHOW")}</button>` : button("show", L("SHOW_AGAIN"), "mini")}
     <p class="dim">${L("WORDS_KEEP")}</p>
     <div class="u-foot">${button("back", L("BACK"))}${shown ? button("copy", L("COPY")) : ""}${button("saved", L("SAVED"), "primary", s.busy)}</div>`;
 };
