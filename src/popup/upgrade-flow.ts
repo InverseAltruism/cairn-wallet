@@ -153,7 +153,8 @@ export class UpgradeFlow {
       const r = await this.call("upgradeAccount", row.addr, click).catch((e: unknown) => ({ ok: false, code: /locked/i.test(String((e as Error)?.message ?? e)) ? "WALLET_LOCKED" : "NO_ANSWER" }));
       // "Nothing was sent" only while no record of this run went out, or may have.
       if (r.code === "UPGRADE_CHANGED") { const out = run.some((x) => x.at === "sent" || x.at === "unclear"); await this.reread(this.s.fee); this.s.error = lineOf(out ? "CHANGED_LATER" : "CHANGED"); return; } // MUTATE_CHANGED_NOTHING
-      row.at = r.ok ? "sent" : r.code === "SUBMIT_MAYBE_INFLIGHT" || r.code === "NO_ANSWER" ? "unclear" : "not"; // MUTATE_SAYS_SENT
+      // A record a server holds already (SUBMIT_DUPLICATE) is kept as sent by the wallet, and reads so.
+      row.at = r.ok || r.code === "SUBMIT_DUPLICATE" ? "sent" : r.code === "SUBMIT_MAYBE_INFLIGHT" || r.code === "NO_ANSWER" ? "unclear" : "not"; // MUTATE_SAYS_SENT MUTATE_DUP_NOT_SENT
       if (!r.ok) row.code = r.reason ?? r.code;
       if (r.askedFee) row.asked = r.askedFee;
       this.paint();

@@ -12,9 +12,12 @@
 //       heading; any other refusal stands above the heading as it was.
 //   (6) the row of an account upgraded elsewhere carries the field for its words or private key, with the sentence on who
 //       asks for words; no other row does.
+//   (7) a record a server already holds (SUBMIT_DUPLICATE): the row reads sent, as the wallet keeps it ("upgrading");
+//       honest: a record refused for the network's price keeps its own sentence.
 // Mutations (each red): MUTATE_NO_CHOICE_PAGE (no step "choose") -> 1; MUTATE_MINE_DROPPED (the click without the
 // choice) -> 2; the worker's newUpgradeWords entry routed to upgradeWords -> 1; MUTATE_PAYMENT_TICK (only `why === null`
-// offered) -> 3; MUTATE_CHANGED_NOTHING (always "Nothing was sent") -> 4; MUTATE_RAW_PASSWORD -> 5; MUTATE_NO_FIELD -> 6.
+// offered) -> 3; MUTATE_CHANGED_NOTHING (always "Nothing was sent") -> 4; MUTATE_RAW_PASSWORD -> 5; MUTATE_NO_FIELD -> 6;
+// MUTATE_DUP_NOT_SENT (SUBMIT_DUPLICATE read as not sent) -> 7.
 // Run: npx tsx test/upgrade-choice.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -22,7 +25,7 @@ import { realWorker } from "./helpers/bgworker.mjs";
 import { world, bought, shop, away, H } from "./helpers/upgradeworld.mjs";
 import { FIXED_WORDS, keyOf, make, useMadeKeys } from "./helpers/upgrade-keys.mjs";
 import { UpgradeFlow } from "../src/popup/upgrade-flow.ts";
-import { enterId, viewOf } from "../src/popup/upgrade-view.ts";
+import { enterId, runSentence, viewOf } from "../src/popup/upgrade-view.ts";
 import { ENTRY, lineOf } from "../src/popup/sentences.ts";
 import { commitmentOf } from "../src/core/newkeys.ts";
 import { escapeHtml } from "../src/popup/clearsign.ts";
@@ -132,6 +135,19 @@ try {
     const html = viewOf(A.s), fields = [...html.matchAll(/data-enter="([^"]+)"/g)].map((m) => m[1].toLowerCase());
     check(`(6) the account upgraded elsewhere carries the field, and no other row (${fields.join()}; ${A.s.rows.map((r) => `${r.label} ${r.why}`).join(", ")})`, A.s.rows.find((r) => r.addr === away)?.why === "elsewhere" && fields.join() === away && html.includes(`id="${enterId(away)}-text"`) && shows(html, ENTRY.WHO_ASKS));
     check(`(6) its key, as the network names it, is one this wallet does not make (${H})`, commitmentOf(keyOf(FIXED_WORDS, away, 0).publicKey) !== "0x" + "0c".repeat(32));
+  }
+  // (7)
+  {
+    const { tab: A, st, main } = await fresh(FIXED_WORDS), served = globalThis.fetch;
+    globalThis.fetch = async (url, init) => (String(url).includes("/tx/submit") ? new Response(JSON.stringify({ ok: false, code: "duplicate", err: "already present in mempool" }), { status: 200 }) : served(url, init));
+    only(A, main); await A.toWords(); await A.keepTyped(); await A.saved(); await A.enter(FIXED_WORDS);
+    const row = A.s.run[0], state = (await bw.upgradeState(main)).state;
+    check(`(7) a record a server holds already: the row reads sent, as the wallet keeps it (${row?.at}; ${runSentence(row, A.s.least)}; ${state})`, row?.at === "sent" && runSentence(row, A.s.least) === lineOf("RUN_SENT") && state === "upgrading" && A.s.step === "end");
+    globalThis.fetch = served;
+    st.price = 400_000;
+    const B = new UpgradeFlow(via, () => undefined); await B.start();
+    only(B, bought); await B.toWords(); await B.keepTyped(); await B.saved(); await B.enter(FIXED_WORDS);
+    check(`(7) honest: a record the network refuses for its price keeps its sentence (${B.s.run[0]?.at}; ${B.s.run[0]?.code})`, B.s.run[0]?.at === "not" && runSentence(B.s.run[0], B.s.least) === lineOf("RUN_PRICE"));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-choice");
