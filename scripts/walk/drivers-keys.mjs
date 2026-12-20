@@ -274,6 +274,36 @@ export async function restoreLocal(s, t) {
   return { why: st.now.why, line, found, sent, shots };
 }
 
+/** S4.restoreaddr.new: Second, an account profile A's words upgraded that has no number of the words, found in the
+ *  restored profile `ka` by its address alone ("Is one missing? Enter its address", Wallet.addByAddress) with the node
+ *  on this computer as the only server; it sends through that node. If the restore's own search (with Cairn's servers,
+ *  before the server was changed) already listed it, it is removed first, so that the address alone brings it back. */
+export async function restoreAddress(s, t) {
+  const a = lc(s.world.second), rec = s.world.records[s.world.second];
+  const { page: first } = await popupOn(s, "ka", null);
+  const there = (await accountsOf(s, first)).find((x) => sameAddr(x.addr, a)), listed = Boolean(there);
+  await first.close();
+  const removed = there ? await removeAccount(s, t, "ka", a, there.label, "REMOVE_KEY_NEW") : null;
+  const { page } = await popupOn(s, "ka", null);
+  t.check("the node on this computer is chosen as the server", (await chooseRpc(s, page, `http://127.0.0.1:${s.stack.n1Port}`)) === `RPC: 127.0.0.1:${s.stack.n1Port}`, null);
+  await reach(page, "btn-accts");
+  await page.waitForSelector("#find-addr:not([hidden])", { timeout: 30_000 });
+  await page.fill("#find-addr-text", a);
+  await page.click("#find-addr-go");
+  const line = await page.waitForFunction(() => document.getElementById("find-addr-line").textContent.trim() || null, null, { timeout: 120_000 }).then((h) => h.jsonValue());
+  t.check("the address alone adds the account, checked against the node on this computer", line === lineOf("FIND_ADDR_ADDED"), line);
+  const held = (await s.ask(page, "status")).accounts.find((x) => sameAddr(x.addr, a))?.holds;
+  t.check("Second is in the list by its new key alone", held?.old === null, held);
+  const shots = await s.shot(page, "restore-by-address");
+  await page.click("#accts-panel .panel-back");
+  await page.close();
+  const sent = await sendsFrom(s, t, "ka", a, "Second, found by its address with the node on this computer");
+  t.check("the node names the upgrade's key for Second", plain(sent.nodeKey?.txid ?? "") === plain(rec.txid), sent.nodeKey);
+  const { page: back } = await popupOn(s, "ka", null);
+  await chooseRpc(s, back, CAIRN_RPC);
+  return { listedBefore: listed, removed: removed && { warn: removed.warn, asked: removed.asked }, line, held, sent, shots };
+}
+
 // ---- New account ----
 
 /** Opens the Accounts sheet of `page` and adds an account; returns its address, its status entry, and whether Reveal
