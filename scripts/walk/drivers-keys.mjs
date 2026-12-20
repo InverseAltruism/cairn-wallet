@@ -656,8 +656,7 @@ export async function legacyProfiles(s, t) {
     if (worker !== "new") {
       reloaded = true;
       await page.evaluate(() => chrome.runtime.reload()).catch(() => undefined); // the reload closes the extension's pages
-      await new Promise((ok) => setTimeout(ok, 3_000));
-      page = await s.page(p);
+      page = await until("the extension's popup after its reload", async () => { try { return await s.page(p); } catch (e) { for (const x of p.ctx.pages()) if (x.url().startsWith("chrome-error:") || x.url() === "about:blank") await x.close(); throw e; } }, Boolean, 30_000, 2_000);
       worker = await workerIs();
     }
     await s.main(page, s.world.pw[f.name]);
