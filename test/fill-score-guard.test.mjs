@@ -67,7 +67,7 @@ function mkStub(offerFor) {
   return stats;
 }
 async function freshWallet(pw, WalletCtor = Wallet) {
-  const w = new WalletCtor(memoryStore());
+  const w = new WalletCtor({ local: memoryStore() });
   const { addr } = await w.importKey(generate().privkey, pw);
   const me = addr.toLowerCase();
   w.provenPaytoForTest = (offerId) => String(offerId).toLowerCase() === TOID.toLowerCase() ? tokProven(me) : csdProven(me);
