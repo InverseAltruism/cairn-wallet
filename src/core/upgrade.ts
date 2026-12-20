@@ -82,6 +82,8 @@ const IN_PROGRESS = () => refusal("UPGRADE_IN_PROGRESS", "this account is alread
 export const CHANGED = (): UpgradeRefusal => refusal("UPGRADE_CHANGED", "the accounts or the sum are not what this wallet has now; nothing was signed");
 /** An account in one of these states has a record under way or done since a page showed it as one to upgrade. */
 const PAST = new Set<AccountKind["state"]>(["upgrading", "confirmed"]);
+/** An account in one of these states has a record waiting or mined, this wallet's or another's. */
+const RECORDED = new Set<AccountKind["state"]>([...PAST, "other", "elsewhere"]);
 /** Why a run signs nothing for an account of this kind; null when it may sign (old, again). */
 const refusalOf = (k: AccountKind): UpgradeRefusal | null => {
   switch (k.state) {
@@ -306,7 +308,19 @@ export class Upgrades {
     await this.put(addr, r.txid && r.inputs ? keep(r.txid, r.inputs, r.code === "SUBMIT_MAYBE_INFLIGHT") : own, gen)
       .catch((e: unknown) => console.warn("[upgrade] record not settled:", e));
     await this.io.record(acct.histKey, r, { type: "propose", domain: KEY_RECORD_DOMAIN, fee, title: "upgrade" });
+    if (r.code === "INSUFFICIENT") return (await this.recordSince(addr, own, tip, h)) ?? r; // MUTATE_POOR_UNREAD
     return r.txid ? { ...r, fee } : r;
+  }
+
+  /** The run found too little to spend, as it does when a record of the address reached a pool after the key was read
+   *  and spends its coins there. The key read again; the refusal of a record now waiting or mined, as the run's start
+   *  answers it; null when none is named or the read does not say. Asked only after that answer: a run that signs reads
+   *  nothing more. */
+  private async recordSince(addr: string, own: Kept | null, tip: number, h: number): Promise<UpgradeRefusal | null> {
+    try {
+      const kind = await this.kindNow(own, await this.io.keyState(addr, true), tip, h, addr);
+      return RECORDED.has(kind.state) ? refusalOf(kind) : null;
+    } catch (e) { console.warn("[upgrade] the key was not read again:", e); return null; }
   }
 
   /** Whether a run may no longer sign: a reset, a lock, a change of server, of H or K or of the words since it began,

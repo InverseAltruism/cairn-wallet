@@ -171,6 +171,12 @@
 - The upgrade's end says "Perhaps sent", with the line to keep the old words, when a record may have left (no server
   took it, or no answer came); "Nothing was upgraded" only when none can have. A record a server holds already reads
   as sent.
+- An account of a run that finds too little to spend is checked once more for a record waiting or mined: when another
+  wallet's upgrade of the same account (on another computer with the same words, clicked at the same time) has spent its
+  coins in the pool, its row on the upgrade's end says "Upgraded, or being upgraded, in another wallet." and "Its
+  upgrade is under way." for this wallet's own record; it used to say "Needs 0.00114095 CSD it can spend now." while the
+  account held enough. With no record named, or no answer, the row says what the account needs, as before. A run that
+  sends reads nothing more, and sends the same transactions.
 - Merge coins refused for the servers' own price offers "Review with this fee", as Send does: the merge sheet again at
   the fee they ask, which Confirm then signs.
 - The worker's `export` while locked, with no address, takes the open account as the unlock reads it: an account with a

@@ -24,7 +24,12 @@
 //   (8) a stale tab whose click's first account was removed: tab B upgrades Main alone, the popup removes Main, tab A's
 //       click of three is refused at Main's record (UPGRADE_CHANGED), no row says it may have been sent, and nothing is
 //       sent for the two tab B left out.
-// Mutations (each red): MUTATE_CLICK_HOLDS -> 2, 4; MUTATE_ASK_AGAIN -> 1, 3; the worker's upgradeRows entry without
+//   (9) another wallet's record of Main reaches the pool between the run's read of Main's key and its coins: the row says
+//       "Upgraded, or being upgraded, in another wallet.", not what Main needs; "Check again" follows the record (waiting,
+//       mined, gone). Beside it: no record named, a key read not answered and one that throws say what Main needs, as
+//       before; this wallet's own record says it is under way; a run that sends reads no key after its coin list.
+// Mutations (each red): MUTATE_POOR_UNREAD -> 9; any kind of the read again taken as the answer -> 9; the read again
+// not caught -> 9; MUTATE_CLICK_HOLDS -> 2, 4; MUTATE_ASK_AGAIN -> 1, 3; the worker's upgradeRows entry without
 // its fee -> 6; the click's accounts by the last read only (no fresh read of one under way) -> 7; a fresh read of every
 // account -> 7; the clicks kept in memory only -> 7; a refused click not forgotten (MUTATE_CLICK_FORGOTTEN) -> 7; a later record not checked -> 8; MUTATE_CLICK_GONE -> 8; a removed
 // account's record throwing again (MUTATE_REMOVED_THROWS) -> 8.
@@ -34,7 +39,7 @@
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
 import { PHRASE } from "./helpers/signrig.mjs";
-import { bought, shop, world, clickOf, restarted } from "./helpers/upgradeworld.mjs";
+import { H, bought, shop, world, clickOf, restarted } from "./helpers/upgradeworld.mjs";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { UpgradeFlow } from "../src/popup/upgrade-flow.ts";
@@ -198,6 +203,70 @@ try {
     check(`(8) no row of that click says it may have been sent (${rows})`, rows.every((r) => !/:(unclear|sent)$/.test(r)));
     const direct = await w.upgradeAccount(main, await clickOf(w, A.s.digest ?? "", [bought]));
     check(`(8) a record for an account the wallet no longer has is a refusal, nothing sent (${direct.code})`, direct.code === "UPGRADE_CHANGED" && direct.sighashMatch === false && sent().length === 1);
+  }
+  // (9)
+  {
+    /** Main alone ticked, the copy entered; then `net.pool` is what the servers serve from the run's first coin list of
+     *  Main on: its coin left out of the list and the record they name waiting for it ("other", "own"; "none": no record;
+     *  "down": the key read not answered; "throws": the key read throws; "gone": the coin listed again and no record).
+     *  The run's answer for Main, its
+     *  row, and the reads of Main's key after the coin list. The servers stay so for the checks that follow. */
+    const raced = async (pool, { pendingFirst = null } = {}) => {
+      const r = await made(PHRASE, { pw: PW }), { main } = r, A = await tab(r.w), served = globalThis.fetch, json = (b, status = 200) => new Response(JSON.stringify(b), { status });
+      const net = { pool, after: 0 }; let spent = false;
+      A.tick(bought); A.tick(shop); await A.toWords(); const words = A.s.words; await A.saved();
+      const own = make(FIXED_WORDS, main).commitment, waiting = (p) => (p === "own" ? { commitment: own, txid: "0x" + "7e".repeat(32) } : p === "other" ? { commitment: "0x" + "7a".repeat(32), txid: "0x" + "7b".repeat(32) } : null);
+      globalThis.fetch = async (url, init) => {
+        const u = new URL(String(url)), a = u.pathname.split("/").at(-1).toLowerCase();
+        if (net.pool === "gone" || a !== main) return served(url, init);
+        if (u.pathname.includes("/utxos/")) {
+          spent = true;
+          if (net.pool === "throws") r.w.keyStates.read = () => Promise.reject(new Error("the key state was not kept"));
+          return json({ confirmed_balance: 0, utxos: [] });
+        }
+        if (u.pathname.includes("/key/")) {
+          if (spent) net.after++;
+          const p = spent ? net.pool : pendingFirst;
+          if (p === "down") return json({}, 503);
+          const res = await served(url, init);
+          return res.ok ? json({ ...(await res.json()), pending: waiting(p) }) : res;
+        }
+        return served(url, init);
+      };
+      await A.enter(words);
+      const row = A.s.run[0], end = viewOf(A.s);
+      return { ...r, A, row, end, net, after: net.after, said: row ? (/<em>([^<]*)<\/em>/.exec(end)?.[1] ?? "") : "" };
+    };
+    // Red first, the walk's case: another wallet's record took the coin between the run's read of the key and its coins.
+    const x = await raced("other");
+    check(`(9) another wallet's record waits for Main, its coin spent in the pool: the row says so, not what Main needs (${x.row?.code}; "${x.said}")`, x.sent().length === 0 && x.row?.at === "not" && x.row.code === "UPGRADE_OTHER" && x.said === lineOf("RUN_ELSEWHERE") && !x.end.includes(fmtCsd(x.A.s.least)));
+    await x.A.again();
+    const main = () => x.A.s.rows.find((r) => r.addr === x.main);
+    check(`(9) "Check again": the record still waits (${main()?.why})`, main()?.why === "other");
+    x.st.key[x.main] = { commitment: "0x" + "7a".repeat(32), txid: "0x" + "7b".repeat(32), height: H + 2 }; await x.A.again();
+    check(`(9) mined: upgraded in another wallet (${main()?.why})`, main()?.why === "elsewhere");
+    delete x.st.key[x.main]; x.net.pool = "gone"; await x.A.again();
+    check(`(9) gone from the pool, the coin listed again: Main can be upgraded (${main()?.why})`, main()?.why === null);
+    // Beside it, as before the change.
+    const y = await raced("none");
+    check(`(9) no record waits: the row says what Main needs, the figure as before (${y.row?.code}; "${y.said}")`, y.row?.code === "INSUFFICIENT" && y.said === lineOf("RUN_POOR", { least: fmtCsd(y.A.s.least) }) && y.A.s.least > 0 && y.sent().length === 0);
+    const z = await raced("down");
+    check(`(9) the key read not answered after the coin list: no claim of another wallet, the row says what Main can spend (${z.row?.code}; "${z.said}")`, z.row?.code === "INSUFFICIENT" && z.said === lineOf("RUN_POOR", { least: fmtCsd(z.A.s.least) }) && !z.end.includes(lineOf("RUN_ELSEWHERE")));
+    const t = await raced("throws");
+    check(`(9) the key read again throws: the row says what Main needs, not that it may have been sent (${t.row?.at}; ${t.row?.code}; "${t.said}")`, t.row?.at === "not" && t.row.code === "INSUFFICIENT" && t.said === lineOf("RUN_POOR", { least: fmtCsd(t.A.s.least) }) && t.sent().length === 0);
+    const o = await raced("own", { pendingFirst: "own" });
+    check(`(9) this wallet's own record waits at the run's read: its upgrade is under way, as before (${o.row?.code}; "${o.said}")`, o.row?.code === "UPGRADE_WAITING" && o.said === lineOf("WHY_WAITING") && o.after === 0);
+    const q = await raced("own");
+    check(`(9) this wallet's own record appears after the coin list: under way, not another wallet's (${q.row?.code}; "${q.said}")`, q.row?.code === "UPGRADE_WAITING" && q.said === lineOf("WHY_WAITING"));
+    check(`(9) the key is read again only once the run answered too little (${x.after}, ${y.after})`, x.after > 0 && y.after > 0);
+    // Honest: a run that sends reads no key after its coin list.
+    {
+      const { w, main: m, sent } = await made(PHRASE, { pw: PW }), A = await tab(w), served = globalThis.fetch; let listed = false, after = 0;
+      A.tick(bought); A.tick(shop); await A.toWords(); const words = A.s.words; await A.saved();
+      globalThis.fetch = (url, init) => { const u = String(url).toLowerCase(); if (u.includes(`/utxos/${m}`)) listed = true; else if (listed && u.includes(`/key/${m}`)) after++; return served(url, init); };
+      try { await A.enter(words); } finally { globalThis.fetch = served; }
+      check(`(9) honest: Main's record sent, no key read after its coin list (${sent().length}; ${after})`, sent().length === 1 && A.s.run[0]?.at === "sent" && after === 0);
+    }
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-flow");
