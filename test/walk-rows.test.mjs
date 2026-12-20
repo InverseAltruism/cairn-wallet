@@ -1,6 +1,6 @@
 // The walk's registry (scripts/walk/rows.mjs) against its sources: Plan 97 section 4's table (22 actions, 76 cells
 // written: Old 18, Up 20, New 17, Away 11, Unnamed 10, counted from the plan's rev 3), section 7 part 4 (30 rows), the
-// rows added since (W1, W1b, W2, W3, W4.T1 to T6, W5.a to c, W6, W7.a to e) and the handbook's interruptions (28 of its table, C1 to C8,
+// rows added since (W1, W1b, W2, W3, W4.T1 to T6, W5.a to c, W6, W7.a to h) and the handbook's interruptions (28 of its table, C1 to C8,
 // N1 to N3). Every written cell has a row and no blank one has; every listed id is a row; every row has a source and
 // either a driver that a driver file exports (drivers.mjs, drivers-<part>.mjs) or a reason to wait from the known list;
 // what a driven row needs is a driven row or a step; --rows takes what a row needs and refuses an unknown id. The
@@ -31,7 +31,7 @@ check(`section 4: no row for a blank cell (${blankRows.join(", ") || "none"})`, 
 check("section 4: each row names its cell's text in its source", ROWS.filter((r) => r.id.startsWith("S4.")).every((r) => { const [, slug, ...rest] = r.id.split("."); const a = SECTION4.find((x) => x.slug === slug); return a && r.source.includes(a.text) && r.source.includes(`"${a.cells[rest.at(-1)]}"`); }));
 
 // Part 4, the added rows, the interruptions
-const W = ["W1", "W1b", "W2", "W3", "W4.T1", "W4.T2", "W4.T3", "W4.T4", "W4.T5", "W4.T6", "W5.a", "W5.b", "W5.c", "W6", "W7.a", "W7.b", "W7.c", "W7.d", "W7.e"];
+const W = ["W1", "W1b", "W2", "W3", "W4.T1", "W4.T2", "W4.T3", "W4.T4", "W4.T5", "W4.T6", "W5.a", "W5.b", "W5.c", "W6", "W7.a", "W7.b", "W7.c", "W7.d", "W7.e", "W7.f", "W7.g", "W7.h"];
 const I = [...Array.from({ length: 28 }, (_, i) => `I.${String(i + 1).padStart(2, "0")}`), ...Array.from({ length: 8 }, (_, i) => `I.C${i + 1}`), "I.N1", "I.N2", "I.N3"];
 check(`part 4: 30 rows (${PART4.length}), each a row of the registry`, PART4.length === 30 && PART4.every((r) => byId.has(r.id)));
 check(`the added rows: ${W.length} ids, each a row (${W.filter((x) => !byId.has(x)).join(", ") || "all found"}), and no other W row`, ADDED.length === W.length && W.every((x) => byId.has(x)) && ROWS.filter((r) => r.id.startsWith("W")).length === W.length);

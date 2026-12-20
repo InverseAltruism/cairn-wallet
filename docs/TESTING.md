@@ -252,7 +252,9 @@ nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet
   for a `forge:<machine>` switch (the address's key answers name a given commitment at a given txid and height);
   without it the row fails saying so.
 - `drivers-born.mjs` (W7): Create's wallet paid by the miner sends to an old-key account and to another born account,
-  is restored from its 24 words, makes a second account with "New account", and receives from an upgraded account; each
+  makes a second account with "New account", is restored from its 24 words (both found), receives from an upgraded
+  account, spends three coins in one send, is spent by the node's own tool from its key line, and still spends by itself
+  after a key record on another address commits to its key; a key of the node's tool entered at its own address sends; each
   payment's fee is read from the mined transaction against the review's, each side's balance by the node before and
   after, the signature areas in the new form, and the node's key answer for the address before and after the spend.
   W7.a, the refusal below H, waits: the walk's network is past H.
@@ -279,7 +281,7 @@ nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet
   copy of `node_modules` included and `out/legacy` (the 0.3.7 leg's tree, W4.T1), and is removed by hand.
 
 Tests without a network: `test/walk-rows.test.mjs` (the registry against its sources: 22 actions and 76 written cells
-of section 4, part 4's 30 rows, the 19 added rows, the 39 interruptions; every driver a function of a driver file, a
+of section 4, part 4's 30 rows, the 22 added rows, the 39 interruptions; every driver a function of a driver file, a
 name two driver files define refused, every wait known),
 `test/walk-report.test.mjs` (the verdicts and the report, a secret kept out), `test/walk-stack.test.mjs` (each refusal
 before a row beside its honest case, through `walk.mjs` with a stand-in network CLI), `test/walk-launch.test.mjs` (the

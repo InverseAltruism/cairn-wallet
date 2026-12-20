@@ -90,11 +90,14 @@ export const ADDED = Object.freeze([
   ["W5.b", "a new key only that the network names no key for: a wallet restored from the 24 words whose record a reorganisation took back"],
   ["W5.c", "a new key only that the network names no key for: the node's own new-key line for its new-form address entered"],
   ["W6", "both machines name the wallet's new key for an address at the txid of another mined transaction: the account is not confirmed and Reveal key keeps its old key; on the record itself it is"],
-  ["W7.a", "a wallet born post-quantum, below H: Create on an empty profile makes a new-form account; a send is refused with the too-early sentence and nothing is broadcast"],
+  ["W7.a", "a wallet born post-quantum, below H: Create on an empty profile makes a new-form account; with the tip at H - 2 a send is refused with the too-early sentence and nothing is broadcast, with the tip at H - 1 it is taken and mined from H"],
   ["W7.b", "a wallet born post-quantum, from H: paid by the miner, it sends to an old-key account and to another born account, both mined, the fee paid the fee shown, the node's key answer for its address before and after the spend"],
   ["W7.c", "a wallet born post-quantum restored from its 24 words on an empty profile: the account is found and sends"],
   ["W7.d", "\"New account\" in a wallet born post-quantum: a second new-form account that receives and sends"],
   ["W7.e", "a wallet born post-quantum receives a payment from an upgraded account"],
+  ["W7.f", "three coins of one born address in one send: mined, input 0 in the new form and the others the byte 2, no key named before or after"],
+  ["W7.g", "the born account's key line given to the node's own tool, with and without its @address, spends the address; a key of the node's tool entered at its own address sends from the wallet"],
+  ["W7.h", "a key record on an old address that commits to the born account's key: the born address still spends by itself and no key is named for it"],
 ].map(([id, text]) => Object.freeze({ id, text })));
 
 /** The upgrade handbook's interruptions: the table "What can interrupt it" (I.01 to I.28), the situations added after
@@ -209,9 +212,12 @@ const DRIVEN = Object.freeze({
   "I.C4": { driver: "oldKeyKept", needs: ["W6"] },
   // A wallet born post-quantum (drivers-born.mjs): Create's wallet in profile bn, paid by profile A's miner.
   "W7.b": { driver: "bornSends", needs: ["profileA"] },
-  "W7.c": { driver: "bornRestored", needs: ["W7.b"] },
+  "W7.c": { driver: "bornRestored", needs: ["W7.d"] },
   "W7.d": { driver: "bornNewAccount", needs: ["W7.b"] },
   "W7.e": { driver: "bornReceives", needs: ["W7.b", "S4.upgrade.old"] },
+  "W7.f": { driver: "bornThreeCoins", needs: ["W7.b"] },
+  "W7.g": { driver: "bornNodeTool", needs: ["W7.b"] },
+  "W7.h": { driver: "bornKeyElsewhere", needs: ["W7.b"] },
   // Removals run after every other row of the run, since they take accounts the others use.
   "S4.remove.up": { driver: "removeUp", needs: ["S4.upgrade.old", "profileB"], last: true },
   "S4.remove.away": { driver: "removeAway", needs: ["profileB"], last: true },

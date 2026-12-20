@@ -36,7 +36,7 @@ async function recordsOf(s, addr) {
 
 /** A first run of profile `name` that imports `key` (any form) on the first-run screen. A question the wallet asks
  *  first (a new key never used, or one the network names another key for) is answered "anyway" and returned. */
-async function importFirst(s, t, name, key) {
+export async function importFirst(s, t, name, key) {
   const p = await s.profile(name), page = await s.page(p);
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
   s.world.pw[name] = s.secret(password());

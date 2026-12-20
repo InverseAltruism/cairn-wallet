@@ -132,7 +132,7 @@ async function sendsFrom(s, t, name, addr, what) {
   return { ...r, before, after, nodeKey: (await s.keyAnswer(addr)).key, shots: await s.shot(page, `sent-${name}`) };
 }
 /** The node tool's own new key (`csd wallet new-key` of the network's build): the line `<96>@<its own address>`. */
-function nodeNewKey(s) {
+export function nodeNewKey(s) {
   if (!s.testnetConfig) throw new Error("the walk passed no network configuration, so the node's build is not known");
   const binary = JSON.parse(readFileSync(s.testnetConfig, "utf8")).node.binary;
   const out = execFileSync(binary, ["wallet", "new-key"], { env: { HOME: join(s.stack.dataDir, "home"), PATH: "/usr/bin:/bin" }, encoding: "utf8", timeout: 60_000 });
