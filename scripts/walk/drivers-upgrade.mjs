@@ -228,11 +228,14 @@ export async function upgradeUnnamed(s, t) {
 
 export async function twoInOneClick(s, t) {
   const w = s.world, { page } = await oldWallet(s, t, "up-18");
+  const x = (await accountsOf(s, page))[0].addr;
   await page.close();
+  // The words' first account is paid before a second is added, so that the list keeps it (vault.ts listedOf).
+  const funded = [await fund(s, t, x, AMOUNT, "Miner to up-18 account 1")];
   const { page: p2 } = await popupOn(s, "up-18", null);
-  const [x, y] = (await accountsUpTo(s, p2, 2)).map((a) => a.addr);
+  const y = (await accountsUpTo(s, p2, 2)).map((a) => a.addr).find((a) => !sameAddr(a, x));
   await p2.close();
-  const out = { x, y, funded: [await fund(s, t, x, AMOUNT, "Miner to up-18 account 1"), await fund(s, t, y, AMOUNT, "Miner to up-18 account 2")] };
+  const out = { x, y, funded: [...funded, await fund(s, t, y, AMOUNT, "Miner to up-18 account 2")] };
   out.before = { x: await s.nodeBalance(x), y: await s.nodeBalance(y) };
   // The page is brought to its last click first; then account 1 pays, and the click comes while that payment waits for
   // its block (a switch would restart the miners and empty their pools, so nothing is held).
@@ -458,11 +461,13 @@ export async function removedUnderWay(s, t) {
 
 export async function removedAfter(s, t) {
   const { page } = await oldWallet(s, t, "up-24");
+  const x = (await accountsOf(s, page))[0].addr;
   await page.close();
-  const { page: p2 } = await popupOn(s, "up-24", null);
-  const [x] = (await accountsUpTo(s, p2, 2)).map((a) => a.addr);
-  await p2.close();
+  // The words' first account is paid before a second is added, so that the list keeps it (vault.ts listedOf).
   const funded = await fund(s, t, x, AMOUNT, "Miner to up-24 account 1");
+  const { page: p2 } = await popupOn(s, "up-24", null);
+  await accountsUpTo(s, p2, 2);
+  await p2.close();
   const run = await toLastClick(s, t, "up-24", [x], "I.24");
   await run.click();
   const end = await endOf(run.up);

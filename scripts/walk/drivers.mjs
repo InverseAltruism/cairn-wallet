@@ -215,23 +215,33 @@ export const refusalTexts = () => ["SIGN_KEY", "SIGN_KEY_NO_PHRASE", "SIGN_KEY_S
 export async function setupProfileA(s, t) {
   s.world.pw = {};
   const { page } = await oldWallet(s, t, "a");
-  await reach(page, "btn-accts");
-  await page.waitForSelector("#accts-panel:not([hidden])");
-  for (let n = 2; n <= 4; n++) {
-    await page.click("#btn-add-acct");
-    await until(`account ${n} of the words`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === n, 30_000, 500);
-  }
-  const derived = await accountsOf(s, page), held = (await s.ask(page, "status")).accounts.map((a) => a.holds?.old);
-  t.check("New account in a wallet of 12 words adds accounts of their old keys", held.length === 4 && held.every((h) => h === "words"), held);
+  const first = (await accountsOf(s, page))[0].addr;
   const n1 = minerKey(s, "n1"), n2 = minerKey(s, "n2");
   const miner = await importUnderAccounts(s, t, page, n1.privkey, "Miner");
+  // The words' first account is listed beside others only once used (vault.ts listedOf), as a 0.3.7 user's is: the
+  // miner pays it, and the next unlock reads it used.
+  await s.switchTo(page, miner);
+  const firstPaid = await payAndMine(s, t, page, first, AMOUNT, "Miner to the words' first account");
+  await page.click("#btn-lock");
+  await page.waitForSelector("#view-locked:not([hidden])", { timeout: 30_000 });
+  await s.main(page, s.world.pw.a);
+  await until("the words' first account listed again, read used", () => accountsOf(s, page), (l) => Array.isArray(l) && l.some((a) => sameAddr(a.addr, first)), 120_000, 2_000);
+  await reach(page, "btn-accts");
+  await page.waitForSelector("#accts-panel:not([hidden])");
+  const own = async () => (await s.ask(page, "status")).accounts.filter((a) => a.holds?.old === "words");
+  for (let n = 2; n <= 4; n++) {
+    await page.click("#btn-add-acct");
+    await until(`account ${n} of the words`, own, (l) => Array.isArray(l) && l.length === n, 30_000, 500);
+  }
+  const derived = await own();
+  t.check("New account in a wallet of 12 words adds accounts of their old keys, the first one listed", derived.length === 4 && sameAddr(derived[0].addr, first), derived.map((a) => ({ label: a.label, holds: a.holds })));
   // The second miner's address has no coin yet: n2 mines only while the machines are apart.
   const second = await importUnderAccounts(s, t, page, n2.privkey, "Second");
   t.check("the imported accounts are the miners' addresses", sameAddr(miner, n1.addr) && sameAddr(second, n2.addr), { miner, second });
   Object.assign(s.world, { acct1: derived[0].addr, acct2: derived[1].addr, acct3: derived[2].addr, acct4: derived[3].addr, miner, second, records: {} });
   const bal = await s.nodeBalance(miner);
   t.check("the first miner's address holds at least 10 CSD it can spend", bal.confirmed >= 10e8, bal);
-  return { accounts: await accountsOf(s, page), minerBalance: bal, preflight: (await s.profile("a")).preflight, shots: await s.shot(page, "profileA") };
+  return { accounts: await accountsOf(s, page), firstPaid, minerBalance: bal, preflight: (await s.profile("a")).preflight, shots: await s.shot(page, "profileA") };
 }
 
 export async function setupProfileB(s, t) {
