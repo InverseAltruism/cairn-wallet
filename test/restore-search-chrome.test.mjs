@@ -8,16 +8,19 @@
 //       the search has ended.
 //   (3) only account 21 used, after 20 never used: the found page says which accounts were checked and offers
 //       [Look further], which goes on from 21 and finds it. (4) the same from Accounts, [Find accounts].
+//   (6) an account found by a record without the words' marker, the first search behind, then [Try again] once the
+//       lists caught up: the page still counts it.
 // Mutations (each red): vault.ts MUTATE_SEARCH_ASKS_FIRST (a search's end asks nothing again) -> 1; MUTATE_HIT_USED (a
 // search's hit on the first account not noted as used) -> 2 (the explorer silent after it); MUTATE_FURTHER_HIDDEN (no [Look further] on the found page) -> 3,
-// MUTATE_SHEET_FURTHER_HIDDEN (none in Accounts) -> 4.
+// MUTATE_SHEET_FURTHER_HIDDEN (none in Accounts) -> 4; restore.ts MUTATE_RETRY_FORGETS (a retry starts its count at
+// nothing) -> 6; foundaccounts.ts MUTATE_OLD0_NOT_OPENED (only an account not there opens) -> 5.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. One case:
 // npx tsx test/restore-search-chrome.test.mjs <name>
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip } from "./helpers/walletpage.mjs";
 import { network, opened as openedOn, shownText as textOf } from "./helpers/popupworld.mjs";
-import { deriveAccount, seedOf } from "../src/core/account.ts";
-import { newAccountOf } from "../src/core/newkeys.ts";
+import { deriveAccount, fromPriv, seedOf } from "../src/core/account.ts";
+import { commitmentOf, keyOfPhrase, newAccountOf } from "../src/core/newkeys.ts";
 import { A2 } from "../src/core/sources.ts";
 import { lineOf, onboardLine } from "../src/popup/sentences.ts";
 
@@ -98,6 +101,21 @@ const cases = {
     await restore(t.page, W24); await ended(t); await toMain(t.page);
     const st = await t.via("status");
     check(`(5) honest: with a used new-form account found after it, that one is open as before (${st.addr?.toLowerCase() === w24New(1)})`, st.addr?.toLowerCase() === w24New(1) && listed(st).includes(w24Old(0)));
+    await t.ctx.close();
+  },
+  async untagged() {
+    // An account upgraded with these words by a record without their marker; the first search ends behind after its
+    // place has grown past the record; the lists catch up and [Try again] skips what is below the place.
+    const IMP = fromPriv("0x" + "49".repeat(32)).addr.toLowerCase(), C = commitmentOf(keyOfPhrase(W24, IMP, 0).publicKey), tx = "0x" + "55".repeat(32);
+    reset({ rows: [{ txid: tx, domain: "csd.key", payload_hash: C, uri: "csd:key:v1", expires_epoch: 999_999, proposer: IMP, height: H + 5, pos: 1, fee: 100_000 }], at: H + 150, key: { [IMP]: { commitment: C, txid: tx, height: H + 5 } } });
+    const t = await opened();
+    await restore(t.page, W24); await ended(t);
+    const first = await textOf(t.page, "found-line");
+    net.at = TIP;
+    await t.page.click("#btn-found-again"); await ended(t);
+    const line = await textOf(t.page, "found-line");
+    await toMain(t.page);
+    check(`(6) a retry keeps what the last search of the same words found ("${first}", then "${line}")`, first === onboardLine("FOUND_ONE") && line === onboardLine("FOUND_ONE") && listed(await t.via("status")).includes(IMP));
     await t.ctx.close();
   },
   async gap() {

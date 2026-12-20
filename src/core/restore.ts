@@ -338,7 +338,7 @@ export async function findByAddress(words: string, address: string, io: Pick<Sea
 }
 
 /** A search as the screens see it: `why` null once it finished and found all there is to find; `from` the number it
- *  started at. */
+ *  started at; `found` what it found, and what the search before it found when that was of the same words. */
 export type SearchState = { digest: string; running: boolean; progress: Progress | null; found: string[]; again: string[]; unchecked: string[]; why: Incomplete | null; from: number; reached: number };
 /** Where each phrase's search has reached in the list, by the phrase's digest: outside the sealed document, since a digest
  *  and a height are no secret. */
@@ -374,7 +374,9 @@ export class Searches {
     this.stop();
     const at = Number.isSafeInteger(from) && from > 0 ? from : 0;
     const net = this.io.net(), stop = new AbortController(), gen = this.gen;
-    const state: SearchState = { digest, running: true, progress: null, found: [], again: [], unchecked: [], why: null, from: at, reached: at };
+    // What the last search of these words found stays counted: a retry skips the records below the place it reached.
+    const had = this.now?.state.digest === digest ? this.now.state.found : []; // MUTATE_RETRY_FORGETS
+    const state: SearchState = { digest, running: true, progress: null, found: [...had], again: [], unchecked: [], why: null, from: at, reached: at };
     net.stop.addEventListener("abort", () => stop.abort(), { once: true });
     if (net.stop.aborted) stop.abort();
     const run = this.placeOf(digest).then((place) => findAccounts(words, {
