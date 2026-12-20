@@ -19,7 +19,9 @@ for (const f of sources) {
   check(`${f}: no line says the phrase covers all accounts (${bad.map(([n, l]) => `${n}: ${String(l).trim().slice(0, 90)}`).join(" | ") || "none"})`, bad.length === 0);
 }
 const popup = text("src/popup/popup.html");
-check("the key panel says an imported key is not in the phrase", /An imported key is not in it: keep its own backup\./.test(popup));
+// The key panel's static line went with S1-B (Reveal key by kind): once upgraded, an imported account's new key comes
+// from the words. A key imported and not upgraded is told so when it is imported (popup-accounts.ts).
+check("importing a key says it is not in the phrase", /Imported keys are not in your recovery phrase: keep their own backup\./.test(text("src/popup/popup-accounts.ts")));
 check("the phrase panel says imported keys are not in it", /Imported keys are not in it\./.test(popup));
 check("the store listing says to back up an imported account's key", /the private key of any account you imported/.test(text("store/STORE-LISTING.md")));
 check("the README says an imported key needs its own backup", /an imported key needs its own backup/.test(text("README.md")));

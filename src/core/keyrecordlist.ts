@@ -142,7 +142,8 @@ export class KeyRecordWatch {
     if (was) for (const [a, h] of Object.entries(was.listed)) if (set.has(a) && h < from) listed[a] = h;
     let through = k;   // a reading with no list (a node on this computer) leaves the next list to start at K // MUTATE_LOCAL_THROUGH
     if (list) {
-      const ends = await Promise.all((this.io.hosts ?? INDEXER_HOSTS).map(async (host) => {
+      const hosts = this.io.hosts ?? INDEXER_HOSTS;
+      const ends = await Promise.all(hosts.map(async (host) => {
         const found: ListedRecord[] = [];
         const end = await readRecordList(host, from, (r) => { if (set.has(r.addr)) found.push(r); }, this.io.fetchImpl, signal);
         return end === null ? null : { end, found };
@@ -151,7 +152,9 @@ export class KeyRecordWatch {
       const read = ends.flatMap((e) => (e ? [e] : []));
       if (read.length === 0) return;
       for (const r of read.flatMap((e) => e.found)) listed[r.addr] = Math.max(listed[r.addr] ?? 0, r.height); // MUTATE_LIST_UNION
-      through = Math.max(k, Math.min(...read.map((e) => e.end)));   // the server that is behind says how far all were read
+      // The server that is behind says how far all were read; with one that gave no list, a record only it holds may be
+      // below the other's end, so the next reading starts where the last whole one ended.
+      through = read.length < hosts.length ? (covered ? was.through : k) : Math.max(k, Math.min(...read.map((e) => e.end))); // MUTATE_THROUGH_ONE_LIST
     } else for (const a of mine) listed[a] = k;
     const verdicts: Record<string, KeyVerdict> = {};
     for (const a of mine) {
@@ -163,7 +166,8 @@ export class KeyRecordWatch {
       const { commitment: key, backed } = await this.io.keyNow(a, signal), by = backed ? { backed: true as const } : {};
       if (!live()) return;
       if (key === undefined) { if (old) verdicts[a] = old; continue; }   // not read: what was known stays
-      if (key === null) { delete listed[a]; continue; }                  // a record that gave it no key
+      // A record that gave it no key, as two machines say; one machine's "no key" keeps what was known.
+      if (key === null) { if (backed) delete listed[a]; else if (old) verdicts[a] = old; continue; } // MUTATE_NONE_BY_ONE_DROPS
       // That the key is not the wallet's is asked again at each reading: words or a private key may have come since, and
       // what was tried before costs nothing (newkeys.ts).
       if (!anew && old?.own && old.commitment === key) { verdicts[a] = { commitment: key, own: true, seen: listed[a]!, ...by }; continue; } // MUTATE_OLD_VERDICT

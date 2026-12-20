@@ -71,7 +71,9 @@ try {
   {
     const { w } = profile({ key: { [A]: C }, records: [row("0x" + "b7".repeat(20), h32(77), 1), row(A, C, 2)] }), r = await w.importKey(S, PW);
     check(`(2) 96 alone: the address from the list (${r.addr})`, r.addr === A && r.entered.ok && w.accounts().map((a) => a.addr.toLowerCase()).join() === A);
-    const dark = profile({ listDown: true }), q = await dark.w.importKey(S, PW);
+    // The machines name the key for A, so the address once named needs no further question (F3: a never used address
+    // with no key named asks first, enterkey.ts MUTATE_NEW_NEVER_USED).
+    const dark = profile({ listDown: true, key: { [A]: C } }), q = await dark.w.importKey(S, PW);
     check(`(2) no list: the address is asked (${q.entered.ask}), and no wallet is made`, q.addr === null && q.entered.ok === false && q.entered.ask === "address" && (await dark.store.get("vault")) === null);
     const named = await dark.w.importKey(S, PW, { addr: A });
     check("(2) answered with the address: made", named.addr === A && (await dark.store.get("vault")) !== null);

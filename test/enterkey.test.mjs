@@ -1,20 +1,25 @@
 // A private key the user enters (src/core/enterkey.ts), and the keys an account is shown with (wallet.ts showKeys), both
 // through the real Wallet on the main host's stub:
 //   (1) the new key of an upgraded account, with its address: added, "in use", and it signs from H; the line shown for it
-//       is the line that was entered. Without an address: found by its record; with none or two records it is asked for.
+//       is the line that was entered. Without an address: found by its record when the nodes name the key for its address;
+//       with none or two records, or one the nodes do not bear out, it is asked for.
 //   (2) the network names another key for that address: asked first, with nothing stored; added on the user's word; one
-//       server's word alone does not ask. No key named yet, or no answer: added, and said.
+//       server's word alone does not ask. No key named yet for an address in use, or no answer: added, and said; no key
+//       named for an address never used: asked first, as for an old key, since one wrong character names a stranger.
 //   (3) an old key: of an account in use; of one that was upgraded (said, it alone moves nothing); of an address never
 //       used: asked first, with nothing stored, since 96 characters cut to 64 are such a key; no answer asks nothing.
 //   (4) old and new key together: one account with both. An old key entered for an account that came with its new key
-//       alone joins it and keeps its name; the other way round too; the same old key twice is refused as before.
-//   (5) showKeys: the password is asked; an account not upgraded; its record under way; in use; made by a key this wallet
-//       does not have, with every key that was entered for it; the key not read: the last one found, and that is said.
+//       alone joins it and keeps its name; the other way round too; both keys for an account whose old key is here: the
+//       new one joins it; the same old key twice is refused as before.
+//   (5) showKeys: the password is asked; an account not upgraded; its record under way; in use; the key the network names
+//       before the wallet's own record; one server alone naming a key this wallet does not make is not "elsewhere"; made
+//       by a key this wallet does not have, with every key that was entered for it; the key not read: the last one found.
 //   (6) a new key with its own new-form address (newkeys.ts newAddressOf, pinned to the node's tool in
 //       test/newaddress.test.mjs), which the network names no key for: kept and said to be a new-form address this version cannot send from; the account reads "unnamed" on the
 //       list, in Receive and in Reveal key, and a payment from it is refused KEY_NOT_NAMED with nothing sent. Paired:
 //       the same key for another address is "not yet", as before.
-// Mutations (each red): MUTATE_NEVER_USED -> 3; MUTATE_OTHER_KEY -> 2; MUTATE_NEW_FORM_NOTE, MUTATE_KIND_UNNAMED -> 6.
+// Mutations (each red): MUTATE_NEVER_USED -> 3; MUTATE_OTHER_KEY, MUTATE_NEW_NEVER_USED -> 2; MUTATE_ONE_CANDIDATE -> 1;
+// the old key's "already here" not caught (enterkey.ts alreadyHere) -> 4; MUTATE_NEW_FORM_NOTE, MUTATE_KIND_UNNAMED -> 6.
 // Run: npx tsx test/enterkey.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -71,8 +76,10 @@ try {
     check("(1) without its address: found by its record", q.ok === true && q.addr === A && q.note === "inUse");
     const none = await rig({ records: [row(B, h32(77), 1)] }), n = await none.enter(S), two = await rig({ records: [row(A, C, 2), row(B, C, 3)] }), t = await two.enter(S), dark = await rig({ listDown: true }), d = await dark.enter(S);
     check(`(1) no record, two, or no list: the address is asked for, nothing is stored`, [n, t, d].every((x) => x.ok === false && x.ask === "address" && x.same) && n.listRead === true && d.listRead === false && t.candidates.sort().join() === [A, B].sort().join());
-    const named = await two.enter(S, { addr: A.toUpperCase().replace("0X", "0x") });
-    check("(1) answered with the address: added", named.ok === true && named.addr === A);
+    const named = await (await rig({ key: { [A]: C }, records: [row(A, C, 2), row(B, C, 3)] })).enter(S, { addr: A.toUpperCase().replace("0X", "0x") });
+    check(`(1) answered with the address: added (${JSON.stringify(named)})`, named.ok === true && named.addr === A);
+    const listOnly = await rig({ records: [row(B, C, 4)] }), lo = await listOnly.enter(S);
+    check(`(1) one record names it, the nodes name no such key for its address: asked, with that address (${lo.ask}, ${lo.candidates})`, lo.ok === false && lo.ask === "address" && lo.candidates.join() === B && lo.same);
   }
   // (2)
   {
@@ -80,8 +87,10 @@ try {
     check("(2) the network names another key: asked, nothing stored; added on the user's word", r.ok === false && r.ask === "otherKey" && r.addr === A && r.same && y.ok === true && y.note === "unchecked" && w.accounts().some((x) => x.addr === A));
     const one = await (await rig({ key: { [A]: of(W24, A) }, one: true })).enter(line);
     check(`(2) one server's word alone does not stand in the way (${one.note})`, one.ok === true && one.note === "unchecked");
-    const yet = await (await rig()).enter(line), dark = await (await rig({ keyDown: true })).enter(line);
-    check(`(2) no key named yet (${yet.note}), no answer (${dark.note}): added, and said`, yet.ok && yet.note === "notYet" && dark.ok && dark.note === "unchecked");
+    const yet = await (await rig({ used: [A] })).enter(line), dark = await (await rig({ keyDown: true })).enter(line);
+    check(`(2) no key named yet for an address in use (${yet.note}), no answer (${dark.note}): added, and said`, yet.ok && yet.note === "notYet" && dark.ok && dark.note === "unchecked");
+    const fresh = await rig(), q = await fresh.enter(line), y2 = await fresh.enter(line, { anyway: true });
+    check(`(2) no key named and the address never used: asked first (${q.ask}), nothing stored; added on the user's word (${y2.note})`, q.ok === false && q.ask === "neverUsed" && q.addr === A && q.same && y2.ok && y2.note === "notYet");
   }
   // (3)
   {
@@ -98,6 +107,8 @@ try {
     check(`(4) an old key for an account that came with its new one alone joins it (${now.length} account, ${now[0].label})`, first === true && o.ok && now.length === 1 && now[0].holds.old !== null && now[0].label === "Savings" && (await w.showKeys(PW, A)).now === keyLine(S, A));
     let twice = ""; try { await w.enter(OLD); } catch (e) { twice = String(e.message); }
     await w.lock(); await w.unlock(PW);
+    const here = await rig({ key, used: [A] }); await here.enter(OLD); const pair = await here.enter(OLD + S.slice(0, 64));
+    check(`(4) both keys entered for an account whose old key is here: the new one joins it (${pair.note})`, pair.ok === true && pair.addr === A && here.w.vault.keys.secrets[A]?.length === 1 && here.w.accounts().filter((x) => x.addr.toLowerCase() === A).length === 1);
     check(`(4) the same old key twice is refused (${twice}); after an unlock the account is one`, /already in this wallet/.test(twice) && w.accounts().filter((x) => x.addr.toLowerCase() === A).length === 1 && (await w.showKeys(PW, A)).old === OLD);
   }
   // (5)
@@ -111,6 +122,12 @@ try {
     check(`(5) its record under way (${during.state}), then in use (${after.state}): the same line, beside the old key`, during.state === "waiting" && during.now === line && after.state === "inUse" && after.now === line && after.old !== null);
     net.keyDown = true; w.keyStates.clear(); w.keyBinding = () => "unknown"; const dark = await w.showKeys(PW, me);
     check(`(5) its key not read now (${dark.state}): the one last found`, dark.state === "unread" && dark.now === line);
+    w.keyBinding = (a, rpc) => w.keyStates.binding(a, w.forkRules.view(rpc).k, rpc); net.keyDown = false;
+    const gen1 = commitmentOf(keyOfPhrase(W24, me, 1).publicKey), line1 = keyLine(seedOfWords(W24, { addr: me, generation: 1 }), me);
+    net.key = { [me]: gen1 }; await w.upgradeState(me, true); w.upgrades.recordOf = (a) => (a === me ? { commitment: mine, txid: h32(9) } : null); const named = await w.showKeys(PW, me); w.upgrades.recordOf = record;
+    check(`(5) the network names another key of this wallet than its own record: that one is in use (${named.state})`, named.state === "inUse" && named.now === line1);
+    net.key = { [me]: "0x" + "0c".repeat(32) }; net.one = true; w.keyStates.clear(); await w.upgradeState(me, true); const one = await w.showKeys(PW, me); net.one = false; net.key = { [me]: mine }; await w.upgradeState(me, true);
+    check(`(5) one server alone names a key this wallet does not make: not "elsewhere" (${one.state})`, one.state !== "elsewhere");
     const e = await rig({ key: { [A]: of(W24, B) } }); await e.enter(keyLine(S, A), { anyway: true }); await e.enter(keyLine("ab".repeat(48), A), { anyway: true }); const other = await e.w.showKeys(PW, A);
     check(`(5) a key this wallet does not make (${other.state}): none is called in use, both entered ones are shown`, other.state === "elsewhere" && other.now === null && other.saved.join() === [keyLine(S, A), keyLine("ab".repeat(48), A)].join());
   }
@@ -124,7 +141,7 @@ try {
     await w.switchAccount(OWN);
     const sent = await w.send(RCPT, 1e8, 1e6);
     check(`(6) a payment from it: KEY_NOT_NAMED, nothing sent (${sent.code})`, sent.ok === false && sent.code === "KEY_NOT_NAMED" && s.submits.length === 0);
-    const other = await rig(), o = await other.enter(`${NEW48}@${B}`);
+    const other = await rig({ used: [B] }), o = await other.enter(`${NEW48}@${B}`);
     check(`(6) honest path: the same key for another address is "not yet", as before (${o.note})`, o.ok && o.note === "notYet");
   }
 } finally { globalThis.fetch = origFetch; }

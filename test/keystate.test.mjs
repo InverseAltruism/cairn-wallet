@@ -360,4 +360,23 @@ const both = (rpcBody, idx = idxBody()) => ({ [`${A1.origin} rpc`]: ok(rpcBody),
   check(`(13) one machine's binding is kept as not backed (${JSON.stringify(await oneStore.get(KEY_STATES_KEY))})`, one.binding(ADDR, K, DEFAULT_RPC)?.backed === false && oneAgain.binding(ADDR, K, DEFAULT_RPC)?.backed === false);
 }
 
+// (14) a key two machines named stands for the signer against reads that are not backed, kept over a restart; a backed
+//      read replaces it; a "no key" two machines named is not held against one machine naming a key.
+{
+  const kc = keyAt(C1, T1, 175_500), other = keyAt(C2, T2, 175_600), store = memoryStore(), by = {};
+  const ks = new KeyStates(store, { hosts: () => [A1, A2, B], first: () => "defaults", indexerHosts: [A1, A2], fetchImpl: (u, i) => net(by).f(u, i) });
+  const set = (a1, a2, up = false) => { by[`${A1.origin} rpc`] = ok(nodeBody({ tip: up ? TIP + 1 : TIP, key: a1 })); if (a2 === "silent") delete by[`${A2.origin} rpc`]; else by[`${A2.origin} rpc`] = ok(nodeBody({ key: a2 })); };
+  set(kc, kc); await ks.read(ADDR, PAIR, DEFAULT_RPC);
+  set(other, kc, true); await ks.read(ADDR, PAIR, DEFAULT_RPC);
+  const restarted = new KeyStates(store); await restarted.load();
+  check(`(14) one host at a higher tip names another key: the signer keeps the key two named (${JSON.stringify(ks.binding(ADDR, K, DEFAULT_RPC))}), after a restart too`, ks.binding(ADDR, K, DEFAULT_RPC)?.commitment === C1 && ks.binding(ADDR, K, DEFAULT_RPC).backed === true && restarted.binding(ADDR, K, DEFAULT_RPC)?.commitment === C1);
+  set(null, "silent"); await ks.read(ADDR, PAIR, DEFAULT_RPC);
+  check(`(14) then one machine alone names no key: still the key two named (${JSON.stringify(ks.binding(ADDR, K, DEFAULT_RPC))}); what it said is kept as one machine's (${ks.noneBy(ADDR, K, DEFAULT_RPC)})`, ks.binding(ADDR, K, DEFAULT_RPC)?.commitment === C1 && ks.noneBy(ADDR, K, DEFAULT_RPC) === "one");
+  set(other, other); await ks.read(ADDR, PAIR, DEFAULT_RPC);
+  check(`(14) two machines name another key: that one (${JSON.stringify(ks.binding(ADDR, K, DEFAULT_RPC))})`, ks.binding(ADDR, K, DEFAULT_RPC)?.commitment === C2 && ks.binding(ADDR, K, DEFAULT_RPC).backed === true);
+  const fresh = new KeyStates(memoryStore(), { hosts: () => [A1, A2, B], first: () => "defaults", indexerHosts: [A1, A2], fetchImpl: (u, i) => net(by).f(u, i) });
+  set(null, null); await fresh.read(ADDR, PAIR, DEFAULT_RPC); set(kc, "silent"); await fresh.read(ADDR, PAIR, DEFAULT_RPC);
+  check(`(14) honest path: two machines named no key, then one names a key: that key, not backed (${JSON.stringify(fresh.binding(ADDR, K, DEFAULT_RPC))})`, fresh.binding(ADDR, K, DEFAULT_RPC)?.commitment === C1 && fresh.binding(ADDR, K, DEFAULT_RPC).backed === false);
+}
+
 done("keystate");

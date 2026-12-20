@@ -1,8 +1,8 @@
 // The new key of an account, found among everything this wallet holds. The network names a key by its fingerprint (the
 // commitment); which of the wallet's phrases or saved secrets makes it is not stored as an answer but tried, since each
 // try proves itself. A try takes about a quarter of a second, so each has a turn of its own, what matched is kept with
-// the keys (walletkeys.ts `made`) and what did not is remembered while the worker lives. Used by the signer and by the
-// line about accounts upgraded elsewhere.
+// the keys (walletkeys.ts `made`) and what did not is remembered while the worker lives, and handed to the caller to keep
+// by name (`missed`). Used by the signer and by the line about accounts upgraded elsewhere.
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
 import { deriveKey, signingSeed, slhKeygen, KIND_ADDRESS, SLH_SEED_BYTES, type SlhKeyPair } from "../vendor/csd-slh.js";
@@ -36,8 +36,10 @@ export function keyOfSecret(secret: string): SlhKeyPair {
   try { return slhKeygen(seed); } finally { bytes.fill(0); seed.fill(0); }
 }
 
-/** What can make a new key of one account: the phrases, the wallet's own first, and the secrets saved for it. */
-export interface HeldForKeys { readonly phrases: readonly string[]; readonly secrets: readonly string[]; readonly made: Readonly<Record<string, MadeFrom>> }
+/** What can make a new key of one account: the phrases, the wallet's own first, and the secrets saved for it; `missed`,
+ *  for this account by the commitment the network names, the names of what was tried and does not make it (a phrase's
+ *  digest, a saved secret's sha256; walletkeys.ts `missed`). */
+export interface HeldForKeys { readonly phrases: readonly string[]; readonly secrets: readonly string[]; readonly made: Readonly<Record<string, MadeFrom>>; readonly missed?: Readonly<Record<string, readonly string[]>> }
 /** The key, or why there is none: "none", nothing is held that could make one; "missing", nothing held makes this one;
  *  "stopped", the wallet locked or `signal` ended the search. */
 export type FoundKey = SlhKeyPair | "none" | "missing" | "stopped";
@@ -49,9 +51,13 @@ export class NewKeyFinder {
   private readonly ofSecret = new Map<string, string>();
   // What made a fingerprint, as `made`; a fact, so it is kept for good.
   private readonly madeBy = new Map<string, MadeFrom>();
+  // The search `holds` runs for an address and fingerprint, shared by the callers that ask while it runs.
+  private readonly asking = new Map<string, Promise<boolean | undefined>>();
   /** `held`: asked before each try, null while the wallet is locked. `found`: a phrase's key matched for the first time.
    *  `keyOf`: keyOfPhrase, which a test replaces with keys made before (test/helpers/upgrade-keys.mjs). */
-  constructor(private readonly held: (addr: string) => HeldForKeys | null, private readonly found: (commitment: string, from: MadeFrom) => void, private readonly keyOf: typeof keyOfPhrase = keyOfPhrase) {}
+  constructor(private readonly held: (addr: string) => HeldForKeys | null, private readonly found: (commitment: string, from: MadeFrom) => void, private readonly keyOf: typeof keyOfPhrase = keyOfPhrase,
+    /** Nothing held makes the key: the names of what was tried, to be kept beside `made`. */
+    private readonly lost?: (addr: string, commitment: string, names: string[]) => void) {}
 
   /** The key of `addr` that `commitment` names. The caller zeroes its secret; every other key made here is zeroed. */
   async find(addr: string, commitment: string, signal?: AbortSignal): Promise<FoundKey> {
@@ -64,9 +70,12 @@ export class NewKeyFinder {
     const ofPhrase = (p: { words: string; digest: string }, generation: number) => ({ make: () => this.keyOf(p.words, a, generation), from: { addr: a, phrase: p.digest, generation } });
     const last = known?.addr === a ? phrases.find((p) => p.digest === known.phrase) : undefined;
     if (known && last) tries.push(ofPhrase(last, known.generation));
-    for (const secret of have.secrets) if ((this.ofSecret.get(nameOf(secret)) ?? want) === want) tries.push({ make: () => keyOfSecret(secret), secret });
+    // A kept miss names what it tried, so a phrase or a secret that came since is tried, whatever the list holds.
+    const kept = new Set(have.missed?.[want] ?? []);
+    const secrets = have.secrets.filter((x) => !kept.has(nameOf(x)) && (this.ofSecret.get(nameOf(x)) ?? want) === want); // MUTATE_MISSED_BY_NAME
+    for (const secret of secrets) tries.push({ make: () => keyOfSecret(secret), secret });
     // Every phrase's first generation before any second one: the wallet makes the first, unless words were changed.
-    const open = phrases.filter((p) => !this.misses.has(missOf(p.digest)));
+    const open = phrases.filter((p) => !this.misses.has(missOf(p.digest)) && !kept.has(p.digest));
     for (let g = 0; g < KEY_GENERATIONS; g++) for (const p of open) tries.push(ofPhrase(p, g));
     for (const [i, t] of tries.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, 0));
@@ -78,6 +87,7 @@ export class NewKeyFinder {
       return key;
     }
     for (const p of open) this.misses.add(missOf(p.digest));
+    if (open.length || secrets.length) this.lost?.(a, want, [...open.map((p) => p.digest), ...secrets.map(nameOf)]);
     return "missing";
   }
   /** What among `have` is known to make the key: the words with the generation, or a saved private key. */
@@ -86,6 +96,17 @@ export class NewKeyFinder {
     if (from && words) return { words, from };
     const saved = have.secrets.find((x) => this.ofSecret.get(nameOf(x)) === want);
     return saved ? { saved } : null;
+  }
+  /** The fingerprint of the private key last saved for `addr`, null for none or while locked. */
+  lastSaved(addr: string): string | null {
+    const secret = this.held(addr.toLowerCase())?.secrets.at(-1);
+    if (secret === undefined) return null;
+    const name = nameOf(secret), known = this.ofSecret.get(name);
+    if (known) return known;
+    const key = keyOfSecret(secret), is = commitmentOf(key.publicKey);
+    key.secretKey.fill(0);
+    this.ofSecret.set(name, is);
+    return is;
   }
   /** The private key with this fingerprint as it is shown (keyforms.ts keyLine), null when the wallet does not make it or
    *  is locked. For the screen that asked for the password, and for nothing else. */
@@ -101,11 +122,24 @@ export class NewKeyFinder {
     const have = this.held(addr.toLowerCase()), by = have && this.source(have, addr, commitment.toLowerCase());
     return by ? ("saved" in by ? "key" : { phrase: by.from.phrase }) : null;
   }
-  /** Whether this wallet makes it; undefined when it cannot tell now. What made it before is not tried again. */
+  /** Whether this wallet makes it; undefined when it cannot tell now. What made it before is not tried again. Callers
+   *  that ask at once about one key of one address share one search; one whose own signal still holds, told "cannot
+   *  tell" because the search ended with another caller's signal, searches again on its own. */
   async holds(addr: string, commitment: string, signal?: AbortSignal): Promise<boolean | undefined> {
-    const have = this.held(addr.toLowerCase()), want = commitment.toLowerCase();
+    const a = addr.toLowerCase(), have = this.held(a), want = commitment.toLowerCase();
     if (!have) return undefined;
-    if (this.source(have, addr, want)) return true;
+    if (this.source(have, a, want)) return true;
+    const id = `${a} ${want}`;
+    let run = this.asking.get(id);
+    if (!run) { // MUTATE_HOLDS_UNSHARED
+      run = this.search(a, want, signal).finally(() => { if (this.asking.get(id) === run) this.asking.delete(id); });
+      this.asking.set(id, run);
+      return run;
+    }
+    const got = await run;
+    return got === undefined && !signal?.aborted && this.held(a) ? this.search(a, want, signal) : got;
+  }
+  private async search(addr: string, commitment: string, signal?: AbortSignal): Promise<boolean | undefined> {
     const key = await this.find(addr, commitment, signal);
     if (typeof key === "string") return key === "stopped" ? undefined : false;
     key.secretKey.fill(0);

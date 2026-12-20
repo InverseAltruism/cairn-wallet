@@ -37,7 +37,7 @@ import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, ty
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
 import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecordlist.js";
-import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type Click, type UpgradeRefusal } from "./upgrade.js";
+import { CHANGED, Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type Click, type UpgradeRefusal } from "./upgrade.js";
 import { kindOf, netOfBinding, noSuchCase, type AccountKind, type NetView } from "./accountkind.js";
 import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
 import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
@@ -55,7 +55,7 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
 };
 import type { HintSetEntry } from "./namecache.js";
 import { NewKeyFinder } from "./newkeys.js";
-import { Searches, wasUsed, wholeList, type SearchState } from "./restore.js";
+import { Searches, findByAddress, wasUsed, wholeList, type ByAddress, type Found, type SearchState } from "./restore.js";
 import { enterKey, type Entered, type Named } from "./enterkey.js";
 import { keyLine, readForm, seedOfSaved } from "./keyforms.js";
 import { TxHistory, histKey, OWN_FILL_INDEX_WAIT_MS } from "./history.js";
@@ -126,8 +126,6 @@ const shownOf = (x: unknown): Shown | null => {
   if (!c || typeof c !== "object" || typeof c.digest !== "string" || !whole(c.fee) || !whole(c.total) || !whole(c.at) || !Array.isArray(c.addrs) || !c.addrs.every((a) => typeof a === "string")) return null;
   return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at, ...(c.mine === true ? { mine: true as const } : {}) };
 };
-/** A click that names no account: what an unknown or forgotten click counts as, refused for every account. */
-const NO_CLICK: Click = { digest: "", fee: 0, addrs: [], total: 0 };
 
 /** What a list of coins holds, in base units. */
 const freeOf = (utxos: readonly { value?: unknown }[]): number => utxos.reduce((n, u) => n + (Number(u?.value) || 0), 0);
@@ -172,17 +170,24 @@ export class Wallet {
   /** Finds an account's new key among what the vault holds, and keeps what made it. */
   private readonly newKeys = new NewKeyFinder((a) => this.vault.heldFor(a), (commitment, from) => {
     void this.vault.keepMade(commitment, from).catch((e: unknown) => console.warn("[wallet] where a new key comes from was not kept:", e)); // the next search tries again
+  }, undefined, (a, commitment, names) => { // MUTATE_MISSED_NOT_KEPT
+    void this.vault.keepMissed(a, commitment, names).catch((e: unknown) => console.warn("[wallet] what does not make a new key was not kept:", e)); // the next search tries it again
   });
   /** Which accounts were given a new key this wallet cannot make, from the network's list of key records. */
   readonly keyRecords: KeyRecordWatch;
   /** The searches for the accounts words open (restore.ts). */
-  readonly searches = new Searches({
+  readonly searches: Searches = new Searches({
     words: (digest) => this.vault.wordsOf(digest), add: (digest, f) => this.vault.addFound(digest, f), finished: (digest) => this.vault.searched(digest),
+    store: () => this.store,
     net: () => {
       const rpc = this.rpc, local = rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
       return {
-        hosts: local ? [] : INDEXER_HOSTS, k: this.forkRules.view(rpc).k ?? 0, stop: this.syncStop.signal, keyNow: async (a) => (await this.keyNamed(a)).commitment,
-        tip: () => this.spvSource().then((src) => src.heldTip?.() ?? null, () => null),
+        hosts: local ? [] : INDEXER_HOSTS, k: this.forkRules.view(rpc).k ?? 0, stop: this.syncStop.signal, keyNow: (a) => this.keyNamed(a),
+        // The headers synced to the server's tip first: a tip held from an earlier session, or the release's newest
+        // checkpoint on a new computer, is no measure of where the chain is.
+        tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED
+        proven: (txid, height) => this.provenMined(txid, height),
+        age: () => { const t = this.spvBuilt()?.tipTime?.(); return t === undefined ? null : Date.now() - t * 1000; }, // MUTATE_NO_AGE
         paid: async (a) => (await node.balance(rpc, a).catch(() => null))?.utxos.some((u) => u?.txid != null) || typeof (await this.keyNamed(a)).commitment === "string",
       };
     },
@@ -219,7 +224,14 @@ export class Wallet {
       binding: (a) => { const at = rpc(), b = this.keyBinding(a, at); this.readKeyState(a, at); return b; },
       current: () => this.rpc === rpc(),
       keyRefused: (a) => this.readKeyState(a, rpc()),
+      noneBy: (a) => { const at = rpc(); return this.keyStates.noneBy(a, this.forkRules.view(at).k, at); },
+      ownKey: async (a) => this.upgrades.recordOf(a)?.commitment ?? this.lastFound(a) ?? this.newKeys.lastSaved(a),
     };
+  }
+  /** The key this wallet last found to be the account's, by commitment (walletKeys `made`); null for none. */
+  private lastFound(addr: string): string | null {
+    const a = addr.toLowerCase();
+    return Object.entries(this.vault.keys?.made ?? {}).filter(([, from]) => from.addr === a).at(-1)?.[0] ?? null;
   }
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
@@ -280,7 +292,10 @@ export class Wallet {
       },
     });
     this.forkRules = new ForkRules(store);
-    this.keyStates = new KeyStates(store, { changed: (a, commitment, since) => { void this.hist.keyChanged(histKey(a.toLowerCase()), commitment, since); } }, session);
+    this.keyStates = new KeyStates(store, {
+      // Another key for an account: the payments since are read again, and whose each listed key is, is settled anew.
+      changed: (a, commitment, since) => { void this.hist.keyChanged(histKey(a.toLowerCase()), commitment, since); this.keyRecords.unsettle(); }, // MUTATE_CHANGED_SETTLED
+    }, session);
     this.keyRecords = new KeyRecordWatch(store, {
       keyNow: (a, signal) => this.keyNamed(a, signal),
       holds: (a, commitment, signal) => this.newKeys.holds(a, commitment, signal),
@@ -451,7 +466,12 @@ export class Wallet {
 
   // ── the vault, its session and its accounts: vault.ts ──────────────────────
   create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> { return this.vault.create(password); }
-  restore(mnemonic: string, password: string): Promise<{ addr: string }> { return this.vault.restore(mnemonic, password); }
+  /** A restore starts the search for the accounts of the words (restore.ts). */
+  async restore(mnemonic: string, password: string): Promise<{ addr: string }> {
+    const r = await this.vault.restore(mnemonic, password), digest = this.vault.digest;
+    if (digest !== null) this.searches.start(digest); // MUTATE_RESTORE_NO_SEARCH
+    return r;
+  }
   /** A first run with a private key: an old one as before (64 characters); the new key of an upgraded account
    *  (`96@address`, or 96 alone with the address from the list or `more.addr`) is checked with the network as an entered
    *  key is (enterkey.ts) and makes a wallet of its own (vault.ts importNewKey); an old key and its new secret together
@@ -562,10 +582,23 @@ export class Wallet {
   }
   /** The user saved the private key of `addr`, a random key that no words make (vault.ts savedKey). */
   savedKey(addr: string): Promise<void> { return this.vault.savedKey(String(addr)); }
-  /** Looks for the accounts of words the wallet knows: its own when not named. */
-  findAccounts(digest: string | null = this.vault.digest): SearchState {
+  /** Looks for the accounts of words the wallet knows: its own when not named; by number from `from`, where the last
+   *  search's `reached` says, for [Look further]. */
+  findAccounts(digest: string | null = this.vault.digest, from = 0): SearchState {
     if (digest === null) throw new Error("this wallet has no recovery phrase");
-    return this.searches.start(digest);
+    return this.searches.start(digest, from);
+  }
+  /** The account at an address, when its new key is one the words `digest` make for it (the wallet's own when null): asked
+   *  of the wallet's server, any node, with no list. `added` false: the account was there already. */
+  async addByAddress(digest: string | null, addr: string): Promise<ByAddress | { ok: true; found: Found; checked: boolean; added: boolean }> {
+    digest ??= this.vault.digest;
+    if (digest === null) throw new Error(this.vault.accts ? "this wallet has no recovery phrase" : "locked");
+    const words = this.vault.wordsOf(String(digest));
+    if (words === null) throw new Error(this.vault.accts ? "this wallet does not know these words" : "locked");
+    const r = await findByAddress(words, String(addr), { keyNow: (a) => this.keyNamed(a), signal: this.syncStop.signal });
+    if (!r.ok) return r;
+    const { added } = await this.vault.addFound(String(digest), r.found);
+    return { ...r, added };
   }
   searchState(): { now: SearchState | null; unfinished: string[] } {
     return { now: this.searches.state(), unfinished: Object.entries(this.vault.keys?.search ?? {}).filter(([, s]) => !searchDone(s)).map(([d]) => d) };
@@ -582,7 +615,7 @@ export class Wallet {
     if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
     const named = this.keyBinding(a.addr, this.rpc), own = this.upgrades.recordOf(a.addr), bound = typeof named === "object" && named !== null ? named.commitment : null;
     const lineOf = (c: string | null | undefined) => (c ? this.newKeys.lineOf(a.addr, c) : Promise.resolve(null));
-    const last = Object.entries(this.vault.keys?.made ?? {}).filter(([, from]) => from.addr === a.addr.toLowerCase()).at(-1)?.[0];
+    const last = this.lastFound(a.addr);
     const [boundLine, sentLine, lastLine] = await Promise.all([lineOf(bound), lineOf(own?.commitment), lineOf(last)]);
     const { kind, signWith } = kindOf({
       old: a.privkey !== null, sources: true, net: this.keptNet(a.addr), own: own && { ...own, expired: false },
@@ -750,10 +783,10 @@ export class Wallet {
     if (!this.vault.accts) throw new Error("locked");
     const a = this.vault.accts.find((x) => x.addr.toLowerCase() === String(addr).toLowerCase()), sum = (d: string, l: string[], f: number) => this.feesOf(d, l, f).total;
     // An account removed since the page was drawn: a refusal the page reads as one, never as a record perhaps sent.
-    if (!a) return (await this.upgrades.clickRefusal(String(addr), NO_CLICK, sum))!; // MUTATE_REMOVED_THROWS
+    if (!a) return CHANGED(); // MUTATE_REMOVED_THROWS
     const ctx = this.captureSigner(a);
     const ok = await this.clickFor(String(click), ctx.addr.toLowerCase(), sum);
-    if (!ok) return (await this.upgrades.clickRefusal(ctx.addr, NO_CLICK, sum))!;
+    if (!ok) return CHANGED();
     if ("code" in ok) return ok;
     return this.upgrades.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey }, ok);
   }

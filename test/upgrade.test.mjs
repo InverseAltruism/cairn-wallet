@@ -13,7 +13,7 @@
 //   (5) the record is signed by the old key though the wallet's last read named a new one, and by no new key ever.
 //   (6) one that no server was heard to take is made again on the same coins, and waits once they are gone; one a server
 //       refused is forgotten.
-//   (7) expired: only by an answer past its expiry, not by one server's higher tip; made again with a later expiry; a
+//   (7) expired: only by an answer past its expiry, not by one server's higher tip, also when it is the only answer; made again with a later expiry; a
 //       wallet whose headers are behind makes none that is expired at birth.
 //   (8) two clicks, a lock, another server, other words, a reset meanwhile: nothing more is signed.
 //   (9) the fee: the one approved, and the marker; the least an account needs is enough at every marker.
@@ -27,8 +27,9 @@
 //   (15) at the signing: another H or K, or headers fallen back below H: nothing is signed.
 //   (16) an expired record is made again on any coin, with a later expiry, also while a server still shows it.
 // Mutations (each red): MUTATE_BELOW_H -> 2; MUTATE_UNREAD_SIGNS, MUTATE_ELSEWHERE -> 3; MUTATE_WORDS_OF_DISK -> 4;
-// MUTATE_RECORD_OLD_KEY, MUTATE_RECORD_NEW_FORM -> 5; MUTATE_UNCLEAR_COINS -> 6; MUTATE_EXPIRED, MUTATE_BORN_EXPIRED -> 7;
-// MUTATE_DEPTH, MUTATE_PROVEN -> 1; MUTATE_ONE_SAYS_DONE -> 12; MUTATE_TEST_SIGNATURE -> 13.
+// MUTATE_RECORD_OLD_KEY, MUTATE_RECORD_NEW_FORM -> 5; MUTATE_UNCLEAR_COINS, MUTATE_UNCLEAR_LIST -> 6; MUTATE_EXPIRED, MUTATE_BORN_EXPIRED -> 7;
+// MUTATE_DEPTH, MUTATE_PROVEN -> 1; MUTATE_ONE_SAYS_DONE -> 12; MUTATE_TEST_SIGNATURE -> 13; MUTATE_KEEP_UNCLEAR -> 17;
+// `low` from one machine (keystate.ts) -> 7.
 // Every case but (1), (13) and the restart of (1) takes its new words and keys from test/helpers/upgrade-keys.mjs, made
 // before and checked against the code by test/upgrade-keys.test.mjs; (1) makes them as the wallet does, makeKey's checks
 // included.
@@ -79,7 +80,7 @@ async function rig(st, { store = memoryStore(), strict = memoryStore(), coins = 
     const u = String(url), host = [A1, A2].findIndex((h) => u.startsWith(`${h.origin}/`));
     if (u.includes("/api/rpc/key/")) {
       reads.push(u);
-      if (st.keyDown || host < 0) return new Response("{}", { status: 503 });
+      if (st.keyDown || host < 0 || st.quiet === host) return new Response("{}", { status: 503 });
       const addr = u.slice(u.lastIndexOf("/") + 1), key = st.key?.(addr, host) ?? null;
       return new Response(JSON.stringify({ ok: true, address: addr, tip_height: st.tips?.[host] ?? st.tip, key_records_from: K, key, pending: st.pending?.(addr) ?? null }), { status: 200 });
     }
@@ -202,8 +203,8 @@ try {
     check(`(6) no server was heard to take it (${a.code}): ${s0}; made again on the same coins (${b.ok ? "sent" : b.code})`, a.code === "SUBMIT_MAYBE_INFLIGHT" && s0 === "again" && kept.unclear === true && b.ok === true && two.inputs === [...kept.inputs].sort().join() && (await r.is()) === "upgrading");
     const g = await upgraded({ ...AT }); g.s.answer = () => json({}, 503); await g.go(); g.s.answer = null;
     const lost = (await g.store.get(UPGRADES_KEY))[ME].inputs[0]; g.coins.splice(g.coins.findIndex((c) => `${c.coin.txid}:${c.coin.vout}` === lost), 1, mkCoin(9e8, 12, {}, ME));
-    const c = await g.go();
-    check(`(6) one of its coins gone: it may be the one that is mined, so it waits (${c.code})`, c.code === "UPGRADE_WAITING" && g.s.sent.length === 0);
+    const listed = await g.is(), c = await g.under(g.w, g.ok), clicked = await g.go();
+    check(`(6) one of its coins gone: it may be the one that is mined, so it waits (${c.code}); the list says so (${listed}) and a click naming it is refused (${clicked.code})`, c.code === "UPGRADE_WAITING" && listed === "upgrading" && clicked.code === "UPGRADE_CHANGED" && g.s.sent.length === 0);
     const f = await upgraded({ ...AT }); f.s.answer = () => json({ ok: false, code: "old_key", err: "this address has a key record" }); const n = f.reads.length;
     const d = await f.go(); await f.w.keyStateRun;
     check(`(6) refused for its old key (${d.reason}): forgotten, and the key is read again`, d.reason === "OLD_KEY" && (await f.store.get(UPGRADES_KEY))?.[ME] == null && f.reads.length > n + 2);
@@ -221,6 +222,12 @@ try {
     check(`(7) headers 2,000 blocks behind two servers: the record's expiry counts from theirs (${c.ok ? bodyOf(behind.s.sent[0]).expires : c.code})`, c.ok === true && bodyOf(behind.s.sent[0]).expires === epochOf(H + 2_001) + 24);
     const alone = await upgraded({ tips: [H + 2_000, H + 1], verified: H + 1 }), d = await alone.go();
     check(`(7) one server 2,000 blocks ahead of all else: no record that would be expired by it (${d.code})`, d.code === "UPGRADE_CLOSED" && alone.s.sent.length === 0);
+    // The same with the other machine giving no answer about the key: one machine is the only answer.
+    const only = await upgraded({ tips: [H + 5_000, H + 1], verified: H + 3, quiet: 1 }), o = await only.go();
+    check(`(7) one server alone, 5,000 blocks ahead, the other silent: no record by its tip (${o.code})`, o.code === "UPGRADE_CLOSED" && only.s.sent.length === 0);
+    const st2 = { ...AT }, r2 = await upgraded(st2); await r2.go(); const end2 = bodyOf(r2.s.sent[0]).expires, past2 = (end2 + 1) * 30 + 5;
+    st2.tips = [past2, H + 10]; st2.quiet = 1; st2.verified = H + 10;
+    check(`(7) a record sent, then one server alone past its expiry naming no key, the other silent: still upgrading (${await r2.is()})`, (await r2.is()) === "upgrading");
   }
   // (8)
   {
@@ -310,6 +317,14 @@ try {
     st.tip = st.verified = (first.expires + 1) * 30 + 5; st.pending = () => ({ commitment: first.commitment, txid: txidOf(first.tx) });
     const s0 = await r.is(), b = await r.go({ fee: 200_000 }), second = r.s.sent[1] && bodyOf(r.s.sent[1]);
     check(`(16) expired, a server still shows it, the price raised past its one coin: ${s0}, made again on another (${b.ok ? "sent" : b.code})`, a.ok === true && s0 === "again" && b.ok === true && second.inputs !== first.inputs && second.commitment === first.commitment && second.expires > first.expires);
+  }
+  // (17) a record whose submit nobody was heard to take, once confirmed, is kept without that mark.
+  {
+    const st = { ...AT }, r = await upgraded(st); r.s.answer = () => json({}, 503); const a = await r.go(); r.s.answer = null;
+    const c = commitmentFor(r.words, ME), kept = (await r.store.get(UPGRADES_KEY))[ME], at = H + 4;
+    st.tip = st.verified = at + 10; st.key = (addr) => (addr === ME ? { commitment: c, txid: kept.txid, height: at } : null);
+    const s0 = await r.is(), now = (await r.store.get(UPGRADES_KEY))[ME];
+    check(`(17) unclear (${a.code}), then mined and deep: ${s0}, kept without the unclear mark (${JSON.stringify({ unclear: now.unclear, mined: now.mined })})`, a.code === "SUBMIT_MAYBE_INFLIGHT" && kept.unclear === true && s0 === "confirmed" && now.mined === at && now.unclear === undefined);
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade");

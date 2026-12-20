@@ -26,7 +26,8 @@ export interface EnterIo {
  *  that has a new one, which alone moves its coins. */
 export type Note = "inUse" | "notYet" | "newForm" | "unchecked" | "old" | "upgraded";
 /** What became of it; or what has to be answered first, with nothing stored: the address the key is for (`candidates`:
- *  those whose record names it), a network that names another key for that address, an address that was never used. */
+ *  those whose record names it; one alone is taken when the nodes name this key for it), a network that names another
+ *  key for that address, an address that was never used and has no key named. */
 export type Entered =
   | { ok: true; addr: string; note: Note }
   | { ok: false; ask: "address"; candidates: string[]; listRead: boolean }
@@ -39,7 +40,9 @@ export async function enterKey(form: Extract<KeyForm, { kind: "old" | "new" | "b
     let addr = form.addr ?? (more.addr && /^0x[0-9a-f]{40}$/i.test(more.addr) ? more.addr.toLowerCase() : null);
     if (!addr) {
       const list = await io.records(), candidates = [...new Set((list ?? []).filter((r) => r.commitment === commitment).map((r) => r.addr))];
-      if (candidates.length !== 1) return { ok: false, ask: "address", candidates, listRead: list !== null };
+      // One candidate is taken without a question only when the nodes name this key for it: a list is one machine's word.
+      const named = candidates.length === 1 ? await io.named(candidates[0]!) : null;
+      if (named?.commitment !== commitment) return { ok: false, ask: "address", candidates, listRead: list !== null }; // MUTATE_ONE_CANDIDATE
       addr = candidates[0]!;
     }
     return addNew(addr, form.secret, commitment, more.anyway === true, io, undefined, own);
@@ -64,6 +67,9 @@ const alreadyHere = (e: unknown): void => { if (!/already in this wallet/.test(S
 async function addNew(addr: string, secret: string, commitment: string, anyway: boolean, io: EnterIo, privkey?: string, own?: string): Promise<Entered> {
   const now = await io.named(addr), other = typeof now.commitment === "string" && now.commitment !== commitment;
   if (other && now.backed && !anyway) return { ok: false, ask: "otherKey", addr }; // MUTATE_OTHER_KEY
+  // An upgraded account was used (its record spent a coin), so an address with no key named and never used is not the
+  // one a new key belongs to: one wrong character in a copied line names a stranger. Asked, as for an old key.
+  if (!privkey && addr !== own && now.commitment === null && !anyway && (await io.used(addr)) === false) return { ok: false, ask: "neverUsed", addr }; // MUTATE_NEW_NEVER_USED
   if (privkey) await io.importOld(privkey).catch(alreadyHere);
   await io.addNew(addr, secret);
   if (now.commitment === commitment) return { ok: true, addr, note: "inUse" };

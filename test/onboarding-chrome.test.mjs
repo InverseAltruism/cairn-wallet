@@ -67,7 +67,9 @@ const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw ne
 async function fresh(over = {}, strict = null) {
   await via("reset");
   Object.assign(net, { used: new Set(), key: {}, silent: new Set() }, over);
-  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
+  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } });
+  // Headers synced to the servers' tip: a search is complete only against them (restore.ts SearchIo.tip, F1).
+  w.nameSpvForTest = { heldTip: () => TIP, prepare: async () => ({ verifiedTip: TIP, nodeTip: TIP, servedTip: TIP, tipKnown: true }) };
   w.vault.copies = new KeyCopies(strict, w.vault.store);
   const { page, ctx } = await openWalletPage(browser, "popup", {}, { viewport: { width: 360, height: 640 }, worker: ask });
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 20_000 });

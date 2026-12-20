@@ -11,7 +11,7 @@ import { NO_H, fromH, type SpendAt } from "./coinverify.js";
 import { nextHeightOf } from "./chainbound.js";
 import { isOwnKeyRecord, type OwnKeyRecord } from "./keyrecord.js";
 import { commitmentOf, type FoundKey } from "./newkeys.js";
-import { kindOf, netOfBinding, noSuchCase, type NetView, type Refusal } from "./accountkind.js";
+import { kindOf, netOfBinding, noSuchCase, type KindInput, type NetView, type Refusal } from "./accountkind.js";
 
 /** The key record the chain holds for an address: the commitment of the key that spends it from H (W4's key state).
  *  `backed`: two machines name that commitment, or a node on this computer set as the RPC names it alone
@@ -56,6 +56,12 @@ export interface SpenderHost {
   current?(): boolean;
   /** The network refused a spend of `addr` signed with its old key (Spender.keyRefused): the host reads its key state. */
   keyRefused?(addr: string): void;
+  /** Who backs a "no key" binding of `addr` (keystate.ts KeyStates.noneBy); absent or null: not said. */
+  noneBy?(addr: string): "two" | "one" | "local" | null;
+  /** The commitment of the key the wallet holds as the account's own: its own record's, else the one it last found to be
+   *  the account's, else the private key last saved for it; null for none. Asked only where one machine alone names
+   *  another key or none for an account with a new key only (accountkind.ts KindInput `mine`). */
+  ownKey?(addr: string): Promise<string | null>;
 }
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
@@ -128,25 +134,42 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
       const { privkey } = acct;
       // The network's key is asked from H only, and never for the wallet's own record, which the old key signs.
       const asked = !record && !!host && newFormAt(at), bound = asked ? host.binding(addr) : "unknown";
-      const key = typeof bound === "object" && bound !== null ? await host!.findKey(addr, bound.commitment) : null;
+      const named = typeof bound === "object" && bound !== null ? bound.commitment : null;
+      const key = named !== null ? await host!.findKey(addr, named) : null;
       // The search takes time: everything is asked again after it, whatever it gave.
-      if (key !== null && (now() === null || overtaken())) { if (typeof key !== "string") key.secretKey.fill(0); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
+      if (key !== null && (now() === null || overtaken())) { zero(key); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
       // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
       // the curve key with nothing moved (test/sign-keystate.test.mjs (1), (3)).
-      const { signWith } = kindOf({
-        old: privkey !== null, sources: key !== "none", record, net: asked ? netOfBinding(bound) : NOT_ASKED,
+      const input: KindInput = {
+        old: privkey !== null, sources: key !== "none", record, net: asked ? netOfBinding(bound, host.noneBy?.(addr) ?? null) : NOT_ASKED,
         makes: () => (key === null || key === "stopped" ? undefined : typeof key === "string" ? false : "held"),
-      });
+      };
+      const first = kindOf(input);
+      let { signWith } = first, own: { commitment: string; key: FoundKey } | null = null;
+      // One machine alone names another key or none for an account with a new key only: the key the wallet holds as the
+      // account's own signs where it makes it, and the node decides.
+      if (signWith.by === "none" && signWith.refusal !== "LOCKED" && first.backing === "one" && host?.ownKey) { // MUTATE_NO_OWN_KEY
+        const mine = await host.ownKey(addr);
+        if (mine && mine !== named) {
+          own = { commitment: mine, key: await host.findKey(addr, mine) };
+          if (now() === null || overtaken()) { zero(key); zero(own.key); return now() === null ? LOCKED : SIGN_FAILED; }
+          const ownKey = own.key;
+          ({ signWith } = kindOf({ ...input, mine, makes: (c) => (c === mine ? (ownKey === "stopped" ? undefined : typeof ownKey === "string" ? false : "held") : input.makes(c)) }));
+        }
+      }
+      const signs = signWith.by === "new" && own?.commitment === signWith.commitment ? own.key : key;
+      if (signs !== key) zero(key);
+      if (own && signs !== own.key) zero(own.key);
       switch (signWith.by) {
-        case "old": return privkey === null ? SIGN_FAILED : { signer: curveSigner(privkey), commitment: null }; // MUTATE_NEVER_OLD_FORM
+        case "old": zero(signs); return privkey === null ? SIGN_FAILED : { signer: curveSigner(privkey), commitment: null }; // MUTATE_NEVER_OLD_FORM
         case "new": {
-          if (key === null || typeof key === "string") return SIGN_FAILED;
-          const slh = slhTxSigner(key, addr), secret = key.secretKey;
+          if (signs === null || typeof signs === "string") return SIGN_FAILED;
+          const slh = slhTxSigner(signs, addr), secret = signs.secretKey;
           const signer: TxSigner = { addr, signInputs: (digest, inputs) => { try { return slh.signInputs(digest, inputs); } finally { secret.fill(0); } } };
           return { signer, commitment: signWith.commitment.toLowerCase() };
         }
         case "none":
-          if (key !== null && typeof key !== "string") key.secretKey.fill(0);
+          zero(signs);
           return REFUSED[signWith.refusal];
         default: return noSuchCase(signWith);
       }
@@ -154,6 +177,7 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
   };
 }
 const NOT_ASKED: NetView = { key: "unread", why: "not-asked" };
+const zero = (k: FoundKey | null): void => { if (k !== null && typeof k !== "string") k.secretKey.fill(0); };
 const REFUSED: Record<Refusal, SignRefusal> = { KEY_UNREAD, KEY_NOT_NAMED, KEY_NOT_FOUND, NO_PHRASE, LOCKED, SIGN_FAILED };
 
 /** Whether `areas` are what a new-form spend of `commitment` must carry over `digest`: input 0 in the new form, its key

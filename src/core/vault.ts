@@ -193,7 +193,8 @@ export class AccountVault {
     if (!this.state) return null;
     const { mnemonic, keys } = this.state, others = Object.values(keys.phrases).sort((a, b) => b.at - a.at).map((p) => p.words);
     const mine = mnemonic ? normalizeMnemonic(mnemonic) : null;
-    return { phrases: [...(mine ? [mine] : []), ...others.filter((w) => w !== mine)], secrets: keys.secrets[addr.toLowerCase()] ?? [], made: keys.made };
+    const a = addr.toLowerCase(), missed = keys.missed?.[a];
+    return { phrases: [...(mine ? [mine] : []), ...others.filter((w) => w !== mine)], secrets: keys.secrets[a] ?? [], made: keys.made, ...(missed ? { missed } : {}) }; // MUTATE_MISSED_NOT_READ
   }
   /** Asks again for a copy of the second document that could not be read at the unlock; whether what is known may have
    *  grown by it. */
@@ -207,6 +208,17 @@ export class AccountVault {
   async keepMade(commitment: string, from: MadeFrom): Promise<void> {
     if (this.state?.keys.made[commitment]) return;
     await this.change((now) => ({ next: { keys: { ...now.keys, made: { ...now.keys.made, [commitment]: from } } }, out: undefined }));
+  }
+  /** Keeps the names of what was tried for `addr` and does not make the key `commitment` (newkeys.ts NewKeyFinder
+   *  `lost`), beside those kept: the next find, also after a restart, does not try them again. A name is of a phrase or a
+   *  saved key that never makes that key, so nothing added later changes what is kept. */
+  async keepMissed(addr: string, commitment: string, names: readonly string[]): Promise<void> {
+    const a = addr.toLowerCase(), c = commitment.toLowerCase();
+    await this.change((now) => {
+      const was = now.keys.missed?.[a]?.[c] ?? [], add = names.filter((n) => !was.includes(n));
+      if (!add.length) return { next: null, out: undefined };
+      return { next: { keys: { ...now.keys, missed: { ...now.keys.missed, [a]: { ...now.keys.missed?.[a], [c]: [...was, ...add] } } } }, out: undefined };
+    });
   }
   /** The digest of the wallet's phrase, null for none or while locked. */
   get digest(): string | null { return this.mnemonic ? digestOf(this.mnemonic) : null; }
@@ -613,7 +625,7 @@ export class AccountVault {
     return s === null ? null : s.mnemonic && digestOf(s.mnemonic) === digest ? s.mnemonic : s.keys.phrases[digest]?.words ?? null;
   }
   addWords(words: string): Promise<{ digest: string }> { return addWords(this.turns, words); }
-  addFound(digest: string, f: { addr: string; index: number | null; key: string | null }): Promise<{ added: boolean }> { return addFound(this.turns, digest, f); }
+  addFound(digest: string, f: { addr: string; index: number | null; key: string | null; made?: string }): Promise<{ added: boolean }> { return addFound(this.turns, digest, f); }
   searched(digest: string): Promise<void> { return searched(this.turns, digest); }
 
   // ── account management (require unlocked) ──────────────────────────────────

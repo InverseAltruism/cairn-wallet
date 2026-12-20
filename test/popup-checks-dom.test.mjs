@@ -16,8 +16,8 @@
 //      near the lease's end. RED-FIRST: render the live actions for every name in openNameDetail and 4a, 4b fail.
 //      HONEST PATH: 4c-4e (a renew from the detail reviews and signs with the production call shape). 4f: a fee priced
 //      at the user's server's tip shows [M12] beside it (RED-FIRST: drop the via from the fee row and 4f fails).
-//   5. The imported-key removal warning (W-23) renders as a danger row with its R3 section 4 text (meaning kept, the
-//      em dash now a colon). RED-FIRST: write it back as a plain line, or as caution, and 5a fails. HONEST PATH: 5b
+//   5. The imported-key removal warning (W-23) renders as a danger row with its line (S1-B: sentences.ts REMOVE_KEY_OLD; the
+//      key, or the words that made it, saved first). RED-FIRST: write it back as a plain line, or as caution, and 5a fails. HONEST PATH: 5b
 //      (an HD account still removes with one confirm, with no password). The rows carry no Rename or Remove until
 //      one is opened (W-12): RED-FIRST: render the actions on every row and 5c fails.
 //   6. An account switch closes every sheet (W-23): a name's detail cannot carry account A's name into a review
@@ -31,7 +31,8 @@
 // Run: node --import tsx test/popup-checks-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
-import { SENTENCES } from "../src/popup/sentences.ts";
+import { SENTENCES, lineOf } from "../src/popup/sentences.ts";
+import { escapeHtml } from "../src/popup/clearsign.ts";
 import { SPV_NEWEST_HEIGHT } from "../src/core/spvnewest.ts";
 
 const { check, done } = checker("popup review checks, pending poll, history, names (real popup.ts):");
@@ -214,7 +215,7 @@ console.log("5. imported-key removal");
     closed === 0 && list.querySelectorAll("[data-remove]").length === 1 && list.querySelectorAll("[data-rename]").length === 1 && list.querySelectorAll("[data-remove]")[0].dataset.remove === IMP);
   await list.querySelectorAll("[data-remove]").find((b) => b.dataset.remove === IMP).click(); await flush();
   const html = String(list.innerHTML);
-  check("5a the warning is a danger row with its text", /<div class="check danger">/.test(html) && html.includes("This imported key is <b>not</b> in your recovery phrase: removing it without a saved backup loses its funds forever. Export it first (switch to this account; More › Reveal key then shows its key), then enter your password to confirm."));
+  check("5a the warning is a danger row with its text", /<div class="check danger">/.test(html) && html.includes(escapeHtml(lineOf("REMOVE_KEY_OLD"))));
   await list.querySelectorAll("[data-cancel]")[0].click(); await flush();
   await list.querySelectorAll("[data-open]").find((b) => b.dataset.open === HD2).click(); await flush();
   await list.querySelectorAll("[data-remove]").find((b) => b.dataset.remove === HD2).click(); await flush();

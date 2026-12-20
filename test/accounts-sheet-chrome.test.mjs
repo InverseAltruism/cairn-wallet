@@ -18,12 +18,15 @@
 // A wallet without words:
 //   (9) "New account" opens Reveal key for the new account at once, and its row says to keep the key until [I saved it];
 //       honest: in a wallet with words neither comes.
-// (10) a wallet restored from words whose search never ran: the main screen's line, and its [Try again] asks the worker
+// (10) a wallet restored from words whose search did not finish: the main screen's line, and its [Try again] asks the worker
 //      to find the accounts of exactly those words; honest: a wallet made by Create has no such line.
+// (11) "Is one missing? Enter its address." (Wallet.addByAddress): an address both servers name another key for says
+//      so and adds nothing; one that is not an address says so; honest: an account the words upgraded is added.
 // Mutations (each red): MUTATE_NO_OLD_WORD -> 1; the new-key branch of the removal sheet dropped -> 3;
 // MUTATE_UNFINISHED_SILENT -> 4; MUTATE_SEARCH_LINE_GONE -> 4; MUTATE_TWO_COPIES -> 5; MUTATE_KEEP_LINE_ALWAYS -> 5;
 // MUTATE_NO_ELSEWHERE_FIELD -> 6; MUTATE_WAITING_UNDER_CLAIM -> 7; MUTATE_LINE_UPGRADING_ONLY -> 8;
-// MUTATE_NO_UNSAVED_LINE -> 9; MUTATE_ADDED_NOT_SHOWN -> 9; the worker's savedKey case routed to another method -> 9.
+// MUTATE_NO_UNSAVED_LINE -> 9; MUTATE_ADDED_NOT_SHOWN -> 9; the worker's savedKey case routed to another method -> 9;
+// the table's addByAddress entry dropped -> 11.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each screen.
 // routes the second host itself
@@ -77,10 +80,12 @@ globalThis.fetch = async (url, init) => {
   return stub(Object.values(st.coins).flat(), { get height() { return st.tip; } }).fetch(url, init);
 };
 /** A new wallet on the worker: of 24 words of its own (`words`), or of one private key (`priv`). */
-async function wallet({ words, priv }) {
+async function wallet({ words, priv, listDown = false }) {
   await via("reset");
-  Object.assign(st, { tip: H + 3, key: {}, a1: {}, coins: {}, used: new Set(), listDown: false, keyAt: {} });
-  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = async () => true;
+  Object.assign(st, { tip: H + 3, key: {}, a1: {}, coins: {}, used: new Set(), listDown, keyAt: {} });
+  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.provenMined = w.provenRecord = async () => true;
+  // Headers synced to the servers' tip: a search is complete only against them (restore.ts SearchIo.tip, F1).
+  w.nameSpvForTest = { heldTip: () => st.tip, prepare: async () => ({ verifiedTip: st.tip, nodeTip: st.tip, servedTip: st.tip, tipKnown: true }) };
   if (words) await via("restore", words, PW); else await via("import", priv, PW);
   return (await via("status")).addr.toLowerCase();
 }
@@ -195,7 +200,8 @@ try {
   me = third; await via("switchAccount", me);
   st.coins[me] = [mkCoin(3e8, 1, {}, me)];
   const { digest } = await via("upgradeWords"); await via("checkWords", digest, words);
-  const click = (await via("upgradeFees", digest, [me])).click, sent = await via("upgradeAccount", me, click);
+  // The words were typed in at a restore: the click carries the choice to keep them (S1-C, UPGRADE_WORDS otherwise).
+  const click = (await via("upgradeFees", digest, [me], undefined, true)).click, sent = await via("upgradeAccount", me, click);
   check(`(7) setup: the record of the open account sent (${sent.ok ? "sent" : sent.code})`, sent.ok === true);
   st.a1[me] = OTHER;
   p = await open(); await p.waitForSelector("#key-claimed:not([hidden])", { timeout: 15_000 }).catch(() => undefined);
@@ -236,10 +242,11 @@ try {
   p = await open(); await accounts(p); await p.click("#btn-add-acct"); await p.waitForTimeout(1_500);
   check("(9) honest: in a wallet with words neither comes", await p.$eval("#reveal-panel", (e) => e.hidden) && !(await p.textContent("#accts-list")).includes(lineOf("UNSAVED_LINE")) && !(await via("status")).accounts.some((a) => a.unsaved === true));
   // (10)
-  await wallet({ words: generateMnemonic(wordlist, 256) });
+  // A restore starts the search (F6); with no list it ends unfinished.
+  await wallet({ words: generateMnemonic(wordlist, 256), listDown: true }); await w.searches?.settled?.(); st.listDown = false;
   const left = (await via("searchState")).unfinished;
   p = await open(); await p.waitForSelector("#search-unfinished:not([hidden])", { timeout: 15_000 }).catch(() => undefined);
-  check(`(10) restored, its search never ran: the main screen's line (${left.length} unfinished)`, left.length === 1 && !(await p.$eval("#search-unfinished", (e) => e.hidden)));
+  check(`(10) restored, its search did not finish: the main screen's line (${left.length} unfinished)`, left.length === 1 && !(await p.$eval("#search-unfinished", (e) => e.hidden)));
   searched.length = 0;
   await p.click("#search-unfinished-again"); await p.waitForTimeout(500);
   check(`(10) [Try again] asks to find the accounts of those words (${searched.map((d) => String(d).slice(0, 8))})`, searched.length === 1 && searched[0] === left[0]);
@@ -247,6 +254,20 @@ try {
   await via("reset"); await via("create", PW);
   p = await open(); await p.waitForTimeout(2_000);
   check("(10) honest: a wallet made by Create has no such line", (await via("searchState")).unfinished.length === 0 && await p.$eval("#search-unfinished", (e) => e.hidden));
+  // (11)
+  await wallet({ words }); await w.searches?.settled?.();
+  const byAddr = fromPriv("0x" + "47".repeat(32)).addr.toLowerCase(), other11 = fromPriv("0x" + "49".repeat(32)).addr.toLowerCase();
+  st.key[byAddr] = commitmentOf(keyOfPhrase(words, byAddr, 0).publicKey); st.key[other11] = OTHER;
+  p = await open(); await accounts(p);
+  check(`(11) the field for an address, under [Find accounts] (${await p.textContent("#find-addr-ask")})`, !(await p.$eval("#find-addr", (e) => e.hidden)) && (await p.textContent("#find-addr-ask")) === lineOf("FIND_ADDR_ASK"));
+  const byAddress = async (text) => { await p.fill("#find-addr-text", text); await p.$eval("#find-addr-line", (e) => { e.textContent = ""; }); await p.click("#find-addr-go"); await p.waitForFunction(() => document.getElementById("find-addr-line").textContent !== "", null, { timeout: 20_000 }).catch(() => undefined); return p.textContent("#find-addr-line"); };
+  let said = await byAddress(other11);
+  check(`(11) another key named by both servers: said, nothing added (${said})`, said === lineOf("FIND_ADDR_OTHER") && !(await via("status")).accounts.some((a) => a.addr.toLowerCase() === other11));
+  said = await byAddress("0x1234");
+  check(`(11) not an address: said (${said})`, said === lineOf("FIND_ADDR_BAD"));
+  said = await byAddress(byAddr); await p.waitForSelector(`[data-open="${byAddr}"]`, { timeout: 10_000 }).catch(() => undefined);
+  check(`(11) honest: an account these words upgraded is added, in the list (${said})`, said === lineOf("FIND_ADDR_ADDED") && (await p.$(`[data-open="${byAddr}"]`)) !== null);
+  await shot(p, "acc-11-by-address");
   check(`no error on any page (${errors.join("; ")})`, errors.length === 0);
   await ctx.close();
 } finally { globalThis.fetch = origFetch; await browser.close(); }

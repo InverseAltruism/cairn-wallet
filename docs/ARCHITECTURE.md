@@ -251,7 +251,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   later record marked binding); a null key only with no record marked binding; a cut list without that record is no
   evidence. An index with unreadable rows knows no key (its empty list and null key are not "unbound") and gives no
   history; a missing or null locktime is one not given (csd-indexer gives none before its 0.3.24: its records are history, its key is not
-  taken). The key is the one named at the highest tip among the answers that count (bound, unbound with who says so:
+  taken). `KeyStates` keeps beside the last read the key a backed read named (two machines, or a node on this computer)
+  and gives the signer that key while later reads that are not backed name another key or none
+  (test/key-one-machine.test.mjs). The key is the one named at the highest tip among the answers that count (bound, unbound with who says so:
   two machines, one or a loopback node, or unavailable: K unknown, no answer that counts, or a dispute at that tip
   naming the hosts); waiting records come from the nodes
   alone, less any the chain holds; the history is the readable indexer's at its tip, marked missing up to the highest
@@ -281,7 +283,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   is as for any "no key". Whether a run signs is as well, but beside a kept confirmation that reads as expired (one
   written by a read, with `expiresEpoch` 0, or kept past its own record's expiry): two machines' "no key" make it
   `again` and a run makes the record again, one machine's leaves it confirmed and the run signs nothing (by decision,
-  test/accountkind-golden.test.mjs `keptExpired`). A kept confirmation stands while
+  test/accountkind-golden.test.mjs `keptExpired`). One machine alone naming another key or none does not stop an
+  account with a new key only: the key the wallet holds as its own signs (`mine`, from `SpenderHost.ownKey`: this
+  wallet's own record's, else the one it last found to be the account's in `made`, which a search or a find by address
+  keeps also when not checked, else the private key last saved for it) and the node decides; two machines agreeing
+  refuse (test/key-one-machine.test.mjs (4)). A kept confirmation stands while
   the key is not read, for an account with a new key only as for one with its old key; what opens an account with no
   old key here is what makes its new key, in every state but "elsewhere" (`upgradelist.ts` `opensOf`). An account with
   a new key only whose address the network names no key for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive
@@ -316,25 +322,37 @@ test/provider-discovery.test.mjs pins the discovery part.
   were typed in (`made` false, or no entry, as 0.3.7 keeps them) the answer carries `choose` (`wordsToChoose`), and new
   words are made on request (`upgradewords.ts` `newUpgradeWords`) by the same steps, never the wallet's own; `sets` counts
   the sets of 24 the user keeps once the answer's words are the wallet's (test/words-choice.test.mjs).
-- `restore.ts`: the accounts a set of words opens (`findAccounts`): by number, until 20 in a row were never used, and by the
-  network's whole list of key records, the ones whose fee carries the words' marker first. What is found is added at once
-  (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the height of the
-  wallet's own headers. `Searches` runs one at a time; an unfinished one is kept in the second document (`search`) and a
-  lock, a reset or a change of server ends it (test/restore.test.mjs). After a restore the popup shows the search on a
-  page of its own (`popup-onboarding.ts`), starting it when none runs, and follows it through `searchState` until
-  [Continue] (test/onboarding-chrome.test.mjs).
+- `restore.ts`: the accounts a set of words opens (`findAccounts`): by number from a start number ([Look further]), until
+  20 in a row were never used or 1,000 were asked ("numbers"), and by the network's whole list of key records, the ones
+  whose fee carries the words' marker first, then the others above the place an earlier search reached (less the list's
+  margin; `SEARCH_PLACES_KEY` in chrome.storage.local, by the words' digest, deleted by reset; the second document's
+  `search.place` is not used). The two lists are joined row by row; a found record's key counts from two machines or the
+  wallet's own headers, one machine's other key or "no key" adds the account as not checked, and two machines' "no key"
+  keeps the search open until the record's latest expiry. What is found is added at once (`AccountVault.addFound`);
+  "nothing there" counts only while both of Cairn's machines answered near the chain's height, the wallet's headers
+  synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers, and a newest header
+  hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`).
+  `findByAddress` (`Wallet.addByAddress`) finds an account by its address alone: the key any node names, against the
+  words' 20 generations for it. A restore starts the search; `Searches` runs one at a time; an unfinished one is kept
+  in the second document (`search`) and a lock, a reset or a change of server ends it (test/restore.test.mjs,
+  test/promise.test.mjs). After a restore the popup shows the search on a page of its own (`popup-onboarding.ts`),
+  following the one the restore started or starting it when none runs, through `searchState` until [Continue]
+  (test/onboarding-chrome.test.mjs).
 - `keyforms.ts`: what a user enters to open an account (an old key of 64 characters, a new one of 96 with or without
   `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
   it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).
 - `enterkey.ts`: what becomes of a private key that was entered: the network is asked what it is for, and the user is
-  asked, with nothing stored, when the network names another key for the address, when the address was never used, or when
-  the key came without its address and the list names none or several. A key is never refused for what a server says
+  asked, with nothing stored, when the network names another key for the address, when the address was never used and no
+  key is named for it, or when the key came without its address and the list names none or several, or one the nodes do
+  not name this key for. 128 characters with a blank in them are two keys ("two"). A key is not refused for what a server says
   (test/enterkey.test.mjs). `Wallet.showKeys` shows an account's keys against the password.
 - `newkeys.ts`: an account's new key found among everything the wallet holds (`NewKeyFinder`, over `AccountVault.heldFor`):
   what made it before (`walletKeys` `made`), the private keys saved for the address, then the first 20 generations of
   every phrase the wallet has known, its own first. Each try takes about 0.25 s in a turn of its own; a phrase that did
-  not make a key is not tried for it again while the worker lives. Every key made and not returned is zeroed
-  (test/newkeys.test.mjs).
+  not make a key is not tried for it again while the worker lives, and what was tried and did not make it is kept by
+  name (`walletKeys` `missed`, `AccountVault.keepMissed`), so it is not tried again after a restart either, while a
+  phrase or a private key added since is. Questions asked at once about one key of one address (`holds`) share one
+  search. Every key made and not returned is zeroed (test/newkeys.test.mjs).
 - `upgrade.ts`: the upgrade of an account, the wallet's own key record (`Upgrades`, through `Wallet.upgradeState` and
   `Wallet.upgradeAccount`; its page comes with a later change). From H, and for any account that has an old key, whichever
   is open: the new key is the kind-2 key of its address, generation 0, from the wallet's 24 words. The account's kind
@@ -682,7 +700,8 @@ Beside it:
   kept state gone stale) the node refuses the old key (`old_key`, a `SUBMIT_REJECTED` with the node's text) with
   nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the key `newkeys.ts` finds for the commitment (when nothing the wallet holds makes it: `KEY_NOT_FOUND` if answers from two machines name the commitment, or
   a node on this computer set as the RPC does, the only host its payment goes to (keystate.ts `readKeyState`), else
-  the curve key, which the node refuses with nothing moved for a bound address), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
+  the curve key, which the node refuses with nothing moved for a bound address, or for an account with a new key only
+  the key the wallet holds as its own, `accountkind.ts` `mine`), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
   input. The seed and the secret are
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every

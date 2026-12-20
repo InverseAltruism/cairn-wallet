@@ -2,7 +2,9 @@
 // whose pages must reach the Wallet through the worker's own routing (runPopupMethod, the sender check, the reply's
 // shape), as the packed extension does: a missing or wrong method case there fails them. `ask` is the popup channel,
 // sent from the popup's URL; `wallet` the worker's Wallet (exposed under __CAIRN_TEST__), on which a test sets what
-// stands in for the network's heights and its own headers. One worker per process: `reset` starts a test over.
+// stands in for the network's heights and its own headers. The first call loads the worker; each later call loads a
+// fresh copy of background.ts on new stores (the core modules it imports stay shared), for a test of one case each.
+let started = 0;
 export async function realWorker() {
   const area = (m) => ({
     get: async (k) => (k == null ? Object.fromEntries([...m].map(([x, v]) => [x, structuredClone(v)])) : Object.fromEntries([].concat(k).map((x) => [x, structuredClone(m.get(x))]))),
@@ -20,7 +22,7 @@ export async function realWorker() {
   };
   globalThis.chrome = chrome;
   globalThis.__CAIRN_TEST__ = true;
-  await import("../../src/background.ts");
+  await import(started++ === 0 ? "../../src/background.ts" : `../../src/background.ts?worker=${started}`);
   const ask = (method, args = []) => new Promise((res) => chrome.listener({ kind: "popup", method, args }, { id: chrome.runtime.id, url: "chrome-extension://x/popup.html" }, res));
   return { ask, wallet: globalThis.__cairnBgWallet };
 }

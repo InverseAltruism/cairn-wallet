@@ -21,17 +21,18 @@ export function addWords(t: VaultTurns, words: string): Promise<{ digest: string
 /** Adds an account the words `digest` names open: with its old key when they make that by number (`index`), else with a
  *  new key only. One that is there keeps its name and its key. `key`: the key the network holds and the words make,
  *  which shows that the user has them right, so the wallet's own are not asked for again. */
-export function addFound(t: VaultTurns, digest: string, f: { addr: string; index: number | null; key: string | null }): Promise<{ added: boolean }> {
+export function addFound(t: VaultTurns, digest: string, f: { addr: string; index: number | null; key: string | null; made?: string }): Promise<{ added: boolean }> {
   return t.change((now) => {
     const own = now.mnemonic !== null && digestOf(now.mnemonic) === digest, words = own ? now.mnemonic! : now.keys.phrases[digest]?.words, k = f.addr.toLowerCase();
     if (!words) throw new Error("this wallet does not know these words");
     const p = now.keys.phrases[digest] ?? { words: normalizeMnemonic(words), made: false, at: Date.now(), mark: "unchecked" as const, next: own ? now.nextIndex : 0 };
     const had = now.accts.find((x) => x.addr.toLowerCase() === k), label = t.label(undefined, had?.label ?? `Account ${now.accts.length + 1}`);
-    const key = f.index === null || (had && had.privkey !== null) ? null : t.hdAcct(words, f.index, label);
+    const key = f.index === null || (had && had.privkey !== null) ? null : t.hdAcct(words, f.index, label); // MUTATE_OLD_KEY_BY_NUMBER
     if (key && key.addr.toLowerCase() !== k) throw new Error("these words do not open this account");
     const next = f.index === null ? 0 : f.index + 1, mark = own && f.key !== null && p.mark === "unchecked" && enoughWords(words) ? "checked" as const : p.mark; // MUTATE_PROVEN_WORDS
     const keys: WalletKeys = { ...now.keys, phrases: { ...now.keys.phrases, [digest]: { ...p, next: Math.max(p.next, next), mark } } };
-    if (f.key) keys.made = { ...keys.made, [f.key]: { phrase: digest, addr: k, generation: 0 } };
+    const made = f.key ?? f.made;
+    if (made) keys.made = { ...keys.made, [made]: { phrase: digest, addr: k, generation: 0 } };
     if (key && !own) keys.origin = { ...keys.origin, [k]: { phrase: digest, index: f.index! } };
     if (!key && !had) keys.accounts = { ...keys.accounts, [k]: { label } };
     const a: Acct | null = key ? (own ? key : { addr: key.addr, label, privkey: key.privkey, imported: true }) : had ? null : { addr: k, label, privkey: null };
