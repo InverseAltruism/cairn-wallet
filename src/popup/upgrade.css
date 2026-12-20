@@ -1,9 +1,12 @@
 /* The upgrade's page (upgrade.html), a browser tab of its own: the popup closes when the user goes to his password manager.
-   On popup.css's tokens and components. Motion: each step rises in once; the words come into focus one after another; an
+   On popup.css's tokens and components; help-server.html takes its header and its link back. The one accent is --ui-up,
+   the colour that marks a post-quantum key in the popup: the line above every step, the band atop the list of accounts and
+   the run's bar. Motion: each step rises in once; the words come into focus one after another; an
    account turns from a spinner into a tick when the network has answered; the four stones drop at the end. */
 @layer page {
   .page-upgrade { min-height: 100vh; }
   .u-top { display: flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-4) var(--ui-space-5); }
+  .u-back { width: auto; min-height: 44px; }
   #u { max-width: 560px; margin: 0 auto; padding: var(--ui-space-5) var(--ui-space-4) var(--ui-space-8); display: flex; flex-direction: column; gap: var(--ui-space-4); }
   #u[data-enter] > * { animation: u-rise var(--ui-dur-4) var(--ui-ease) both; }
   #u h1 { font-size: var(--ui-text-2xl); font-weight: 600; letter-spacing: var(--ui-track-heading); line-height: var(--ui-leading-tight); text-wrap: balance; }
@@ -15,6 +18,12 @@
   #u :is(input, textarea) { width: 100%; padding: var(--ui-space-3); border: 1px solid var(--ui-line-2); border-radius: var(--ui-radius-md); background: var(--ui-surface); }
   #u textarea { font: 400 var(--ui-text-md) / var(--ui-leading-body) var(--ui-font-mono); resize: vertical; }
   #u textarea[aria-invalid] { border-color: var(--ui-down); }
+  .u-kicker { display: flex; align-items: center; gap: var(--ui-space-2); margin-bottom: calc(var(--ui-space-2) - var(--ui-space-4)); color: var(--ui-up); font-size: var(--ui-text-xs); font-weight: 600; }
+  .u-kicker svg.i { width: 16px; height: 16px; }
+  .u-hero { display: flex; flex-direction: column; gap: var(--ui-space-2); padding: var(--ui-space-4); border-radius: var(--ui-radius-lg); background: var(--ui-up-tint); }
+  .u-hero .u-kicker { margin: 0; }
+  .u-why { font-weight: 500; line-height: var(--ui-leading-snug); text-wrap: pretty; }
+  .u-next { color: var(--ui-ink-2); font-size: var(--ui-text-sm); }
   .u-line { padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-md); background: var(--ui-sunken); font-size: var(--ui-text-sm); }
   .u-err { color: var(--ui-down); font-size: var(--ui-text-sm); }
   .u-foot { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-top: var(--ui-space-2); }
@@ -47,7 +56,7 @@
   .run:is(.not, .unclear) .u-box { border-color: var(--ui-warn); }
   .run:is(.not, .unclear) .u-end { color: var(--ui-warn); }
   .u-way { height: 4px; border-radius: var(--ui-radius-pill); background: var(--ui-line); overflow: hidden; }
-  .u-way i { display: block; height: 100%; background: var(--ui-ink); transition: width var(--ui-dur-4) var(--ui-ease); }
+  .u-way i { display: block; height: 100%; background: var(--ui-up); transition: width var(--ui-dur-4) var(--ui-ease); }
   .u-tag { display: inline-flex; align-items: center; gap: var(--ui-space-1); flex: none; padding: 2px var(--ui-space-2); border-radius: var(--ui-radius-pill); background: var(--ui-sunken); color: var(--ui-ink-2); font-size: var(--ui-text-caption); font-weight: 500; }
   .u-tag.ok { background: var(--ui-up-tint); color: var(--ui-up); }
   .u-tag.warn { background: var(--ui-warn-tint); color: var(--ui-warn); }
@@ -55,8 +64,10 @@
 
   /* all 24 in sight, in three columns */
   .u-words { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-1) var(--ui-space-4); background: var(--ui-surface); border: 1px solid var(--ui-line); }
+  .u-words .seed-n { font-size: var(--ui-text-caption); }
   #u[data-enter] .u-words .seed-word { animation: u-focus var(--ui-dur-4) var(--ui-ease) both; animation-delay: calc(sibling-index() * var(--ui-dur-1) / 4); }
   #u:has(> .u-stones) :is(h1, .lead) { text-align: center; }
+  #u:has(> .u-stones) .u-kicker { justify-content: center; }
   .u-stones { width: 150px; margin: var(--ui-space-5) auto 0; fill: currentColor; overflow: visible; }
   #u[data-enter] .u-stones { animation: none; }
   /* about a second: each stone 660 ms, one after the other 120 ms apart */
@@ -75,4 +86,6 @@
   @keyframes u-pop { from { transform: scale(0.5); } 60% { transform: scale(1.15); } }
   @keyframes u-drop { from { opacity: 0; transform: translateY(-190px); } 30% { opacity: 1; } }
   @media (max-width: 420px) { .u-words { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* on a phone the header's mark stands over the content's left edge */
+  @media (max-width: 600px) { .u-top { padding-inline: var(--ui-space-4); } }
 }

@@ -21,6 +21,7 @@
 import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip, openWalletPage } from "./helpers/walletpage.mjs";
+import { contrasts, lowest } from "./helpers/pagecheck.mjs";
 import { realWorker } from "./helpers/bgworker.mjs";
 import { world, shop, away, H } from "./helpers/upgradeworld.mjs";
 import { FIXED_WORDS, useMadeKeys } from "./helpers/upgrade-keys.mjs";
@@ -39,23 +40,8 @@ const SHOTS = process.env.SHOTS, shot = async (page, n) => { if (SHOTS) { await 
 const on = (page, text) => page.waitForFunction((t) => document.querySelector("#u h1")?.textContent.includes(t), text, { timeout: 30_000 });
 const text = (page) => page.evaluate(() => document.getElementById("u").innerText);
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-/** The contrast of each element's text against what is drawn behind it, composited up to the page. */
-function contrasts(sel) {
-  const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  const rgba = (c) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = "#000"; cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); const [r, g, b, a] = cv.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; };
-  const over = (top, under) => top.slice(0, 3).map((x, i) => x * top[3] + under[i] * (1 - top[3])).concat(1);
-  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
-  return [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length && el.textContent.trim()).map((el) => {
-    const layers = []; for (let n = el; n; n = n.parentElement) layers.push(rgba(getComputedStyle(n).backgroundColor));
-    let bg = rgba(getComputedStyle(document.documentElement).backgroundColor); if (bg[3] < 1) bg = over(bg, [255, 255, 255, 1]);
-    for (const l of layers.reverse()) bg = over(l, bg);
-    const fg = over(rgba(getComputedStyle(el).color), bg), [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
-    return { text: el.textContent.trim().slice(0, 30), ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100 };
-  });
-}
 /** The visible controls under 44 px high. */
 const short = (sel) => [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length && el.offsetHeight < 44).map((el) => `${el.textContent.trim().slice(0, 20)} ${el.offsetHeight}`);
-const lowest = (l) => l.reduce((m, x) => (x.ratio < m.ratio ? x : m), { ratio: 99, text: "" });
 
 try {
   const { ask, wallet: bw } = await realWorker();
@@ -71,7 +57,7 @@ try {
     // (1)
     await on(page, lineOf("UNLOCK_TITLE"));
     await page.fill("#u-pw", "wrong"); await page.keyboard.press("Enter"); await page.waitForSelector("#u-pw-err");
-    const err = await page.evaluate(() => { const e = document.getElementById("u-pw-err"), f = document.getElementById("u-pw"); return { text: e.textContent, below: e.getBoundingClientRect().top >= f.getBoundingClientRect().bottom, top: document.querySelector("#u > *").tagName }; });
+    const err = await page.evaluate(() => { const e = document.getElementById("u-pw-err"), f = document.getElementById("u-pw"); return { text: e.textContent, below: e.getBoundingClientRect().top >= f.getBoundingClientRect().bottom, top: document.querySelector("#u > :not(.u-kicker)").tagName }; });
     check(`${t}: (1) a wrong password: the page's sentence under the field (${JSON.stringify(err)})`, err.text === lineOf("WRONG_PASSWORD") && err.below && err.top === "H1" && !/bad password/i.test(await text(page)));
     lows.locked = lowest(await page.evaluate(contrasts, "#u-pw-err")); await shot(page, `${t}-1-wrong-password`);
     await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await on(page, lineOf("ACCOUNTS_TITLE"));

@@ -7,7 +7,21 @@ import { commitmentOf, keyOfPhrase } from "../../src/core/newkeys.ts";
 import { freshWorld, via, wallet, PW } from "./world.mjs";
 import { later, loaded, press, toHome } from "./flows-popup.mjs";
 import { POPUP } from "./shooter.mjs";
+import { phoneFaults } from "../../test/helpers/pagecheck.mjs";
 
+/** A phone's page, where the upgrade's page and the help page must read and work. */
+const PHONE = { width: 390, height: 844 };
+/** The picture of a whole page at the tab's width, then again at a phone's (`<state>-phone`), where it must read and work
+ *  (test/helpers/pagecheck.mjs phoneFaults). */
+export async function withPhone(walk, page, flow, state, how) {
+  await walk.shot(page, flow, state, how, { full: true });
+  const was = page.viewportSize();
+  await page.setViewportSize(PHONE);
+  const faults = await page.evaluate(phoneFaults);
+  walk.check(faults.length === 0, `${flow}/${state} at ${PHONE.width} px reads and works: ${faults.join("; ")}`);
+  await walk.shot(page, flow, `${state}-phone`, `${how}, at ${PHONE.width} px`, { full: true });
+  await page.setViewportSize(was);
+}
 const on = (page, text) => page.waitForFunction((t) => document.querySelector("#u h1")?.textContent.includes(t), text, { timeout: 60_000 });
 const act = (page, name) => page.click(`[data-act="${name}"]`);
 const unlock = async (page) => { if (await page.$("#u-pw")) { await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); } };
@@ -17,34 +31,34 @@ async function page_(walk) {
   await via("lock");
   const { page } = await walk.open("upgrade");
   await on(page, "Unlock");
-  await walk.shot(page, "upgrade-page", "01-locked", "upgrade.html with the wallet locked", { full: true });
+  await withPhone(walk, page, "upgrade-page", "01-locked", "upgrade.html with the wallet locked");
   await page.fill("#u-pw", "wrong"); await page.keyboard.press("Enter"); await page.waitForSelector(".u-err");
-  await walk.shot(page, "upgrade-page", "02-wrong-password", "a wrong password", { full: true });
+  await withPhone(walk, page, "upgrade-page", "02-wrong-password", "a wrong password");
   await page.fill("#u-pw", PW); await page.keyboard.press("Enter");
   await on(page, "Choose your accounts");
-  await walk.shot(page, "upgrade-page", "03-accounts", "unlocked: every account with what it can do, the ready ones ticked", { full: true });
+  await withPhone(walk, page, "upgrade-page", "03-accounts", "unlocked: every account with what it can do, the ready ones ticked");
   await page.click('.u-row:has-text("Shop")');
-  await walk.shot(page, "upgrade-page", "04-accounts-one-unticked", "Shop unticked: the sum for what is ticked", { full: true });
+  await withPhone(walk, page, "upgrade-page", "04-accounts-one-unticked", "Shop unticked: the sum for what is ticked");
   await walk.strip(page, "upgrade-page", "05-words", "[Continue]: the 24 new words come into focus", () => act(page, "words"), { at: [0, 120, 260, 420, 650, 1000] });
   await on(page, "Save these 24 words");
-  await walk.shot(page, "upgrade-page", "05-words", "[Continue]: the 24 new words", { full: true });
+  await withPhone(walk, page, "upgrade-page", "05-words", "[Continue]: the 24 new words");
   const words = (await wallet.upgradeWords()).words;
   await act(page, "saved"); await on(page, "Enter your 24 words");
-  await walk.shot(page, "upgrade-page", "06-enter", "[I saved them]: the copy is asked for", { full: true });
+  await withPhone(walk, page, "upgrade-page", "06-enter", "[I saved them]: the copy is asked for");
   const l = words.split(" "), bad = [...l]; [bad[4], bad[5]] = [l[5], l[4]];
   await page.fill("#u-copy", bad.join(" ")); await act(page, "enter"); await page.waitForSelector("#u-wrong");
-  await walk.shot(page, "upgrade-page", "07-wrong-copy", "two words swapped: the places named, nothing sent", { full: true });
+  await withPhone(walk, page, "upgrade-page", "07-wrong-copy", "two words swapped: the places named, nothing sent");
   await page.fill("#u-copy", words);
   await walk.strip(page, "upgrade-page", "08-run", "the right copy: each account's record is made and sent, to the end", () => act(page, "enter"), { at: [0, 200, 500, 1000, 2000, 3500] });
   await on(page, "upgrades sent");
-  await walk.shot(page, "upgrade-page", "09-end", "the run's end: what was sent and what was not", { full: true });
+  await withPhone(walk, page, "upgrade-page", "09-end", "the run's end: what was sent and what was not");
   await walk.strip(page, "upgrade-page", "10-opens", "[What opens your accounts]", () => act(page, "opens"));
   await on(page, "What opens");
-  await walk.shot(page, "upgrade-page", "10-opens", "[What opens your accounts]: the list", { full: true });
+  await withPhone(walk, page, "upgrade-page", "10-opens", "[What opens your accounts]: the list");
   await page.locator('[data-act="reveal"]').first().click();
-  await walk.shot(page, "upgrade-page", "11-show-words-ask", "[Show these words]: the password", { full: true });
+  await withPhone(walk, page, "upgrade-page", "11-show-words-ask", "[Show these words]: the password");
   await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
-  await walk.shot(page, "upgrade-page", "12-show-words", "the password: the words in full", { full: true });
+  await withPhone(walk, page, "upgrade-page", "12-show-words", "the password: the words in full");
   // the popup while the records wait
   const { page: pop } = await walk.open("popup");
   await loaded(pop);
@@ -78,9 +92,9 @@ async function page_(walk) {
   await walk.shot(pop2, "upgrade-popup", "08-reveal-confirmed", "Reveal key once confirmed: the new line alone", { end: true });
   const { page: again } = await walk.open("upgrade");
   await unlock(again); await on(again, "Choose your accounts");
-  await walk.shot(again, "upgrade-page", "13-after", "opened again: the upgraded accounts tagged, Shop still offered", { full: true });
+  await withPhone(walk, again, "upgrade-page", "13-after", "opened again: the upgraded accounts tagged, Shop still offered");
   await act(again, "words"); await on(again, lineOf("SURE_TITLE"));
-  await walk.shot(again, "upgrade-page", "14-sure", "[Continue] for the next account: its exact sum and one button, no words asked again", { full: true });
+  await withPhone(walk, again, "upgrade-page", "14-sure", "[Continue] for the next account: its exact sum and one button, no words asked again");
 }
 
 async function price(walk) {
@@ -92,9 +106,9 @@ async function price(walk) {
   await act(page, "saved"); await on(page, "Enter your");
   w.st.price = 400_000;
   await page.fill("#u-copy", words); await act(page, "enter"); await on(page, "Nothing was upgraded");
-  await walk.shot(page, "upgrade-page", "15-price-raised", "the network asks a higher fee than shown: nothing sent, the new price asked", { full: true });
+  await withPhone(walk, page, "upgrade-page", "15-price-raised", "the network asks a higher fee than shown: nothing sent, the new price asked");
   await act(page, "asked"); await on(page, "Choose your accounts");
-  await walk.shot(page, "upgrade-page", "16-accounts-new-price", "the new price agreed to: the accounts at that price", { full: true });
+  await withPhone(walk, page, "upgrade-page", "16-accounts-new-price", "the new price agreed to: the accounts at that price");
   await walk.close();
   const n = await walk.open("upgrade", { viewport: { width: POPUP.width, height: 800 } });
   await unlock(n.page); await on(n.page, "Choose your accounts");
