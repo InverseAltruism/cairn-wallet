@@ -526,7 +526,7 @@ export class AccountVault {
     // Beside accounts the copies brought back, the one made here is empty: the first of theirs opens.
     const theirsFirst = born ? listedOf(made, this.used).find((a) => !same(a.addr, born.born.addr)) : undefined;
     const next = theirsFirst ? { ...made, open: theirsFirst.addr } : made; // MUTATE_EARLIER_OPENS_MADE
-    await this.storeFresh(password, openListed(next, this.used), "every");
+    await this.storeFresh(password, openListed(next, this.used), "every"); // MUTATE_EARLIER_HELD
     return { addr: this.must().addr, brought, made: born?.born.addr ?? null };
   }
 

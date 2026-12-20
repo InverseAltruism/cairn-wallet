@@ -16,6 +16,8 @@
 //       Create opens); nothing in the forced store deleted.
 //   (7) two wallets of their own words under one password, the second holding an account of the first as a saved key:
 //       the same wallet in either order, the first's words, the account's number of those words kept.
+//   (9) a bring-back while the forced store refuses the new wallet's copy: no wallet, whose new words no one has seen,
+//       on chrome.storage.local's copy alone; honest: the store answering, it is made.
 //   (8) a copy a newer release wrote, under the same password, beside one of this release's: passed over in either
 //       order; alone, the wallet says to update and makes nothing.
 // Mutations (each red): MUTATE_EARLIER_OWN (the vault's own copy counted as earlier) -> 4; MUTATE_LOST (nothing named as
@@ -23,7 +25,8 @@
 // MUTATE_EARLIER_NEW_OLD (new words made with their old-key first account open, `born` null) -> 3; the same made
 // for confirmed words too (the `mark !== "checked"` term dropped) -> 2;
 // vault.ts MUTATE_FIRST_COPY_ONLY (a break after the first copy that opens) -> 6, 7; MUTATE_EARLIER_OPEN_ZERO (`zero`
-// left out of the open account) -> 6, 7; MUTATE_NEWER_STOPS (a newer release's
+// left out of the open account) -> 6, 7; vault.ts MUTATE_EARLIER_HELD
+// (restoreEarlier's mode "every" set to "held") -> 9; MUTATE_NEWER_STOPS (a newer release's
 // copy thrown at once) -> 8; walletkeys.ts MUTATE_SOURCE_FIRST (`a.source ?? b.source`) -> 7, and walletkeys (8).
 // Run: npx tsx test/earlier-copy.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -161,6 +164,17 @@ try {
     const alone = forced(); await alone.set(strictNameOf(v.salt), v);
     const c = walletOn(memoryStore(), alone), r = await said(c.restoreEarlier(PW));
     check(`(8) that copy alone: it says to update the wallet (${r}), no wallet made`, /newer version/.test(r) && (await c.status()).hasVault === false);
+  }
+  // (9)
+  {
+    const s9 = forced(), a = walletOn(memoryStore(), s9);
+    await a.importKey(OWN, PW); await a.vault.addNewKey(COLD, SECRET, "Cold");
+    // The forced store answering reads and refusing every new write, as a full disk does.
+    const refusing = { ...s9, async set(k, v) { if (!(await s9.keys()).includes(k)) throw new DOMException("quota", "QuotaExceededError"); return s9.set(k, v); } };
+    const b = walletOn(memoryStore(), refusing), r = await said(b.restoreEarlier(PW));
+    check(`(9) brought back while the forced store refuses the new wallet's copy: ${r}, no wallet on chrome.storage.local's copy alone (vault ${(await b.status()).hasVault})`, r !== "done" && (await b.status()).hasVault === false);
+    const c = walletOn(memoryStore(), await copied(s9, await s9.keys())), honest = await said(c.restoreEarlier(PW));
+    check(`(9) honest: the store answering, the same copy brings the wallet back (${honest})`, honest === "done" && (await c.status()).hasVault === true);
   }
   // (4)
   check("(4) honest: with a wallet on the profile, no earlier wallet is seen", (await lost.earlierWallet()) === false && (await first.earlierWallet()) === false);
