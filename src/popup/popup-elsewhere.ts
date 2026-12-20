@@ -2,7 +2,9 @@
 // whichever account is open, with the field for the words or the private key they were upgraded with, and the one
 // above the address in Receive for such an account, or for an account with a new key only that the network names no
 // key for; the soft line under the balance while one server alone names another key for the open account; and the line
-// for a search for the accounts of the wallet's words that could not check everything (Wallet.searchState).
+// for a search for the accounts of the wallet's words that could not check everything (Wallet.searchState); and the line
+// while a copy of what the wallet keeps about its new keys was not read (status `keysProblem`).
+import type { KeysProblem } from "../core/keycopies.js";
 import type { SearchState } from "../core/restore.js";
 import { escapeHtml } from "./clearsign.js";
 import { enterFieldHtml, wireEnterField } from "./enterfield.js";
@@ -17,14 +19,25 @@ import { ENTRY, lineOf, sentenceOf, TONE_CLASS, type SentenceKey } from "./sente
 type Elsewhere = { accounts: { addr: string; label: string }[]; unnamed: string[]; claimed: string[]; h: number | null; now: boolean };
 let last: Elsewhere = { accounts: [], unnamed: [], claimed: [], h: null, now: false };
 
-function paint(id: "key-elsewhere" | "key-claimed" | "receive-elsewhere", key: SentenceKey | null, name = "") {
+function paint(id: "key-elsewhere" | "key-claimed" | "receive-elsewhere" | "keys-problem", key: SentenceKey | null, name = "", what = "") {
   const el = $(id) as HTMLElement;
   el.hidden = key === null;
   if (key === null) { el.innerHTML = ""; return; }
-  const s = sentenceOf(key, undefined, { name, height: last.h === null ? "?" : last.h.toLocaleString("en-US") });
+  const s = sentenceOf(key, undefined, { name, what, height: last.h === null ? "?" : last.h.toLocaleString("en-US") });
   el.className = TONE_CLASS[s.tone];
   el.dataset.line = key;
   el.innerHTML = sentenceHtml(s);
+}
+
+/** What was not read, by status `keysProblem` (core/keycopies.ts KeysProblem), for the line's Details. */
+const NOT_READ: Record<KeysProblem, string> = {
+  unread: "a copy gave no answer when the wallet was unlocked; a restart of the browser may let it be read",
+  newer: "a copy was written by a later version of this wallet, which this one does not read",
+  damaged: "no copy of it opens",
+};
+/** The main screen's line while a copy of the second document was not read; none for null. From the status read. */
+export function paintKeysProblem(problem: KeysProblem | null): void {
+  paint("keys-problem", problem === null ? null : "KEYS_UNREAD", "", problem === null ? "" : NOT_READ[problem]); // MUTATE_KEYS_LINE_SILENT
 }
 
 /** The Receive line for the open account, from the last read; no request. */

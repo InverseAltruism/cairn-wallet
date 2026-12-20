@@ -61,7 +61,9 @@
   wallet then opens on a used account. When it finds no account it says which it checked, and [Look further], there and
   in Accounts after [Find accounts], goes on past 20 unused in a row. The first run takes a private key in any form the wallet shows (64 characters,
   96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then, and keeps
-  that address through a second question. A key kept against the network's answer ([Keep it anyway], [Add it anyway])
+  that address through a second question. A 128-character backup at the first run makes the wallet with both keys in
+  one step: a refused write leaves no wallet and the next try makes it whole, where before it could leave the wallet
+  without the new key and answer the second try "wallet already exists". A key kept against the network's answer ([Keep it anyway], [Add it anyway])
   is saved, and the bar says what the network said, not that the key opens the account. A browser
   that still holds the new keys of an earlier wallet says so on the setup screen, and that wallet's password brings it
   back, with the accounts it cannot bring back named, and looks again for the accounts of every set of words it held
@@ -180,13 +182,15 @@
   rollback to 0.3.7, a reset there and a new wallet of the same address, the account's key is asked again.
 - A copy of what the wallet knows about new keys that could not be read at the unlock and is read later repairs the
   other copy at once, and words or keys it brings make the wallet check the accounts upgraded elsewhere again.
-- Create and Restore write the note on where the words come from with the wallet, before the vault. A storage write of
-  it that is refused is warned of and the wallet is made all the same; the note stays in memory and the next change
-  writes it, where before it was lost and the wallet later asked the user to choose between its own words and new ones
-  as if they had been typed in.
+- Create and Restore write the note on where the words come from with the wallet, before the vault, where before it was
+  lost and the wallet later asked the user to choose between its own words and new ones as if they had been typed in.
+  Create makes no wallet when that write is refused: its first account lives in that document, and the user has not
+  seen its words yet. A restore is made with a warning while one copy took the note, and the next change writes the
+  other; a restore of 24 words that no copy takes makes no wallet, as Create.
 - The worker's `status` says, once unlocked, when no copy of what the wallet knows about new keys opens (`keysProblem`:
-  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. Core only: the
-  screen's line comes later.
+  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. The unlocked main
+  screen then says "Some of this wallet's keys could not be read on this device, so accounts may be missing from the
+  list. Your backup still opens them.", with what was not read in its Details.
 - An earlier wallet's copy whose wallet made its own words and was not upgraded brings those words back, and their
   first account, where it brought new words and none of its accounts.
 - The worker's account list marks an account whose old key is its own, made by no words the wallet knows (`own`, for

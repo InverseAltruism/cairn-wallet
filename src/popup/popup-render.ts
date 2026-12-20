@@ -14,7 +14,7 @@ import { renderHistory } from "./popup-history.js";
 import { renderSealed } from "./popup-publish.js";
 import { renderReceive } from "./popup-receive.js";
 import { renderNetworkSettings, showRpcMoved } from "./popup-settings.js";
-import { clearElsewhereField, paintElsewhere } from "./popup-elsewhere.js";
+import { clearElsewhereField, paintElsewhere, paintKeysProblem } from "./popup-elsewhere.js";
 import { resetBackupView } from "./popup-onboarding.js";
 import { applyMarks, paintMarks, paintOffer } from "./popup-upgrade.js";
 
@@ -32,6 +32,7 @@ export async function render() {
   // Only HD wallets have a recovery phrase; hide the reveal button for imported keys.
   ($("btn-phrase") as HTMLElement).hidden = !st.hasMnemonic;
   renderAcctSelect(st.accounts || [], st.active || 0);
+  paintKeysProblem(st.keysProblem ?? null);
   $("addr").innerHTML = groupedAddr(String(st.addr || ""));
   if (st.addr !== curAddr) { setCurAddr(st.addr); clearSendDrafts(); invalidateAccountViews(); forgetBalance(); paintAvatar(null, curAddr); applyMarks(); } // new account: old rows inert, reset identity, its ring and the balance tween base
   if (st.addr) ($("addr-explorer") as HTMLAnchorElement).href = explorerLink(currentExplorer, "addr", st.addr);

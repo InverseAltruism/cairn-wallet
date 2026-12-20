@@ -9,7 +9,7 @@ export type Sentence = { text: string; tone: Tone; details: string };
  *  `{least}` are "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{height}`
  *  a height as "180,000", `{host}` a server's host name in full ("node.example.org"), `{day}` noticeDay's, `{key}` a
  *  new key's commitment shortened ("0x1a2b...9f0e"). */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string };
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string; what?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
@@ -135,6 +135,9 @@ export const SENTENCES = {
   KEY_ELSEWHERE_RECEIVE_NOW: { text: "This account was upgraded somewhere else. This wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. Only its new key, which this wallet does not have, spends what it receives." },
   // One machine alone names a key this wallet does not make (accountkind.ts "claimed"): under the balance and in Reveal key.
   KEY_CLAIMED: { text: "One server says another key holds this address. Checking.", tone: "amber", details: "One server names a key record for this account whose key nothing in this wallet makes, and no second server agrees yet. The wallet does not take one server's word: payments are signed as before and the network decides. The line goes when a second server or the wallet's own block headers disagree, and says the account was upgraded somewhere else when two servers agree." },
+  // The unlocked main screen while a copy of the second document was not read (status `keysProblem`, core/keycopies.ts);
+  // {what} says which of three. A draft for the owner.
+  KEYS_UNREAD: { text: "Some of this wallet's keys could not be read on this device, so accounts may be missing from the list. Your backup still opens them.", tone: "amber", details: "What the wallet keeps beside the vault about its new keys and the accounts that have one: {what}. The accounts named only there come back when it is read; the words or the private key each came from open it in any wallet." },
   // Receive for an account with a new key only that the network names no key for (accountkind.ts "unnamed").
   KEY_NOT_NAMED_RECEIVE: { text: "The network names no new key for this address. This wallet cannot move its coins until it does.", tone: "red", details: "This account has a new key only, and the network names no key for its address yet. What arrives here stays until it does." },
   // A page's sign-in in the approval window (core/siwcparams.ts signInForm): the key that signs it, the line for a site

@@ -24,16 +24,17 @@ export function inChild(url, name, args = []) {
 export const eachCaseOf = (url, names) => names.map((n) => inChild(url, n));
 
 /** The real worker on a profile whose chrome.storage.local holds `local` before the worker starts, as after an update or a
- *  rollback; `via` throws on a refusal. bgworker.mjs makes its storage when it sets `chrome`: the entries go in there. */
-export async function workerOn(local = {}) {
+ *  rollback, and chrome.storage.session `session`, as after the worker stopped while unlocked; `via` throws on a refusal.
+ *  bgworker.mjs makes its storage when it sets `chrome`: the entries go in there. */
+export async function workerOn(local = {}, session = {}) {
   let c;
   Object.defineProperty(globalThis, "chrome", {
     configurable: true, get: () => c,
-    set: (x) => { c = x; for (const [k, v] of Object.entries(local)) x.storage.local.set({ [k]: v }); },
+    set: (x) => { c = x; for (const [k, v] of Object.entries(local)) x.storage.local.set({ [k]: v }); for (const [k, v] of Object.entries(session)) x.storage.session.set({ [k]: v }); },
   });
   const { ask, wallet } = await realWorker();
   const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw Object.assign(new Error(`${m}: ${r?.error ?? JSON.stringify(r)}`), { reply: r }); return r.result ?? null; };
-  return { ask, via, w: wallet, local: c.storage.local };
+  return { ask, via, w: wallet, local: c.storage.local, session: c.storage.session };
 }
 /** Everything chrome.storage.local holds, for the next run on that profile. */
 export const profileOf = async (local) => local.get(null);

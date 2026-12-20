@@ -95,19 +95,26 @@ export class KeyCopies {
     if (typeof back !== "object" || keysText(back) !== keysText(keys)) throw new Error("the new keys were not stored as written"); // MUTATE_NO_READ_BACK
   }
   /** Writes `keys` to every copy that was read, the one forced to the disk first, each read back. `every`: refused while
-   *  one is unread, for words no one has seen yet. Else a store that gives no answer is left out from then on. A document
-   *  this release could not read back is refused before a copy is touched. A failed write throws; the copies written
-   *  before it keep what they got, which a later join only adds to. */
+   *  one is unread, for words no one has seen yet, and a failed write throws at once. Else a store that gives no answer
+   *  is left out from then on, and one that refuses the write is passed over: the copies after it are still written, and
+   *  the first refusal is thrown at the end with the copies left `behind`. A document this release could not read back
+   *  is refused before a copy is touched. The copies written keep what they got, which a later join only adds to. */
   async save(keys: WalletKeys, seal: VaultSeal, every = false): Promise<void> {
     if (!readKeys(JSON.parse(JSON.stringify(keys)))) throw new Error("the new keys were not stored: they are not in a form the wallet reads"); // MUTATE_UNCHECKED_SAVE
     if (every) this.allRead();
     this.behind = true;
+    let refused: { e: unknown } | null = null;
     for (const p of this.places) {
       if (this.unread.has(p)) continue;
       try { await this.write(p, keys, seal); }
-      catch (e) { if (every || !(e instanceof NoAnswer)) throw e; this.unread.set(p, "unread"); }
+      catch (e) {
+        if (every) throw e;
+        if (e instanceof NoAnswer) this.unread.set(p, "unread");
+        else { refused ??= { e }; } // MUTATE_STOP_AT_REFUSAL
+      }
     }
     if (this.unread.size === this.places.length) this.allRead();
+    if (refused) throw refused.e;
     this.behind = false;
   }
   /** Nothing is known of any copy: a vault was just made. */

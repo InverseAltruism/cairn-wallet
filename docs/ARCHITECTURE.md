@@ -182,7 +182,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   run with the new private key of an upgraded account (`Wallet.importKey` with `96@address` or 96 alone, checked as an
   entered key is, `enterkey.ts`; `importNewKey`) makes a wallet without words, since the user saw none: the key's account
   alone, open, with no account in the vault, and "New account" a random key marked until [I saved it]; its second
-  document is written, to every copy and read back, before the vault. "Create" (`create`) makes 24 words and, as the
+  document is written, to every copy and read back, before the vault. A first run with 128 characters (an old key and
+  its new secret) is one step too: the old key's account in the vault, the secret in the second document written before
+  it to the copies that answer, so a refused write or a stop leaves no wallet or the whole one
+  (test/keycopies-worker.test.mjs (6)). "Create" (`create`) makes 24 words and, as the
   first account, their new-form address number 0 (`newkeys.ts` `newAccountOf`: csd-slh `KIND_NEW_ADDRESS`, generation
   0), its secret in `walletKeys` `secrets` and its `source` (the words' digest and the number); the vault holds the
   words' first account with an old key, marked `hidden`, and the second document is written before the vault to every
@@ -220,12 +223,16 @@ test/provider-discovery.test.mjs pins the discovery part.
   and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
   the words it brought back, or of the first unfinished words (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
   whatever needs both (new words, the removal of an account with a new key); `AccountVault.keysProblem` says which of
-  three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`. A database that gives no
+  three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`; the unlocked main screen
+  says so in one line (`popup-elsewhere.ts` `paintKeysProblem`, test/keys-unread-chrome.test.mjs). A database that gives no
   answer counts as unread after 4 s, so it never keeps
   the wallet shut. A document this release could not read back is refused before a copy is touched. A change that adds to
   the document writes it before the vault, one that takes something out writes it after: a stop in between loses no key,
-  and a private key whose account neither document names is listed. A copy that fell behind is written by the next change
-  of any kind. A wallet made from a phrase notes here whether it made the words itself; one of a private key alone has no
+  and a private key whose account neither document names is listed. A copy that refuses a write is passed over and the
+  copies after it are still written; the write then fails for its caller with the copies behind
+  (test/keycopies-worker.test.mjs (2), (4)). A copy that fell behind is written by the next change of any kind. A
+  restore of 24 words is made while one copy took the document, its open account living there alone, and makes no
+  wallet when none did ((5)). A wallet made from a phrase notes here whether it made the words itself; one of a private key alone has no
   such document until it gets words, a new key or a further account (test/walletkeys.test.mjs,
   test/strictstore-chrome.test.mjs).
 - `wallet.ts`: the `Wallet` class, the one object the worker and the popup call: the vault's methods passed on,
@@ -1010,7 +1017,8 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   `Wallet.showKeys`: an upgraded account's new line first, in use where the signer takes it (the key of a record kept
   confirmed given as the signer's `minedKey` is), and its old key below it, named as old, until it is confirmed and
   `keep` is gone; the line to keep it only while `keep` stands (not for an account upgraded elsewhere), and
-  a Copy button of its own only beside a new key. The Accounts sheet (`popup-accounts.ts`): the removal step names
+  a Copy button of its own only beside a new key. The Accounts sheet (`popup-accounts.ts`): "Imported" on a row whose old key is its own
+  (`PubAcct.own`, not the accounts of words taken over; test/account-imported-badge-dom.test.mjs); the removal step names
   what brings the account back (its new key once it has one, else its own private key); [Find accounts]
   (`Wallet.findAccounts`, followed by `searchState` while it runs); import through `enterfield.ts` (`Wallet.enter`:
   every form of a private key, or words); and in a wallet without words, "New account" opens Reveal key for the new

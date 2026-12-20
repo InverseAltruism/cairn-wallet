@@ -57,8 +57,9 @@ export async function renderAccts() {
     const addr = String(a.addr);
     const open = acctOpen === addr.toLowerCase();
     const editing = open && acctEdit && acctEdit.addr.toLowerCase() === addr.toLowerCase();
-    // The holding half of the account's kind (accountkind.ts Holding): an old key the present words do not make.
-    const tag = (a.holds?.old === "key" ? ` <span class="badge">Imported</span>` : "") + (i === st.active ? ` <span class="badge">Active</span>` : "") + `<span data-mark-for="${escapeHtml(addr)}">${markHtml(addr)}</span>`;
+    // "Imported": an old key of its own, made by no words the wallet knows (vault.ts PubAcct `own`); the accounts of
+    // words the wallet took over hold a private key too, and their words still make it.
+    const tag = (a.own === true ? ` <span class="badge">Imported</span>` : "") + (i === st.active ? ` <span class="badge">Active</span>` : "") + `<span data-mark-for="${escapeHtml(addr)}">${markHtml(addr)}</span>`; // MUTATE_IMPORTED_BY_HOLDING
     // An account being upgraded is removed only against the password, with [UPGRADING_REMOVE] (Wallet.removeAccount).
     const upgrading = markFor(addr)?.word === "upgrading" || reauth.has(addr.toLowerCase());
     let actions = "";
