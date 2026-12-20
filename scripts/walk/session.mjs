@@ -5,6 +5,7 @@
 // `secrets`: the report and every log are written with each one taken out (test/walk-report.test.mjs), and every
 // screenshot masks the fields that show or take one (test/walk-launch-chrome.test.mjs).
 import { mkdirSync, readFileSync } from "node:fs";
+import { get as httpGet } from "node:http";
 import { request } from "node:https";
 import { join } from "node:path";
 import { TEST_KEY, extensionIdOf } from "../netprofile.mjs";
@@ -170,9 +171,13 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
 
     // ---- the network ----
     /** GET `path` from node `n` (n1, n1b, n2, n2b) as JSON. */
-    async node(n, path) {
-      const r = await fetch(`${endpoints[`${n}Rpc`]}${path}`, { signal: AbortSignal.timeout(10_000) });
-      return r.json();
+    // Each read on its own connection, closed after it (no keep-alive): a connection the walk left open to a node is
+    // one the network's end check counts as not its own.
+    node(n, path) {
+      return new Promise((ok, no) => {
+        const q = httpGet(`${endpoints[`${n}Rpc`]}${path}`, { agent: false, timeout: 10_000 }, (r) => { let b = ""; r.on("data", (d) => { b += d; }); r.on("end", () => { try { ok(JSON.parse(b)); } catch (e) { no(e); } }); });
+        q.on("timeout", () => q.destroy(new Error("timeout"))); q.on("error", no);
+      });
     },
     /** Waits until both machines' nodes hold `txid` in a block; returns the height each names. */
     async mined(txid, ms = 1_200_000) {

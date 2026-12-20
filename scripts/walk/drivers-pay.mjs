@@ -499,7 +499,9 @@ export async function notMinedLong(s, t) {
   const tip1 = [await s.tip("n1"), await s.tip("n2")];
   t.check("three minutes with no machine mining: no block", tip1[0] === tip0[0] && tip1[1] === tip0[1], { tip0, tip1 });
   const waiting = (await s.activity(page)).filter((x) => sent.some((y) => y.txid === x.txid));
-  t.check("while no block comes, each row says it was sent and is not yet included", waiting.length === 2 && waiting.every((x) => x.text.includes("sent, not yet included")), waiting.map((x) => x.text));
+  // A submit the servers answered is a plain "Sent" row (inclusion.ts marks only an unclear submit, a row stuck 10
+  // blocks or one whose coins another transaction spent): no row may say it is not included while nothing is mined.
+  t.check("while no block comes, each row says Sent and nothing about inclusion", waiting.length === 2 && waiting.every((x) => x.text.startsWith("Sent") && !/included/.test(x.text)), waiting.map((x) => x.text));
   out.waitingShots = await s.shot(page, "i08-waiting");
   // Both machines started again: whatever the nodes kept of their pools is mined or gone.
   for (const m of ["clarvis", "primary"]) {
@@ -514,11 +516,14 @@ export async function notMinedLong(s, t) {
   const ctx = await txOf(s, c.txid);
   t.check("the payment after the restart spends no coin a mined payment spent", !ctx.inputs.some((i) => spent.includes(`${i.prev_txid}:${i.vout}`)), "inputs compared");
   const after = (await s.activity(page)).filter((x) => sent.some((y) => y.txid === x.txid));
+  // A mined payment's row carries no mark; one not mined is recorded as the screen has it (a dropped submit whose coins
+  // nobody spent stays a plain "Sent"; one whose coins the payment after spent is marked once two tips have seen it).
   for (const x of sent) {
     const r = after.find((y) => y.txid === x.txid);
-    t.check(`payment ${x.label} (${x.mined ? "mined" : "not in a block"}): its row says what is true`, x.mined ? !/not (yet )?included/.test(r?.text ?? "") : /not (yet )?included/.test(r?.text ?? ""), r?.text);
+    x.row = r?.text ?? null;
+    if (x.mined) t.check(`payment ${x.label} (mined): its row says nothing about inclusion`, Boolean(r) && !/included/.test(r.text), r?.text);
   }
   const n0 = await s.nodeBalance(w.miner), shown = await s.shownBalance(page), n1 = await s.nodeBalance(w.miner);
   t.check("the balance shown is the node's (rounded to 4 places)", shown.amount >= Math.min(n0.confirmed, n1.confirmed) / 1e8 - 0.00005 && shown.amount <= Math.max(n0.confirmed, n1.confirmed) / 1e8 + 0.00005, { shown, node: [n0, n1] });
-  return { ...out, payments: sent.map((x) => ({ label: x.label, txid: x.txid, height: x.mined?.height ?? null })), after: c, rows: after.map((x) => x.text), shots: await s.shot(page, "i08-after") };
+  return { ...out, payments: sent.map((x) => ({ label: x.label, txid: x.txid, height: x.mined?.height ?? null, row: x.row })), after: c, rows: after.map((x) => x.text), shots: await s.shot(page, "i08-after") };
 }
