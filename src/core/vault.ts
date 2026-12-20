@@ -326,7 +326,8 @@ export class AccountVault {
   // seal (password check included) and the store write have succeeded, so a refused password or a failed write leaves
   // the wallet exactly as it was. `phrase`: the words, and whether they were made here: an upgrade asks
   // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). That note is
-  // in the second document, written before the vault: a write of it that fails leaves no wallet.
+  // in the second document, written before the vault; a write of it that fails is warned of and the wallet is made all
+  // the same: memory keeps the note, and a change before the lock writes it (the copies are behind).
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
     const d = phrase && digestOf(phrase.words);
     const keys: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
@@ -334,15 +335,16 @@ export class AccountVault {
   }
 
   /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document is
-   *  written before the vault, each copy read back, and a failure there leaves no wallet. True: to every copy, for a
+   *  written before the vault, each copy read back. True: to every copy, and a failure there leaves no wallet, for a
    *  wallet whose open account only that document holds; "answering": a copy that gives no answer is left out, as in any
-   *  change, for the note on the words. */
+   *  change, and a failure is warned of, for the note on the words, which the vault does not need. */
   private async storeFresh(password: string, next: Open, keysFirst: boolean | "answering"): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
       if (await this.store.get("vault")) throw new Error("wallet already exists"); // made in another window meanwhile
       this.copies.forget();
-      if (keysFirst) await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, keysFirst === true); // MUTATE_KEYS_FIRST
+      if (keysFirst) try { await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, keysFirst === true); } // MUTATE_KEYS_FIRST
+      catch (e) { if (keysFirst === true) throw e; console.warn("[wallet] where the words come from was not noted; the next change writes it:", e); } // MUTATE_NOTE_DECLINES
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
       this.vaultIdNow = vault.salt;

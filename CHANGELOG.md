@@ -76,9 +76,10 @@
   rollback to 0.3.7, a reset there and a new wallet of the same address, the account's key is asked again.
 - A copy of what the wallet knows about new keys that could not be read at the unlock and is read later repairs the
   other copy at once, and words or keys it brings make the wallet check the accounts upgraded elsewhere again.
-- Create and Restore write the note on where the words come from with the wallet, before the vault: a storage write
-  that is refused leaves no wallet (Create again), where it left one that later asked the user to choose between its
-  own words and new ones as if they had been typed in.
+- Create and Restore write the note on where the words come from with the wallet, before the vault. A storage write of
+  it that is refused is warned of and the wallet is made all the same; the note stays in memory and the next change
+  writes it, where before it was lost and the wallet later asked the user to choose between its own words and new ones
+  as if they had been typed in.
 - The worker's `status` says, once unlocked, when no copy of what the wallet knows about new keys opens (`keysProblem`:
   "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. Core only: the
   screen's line comes later.
