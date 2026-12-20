@@ -691,7 +691,9 @@ export class Wallet {
   private feesOf(digest: string, addrs: string[], fee: number): { each: { addr: string; fee: number }[]; total: number } {
     const words = this.vault.wordsOf(String(digest));
     if (words === null) throw new Error("this wallet does not know these words");
-    const asked = askedFee(fee), key = tagKeyOf(seedOf(words));
+    const asked = askedFee(fee), seed = seedOf(words);
+    let key: Uint8Array;
+    try { key = tagKeyOf(seed); } finally { seed.fill(0); }
     try {
       const each = addrs.map((a) => ({ addr: a, fee: taggedFee(asked, tagOf(key, String(a).toLowerCase())) }));
       return { each, total: each.reduce((n, x) => n + x.fee, 0) };

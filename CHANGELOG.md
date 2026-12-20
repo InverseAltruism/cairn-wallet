@@ -70,6 +70,8 @@
 - Removing the last account with an old key from a wallet with words, beside accounts with a new key only (after
   the words were taken over), puts the words' first account back in the vault, off the list: 0.3.7 after a rollback
   refused to open a vault with no account ("corrupt vault (no accounts)") and now opens it on that account.
+- Secret bytes are zeroed once used: the phrase's seed and the HD key in account derivation and in the upgrade's price,
+  the raw vault key the header seal reads, and the password, plaintext and raw key bytes of the vault's encryption.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

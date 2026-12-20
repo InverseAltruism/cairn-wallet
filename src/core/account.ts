@@ -47,8 +47,9 @@ export function seedOf(mnemonic: string): Uint8Array { return mnemonicToSeedSync
 export function deriveAccount(mnemonic: string, index: number): Account {
   const norm = normalizeMnemonic(mnemonic);
   if (!validateMnemonic(norm, wordlist)) throw new Error("invalid recovery phrase");
-  const seed = seedOf(norm);
-  const node = HDKey.fromMasterSeed(seed).derive(hdPath(index));
-  if (!node.privateKey) throw new Error("HD derivation produced no key");
-  return fromPriv("0x" + bytesToHex(node.privateKey));
+  const seed = seedOf(norm), master = HDKey.fromMasterSeed(seed), node = master.derive(hdPath(index));
+  try {
+    if (!node.privateKey) throw new Error("HD derivation produced no key");
+    return fromPriv("0x" + bytesToHex(node.privateKey));
+  } finally { seed.fill(0); master.wipePrivateData(); node.wipePrivateData(); }
 }
