@@ -401,7 +401,7 @@ export const ONBOARD = {
   IMPORT_FIELD: "Private key",
   IMPORT_HINT: "Any form of a private key: 64 characters, 96 with or without the @ and the address, or a 128-character backup.",
   IMPORTED: "Key imported.",
-  FIRST_NEW_KEY: "This account is opened by the private key you entered. The wallet also made 24 words for new accounts: Recovery phrase.",
+  FIRST_NEW_KEY: "This account is opened by the private key you entered. Each new account gets a key of its own: save it from Reveal key.",
   KEY_HEAD: "Private key: this account only",
   KEY_NOTE: "This key works until the account is upgraded. After that only the 24 words or the new private key open it.",
   AFTER_CREATE: "This account uses today's kind of key. When its first coins arrive the wallet offers the upgrade (about 0.001 CSD).",
