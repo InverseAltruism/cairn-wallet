@@ -39,7 +39,7 @@ Cairn Wallet is open source and reproducibly built: you can rebuild the load-unp
 ```bash
 git clone https://github.com/InverseAltruism/cairn-wallet
 cd cairn-wallet && git checkout vX.Y.Z
-npm ci && npm run package          # produces a byte-identical cairn-wallet.zip
+npm ci --no-audit --ignore-scripts && npm run package   # produces a byte-identical cairn-wallet.zip
 sha256sum cairn-wallet.zip         # must equal the release .sha256
 ```
 
@@ -77,7 +77,7 @@ To report a security issue, see [SECURITY.md](SECURITY.md).
 ## Build from source
 
 ```bash
-npm ci
+npm ci --no-audit --ignore-scripts
 npm test
 npm run build
 npm run package

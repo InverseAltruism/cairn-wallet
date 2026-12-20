@@ -160,4 +160,4 @@ jobs:
               "gh attestation verify cairn-wallet-store.zip --repo ${{ github.repository }} --cert-identity https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}   # gh 2.49 or later" \
               '```' \
               '' \
-              'Reproducible: `npm ci && npm run package` rebuilds byte-identical zips.')"
+              'Reproducible: `npm ci --no-audit --ignore-scripts && npm run package` rebuilds byte-identical zips.')"

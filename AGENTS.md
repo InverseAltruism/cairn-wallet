@@ -21,7 +21,7 @@ cairn-substrate.com, and audience-bound Sign in with CSD (SIWC).
 ## Check
 
 ```bash
-npm ci                        # CI uses --ignore-scripts
+npm ci --no-audit --ignore-scripts   # as CI does
 npm run typecheck
 npm run lint                  # Biome, four rules, and in src/core no host object (biome.json; test/lint-config.test.mjs, test/core-host-globals.test.mjs)
 npm run check:dashes-paths    # em dashes in docs, sibling-checkout reads in code
@@ -31,6 +31,8 @@ npm run verify:vendor         # vendor-freshness gate
 npm run package               # deterministic zips + sha256
 ```
 
+- Install with `npm ci --no-audit --ignore-scripts` for every build and release: an install script could fetch a
+  binary that the lockfile's hashes do not cover (esbuild's can, under an npm that runs it).
 - New test files are discovered by the runner, not hand-listed; `COMMITTED_EXPECTED_MIN` in `test/run.mjs` is the
   floor that fails it if a gate file is dropped.
 - Test files use the one shared helper `test/helpers/check.mjs` (`checker()`); files still on a local bare helper

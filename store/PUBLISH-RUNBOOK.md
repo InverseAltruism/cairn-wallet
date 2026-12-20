@@ -100,7 +100,8 @@ name makes a stale local file self-evident.
    ```bash
    git rev-list --first-parent origin/master | grep -qx "$(git rev-parse 'vX.Y.Z^{commit}')" && echo on-master
    ```
-5. **Reproducible build.** Run `npm ci && npm run package`. This writes the version-stamped upload file
+5. **Reproducible build.** Run `npm ci --no-audit --ignore-scripts && npm run package` (an install script could
+   fetch a binary the lockfile's hashes do not cover). This writes the version-stamped upload file
    `cairn-wallet-store-X.Y.Z.zip` + its `.sha256`, the byte-identical `cairn-wallet-store.zip`, and
    `cairn-wallet.zip`, via a deterministic (fixed-timestamp, sorted, STORE) zip writer, byte-identical across
    machines. The packager also HARD-FAILS if the manifest baked into the zip does not match `package.json`, so
@@ -159,7 +160,7 @@ name makes a stale local file self-evident.
 
 To see the update in place over a real 0.3.7 profile (Plan 97's mainnet row T3), on a machine that is not the owner's
 daily one, with a copy of that profile:
-1. `npm ci && npm run build` (the store build: no profile).
+1. `npm ci --no-audit --ignore-scripts && npm run build` (the store build: no profile).
 2. Copy `dist/` to a folder outside the tree; in that copy's `manifest.json` only, add `"key"`: the store item's
    public key (from the Developer Dashboard's package page). Its extension id is then
    nnjiejlalkcfckfojhihbbcpfhimfemd, the installed wallet's, so Chrome is expected to open that profile's storage for it

@@ -994,7 +994,7 @@ only the install, the gate and the packer; the suite runs in a `test` job it nee
   csd-sdk packages too), and no duplicate copy npm would not have made. The build refuses any output the popup or the approval window loads that holds the
   signer's code.
 
-Releases are built in CI from tagged source with `npm ci` and a deterministic zip writer, so they are
+Releases are built in CI from tagged source with `npm ci --ignore-scripts` and a deterministic zip writer, so they are
 **byte-for-byte reproducible**: rebuild from the same source and the SHA-256 matches the published
 release. Every release carries a SLSA build-provenance attestation; the release job fails if it
 cannot be produced. The jobs that run repository code (the install, the tests, the packager, the vendor
