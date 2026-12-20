@@ -280,7 +280,7 @@ export class Wallet {
     this.keyRecords = new KeyRecordWatch(store, {
       keyNow: (a, signal) => this.keyNamed(a, signal),
       holds: (a, commitment, signal) => this.newKeys.holds(a, commitment, signal),
-    });
+    }, () => this.vault.vaultIdNow);
     this.upgradeSeen = new UpgradeSeen(store);
     this.upgrades = new Upgrades({
       store, rpc: () => this.rpc,

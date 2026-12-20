@@ -72,6 +72,8 @@
   refused to open a vault with no account ("corrupt vault (no accounts)") and now opens it on that account.
 - Secret bytes are zeroed once used: the phrase's seed and the HD key in account derivation and in the upgrade's price,
   the raw vault key the header seal reads, and the password, plaintext and raw key bytes of the vault's encryption.
+- What the wallet kept of the network's list of key records counts only for the vault it was read under: after a
+  rollback to 0.3.7, a reset there and a new wallet of the same address, the account's key is asked again.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

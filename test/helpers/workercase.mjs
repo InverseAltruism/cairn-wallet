@@ -9,13 +9,14 @@ import { realWorker } from "./bgworker.mjs";
 
 const tsx = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "node_modules", "tsx", "dist");
 
-/** The case this process runs, null in the parent. */
+/** The case this process runs, null in the parent; `caseArgs`, what the parent passed it beside the name. */
 export const thisCase = () => process.argv[2] ?? null;
+export const caseArgs = () => process.argv.slice(3);
 /** Prints a child's answer and ends the process (the worker leaves timers behind). */
 export function result(o) { console.log("RESULT " + JSON.stringify(o)); process.exit(0); }
-/** Runs `name` of the test file `url` in a child process; its RESULT, or `{ failed }` with what it printed. */
-export function inChild(url, name) {
-  const r = spawnSync(process.execPath, ["--require", join(tsx, "preflight.cjs"), "--import", pathToFileURL(join(tsx, "loader.mjs")).href, fileURLToPath(url), name], { encoding: "utf8", timeout: 240_000 });
+/** Runs `name` of the test file `url` in a child process, with `args`; its RESULT, or `{ failed }` with what it printed. */
+export function inChild(url, name, args = []) {
+  const r = spawnSync(process.execPath, ["--require", join(tsx, "preflight.cjs"), "--import", pathToFileURL(join(tsx, "loader.mjs")).href, fileURLToPath(url), name, ...args], { encoding: "utf8", timeout: 240_000 });
   const line = (r.stdout ?? "").split("\n").find((l) => l.startsWith("RESULT "));
   return line ? JSON.parse(line.slice(7)) : { failed: `exit ${r.status}: ${(r.stderr || r.stdout || "").trim().split("\n").slice(-6).join(" | ")}` };
 }
