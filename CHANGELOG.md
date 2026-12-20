@@ -83,6 +83,7 @@
   named, with the line to keep them, until the upgrade lies a day (720 blocks) deep, not only until "Confirmed".
 - A refusal for the servers' own price names what they ask also in the approval window (a page's send, purchase or
   record) and for a name's renewal or set-primary, in the line and under Details.
+- "What opens your accounts" says when each set of words was made here, or entered.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

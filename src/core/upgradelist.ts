@@ -42,7 +42,8 @@ export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins:
 export type Opens = { by: "words"; digest: string } | { by: "key" } | { by: "nothing" };
 /** `until`: what opens the account as long as its upgrade is not confirmed, beside what will. */
 export interface OpensRow { addr: string; label: string; state: KindState; opens: Opens; until?: Opens }
-export interface KnownWords { digest: string; own: boolean; made: boolean; mark: Mark; count: number; first: string; last: string }
+/** `at`: when the words were made here, or entered (ms); 0 where the wallet did not note it. */
+export interface KnownWords { digest: string; own: boolean; made: boolean; at: number; mark: Mark; count: number; first: string; last: string }
 
 /** `maker`: what makes the key the network names for an upgraded account, null when the wallet does not make it or that
  *  was not read; an account that is not upgraded is opened by what its old key comes from (`origin`), and one with no old
@@ -67,7 +68,7 @@ export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, orig
 export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWords[] {
   return Object.entries(keys.phrases).sort(([a, p], [b, q]) => Number(b === ownDigest) - Number(a === ownDigest) || q.at - p.at).map(([digest, p]) => {
     const w = normalizeMnemonic(p.words).split(" ");
-    return { digest, own: digest === ownDigest, made: p.made, mark: p.mark, count: w.length, first: w[0]!, last: w.at(-1)! };
+    return { digest, own: digest === ownDigest, made: p.made, at: p.at, mark: p.mark, count: w.length, first: w[0]!, last: w.at(-1)! }; // MUTATE_NO_TIME
   });
 }
 

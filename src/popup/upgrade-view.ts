@@ -2,7 +2,7 @@
 // outside this file is escaped, and every sentence is one of sentences.ts UPGRADE. upgrade.css draws it.
 import { escapeHtml, fmtCsd, short } from "./clearsign.js";
 import { seedGridHtml } from "./seedgrid.js";
-import { entryLine, lineOf, type UpgradeLine } from "./sentences.js";
+import { entryLine, lineOf, noticeDay, type UpgradeLine } from "./sentences.js";
 import type { KnownWords, OpensRow, UpgradeRow } from "../core/upgradelist.js";
 import { noSuchCase, type KindState } from "../core/accountkind.js";
 import { offered, type FlowState, type RunRow } from "./upgrade-flow.js";
@@ -155,8 +155,10 @@ const opens = (s: FlowState): string => {
   const keys = rows.filter((r) => r.opens.by === "key"), oldKeys = rows.filter((r) => r.until?.by === "key"), none = rows.filter((r) => r.opens.by === "nothing"), keepOld = rows.some((r) => r.until !== undefined);
   const shown = known.filter((w) => by(w).length || before(w).length || w.own || w.mark !== "unchecked"), old = shown.some((w) => w.mark === "old");
   const title = (w: KnownWords): string => w.own ? L("GROUP_OWN", { count: w.count }) : w.mark === "old" ? L("GROUP_OLD", { count: w.count }) : L("GROUP_OTHER", { count: w.count, first: w.first, last: w.last });
+  // when the words were made here, or entered; nothing where the wallet did not note it
+  const when = (w: KnownWords): string => (w.at > 0 ? `<p class="dim">${L(w.made ? "WORDS_MADE" : "WORDS_ENTERED", { day: noticeDay(w.at) })}</p>` : "");
   return `<h1>${L("OPENS_TITLE")}</h1>
-    ${shown.map((w) => group(title(w), by(w), before(w), L(w.mark === "old" ? "OPENS_KEEP_OTHER" : "OPENS_NOTHING_YET"), `<button type="button" class="mini" data-act="reveal" data-digest="${escapeHtml(w.digest)}">${L("OPENS_SHOW")}</button>`)).join("")}
+    ${shown.map((w) => group(title(w), by(w), before(w), L(w.mark === "old" ? "OPENS_KEEP_OTHER" : "OPENS_NOTHING_YET"), `${when(w)}<button type="button" class="mini" data-act="reveal" data-digest="${escapeHtml(w.digest)}">${L("OPENS_SHOW")}</button>`)).join("")}
     ${keys.length + oldKeys.length ? group(L("GROUP_KEY"), keys, oldKeys, "") : ""}
     ${none.length ? group(`${L("GROUP_NOTHING")}<small>${L("GROUP_NOTHING_SUB")}</small>`, none, [], "") : ""}
     ${keepOld ? `<p class="u-line">${L("KEEP_UNTIL")}</p>` : old ? `<p class="dim">${L("OPENS_KEEP_OTHER")}</p>` : ""}

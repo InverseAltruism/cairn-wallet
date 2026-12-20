@@ -10,7 +10,7 @@
 //       never offered and never "Post-quantum"), read three at a time; a raised price raises what is needed; before
 //       and after an upgrade the list names what opens each account; the words in full only against the password.
 // Mutations (each red): MUTATE_REWARD -> 1; MUTATE_OLD_WORDS_DONE -> 2; MUTATE_OPENS_NO_OLD -> 2; MUTATE_UNTIL_CONFIRMED (named until
-// Confirmed only) -> 2.
+// Confirmed only) -> 2; MUTATE_NO_TIME (wordsKnown without the time) -> 3.
 // Run: npx tsx test/upgradelist.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -58,6 +58,7 @@ const A = { addr: "0x" + "a1".repeat(20), label: "Main" }, LEAST = upgradeLeast(
   k.phrases = { [digestOf(P)]: p(P, 9, "old"), [digestOf(PHRASE)]: p(PHRASE, 1) };
   const w = wordsKnown(k, digestOf(PHRASE));
   check("(3) the wallet's own first, named by the first and the last word", w.length === 2 && w[0].own && w[0].first === "abandon" && w[0].last === "about" && w[0].count === 12 && !w[1].own && w[1].last === "yellow" && w[1].mark === "old" && !JSON.stringify(w).includes("winner"));
+  check(`(3) each carries when it was made or entered (${w.map((x) => x.at)})`, w[0].at === 1 && w[1].at === 9); // MUTATE_NO_TIME
 }
 // (4)
 const origFetch = globalThis.fetch, H = 50_000, K = 40_000, TIP = H + 9, PW = "pw-list-1", json = (b, status = 200) => new Response(JSON.stringify(b), { status });

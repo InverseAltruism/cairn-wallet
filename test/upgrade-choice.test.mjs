@@ -19,12 +19,13 @@
 //   (9) the line on the sets of words kept stands whenever there are more than one, the wallet's own words chosen too.
 //   (10) the one time for the old words: the end says to keep them, and the extension, for one more day; what opens
 //       what names them, with that line, for an account confirmed 10 deep; honest: OLD_WORDS_DEPTH deep, no more.
+//   (11) what opens what says when each set of words was made here, or entered.
 // Mutations (each red): MUTATE_NO_CHOICE_PAGE (no step "choose") -> 1; MUTATE_MINE_DROPPED (the click without the
 // choice) -> 2; the worker's newUpgradeWords entry routed to upgradeWords -> 1; MUTATE_PAYMENT_TICK (only `why === null`
 // offered) -> 3; MUTATE_CHANGED_NOTHING (always "Nothing was sent") -> 4; MUTATE_RAW_PASSWORD -> 5; MUTATE_NO_FIELD -> 6;
 // MUTATE_DUP_NOT_SENT (SUBMIT_DUPLICATE read as not sent) -> 7; the password button for new words -> 8; the sets'
 // line for new words only -> 9;
-// MUTATE_UNTIL_CONFIRMED -> 10.
+// MUTATE_UNTIL_CONFIRMED -> 10; MUTATE_NO_TIME (wordsKnown without the time) -> 11.
 // Run: npx tsx test/upgrade-choice.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -33,7 +34,7 @@ import { world, bought, shop, away, H } from "./helpers/upgradeworld.mjs";
 import { FIXED_WORDS, keyOf, make, useMadeKeys } from "./helpers/upgrade-keys.mjs";
 import { UpgradeFlow } from "../src/popup/upgrade-flow.ts";
 import { enterId, runSentence, viewOf } from "../src/popup/upgrade-view.ts";
-import { ENTRY, lineOf } from "../src/popup/sentences.ts";
+import { ENTRY, lineOf, noticeDay } from "../src/popup/sentences.ts";
 import { commitmentOf } from "../src/core/newkeys.ts";
 import { escapeHtml } from "../src/popup/clearsign.ts";
 import { histKey } from "../src/core/history.ts";
@@ -199,6 +200,14 @@ try {
     st.tip = H + 4 + OLD_WORDS_DEPTH - 1;
     await via("upgradeRows"); await A.toOpens();
     check(`(10) honest: ${OLD_WORDS_DEPTH} deep, they are no longer needed: neither named nor the line (${JSON.stringify(row()?.until)})`, row()?.state === "confirmed" && row()?.until === undefined && !shows(viewOf(A.s), lineOf("STATE_UNTIL")) && !shows(viewOf(A.s), lineOf("KEEP_UNTIL")));
+  }
+  // (11)
+  {
+    const { tab: A } = await fresh(P24);
+    only(A, bought); await A.toWords(); await A.makeNew(); const words = A.s.words; await A.saved(); await A.enter(words);
+    await A.toOpens();
+    const made = A.s.opens.words.find((w) => w.made), typed = A.s.opens.words.find((w) => !w.made), html = viewOf(A.s);
+    check(`(11) what opens what says when each set of words was made here or entered (${made?.at > 0}, ${typed?.at > 0})`, made?.at > 0 && typed?.at > 0 && shows(html, lineOf("WORDS_MADE", { day: noticeDay(made.at) })) && shows(html, lineOf("WORDS_ENTERED", { day: noticeDay(typed.at) })));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-choice");

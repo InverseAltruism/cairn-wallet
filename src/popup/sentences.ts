@@ -205,7 +205,7 @@ const fillParts = (t: string, vars: Readonly<Record<string, string | undefined>>
 // screen and the row in Settings, the upgrade's page (upgrade-view.ts), the account list and Reveal key. Drafts for the
 // owner's signature, held to the copy rule (test/sentences-copy.test.mjs). The caller fills the parts: `{n}`, `{i}` and
 // `{count}` numbers, `{fee}`, `{total}`, `{least}` and `{has}` amounts as "0.001 CSD", `{list}` places as "5 and 6",
-// `{first}` and `{last}` words, `{name}` an account's label.
+// `{first}` and `{last}` words, `{name}` an account's label, `{day}` noticeDay's.
 export const UPGRADE = {
   CARD_ONE: "Upgrade this account to a post-quantum key. Address, coins, tokens and names stay the same.",
   CARD_MANY: "Upgrade your accounts to post-quantum keys. Addresses, coins, tokens and names stay the same.",
@@ -309,6 +309,8 @@ export const UPGRADE = {
   OPENS_NOTHING_YET: "These words open nothing yet.",
   OPENS_KEEP_OTHER: "Keep old words if you use them on another computer.",
   OPENS_SHOW: "Show these words",
+  WORDS_MADE: "Made on {day}",
+  WORDS_ENTERED: "Entered on {day}",
   OPENS_COPY: "Copy this list (no secrets)",
   OPENS_MORE: "Upgrade accounts",
   LIST_WORDS: "{count} words, {first} ... {last}",
