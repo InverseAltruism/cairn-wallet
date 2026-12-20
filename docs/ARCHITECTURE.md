@@ -657,7 +657,8 @@ tip and cleared only by the row settling; the proofs of open rows the main host 
 
 ### The send engine (`node.ts`, `coinverify.ts`, `txvalidate.ts`)
 
-`node.ts` reads the coin lists and runs a spend across the hosts; `coinverify.ts` holds the per-coin source checks,
+`node.ts` reads the coin lists and runs a spend across the hosts (a list with an entry that is not an object is a
+malformed answer, so the next host is asked, test/coin-list-entries.test.mjs); `coinverify.ts` holds the per-coin source checks,
 the skip caches, one host's selection (`selectOnHost`, `mergeOnHost`) and the spendability predicate
 (`spendableCoins`); `txvalidate.ts` holds the checks of a request that need no coins (outputs, fees, the zero
 address, a proposal's and an attest's fields). `assembleValueTx` (`node.ts`) is the single chokepoint for every value

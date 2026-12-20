@@ -45,6 +45,8 @@
   to cairn-substrate.com as Main.", "Renew quay.csd."), built from the fields the wallet signs; the amount, the fee and
   the total follow, then the warnings. The request's kind as the protocol names it, and its ids, hashes, domains and
   epochs, are behind a Details button, closed on every request; a warning is never behind it.
+- A coin list from a server with an entry that is not a coin (a null, a number) is taken as a bad answer and the next
+  server is asked; Send, Review and Max used to stop with an internal error.
 - After every server refused a payment for its own price, the wallet offers their price only up to the most it pays for
   that payment (the larger of 1 CSD and 10% of the coins it spends, at most 100 CSD). Past that it says the network
   asks more and offers no fee.

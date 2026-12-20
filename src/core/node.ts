@@ -99,7 +99,9 @@ export async function getProposal(rpc: string, txid: string): Promise<any | null
 // balanceAt reads one host; balance reads the wallet's hosts and says `via: "backup"` when the second host answered.
 async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promise<Balance> {
   const j = await get(host, `/utxos/${addr}?available=true`, GET_TIMEOUT_MS, stop);
-  if (!j || typeof j !== "object" || !Array.isArray(j.utxos)) throw new Error(`/utxos -> malformed response`);
+  // A list with an entry that is not an object is malformed as a body without one is, so firstAnswer asks the next host.
+  if (!j || typeof j !== "object" || !Array.isArray(j.utxos) || !j.utxos.every((u: unknown) => u !== null && typeof u === "object" && !Array.isArray(u)))
+    throw new Error(`/utxos -> malformed response`);
   return { confirmed: Number(j.confirmed_balance ?? 0), utxos: j.utxos, truncated: j.truncated === true };
 }
 // `need` (a gate's amount: a send's amount plus fee, a page request's debit, a token send's anchor fee): a first answer
