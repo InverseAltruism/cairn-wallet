@@ -253,7 +253,12 @@ $("find-addr-go").addEventListener("click", async () => {
 // the account a key adds. Words start the search for their accounts.
 $("imp-acct-field").innerHTML = enterFieldHtml("imp-acct");
 /** Wipes a key or words typed into the import field and not yet taken (the lock). */
-export function clearImportField(): void { for (const id of ["imp-acct-text", "imp-acct-addr"]) ($(id) as HTMLInputElement).value = ""; }
+/** Wipes what was typed into the sheet and not yet sent (the lock): the import field, and the open removal step with its
+ *  box, which holds the wallet's password. */
+export function clearAcctsSheet(): void {
+  for (const id of ["imp-acct-text", "imp-acct-addr"]) ($(id) as HTMLInputElement).value = "";
+  acctEdit = null; acctOpen = null; $("accts-list").replaceChildren(); // MUTATE_REMOVE_BOX_KEPT
+}
 $("imp-acct-who").textContent = ENTRY.WHO_ASKS;
 wireEnterField("imp-acct", call, { done: (r: EnterAnswer) => void imported(r) });
 async function imported(r: EnterAnswer): Promise<void> {

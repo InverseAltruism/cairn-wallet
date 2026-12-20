@@ -6,7 +6,7 @@ import { $, show } from "./popup-dom.js";
 import { curAddr, currentExplorer, setCurAddr, setEndpoints } from "./popup-state.js";
 import { clearSendDrafts, syncNav } from "./popup-panels.js";
 import { resetRevealPanel, resetPhrasePanel } from "./popup-secrets.js";
-import { clearImportField, renderAcctSelect, renderAccts } from "./popup-accounts.js";
+import { clearAcctsSheet, renderAcctSelect, renderAccts } from "./popup-accounts.js";
 import { invalidateAccountViews, renderAssets } from "./popup-assets.js";
 import { forgetBalance, paintAvatar, paintHostsNote, refreshBalance } from "./popup-balance.js";
 import { renderPending } from "./popup-pending.js";
@@ -26,7 +26,7 @@ export async function render() {
   // On lock (manual or idle auto-lock), wipe any revealed private key / recovery phrase from the DOM and
   // module memory so a secret never lingers on the locked screen (audit POPUP-2).
   // A key or words typed into a field and not yet taken goes too.
-  if (!st.unlocked) { resetRevealPanel(); resetPhrasePanel(); clearSendDrafts(); clearImportField(); clearElsewhereField(); resetBackupView(); return show("locked"); } // MUTATE_FIELDS_KEPT_LOCKED
+  if (!st.unlocked) { resetRevealPanel(); resetPhrasePanel(); clearSendDrafts(); clearAcctsSheet(); clearElsewhereField(); resetBackupView(); return show("locked"); } // MUTATE_FIELDS_KEPT_LOCKED
   show("main");
   syncNav();
   // Only HD wallets have a recovery phrase; hide the reveal button for imported keys.

@@ -64,7 +64,8 @@
   private key, or one of 0.3.7 whose copy a change or the upgrade's words step wrote) says so, and that the earlier
   phrase restores its accounts. The
   first run's buttons (Create, Restore, a private key's [Continue], [Bring it back]) take no second press while their
-  call runs, so a double click makes one wallet and no "wallet already exists" line is drawn over it. The backup after "Create" says what its private key opens,
+  call runs, so a double click makes one wallet and no "wallet already exists" line is drawn over it. A lock wipes the
+  password typed into an account's removal box, as it wipes the other password fields. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another
