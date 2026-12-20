@@ -168,7 +168,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   (`persistChain`), each on what the one before wrote; a change is written first and taken over then, so a failed write
   changes nothing, and a lock in between ends it. An account is named by its address; `active` is for display.
   The words' first account (number 0 of the vault's phrase) never leaves the vault, so that a release before 0.4.1
-  always finds an account there; the list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
+  always finds an account there; where the words were taken over, or that account was removed by such a release, the
+  removal of the last account with an old key puts it back in its place, hidden. The list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
   it off when the user removed it (`walletKeys` `hidden`, which is all "Remove" does to it) or when its words were typed
   in at a restore of this release and the explorer's machines say it was never used. Used or not (its history here, or
   `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock, only where the answer can hide it, and kept

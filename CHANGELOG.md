@@ -67,6 +67,9 @@
   confirmation the wallet kept: the account stays "Confirmed". Two servers saying so do.
 - The worker's `export` while locked, with no address, takes the open account as the unlock reads it: an account with a
   new key only is refused as it is while unlocked, and no other account's key is given in its place.
+- Removing the last account with an old key from a wallet with words, beside accounts with a new key only (after
+  the words were taken over), puts the words' first account back in the vault, off the list: 0.3.7 after a rollback
+  refused to open a vault with no account ("corrupt vault (no accounts)") and now opens it on that account.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

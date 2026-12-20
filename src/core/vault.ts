@@ -696,11 +696,17 @@ export class AccountVault {
       // Its unrevealed sealed claims are kept before anything else changes: a failed write throws with the account still
       // listed, switchable and removable (test/seal-remove-keep.test.mjs 6).
       await this.io.keepUnrevealedOf(target.addr);
-      const i = now.accts.indexOf(target), accts = now.accts.filter((x) => x !== target), k = target.addr.toLowerCase();
-      const open = same(now.open, target.addr) ? accts[Math.min(i, accts.length - 1)]!.addr : now.open;
+      const i = now.accts.indexOf(target), rest = now.accts.filter((x) => x !== target), k = target.addr.toLowerCase();
+      const open = same(now.open, target.addr) ? rest[Math.min(i, rest.length - 1)]!.addr : now.open;
       const { [k]: _s, ...secrets } = now.keys.secrets, { [k]: _a, ...accounts } = now.keys.accounts;
       const keys = k in now.keys.secrets || k in now.keys.accounts ? { ...now.keys, secrets, accounts } : now.keys;
-      return { next: { accts, open, keys }, out: target.addr };
+      // The last account with an old key leaves its place to the words' first account, off the list: a release before 0.4.1
+      // refuses to open a vault without one. That account is missing once the words were taken over, or where such a
+      // release removed it.
+      const back = now.mnemonic && !rest.some(hasOldKey) ? this.hdAcct(now.mnemonic, 0, `Account ${rest.length + 1}`) : null; // MUTATE_FIRST_BACK
+      if (!back) return { next: { accts: rest, open, keys }, out: target.addr };
+      const hidden = { ...keys.hidden, [back.addr.toLowerCase()]: true as const };
+      return { next: { accts: AccountVault.with({ ...now, accts: rest }, back).accts, open, nextIndex: Math.max(now.nextIndex, 1), keys: { ...keys, hidden } }, out: target.addr };
     }, { every });
     if (gone !== null) await this.io.dropHistoryOf(gone); // after the write: a removal that failed keeps its history
   }
