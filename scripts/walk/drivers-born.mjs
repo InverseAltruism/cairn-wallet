@@ -150,7 +150,8 @@ export async function bornNewAccount(s, t) {
   return { addr, entry: { holds: entry.holds }, keyBefore: shortKeys(keyBefore), funded, sent, keyAfter: shortKeys(await keysOf(s, addr)), mark, shots };
 }
 
-/** W7.e: the born account receives a payment from profile A's upgraded Account 1; the popup shows what the node holds. */
+/** W7.e: the born account receives a payment from profile A's upgraded Account 1; the node lists its coin, and the popup
+ *  shows what the node holds. */
 export async function bornReceives(s, t) {
   const w = born(s);
   const paid = await payBetween(s, t, "a", s.world.acct1, w.addr, PART, "the upgraded Account 1 to the born account");
@@ -159,8 +160,9 @@ export async function bornReceives(s, t) {
   t.check("the node names the upgrade's key for the sender", plain(k.key?.txid ?? "") === plain(s.world.records[s.world.acct1].txid), k.key);
   const n0 = await s.nodeBalance(w.addr), { page } = await popupOn(s, "bn", w.addr), shown = await s.shownBalance(page), n1 = await s.nodeBalance(w.addr);
   t.check("the born account's popup shows the node's balance (to 4 places)", shown.amount >= Math.min(n0.confirmed, n1.confirmed) / 1e8 - 0.00005 && shown.amount <= Math.max(n0.confirmed, n1.confirmed) / 1e8 + 0.00005, { shown, node: [n0, n1] });
-  const rows = await s.activity(page);
-  t.check("its Activity lists the payment", rows.some((r) => plain(r.txid ?? "") === plain(paid.txid)), { want: paid.txid, seen: rows.slice(0, 5).map((r) => r.txid) });
+  // Activity lists what this wallet sent (popup-history.ts), so a payment received is read from the node's coins.
+  const coins = (await s.node("n1", `/utxos/${w.addr}?available=true`))?.utxos ?? [];
+  t.check("the node lists the payment's output among the born account's coins", coins.some((c) => plain(c.txid) === plain(paid.txid) && Number(c.value) === baseOf(PART)), { want: paid.txid, coins: coins.map((c) => `${c.txid}:${c.vout}:${c.value}`) });
   const shots = await s.shot(page, "born-received");
   await page.close();
   return { paid, senderKey: k.key, shown, node: n1, shots };
