@@ -424,6 +424,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   the second document marks it checked, and the stored vault holds the account's old key); the key made twice from them, a
   test digest signed and verified (`makeKey`); the marked fee (`recordtag.ts`); the spend's context read once, at H or
   above; `node.ts` `keyRecord`, over coins whose verified source pays the account (a record's author is input 0's owner).
+  When that answers too little to spend (`INSUFFICIENT`), the key is read once more and a record now waiting or mined for
+  the address answers in its place, as the run's first read would (`recordSince`: another wallet's record that spent the
+  coins in a pool after the first read reads `UPGRADE_OTHER`); a read that names none, or does not answer, leaves
+  `INSUFFICIENT`.
   The account's old key signs it whatever key the last read named (`signer.ts` `signing` with `record`), and `signTx`
   refuses a record with a new key's signature, so no path replaces a new key. At the signing (`node.ts` `BeforeSign`) the
   record is kept as possibly sent and the run checks again that no reset, lock, change of server, of H, K or of the words
