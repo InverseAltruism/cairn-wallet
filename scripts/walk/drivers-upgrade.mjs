@@ -500,21 +500,28 @@ export async function removedAfter(s, t) {
 // ---- the record on the chain: a reorganisation takes it back ----
 
 /** reorgBack's part with the machines apart: the record sent and mined on the primary's side alone, its new key's line
- *  entered on up-ro-new, the primary held still until clarvis's side is longer, then the machines joined. */
+ *  entered on up-ro-new, the primary held still until clarvis's side is longer, then the machines joined. The wallet
+ *  submits through both machines' fronts, so clarvis stands still while the record is sent and mined on the primary's
+ *  side; switched off again its node starts with an empty pool (the harness restarts the nodes a switch changes), and
+ *  clarvis's side then grows without the record. */
 async function givenUp(s, t, out, sw) {
   const addr = out.addr;
   await sw("partition", "on");
+  await sw("still:clarvis", "on");
   const run = await toLastClick(s, t, "up-ro", [addr], "the upgrade while apart");
   await run.click();
   out.end = await endOf(run.up);
   t.check("the run sent the record", out.end.sent === 1, out.end);
   out.primary = (await until("the record mined on the primary's side", () => s.keyAnswer(addr, "n1"), (k) => k?.key !== null && k?.key !== undefined, 1_200_000, 10_000)).key;
-  out.clarvisBefore = (await s.keyAnswer(addr, "n2")).key;
+  out.clarvisAtRun = await s.keyAnswer(addr, "n2").then((k) => ({ key: k.key, pending: k.pending }));
+  await sw("still:clarvis", "off");
+  out.clarvisAfterRestart = await s.keyAnswer(addr, "n2").then((k) => ({ key: k.key, pending: k.pending }));
   const line = await keysShown(s, "up-ro", addr);
   t.check("Reveal key gives the new key as a line", line.line !== null, line.titles);
   out.imported = await importFirst(s, t, "up-ro-new", line.line).then((r) => ({ addr: r.addr, asked: r.asked }));
   await sw("still:primary", "on");
   out.tips = await until("clarvis's side three blocks longer", async () => [await s.tip("n1"), await s.tip("n2")], (v) => Array.isArray(v) && v[1] >= v[0] + 3, 2_400_000, 30_000);
+  out.clarvisBefore = (await s.keyAnswer(addr, "n2")).key;
   await sw("still:primary", "off");
   const off = await sw("partition", "off");
   out.rejoin = /won: (\w+)|no fork, the side behind caught up/.exec(off.text)?.[0] ?? null;
@@ -540,13 +547,11 @@ async function reorgBack(s, t) {
     return r;
   };
   // A row that stops part way leaves no switch on for the rows after it.
-  try { await givenUp(s, t, out, sw); } finally { for (const name of ["still:primary", "partition"]) if (on.has(name)) await s.testnet("switch", name, "off"); }
+  try { await givenUp(s, t, out, sw); } finally { for (const name of ["still:clarvis", "still:primary", "partition"]) if (on.has(name)) await s.testnet("switch", name, "off"); }
   const depth = upgradeDepth(), seen = [], end = Date.now() + 2_400_000;
   for (;;) {
+    // Receive in up-ro-new first: the window in which no node names the key may last one block after the rejoin.
     const [k1, k2, tip] = [await s.keyAnswer(addr, "n1"), await s.keyAnswer(addr, "n2"), await s.tip("n1")];
-    const { page: pm } = await popupOn(s, "up-ro", addr), mark = await markOf(pm, addr);
-    await pm.close();
-    const keys = await keysShown(s, "up-ro", addr);
     const { page: pn } = await popupOn(s, "up-ro-new", addr);
     await pn.click("#btn-receive");
     await pn.waitForSelector("#receive-panel:not([hidden])");
@@ -554,11 +559,14 @@ async function reorgBack(s, t) {
     await pn.waitForSelector("#receive-elsewhere:not([hidden])", { timeout: 20_000 }).then(() => true, () => false);
     const receive = await s.lineAt(pn, "receive-elsewhere");
     await pn.close();
+    const { page: pm } = await popupOn(s, "up-ro", addr), mark = await markOf(pm, addr);
+    await pm.close();
+    const keys = await keysShown(s, "up-ro", addr);
     const deep = [k1, k2].every((k) => Number.isSafeInteger(k.key?.height) && tip - k.key.height + 1 >= depth);
     seen.push({ tip, n1: k1.key, n2: k2.key, pending: [k1.pending, k2.pending], mark, old: keys.old, keepLine: keys.keepLine, receive: receive?.line ?? null, deep });
     if (deep && mark.mark?.includes(lineOf("STATE_CONFIRMED")) && receive === null) break;
     if (Date.now() > end) break;
-    await sleep(60_000);
+    await sleep(deep ? 60_000 : 5_000);
   }
   out.seen = seen;
   out.records = await recordsOf(s, addr);
