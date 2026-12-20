@@ -8,9 +8,12 @@
 //   (4) 96 characters alone: the address is asked; with it, two machines name another key; [Keep it anyway] keeps the key
 //       with the address given before, and makes the wallet.
 //   (5) a 64-character key with a blank inside: read as the wallet's own field reads it, and the wallet made.
+//   (6) 96 characters, the address given and the question asked, then another key typed in the first's place: its
+//       address is asked, the one given before not sent with it. (4) is the honest path: the key not edited keeps it.
 // Mutations (each red): enterkey.ts MUTATE_OTHER_NOTE (a key kept against two machines noted "unchecked") -> 1;
 // popup-onboarding.ts MUTATE_BAR_OPENS (the first sentence for every kept key) -> 1, 2; MUTATE_ADDR_KEPT (the address
-// sent only while it is the question) -> 4; wallet.ts MUTATE_KEY_AS_TYPED (the text as typed to the vault) -> 5.
+// sent only while it is the question) -> 4; wallet.ts MUTATE_KEY_AS_TYPED (the text as typed to the vault) -> 5; popup-onboarding.ts MUTATE_KEY_EDIT_KEEPS_ADDR (the key
+// field's listener that drops the address removed) -> 6.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. One case:
 // npx tsx test/first-run-key-chrome.test.mjs <name>
 import { checker } from "./helpers/check.mjs";
@@ -88,6 +91,20 @@ const cases = {
     const st = await t.via("status"), b = await bar(t.page);
     check(`(4) 96 alone: the address asked ("${q1}"), then another key named ("${q2}"); [Keep it anyway] keeps it with that address (${st.addr}; "${b}")`,
       q1 === entryLine("ASK_ADDRESS") && q2 === entryLine("ASK_OTHER_KEY") && st.hasVault === true && st.addr?.toLowerCase() === A && b === entryLine("KEY_OTHER"));
+    await t.ctx.close();
+  },
+  async otherKey() {
+    net.reset({ key: { [A]: named(OTHER) }, used: (_o, a) => a === A });
+    const t = await opened();
+    await importForm(t.page, SEC);
+    const q1 = await asked(t.page);
+    await t.page.fill("#import-addr", A); await t.page.click("#btn-import");
+    const q2 = await asked(t.page, q1);
+    // Another key typed in the first's place: the address given for the first is not given for it.
+    await t.page.fill("#import-key", "6c".repeat(48)); await t.page.click("#btn-import");
+    const q3 = await asked(t.page, q2), field = await t.page.evaluate(() => document.getElementById("import-addr")?.value ?? null);
+    check(`(6) after the address and the question, another key typed in the key's place: its address is asked ("${q3}"; the field "${field}"), nothing made`,
+      q1 === entryLine("ASK_ADDRESS") && q2 === entryLine("ASK_OTHER_KEY") && q3 === entryLine("ASK_ADDRESS") && field === "" && (await t.via("status")).hasVault === false);
     await t.ctx.close();
   },
   async blank64() {

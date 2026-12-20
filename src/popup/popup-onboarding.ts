@@ -105,7 +105,7 @@ async function importKey(anyway: boolean): Promise<void> {
   else msg(note, "ok");
   render();
 }
-input("import-key").addEventListener("input", () => { input("import-addr").value = ""; });
+input("import-key").addEventListener("input", () => { input("import-addr").value = ""; }); // MUTATE_KEY_EDIT_KEEPS_ADDR
 for (const [id, anyway] of [["btn-import", false], ["btn-import-anyway", true]] as const)
   $(id).addEventListener("click", () => importKey(anyway).catch((e: any) => msg(e.message, "err")));
 // The password leaves the field once it was sent, whatever the answer: a lock only hides the view.

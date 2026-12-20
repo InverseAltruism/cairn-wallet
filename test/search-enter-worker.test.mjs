@@ -23,12 +23,13 @@
 //        up when read after the wait for an indexer's poll: complete. Still below then: (i).
 //   (j) the address field: one server one block higher naming no key: "unread"; both naming none: "none"; a dispute in
 //       which one names the words' key: added, not checked.
+//   (k) other words entered after a search that found an account: their search counts only what it finds itself.
 //   Honest: one candidate both servers list and both nodes name: taken without a question; `<96>@<address>` with that
 //   address's key named: taken; one 128-character key on one line: still one account's backup.
 // Mutations (each red): MUTATE_CANDIDATE_ONE_MACHINE (enterkey.ts) -> d3; MUTATE_TYPO_ONE_MACHINE (enterkey.ts) -> e;
 // MUTATE_UNREAD_FOUND (restore.ts, the dispute refused as before) -> g; MUTATE_NONE_NEVER_BACKED (wallet.ts) -> h, j;
 // MUTATE_NO_TAIL with the height check at 10 below (restore.ts, as before) -> i; MUTATE_NO_CATCH_UP (restore.ts) -> i2;
-// MUTATE_DISPUTE_FIELD -> j; MUTATE_TIP_UNKNOWN (wallet.ts, a held tip taken as the height) -> c2.
+// MUTATE_DISPUTE_FIELD -> j; restore.ts MUTATE_RETRY_FORGETS turned to keep any words' finds -> k; MUTATE_TIP_UNKNOWN (wallet.ts, a held tip taken as the height) -> c2.
 // The worker's table holds no `enter`, `findAccounts` or `searchState` at this commit: those are asked of the worker's
 // own Wallet; restore, create, import and status go through its popup channel.
 // Run: npx tsx test/search-enter-worker.test.mjs   (offline)
@@ -43,6 +44,7 @@ import { keyLine, readForm, seedOfWords } from "../src/core/keyforms.ts";
 import { tagKeyOf, tagOf, taggedFee } from "../src/core/recordtag.ts";
 import { A1, A2 } from "../src/core/sources.ts";
 import { SPV_NEWEST_HEIGHT } from "../src/core/spvnewest.ts";
+import { digestOf } from "../src/core/walletkeys.ts";
 
 const { check, done } = checker("a restore's search and an entered key, through the worker, against one lying server:");
 const PW = "pw-search-enter-1", H = 168_000, K = 165_000, TIP = H + 50;
@@ -50,6 +52,7 @@ const W24 = "letter advice cage absurd amount doctor acoustic avoid letter advic
 const IMP = fromPriv("0x" + "42".repeat(32)).addr.toLowerCase(), C = commitmentOf(keyOfPhrase(W24, IMP, 0).publicKey), S = seedOfWords(W24, { addr: IMP, generation: 0 });
 const FEE = taggedFee(100_000, tagOf(tagKeyOf(seedOf(W24)), IMP)), LIAR = "0x" + "aa".repeat(20), TYPO = IMP.slice(0, -1) + (IMP.endsWith("e") ? "f" : "e");
 const KEY1 = "11".repeat(32), KEY2 = "22".repeat(32);
+const P12 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 const h32 = (n) => "0x" + n.toString(16).padStart(64, "0"), TX = h32(101);
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status });
 const rowOf = (over = {}) => ({ txid: TX, domain: "csd.key", payload_hash: C, uri: "csd:key:v1", expires_epoch: 9, proposer: IMP, height: H + 5, pos: 1, fee: FEE, ...over });
@@ -179,6 +182,15 @@ try {
     check(`honest: <96>@<address> with that address's key named: taken (${line.entered?.note})`, line.entered?.ok === true && line.entered.addr === IMP && line.entered.note === "inUse");
     const one = readForm(KEY1 + "ab".repeat(32));
     check(`honest: one 128-character key on one line is still one account's backup (${one.kind})`, one.kind === "both");
+  }
+  // (k)
+  {
+    const both = { rows: [rowOf()], key: named({ commitment: C, txid: TX, height: H + 5 }) }, t = await searched({ a1: both, a2: { ...both } });
+    const first = t.wallet.searchState().now;
+    await t.wallet.enter(P12); await t.wallet.searches.settled();
+    const other = t.wallet.searchState().now;
+    check(`(k) other words searched after a search that found ${first.found.length}: their search counts only its own finds (${other.digest === digestOf(P12) ? other.found.length : "not theirs"})`,
+      first.found.includes(IMP) && other.digest === digestOf(P12) && other.found.length === 0);
   }
 } finally { globalThis.fetch = origFetch; }
 done("search-enter-worker");
