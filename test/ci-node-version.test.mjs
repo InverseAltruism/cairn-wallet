@@ -14,6 +14,6 @@ const steps = (text) => (text.match(/uses: actions\/setup-node@/g) || []).length
 const on26 = (text) => versions(text).length === steps(text) && versions(text).every((v) => v === "26");
 const ci = wf("ci.yml"), rel = wf("release.yml");
 check(`ci.yml: its setup-node step names Node 26 (${versions(ci).join(",")})`, steps(ci) === 1 && on26(ci));
-check(`release.yml: its two setup-node steps (anchors, build) name Node 26 (${versions(rel).join(",")})`, steps(rel) === 2 && on26(rel));
+check(`release.yml: its three setup-node steps (anchors, test, build) name Node 26 (${versions(rel).join(",")})`, steps(rel) === 3 && on26(rel));
 check("the rule refuses a job on another major", !on26(rel.replace('node-version: "26"', 'node-version: "22"')));
 done("ci-node-version");

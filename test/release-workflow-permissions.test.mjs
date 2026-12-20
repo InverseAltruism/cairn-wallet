@@ -1,6 +1,8 @@
 // The release workflow's permission split: every job that runs repository code (install, tests, packager, the
 // vendor rebuild, the anchors check) can only read; the one job that holds `id-token: write`, `attestations: write`
 // and `contents: write` checks nothing out, installs nothing, and its scripts run only `sha256sum` and `gh`.
+// The attested zips come from a `build` job that runs only checkout, Node, the install, the vendor gate, the packer
+// and the upload: the suite and its downloaded browser run in the `test` job, which `build` needs.
 // ci.yml grants no job any write permission, reads no secret and skips no step, and its test job runs the vendor
 // rebuild gate. ci.yml's secrets job scans the full history with the checksum-verified gitleaks.
 //
@@ -106,9 +108,25 @@ function checkChromeSuite(steps, where) {
   assert.ok(/createHash\("sha512"\)[\s\S]*"sha512-[A-Za-z0-9+/=]{88}"/.test(pw.run) && /node package\/cli\.js install --with-deps chromium/.test(pw.run), `${where}: it checks the tarball's sha512 and installs its Chromium`);
 }
 
+// The job whose upload the release attests runs exactly these steps in this order, so nothing else (the suite, a
+// browser download, a cache restore) runs in the folder the packer reads. `needs: test` keeps the suite a gate.
+const ARTIFACT_STEPS = [
+  (s) => (s.uses ?? "").startsWith("actions/checkout@") && s.with?.["persist-credentials"] === "false",
+  (s) => (s.uses ?? "").startsWith("actions/setup-node@") && s.with?.cache === undefined,
+  (s) => s.run === "npm ci --ignore-scripts",
+  (s) => s.run === "npm run verify:vendor",
+  (s) => (s.run ?? "").startsWith("npm run package"),
+  (s) => (s.uses ?? "").startsWith("actions/upload-artifact@") && s.with?.name === "release-zips",
+];
+function checkArtifactJob(job) {
+  assert.deepEqual(job.needs, ["test"], "the build job needs the test job");
+  assert.equal(job.steps.length, ARTIFACT_STEPS.length, `the build job runs only checkout, Node, npm ci, the vendor gate, the packer and the upload (it has ${job.steps.length} steps)`);
+  job.steps.forEach((s, i) => assert.ok(ARTIFACT_STEPS[i](s), `the build job's step ${i + 1} is not the expected one: ${s.run ?? s.uses}`));
+}
+
 /** The release workflow's rule; throws with the first violated clause. */
 export function checkRelease(jobs) {
-  for (const name of ["anchors", "build", "release"]) assert.ok(jobs[name], `job ${name} found`);
+  for (const name of ["anchors", "test", "build", "release"]) assert.ok(jobs[name], `job ${name} found`);
   assert.deepEqual(writers(jobs), ["release"], "exactly one job holds a write permission of any kind, the release job");
   assert.deepEqual(jobs.release.permissions, { contents: "write", "id-token": "write", attestations: "write" }, "the release job holds exactly the three grants it needs");
   assert.ok(!checksOutOrInstalls(jobs.release), "the release job checks nothing out and sets up no toolchain");
@@ -118,11 +136,11 @@ export function checkRelease(jobs) {
     assert.equal(s.if, undefined, `no release step is conditional, so the checksum before the attest cannot be skipped (${s.if})`);
   }
   assert.deepEqual([...jobs.release.needs].sort(), ["anchors", "build"]);
-  for (const name of ["anchors", "build"]) assert.deepEqual(jobs[name].permissions, { contents: "read" }, `${name} can only read`);
-  const build = jobs.build.steps.map((s) => s.run ?? s.uses ?? "");
-  for (const want of ["npm ci --ignore-scripts", "npm run typecheck", "npm test", "npm run verify:vendor", "npm run package"]) assert.ok(build.some((s) => s.startsWith(want)), `build runs ${want}`);
-  assert.ok(jobs.build.steps.some((s) => (s.uses ?? "").startsWith("actions/upload-artifact@")), "build uploads the artifact");
-  checkChromeSuite(jobs.build.steps, "the release build");
+  for (const name of ["anchors", "test", "build"]) assert.deepEqual(jobs[name].permissions, { contents: "read" }, `${name} can only read`);
+  const tests = jobs.test.steps.map((s) => s.run ?? s.uses ?? "");
+  for (const want of ["npm ci --ignore-scripts", "npm run typecheck", "npm test"]) assert.ok(tests.some((s) => s.startsWith(want)), `test runs ${want}`);
+  checkChromeSuite(jobs.test.steps, "the release test job");
+  checkArtifactJob(jobs.build);
   const rel = jobs.release.steps;
   assert.ok((rel[0].uses ?? "").startsWith("actions/download-artifact@"), "the release job starts by downloading the artifact");
   assert.ok(rel.some((s) => (s.run ?? "").startsWith("sha256sum -c cairn-wallet-store.zip.sha256 cairn-wallet.zip.sha256")), "the release job checks both zips against their .sha256 files");
@@ -175,7 +193,7 @@ console.log("release.yml permission split:");
 const release = scanWorkflow(wf("release.yml"));
 test("the release workflow keeps the split", () => checkRelease(release));
 test("the publish jobs run only on a tag push; anchors also runs on PRs", () => {
-  for (const name of ["build", "release"]) assert.equal(release[name].if, "${{ github.event_name == 'push' }}", name);
+  for (const name of ["test", "build", "release"]) assert.equal(release[name].if, "${{ github.event_name == 'push' }}", name);
   assert.equal(release.anchors.if, undefined);
 });
 test("neither workflow reads a secret", () => {
@@ -197,7 +215,7 @@ test("ci.yml grants no job a write permission and runs the rebuild gate uncondit
 test("ci.yml runs the full-history gitleaks scan", () => checkSecrets(scanWorkflow(wf("ci.yml"))));
 
 console.log("red-first, on copies:");
-const BUILD_HEAD = "  build:\n    if: ${{ github.event_name == 'push' }}\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n";
+const BUILD_HEAD = "  build:\n    needs: [test]\n    if: ${{ github.event_name == 'push' }}\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n";
 const mutate = (f, from, to) => { const text = wf(f); const out = text.replace(from, to); assert.notEqual(out, text, "the mutation applied"); return out; };
 test("a build job granted id-token: write fails the check", () => {
   assert.throws(() => checkRelease(scanWorkflow(mutate("release.yml", BUILD_HEAD, BUILD_HEAD + "      id-token: write\n"))), /exactly one job holds a write permission/);
@@ -208,7 +226,7 @@ test("a build job granted actions: write or packages: write fails the check", ()
   }
 });
 test("a build job with permissions: write-all fails the check", () => {
-  const mutated = mutate("release.yml", "  build:\n    if: ${{ github.event_name == 'push' }}\n    runs-on: ubuntu-24.04\n    permissions:\n      contents: read\n", "  build:\n    if: ${{ github.event_name == 'push' }}\n    runs-on: ubuntu-24.04\n    permissions: write-all\n");
+  const mutated = mutate("release.yml", BUILD_HEAD, BUILD_HEAD.replace("    permissions:\n      contents: read\n", "    permissions: write-all\n"));
   assert.throws(() => checkRelease(scanWorkflow(mutated)), /exactly one job holds a write permission/);
 });
 test("a release job that checks out the repository fails the check", () => {
@@ -237,6 +255,18 @@ test("a suite that may skip its in-Chrome tests, or an unchecked playwright-core
     assert.throws(() => check(scanWorkflow(mutate(f, '          CAIRN_E2E_REQUIRED: "1"\n', ""))), /CAIRN_E2E_REQUIRED=1/, f);
     assert.throws(() => check(scanWorkflow(mutate(f, "if(h!==process.argv[1])", "if(false)").replace(/ "sha512-[A-Za-z0-9+/=]{88}"/, ""))), /checks the tarball's sha512/, f);
   }
+});
+test("an artifact job that runs the suite, installs a browser, restores the npm cache or drops a gate fails the check", () => {
+  const PACK = "      - run: npm run package     # deterministic zips + .sha256 files (build.mjs tripwires run here)\n";
+  const cases = [
+    [PACK, "      - run: npm test\n" + PACK, /runs only checkout/],
+    [PACK, "      - name: browser\n        run: node package/cli.js install --with-deps chromium\n" + PACK, /runs only checkout/],
+    [PACK, "      - run: npm run typecheck\n" + PACK, /runs only checkout/],
+    ["          node-version: \"26\"\n      - run: npm ci --ignore-scripts\n      # Vendor", "          node-version: \"26\"\n          cache: npm\n      - run: npm ci --ignore-scripts\n      # Vendor", /step 2 is not the expected one/],
+    ["      - run: npm run verify:vendor\n" + PACK, "      - run: npm test\n" + PACK, /step 4 is not the expected one/],
+    ["    needs: [test]\n", "", /needs the test job/],
+  ];
+  for (const [from, to, re] of cases) assert.throws(() => checkRelease(scanWorkflow(mutate("release.yml", from, to))), re, to);
 });
 test("a ci.yml without the vendor gate step fails the check", () => {
   const mutated = mutate("ci.yml", "      - run: npm run verify:vendor\n", "");

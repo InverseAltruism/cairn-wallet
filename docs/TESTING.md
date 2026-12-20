@@ -314,7 +314,7 @@ Chrome with the real Wallet: new words, the wallet's own, and words entered befo
 - `ci.yml`, job `test`: `npm ci --ignore-scripts`, typecheck, lint, `check:dashes-paths`, the suite with its in-Chrome
   tests required (a pinned playwright-core from its registry tarball, checked against the sha512 in cairn's lockfile,
   and its Chromium), the build, and `verify:vendor` (the byte-identity rebuild from the installed, pinned csd-sdk
-  packages). The release build job installs the same playwright-core and Chromium.
+  packages). The release workflow's `test` job installs the same playwright-core and Chromium.
 - `ci.yml`, job `secrets`: a pinned, sha256-checked gitleaks over the full history of every ref with merge diffs and
   the repo's `.gitleaks.toml`. `.githooks/README.md` describes the matching pre-commit hook.
 - `test/release-workflow-permissions.test.mjs` pins the release workflow's permission split and the shape of the
@@ -327,13 +327,15 @@ Chrome with the real Wallet: new words, the wallet's own, and words entered befo
 
 ## The release workflow
 
-`release.yml` runs three jobs on a tag push:
+`release.yml` runs four jobs on a tag push:
 
 - `anchors`: re-walks `src/core/spvanchors.ts` from clarvis's public /api/headers and checks every entry against the
   front door's /api/rpc/block/height; the newest entry must be 1,000 to 6,000 below the public tip.
-- `build`: npm ci, typecheck, test, verify:vendor (the byte-identity rebuild), package; the four files leave as one
-  artifact.
-- `release`, which needs the other two: it downloads the artifact, runs `sha256sum -c` on both zips, writes the SLSA
+- `test`: npm ci, typecheck, the playwright-core and Chromium download, the suite with its in-Chrome tests required.
+- `build`, which needs `test`: on a fresh runner, only checkout, Node, `npm ci --ignore-scripts`, verify:vendor (the
+  byte-identity rebuild) and package; the four files leave as one artifact. No test and no downloaded browser runs
+  where the packer reads, and no npm cache is restored.
+- `release`, which needs `build` and `anchors`: it downloads the artifact, runs `sha256sum -c` on both zips, writes the SLSA
   attestation and runs the idempotent gh release create. Only `release` holds `contents: write`, `id-token: write`
   and `attestations: write`, and it checks nothing out and installs nothing, so tests and dev dependencies never run
   with the attestation token in reach (`test/release-workflow-permissions.test.mjs`).
