@@ -161,7 +161,8 @@
   two servers; one server's "none" reads "Could not check this address now", and two servers naming no key for a
   found record keep the search open while the record can still be mined.
 - The search for accounts is complete only once both lists reach the chain's height: lists below it are read once more
-  above their end, and a record mined there is found.
+  above their end, and a record mined there is found. Lists still below it are given 10 seconds (two polls of an
+  indexer) and read once more before the search says "Could not check everything".
 - An upgraded account whose record the wallet keeps confirmed, or whose record a restore's search proved in the wallet's
   own headers, signs with its new key against one server's other key or "no key" and when no server answers for its
   key, with its old key here or not; two servers agreeing still decide.

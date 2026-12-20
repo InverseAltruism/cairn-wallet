@@ -17,13 +17,16 @@
 //       added as not checked, and the search is not complete.
 //   (h) both servers name no key for a listed record of these words: not added, the search "waiting".
 //   (i) both lists 5 blocks below the chain's height, still there when read again: not complete ("behind").
+//   (i2) honest: both lists one block below the chain's height when read and when read above their end at once, caught
+//        up when read after the wait for an indexer's poll: complete. Still below then: (i).
 //   (j) the address field: one server one block higher naming no key: "unread"; both naming none: "none"; a dispute in
 //       which one names the words' key: added, not checked.
 //   Honest: one candidate both servers list and both nodes name: taken without a question; `<96>@<address>` with that
 //   address's key named: taken; one 128-character key on one line: still one account's backup.
 // Mutations (each red): MUTATE_CANDIDATE_ONE_MACHINE (enterkey.ts) -> d3; MUTATE_TYPO_ONE_MACHINE (enterkey.ts) -> e;
 // MUTATE_UNREAD_FOUND (restore.ts, the dispute refused as before) -> g; MUTATE_NONE_NEVER_BACKED (wallet.ts) -> h, j;
-// MUTATE_NO_TAIL with the height check at 10 below (restore.ts, as before) -> i; MUTATE_DISPUTE_FIELD -> j.
+// MUTATE_NO_TAIL with the height check at 10 below (restore.ts, as before) -> i; MUTATE_NO_CATCH_UP (restore.ts) -> i2;
+// MUTATE_DISPUTE_FIELD -> j.
 // The worker's table holds no `enter`, `findAccounts` or `searchState` at this commit: those are asked of the worker's
 // own Wallet; restore, create, import and status go through its popup channel.
 // Run: npx tsx test/search-enter-worker.test.mjs   (offline)
@@ -133,8 +136,15 @@ try {
   }
   // (i)
   {
-    const behind = { rows: [], at: TIP - 5 }, { st } = await searched({ a1: behind, a2: behind });
-    check(`(i) both lists 5 blocks below the chain's height, still there when read again: ${st.now.why}`, st.now.why === "behind" && st.unfinished.length === 1);
+    const behind = { rows: [], at: TIP - 5 }, t0 = Date.now(), { st } = await searched({ a1: behind, a2: behind }), ms = Date.now() - t0;
+    check(`(i) both lists 5 blocks below the chain's height, still there when read again and after the bounded wait (${ms} ms): ${st.now.why}`, st.now.why === "behind" && st.unfinished.length === 1 && ms < 15_000);
+  }
+  // (i2)
+  {
+    // The indexers take the block 3 s after the restore starts, within the wait and after the search's first two reads.
+    const t0 = Date.now(), lagging = () => ({ rows: [rowOf()], key: named({ commitment: C, txid: TX, height: H + 5 }), get at() { return Date.now() - t0 > 3_000 ? TIP : TIP - 1; } });
+    const { st, accounts } = await searched({ a1: lagging(), a2: lagging() }), ms = Date.now() - t0;
+    check(`(i2) honest: both lists one block below, caught up within the wait (${ms} ms): ${st.now.why ?? "complete"}, found ${st.now.found.includes(IMP)}`, st.now.why === null && st.unfinished.length === 0 && st.now.found.includes(IMP) && (await accounts()).includes(IMP) && ms < 15_000);
   }
   // (j)
   {

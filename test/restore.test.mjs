@@ -95,7 +95,7 @@ function net(a, b) {
 async function search(words, a, b = a, over = {}) {
   const n = net(a, b), hits = [], steps = [], all = new Map(); for (const r of [...a.records, ...b.records]) all.set(r.proposer, r.payload_hash);
   const { keyNow = async (x) => all.get(x) ?? null, backed = true, ...rest } = over;
-  const r = await findAccounts(words, { hosts: [A1, A2], k: K, tip: async () => TIP, keyNow: async (x) => ({ commitment: await keyNow(x), backed }), hit: async (f) => { hits.push(f); }, progress: (p) => steps.push(p), signal: new AbortController().signal, fetchImpl: n.fetch, ...rest });
+  const r = await findAccounts(words, { hosts: [A1, A2], k: K, tip: async () => TIP, catchUpWait: 20, keyNow: async (x) => ({ commitment: await keyNow(x), backed }), hit: async (f) => { hits.push(f); }, progress: (p) => steps.push(p), signal: new AbortController().signal, fetchImpl: n.fetch, ...rest });
   return { ...r, hits: hits.map((f) => f.addr), hitsWhole: hits, steps, asked: n.asked, addresses: n.asked.filter((x) => x.includes("/address/")).length };
 }
 const m = (records = [], used = [], over = {}) => ({ records, used, ...over });

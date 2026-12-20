@@ -26,6 +26,9 @@ export const NUMBERS_MAX = 1_000;
 export const STALE_MS = 3 * 3_600_000;
 /** How long the search waits for the chain's height (a header sync) before it judges without it: "behind". */
 export const TIP_WAIT_MS = 60_000;
+/** How long the search gives lists still below the chain's height to catch up before it reads above their end once more:
+ *  an indexer follows its node by its poll (5 s on Cairn's first machine), so about two polls. */
+export const CATCH_UP_MS = 10_000;
 
 /** An account the words open: `index` the number its old key has under them, null when only its new key comes from them;
  *  `key`: the new key the network holds for it and the words make, null for an account that was not upgraded and for one
@@ -58,6 +61,8 @@ export interface SearchIo {
   tip(): Promise<number | null>;
   /** How long the search waits for `tip`; TIP_WAIT_MS when absent. */
   tipWait?: number;
+  /** How long lists still below the chain's height are given to catch up; CATCH_UP_MS when absent. */
+  catchUpWait?: number;
   /** How long ago the newest verified header was made, by the computer's clock, in milliseconds; null: not known. */
   age?(): number | null;
   /** The key the network names for an address now, and whether two machines (or a node on this computer) name it. */
@@ -142,10 +147,16 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   let height: Promise<number | null> = Promise.resolve(null);
   // Two machines that stand still together look like an empty wallet: the chain's height says where it is. A list that
   // stands below it has not shown the blocks above its end, where a record mined a moment ago lies: they are read once
-  // more, and a list still below the height leaves the search open.
+  // more, and again after a bounded wait for an indexer a poll or two behind its node; a list still below the height
+  // leaves the search open.
   const done = async (): Promise<SearchResult> => {
     const at = (await height) ?? (await chain());
-    if (at !== null && io.hosts.length && ends.some((e) => e !== null && e < at)) await readAbove(at); // MUTATE_NO_TAIL
+    const below = (h: number | null): h is number => h !== null && io.hosts.length > 0 && ends.some((e) => e !== null && e < h);
+    if (below(at)) await readAbove(at); // MUTATE_NO_TAIL
+    if (below(at) && !io.signal.aborted) { // MUTATE_NO_CATCH_UP
+      await bounded(new Promise<never>(() => undefined), io.catchUpWait ?? CATCH_UP_MS, io.signal);
+      if (!io.signal.aborted) await readAbove(at);
+    }
     if (io.signal.aborted) return result();
     if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at) || (io.age?.() ?? 0) > STALE_MS)) worse("behind"); // MUTATE_STANDING_STILL
     // A record of these words that two machines name no key for can still enter a block until its latest expiry.
