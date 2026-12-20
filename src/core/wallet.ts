@@ -196,8 +196,8 @@ export class Wallet {
       return {
         hosts: local ? [] : INDEXER_HOSTS, k, stop: this.syncStop.signal, keyNow: (a) => this.keyNamed(a),
         // The headers synced to the server's tip first: a tip held from an earlier session, or the release's newest
-        // checkpoint on a new computer, is no measure of where the chain is.
-        tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED
+        // checkpoint on a new computer, is no measure of where the chain is; with no node tip read, nothing was synced.
+        tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return p.tipKnown === false ? null : Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED, MUTATE_TIP_UNKNOWN
         proven: (r) => this.provenRecord(r.txid, r.height, r.addr, { k, commitment: r.commitment }), // MUTATE_SEARCH_TXID_ONLY
         age: () => { const t = this.spvBuilt()?.tipTime?.(); return t === undefined ? null : Date.now() - t * 1000; }, // MUTATE_NO_AGE
         paid: async (a) => (await node.balance(rpc, a).catch(() => null))?.utxos.some((u) => u?.txid != null) || typeof (await this.keyNamed(a)).commitment === "string",

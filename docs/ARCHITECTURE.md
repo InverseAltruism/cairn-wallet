@@ -357,8 +357,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   machine's other key or "no key", answers that differ, or no answer add the account as not checked, and two machines'
   "no key" keeps the search open ("waiting") until the record's latest expiry. What is found is added at once
   (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the chain's height,
-  the wallet's headers synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers
-  (lists below it are read once more above their end, and again after `CATCH_UP_MS`, two polls of an indexer; still
+  the wallet's headers synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers;
+  with no node tip read (`tipKnown: false`) there is no height, and the search is "behind" (lists below it are read once more above their end, and again after `CATCH_UP_MS`, two polls of an indexer; still
   below it the search is "behind"), and a newest header
   hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`). A record still
   waiting in a pool is in no list: the search cannot see it until it is mined.
