@@ -23,6 +23,9 @@
 //     expiresEpoch 0; `own:mined-past`, kept from its own send past that record's expiry), beside one machine's "no
 //     key". Before: "again", and a run made the record again. Now: the confirmation stands and a run signs nothing; with
 //     two machines' "no key" it is "again" and a run signs, as before.
+//   oneDay, decided (1f18db3, "one more day"): a confirmed account's `opens` names what opened it before (`until`) while
+//     its upgrade lies less than 720 blocks deep (upgradelist.ts OLD_WORDS_DEPTH), not only until "Confirmed". Before:
+//     "confirmed words d". Now: "confirmed words d until words own"; nothing else of the row moves.
 // Two columns beside the callers' answers: `opens`, what opens the account (Wallet.opensWhat), may differ only in its state
 // word and what opens it until it is confirmed, or turn to "nothing" where the account now reads "elsewhere" (in
 // keptExpired it moves with the state); `kept`, the record the upgrade's store holds after
@@ -44,6 +47,7 @@ const CALLERS = ["sign", "signBare", "state", "run", "list", "mark", "why", "wat
 function classOf(r, caller, was, now) {
   if (caller === "kept") return null;
   const what = (x) => x.slice(x.indexOf(" ") + 1).split(" until ")[0];
+  if (caller === "opens" && now.startsWith("confirmed ") && was === now.split(" until ")[0] && now.includes(" until ")) return "oneDay";
   // What opens it moves with the state: "again" by the old key's words, confirmed by the new key's.
   if (r.named === "unbound-one" && KEPT_EXPIRED.includes(r.own) && caller !== "sign" && caller !== "signBare") return "keptExpired";
   if (caller === "opens" && what(was) !== what(now) && now !== "elsewhere nothing") return null;
@@ -55,7 +59,7 @@ function classOf(r, caller, was, now) {
   return null;
 }
 
-const w = await goldenWallet(), all = rows(), wrongNew = [], unlisted = [], listed = { fifth: [], flag: [], kept: [], one: [], noneOne: [], keptExpired: [] };
+const w = await goldenWallet(), all = rows(), wrongNew = [], unlisted = [], listed = { fifth: [], flag: [], kept: [], one: [], noneOne: [], keptExpired: [], oneDay: [] };
 check(`the table has a row for every input (${all.length} rows, ${table.length} in the fixture)`, all.length === table.length && all.every((r) => byId.has(r.id)));
 for (const r of all) {
   const want = byId.get(r.id);
