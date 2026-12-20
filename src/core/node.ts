@@ -222,7 +222,8 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
 // `fee`: the fee signed where it is not the fee asked (from H, change under csd-tx LEAST_CHANGE added to it); on a
 // FEE_CHANGED, the fee it would have paid.
 // `key`: the commitment of the new key that signed, left out for the old key; `askedFee`: what the servers ask now, when
-// every one refused for its price (price.ts). Both internal too.
+// every one refused for its price (price.ts). Both internal too. `feeCap` on such a refusal: every fee they ask is past
+// it, the most this wallet pays for the transaction, so none is offered.
 export interface SubmitResult { ok: boolean; txid?: string; key?: string; askedFee?: number; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"]; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number }
 
 // The duplicate rule's home is submitverdict.ts; cairn-sdk's classifySubmit names it here.
@@ -254,7 +255,8 @@ function submitResult(o: SubmitOutcome, localTxid: string): Omit<SubmitResult, "
 // Sign every input over OUR OWN codec sighash of the whole tx (signer.ts signTx), never a hash a server handed us, and
 // submit. Returns sighashMatch:true because WE computed the sighash.
 // `fee`: from H the fee the transaction pays, held against the rules' floor of its signed bytes before it is sent.
-async function signAndSubmit(rpc: string, tx: Tx, signing: Signing, fee?: number, own?: OwnKeyRecord): Promise<SubmitResult> {
+// `cap`: the most this wallet pays for it (feeCapOf of its inputs), the most a fee the servers ask may be offered at.
+async function signAndSubmit(rpc: string, tx: Tx, signing: Signing, cap: number, fee?: number, own?: OwnKeyRecord): Promise<SubmitResult> {
   const refused = signTx(tx, signing, own);
   if (refused) return { ok: false, ...refused, sighashMatch: false };
   const floor = fee === undefined ? 0 : rulesFeeFloor(serialize(tx).length);
@@ -289,9 +291,10 @@ async function signAndSubmit(rpc: string, tx: Tx, signing: Signing, fee?: number
   const mainHolds = !!mainAnswer && holds(mainAnswer.verdict);
   if ((!mainAnswer && outcome.kind === "sent") || capped) keepLater(localTxid, later);
   const r = submitResult(outcome, localTxid);
-  // Refused for the servers' own price alone: what they ask now, for the user to agree to (price.ts).
-  const asked = r.reason === "NODE_PRICE" && fee !== undefined ? await askedFee(rpc, serialize(tx).length, fee) : null;
-  return { ...r, ...(asked !== null ? { askedFee: asked } : {}), hosts: answers.map(hostLog), mainHolds };
+  // Refused for the servers' own price alone: what they ask now, for the user to agree to (price.ts), or, when that is
+  // past what this wallet pays, that most (`feeCap`), and no fee is offered.
+  const asked = r.reason === "NODE_PRICE" && fee !== undefined ? await askedFee(rpc, serialize(tx).length, fee, cap) : null;
+  return { ...r, ...(asked === "over" ? { feeCap: cap } : asked !== null ? { askedFee: asked } : {}), hosts: answers.map(hostLog), mainHolds };
 }
 /** What a host's answer after the result says for the history row: the main host holds it, no host took it (the
  *  other host refused after the cap on the main host's refusal), or nothing settled. */
@@ -429,7 +432,7 @@ async function signSubmit(rpc: string, spender: Spender, at: SpendAt | SignRefus
   if (!signableLocktime(tx, own)) return { ok: false, ...SIGN_FAILED, sighashMatch: false };
   const signing = "code" in at ? at : await spender.signing(at, own !== undefined);
   if ("code" in signing) return { ok: false, ...signing, sighashMatch: false };
-  const r = await signAndSubmit(rpc, tx, signing, fee, own);
+  const r = await signAndSubmit(rpc, tx, signing, feeCapOf(inputs.reduce((s, i) => s + i.value, 0)), fee, own);
   if (r.reason === "OLD_KEY") spender.keyRefused?.();
   if (!r.txid) return r;
   return { ...r, ...(signing.commitment !== null ? { key: signing.commitment } : {}), inputs: inputs.map((i) => opKey(i.txid, i.vout)), ...(r.ok ? { spentTxids: [...new Set(inputs.map((i) => i.txid.toLowerCase()))] } : {}) };

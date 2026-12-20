@@ -1,8 +1,8 @@
 // The servers' price above the wallet's fee (core/price.ts, node.ts signAndSubmit, popup-sendflow.ts sendRefused): a node's
 // price is its operator's, so the wallet asks what it is now and the user agrees to it.
 //   (1) the price in a node's `/rules`, as cairn's server gives it, and bodies that name none.
-//   (2) the lowest fee above the refused one that a server names for the transaction's size; none above it, none at all or
-//       one past the most this wallet signs gives nothing.
+//   (2) the lowest fee above the refused one that a server names for the transaction's size; none above it or none at all
+//       gives nothing, and only ones past the most this wallet pays give "over".
 //   (3) through the real Wallet: a payment every server refuses for its price comes back with what they ask, nothing in
 //       the history; with that fee it is sent; one refused for anything else asks nothing.
 //   (4) the send sheet: the line names the fee, its button opens the review with it, and Confirm signs that fee.
@@ -10,7 +10,9 @@
 //       fee its sheet showed, not the raised one.
 //   (6) the merge sheet: a merge every server refuses for its price names it and offers the review at that fee, which
 //       Confirm then signs; honest: a merge refused for anything else offers none.
-// Mutations (each red): MUTATE_PRICE_RANGE -> 2; MUTATE_MERGE_FEE -> 5; MUTATE_MERGE_NO_ASKED -> 6.
+//   (7) a price past the most this wallet pays for the payment (node.ts feeCapOf): no fee offered, the line names that
+//       most; paired: a price at it is offered.
+// Mutations (each red): MUTATE_PRICE_RANGE -> 2, 7; MUTATE_MERGE_FEE -> 5; MUTATE_MERGE_NO_ASKED -> 6.
 // Run: npx tsx test/raised-price.test.mjs   (offline)
 // routes the second host itself
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
@@ -23,6 +25,9 @@ import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { A1, A2 } from "../src/core/sources.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
+import { sentenceKeyOf, sentenceOf } from "../src/popup/sentences.ts";
+import { fmtCsd } from "../src/core/cairnx.ts";
+import { MAX_FEE } from "../src/core/txvalidate.ts";
 
 const { check, done } = checker("a price above the wallet's fee:");
 const rules = (perTx, perByte) => ({ ok: true, from_switch_on: { min_fee: { per_byte: 1, per_tx: 10_000 }, node_min_fee: { per_byte: perByte, per_tx: perTx }, min_output: 10_000 }, node_min_fee: null });
@@ -31,11 +36,12 @@ const json = (b, status = 200) => new Response(JSON.stringify(b), { status });
 check("(1) the price from the fork height, not the rules' floor", JSON.stringify(nodePriceOf(rules(100_000, 10))) === '{"perTx":100000,"perByte":10}');
 check("(1) no such field, a negative one, no answer of the route: none", [{ ok: true }, { ...rules(1, 1), ok: false }, rules(-1, 10), rules(1.5, 10), null, "x"].every((b) => nodePriceOf(b) === null));
 // (2)
-const ask = (a, b, bytes, refused) => askedFee(DEFAULT_RPC, bytes, refused, async (u) => { const p = String(u).startsWith(A1.origin) ? a : String(u).startsWith(A2.origin) ? b : null; if (!p) throw new TypeError("fetch failed"); return json(p); });
+const ask = (a, b, bytes, refused) => askedFee(DEFAULT_RPC, bytes, refused, MAX_FEE, async (u) => { const p = String(u).startsWith(A1.origin) ? a : String(u).startsWith(A2.origin) ? b : null; if (!p) throw new TypeError("fetch failed"); return json(p); });
 const got = [await ask(rules(2_000_000, 10), rules(5_000_000, 10), 300, 1_000_000), await ask(rules(100_000, 10), rules(5_000_000, 10), 300, 1_000_000), await ask(rules(100_000, 4_000), null, 8_100, 1_000_000), await ask(rules(100_000, 10), rules(100_000, 10), 300, 1_000_000), await ask(null, null, 300, 1_000_000), await ask(rules(2e10, 10), null, 300, 1_000_000)];
-check(`(2) the lowest above the refused fee, by the size; none above it, none named, or past 100 CSD: nothing (${got})`, JSON.stringify(got) === JSON.stringify([2_000_000, 5_000_000, 32_400_000, null, null, null]));
+check(`(2) the lowest above the refused fee, by the size; none above it or none named: nothing; past the most it pays (100 CSD here): "over" (${got})`, JSON.stringify(got) === JSON.stringify([2_000_000, 5_000_000, 32_400_000, null, null, "over"]));
 // (3)
-const origFetch = globalThis.fetch;
+// A section's Wallet goes on reading in the background after it ends; those reads meet no network.
+const offline = async () => { throw new TypeError("fetch failed (no network in this test)"); };
 {
   const H = 50_000, s = stub([mkCoin(9e8, 7)], H + 5), RCPT = "0x" + "11".repeat(20); let price = 2_000_000, code = "node_price", asked = 0; const fees = [];
   globalThis.fetch = async (url, init) => {
@@ -50,7 +56,27 @@ const origFetch = globalThis.fetch;
   check(`(3) refused for its price (${no.reason}): they ask ${no.askedFee}; nothing in the history; sent with that fee (${fees[0]})`, no.ok === false && no.askedFee === 2_000_000 && rows === 0 && yes.ok === true && fees.every((f) => f === 2_000_000) && (await w.history())[0].fee === 2_000_000);
   asked = 0; code = "double_spend"; const other = await w.send(RCPT, 1e8, 1_000_000);
   check(`(3) refused for anything else: no price is asked for (${other.code}, ${asked})`, other.ok === false && other.askedFee === undefined && asked === 0);
-  globalThis.fetch = origFetch;
+  globalThis.fetch = offline;
+}
+// (7) A price past the most this wallet pays for the payment (node.ts feeCapOf: csd-tx feeCap of the coins it spends,
+// here 9 CSD, so 1 CSD): no fee is offered, the result carries that most, and its line says so. Paired: a price under
+// it is offered as in (3).
+{
+  const H = 50_000, s = stub([mkCoin(9e8, 7)], H + 5), RCPT = "0x" + "11".repeat(20); let price = 150_000_000; const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith("/rules")) return json(rules(price, 10));
+    if (u.includes("/tx/submit")) { bodies.push(init.body); return json({ ok: false, code: "node_price", err: "refused" }); }
+    return s.fetch(url, init);
+  };
+  const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: 40_000 } }); w.nameSpvForTest = { heldTip: () => null }; w.keyBinding = () => null;
+  await w.restore(PHRASE, "super-secret-pw");
+  const over = await w.send(RCPT, 1e8, 1_000_000), signed = new Set(bodies).size, line = sentenceOf(sentenceKeyOf(over, "send"), undefined, { cap: fmtCsd(over.feeCap ?? 0) }).text;
+  check(`(7) 1.5 CSD asked on 9 CSD of coins: no fee offered, the most this wallet pays named, one signing (${over.reason}, ${over.askedFee}, ${over.feeCap}, ${signed}): "${line}"`,
+    over.ok === false && over.reason === "NODE_PRICE" && over.askedFee === undefined && over.feeCap === 100_000_000 && signed === 1 && line === "The network asks more than 1 CSD for this payment, the most this wallet pays. Nothing was sent.");
+  price = 100_000_000; const at = await w.send(RCPT, 1e8, 1_000_000);
+  check(`(7) paired: 1 CSD asked, the most it pays: offered (${at.askedFee}, ${at.feeCap})`, at.ok === false && at.askedFee === 100_000_000 && at.feeCap === undefined);
+  globalThis.fetch = offline;
 }
 // (4)
 {

@@ -30,6 +30,8 @@ export const SENTENCES = {
   // current price.
   // The same with what the servers ask now (core/price.ts). A draft for the owner.
   R4_ASKED: { text: "The network asks {fee} for this payment now. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee. {fee} is the lowest fee one of them names for a transaction of this size." },
+  // Every fee the servers name is past the most this wallet pays for the payment (core/node.ts feeCapOf): none is offered.
+  R4_OVER: { text: "The network asks more than {cap} for this payment, the most this wallet pays. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, and every fee they name is past {cap}, the larger of 1 CSD and 10% of the coins it spends." },
   R4_PRICE: { text: "The fee is too low for this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, classed as NODE_PRICE: every server that answered asks more than the fee, which meets the network's minimum, and checked nothing else." },
   R6: { text: "The network did not accept this payment. Nothing was sent.", tone: "red", details: "SUBMIT_REJECTED, any other refusal (200 ok:false, 400, 413)." },
   R7: { text: "Rejected. Nothing was signed.", tone: "grey", details: "USER_REJECTED." },
@@ -196,7 +198,7 @@ export type Flow = "send" | "fill" | "other";
 const own = (t: Record<string, SentenceKey>, code: string): SentenceKey | null => Object.hasOwn(t, code) ? t[code]! : null;
 export function sentenceKeyOf(r: { ok?: unknown; code?: unknown; reason?: unknown; feeCap?: unknown; askedFee?: unknown } | null | undefined, flow: Flow = "other"): SentenceKey | null {
   const code = typeof r?.code === "string" ? r.code : "", reason = typeof r?.reason === "string" ? r.reason : "";
-  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? (Number.isSafeInteger(r?.askedFee) ? "R4_ASKED" : "R4_PRICE") : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
+  if (code === "SUBMIT_REJECTED") return reason === "FEE" ? "R4" : reason === "BUSY" ? "R5" : reason === "NODE_PRICE" ? (Number.isSafeInteger(r?.askedFee) ? "R4_ASKED" : Number.isSafeInteger(r?.feeCap) ? "R4_OVER" : "R4_PRICE") : reason === "OLD_KEY" ? "KEY_OLD" : "R6";
   if (code === "SUBMIT_MAYBE_INFLIGHT") return !reason ? "R2" : reason === "FEE" ? "MR_FEE" : reason === "BUSY" ? "MR_BUSY" : "MR_OTHER";
   if (code === "VERIFY_UNAVAILABLE" && reason === "KEY_STATE") return "SIGN_KEY_STATE";
   if (code === "VERIFY_UNAVAILABLE" && reason === "HEIGHT") return "SIGN_HEIGHT"; // in every flow, a fill's included
