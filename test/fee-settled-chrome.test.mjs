@@ -20,6 +20,7 @@
 // (the window passes no fee) -> 5; MUTATE_FEE_NOW_NO_REVIEW (no button) -> 4; MUTATE_FEE_NOW_DROPPED -> 5.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // Run: node --import tsx test/fee-settled-chrome.test.mjs [case]
+// routes the second host itself: its stub answers every host alike, so both servers' bodies are counted
 import { createHash } from "node:crypto";
 import { thisCase, inChild, result } from "./helpers/workercase.mjs";
 import { checker } from "./helpers/check.mjs";

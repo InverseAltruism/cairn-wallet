@@ -10,6 +10,7 @@
 //       (every caller but Review and the approval window) signs as before; an ordinary payment's quote is its asked fee.
 // Mutations (each red): MUTATE_SHOWN_UNBOUND (the bound not checked) -> 3; sendQuote answering the asked fee -> 1, 2.
 // Run: node --import tsx test/fee-settled.test.mjs   (offline)
+// routes the second host itself: its stub answers every host alike, so both servers' bodies are counted
 import { checker } from "./helpers/check.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
