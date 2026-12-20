@@ -450,16 +450,17 @@ export class Wallet {
   restore(mnemonic: string, password: string): Promise<{ addr: string }> { return this.vault.restore(mnemonic, password); }
   /** A first run with a private key: an old one as before (64 characters); the new key of an upgraded account
    *  (`96@address`, or 96 alone with the address from the list or `more.addr`) is checked with the network as an entered
-   *  key is (enterkey.ts) and makes a wallet of its own (vault.ts importNewKey); what has to be answered first comes back
-   *  in `entered`, nothing made. */
+   *  key is (enterkey.ts) and makes a wallet of its own (vault.ts importNewKey); an old key and its new secret together
+   *  (128 characters) are checked the same way, the old key makes the wallet as 64 characters do and the secret is added
+   *  to its account. What has to be answered first comes back in `entered`, nothing made. */
   async importKey(priv: string, password: string, more: { addr?: string; anyway?: boolean } = {}): Promise<{ addr: string; entered?: Entered } | { addr: null; entered: Entered }> {
     const f = readForm(String(priv));
-    if (f.kind !== "new") return this.vault.importKey(priv, password); // MUTATE_FIRST_RUN_NEW
+    if (f.kind !== "new" && f.kind !== "both") return this.vault.importKey(priv, password); // MUTATE_FIRST_RUN_NEW, MUTATE_FIRST_RUN_BOTH
     const net = this.searches.netNow();
     const entered = await enterKey(f, { addr: more?.addr, anyway: more?.anyway === true }, {
       named: (a) => this.keyNamed(a), used: (a) => wasUsed(a, net), records: () => wholeList(net),
-      importOld: () => Promise.reject(new Error("a new private key alone has no old key")),
-      addNew: (a, secret) => this.vault.importNewKey(password, a, secret),
+      importOld: (old) => this.vault.importKey(old, password),
+      addNew: (a, secret) => (f.kind === "both" ? this.vault.addNewKey(a, secret) : this.vault.importNewKey(password, a, secret)),
     });
     return entered.ok ? { addr: entered.addr, entered } : { addr: null, entered };
   }

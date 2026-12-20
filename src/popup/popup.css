@@ -347,7 +347,7 @@
   .key-title { margin: 0; color: var(--ui-muted); font-size: var(--ui-text-xs); line-height: var(--ui-leading-body); }
   .key-title b { display: block; color: var(--ui-ink); font-size: var(--ui-text-sm); font-weight: 600; }
   .seed-grid {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 0 var(--ui-space-4);
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 var(--ui-space-3);
     padding: var(--ui-space-3) var(--ui-space-4); border-radius: var(--ui-radius-lg); background: var(--ui-sunken);
     transition: filter var(--ui-dur-2) var(--ui-ease);
   }

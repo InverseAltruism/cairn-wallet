@@ -381,7 +381,7 @@ export const entryLine = (key: EntryLine, vars: Readonly<Record<string, string |
 export const ONBOARD = {
   IMPORT_SUMMARY: "Import a private key",
   IMPORT_FIELD: "Private key",
-  IMPORT_HINT: "Any form of a private key: 64 characters, or 96 with or without the @ and the address.",
+  IMPORT_HINT: "Any form of a private key: 64 characters, 96 with or without the @ and the address, or a 128-character backup.",
   IMPORTED: "Key imported.",
   FIRST_NEW_KEY: "This account is opened by the private key you entered. The wallet also made 24 words for new accounts: Recovery phrase.",
   KEY_HEAD: "Private key: this account only",

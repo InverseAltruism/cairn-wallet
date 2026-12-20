@@ -8,14 +8,16 @@
 //   (4) the key is in the second document before any vault names the wallet: that write failing leaves no wallet.
 //   (5) honest: a 64-character key makes the wallet as before, an imported account and no words; the worker's `import`
 //       passes the address and the user's answer on.
+//   (6) 128 characters, an old key and its new secret (another wallet's backup of one account): the wallet of the old key,
+//       the secret beside it, the key in use; the network naming another key for the address: asked, nothing made.
 // Mutations (each red): MUTATE_FIRST_RUN_NEW (every key through the old path) -> 1, 2, 3; MUTATE_KEYS_FIRST (the vault
-// written alone, the second document after it) -> 4.
+// written alone, the second document after it) -> 4; MUTATE_FIRST_RUN_BOTH (128 characters through the old path) -> 6.
 // Run: npx tsx test/first-run-new-key.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { fromPriv } from "../src/core/account.ts";
 import { openWith } from "../src/core/keystore.ts";
-import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
+import { commitmentOf, keyOfPhrase, keyOfSecret } from "../src/core/newkeys.ts";
 import { keyLine, seedOfWords } from "../src/core/keyforms.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -96,6 +98,16 @@ try {
     check("(5) honest: 64 characters: the wallet as before, one imported account, no words", r.addr === A && r.entered === undefined && w.accounts().length === 1 && w.accounts()[0].holds.old === "key" && w.vault.mnemonic === null && (await store.get("vault")) !== null);
     let got = null; POPUP_METHODS.import({ w: { importKey: (...a) => { got = a; } }, host: {} }, LINE, PW, { addr: A, anyway: true });
     check("(5) the worker's import passes the address and the user's answer on", JSON.stringify(got) === JSON.stringify([LINE, PW, { addr: A, anyway: true }]));
+  }
+  // (6)
+  {
+    const SECRET = "6b".repeat(32), C32 = commitmentOf(keyOfSecret(SECRET).publicKey), BOTH = OLD.slice(2) + SECRET;
+    const { w, store } = profile({ key: { [A]: C32 } });
+    let r; try { r = await w.importKey(BOTH, PW); } catch (e) { r = { error: e.message }; }
+    check(`(6) 128 characters: the wallet of the old key, its new secret beside it, in use (${r.error ?? r.entered?.note})`, r.addr === A && r.entered?.note === "inUse" && w.accounts().map((a) => a.addr.toLowerCase()).join() === A
+      && w.accounts()[0].holds.old === "key" && w.vault.keys.secrets[A]?.includes(SECRET) && (await store.get("vault")) !== null);
+    const other = profile({ key: { [A]: C } }), q = await other.w.importKey(BOTH, PW).catch((e) => ({ error: e.message }));
+    check(`(6) another key named for the address: asked (${q.error ?? q.entered?.ask}), nothing made`, q.addr === null && q.entered?.ask === "otherKey" && (await other.store.get("vault")) === null);
   }
 } finally { globalThis.fetch = origFetch; }
 done("first-run-new-key");
