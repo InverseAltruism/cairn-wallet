@@ -104,7 +104,7 @@ export async function setupProfileN(s, t) {
   const first = await accountsOf(s, page);
   t.check("the first run with the new key alone opens a wallet on Account 1's address", first.length === 1 && sameAddr(first[0].addr, w.acct1), first);
   const unnamed = `0x${randomBytes(20).toString("hex")}`;
-  const added = await importUnderAccounts(s, t, page, s.secret(`${randomBytes(48).toString("hex")}@${unnamed}`), "Unnamed");
+  const added = await importUnderAccounts(s, t, page, s.secret(`${randomBytes(48).toString("hex")}@${unnamed}`), "Unnamed", { anyway: true });
   t.check("the new key is kept for the address the network names no key for", sameAddr(added, unnamed), added);
   t.check("the network names no key for it", (await s.keyAnswer(unnamed)).key === null, await s.keyAnswer(unnamed));
   await s.switchTo(a, w.miner);
@@ -171,7 +171,8 @@ async function refusedSpend(s, t, name, addr, texts, what, act) {
   return { said, nodeKey: await s.keyAnswer(addr), shots: await s.shot(page, `refused-${what.replace(/\W+/g, "-")}`) };
 }
 const UNNAMED = [sentenceOf("SIGN_KEY_NOT_NAMED").text];
-const AWAY = refusalTexts();
+// An account upgraded elsewhere is refused with the table's refusals or with its own line, which names it.
+const AWAY = [...refusalTexts(), sentenceOf("KEY_ELSEWHERE_NOW", undefined, { name: "Away" }).text];
 export const paymentUnnamed = (s, t) => refusedSpend(s, t, "n", s.world.unnamed, UNNAMED, "a payment from Unnamed", async (page) => (await s.send(page, s.world.miner, SMALL)).line);
 
 // ---- section 4: all coins (Max) ----
@@ -405,7 +406,12 @@ export async function mergeNew(s, t) {
 }
 
 const mergeRefused = (s) => async (page) => { const m = await mergeOnce(s, page); return m.line ?? `(Confirm not armed: ${m.sheet["cs-note"]})`; };
-export const mergeAway = (s, t) => refusedSpend(s, t, "b", s.world.away, AWAY, "a merge of Away's coins", mergeRefused(s));
+export async function mergeAway(s, t) {
+  // Away (the second miner's address) holds one coin, paid by S4.payment.send.old; Merge coins is offered from two.
+  const { page } = await popupOn(s, "a", s.world.miner);
+  const paid = await payAndMine(s, t, page, s.world.away, AMOUNT, "Miner to Away, a second coin");
+  return { paid, ...(await refusedSpend(s, t, "b", s.world.away, AWAY, "a merge of Away's coins", mergeRefused(s))) };
+}
 export const mergeUnnamed = (s, t) => refusedSpend(s, t, "n", s.world.unnamed, UNNAMED, "a merge of Unnamed's coins", mergeRefused(s));
 
 // ---- section 7 part 4 and W2: a raised node fee ----
@@ -511,19 +517,33 @@ export async function notMinedLong(s, t) {
   for (const x of sent) x.mined = await txOf(s, x.txid);
   const mined = sent.filter((x) => x.mined), spent = mined.flatMap((x) => x.mined.inputs.map((i) => `${i.prev_txid}:${i.vout}`));
   t.check("no coin is spent by two mined payments", new Set(spent).size === spent.length, spent.length);
-  // A payment now: it is mined, and it spends no coin a mined payment spent.
-  const c = await payAndMine(s, t, page, w.acct5, SMALL, "a payment after the restart");
-  const ctx = await txOf(s, c.txid);
+  // A payment now, the same as A: when A was dropped the wallet may build the very same transaction again (the same
+  // coin, the same output), so its row may be A's. It is mined, and spends no coin a mined payment spent.
+  const r = await s.send(page, w.acct5, SMALL), m = SENT.exec(r.line);
+  t.check("a payment after the restart: on its way", Boolean(m), r.line);
+  const c = (await s.activity(page)).find((x) => x.txid?.startsWith(m[1]));
+  t.check("a payment after the restart: Activity has its row", Boolean(c), m[1]);
+  const ch = await s.mined(c.txid), ctx = await txOf(s, c.txid);
+  t.check("a payment after the restart: mined on both machines", ch.n1 === ch.n2, ch);
   t.check("the payment after the restart spends no coin a mined payment spent", !ctx.inputs.some((i) => spent.includes(`${i.prev_txid}:${i.vout}`)), "inputs compared");
-  const after = (await s.activity(page)).filter((x) => sent.some((y) => y.txid === x.txid));
-  // A mined payment's row carries no mark; one not mined is recorded as the screen has it (a dropped submit whose coins
-  // nobody spent stays a plain "Sent"; one whose coins the payment after spent is marked once two tips have seen it).
-  for (const x of sent) {
-    const r = after.find((y) => y.txid === x.txid);
-    x.row = r?.text ?? null;
-    if (x.mined) t.check(`payment ${x.label} (mined): its row says nothing about inclusion`, Boolean(r) && !/included/.test(r.text), r?.text);
-  }
   const n0 = await s.nodeBalance(w.miner), shown = await s.shownBalance(page), n1 = await s.nodeBalance(w.miner);
   t.check("the balance shown is the node's (rounded to 4 places)", shown.amount >= Math.min(n0.confirmed, n1.confirmed) / 1e8 - 0.00005 && shown.amount <= Math.max(n0.confirmed, n1.confirmed) / 1e8 + 0.00005, { shown, node: [n0, n1] });
-  return { ...out, payments: sent.map((x) => ({ label: x.label, txid: x.txid, height: x.mined?.height ?? null, row: x.row })), after: c, rows: after.map((x) => x.text), shots: await s.shot(page, "i08-after") };
+  for (const x of sent) x.mined = await txOf(s, x.txid);
+  out.after = { txid: c.txid, height: ch.n1, sameAsA: c.txid === sent[0].txid };
+  out.shots = await s.shot(page, "i08-after");
+  // Ten blocks past the submit (INCLUSION_NOTICE_BLOCKS), and two more for the popup's reconcile: a payment that is
+  // still in no block says so on its row; a mined one carries no mark.
+  await until("twelve blocks past the payments", () => s.tip("n1"), (tip) => tip >= tip0[0] + 12, 2_400_000, 15_000);
+  const { page: later } = await popupOn(s, "a", w.miner);
+  await s.shownBalance(later);
+  await later.waitForTimeout(5_000);
+  const lateRows = await s.activity(later);
+  for (const x of sent) { x.mined = await txOf(s, x.txid); x.row = lateRows.find((y) => y.txid === x.txid)?.text ?? null; }
+  out.payments = sent.map((x) => ({ label: x.label, txid: x.txid, height: x.mined?.height ?? null, row: x.row }));
+  out.lateShots = await s.shot(later, "i08-later");
+  for (const x of sent) {
+    if (x.mined) t.check(`payment ${x.label} (mined at ${x.mined.height}): its row says nothing about inclusion`, Boolean(x.row) && !/included/.test(x.row), x.row);
+    else t.check(`payment ${x.label} (in no block 12 blocks after it was sent): its row says it is not included`, /not (yet )?included/.test(x.row ?? ""), x.row);
+  }
+  return out;
 }
