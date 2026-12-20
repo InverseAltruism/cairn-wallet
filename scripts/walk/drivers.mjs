@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../netprofile.mjs";
-import { lineOf, sentenceOf } from "../../src/popup/sentences.ts";
+import { entryLine, lineOf, sentenceOf } from "../../src/popup/sentences.ts";
 import { until } from "./session.mjs";
 
 /** A whole-number constant of the wallet, read from its one line `export const <name> = <n>;` in src/core/<file>. */
@@ -25,7 +25,8 @@ export const lc = (a) => String(a).toLowerCase();
 export const plain = (a) => lc(a).replace(/^0x/, "");
 export const sameAddr = (a, b) => plain(a) === plain(b);
 // The sent line: what was sent, then "Transaction <12 hex>… is waiting for inclusion in a block." (popup-sendflow.ts).
-export const SENT = /Transaction ([0-9a-f]{12})… is waiting for inclusion in a block\./;
+// The txid's first 12 characters, with its 0x when the result carries one (then 10 hex digits).
+export const SENT = /Transaction (?:0x)?([0-9a-f]{10,12})… is waiting for inclusion in a block\./;
 export const password = () => randomBytes(18).toString("base64url");
 
 // ---- the screens a row reaches, as a user reaches them ----
@@ -80,7 +81,15 @@ export async function importUnderAccounts(s, t, page, key, label) {
   await s.typeSecret(page, field[0], key);
   await page.fill("#imp-acct-label", label);
   await page.click(field[1]);
-  const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label), 60_000, 500);
+  // A key whose address was never paid is asked about first ("Add it anyway"): the walk's keys are known, so it is added.
+  const added1 = (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label);
+  const asked = await until(`the import of ${label}`, async () => ((await page.$("#imp-acct-anyway:not([hidden])")) ? "asked" : added1(await accountsOf(s, page)) ? "added" : null), Boolean, 60_000, 500);
+  if (asked === "asked") {
+    const q = await page.textContent("#imp-acct-line");
+    t.check(`${label}: the field asks about an address never used, and offers to add it anyway`, q === entryLine("ASK_NEVER_USED") && (await page.textContent("#imp-acct-anyway")) === entryLine("ADD_ANYWAY"), q);
+    await page.click("#imp-acct-anyway");
+  }
+  const after = await until(`the import of ${label}`, () => accountsOf(s, page), added1, 60_000, 500);
   const added = after.find((a) => !before.some((b) => b.addr === a.addr));
   t.check(`${label} is in the account list under its label`, added?.label === label, added?.label);
   return added.addr;

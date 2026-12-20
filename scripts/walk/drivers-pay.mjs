@@ -82,11 +82,13 @@ export async function setupPayAccounts(s, t) {
   }
   const [acct5, acct6] = (await accountsOf(s, page)).filter((a) => !before.some((b) => sameAddr(a.addr, b.addr))).map((a) => a.addr);
   t.check("two accounts of the words are added", Boolean(acct5 && acct6), { acct5, acct6 });
-  await page.click("#accts-panel .panel-back");
+  const shots = await s.shot(page, "pay-accounts");
+  await page.close();
   Object.assign(s.world, { acct5, acct6 });
+  const { page: pay } = await popupOn(s, "a", s.world.miner);
   const paid = [];
-  for (let i = 0; i < 2; i++) paid.push(await payAndMine(s, t, page, acct5, AMOUNT, `Miner to Account 5 (${i + 1} of 2)`));
-  return { acct5, acct6, paid };
+  for (let i = 0; i < 2; i++) paid.push(await payAndMine(s, t, pay, acct5, AMOUNT, `Miner to Account 5 (${i + 1} of 2)`));
+  return { acct5, acct6, paid, shots };
 }
 
 /** Profile N: a first run with Account 1's new key line (a New account, the key the network names), then a new key
@@ -277,6 +279,7 @@ async function fanIn(s, t, to, n, amount) {
   const { page } = await popupOn(s, "a", s.world.miner);
   const before = await txidsNow(s, page), prefixes = [];
   for (let i = 0; i < n; i++) {
+    if (i % 10 === 0) console.log(`walk: ${new Date().toISOString()} paying ${to} ${amount} CSD, ${i} of ${n} sent`);
     const r = await s.send(page, to, amount), m = SENT.exec(r.line);
     t.check(`payment ${i + 1} of ${n} to ${to}: on its way`, Boolean(m), r.line);
     prefixes.push(m[1]);
@@ -296,19 +299,24 @@ async function siteSend(s, t, name, from, outputs) {
   const site = await p.ctx.newPage();
   await site.goto("https://cairn-substrate.com/", { waitUntil: "domcontentloaded" });
   await site.waitForFunction(() => typeof window.cairn?.send === "function", null, { timeout: 30_000 });
+  const windows = () => p.ctx.pages().filter((x) => !x.isClosed() && x.url().includes("/approve.html"));
+  // Approves the request the window shows once its Approve is armed; then waits until the window has closed, so the
+  // next request finds no window of this one.
   const approve = async () => {
-    const win = await until("the approval window", async () => p.ctx.pages().find((x) => !x.isClosed() && x.url().includes("/approve.html")) ?? null, Boolean, 60_000, 500);
+    const win = await until("the approval window", async () => windows()[0] ?? null, Boolean, 60_000, 500);
     await win.waitForSelector("#btn-approve:not([disabled])", { timeout: 120_000 });
     await win.click("#btn-approve");
+    await until("the approval window closed", async () => windows().length === 0, Boolean, 60_000, 500);
   };
+  // window.cairn answers { ok, result } or { ok: false, error, code }.
   const perms = await site.evaluate(() => window.cairn.getPermissions());
-  if (!perms.some((x) => x.accounts.some((a) => sameAddr(a, from)))) {
+  if (!(perms?.result ?? []).some((x) => x.accounts.some((a) => sameAddr(a, from)))) {
     const [who] = await Promise.all([site.evaluate(() => window.cairn.connect()), approve()]);
-    t.check("the site is connected to the paying account", sameAddr(who?.addr ?? "", from), who);
+    t.check("the site is connected to the paying account", sameAddr(who?.result?.addr ?? "", from), who);
   }
-  const [res] = await Promise.all([site.evaluate((o) => window.cairn.send({ outputs: o }).catch((e) => ({ ok: false, error: String(e?.message ?? e), code: e?.code })), outputs), approve()]);
+  const [res] = await Promise.all([site.evaluate((o) => window.cairn.send({ outputs: o }), outputs), approve()]);
   await site.close();
-  return res;
+  return res?.ok === true ? res.result : res;
 }
 
 /** Settings' Merge coins sheet of the open account: what it shows, Confirm pressed, the line it said. */
@@ -323,7 +331,7 @@ async function mergeOnce(s, page) {
   const line = await s.after(page, () => page.click("#btn-consolidate-confirm"));
   return { sheet, armed, line };
 }
-const MERGE_SENT = /^Merge sent \(([0-9a-f]{12})…\), confirming\./;
+const MERGE_SENT = /^Merge sent \((?:0x)?([0-9a-f]{10,12})…\), confirming\./;
 
 /** A merge of the open account sent: the sheet, the line, its Activity row. A refusal must leave nothing behind; then
  *  the row fails at "the node takes the merge" with what the sheet and the line said. */
@@ -434,16 +442,25 @@ export async function minFeeServers(s, t) {
   const { page } = await popupOn(s, "a", w.miner);
   const send = await payAtAskedFee(s, t, page, w.acct1, "Send through Cairn's servers");
   const second = await payAndMine(s, t, page, w.acct1, SMALL, "a second payment from the same popup, at the fee it asked");
-  // Merge coins in a new popup, at the wallet's own fee: its refusal must offer a review at the asked fee, as Send's
-  // does (the S1 send and upgrade page builder adds it; this part fails on a build without it).
+  // Merge coins in a new popup, at the wallet's own fee: its refusal offers a review at the asked fee, as Send's does.
   const { page: fresh } = await popupOn(s, "a", w.acct1);
   const before = await txidsNow(s, fresh), balance = await s.nodeBalance(w.acct1);
   const m = await mergeOnce(s, fresh);
   t.check("Merge coins: refused for the price, the line names the asked fee and says nothing was sent", /The network asks [\d.]+ CSD for this payment now\. Nothing was sent\./.test(m.line ?? ""), m);
   await nothingLeft(s, t, fresh, w.acct1, before, balance, "the refused merge");
   const action = await fresh.$("#msg button.mini");
-  t.check("Merge coins: the line offers a review at the asked fee", Boolean(action) && /fee/i.test((await action.textContent()) ?? ""), await action?.textContent());
-  return { send, second, merge: m, shots: await s.shot(fresh, "minfee-merge") };
+  t.check("Merge coins: the line offers \"Review with this fee\"", (await action?.textContent()) === "Review with this fee", await action?.textContent());
+  const asked = /The network asks ([\d.]+) CSD/.exec(m.line)[1];
+  const refusedShots = await s.shot(fresh, "minfee-merge-refused");
+  await action.click();
+  await fresh.waitForFunction(() => document.getElementById("cs-note").textContent.trim() !== "" && !document.getElementById("btn-consolidate-confirm").disabled, null, { timeout: 120_000 });
+  const sheet = await fresh.evaluate(() => Object.fromEntries(["cs-merge", "cs-fee", "cs-out"].map((id) => [id, document.getElementById(id).textContent.trim()])));
+  t.check("Merge coins: the sheet opens again at the asked fee", baseOf(sheet["cs-fee"]) === baseOf(asked), { sheet, asked });
+  const line = await s.after(fresh, () => fresh.click("#btn-consolidate-confirm")), sent = MERGE_SENT.exec(line);
+  t.check("Merge coins at the asked fee: sent", Boolean(sent), line);
+  const { row } = await rowOf(s, fresh, sent[1], before);
+  const merged = await mergeMined(s, t, { what: "the merge at the asked fee", addr: w.acct1, txid: row.txid, sheet, line }, signedOld);
+  return { send, second, merge: { refused: m.line, asked, ...merged }, shots: [...refusedShots, ...(await s.shot(fresh, "minfee-merge"))] };
 }
 
 export async function minFeeLocal(s, t) {

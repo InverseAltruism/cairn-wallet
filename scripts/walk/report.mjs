@@ -36,7 +36,9 @@ export async function verdictOf(run, t, timeoutMs) {
     if (!t.checks.every((c) => c.ok === true)) return { result: "FAIL", reason: "a check did not hold", checks: t.checks };
     return { result: "PASS", evidence: evidence ?? null, checks: t.checks };
   } catch (e) {
-    return { result: "FAIL", reason: String(e?.message ?? e).split("\n")[0], checks: t.checks };
+    // A browser call's first line names the call alone; the line of its log that names the element is kept beside it.
+    const lines = String(e?.message ?? e).split("\n"), what = lines.find((l) => /waiting for /.test(l))?.trim();
+    return { result: "FAIL", reason: what ? `${lines[0]} (${what})` : lines[0], checks: t.checks };
   } finally { clearTimeout(timer); }
 }
 
