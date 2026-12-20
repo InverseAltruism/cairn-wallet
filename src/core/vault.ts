@@ -365,14 +365,20 @@ export class AccountVault {
    *  wallet whose open account only that document holds and whose words the user never saw; "answering": a copy that gives
    *  no answer is left out, as in any change, and a failure leaves no wallet, for a new wallet's first account, which its
    *  words make again; "note": as "answering", and a failure is warned of, for the note on the words, which the vault does
-   *  not need. */
-  private async storeFresh(password: string, next: Open, keysFirst: "every" | "answering" | "note" | false): Promise<void> {
+   *  not need; "held": as "note" while one copy took the document, and else no wallet, for a restore of 24 words, whose
+   *  open account the words make again but only that document holds. */
+  private async storeFresh(password: string, next: Open, keysFirst: "every" | "answering" | "note" | "held" | false): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
       if (await this.store.get("vault")) throw new Error("wallet already exists"); // made in another window meanwhile
       this.copies.forget();
-      if (keysFirst) try { await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, keysFirst === "every"); } // MUTATE_KEYS_FIRST
-      catch (e) { if (keysFirst !== "note") throw e; console.warn("[wallet] where the words come from was not noted; the next change writes it:", e); } // MUTATE_NOTE_DECLINES
+      const seal = { key, salt: vault.salt, iter: vault.iter };
+      if (keysFirst) try { await this.copies.save(docsOf(next).keys, seal, keysFirst === "every"); } // MUTATE_KEYS_FIRST
+      catch (e) {
+        if (keysFirst !== "note" && keysFirst !== "held") throw e;
+        if (keysFirst === "held" && (await this.copies.stored(seal)) === null) throw e; // MUTATE_HELD_NOWHERE
+        console.warn("[wallet] where the words come from was not noted in every copy; the next change writes it:", e); // MUTATE_NOTE_DECLINES
+      }
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
       this.vaultIdNow = vault.salt;
@@ -397,11 +403,11 @@ export class AccountVault {
    *  the wallet. The vault keeps the words' first account with an old key, so that a release before 0.4.1 opens it after
    *  a rollback: off the list in a wallet made here, and in one typed in once it is known unused (listedOf), as the
    *  restore's search finds the rest. A second document that cannot be stored leaves no wallet made here, whose words the
-   *  user has not seen yet; one typed in is made all the same, with a warning, as a restore of 12 (storeFresh "note"):
-   *  the user holds the words that make its account again. */
+   *  user has not seen yet; one typed in is made all the same, with a warning, while one copy holds it (storeFresh
+   *  "held"): the user holds the words that make its account again, and the copy that took it opens it there. */
   private async bornFresh(password: string, words: string, made: boolean): Promise<{ addr: string; secret: string }> {
     const { first, born, keys } = this.bornOf(words, made);
-    await this.storeFresh(password, { ...none, mnemonic: words, nextIndex: 1, accts: [first, born], open: born.addr, keys }, made ? "answering" : "note"); // MUTATE_CREATE_OLD
+    await this.storeFresh(password, { ...none, mnemonic: words, nextIndex: 1, accts: [first, born], open: born.addr, keys }, made ? "answering" : "held"); // MUTATE_CREATE_OLD
     return { addr: born.addr, secret: keys.secrets[born.addr]![0]! };
   }
   /** The first accounts of a wallet of 24 words as it is born (bornFresh): number 0 with an old key, and the new-form
