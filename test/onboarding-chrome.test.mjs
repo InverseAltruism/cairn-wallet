@@ -14,11 +14,13 @@
 //       cannot bring back is said in general, and the search of the words it held starts. Honest: a profile with no
 //       such copy shows no line.
 //   (6) after "Create": the sentence on today's kind of key, the key's own note, the tick box for the words, and who asks
-//       for words.
+//       for words; [Continue] takes the words and the key off the page. (4) also: an imported key leaves its fields.
+//   (7) the lock: a refused unlock and an honest one each leave the password field empty; the honest one unlocks.
 // Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
 // searchState -> 1; MUTATE_NONE_UNFINISHED (an unfinished search that found nothing says none was used) -> 2;
 // MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; MUTATE_NO_UNFINISHED (no search without confirmed
-// words) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5.
+// words) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
+// words and key) -> 6; MUTATE_UNLOCK_KEPT (the password left in the field) -> 7.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -141,6 +143,7 @@ try {
     await page.click("#btn-import");
     await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
     check("(4) honest: a 64-character key makes the wallet at once", (await via("status")).addr?.toLowerCase() === fromPriv("0x" + "48".repeat(32)).addr.toLowerCase() && (await textOf(page, "msg")).includes(onboardLine("IMPORTED")));
+    check("(4) the key and its password leave their fields", (await page.evaluate(() => document.getElementById("import-key").value + document.getElementById("import-pw").value)) === "");
     await ctx.close();
   }
   // (5)
@@ -192,6 +195,19 @@ try {
     check("(6) after Create: today's kind of key, the key's note, the tick box for the words, who asks for words",
       (await textOf(page, "backup-after")) === onboardLine("AFTER_CREATE") && (await textOf(page, "backup-key-note")) === onboardLine("KEY_NOTE")
       && (await textOf(page, "ack-backup-text")) === onboardLine("ACK") && (await textOf(page, "backup-who")) === ENTRY.WHO_ASKS && (await page.$$(".seed-word")).length === 24);
+    await page.check("#ack-backup"); await page.click("#btn-backup-done");
+    await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
+    check("(6) [Continue]: the words and the key leave the page", (await page.$$(".seed-word")).length === 0 && (await textOf(page, "backup-priv")) === "");
+    // (7)
+    await page.click("#btn-lock");
+    await page.waitForSelector("#view-locked:not([hidden])", { timeout: 10_000 });
+    const pwField = () => page.evaluate(() => document.getElementById("unlock-pw").value);
+    await page.fill("#unlock-pw", "not-the-password"); await page.click("#btn-unlock");
+    await page.waitForFunction(() => /bad password/.test(document.getElementById("msg")?.textContent ?? ""), null, { timeout: 20_000 }).catch(() => undefined);
+    check(`(7) a refused unlock: still locked, the field empty ("${await pwField()}")`, (await visible(page, "view-locked")) && (await pwField()) === "");
+    await page.fill("#unlock-pw", PW); await page.click("#btn-unlock");
+    await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 }).catch(() => undefined);
+    check(`(7) honest: the password unlocks, and the field is empty after it ("${await pwField()}")`, (await via("status")).unlocked === true && (await visible(page, "view-main")) && (await pwField()) === "");
     await ctx.close();
   }
 } finally { await browser.close(); }

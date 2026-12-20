@@ -62,8 +62,16 @@ $("btn-restore").addEventListener("click", async () => {
 $("btn-copy-seed").addEventListener("click", () => copyText("btn-copy-seed", backupPhrase));
 $("btn-copy-priv").addEventListener("click", () => copyText("btn-copy-priv", backupPriv));
 ($("ack-backup") as HTMLInputElement).addEventListener("change", (e) => { ($("btn-backup-done") as HTMLButtonElement).disabled = !(e.target as HTMLInputElement).checked; });
+/** Takes every secret this module's screens hold off the page and out of its memory: the backup's words and key, and
+ *  what was typed for a key, a restore, an earlier wallet or an unlock. On "Continue" after the backup, and at a lock. */
+export function resetBackupView(): void {
+  backupPhrase = ""; backupPriv = ""; $("seed-words").innerHTML = ""; $("backup-priv").textContent = ""; // MUTATE_BACKUP_KEPT
+  for (const id of ["import-key", "import-addr", "import-pw", "unlock-pw", "restore-phrase", "restore-pw", "earlier-pw", "setup-pw"]) input(id).value = "";
+  input("found-entry-text").value = "";
+  importAsk = null; $("import-addr").hidden = true; $("btn-import-anyway").hidden = true; text("import-line", "");
+}
 $("btn-backup-done").addEventListener("click", () => {
-  backupPhrase = ""; backupPriv = ""; $("seed-words").innerHTML = ""; $("backup-priv").textContent = "";
+  resetBackupView();
   msg("Wallet ready.", "ok"); render();
   // wallet-ready moment: one-shot ring pulse over the balance hero (CSS-only; killed by reduced-motion)
   const vm = $("view-main");
@@ -97,7 +105,12 @@ async function importKey(anyway: boolean): Promise<void> {
 }
 for (const [id, anyway] of [["btn-import", false], ["btn-import-anyway", true]] as const)
   $(id).addEventListener("click", () => importKey(anyway).catch((e: any) => msg(e.message, "err")));
-$("btn-unlock").addEventListener("click", async () => { try { await call("unlock", val("unlock-pw")); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } });
+// The password leaves the field once it was sent, whatever the answer: a lock only hides the view.
+$("btn-unlock").addEventListener("click", async () => {
+  const pw = val("unlock-pw");
+  input("unlock-pw").value = ""; // MUTATE_UNLOCK_KEPT
+  try { await call("unlock", pw); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); }
+});
 
 // The earlier wallet: its line on the setup screen while this profile has no wallet and holds its new keys (read from
 // this computer only), and what its password brings back and what it cannot.
