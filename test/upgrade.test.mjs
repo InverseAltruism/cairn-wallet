@@ -92,7 +92,7 @@ async function rig(st, { store = memoryStore(), strict = memoryStore(), coins = 
   w.vault.copies = new w.vault.copies.constructor(strict, store);
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } });
   w.nameSpvForTest = { heldTip: () => st.verified };
-  w.provenMined = async () => st.proven !== false;
+  w.provenMined = w.provenRecord = async () => st.proven !== false;
   if (made) useMadeKeys(w);
   return { w, s, st, reads, store, strict, coins };
 }

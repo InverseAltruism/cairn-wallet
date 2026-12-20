@@ -82,7 +82,7 @@ function network(coins, key, net) {
 }
 async function walletOf(words, net) {
   const store = memoryStore(), w = new Wallet(store);
-  w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => net.tip }; w.provenMined = async () => true;
+  w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => net.tip }; w.provenMined = w.provenRecord = async () => true;
   await w.restore(words, PW);
   return w;
 }
@@ -174,7 +174,7 @@ try {
     /** A worker on the one storage: the first restores the words, each later one starts and is unlocked. */
     const worker = async (first) => {
       const x = new Wallet(store, session);
-      x.forkRules = new ForkRules(store, { release: { h: H, k: K } }); x.nameSpvForTest = { heldTip: () => net6.tip }; x.provenMined = async () => true;
+      x.forkRules = new ForkRules(store, { release: { h: H, k: K } }); x.nameSpvForTest = { heldTip: () => net6.tip }; x.provenMined = x.provenRecord = async () => true;
       if (first) await x.restore(words6, PW); else { await x.init(); await x.unlock(PW); }
       return x;
     };

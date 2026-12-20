@@ -15,7 +15,7 @@ import type { ForkView } from "./forkrules.js";
 import type { KeyState } from "./keystate.js";
 import { kindOf, netOfState, noSuchCase, type AccountKind } from "./accountkind.js";
 import { HEIGHT_UNKNOWN, HELD_BELOW_H, type Spender } from "./signer.js";
-import { derivationHolds } from "./keyrecord.js";
+import { derivationHolds, type OwnKeyRecord } from "./keyrecord.js";
 import { commitmentOf } from "./newkeys.js";
 import { TAG_STEP, tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { DEFAULT_MIN_FEE_TX, MIN_OUTPUT_VALUE, epochOf, keyRecordExpiry, KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
@@ -60,8 +60,9 @@ export interface UpgradeIo {
   holds(addr: string, commitment: string): Promise<boolean | undefined>;
   /** What the wallet holds of the account: its old key, and anything a new key is made from; null while locked. */
   held(addr: string): { old: boolean; sources: boolean } | null;
-  /** The wallet's own headers prove the transaction in the block at this height. */
-  provenMined(txid: string, height: number): Promise<boolean>;
+  /** The wallet's own headers prove, in the block at this height, the transaction of this txid to be `addr`'s key record
+   *  `own` (spvbind.ts keyRecordInBlock). */
+  provenRecord(txid: string, height: number, addr: string, own: OwnKeyRecord): Promise<boolean>;
   /** The words a record may be made from, read from the disk now (vault.ts wordsForRecord); null: not these. */
   words(digest: string, addr: string): Promise<string | null>;
   /** The digest of the words the wallet has in memory, null for none or while locked. */
@@ -197,7 +198,8 @@ export class Upgrades {
       own: own && { commitment: own.commitment, txid: own.txid, mined: own.mined, unclear: own.unclear, expired: s !== null && tip !== null && expiredBy(own, s, tip) },
     };
     const a = kindOf(input);
-    return (a.prove ? kindOf({ ...input, proven: await this.io.provenMined(a.prove.txid, a.prove.height) }) : a).kind;
+    const k = this.pair()?.k;
+    return (a.prove ? kindOf({ ...input, proven: k !== undefined && await this.io.provenRecord(a.prove.txid, a.prove.height, addr, { k, commitment: a.prove.commitment }) }) : a).kind;
   }
 
   /** The account's kind; `fresh`: its key is read now, else the last read counts. A record 6 deep under the wallet's

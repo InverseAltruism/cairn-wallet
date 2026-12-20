@@ -353,9 +353,12 @@ test/provider-discovery.test.mjs pins the discovery part.
   lowest tip two machines answered the key read with; a record is expired by the same measure and by the tip of the answer
   that names no key, and is then made again on any coins with a later expiry, also while a pool still shows it: it can no
   longer be mined, and both name the same key. One no server was heard to take is made again before that on its own coins
-  only. An account is confirmed 6 deep under the wallet's own headers with the record proven in its block (`spvbind.ts`
-  `txidInBlock`), once that record is the one this wallet sent, by its txid and its key, or two machines name it; that is kept (`upgrades`), read on every start and deleted with the account or by reset
-  (test/upgrade.test.mjs, test/upgrade-table.test.mjs, test/upgrade-rules.test.mjs).
+  only. An account is confirmed 6 deep under the wallet's own headers with the record itself proven in its block
+  (`spvbind.ts` `keyRecordInBlock`: the transaction at the named txid is the address's key record of K for the named key,
+  and its author, bound to the coin it spends, is the address; a mined txid alone proves nothing), once that record is
+  the one this wallet sent, by its txid and its key, or two machines name it; that is kept (`upgrades`), read on every
+  start and deleted with the account or by reset (test/upgrade.test.mjs, test/upgrade-table.test.mjs,
+  test/upgrade-rules.test.mjs, test/upgrade-record-proven.test.mjs).
 - `price.ts`: what the servers ask for a transaction, read from `/rules` only after every one of them refused it for its
   price (`SUBMIT_REJECTED`, `NODE_PRICE`): the lowest answer above the refused fee, on the result as `askedFee`. The send
   sheet offers the review with it (`popup-sendflow.ts` `runConfirm`'s `asked`); no page sees it (test/raised-price.test.mjs).

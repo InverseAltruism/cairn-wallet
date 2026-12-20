@@ -42,7 +42,7 @@ try {
   const store = memoryStore(), w = new Wallet(store);
   let headersShow = true;
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
-  w.provenMined = async () => headersShow;
+  w.provenMined = w.provenRecord = async () => headersShow;
   const { addr } = await w.restore(PHRASE, PW), me = addr.toLowerCase();
   /** The open account's key read now, then what the popup shows: its kind, the lines under the balance, Reveal key. */
   const seen = async () => {
