@@ -125,7 +125,8 @@ Signing and funds:
   verification, its walk to the session pin (headers verified earlier in the same browser session), or its walk to a
   seal the unlocked vault's key proves (a seal that does not match is absent, never a refusal): that check is the
   storage-poisoning defence. When the node tip cannot be read, `prepare` syncs nothing and reports
-  `tipKnown: false`, and the fclaim fill lane refuses (test/spv-unknown-tip.test.mjs).
+  `tipKnown: false`, the fclaim fill lane refuses (test/spv-unknown-tip.test.mjs) and a search for accounts is not
+  complete (test/search-enter-worker.test.mjs (c2)).
 - Display-only reads never reach a signature: `src/core/market.ts` (the USD line; test/usd-line.test.mjs scans for
   other importers) and `src/core/cairnxview.ts`.
 - An unrevealed sealed claim is never deleted except by `reset()`: the cap evicts revealed records only, and

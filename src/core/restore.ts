@@ -168,7 +168,7 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   // Two machines that stand still together look like an empty wallet: the chain's height says where it is. A list that
   // stands below it has not shown the blocks above its end, where a record mined a moment ago lies: they are read once
   // more, and again after a bounded wait for an indexer a poll or two behind its node; a list still below the height
-  // leaves the search open.
+  // leaves the search open, and one that moved on gets the numbers asked again.
   const done = async (): Promise<SearchResult> => {
     const at = (await height) ?? (await chain());
     const below = (h: number | null): h is number => h !== null && io.hosts.length > 0 && ends.some((e) => e !== null && e < h);
@@ -177,6 +177,8 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
       await bounded(new Promise<never>(() => undefined), io.catchUpWait ?? CATCH_UP_MS, io.signal);
       if (!io.signal.aborted) await readAbove(at);
     }
+    // A list that moved on since the numbers were asked has shown blocks their answers did not count: asked once more.
+    if (!io.signal.aborted && ends.some((e, i) => e !== null && e > (asked[i] ?? e))) await numbers(); // MUTATE_NUMBERS_ONCE
     if (io.signal.aborted) return result();
     if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at) || (io.age?.() ?? 0) > STALE_MS)) worse("behind"); // MUTATE_STANDING_STILL
     // A record of these words that two machines name no key for can still enter a block until its latest expiry.
@@ -213,24 +215,30 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
       for (const i of batch) { addrs.push(addrOf(i)); await turn(); }
       const used = await Promise.all(addrs.map(ask));
       if (io.signal.aborted) return null;
-      for (const [j, i] of batch.entries()) if (used[j]) { last = i; await keep(hit(addrs[j]!, i)); }
+      for (const [j, i] of batch.entries()) if (used[j]) { last = i; if (!found.has(addrs[j]!)) await keep(hit(addrs[j]!, i)); }
       next += batch.length;
       io.progress?.({ step: "numbers", done: done + next - from, of: null, found: found.size });
     }
     if (next - last <= GAP) worse("numbers"); // MUTATE_NUMBERS_SILENT
     return next;
   };
-  const oldNext = await byNumber((i) => deriveAccount(words, i).addr.toLowerCase(), (addr, i) => ({ addr, index: i, key: null }), 0);
-  if (oldNext === null) return result();
-  reached = oldNext;
-  if (enoughWords(words)) { // MUTATE_NO_NEW_FORM_SEARCH
-    const seed = seedOf(words), digest = digestOf(words);
-    let newNext: number | null;
-    try { newNext = await byNumber((i) => newFormAddress(digest, seed, i), (addr, i) => ({ addr, index: null, key: null, newAddress: i }), oldNext - from); }
-    finally { seed.fill(0); }
-    if (newNext === null) return result();
-    reached = Math.min(oldNext, newNext);
-  }
+  /** Both passes by number; false once stopped. */
+  const numbers = async (): Promise<boolean> => {
+    const oldNext = await byNumber((i) => deriveAccount(words, i).addr.toLowerCase(), (addr, i) => ({ addr, index: i, key: null }), 0);
+    if (oldNext === null) return false;
+    reached = oldNext;
+    if (enoughWords(words)) { // MUTATE_NO_NEW_FORM_SEARCH
+      const seed = seedOf(words), digest = digestOf(words);
+      let newNext: number | null;
+      try { newNext = await byNumber((i) => newFormAddress(digest, seed, i), (addr, i) => ({ addr, index: null, key: null, newAddress: i }), oldNext - from); }
+      finally { seed.fill(0); }
+      if (newNext === null) return false;
+      reached = Math.min(oldNext, newNext);
+    }
+    return true;
+  };
+  const asked = [...ends];
+  if (!(await numbers())) return result();
 
   // By the list: the records whose fee carries the words' marker for their address, then every other one above the place.
   const seed = seedOf(words), tagKey = tagKeyOf(seed); seed.fill(0);
@@ -338,7 +346,7 @@ export async function findByAddress(words: string, address: string, io: Pick<Sea
 }
 
 /** A search as the screens see it: `why` null once it finished and found all there is to find; `from` the number it
- *  started at. */
+ *  started at; `found` what it found, and what the search before it found when that was of the same words. */
 export type SearchState = { digest: string; running: boolean; progress: Progress | null; found: string[]; again: string[]; unchecked: string[]; why: Incomplete | null; from: number; reached: number };
 /** Where each phrase's search has reached in the list, by the phrase's digest: outside the sealed document, since a digest
  *  and a height are no secret. */
@@ -347,6 +355,8 @@ export interface SearchesIo {
   words(digest: string): string | null;
   add(digest: string, f: Found): Promise<unknown>;
   finished(digest: string): Promise<void>;
+  /** A search of these words ended, finished or not; not after a reset. */
+  ended?(digest: string): void;
   /** What a search needs of the network now; aborted by a lock, a reset or a change of server. */
   net(): Omit<SearchIo, "hit" | "progress" | "signal" | "from" | "place" | "placed"> & { stop: AbortSignal };
   /** Where the places are kept; none: a search starts at the list's first record each time. */
@@ -372,7 +382,9 @@ export class Searches {
     this.stop();
     const at = Number.isSafeInteger(from) && from > 0 ? from : 0;
     const net = this.io.net(), stop = new AbortController(), gen = this.gen;
-    const state: SearchState = { digest, running: true, progress: null, found: [], again: [], unchecked: [], why: null, from: at, reached: at };
+    // What the last search of these words found stays counted: a retry skips the records below the place it reached.
+    const had = this.now?.state.digest === digest ? this.now.state.found : []; // MUTATE_RETRY_FORGETS
+    const state: SearchState = { digest, running: true, progress: null, found: [...had], again: [], unchecked: [], why: null, from: at, reached: at };
     net.stop.addEventListener("abort", () => stop.abort(), { once: true });
     if (net.stop.aborted) stop.abort();
     const run = this.placeOf(digest).then((place) => findAccounts(words, {
@@ -382,7 +394,7 @@ export class Searches {
       state.again = r.again; state.unchecked = r.unchecked; state.why = r.why; state.reached = r.reached;
       if (r.why === null) await this.io.finished(digest); // MUTATE_FINISHED
     }).catch((e: unknown) => { console.warn("[wallet] the search for accounts ended:", e); state.why = stop.signal.aborted ? "stopped" : "servers"; })
-      .finally(() => { state.running = false; });
+      .finally(() => { state.running = false; if (gen === this.gen) this.io.ended?.(digest); });
     this.now = { state, stop, run };
     return state;
   }

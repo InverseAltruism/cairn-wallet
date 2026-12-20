@@ -175,8 +175,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   removal of the last account with an old key puts it back in its place, hidden. The list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
   it off when the user removed it (`walletKeys` `hidden`, which is all "Remove" does to it) or when its words were typed
   in at a restore of this release and the explorer's machines say it was never used. Used or not (its history here, or
-  `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock, only where the answer can hide it, and kept
-  in memory; a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
+  `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock and again when a search of the words ends,
+  only where the answer can hide it, and kept in memory; a search's hit on it counts as used at once
+  (test/restore-search-chrome.test.mjs); a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
   account is always one the list shows, and a spend under way signs only for a listed account (`listedAcct`). A first
   run with the new private key of an upgraded account (`Wallet.importKey` with `96@address` or 96 alone, checked as an
   entered key is, `enterkey.ts`; `importNewKey`) makes a wallet without words, since the user saw none: the key's account
@@ -186,7 +187,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   0), its secret in `walletKeys` `secrets` and its `source` (the words' digest and the number); the vault holds the
   words' first account with an old key, marked `hidden`, and the second document is written before the vault to every
   copy that answers (a failure leaves no wallet) (`bornFresh`). A restore of 24 words makes the same wallet, the first
-  account with an old key off the list once it is known unused (`listedOf`). "New account" makes the words' next
+  account with an old key off the list once it is known unused (`listedOf`); while its first search runs and the
+  new-form number 0 is open, a used first account with an old key opens when the search finds it (`foundaccounts.ts`
+  `addFound`, test/restore-search-chrome.test.mjs (5)). "New account" makes the words' next
   new-form address in a wallet of 24 words (`words.ts` `newFormNext`; 24 words come only from 0.4.1 on), else as before
   (test/born-pq.test.mjs). An entered key whose address is its own new-form address is kept with `source`
   "secrets" (`addNewKey`, `importNewKey`).
@@ -207,11 +210,15 @@ test/provider-discovery.test.mjs pins the discovery part.
   names, `strictstore.ts` `keys`, IndexedDB's `getAllKeys`; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
   brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
-  made here (a wallet that made its own and was not upgraded), else from new words as "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  made here (a wallet that made its own and was not upgraded), else from new words, the wallet made of them as
+  "Create" makes one (`bornOf`: their new-form address number 0 open, their first account with an old key off the
+  list; test/earlier-copy.test.mjs (3)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
-  the vault held; those the copy names are listed in `lost`. The copy is left as it is. The setup screen shows the line
+  the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
+  holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the
+  vault now gone held its accounts (test/earlier-copy.test.mjs (5)). The setup screen shows the line
   and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
-  the words it brought back (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
+  the words it brought back, or of the first unfinished words (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
   whatever needs both (new words, the removal of an account with a new key); `AccountVault.keysProblem` says which of
   three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`. A database that gives no
   answer counts as unread after 4 s, so it never keeps
@@ -358,8 +365,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the chain's height,
   the wallet's headers synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers
   (lists below it are read once more above their end, and again after `CATCH_UP_MS`, two polls of an indexer; still
-  below it the search is "behind"), and a newest header
-  hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`). A record still
+  below it the search is "behind"; a list that moved on since the numbers were asked gets them asked once more,
+  test/restore-search-chrome.test.mjs (7)). With no node tip read (`tipKnown: false`) there is no height and the search
+  is "behind" (test/search-enter-worker.test.mjs (c2)), and a newest header hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`). A record still
   waiting in a pool is in no list: the search cannot see it until it is mined.
   `findByAddress` (`Wallet.addByAddress`) finds an account by its address alone: the key any node names, against the
   words' 20 generations for it; where the answers differ, a key of the words that one of them names adds it, not
@@ -367,7 +375,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   in the second document (`search`) and a lock, a reset or a change of server ends it (test/restore.test.mjs,
   test/promise.test.mjs). After a restore the popup shows the search on a page of its own (`popup-onboarding.ts`),
   following the one the restore started or starting it when none runs, through `searchState` until [Continue]
-  (test/onboarding-chrome.test.mjs).
+  (test/onboarding-chrome.test.mjs). A search that ended complete, or at its most numbers, gets [Look further] there
+  and in the Accounts sheet, which starts the same words' search at its `reached`; "no account" names the accounts
+  it checked by number (test/restore-search-chrome.test.mjs (3), (4)).
 - `keyforms.ts`: what a user enters to open an account (an old key of 64 characters, a new one of 96 with or without
   `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
   it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).
@@ -942,8 +952,10 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 - `enterfield.ts`: the one field for words or a private key that open an account, an account upgraded elsewhere
   included (the main screen's line and a row of the upgrade's page place it): it sends the text to `Wallet.enter`
   through the channel its page passes in, says what became of it (`sentences.ts` `ENTRY`), asks the question the wallet
-  asks first (the address, "Keep it anyway", "Add it anyway") and sends again with the answer, and lets go of the text
-  once the wallet has it (test/enterfield.test.mjs, through the real worker).
+  asks first (the address, "Keep it anyway", "Add it anyway") and sends again with the answer, the address given for the
+  same text included, and lets go of the text once the wallet has it (test/enterfield.test.mjs, through the real
+  worker). The first run's import (`popup-onboarding.ts`) does the same, and says that the key opens the account only
+  where two machines name it or the address is the key's own (test/first-run-key-chrome.test.mjs).
 - `sentences.ts`: the copy. Every line the wallet's results put on screen is an entry of one table keyed by the copy
   sheet's tag (`R1`, `S4`, ...): its text, its level (grey, amber, red) and its Details, the technical sentence one
   tap away under the line. A selector chooses the key from a result's code and refusal reason, not from a text, so

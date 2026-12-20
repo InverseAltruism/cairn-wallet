@@ -192,7 +192,7 @@ export class Wallet {
   readonly keyRecords: KeyRecordWatch;
   /** The searches for the accounts words open (restore.ts). */
   readonly searches: Searches = new Searches({
-    words: (digest) => this.vault.wordsOf(digest), finished: (digest) => this.vault.searched(digest),
+    words: (digest) => this.vault.wordsOf(digest), finished: (digest) => this.vault.searched(digest), ended: (digest) => this.vault.searchEnded(digest),
     add: async (digest, f) => {
       const r = await this.vault.addFound(digest, f), k = this.forkRules.view(this.rpc).k;
       // The proof kept as a confirmation is the signer's against one machine's word; without it, that rule holds as before.
@@ -205,8 +205,8 @@ export class Wallet {
       return {
         hosts: local ? [] : INDEXER_HOSTS, k, stop: this.syncStop.signal, keyNow: (a) => this.keyNamed(a),
         // The headers synced to the server's tip first: a tip held from an earlier session, or the release's newest
-        // checkpoint on a new computer, is no measure of where the chain is.
-        tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED
+        // checkpoint on a new computer, is no measure of where the chain is; with no node tip read, nothing was synced.
+        tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return p.tipKnown === false ? null : Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED, MUTATE_TIP_UNKNOWN
         proven: (r) => this.provenRecord(r.txid, r.height, r.addr, { k, commitment: r.commitment }), // MUTATE_SEARCH_TXID_ONLY
         age: () => { const t = this.spvBuilt()?.tipTime?.(); return t === undefined ? null : Date.now() - t * 1000; }, // MUTATE_NO_AGE
         paid: async (a) => (await node.balance(rpc, a).catch(() => null))?.utxos.some((u) => u?.txid != null) || typeof (await this.keyNamed(a)).commitment === "string",
@@ -486,6 +486,7 @@ export class Wallet {
    *  to its account. What has to be answered first comes back in `entered`, nothing made. */
   async importKey(priv: string, password: string, more: { addr?: string; anyway?: boolean } = {}): Promise<{ addr: string; entered?: Entered } | { addr: null; entered: Entered }> {
     const f = readForm(String(priv));
+    if (f.kind === "old") return this.vault.importKey(f.privkey, password); // MUTATE_KEY_AS_TYPED: read as the wallet's own field reads it
     if (f.kind !== "new" && f.kind !== "both") return this.vault.importKey(priv, password); // MUTATE_FIRST_RUN_NEW, MUTATE_FIRST_RUN_BOTH
     const net = this.searches.netNow();
     const entered = await enterKey(f, { addr: more?.addr, anyway: more?.anyway === true }, {

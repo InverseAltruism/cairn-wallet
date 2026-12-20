@@ -9,10 +9,12 @@
 //       wallet is made and says that the key opens the account and that it made 24 words.
 //   (4) honest: a 64-character key makes the wallet at once, "Key imported.".
 //   (5) the new keys of an earlier wallet, its vault gone: the line on the setup screen; a wrong password makes nothing;
-//       its password brings the wallet back, says what came back and names the account it cannot bring back, and the
+//       its password brings the wallet back, says what came back and names the account it cannot bring back, with the
+//       general sentence beside the names for a key imported after the upgrade, which the copy does not name, and the
 //       search for its words starts. A copy written before any upgrade (no confirmed words, no account named): what it
-//       cannot bring back is said in general, and the search of the words it held starts. Honest: a profile with no
-//       such copy shows no line.
+//       cannot bring back is said in general, and the search of the words it held starts, also where the earlier wallet's
+//       search had finished: both of its used accounts come back, and the new words' own account, open, has a new key
+//       from the start as after "Create". Honest: a profile with no such copy shows no line.
 //   (6) after "Create": the sentence on a post-quantum key from the start, the key's own note and its new private key
 //       (96 characters, @, the address), the tick box for the words, and who asks
 //       for words; [Continue] takes the words and the key off the page. (4) also: an imported key leaves its fields.
@@ -20,7 +22,7 @@
 // Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
 // searchState -> 1; MUTATE_NONE_UNFINISHED (an unfinished search that found nothing says none was used) -> 2;
 // MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; MUTATE_NO_UNFINISHED (no search without confirmed
-// words) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
+// words) -> 5; vault.ts MUTATE_EARLIER_SEARCHED -> 5; MUTATE_EARLIER_NEW_OLD -> 5; MUTATE_CANNOT_WITH_NAMES (the general sentence only without names) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
 // words and key) -> 6; MUTATE_UNLOCK_KEPT (the password left in the field) -> 7.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // routes the second host itself
@@ -159,6 +161,7 @@ try {
     const first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store); useMadeKeys(first);
     await first.restore(P12, OLD_PW); await first.importAccount(OWN, "Own"); await first.vault.addNewKey(COLD, "ab".repeat(48), "Cold");
     const { digest, words } = await first.upgradeWords(); await first.checkWords(digest, words);
+    const LATER = fromPriv("0x" + "4e".repeat(32)).addr.toLowerCase(); await first.importAccount("0x" + "4e".repeat(32), "Later");
     const { page, ctx } = await fresh({}, strict);
     await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
     check("(5) the setup screen says the browser holds an earlier wallet's new keys", (await visible(page, "earlier")) && (await textOf(page, "earlier-line")) === onboardLine("EARLIER_LINE"));
@@ -170,8 +173,9 @@ try {
     const back = await textOf(page, "found-back"), n = (await via("status")).accounts.length;
     check(`(5) its password: what came back is said (${n} accounts)`, back.includes(onboardLine("EARLIER_WORDS")) && back.includes(onboardLine("BACK_MANY", { n })) && words === FIXED_WORDS);
     check(`(5) and the account it cannot bring back is named (${back.slice(back.indexOf("Not"))})`, back.includes(onboardLine("LOST_ONE", { list: short(own) })));
+    check("(5) a key imported after the upgrade, which the copy does not name: the general sentence stands beside the names", !back.includes(short(LATER)) && back.includes(onboardLine("EARLIER_CANNOT")));
     const s = (await via("searchState")).now;
-    check(`(5) the search for its words starts (${s?.digest === digestOf(FIXED_WORDS)})`, s?.digest === digestOf(FIXED_WORDS) && (await lineUntil(page, onboardLine("FOUND_NONE"))) === onboardLine("FOUND_NONE"));
+    check(`(5) the search for its words starts (${s?.digest === digestOf(FIXED_WORDS)})`, s?.digest === digestOf(FIXED_WORDS) && (await lineUntil(page, onboardLine("FOUND_NONE", { start: 1, end: 20 }))) === onboardLine("FOUND_NONE", { start: 1, end: 20 }));
     await page.click("#btn-found-done");
     await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
     await ctx.close();
@@ -188,6 +192,22 @@ try {
     check("(5) a copy written before any upgrade: what it cannot bring back is said in general", back.includes(onboardLine("EARLIER_NEW_WORDS")) && back.includes(onboardLine("EARLIER_CANNOT")));
     const found = await lineUntil(page, onboardLine("FOUND_ONE"));
     check(`(5) and the search of the words it held starts and finds their account (${found})`, s?.digest === digestOf(P12) && found === onboardLine("FOUND_ONE") && (await via("status")).accounts.some((a) => a.addr.toLowerCase() === num(0)));
+    await ctx.close();
+  }
+  {
+    // the same copy once the earlier wallet's search had finished: its accounts were in the vault that is gone
+    const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
+    await first.restore(P12, OLD_PW); first.searches.stop(); await first.searches.settled(); await first.vault.searched(digestOf(P12));
+    const { page, ctx } = await fresh({ used: new Set([num(0), num(1)]) }, strict);
+    await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+    await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");
+    await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
+    const found = await lineUntil(page, onboardLine("FOUND_MANY", { n: 2 }));
+    await page.click("#btn-found-done");
+    await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
+    const st = await via("status"), listed = st.accounts.map((a) => a.addr.toLowerCase()), open = st.accounts.find((a) => a.addr === st.addr);
+    check(`(5) its search had finished: the words it held are searched again and both used accounts are back (${found}; ${listed.length} listed)`, found === onboardLine("FOUND_MANY", { n: 2 }) && listed.includes(num(0)) && listed.includes(num(1)));
+    check(`(5) the new words make the wallet as "Create" does: the open account has a new key from the start (${JSON.stringify(open?.holds)}), and the main screen shows it`, open?.holds?.old === null && listed.length === 3 && (await textOf(page, "acct-select")).includes(open.label));
     await ctx.close();
   }
   // (6)

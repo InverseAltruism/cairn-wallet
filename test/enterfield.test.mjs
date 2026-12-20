@@ -4,10 +4,13 @@
 //   (1) words: kept, the search for their accounts is open, the text leaves the field.
 //   (2) the new key of an account upgraded elsewhere, with its address: added, said, the text leaves the field.
 //   (3) the key alone with no list: the address is asked in the field, the text stays; with it, added.
-//   (4) the network names another key: asked, nothing kept; "Keep it anyway" keeps it.
+//   (4) the network names another key: asked, nothing kept; "Keep it anyway" keeps it and says that the account uses
+//       another key. (4b) the same for a key alone whose address was asked first: kept at that address; editing the
+//       text drops the address.
 //   (5) a row that knows its account sends the address with the key: added with no question.
 //   (6) honest: what is no key and no words is said, and nothing is kept.
-// Mutations (each red): MUTATE_FIELD_CLEARED (the text stays) -> 1, 2; "Keep it anyway" sending no answer -> 4.
+// Mutations (each red): MUTATE_FIELD_CLEARED (the text stays) -> 1, 2; "Keep it anyway" sending no answer -> 4;
+// the address sent only while it is the question -> 4b; enterkey.ts MUTATE_OTHER_NOTE -> 4.
 // Run: npx tsx test/enterfield.test.mjs   (offline)
 // routes the second host itself
 import { installFakeDom } from "./_fakedom.mjs";
@@ -92,8 +95,21 @@ const keysOf = async () => (await ask("status")).result.accounts.map((a) => a.ad
   const f = field(); f.text.value = keyLine(S, A); await f.go.click();
   check(`(4) another key named: asked, "Keep it anyway" shown, nothing kept (${f.line.textContent})`, f.line.textContent === ENTRY.ASK_OTHER_KEY && f.anyway.hidden === false && f.anyway.textContent === ENTRY.KEEP_ANYWAY && !(await keysOf()).includes(A));
   await f.anyway.click();
-  check(`(4) "Keep it anyway": kept (${f.line.textContent})`, f.line.textContent === ENTRY.KEY_UNCHECKED && (await keysOf()).includes(A));
+  check(`(4) "Keep it anyway": kept, and said that this account uses another key (${f.line.textContent})`, f.line.textContent === ENTRY.KEY_OTHER && (await keysOf()).includes(A));
   await ask("removeAccount", [A, PW]);
+}
+// (4b)
+{
+  net.key = { [A]: commitmentOf(keyOfPhrase(P12, A, 1).publicKey) }; net.listDown = true;
+  const f = field(); f.text.value = S; await f.go.click();
+  f.addr.value = A; await f.go.click();
+  const q = f.line.textContent;
+  await f.anyway.click();
+  check(`(4b) the key alone, its address given, another key named ("${q}"): "Keep it anyway" keeps it at that address (${f.line.textContent})`, q === ENTRY.ASK_OTHER_KEY && f.line.textContent === ENTRY.KEY_OTHER && (await keysOf()).includes(A));
+  await ask("removeAccount", [A, PW]); net.listDown = false;
+  const g = field(); g.text.value = S; await g.go.click();
+  g.addr.value = A; g.text.value = keyLine(S, A); for (const fn of g.text._listeners.input ?? []) fn(); // the fake DOM fires no event of its own
+  check("(4b) honest: editing the text drops the address given for the text before", g.addr.value === "");
 }
 // (5)
 {

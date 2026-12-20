@@ -58,10 +58,15 @@
 
 - A restore opens a page that looks for the accounts of the words, says what it found, offers [Try again] when it
   could not check everything, and names what words cannot find, with a field for older words or a private key; the
-  wallet then opens on a used account. The first run takes a private key in any form the wallet shows (64 characters,
-  96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then. A browser
+  wallet then opens on a used account. When it finds no account it says which it checked, and [Look further], there and
+  in Accounts after [Find accounts], goes on past 20 unused in a row. The first run takes a private key in any form the wallet shows (64 characters,
+  96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then, and keeps
+  that address through a second question. A key kept against the network's answer ([Keep it anyway], [Add it anyway])
+  is saved, and the bar says what the network said, not that the key opens the account. A browser
   that still holds the new keys of an earlier wallet says so on the setup screen, and that wallet's password brings it
-  back, with the accounts it cannot bring back named. The backup after "Create" says what its private key opens,
+  back, with the accounts it cannot bring back named, and looks again for the accounts of every set of words it held
+  and did not give up, whether or not its own search had finished. Where it held no confirmed words, the new words it
+  makes are a wallet as "Create" makes one, opened on their post-quantum account. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another

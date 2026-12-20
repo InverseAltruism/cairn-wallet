@@ -6,6 +6,8 @@
 //   (b) one server silent about the key, the other naming none: the account is added as not checked, not complete.
 //   (c) a new computer, headers at the release's checkpoint below K, both servers standing still there with empty lists:
 //       not complete ("behind").
+//   (c2) the node tip unreadable (no host gives it), headers held from before at the height where both lists stand: not
+//        complete ("behind"); honest: the same with the tip read is complete.
 //   (d1) a first run with a bare new key and one lying server's row as the only candidate: no account at that address.
 //   (d2) the same key entered into an open wallet: the address is asked for, nothing stored.
 //   (d3) the lying server also names that key for its own address one block higher, the other's list down or without
@@ -26,7 +28,7 @@
 // Mutations (each red): MUTATE_CANDIDATE_ONE_MACHINE (enterkey.ts) -> d3; MUTATE_TYPO_ONE_MACHINE (enterkey.ts) -> e;
 // MUTATE_UNREAD_FOUND (restore.ts, the dispute refused as before) -> g; MUTATE_NONE_NEVER_BACKED (wallet.ts) -> h, j;
 // MUTATE_NO_TAIL with the height check at 10 below (restore.ts, as before) -> i; MUTATE_NO_CATCH_UP (restore.ts) -> i2;
-// MUTATE_DISPUTE_FIELD -> j.
+// MUTATE_DISPUTE_FIELD -> j; MUTATE_TIP_UNKNOWN (wallet.ts, a held tip taken as the height) -> c2.
 // The worker's table holds no `enter`, `findAccounts` or `searchState` at this commit: those are asked of the worker's
 // own Wallet; restore, create, import and status go through its popup channel.
 // Run: npx tsx test/search-enter-worker.test.mjs   (offline)
@@ -138,6 +140,15 @@ try {
   {
     const behind = { rows: [], at: TIP - 5 }, t0 = Date.now(), { st } = await searched({ a1: behind, a2: behind }), ms = Date.now() - t0;
     check(`(i) both lists 5 blocks below the chain's height, still there when read again and after the bounded wait (${ms} ms): ${st.now.why}`, st.now.why === "behind" && st.unfinished.length === 1 && ms < 15_000);
+  }
+  // (c2)
+  {
+    // Headers held from an earlier session at the chain's height; no host gives the node tip now (prepare: tipKnown false).
+    const atTip = { rows: [], at: TIP }, unknown = { heldTip: () => TIP, prepare: async () => ({ verifiedTip: TIP, nodeTip: null, servedTip: null, tipKnown: false }) };
+    const { st } = await searched({ a1: atTip, a2: atTip }, unknown);
+    check(`(c2) the node tip unreadable, headers held from before at the lists' height: ${st.now.why ?? "complete"}, ${st.unfinished.length} open`, st.now.why === "behind" && st.unfinished.length === 1);
+    const honest = await searched({ a1: atTip, a2: atTip });
+    check(`(c2) honest: the same lists with the node tip read: ${honest.st.now.why ?? "complete"}`, honest.st.now.why === null && honest.st.unfinished.length === 0);
   }
   // (i2)
   {

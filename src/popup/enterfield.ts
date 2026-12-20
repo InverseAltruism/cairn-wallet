@@ -33,6 +33,7 @@ export function enterSaid(r: EnterAnswer): EnterSaid {
   switch (e.note) {
     case "inUse": return { text: entryLine("KEY_IN_USE"), kept: true, ask: null };
     case "notYet": return { text: entryLine("KEY_NOT_YET"), kept: true, ask: null };
+    case "other": return { text: entryLine("KEY_OTHER"), kept: true, ask: null };
     case "unchecked": return { text: entryLine("KEY_UNCHECKED"), kept: true, ask: null };
     case "newForm": return { text: lineOf("ENTER_NEW_FORM"), kept: true, ask: null };
     case "old": return { text: entryLine("KEY_OLD"), kept: true, ask: null };
@@ -58,15 +59,14 @@ export function enterFieldHtml(id: string): string {
 export function wireEnterField(id: string, call: EnterCall, opts: { addr?: string; done?: (r: EnterAnswer) => void } = {}): void {
   const el = (part: string): HTMLElement & { value: string } => document.getElementById(`${id}-${part}`) as HTMLElement & { value: string };
   const text = el("text"), addr = el("addr"), go = el("go"), anyway = el("anyway"), line = el("line");
-  let asked: EnterAsk = null;
   const send = async (yes: boolean): Promise<void> => {
     go.setAttribute("aria-busy", "true");
     try {
-      const to = opts.addr ?? (asked === "address" && addr.value.trim() ? addr.value.trim() : undefined);
+      // The address given for this text goes again with the next question's answer; editing the text drops it.
+      const to = opts.addr ?? (addr.value.trim() || undefined);
       const r = await call("enter", text.value, { ...(to ? { addr: to } : {}), ...(yes ? { anyway: true } : {}) });
       const said = enterSaid(r);
       line.textContent = said.text;
-      asked = said.ask;
       addr.hidden = said.ask !== "address" || opts.addr !== undefined;
       anyway.hidden = said.ask !== "otherKey" && said.ask !== "neverUsed";
       anyway.textContent = entryLine(said.ask === "otherKey" ? "KEEP_ANYWAY" : "ADD_ANYWAY");
@@ -75,6 +75,7 @@ export function wireEnterField(id: string, call: EnterCall, opts: { addr?: strin
       line.textContent = String((e as Error)?.message ?? e);
     } finally { go.setAttribute("aria-busy", "false"); }
   };
+  text.addEventListener("input", () => { addr.value = ""; });
   go.addEventListener("click", () => send(false));
   anyway.addEventListener("click", () => send(true));
 }
