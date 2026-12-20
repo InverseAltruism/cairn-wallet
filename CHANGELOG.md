@@ -57,7 +57,8 @@
   and did not give up, whether or not its own search had finished. New words where it held no confirmed words, and an
   upgrade's words never entered back, make a wallet as "Create" makes one, and its page looks through every other set of words it held before [Continue]; its count of accounts back leaves
   out the account it made, and says nothing when none came back. Where accounts came back beside the made one, the
-  first of them opens, and no name is given twice. A copy that held none of the earlier wallet's own words (a wallet of a
+  first of them opens, and no name is given twice, by the bring-back or by the search after it; the same copies give the
+  same list and names whichever the store lists first, and an account a copy kept off its list stays off. A copy that held none of the earlier wallet's own words (a wallet of a
   private key, or one of 0.3.7 whose copy a change or the upgrade's words step wrote) says so, and that the earlier
   phrase restores its accounts. The
   first run's buttons (Create, Restore, a private key's [Continue], [Bring it back]) take no second press while their

@@ -213,13 +213,15 @@ test/provider-discovery.test.mjs pins the discovery part.
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). Every
   copy the password opens is read and they are joined (`joinKeys`): after one bring-back the copy of the wallet before
   it is there too under the same password, and the store's order says nothing of which is newer
-  (test/earlier-copy.test.mjs (6), (7)); none is deleted. It brings back what the copies hold (`broughtBack`): from its checked words as a restore does, else from the first words
+  (test/earlier-copy.test.mjs (6), (7)); they are joined in the order of their salts, so the same stores give the same
+  list, order and names whichever the store lists first; none is deleted. It brings back what the copies hold (`broughtBack`): from its checked words as a restore does, else from the first words
   made here (a wallet that made its own and was not upgraded), else from new words; unconfirmed words of which the copy
   holds no new-form account (new words, or an upgrade's words never entered back) get the wallet "Create" makes (`bornOf`:
   their new-form address number 0, their first account with an old key off the list; test/earlier-copy.test.mjs (3),
   test/onboarding-chrome.test.mjs (5)); beside accounts the copies brought back that made account is empty, so the
-  first of theirs opens, and a name it gives is "Account <n>" with a number none of theirs is called by
-  (test/earlier-copy.test.mjs (3)); a copy that held none of the earlier wallet's own words (`ownWords` false: only words
+  first of theirs opens, and a name it gives, or a search after it gives (`foundaccounts.ts` `freeName`), is "Account
+  <n>" with a number no account is called by (test/earlier-copy.test.mjs (3), (11)); an old-key account a copy kept off
+  its list stays off this one while its words are searched again ((10)); a copy that held none of the earlier wallet's own words (`ownWords` false: only words
   of an upgrade never entered back, or none; a wallet of a private key, or one carried from 0.3.7) gets the line that
   says so
   (test/onboarding-chrome.test.mjs (5)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
