@@ -151,6 +151,20 @@
 - A new private key entered for an address that was never used and has no key named asks first, as an old key does; a
   key entered without its address takes the one address the list names only when the nodes name that key for it. Two
   private keys pasted together on two lines are read as two keys, not as one account's backup.
+- A new private key entered without its address is no longer filed under the one address the list names on one
+  server's word: one server naming that key for its own address at a higher tip is asked about, as a list is. A new key
+  with its address asks first when the address was never used and two servers name no key of it, also while one server
+  names a key for it.
+- A restore no longer leaves out an upgraded account when one server answers otherwise at the same height (a dispute)
+  or no server answers for its key: the account is added as not checked, as for one server's word, and the search says
+  "Could not check everything". The address field takes the same rule. "None" ("This address was not upgraded") needs
+  two servers; one server's "none" reads "Could not check this address now", and two servers naming no key for a
+  found record keep the search open while the record can still be mined.
+- The search for accounts is complete only once both lists reach the chain's height: lists below it are read once more
+  above their end, and a record mined there is found.
+- An upgraded account whose record the wallet keeps confirmed, or whose record a restore's search proved in the wallet's
+  own headers, signs with its new key against one server's other key or "no key" and when no server answers for its
+  key, with its old key here or not; two servers agreeing still decide.
 - One machine alone, at whatever tip, no longer stops the payments of an upgraded account: a key two machines named
   stays the one the signer takes while reads that are not backed say otherwise, and the network decides. Where no two
   machines ever named it (an account found or entered while one machine said otherwise, a confirmation kept), an account

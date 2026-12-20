@@ -287,7 +287,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   account with a new key only: the key the wallet holds as its own signs (`mine`, from `SpenderHost.ownKey`: this
   wallet's own record's, else the one it last found to be the account's in `made`, which a search or a find by address
   keeps also when not checked, else the private key last saved for it) and the node decides; two machines agreeing
-  refuse (test/key-one-machine.test.mjs (4)). A kept confirmation stands while
+  refuse (test/key-one-machine.test.mjs (4)). Once a key record of an address is mined the node refuses the old form for
+  good, so an account whose record the wallet keeps confirmed (`mined`, also one a search proved,
+  `Upgrades.keepProven`) signs with that key (`SpenderHost.minedKey`) where one machine alone names another key or
+  none, or no answer names a key, with its old key here or not; two machines agreeing still decide
+  (test/key-one-machine.test.mjs (6), test/key-proven-restore.test.mjs). A kept confirmation stands while
   the key is not read, for an account with a new key only as for one with its old key; what opens an account with no
   old key here is what makes its new key, in every state but "elsewhere" (`upgradelist.ts` `opensOf`). An account with
   a new key only whose address the network names no key for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive
@@ -327,13 +331,18 @@ test/provider-discovery.test.mjs pins the discovery part.
   whose fee carries the words' marker first, then the others above the place an earlier search reached (less the list's
   margin; `SEARCH_PLACES_KEY` in chrome.storage.local, by the words' digest, deleted by reset; the second document's
   `search.place` is not used). The two lists are joined row by row; a found record's key counts from two machines or the
-  wallet's own headers, one machine's other key or "no key" adds the account as not checked, and two machines' "no key"
-  keeps the search open until the record's latest expiry. What is found is added at once (`AccountVault.addFound`);
-  "nothing there" counts only while both of Cairn's machines answered near the chain's height, the wallet's headers
-  synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers, and a newest header
-  hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`).
+  wallet's own headers, which prove the record itself (`SearchIo.proven`, spvbind.ts `keyRecordInBlock`, asked once per
+  found record where two machines do not answer alike, and kept as confirmed once 6 deep, `Upgrades.keepProven`); one
+  machine's other key or "no key", answers that differ, or no answer add the account as not checked, and two machines'
+  "no key" keeps the search open ("waiting") until the record's latest expiry. What is found is added at once
+  (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the chain's height,
+  the wallet's headers synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers
+  (lists below it are read once more above their end, and still below it the search is "behind"), and a newest header
+  hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`). A record still
+  waiting in a pool is in no list: the search cannot see it until it is mined.
   `findByAddress` (`Wallet.addByAddress`) finds an account by its address alone: the key any node names, against the
-  words' 20 generations for it. A restore starts the search; `Searches` runs one at a time; an unfinished one is kept
+  words' 20 generations for it; where the answers differ, a key of the words that one of them names adds it, not
+  checked; "none" needs two machines or a node on this computer. A restore starts the search; `Searches` runs one at a time; an unfinished one is kept
   in the second document (`search`) and a lock, a reset or a change of server ends it (test/restore.test.mjs,
   test/promise.test.mjs). After a restore the popup shows the search on a page of its own (`popup-onboarding.ts`),
   following the one the restore started or starting it when none runs, through `searchState` until [Continue]
@@ -342,9 +351,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
   it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).
 - `enterkey.ts`: what becomes of a private key that was entered: the network is asked what it is for, and the user is
-  asked, with nothing stored, when the network names another key for the address, when the address was never used and no
-  key is named for it, or when the key came without its address and the list names none or several, or one the nodes do
-  not name this key for. 128 characters with a blank in them are two keys ("two"). A key is not refused for what a server says
+  asked, with nothing stored, when two machines name another key for the address, when the address was never used and
+  two machines name no key of it, or when the key came without its address and the list names none or several, or one
+  that two machines do not name this key for. 128 characters with a blank in them are two keys ("two"). A key is not refused for what a server says
   (test/enterkey.test.mjs). `Wallet.showKeys` shows an account's keys against the password.
 - `newkeys.ts`: an account's new key found among everything the wallet holds (`NewKeyFinder`, over `AccountVault.heldFor`):
   what made it before (`walletKeys` `made`), the private keys saved for the address, then the first 20 generations of
