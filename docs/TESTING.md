@@ -222,6 +222,9 @@ nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet
   builds and packs the test package and the store package of that copy and refuses on any difference outside the
   listed constants (`profile-diff.mjs`); starts Chrome only through `launch.mjs`, whose fence and preflight stand;
   drives the rows; closes Chrome, runs `check` again and stops the network.
+- The drivers: round 1's in `scripts/walk/drivers.mjs`, each later area's in a file of its own beside it
+  (`drivers-keys.mjs`: restores, new accounts, keys shown and entered, removal, the lock, 0.3.7 profiles updated in
+  place), re-exported by `drivers.mjs`, whose helpers they import.
 - The rows are data (`scripts/walk/rows.mjs`): every cell of section 4's table (a cell walked in parts, as a payment's
   send, all coins, merge and to a name, is a row per part), section 7 part 4, the rows added since (W1 to W5) and the
   handbook's interruptions. Each row has its source line and either a driver (`scripts/walk/drivers.mjs`) or what it
@@ -242,14 +245,15 @@ nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet
   screenshot masks the fields that show or take one (`session.mjs` `SECRET_SELECTORS`), and the report and every log
   are written with each secret the run handled replaced by `[secret]`.
 - The browser profiles live under the network's data root, which the stop removes; `out/` stays, `out/tree` with its
-  copy of `node_modules` included, and is removed by hand.
+  copy of `node_modules` included and `out/legacy` (the 0.3.7 leg's tree, W4.T1), and is removed by hand.
 
 Tests without a network: `test/walk-rows.test.mjs` (the registry against its sources: 22 actions and 76 written cells
 of section 4, part 4's 30 rows, the 13 added rows, the 39 interruptions; every driver a function, every wait known),
 `test/walk-report.test.mjs` (the verdicts and the report, a secret kept out), `test/walk-stack.test.mjs` (each refusal
 before a row beside its honest case, through `walk.mjs` with a stand-in network CLI), `test/walk-launch.test.mjs` (the
 profile's gate and chunk) and `test/walk-launch-chrome.test.mjs` (a secret field masked in both themes' screenshots
-of the package; the worker ended and started again). The drivers themselves run only against the network.
+of the package, and every field for words or a key one the masks take; the worker ended and started again). The
+drivers themselves run only against the network.
 
 ## CI
 

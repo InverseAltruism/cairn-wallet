@@ -7,7 +7,8 @@
 //   refused: a front that names another H: the launch stops at the preflight and the package is never installed; a
 //   front answering a mainnet tip; a browser without the catch-all, which reaches the launcher's own loopback port.
 //   The profile keeps Chromium's DNS probe off (seeded before each start). The walk's session on the package: a key
-//   field is masked in both themes' screenshots; the worker ended through DevTools starts again at the next message.
+//   field is masked in both themes' screenshots, as is every field for words or a key (enterfield.ts); the worker
+//   ended through DevTools starts again at the next message.
 // Needs playwright-core (PLAYWRIGHT_CORE) with a full Chromium (PLAYWRIGHT_CHROMIUM, or the one playwright-core installed) and
 // openssl; prints SKIP without them.
 // Run: npx tsx test/walk-launch-chrome.test.mjs   (binds four ephemeral ports on 127.0.0.1; one build in a tree copy)
@@ -23,7 +24,7 @@ import { testCertificate } from "./helpers/extension-chrome.mjs";
 import { treeCopy } from "./helpers/treecopy.mjs";
 import { ROOT, TEST_KEY, extensionIdOf } from "../scripts/netprofile.mjs";
 import { baseArgs, defaultHostNames, launch, preflight, readStack, seedPreferences, spkiOf } from "../scripts/walk/launch.mjs";
-import { MASK_COLOR, endWorker, maskedShots } from "../scripts/walk/session.mjs";
+import { MASK_COLOR, SECRET_SELECTORS, endWorker, maskedShots } from "../scripts/walk/session.mjs";
 import { readProfile } from "../scripts/netprofile.mjs";
 
 const chromium = await findChromium();
@@ -133,6 +134,10 @@ try {
     }
     const grey = Number.parseInt(MASK_COLOR.slice(1, 3), 16);
     check(`honest: the key field is masked in both themes' screenshots (${files.map((f, i) => `${f.theme}: ${pixels[i]}`).join("; ")})`, files.length === 2 && files.map((f) => f.theme).join() === "light,dark" && pixels.every((p) => p.every((v) => Math.abs(v - grey) <= 2)));
+    // Every field for words or a key (enterfield.ts: the Accounts sheet's import, the restore page's older words, the
+    // line for an account upgraded elsewhere) keeps its text while the wallet asks a question, so the masks take it.
+    const fields = await page.evaluate((sel) => [...document.querySelectorAll(".enter-field textarea")].map((e) => ({ id: e.id, masked: e.matches(sel) })), SECRET_SELECTORS.join(", "));
+    check(`honest: every field for words or a key is one the screenshots mask (${fields.map((f) => `${f.id} ${f.masked}`).join(", ")})`, fields.length >= 3 && fields.every((f) => f.masked));
     const ended = await endWorker(r.ctx, id, page);
     const after = await page.evaluate(() => new Promise((ok) => chrome.runtime.sendMessage({ kind: "popup", method: "status", args: [] }, (x) => ok(chrome.runtime.lastError ? `error: ${chrome.runtime.lastError.message}` : x))));
     check(`honest: the worker ended (${ended}) and the next message started it again (${JSON.stringify(after).slice(0, 60)})`, ended >= 1 && after?.ok === true);
