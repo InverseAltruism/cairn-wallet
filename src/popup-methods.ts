@@ -64,7 +64,8 @@ export const POPUP_METHODS = {
   // Words or a key for an account, an account upgraded elsewhere included, the search for the accounts of words, the
   // line of a random key the user saved, and the new keys of an earlier wallet whose vault is gone.
   enter: (c: PopupContext, text: P<"enter", 0>, more?: P<"enter", 1>) => c.w.enter(text, more),
-  findAccounts: (c: PopupContext, digest?: P<"findAccounts", 0>) => c.w.findAccounts(digest),
+  findAccounts: (c: PopupContext, digest?: P<"findAccounts", 0>, from?: P<"findAccounts", 1>) => c.w.findAccounts(digest, from),
+  addByAddress: (c: PopupContext, digest: P<"addByAddress", 0>, addr: P<"addByAddress", 1>) => c.w.addByAddress(digest, addr),
   searchState: (c: PopupContext) => c.w.searchState(),
   savedKey: (c: PopupContext, addr: P<"savedKey", 0>) => c.w.savedKey(addr),
   earlierWallet: (c: PopupContext) => c.w.earlierWallet(),

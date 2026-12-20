@@ -48,6 +48,7 @@ export async function renderAccts() {
   const st = await call("status");
   const el = $("accts-list");
   ($("btn-find-accts") as HTMLElement).hidden = !st.hasMnemonic;
+  ($("find-addr") as HTMLElement).hidden = !st.hasMnemonic;
   const many = (st.accounts || []).length > 1;
   // The remove step names the account's unrevealed sealed claims; a failed read says what is known instead.
   const removing = acctEdit?.mode === "remove" ? acctEdit.addr : null;
@@ -211,6 +212,24 @@ export function followSearch(started = false): Promise<void> {
 $("btn-find-accts").addEventListener("click", async () => {
   try { await call("findAccounts"); } catch (e: any) { return msg(e.message, "err"); }
   void followSearch(true);
+});
+
+// "Is one missing? Enter its address.": an account of the wallet's words by its address alone, the key any node names
+// tried against the words (Wallet.addByAddress); needs no list and no server of Cairn's.
+$("find-addr-ask").textContent = lineOf("FIND_ADDR_ASK");
+$("find-addr-go").textContent = lineOf("FIND_ADDR_GO");
+/** The line for what an address came to (Wallet.addByAddress). */
+export function findAddrLineOf(r: { ok: true; checked: boolean; added: boolean } | { ok: false; why: "other" | "none" | "unread" | "address" | "stopped" }): string {
+  if (r.ok) return lineOf(!r.added ? "FIND_ADDR_THERE" : r.checked ? "FIND_ADDR_ADDED" : "FIND_ADDR_UNCHECKED");
+  return lineOf(r.why === "other" ? "FIND_ADDR_OTHER" : r.why === "none" ? "FIND_ADDR_NONE" : r.why === "address" ? "FIND_ADDR_BAD" : "FIND_ADDR_UNREAD");
+}
+$("find-addr-go").addEventListener("click", async () => {
+  const input = $("find-addr-text") as HTMLInputElement, line = $("find-addr-line") as HTMLElement;
+  line.textContent = "";
+  let r: Parameters<typeof findAddrLineOf>[0];
+  try { r = await call("addByAddress", null, input.value.trim()); } catch (e: any) { return msg(e.message, "err"); }
+  line.textContent = findAddrLineOf(r);
+  if (r.ok) { input.value = ""; await render(); renderAccts(); }
 });
 
 // Import: every form of a private key, or words, through the one field (enterfield.ts; Wallet.enter), and the label for

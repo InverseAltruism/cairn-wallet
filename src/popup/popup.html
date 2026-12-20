@@ -208,6 +208,13 @@
         <!-- the search for the accounts of the wallet's words, and how it stands (popup-accounts.ts) -->
         <button id="btn-find-accts" type="button" hidden></button>
         <p id="find-accts-line" class="note" role="status" hidden></p>
+        <!-- an account of the words by its address alone (Wallet.addByAddress, popup-accounts.ts) -->
+        <div id="find-addr" hidden>
+          <label id="find-addr-ask" for="find-addr-text"></label>
+          <input id="find-addr-text" autocomplete="off" spellcheck="false" placeholder="0x" />
+          <button id="find-addr-go" type="button"></button>
+          <p id="find-addr-line" class="note" role="status"></p>
+        </div>
         <div class="or">or import an existing key</div>
         <!-- every form of a private key, or words (enterfield.ts), and the label of the account it adds -->
         <div id="imp-acct-field"></div>

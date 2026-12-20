@@ -590,9 +590,11 @@ export class Wallet {
     if (digest === null) throw new Error("this wallet has no recovery phrase");
     return this.searches.start(digest, from);
   }
-  /** The account at an address, when its new key is one the words `digest` make for it: asked of the wallet's server, any
-   *  node, with no list. `added` false: the account was there already. */
-  async addByAddress(digest: string, addr: string): Promise<ByAddress | { ok: true; found: Found; checked: boolean; added: boolean }> {
+  /** The account at an address, when its new key is one the words `digest` make for it (the wallet's own when null): asked
+   *  of the wallet's server, any node, with no list. `added` false: the account was there already. */
+  async addByAddress(digest: string | null, addr: string): Promise<ByAddress | { ok: true; found: Found; checked: boolean; added: boolean }> {
+    digest ??= this.vault.digest;
+    if (digest === null) throw new Error(this.vault.accts ? "this wallet has no recovery phrase" : "locked");
     const words = this.vault.wordsOf(String(digest));
     if (words === null) throw new Error(this.vault.accts ? "this wallet does not know these words" : "locked");
     const r = await findByAddress(words, String(addr), { keyNow: (a) => this.keyNamed(a), signal: this.syncStop.signal });
