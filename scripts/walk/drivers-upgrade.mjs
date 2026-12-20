@@ -366,8 +366,9 @@ export async function closedInFlight(s, t) {
   const watch = until("the record in a pool", () => s.keyAnswer(addr, "n1"), (k) => k?.ok === true && (k.pending !== null || k.key !== null), 120_000, 20);
   await run.click();
   const inPool = await watch;
-  // The page's rows are read in the same moment the browser starts to close.
-  const [at] = await Promise.all([run.up.$$eval("#u .u-row.run", (l) => l.map((x) => x.className)).catch((e) => [`unread: ${String(e?.message ?? e).split("\n")[0]}`]), s.closeProfile("up-06")]);
+  // The page's rows are read, then the browser is closed at once: a read in the same moment as the close loses to it.
+  const at = await run.up.$$eval("#u .u-row.run", (l) => l.map((x) => x.className)).catch((e) => [`unread: ${String(e?.message ?? e).split("\n")[0]}`]);
+  await s.closeProfile("up-06");
   const seen = [await recordsOf(s, addr)];
   // Opened again: the page offers the account again (only on the same coins), or says it is under way or done.
   const { p, page: pp } = await popupOn(s, "up-06", addr);
