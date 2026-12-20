@@ -434,7 +434,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   The account's old key signs it whatever key the last read named (`signer.ts` `signing` with `record`), and `signTx`
   refuses a record with a new key's signature, so no path replaces a new key. At the signing (`node.ts` `BeforeSign`) the
   record is kept as possibly sent and the run checks again that no reset, lock, change of server, of H, K or of the words
-  came since it began. The expiry is csd-tx `keyRecordExpiry` (24 epochs) over the higher of the verified tip and the
+  came since it began; then what makes its key (the words, the address, generation 0) is kept in the second document
+  (`AccountVault.keepMade`; a failed write is a warning, a later read of the key keeps it) and the run checks once more.
+  So a wallet brought back
+  from the forced copy right after "upgrade sent" lists an account so upgraded with its new key and does not name it
+  as not brought back (test/earlier-copy.test.mjs (9)). The expiry is csd-tx `keyRecordExpiry` (24 epochs) over the higher of the verified tip and the
   lowest tip two machines answered the key read with; a record is expired by the same measure and by the tip of the answer
   that names no key, and is then made again on any coins with a later expiry, also while a pool still shows it: it can no
   longer be mined, and both name the same key. One no server was heard to take is made again before that on its own coins

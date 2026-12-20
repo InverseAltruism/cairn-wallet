@@ -18,13 +18,18 @@
 //       the same wallet in either order, the first's words, the account's number of those words kept.
 //   (8) a copy a newer release wrote, under the same password, beside one of this release's: passed over in either
 //       order; alone, the wallet says to update and makes nothing.
+//   (9) the storage lost seconds after "upgrade sent", before any read of the accounts' keys: the two imported accounts
+//       just upgraded are brought back with their new keys and are not named as not brought back; the two that were
+//       not upgraded are; honest: the old words' account comes back with its old key, and a record whose note of what
+//       makes its key cannot be written is sent all the same.
 // Mutations (each red): MUTATE_EARLIER_OWN (the vault's own copy counted as earlier) -> 4; MUTATE_LOST (nothing named as
 // lost) -> 2; vault.ts MUTATE_EARLIER_SEARCHED (the copy's search marks kept as they were) -> 5;
 // MUTATE_EARLIER_NEW_OLD (new words made with their old-key first account open, `born` null) -> 3; the same made
 // for confirmed words too (the `mark !== "checked"` term dropped) -> 2;
 // vault.ts MUTATE_FIRST_COPY_ONLY (a break after the first copy that opens) -> 6, 7; MUTATE_EARLIER_OPEN_ZERO (`zero`
 // left out of the open account) -> 6, 7; MUTATE_NEWER_STOPS (a newer release's
-// copy thrown at once) -> 8; walletkeys.ts MUTATE_SOURCE_FIRST (`a.source ?? b.source`) -> 7, and walletkeys (8).
+// copy thrown at once) -> 8; walletkeys.ts MUTATE_SOURCE_FIRST (`a.source ?? b.source`) -> 7, and walletkeys (8);
+// upgrade.ts MUTATE_MADE_LATER (what makes the key kept only by a later read) -> 9; that note's failure not caught -> 9.
 // Run: npx tsx test/earlier-copy.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -36,6 +41,8 @@ import { strictNameOf } from "../src/core/keycopies.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { seal } from "../src/core/keystore.ts";
+import { PHRASE } from "./helpers/signrig.mjs";
+import { world, clickOf, bought, poor, away, shop } from "./helpers/upgradeworld.mjs";
 
 const { check, done } = checker("the new keys of an earlier wallet, its vault gone:");
 const PW = "pw-earlier-1", OWN = "0x" + "4c".repeat(32), own = fromPriv(OWN).addr.toLowerCase(), COLD = "0x" + "c0".repeat(20), SECRET = "ab".repeat(48);
@@ -161,6 +168,27 @@ try {
     const alone = forced(); await alone.set(strictNameOf(v.salt), v);
     const c = walletOn(memoryStore(), alone), r = await said(c.restoreEarlier(PW));
     check(`(8) that copy alone: it says to update the wallet (${r}), no wallet made`, /newer version/.test(r) && (await c.status()).hasVault === false);
+  }
+  // (9)
+  {
+    const s9 = forced(), { w: up, main, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(walletOn(memoryStore(), s9)) });
+    const { digest } = await up.upgradeWords(); await up.checkWords(digest, await up.showWords(PW, digest));
+    const run = await clickOf(up, digest, [main, bought, shop]);
+    for (const a of [main, bought, shop]) await up.upgradeAccount(a, run);
+    up.searches.stop(); await up.searches.settled();
+    const back = walletOn(memoryStore(), s9), q = await back.restoreEarlier(PW), listed = listedOf(back);
+    globalThis.fetch = async () => new Response("{}", { status: 404 });
+    check(`(9) setup: three records sent (${sent().length})`, sent().length === 3);
+    check(`(9) brought back seconds after "upgrade sent": the two upgraded imported accounts are not named as lost (${q.brought.lost.join(", ")})`, [poor, away].every((a) => q.brought.lost.includes(a)) && !q.brought.lost.includes(bought) && !q.brought.lost.includes(shop) && q.brought.lost.length === 2);
+    check(`(9) ... they are listed, with a new key only (${listed.length} listed)`, [bought, shop].every((a) => listed.includes(a) && back.accounts().find((x) => x.addr.toLowerCase() === a)?.holds.old === null));
+    check("(9) honest: the old words' account comes back with its old key", listed.includes(main) && (await back.exportKey(PW, main)) === deriveAccount(PHRASE, 0).privkey);
+    // That note is no condition of the record: a second document that cannot be written then does not stop it.
+    const s9b = forced(), b9 = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(walletOn(memoryStore(), s9b)) });
+    const d9 = (await b9.w.upgradeWords()).digest; await b9.w.checkWords(d9, await b9.w.showWords(PW, d9));
+    s9b.set = async () => { throw new Error("QuotaExceededError"); };
+    const one = await b9.w.upgradeAccount(bought, await clickOf(b9.w, d9, [bought]));
+    globalThis.fetch = async () => new Response("{}", { status: 404 });
+    check(`(9) honest: with the forced copy refusing that write, the record is sent all the same (${one.ok ? "sent" : one.code}; ${b9.sent().length})`, one.ok === true && b9.sent().length === 1);
   }
   // (4)
   check("(4) honest: with a wallet on the profile, no earlier wallet is seen", (await lost.earlierWallet()) === false && (await first.earlierWallet()) === false);

@@ -342,7 +342,7 @@ export class Wallet {
       heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, settled: () => this.forkRulesRun, stop: () => this.syncStop.signal,
       keyState: (a, fresh) => this.keyStateOf(a, fresh), holds: (a, commitment) => this.newKeys.holds(a, commitment), provenRecord: (txid, height, a, own) => this.provenRecord(txid, height, a, own),
       held: (a) => this.heldOf(a),
-      words: (digest, a) => this.vault.wordsForRecord(digest, a), digest: () => this.vault.digest, record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
+      words: (digest, a) => this.vault.wordsForRecord(digest, a), keepMade: (c, from) => this.vault.keepMade(c, from), digest: () => this.vault.digest, record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
     });
     this.hist = new TxHistory(store, { keyOf: (k) => this.countingKey(k), unlocked: () => !!this.vault.accts, wiped: () => this.vault.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.content = new ContentQueue(store, { rpc: () => this.rpc, api: () => this.api, hist: () => this.hist });

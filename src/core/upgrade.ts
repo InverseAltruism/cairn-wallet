@@ -13,6 +13,7 @@ import { seedOf } from "./account.js";
 import { opKey } from "./coinverify.js";
 import type { ForkView } from "./forkrules.js";
 import type { KeyState } from "./keystate.js";
+import type { MadeFrom } from "./walletkeys.js";
 import { kindOf, netOfState, noSuchCase, UPGRADE_DEPTH, type AccountKind } from "./accountkind.js";
 import { HEIGHT_UNKNOWN, HELD_BELOW_H, type Spender } from "./signer.js";
 import { derivationHolds, type OwnKeyRecord } from "./keyrecord.js";
@@ -64,6 +65,8 @@ export interface UpgradeIo {
   /** The wallet's own headers prove, in the block at this height, the transaction of this txid to be `addr`'s key record
    *  `own` (spvbind.ts keyRecordInBlock). */
   provenRecord(txid: string, height: number, addr: string, own: OwnKeyRecord): Promise<boolean>;
+  /** Keeps what makes the new key with this commitment in the second document (vault.ts keepMade). */
+  keepMade(commitment: string, from: MadeFrom): Promise<void>;
   /** The words a record may be made from, read from the disk now (vault.ts wordsForRecord); null: not these. */
   words(digest: string, addr: string): Promise<string | null>;
   /** The digest of the words the wallet has in memory, null for none or while locked. */
@@ -301,6 +304,11 @@ export class Upgrades {
     // submit leaves it to be made again on its coins; then everything the run began with, as it is now.
     const beforeSign = async (txid: string, inputs: readonly string[]) => {
       try { await this.put(addr, keep(txid, [...inputs], true), gen); } catch (e) { console.warn("[upgrade] record not kept:", e); return NOT_KEPT(); }
+      if (this.changed(h, k, rpc, gen, stop, ok.digest)) return CLOSED();
+      // What makes the record's key, beside it: a wallet brought back from the forced copy lists the account by it, also
+      // before any read of the key (keycopies.ts broughtBack). A later read of the key keeps it where this write failed.
+      // Asked only once the run is known unchanged, since a change of the vault first takes over checked words.
+      await this.io.keepMade(commitment, { addr, phrase: ok.digest, generation: 0 }).catch((e: unknown) => console.warn("[upgrade] what makes the new key was not kept:", e)); // MUTATE_MADE_LATER
       return this.changed(h, k, rpc, gen, stop, ok.digest) ? CLOSED() : null;
     };
     const r = await node.keyRecord(rpc, { own: { k, commitment }, expiresEpoch, fee, only, at, beforeSign }, acct.spender);
