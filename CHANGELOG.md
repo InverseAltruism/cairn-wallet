@@ -17,7 +17,7 @@
   added, the total and the balance after with it, and the line "Includes {amount} of change too small to keep." when
   some is added; they used to show the asked fee and the rule ("From the upgrade, change under 0.0011 CSD is added to
   the fee."), so a payment could pay up to 0.0011 CSD more than shown. The figure is worked out on the coins the balance
-  read lists. If the coins change before Confirm or Approve so that the fee would be higher, nothing is signed: the
+  read lists. If at Confirm or Approve the fee comes to more than the one shown, nothing is signed: the
   popup says "The fee for this payment is now {fee}. Nothing was sent." with "Review with this fee", and the approval
   window shows the request again with that fee (`FEE_CHANGED`). A payment with ordinary change shows and signs as
   before, without the line.
