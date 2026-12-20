@@ -291,6 +291,7 @@ export const UPGRADE = {
   END_ONE: "1 upgrade sent",
   END_MANY: "{n} upgrades sent",
   END_NONE: "Nothing was upgraded",
+  END_MAYBE: "Perhaps sent",
   END_LEAD: "They are usually confirmed within half an hour. You can close this page; the account list shows when they are done.",
   KEEP_UNTIL: "Keep your old words and private keys, and this extension, for one more day. The account list says when you no longer need them.",
   END_ASKED: "The network asks {fee} for each account now.",

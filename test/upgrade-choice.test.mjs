@@ -20,12 +20,16 @@
 //   (10) the one time for the old words: the end says to keep them, and the extension, for one more day; what opens
 //       what names them, with that line, for an account confirmed 10 deep; honest: OLD_WORDS_DEPTH deep, no more.
 //   (11) what opens what says when each set of words was made here, or entered.
+//   (12) a run whose record perhaps left (no server took it, or no answer reached the page): the end says "Perhaps
+//       sent", the row the same, and the line to keep the old words; honest: every record refused, "Nothing was
+//       upgraded" and no such line.
 // Mutations (each red): MUTATE_NO_CHOICE_PAGE (no step "choose") -> 1; MUTATE_MINE_DROPPED (the click without the
 // choice) -> 2; the worker's newUpgradeWords entry routed to upgradeWords -> 1; MUTATE_PAYMENT_TICK (only `why === null`
 // offered) -> 3; MUTATE_CHANGED_NOTHING (always "Nothing was sent") -> 4; MUTATE_RAW_PASSWORD -> 5; MUTATE_NO_FIELD -> 6;
 // MUTATE_DUP_NOT_SENT (SUBMIT_DUPLICATE read as not sent) -> 7; the password button for new words -> 8; the sets'
 // line for new words only -> 9;
-// MUTATE_UNTIL_CONFIRMED -> 10; MUTATE_NO_TIME (wordsKnown without the time) -> 11.
+// MUTATE_UNTIL_CONFIRMED -> 10; MUTATE_NO_TIME (wordsKnown without the time) -> 11;
+// MUTATE_END_MAYBE_NONE (the end by the rows sent alone) -> 12.
 // Run: npx tsx test/upgrade-choice.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -208,6 +212,23 @@ try {
     await A.toOpens();
     const made = A.s.opens.words.find((w) => w.made), typed = A.s.opens.words.find((w) => !w.made), html = viewOf(A.s);
     check(`(11) what opens what says when each set of words was made here or entered (${made?.at > 0}, ${typed?.at > 0})`, made?.at > 0 && typed?.at > 0 && shows(html, lineOf("WORDS_MADE", { day: noticeDay(made.at) })) && shows(html, lineOf("WORDS_ENTERED", { day: noticeDay(typed.at) })));
+  }
+  // (12)
+  {
+    for (const [label, reply] of [["no server took it", () => new Response("{}", { status: 503 })], ["no answer at all", null]]) {
+      const { tab: A, main } = await fresh(PHRASE12, reply ? via : async (m, ...a) => (m === "upgradeAccount" ? Promise.reject(new Error("Could not establish connection. Receiving end does not exist.")) : via(m, ...a)));
+      const served = globalThis.fetch;
+      if (reply) globalThis.fetch = async (url, init) => (String(url).includes("/tx/submit") ? reply() : served(url, init));
+      only(A, main); await A.toWords(); const words = A.s.words; await A.saved(); await A.enter(words);
+      globalThis.fetch = served;
+      const html = viewOf(A.s), head = /<h1>([^<]*)<\/h1>/.exec(html)?.[1];
+      check(`(12) ${label}: the end does not say nothing was upgraded; the row perhaps sent, the old words kept (${head}; ${A.s.run[0]?.at})`, A.s.run[0]?.at === "unclear" && head === lineOf("END_MAYBE") && shows(html, lineOf("RUN_UNCLEAR")) && shows(html, lineOf("KEEP_UNTIL")) && !shows(html, lineOf("END_NONE")));
+    }
+    const { tab: B, st, main } = await fresh(PHRASE12);
+    st.price = 400_000;
+    only(B, main); await B.toWords(); const words = B.s.words; await B.saved(); await B.enter(words);
+    const html = viewOf(B.s);
+    check(`(12) honest: every record refused: "Nothing was upgraded", and no line to keep old words (${B.s.run[0]?.at})`, B.s.run[0]?.at === "not" && shows(html, lineOf("END_NONE")) && !shows(html, lineOf("KEEP_UNTIL")));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-choice");

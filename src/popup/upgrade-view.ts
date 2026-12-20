@@ -125,10 +125,12 @@ const run = (s: FlowState): string => {
 /** The four stones of the mark, lowest first, drawn from the vendored mark's parts (ui/mark.svg) so each can drop. */
 export const STONES = `<svg class="u-stones" viewBox="380 330 500 530" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<use href="ui/mark.svg#mark-stone-${i}"/>`).join("")}</svg>`;
 const end = (s: FlowState): string => {
-  const sent = s.run.filter((r) => r.at === "sent").length, rest = s.run.filter((r) => r.at !== "sent"), asked = Math.max(0, ...s.run.map((r) => r.asked ?? 0));
-  return `${sent ? STONES : ""}<h1>${sent ? count(sent, "END_ONE", "END_MANY") : L("END_NONE")}</h1>
-    ${sent ? `<p class="lead">${L("END_LEAD")}</p>
-    <p class="u-line">${L("KEEP_UNTIL")}</p>` : ""}
+  // "Nothing was upgraded" only when no record can have left; a record perhaps sent may still be mined, so its old words
+  // are kept as for one sent.
+  const sent = s.run.filter((r) => r.at === "sent").length, maybe = s.run.some((r) => r.at === "unclear"), /* MUTATE_END_MAYBE_NONE */ rest = s.run.filter((r) => r.at !== "sent"), asked = Math.max(0, ...s.run.map((r) => r.asked ?? 0));
+  return `${sent ? STONES : ""}<h1>${sent ? count(sent, "END_ONE", "END_MANY") : maybe ? L("END_MAYBE") : L("END_NONE")}</h1>
+    ${sent ? `<p class="lead">${L("END_LEAD")}</p>` : ""}
+    ${sent || maybe ? `<p class="u-line">${L("KEEP_UNTIL")}</p>` : ""}
     ${rest.length ? `<div class="u-list">${rest.map((r) => `<div class="u-row off"><span class="u-box"></span>${who(r, `<em>${escapeHtml(runSentence(r, s.least))}</em>`)}</div>`).join("")}</div>` : ""}
     ${asked ? `<p class="u-line">${L("END_ASKED", { fee: fmtCsd(asked) })}</p>` : ""}
     <div class="u-foot">${asked ? button("asked", L("END_ASKED_GO")) : rest.length ? button("again", L("CHECK_AGAIN")) : ""}${button("opens", L("OPENS_GO"), sent ? "primary" : "")}</div>`;

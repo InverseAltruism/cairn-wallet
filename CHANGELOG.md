@@ -84,6 +84,9 @@
 - A refusal for the servers' own price names what they ask also in the approval window (a page's send, purchase or
   record) and for a name's renewal or set-primary, in the line and under Details.
 - "What opens your accounts" says when each set of words was made here, or entered.
+- The upgrade's end says "Perhaps sent", with the line to keep the old words, when a record may have left (no server
+  took it, or no answer came); "Nothing was upgraded" only when none can have. A record a server holds already reads
+  as sent.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
