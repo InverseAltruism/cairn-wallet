@@ -381,7 +381,7 @@ async function assembleValueTx(
   // OUTPUTS, never this fee param), 4x under the 1 CSD floor; no honest tx can trip this.
   const propCap = feeCap(sv.total);
   if (fee > propCap)
-    return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this spend uses); refusing (a legitimate fee is well under 1 CSD)`, sighashMatch: false, code: "FEE_CAP", feeCap: propCap };
+    return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (the larger of 1 CSD and 10% of the coins this spend uses); refusing (a legitimate fee is well under 1 CSD)`, sighashMatch: false, code: "FEE_CAP", feeCap: propCap };
   const pq = fromH(spendAt);
   if (pq && outputs.some((o) => o.value < MIN_OUTPUT_VALUE))
     return { ok: false, error: `from the upgrade height a payment must be at least ${fmtCsd(MIN_OUTPUT_VALUE)}, or the network refuses it; nothing was signed`, sighashMatch: false, code: "BAD_OUTPUTS" };
@@ -546,7 +546,7 @@ export async function consolidate(rpc: string, p: { fee: number }, key: string |
   // compromised UI must not be able to steer this into burning a huge fee past the 0.01 CSD the
   // preview shows. No honest merge approaches it (the popup hardcodes 0.01 CSD).
   const propCap = feeCap(total);
-  if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
+  if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (the larger of 1 CSD and 10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
   const r = await signSubmit(rpc, spender, at, pool, [{ value: total - fee, scriptPubkey: addr }], { type: "None" }, undefined, fromH(at) ? fee : undefined);
   return { ...r, merged: pool.length, remaining, truncated, total };
 }
@@ -647,7 +647,7 @@ export async function maxSendable(rpc: string, addr: string, fee: number, at: Pr
     const next = sv.code === "VERIFY_UNAVAILABLE" ? "try again shortly" : "press Max again to work it out from your coins as they are now";
     return { ok: false, error: `the most one transaction can send could not be confirmed against the chain just now. Nothing was signed; ${next}`, code: sv.code };
   }
-  if (fee > feeCap(sv.total)) return { ok: false, error: `fee exceeds ${fmtCsd(feeCap(sv.total))} (10% of the coins this spend uses); refusing`, code: "FEE_CAP" };
+  if (fee > feeCap(sv.total)) return { ok: false, error: `fee exceeds ${fmtCsd(feeCap(sv.total))} (the larger of 1 CSD and 10% of the coins this spend uses); refusing`, code: "FEE_CAP" };
   // From H a payment under the output floor is refused (assembleValueTx): such a Max sends nothing.
   const spendAt = await at;
   if (!("code" in spendAt) && fromH(spendAt) && target - fee < MIN_OUTPUT_VALUE) return { ok: true, amount: 0, fee, inputs: 0, eligible, skipped, capped: false, truncated };

@@ -683,8 +683,8 @@ hid every request behind it; a seeded fuzz now finds no request that passes thes
 before it paints, is shown as one it could not show, with Approve off and Reject live after the 700 ms floor, also
 when it comes back to the head of the queue after another request's paint (test/approve-paint-throw-dom.test.mjs,
 test/approve-paint-throw-preread-dom.test.mjs, test/approve-paint-throw-requeue-dom.test.mjs). What stays after
-approval, beside the lock and account-change refusals: on every request that spends, the 10% fee cap and the
-balance, which need the coins the wallet selects; on a proposal, the node's own rules that csd-sdk does not carry (an empty domain
+approval, beside the lock and account-change refusals: on every request that spends, the fee cap (the larger of 1 CSD
+and 10% of the coins it spends, at most 100 CSD) and the balance, which need the coins the wallet selects; on a proposal, the node's own rules that csd-sdk does not carry (an empty domain
 or URI, an all-zero payload hash), refused by the node at submit with nothing spent, because the wallet does not
 re-declare consensus; on a fill, and on an attest at the token-fill confidence, which the wallet signs as a fill, the
 fill preflight, which reads the offer, its proofs and this account's history (`fillpreflight.ts`), and a score other

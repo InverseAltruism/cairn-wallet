@@ -88,8 +88,8 @@ page gets its answer only after that second approval. The answer itself does not
   and 40 hex digits and not the zero address, each `value` a positive integer or a string of decimal digits. A
   proposal with any other parameter is answered `BAD_REQUEST` before any window opens, by the check the signer
   applies (a call that reaches the signer gets it with the nested code: `BAD_REQUEST`, `BAD_OUTPUTS`, `BAD_FEE`,
-  `FEE_TOO_LOW`, `FEE_CAP` or `ZERO_ADDR_REFUSED`). Two rules stay after approval: the fee cap of 10% of the coins
-  the wallet selects needs those coins (nested `FEE_CAP`), and the node refuses at submit an empty domain or uri and
+  `FEE_TOO_LOW`, `FEE_CAP` or `ZERO_ADDR_REFUSED`). Two rules stay after approval: the fee cap (the larger of 1 CSD and 10% of the
+  coins the wallet selects) needs those coins (nested `FEE_CAP`), and the node refuses at submit an empty domain or uri and
   an all-zero payload hash (nested `SUBMIT_REJECTED`, nothing spent), rules csd-sdk does not carry and the wallet
   does not repeat.
 - `attest`: `proposalId` is `0x` and 64 hex digits; `score` and `confidence` are signed as u32 (`>>> 0`); `fee`
@@ -104,8 +104,8 @@ page gets its answer only after that second approval. The answer itself does not
   (0.01 CSD) and is an integer number above zero and at most 100 CSD. A send with any other parameter (a decimal
   string `amount` included) is answered `BAD_REQUEST` before any window opens, by the checks the signer applies (a
   call that reaches the signer gets the nested `BAD_OUTPUTS`, `BAD_FEE`, `FEE_TOO_LOW`, `FEE_CAP` or
-  `ZERO_ADDR_REFUSED`). The 10% fee cap and the balance need the coins the wallet selects and are checked after
-  approval.
+  `ZERO_ADDR_REFUSED`). The fee cap (the larger of 1 CSD and 10% of the coins) and the balance need the coins the wallet
+  selects and are checked after approval.
 - `fillOffer`: `proposalId` is the offer id or the reservation (fclaim) txid; `outputs` 0 to 100 objects, each `to`
   as on a proposal and each `value` a positive integer number; `fee` as on a send and at least 5,000,000 (0.05 CSD,
   the least CairnX counts a fill with), at every height. A fill with any other target,

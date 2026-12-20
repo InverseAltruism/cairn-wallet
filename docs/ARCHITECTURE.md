@@ -97,7 +97,7 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   which the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields`
   gives and `wallet.sealClaim` signs; `wallet.sealClaim` and `wallet.cairnPost` refuse it before any read
   (test/key-record-refused.test.mjs). The fee and zero-address helpers are the ones `assembleValueTx` and
-  `buildSignSubmit` run; the 10% fee cap needs the selected coins and runs only there. A `send` is checked by
+  `buildSignSubmit` run; the proportional fee cap (the larger of 1 CSD and 10% of the coins) needs the selected coins and runs only there. A `send` is checked by
   `txvalidate.ts` `sendRefusal` and a `fillOffer` by `fillpreflight.ts` `fillRefusal`, which run the checks `node.send`,
   `node.sendMany` and `node.fillOffer` run before they select a coin (the outputs and their caps of 500 and 100, an
   element that is not an object, the amount, the fee checks that need no coins, the zero address) and, for a fill, the
