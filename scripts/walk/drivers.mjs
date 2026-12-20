@@ -24,8 +24,8 @@ export const AMOUNT = "1", SMALL = "0.01";
 export const lc = (a) => String(a).toLowerCase();
 export const plain = (a) => lc(a).replace(/^0x/, "");
 export const sameAddr = (a, b) => plain(a) === plain(b);
-// The sent line: what was sent, then "Transaction <12 hex>… is waiting for inclusion in a block." (popup-sendflow.ts).
-// The txid's first 12 characters, with its 0x when the result carries one (then 10 hex digits).
+// The sent line: what was sent, then "Transaction <the txid's first 12 characters>… is waiting for inclusion in a block."
+// (popup-sendflow.ts); the txid is written with its 0x.
 export const SENT = /Transaction (?:0x)?([0-9a-f]{10,12})… is waiting for inclusion in a block\./;
 export const password = () => randomBytes(18).toString("base64url");
 
@@ -72,8 +72,9 @@ export async function createWallet(s, t, name, count = 24) {
 }
 /** Imports `key` under the Accounts sheet with `label`; returns the account's address. The sheet's field for words or a
  *  key (enterfield.ts, `#imp-acct-text`), or 0.3.7's field for a key alone.
- *  The sheet gives the account its label once the wallet has it, so the wait is for the label too. */
-export async function importUnderAccounts(s, t, page, key, label) {
+ *  The sheet gives the account its label once the wallet has it, so the wait is for the label too. With `anyway`, the
+ *  field's question for an address never used (a key that no coin has reached yet) is answered "Add it anyway". */
+export async function importUnderAccounts(s, t, page, key, label, { anyway = false } = {}) {
   await reach(page, "btn-accts");
   await page.waitForSelector("#accts-panel:not([hidden])");
   const before = await accountsOf(s, page);
@@ -81,15 +82,12 @@ export async function importUnderAccounts(s, t, page, key, label) {
   await s.typeSecret(page, field[0], key);
   await page.fill("#imp-acct-label", label);
   await page.click(field[1]);
-  // A key whose address was never paid is asked about first ("Add it anyway"): the walk's keys are known, so it is added.
-  const added1 = (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label);
-  const asked = await until(`the import of ${label}`, async () => ((await page.$("#imp-acct-anyway:not([hidden])")) ? "asked" : added1(await accountsOf(s, page)) ? "added" : null), Boolean, 60_000, 500);
-  if (asked === "asked") {
-    const q = await page.textContent("#imp-acct-line");
-    t.check(`${label}: the field asks about an address never used, and offers to add it anyway`, q === entryLine("ASK_NEVER_USED") && (await page.textContent("#imp-acct-anyway")) === entryLine("ADD_ANYWAY"), q);
-    await page.click("#imp-acct-anyway");
+  if (anyway && field[0] === "#imp-acct-text") {
+    const at = await until(`the import of ${label} or its question`, async () => ((await page.textContent("#imp-acct-line"))?.trim() === entryLine("ASK_NEVER_USED") ? "asked" : (await accountsOf(s, page)).length > before.length ? "added" : null), Boolean, 60_000, 300);
+    if (at === "asked") await page.click("#imp-acct-anyway");
   }
-  const after = await until(`the import of ${label}`, () => accountsOf(s, page), added1, 60_000, 500);
+  const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label), 60_000, 500)
+    .catch(async (e) => { throw new Error(`${e.message.split(" (last:")[0]}; the field says: ${JSON.stringify((await page.textContent("#imp-acct-line").catch(() => null)) ?? "")}; accounts ${before.length} before, ${(await accountsOf(s, page)).map((a) => a.label).join(", ")} now`); });
   const added = after.find((a) => !before.some((b) => b.addr === a.addr));
   t.check(`${label} is in the account list under its label`, added?.label === label, added?.label);
   return added.addr;
@@ -189,7 +187,8 @@ export async function setupProfileA(s, t) {
   const derived = await accountsOf(s, page);
   const n1 = minerKey(s, "n1"), n2 = minerKey(s, "n2");
   const miner = await importUnderAccounts(s, t, page, n1.privkey, "Miner");
-  const second = await importUnderAccounts(s, t, page, n2.privkey, "Second");
+  // The second miner's address has no coin yet: n2 mines only while the machines are apart.
+  const second = await importUnderAccounts(s, t, page, n2.privkey, "Second", { anyway: true });
   t.check("the imported accounts are the miners' addresses", sameAddr(miner, n1.addr) && sameAddr(second, n2.addr), { miner, second });
   Object.assign(s.world, { acct1: derived[0].addr, acct2: derived[1].addr, acct3: derived[2].addr, acct4: derived[3].addr, miner, second, records: {} });
   const bal = await s.nodeBalance(miner);
@@ -275,6 +274,10 @@ export async function upgradeFirstClick(s, t) {
   await act(up, "enter");
   await h1Is(up, lineOf("END_MANY", { n: 2 }), 300_000);
   const endShots = await s.shot(up, "upgrade-3-end");
+  // The end's own button, clicked at the end of the run, as a user does: by the time the records are confirmed the clock
+  // may have locked the wallet, and this page with it.
+  await act(up, "opens");
+  await h1Is(up, lineOf("OPENS_TITLE"));
   const depth = upgradeDepth(), records = {};
   for (const a of want) {
     const k = await namedOnBoth(s, a);
@@ -286,8 +289,6 @@ export async function upgradeFirstClick(s, t) {
   const marks = {};
   for (const a of want) marks[a] = await confirmedMark(s, "a", a);
   t.check("the account list says Confirmed and Post-quantum, the picture has the ring", Object.values(marks).every((m) => m.ring), marks);
-  await act(up, "opens");
-  await h1Is(up, lineOf("OPENS_TITLE"));
   const { page: home } = await popupOn(s, "a", w.acct1);
   const opened = await upgradePage(s, p, home, "upgrade-settings-opens");
   await h1Is(opened, lineOf("OPENS_TITLE"));
@@ -313,7 +314,11 @@ export async function upgradeSaysSo(s, t) {
 async function receive(s, t, name, addr, { history = [], line = null, label }) {
   // The node is read before the popup opens and after its balance is painted, so a coin that matures between the two
   // reads (a miner's address gains one each block) leaves the shown amount inside the two.
-  const n0 = await s.nodeBalance(addr), { page } = await popupOn(s, name, addr), shown = await s.shownBalance(page), n1 = await s.nodeBalance(addr);
+  const n0 = await s.nodeBalance(addr), { page } = await popupOn(s, name, addr);
+  let shown = await s.shownBalance(page);
+  const n1 = await s.nodeBalance(addr);
+  // The rewards' line is asked after the balance is painted (popup-balance.ts paintRewards): it is given 20 s.
+  if (n1.waiting > 0 && shown.rewards === null) shown = await page.waitForSelector("#rewards-waiting:not([hidden])", { timeout: 20_000 }).then(() => s.shownBalance(page), () => shown);
   const lo = Math.min(n0.confirmed, n1.confirmed) / 1e8 - 0.00005, hi = Math.max(n0.confirmed, n1.confirmed) / 1e8 + 0.00005;
   t.check(`${label}: the balance shown is the node's (rounded to 4 places)`, shown.amount >= lo && shown.amount <= hi, { shown, node: [n0, n1] });
   t.check(`${label}: rewards still waiting are shown exactly when the node names some`, (n1.waiting > 0) === (shown.rewards !== null), { rewards: shown.rewards, waiting: n1.waiting });
@@ -613,7 +618,9 @@ export async function removeAccount(s, t, name, addr, label, warning) {
   }
   const up = await upgradePage(s, p, page, "upgrade-settings-opens");
   await h1Is(up, lineOf("OPENS_TITLE"));
-  const groups = await opensGroups(up), labels = groups.flatMap((g) => g.rows.map((r) => r.label));
+  // An account's old key stays listed under its own group, as needed for a day after its upgrade (STATE_UNTIL): that
+  // row says what to keep, not what opens the account.
+  const groups = await opensGroups(up), labels = groups.flatMap((g) => g.rows.filter((r) => r.state !== lineOf("STATE_UNTIL")).map((r) => r.label));
   t.check(`${label}: the page of what opens what names every account left once, and not the removed one`, gone.every((a) => labels.filter((x) => x === a.label).length === 1) && !labels.includes(label), { groups, accounts: gone });
   shots.push(...(await s.shot(up, `opens-after-remove-${label}`)));
   return { warn, asked, accounts: gone, groups, shots };
