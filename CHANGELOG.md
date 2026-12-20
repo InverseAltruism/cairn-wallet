@@ -6,6 +6,10 @@
   shown again after it was minimised or hidden, resized, or moved. Another extension, with no permission at all, could
   minimise, restore and place the window or shrink it until the recipient was out of view, with Approve live at once
   for a click aimed elsewhere. A window that nobody moves takes the user's click as before.
+- A page's request whose parameters are longer than 256 KiB as UTF-8 JSON is answered `BAD_REQUEST` before it is
+  queued, and no window opens. The queue counted requests, not bytes: five sends carrying 8 MiB each were queued, and
+  each read of the queue by the approval window and the popup took almost two seconds. The longest send the wallet
+  signs, to 500 recipients, is about 37 KiB.
 - Sign in with CSD by the account's key. A site that passes `newKey: true` to `signInWithCsd` gets the new form
   `{ account, message, chainId, pub32, sig }` from an upgraded account or one made by Create (an SLH-DSA signature
   under the sign-in context, which is no transaction signature), and the old form from an account whose key is still

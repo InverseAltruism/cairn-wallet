@@ -182,6 +182,8 @@ does not carry the fee.
   unusually large.
 - Queue: at most 5 pending requests per site and 32 in all; a request past either is refused `RATE_LIMITED` before it
   is queued. There is no limit over time.
+- Size: a request whose parameters are longer than 256 KiB as UTF-8 JSON is answered `BAD_REQUEST` before any window
+  opens. A send to 500 recipients is about 37 KiB.
 - One approval window shows the requests in arrival order, the first one first ("Request 1 of N"). Approve and Reject
   take no click for 700 ms after a request is shown. Closing the window answers every queued request
   `APPROVAL_CLOSED`. A request that arrives while the wallet is locked waits behind an unlock form. A request the window
@@ -334,7 +336,8 @@ the defaults and the limits are not part of the contract; a change to a default 
   `proposeFeeRefusal` (cairnx-core `CONVENTION_MIN_FEE_PROPOSE`) and `fillChecks` (`CONVENTION_MIN_FEE_ATTEST`).
 - Score 100, confidence 1,000,000: the vendored `SCORE_FILL` and `CONF_TOKEN_FILL`, used by `src/core/signfields.ts`.
 - 512 inputs: the vendored `MAX_TX_INPUTS`.
-- 5 per site, 32 in all: `src/background.ts` `MAX_PENDING_PER_ORIGIN`, `MAX_PENDING_GLOBAL`. The 500 origins the
+- 5 per site, 32 in all: `src/background.ts` `MAX_PENDING_PER_ORIGIN`, `MAX_PENDING_GLOBAL`. The 256 KiB request
+  size: `MAX_REQUEST_BYTES` there. The 500 origins the
   wallet remembers approving: `APPROVED_CAP` there.
 - The 5 CSD fee mark: `src/popup/clearsign.ts` `FEE_WARN`. The 700 ms floor: `src/popup/approve.ts` `armButtons`.
 - The 15-minute auto-lock and the 720-epoch seal expiry: `src/core/wallet.ts` `AUTO_LOCK_MS`, `PROPOSE_EXPIRY_EPOCHS`.
