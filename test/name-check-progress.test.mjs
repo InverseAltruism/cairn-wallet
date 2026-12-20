@@ -42,7 +42,7 @@ console.log("2. the served answer before the check ends");
   const ADDR = "0x" + "ab".repeat(20);
   let lapsed = false, fetches = 0;
   globalThis.fetch = async (u) => { fetches++; return String(u).includes("/cairnx/resolve/") ? Response.json({ addr: ADDR, owner: ADDR, via: "nset", ...(lapsed ? { lapsed: true } : {}) }) : new Response("{}", { status: 500 }); };
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.create("pw-namecheck-12345");
   let release;
   w.verifyName = () => new Promise((r) => { release = () => r({ verified: false, reason: "held" }); });
@@ -76,7 +76,7 @@ console.log("4. lookups in order, and the answers cleared");
     const next = queue.shift();
     return new Promise((res) => { held.push(() => res(Response.json({ addr: next, owner: next, via: "owner" }))); });
   };
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.create("pw-namecheck-12345");
   w.verifyName = () => new Promise(() => undefined);   // the check does not end here; only the served answers are read
   const tick = () => new Promise((r) => setTimeout(r, 10));

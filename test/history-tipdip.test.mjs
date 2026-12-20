@@ -285,7 +285,7 @@ for (const how of ["a worker restart", "a lock"]) {
   await w.mainAt(6_003); await w.mainAt(6_003); await w.mainAt(6_004); await w.mainAt(6_004);
   check(`(9) one write per new block, none for a pass at the same tip (${writes} writes over 6003, 6003, 6004, 6004)`, writes === 2);
   const local = memoryStore();
-  const wl = new Wallet(local, memoryStore());
+  const wl = new Wallet({ local: local, session: memoryStore() });
   await wl.create("history-tipdip-pw");
   await local.set(TIP_HIGH_KEY, { h: 6_004, origin: DEFAULT_RPC });
   await wl.reset();

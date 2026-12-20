@@ -64,7 +64,7 @@ async function walletAt({ h, coins, tipHeight = null, held = null, bound = () =>
   const s = stub(coins, tipHeight, { headers });
   globalThis.fetch = s.fetch;
   const store = memoryStore();
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   w.forkRules = new ForkRules(store, { release: h === null ? null : { h, k: K } });
   if (spv) w.nameSpvForTest = { heldTip: () => held };
   w.keyBinding = bound;
@@ -153,7 +153,7 @@ try {
     check(`(3) the wallet locked during the coin read: WALLET_LOCKED, nothing submitted (${r.code})`, r.ok === false && r.code === "WALLET_LOCKED" && s.submits.length === 0);
     const k = stub(two(), H);
     globalThis.fetch = k.fetch;
-    const store = memoryStore(), kw = new Wallet(store);
+    const store = memoryStore(), kw = new Wallet({ local: store });
     kw.forkRules = new ForkRules(store, { release: { h: H, k: K } });
     kw.nameSpvForTest = { heldTip: () => null };
     kw.keyBinding = () => ({ ...binding, backed: true });

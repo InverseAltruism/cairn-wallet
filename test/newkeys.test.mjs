@@ -89,11 +89,11 @@ const secret32 = bytesToHex(deriveSecret(seedOf(OTHER), { kind: KIND_ADDRESS, ad
   await h.find(A, want);
   check(`(8) a miss is handed out by name: the phrase's digest and the secret's sha256 (${lost[0]?.[2]?.length})`, lost.length === 1 && lost[0][0] === A && lost[0][1] === want && lost[0][2].includes(digestOf(PHRASE)) && lost[0][2].length === 2);
   // Through the Wallet: the vault keeps the miss (vault.ts keepMissed) and gives it back after a restart (heldFor).
-  const store = memoryStore(), w = new Wallet(store); await w.restore(PHRASE, "pw-missed-1"); await w.searches.settled();
+  const store = memoryStore(), w = new Wallet({ local: store }); await w.restore(PHRASE, "pw-missed-1"); await w.searches.settled();
   const first = await w.newKeys.find(A, want);
   for (let i = 0; i < 100 && !w.vault.keys.missed?.[A]?.[want]; i++) await new Promise((r) => setTimeout(r, 10));
   check(`(8) the wallet's finder misses (${first}): the vault keeps the phrase's name (${JSON.stringify(w.vault.keys.missed?.[A]?.[want])})`, first === "missing" && w.vault.keys.missed?.[A]?.[want]?.join() === digestOf(PHRASE));
-  await w.lock(); const w2 = new Wallet(store); await w2.init(); await w2.unlock("pw-missed-1"); made = 0; w2.newKeys.keyOf = count;
+  await w.lock(); const w2 = new Wallet({ local: store }); await w2.init(); await w2.unlock("pw-missed-1"); made = 0; w2.newKeys.keyOf = count;
   const after = await w2.newKeys.find(A, want);
   check(`(8) after a restart the kept miss is not tried again (${after}, ${made} tries)`, after === "missing" && made === 0);
   const secret4 = bytesToHex(signingSeed(deriveSecret(seedOf(OTHER), { kind: KIND_ADDRESS, address: hexToBytes(A.slice(2)), generation: 4 })));
@@ -106,7 +106,7 @@ const H = 50_000, K = 40_000, PW = "super-secret-pw", RCPT = "0x" + "11".repeat(
 async function walletAt({ tip = H, bound, restore = PHRASE, owner }) {
   const s = stub([mkCoin(3e8, 7, {}, owner), mkCoin(3e8, 8, {}, owner)], tip);
   globalThis.fetch = s.fetch;
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } });
   w.nameSpvForTest = { heldTip: () => null };
   w.keyBinding = bound;
@@ -194,9 +194,9 @@ try {
     const c2 = of(PHRASE, 2); zeroed = []; const found = await f.find(A, c2), tries = zeroed.join(); zeroed = []; const holds = await new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [], made: {} }), () => undefined).holds(A, c2), held = zeroed.join(); Uint8Array.prototype.fill = real;
     check(`(6) three tries: the two that miss are zeroed (${tries}), the one found is handed out whole; a question alone zeroes all three (${held})`, tries === "0,1" && found.secretKey.some((b) => b !== 0) && holds === true && held === "0,1,2");
     // a copy that was silent at the unlock holds the key: it is asked before the answer counts
-    const store = memoryStore(), strict = memoryStore(), first = new Wallet(store); first.vault.copies = new first.vault.copies.constructor(strict, store);
+    const store = memoryStore(), strict = memoryStore(), first = new Wallet({ local: store }); first.vault.copies = new first.vault.copies.constructor(strict, store);
     await first.restore(PHRASE, PW); await first.vault.addNewKey(A, secret48); await store.del("walletKeys"); await first.lock();
-    const s = stub([mkCoin(3e8, 7), mkCoin(3e8, 8)], H); globalThis.fetch = s.fetch; const w2 = new Wallet(store); let silent = true;
+    const s = stub([mkCoin(3e8, 7), mkCoin(3e8, 8)], H); globalThis.fetch = s.fetch; const w2 = new Wallet({ local: store }); let silent = true;
     w2.vault.copies = new w2.vault.copies.constructor({ ...strict, get: async (k) => { if (silent) throw new Error("read failed"); return strict.get(k); } }, store);
     w2.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w2.nameSpvForTest = { heldTip: () => null }; w2.keyBinding = () => ({ commitment: of(OTHER), backed: true });
     await w2.init(); await w2.unlock(PW); silent = false; const before = w2.vault.keys.secrets[A]?.length ?? 0, r = await w2.send(RCPT, 5e8, 1e6);
@@ -212,7 +212,7 @@ try {
       if (u.includes("/key/")) return json({ ok: true, address: A, tip: hash, tip_height: K + 20, key_records_from: K, key: { commitment: of(OTHER), txid: row.txid, height: K + 3 }, pending: null });
       return new Response("{}", { status: 404 });
     };
-    const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => K + 20 };
+    const w = new Wallet({ local: memoryStore() }); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => K + 20 };
     await w.restore(PHRASE, PW);
     const stop = new AbortController().signal, read = async () => { await w.keyRecords.chain; await w.keyRecords.refresh([A], K, stop); return w.keyRecords.verdict(A, K)?.own === false ? 1 : 0; };
     const before = await read(), still = await read();

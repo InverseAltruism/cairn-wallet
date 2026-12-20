@@ -85,7 +85,7 @@ const secondReads = () => log.filter((e) => (e.which === "second" || e.which ===
 // holds P1: its available list leaves `spent` out, its mined set keeps it, and another spend of it is a conflict there.
 async function afterPending(coins, spent) {
   nextMinute();
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   const { addr } = await w.importKey(generate().privkey, "pending-spend-pw");
   route(host(coins), host(coins, coins, failed));
   const p1 = await w.send(RCPT1, spent.coin.value - 2e6, 1e6);
@@ -118,7 +118,7 @@ try {
   }
   {
     nextMinute();
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     await w.importKey(generate().privkey, "pending-spend-pw");
     route(host([A]), host([A]));
     const gate = await w.balance(1e8 + 1e6);
@@ -161,7 +161,7 @@ try {
   {
     const R = mkCoin(50e8, 2, { coinbase: true, confirmations: 40 }), waits = (h, n) => ({ ...h, waiting: n });
     nextMinute();
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     await w.importKey(generate().privkey, "pending-spend-pw");
     route(waits(host([], [R]), 50e8), host([A]));
     const gate = await w.balance(1e8 + 1e6);

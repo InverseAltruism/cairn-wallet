@@ -99,7 +99,7 @@ globalThis.fetch = async (url) => {
 
 /** A wallet on the real liveSpvSource over a fresh store held to H. */
 async function walletOn() {
-  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const w = new C.Wallet({ local: C.memoryStore(), session: C.memoryStore() });
   const st = chain.storeTo(H);
   net.prepares = [];
   w.spvBuildForTest = async (o) => {

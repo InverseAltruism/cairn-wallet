@@ -108,7 +108,7 @@ const prop = (who, rec, h, paidTo = {}) => ({ kind: "propose", id: nid(), propos
 const S = "0x" + "5e".repeat(20);
 const W = 100_000_000n;
 async function offerIdWorld(pw, opts) {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   const { addr } = await w.importKey(PRIV, pw);
   const A = String(addr).toLowerCase();
   const h0 = V29_HEIGHT + 30_000, tipNow = h0 + 6;
@@ -219,7 +219,7 @@ function fclaimStub(world, coins, opts) {
   }, opts);
 }
 async function fclaimWallet(pw, store = memoryStore()) {
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   const { addr } = await w.importKey(PRIV, pw);
   return { w, me: String(addr).toLowerCase() };
 }
@@ -273,7 +273,7 @@ async function fclaimWallet(pw, store = memoryStore()) {
 
 // ── 3. The token lane is unchanged: no history read, a second fill signs as before ──────────────────────
 {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(generate().privkey, "refill-token-pw-1");
   const OID = "0x" + "7c".repeat(32), SELLER = "0x" + "cd".repeat(20);
   w.provenPaytoForTest = () => ({ payto: SELLER, seller: SELLER, expiresEpoch: 9e15, height: 47_000, terms: { height: 47_000, feeBps: 150, value: undefined, taker: undefined, bid: undefined, giveTicker: "AAA", giveAmount: "10", giveName: undefined, wantType: "token", wantTicker: "PAY", wantAmount: "7" } });

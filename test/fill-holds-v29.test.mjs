@@ -515,7 +515,7 @@ await test("the counter skips only the fclaim txids it is handed", async () => {
 
 await test("production wiring: the wallet's fill source looks the offer height up on its resolver", async () => {
   const s = fourBuys();
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   w.nameSpvForTest = fillSource(s.blocks, TIP);
   const asked = [];
   const origFetch = globalThis.fetch;
@@ -643,7 +643,7 @@ await test("a denied fclaim of mine on an offer a stranger filled still counts (
 // stands in for the light client), looks the other offers up through its own tradeGet, and fclaimLanePreflight
 // runs verifyFillSpv with production's pay and sums.
 async function fillEndToEnd(s, src = fillSource(s.blocks, TIP)) {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   assert.equal((await w.importKey(meKey, "pw-four-buys-123")).addr.toLowerCase(), ME);
   w.nameSpvForTest = src;
   const coin = mkCoin(100_000_002);

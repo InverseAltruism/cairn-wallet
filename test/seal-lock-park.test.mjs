@@ -76,7 +76,7 @@ console.log("W4 (AW-SEAL-LOCK-1) - a lock must not destroy a PAID commit's parke
 const st = mkStore();
 const coins = [mkCoin(31_00000000), mkCoin(17_00000000), mkCoin(11_00000000)];
 const submits = mkFetch(coins);
-const w = new Wallet(st.store);
+const w = new Wallet({ local: st.store });
 const { addr } = await w.importKey(generate().privkey, PW);
 
 // ── 1. park a history row AND a seal record, both with the fee already spent ───────────────────────────
@@ -128,7 +128,7 @@ console.log("\nPAIRED HAPPY-PATH (reset discipline and clean writes are unchange
 {
   const st2 = mkStore();
   mkFetch([mkCoin(29_00000000), mkCoin(13_00000000)]);
-  const w2 = new Wallet(st2.store);
+  const w2 = new Wallet({ local: st2.store });
   const a2 = (await w2.importKey(generate().privkey, "pw-reset-park-1234")).addr;
   st2.fail(["txHistory:", "sealedClaims:"]);
   await w2.send(RCPT, 3_00000000, 1_000_000);
@@ -146,7 +146,7 @@ console.log("\nPAIRED HAPPY-PATH (reset discipline and clean writes are unchange
 {
   const st3 = mkStore();
   const s3 = mkFetch([mkCoin(23_00000000), mkCoin(7_00000000)]);
-  const w3 = new Wallet(st3.store);
+  const w3 = new Wallet({ local: st3.store });
   const a3 = (await w3.importKey(generate().privkey, "pw-clean-park-1234")).addr;
   const r = await w3.send(RCPT, 4_00000000, 1_000_000);
   const sc = await w3.sealClaim({ claim: "a clean seal" });

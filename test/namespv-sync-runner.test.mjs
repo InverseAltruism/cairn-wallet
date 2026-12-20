@@ -288,7 +288,7 @@ console.log("5. no background run within 60 s of the last, offline or with Save-
 
 // The Wallet's own singleton and setters; only the builder is the test's, per source a store wrapper counting writes.
 function walletOn(st) {
-  const w = new Wallet(memoryStore(), memoryStore());
+  const w = new Wallet({ local: memoryStore(), session: memoryStore() });
   const built = [];
   w.spvBuildForTest = (o) => {
     const id = built.length + 1;

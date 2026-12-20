@@ -52,7 +52,7 @@ function stub({ coins, served, raw = {}, overrides = {}, coinsAfter = null }) {
   };
   return stats;
 }
-async function wallet() { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "max-sendable-pw-1"); return w; }
+async function wallet() { const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "max-sendable-pw-1"); return w; }
 /** Max, then the engine with one base unit more (refused, nothing submitted), then the engine with Max (signed). */
 async function engineAccepts(name, w, stats, overCode) {
   const max = await w.maxSendable(FEE);

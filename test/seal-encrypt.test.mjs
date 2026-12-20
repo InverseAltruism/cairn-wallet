@@ -39,7 +39,7 @@ globalThis.fetch = async (url, init) => {
 const hexOf = (bytes) => "0x" + bytes.map((b) => Number(b).toString(16).padStart(2, "0")).join("");
 
 const store = memoryStore();
-const w = new Wallet(store, memoryStore());
+const w = new Wallet({ local: store, session: memoryStore() });
 await w.importKey(generate().privkey, PW);
 const addr = (await w.status()).addr;
 const sealKey = "sealedClaims:" + addr;

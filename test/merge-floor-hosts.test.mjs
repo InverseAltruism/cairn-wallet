@@ -55,7 +55,7 @@ const otherReads = () => log.filter((e) => e.host !== "main" && /\/(utxos|utxos-
 const inputsOf = (e) => (e ? JSON.parse(e.body).tx.inputs.length : 0);
 async function wallet(h) {
   const store = memoryStore();
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   w.forkRules = new ForkRules(store, { release: h === null ? null : { h, k: K } });
   w.nameSpvForTest = { heldTip: () => null };
   w.keyBinding = () => null;

@@ -75,7 +75,7 @@ async function main() {
   check("verify rejects tampered sig", !verifyDigest("0x00" + sg.sig64.slice(4), sg.pub33, dg));
 
   // 5) Wallet brain (memory store); lifecycle + locked-op guards
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   // A wallet whose account has an old key to export (a wallet made by Create has new-form accounts only).
   const c1 = await w.importKey(OLD_KEY, "pw1-secret");
   check("wallet import → addr + unlocked", /^0x[0-9a-f]{40}$/.test(c1.addr ?? "") && (await w.status()).unlocked);
@@ -88,7 +88,7 @@ async function main() {
   check("unlock rejects wrong password", badUnlock);
   const exported = await w.exportKey("pw1-secret");
   check("exportKey returns privkey for matching addr", /^0x[0-9a-f]{64}$/.test(exported) && fromPriv(exported).addr === c1.addr);
-  const w2 = new Wallet(memoryStore());
+  const w2 = new Wallet({ local: memoryStore() });
   check("import sets the matching addr", (await w2.importKey(exported, "pw2-secret")).addr === c1.addr);
   let dupThrew = false; try { await w.create("dup-secret"); } catch { dupThrew = true; }
   check("create refuses to overwrite an existing wallet", dupThrew);
@@ -172,7 +172,7 @@ async function main() {
     if (u.includes("/api/content")) return { ok: true, status: 200, json: async () => ({ ok: contentOk }) };
     return { ok: false, status: 404, json: async () => ({}) };
   };
-  const mkWallet = async (item: any) => { const s = memoryStore(); const w = new Wallet(s); w.rpc = "http://127.0.0.1:3/rpc"; w.api = "http://127.0.0.1:3"; await s.set("pendingContent", [item]); return { w, s }; };
+  const mkWallet = async (item: any) => { const s = memoryStore(); const w = new Wallet({ local: s }); w.rpc = "http://127.0.0.1:3/rpc"; w.api = "http://127.0.0.1:3"; await s.set("pendingContent", [item]); return { w, s }; };
   const C = { v: 1, domain: "csd:apps", title: "t", body: "b", links: [] };
   const now = Date.now();
   try {
@@ -236,7 +236,7 @@ async function main() {
   }; };
   const RCPT = "0x" + "11".repeat(20);
   try {
-    let w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
+    let w = new Wallet({ local: memoryStore() }); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(true);
     await w.send(RCPT, 2e8, 1e6);
     await w.send(RCPT, 5e8, 1e6);
@@ -250,7 +250,7 @@ async function main() {
     // TWO history entries under their own local txids; the pre-B5c code preferred the echo, so a
     // constant echo deduped every send after the first out of existence (and this very test codified
     // that bug by asserting the collapse). REDS on pre-B5c code.
-    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
+    w = new Wallet({ local: memoryStore() }); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(true, "0x" + "ff".repeat(32)); // hostile/buggy constant echo
     const sA = await w.send(RCPT, 1e8, 1e6); const sB = await w.send(RCPT, 2e8, 1e6);
     check("ok-path txid is the LOCAL txid, never the server echo", sA.ok === true && sA.txid !== "0x" + "ff".repeat(32) && /^0x[0-9a-f]{64}$/.test(String(sA.txid)));
@@ -259,7 +259,7 @@ async function main() {
     check("…each under its own local txid", sA.txid !== sB.txid && hDup.some((e: any) => e.txid === sA.txid) && hDup.some((e: any) => e.txid === sB.txid));
     // A byte-identical RESUBMIT (same coin, same amount, deterministic signature ⇒ same LOCAL txid)
     // still dedupes in place; the honest half of the old assertion, now keyed on the local txid.
-    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
+    w = new Wallet({ local: memoryStore() }); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(true, "0x" + "ff".repeat(32));
     await w.send(RCPT, 1e8, 1e6); await w.send(RCPT, 1e8, 1e6);
     check("history idempotent on a byte-identical resubmit (same local txid)", (await w.history()).length === 1);
@@ -267,7 +267,7 @@ async function main() {
     // (submitverdict.ts classifyAnswer); a parsed 2xx body cannot inject it. A hostile proxy answering HTTP 200
     // {ok:false, maybeInflight:true} must classify as a DEFINITIVE rejection (no txid, no scary "may be in
     // flight" copy). REDS if classifyAnswer reads a body's maybeInflight.
-    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
+    w = new Wallet({ local: memoryStore() }); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = (async (url: any) => {
       const u = String(url);
       if (u.endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: 160_000 }) };
@@ -279,7 +279,7 @@ async function main() {
     const sI = await w.send(RCPT, 1e8, 1e6);
     check("2xx body-supplied maybeInflight is STRIPPED (definitive rejection, no txid)", sI.ok === false && (sI as any).code === "SUBMIT_REJECTED" && sI.txid === undefined);
 
-    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
+    w = new Wallet({ local: memoryStore() }); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(false); // node rejects submit
     const fr = await w.send(RCPT, 1e8, 1e6);
     check("failed tx is NOT recorded", fr.ok === false && (await w.history()).length === 0);
@@ -289,7 +289,7 @@ async function main() {
     // 100-CSD pre-check. With a single 100-CSD verified coin, propCap = max(1 CSD, 10 CSD) = 10 CSD:
     // a 20-CSD fee clears the flat cap but must be refused here (a whale-coin dApp fee that the flat
     // cap alone would have passed). The refusal names the 10% bound, not the flat "safety cap".
-    w = new Wallet(memoryStore()); await w.importKey(OLD_KEY, "super-secret-pw");
+    w = new Wallet({ local: memoryStore() }); await w.importKey(OLD_KEY, "super-secret-pw");
     (globalThis as any).fetch = txStub(true);
     const overProp = await w.send(RCPT, 1e7, 20e8);   // 20 CSD fee, 0.1 CSD send, 100 CSD coin
     check("send rejects a fee over 10% of the verified inputs (proportional cap)",
@@ -335,12 +335,12 @@ async function main() {
     check("derived key is a valid CSD account (0x + 40 hex addr)", /^0x[0-9a-f]{40}$/.test(a0.addr));
 
     // create() mints a 24-word phrase; restore() reproduces the exact same account 0
-    let w = new Wallet(memoryStore());
+    let w = new Wallet({ local: memoryStore() });
     const created = await w.create("pw-correct-horse");
     check("create returns a 24-word recovery phrase", created.mnemonic.split(" ").length === 24 && isValidMnemonic(created.mnemonic));
     check("status reports the wallet has a recovery phrase", (await w.status()).hasMnemonic === true);
     // A made wallet's accounts come back by the restore's search (test/born-pq.test.mjs); an older wallet's by number here.
-    let w2 = new Wallet(memoryStore());
+    let w2 = new Wallet({ local: memoryStore() });
     const restored = await w2.restore(OLD_WORDS, "different-pw");
     check("restore reproduces account 0 from the phrase", restored.addr === deriveAccount(OLD_WORDS, 0).addr);
     const r = await w2.addAccount();                        // HD index 1
@@ -351,7 +351,7 @@ async function main() {
     check("exportMnemonic rejects a wrong password", threw);
 
     // an imported single key has NO recovery phrase
-    let wi = new Wallet(memoryStore());
+    let wi = new Wallet({ local: memoryStore() });
     await wi.importKey("0x" + "11".repeat(32), "imp-secret");
     check("imported-key wallet reports no recovery phrase", (await wi.status()).hasMnemonic === false);
     let threw2 = false; try { await wi.exportMnemonic("pw"); } catch { threw2 = true; }
@@ -362,7 +362,7 @@ async function main() {
   // overflow/garbage guards in selectInputs hold (a hostile RPC can't slip a value).
   {
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     // a wallet made by Create: its words, and its account's new key (the hex before "@address" of the line shown)
     const made = await w.create("pw-secret-x"), mnemonic = made.mnemonic, priv = made.privkey.split("@")[0] ?? made.privkey;
     const mirror = JSON.stringify(await store.get("wallets"));
@@ -393,7 +393,7 @@ async function main() {
   }; };
   try {
     const sealStore = memoryStore();
-    const w = new Wallet(sealStore); const sealAddr = (await w.importKey(OLD_KEY, "super-secret-pw")).addr;
+    const w = new Wallet({ local: sealStore }); const sealAddr = (await w.importKey(OLD_KEY, "super-secret-pw")).addr;
     (globalThis as any).fetch = sealStub();
     const r1 = await w.sealClaim({ claim: "ETH > $4000 by Friday" });
     const r2 = await w.sealClaim({ claim: "ETH > $4000 by Friday" }); // identical claim text
@@ -417,7 +417,7 @@ async function main() {
     // (h3) reset() must wipe ALL state, not just the key; otherwise a new wallet on
     // the same profile would surface the prior owner's history + sealed-claim preimages.
     const rs = memoryStore();
-    const rw = new Wallet(rs); const ra = (await rw.importKey(OLD_KEY, "super-secret-pw")).addr;
+    const rw = new Wallet({ local: rs }); const ra = (await rw.importKey(OLD_KEY, "super-secret-pw")).addr;
     (globalThis as any).fetch = sealStub();
     await rw.send(RCPT, 1e8); await rw.sealClaim({ claim: "secret pre-reveal claim" });
     check("pre-reset: state stored under the account's namespace",
@@ -428,13 +428,13 @@ async function main() {
     check("reset wipes vault (no wallet remains)", (await rw.status()).hasVault === false);
 
     // (h4) importKey must not silently overwrite an existing vault (mirrors create()).
-    const ig = new Wallet(memoryStore()); await ig.create("super-secret-pw");
+    const ig = new Wallet({ local: memoryStore() }); await ig.create("super-secret-pw");
     let imported = false; try { await ig.importKey("0x" + "11".repeat(32), "imp-secret"); imported = true; } catch { /* expected */ }
     check("importKey refuses to overwrite an existing wallet", imported === false);
   } finally { (globalThis as any).fetch = of3; }
 
   // (i) idle auto-lock; wipes the in-memory key after inactivity; stays unlocked while active.
-  const wl = new Wallet(memoryStore()); await wl.create("super-secret-pw");
+  const wl = new Wallet({ local: memoryStore() }); await wl.create("super-secret-pw");
   wl.autoLock(60_000); check("auto-lock keeps wallet unlocked while active", (await wl.status()).unlocked === true);
   wl.autoLock(-1);     check("auto-lock wipes the key once idle past threshold", (await wl.status()).unlocked === false);
 
@@ -446,22 +446,22 @@ async function main() {
   //     password. A second Wallet over the SAME local+session stores simulates the restarted SW.
   {
     const local = memoryStore(), session = memoryStore();
-    const w1 = new Wallet(local, session); w1.idleMs = 60_000;
+    const w1 = new Wallet({ local: local, session: session }); w1.idleMs = 60_000;
     await w1.create("super-secret-pw");
     check("session: freshly created wallet is unlocked", (await w1.status()).unlocked === true);
-    const w2 = new Wallet(local, session); w2.idleMs = 60_000; await w2.init();
+    const w2 = new Wallet({ local: local, session: session }); w2.idleMs = 60_000; await w2.init();
     check("session: a restarted SW rehydrates UNLOCKED with no password", (await w2.status()).unlocked === true);
     check("session: rehydrated wallet exposes the active address", /^0x[0-9a-f]{40}$/.test((await w2.status()).addr || ""));
     w2.lock();
-    const w3 = new Wallet(local, session); w3.idleMs = 60_000; await w3.init();
+    const w3 = new Wallet({ local: local, session: session }); w3.idleMs = 60_000; await w3.init();
     check("session: lock() clears the session key (restart stays LOCKED)", (await w3.status()).unlocked === false);
   }
   {
     // a session older than idleMs must NOT rehydrate (idle auto-lock survives SW restarts)
     const local = memoryStore(), session = memoryStore();
-    const w1 = new Wallet(local, session); w1.idleMs = 60_000; await w1.create("super-secret-pw");
+    const w1 = new Wallet({ local: local, session: session }); w1.idleMs = 60_000; await w1.create("super-secret-pw");
     await session.set("sessionTs", Date.now() - 10 * 60_000); // last activity 10 min ago
-    const w2 = new Wallet(local, session); w2.idleMs = 60_000; await w2.init();
+    const w2 = new Wallet({ local: local, session: session }); w2.idleMs = 60_000; await w2.init();
     check("session: an idle-expired session does NOT rehydrate (stays locked)", (await w2.status()).unlocked === false);
     check("session: idle-expired session is cleared", (await session.get("session")) === null);
   }

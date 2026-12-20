@@ -129,7 +129,7 @@ console.log("4. PAIRED HAPPY-PATH: the signed bytes of the same bid request are 
 
 console.log("5. Wallet.tokenDisplayMeta: one bounded read per valid ticker, fail-soft");
 {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   const asked = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {

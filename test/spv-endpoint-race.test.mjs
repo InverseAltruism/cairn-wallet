@@ -49,7 +49,7 @@ function harness() {
     const s = source(chain, 33800);
     return { ...s, hashAt: async (h) => hashOf(h), async blockAt(h) { reads[tag]++; if (tag === "A" && gate) await gate; return s.blockAt(h); } };
   };
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   w.spvBuildForTest = async (opts) => (opts.headersBase === API_B ? make("B", new Map()) : make("A", blocks));
   return { w, reads, hold() { let r; gate = new Promise((res) => { r = res; }); return () => { gate = null; r(); }; } };
 }
@@ -134,7 +134,7 @@ try {
         return s.prepare(h);
       } };
     };
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     w.spvBuildForTest = async (opts) => make(opts.headersBase === API_B ? "B" : opts.headersBase === API_A ? "A" : "C", opts);
     await w.create("pw-spv-race-5");
     const pending = w.resolveName(NM);
@@ -171,7 +171,7 @@ try {
         return s.prepare(h);
       } };
     };
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     w.spvBuildForTest = async (opts) => make(opts.headersBase === API_B ? "B" : "A", opts);
     await w.create("pw-spv-race-5c");
     const lagging = { ok: true, resolve: { addr: OWNER, owner: OWNER, via: "owner" }, events: [H(claim, 33700)] };

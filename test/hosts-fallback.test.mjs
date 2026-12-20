@@ -62,7 +62,7 @@ function route(main, backup) {
   };
 }
 const asked = (host, pred = () => true) => log.filter((e) => e.host === host && pred(e.u)).length;
-async function wallet() { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw"); return w; }
+async function wallet() { const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw"); return w; }
 async function timed(fn) { const t0 = realNow(); try { return { v: await fn(), ms: realNow() - t0 }; } catch (e) { return { err: e, ms: realNow() - t0 }; } }
 
 
@@ -158,7 +158,7 @@ try { await lw.setRpc(BACKUP_RPC); } catch { threw = true; }
 check("L3: setRpc(BACKUP_RPC) is refused and the RPC stays the default", threw && (await lw.status()).rpc === DEFAULT_RPC);
 const st = memoryStore();
 await st.set("rpc", BACKUP_RPC);
-const lw2 = new Wallet(st);
+const lw2 = new Wallet({ local: st });
 await lw2.init();
 check("L4: a stored RPC equal to BACKUP_RPC is replaced by the default at start", (await lw2.status()).rpc === DEFAULT_RPC);
 

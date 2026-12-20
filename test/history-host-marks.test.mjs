@@ -94,7 +94,7 @@ const coinOf = (txid, value = 7) => ({ txid, vout: 0, value });
 async function mkWallet({ proof = true } = {}) {
   route(host({ up: false }), host());
   const store = memoryStore();
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   const { addr } = await w.importKey(generate().privkey, "history-marks-pw");
   // the light client: a verified block at H that holds the send when `proof`, and another transaction when not
   const proofs = [];

@@ -89,7 +89,7 @@ try {
     p.st.price = 400_000; await dear.page.fill("#u-copy", pw); await act(dear.page, "enter"); await on(dear.page, "Nothing was upgraded"); await state(dear.page, "a raised price");
     await dear.ctx.close();
     // no wallet, and the help page
-    const empty = await openWalletPage(browser, "upgrade", {}, { ...opts, wallet: new Wallet(memoryStore()) });
+    const empty = await openWalletPage(browser, "upgrade", {}, { ...opts, wallet: new Wallet({ local: memoryStore() }) });
     await on(empty.page, lineOf("NO_WALLET_TITLE")); await state(empty.page, "no wallet");
     await empty.page.goto("http://wallet.test/help-server.html"); await empty.page.waitForSelector("main h1"); await state(empty.page, "the help page");
     await empty.ctx.close();

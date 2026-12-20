@@ -123,7 +123,7 @@ await runCase("A", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   sc.failSet("txHistory:");
   let r = null, threw = false;
@@ -138,7 +138,7 @@ await runCase("A2", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const store = memoryStore();
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   const r = await w.send(TO("33"), 6e8, 1_000_000);
   check("A2 happy: healthy send returns ok", r.ok === true);
@@ -158,7 +158,7 @@ await runCase("C", async () => {
   const { fetch } = mkStub({ coins, served: coins, submit });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   // 1) park an entry: fail the first history write (send #1 still broadcasts ok)
   sc.failSet("txHistory:");
@@ -186,7 +186,7 @@ await runCase("D", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   await sc.store.set(hk(addr), [{ txid: seed.coin.txid, ts: Date.now(), type: "consolidate", merged: 2, amount: 42e8, fee: FEE, maybe: true }]);
   sc.failSet("txHistory:"); // pendingMerge's reconcile write-back will throw
@@ -204,7 +204,7 @@ await runCase("E", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   const gate = sc.gatePrefix("sealedClaims:", 0);
   const pA = w.sealClaim({ domain: "csd:sealed", claim: "seal-A prediction" });
@@ -226,7 +226,7 @@ await runCase("F", async () => {
   const { fetch, stats } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   sc.failSet("sealedClaims:");
   let r = null, threw = false;
@@ -255,7 +255,7 @@ await runCase("G", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   const gate = sc.gatePrefix("txHistory:", 0);
   const pSend = w.send(TO("22"), 4e8, FEE);
@@ -275,7 +275,7 @@ await runCase("G2", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   const gate = sc.gatePrefix("sealedClaims:", 0);
   const pSeal = w.sealClaim({ domain: "csd:sealed", claim: "G2 secret" });
@@ -297,7 +297,7 @@ await runCase("H", async () => {
   const { fetch } = mkStub({ coins, served: coins, submit: async () => { await submitGate; return { ok: true, status: 200, json: async () => ({ ok: true, txid: "0x" + "aa".repeat(32) }) }; } });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   const pSend = w.send(TO("22"), 5e8, FEE); // parks at the submit network call
   await tick(20);
@@ -327,7 +327,7 @@ await runCase("I", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   sc.failSet("txHistory:");
   let rFail = null; try { rFail = await w.send(TO("22"), 5e8, FEE); } catch { rFail = null; }
@@ -350,7 +350,7 @@ await runCase("J", async () => {
   const { fetch, armUtxoGate } = mkStub({ coins, served: coins, gateUtxosOnce: true });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   await sc.store.set(hk(addr), [{ txid: seed.coin.txid, ts: Date.now(), type: "consolidate", merged: 2, amount: 42e8, fee: FEE, maybe: true }]);
   const ug = armUtxoGate();
@@ -377,7 +377,7 @@ await runCase("K", async () => {
     {
       let clock = 1_700_000_000_000;
       Date.now = () => clock;
-      const w = new Wallet(memoryStore(), memoryStore());
+      const w = new Wallet({ local: memoryStore(), session: memoryStore() });
       await w.restore(OLD_WORDS, PW);               // touch at t0 (lastActive = clock)
       clock -= 60 * 60 * 1000;          // wall clock jumps BACK 1h
       await w.autoLock(15 * 60 * 1000); // fixed: clamp lastActive to now; does NOT lock instantly
@@ -389,7 +389,7 @@ await runCase("K", async () => {
     {
       let clock = 1_800_000_000_000;
       Date.now = () => clock;
-      const w = new Wallet(memoryStore(), memoryStore());
+      const w = new Wallet({ local: memoryStore(), session: memoryStore() });
       await w.restore(OLD_WORDS, PW);
       clock += 10 * 60 * 1000;          // within the 15-min window
       await w.autoLock(15 * 60 * 1000);
@@ -409,7 +409,7 @@ await runCase("L", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   const oldestUnrevealed = "0x" + "e0".repeat(32);
   const recs = [];
@@ -422,7 +422,7 @@ await runCase("L", async () => {
 
   // happy: 500 UNREVEALED + 1 new (also unrevealed) -> all 501 kept whole (nothing droppable).
   const sc2 = scriptedStore();
-  const w2 = new Wallet(sc2.store);
+  const w2 = new Wallet({ local: sc2.store });
   const { addr: addr2 } = await w2.restore(OLD_WORDS, PW);
   const un = [];
   for (let i = 0; i < 500; i++) un.push({ txid: "0x" + ("f" + String(i).padStart(63, "0")), domain: "csd:sealed", committedTs: i, revealed: false });
@@ -438,7 +438,7 @@ await runCase("M", async () => {
   const coins = [bigCoin()];
   const { fetch, stats } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.restore(OLD_WORDS, PW);
   const before = stats.submits.length;
   let threwObj = false, threwNum = false;
@@ -460,7 +460,7 @@ await runCase("O", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   await w.restore(OLD_WORDS, PW);
   const { addr: addrB } = await w.addAccount("B");
   const { addr: addrA } = { addr: (await w.accounts())[0].addr };
@@ -478,7 +478,7 @@ await runCase("O", async () => {
 
   // (b, M10) a PARKED retry for B must be purged, so a later drain cannot re-create txHistory:B.
   const sc2 = scriptedStore();
-  const w2 = new Wallet(sc2.store);
+  const w2 = new Wallet({ local: sc2.store });
   await w2.restore(OLD_WORDS, PW);
   const { addr: b2 } = await w2.addAccount("B");
   const a2 = (await w2.accounts())[0].addr;
@@ -501,7 +501,7 @@ await runCase("F5", async () => {
   const { fetch } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const sc = scriptedStore();
-  const w = new Wallet(sc.store);
+  const w = new Wallet({ local: sc.store });
   const { addr } = await w.restore(OLD_WORDS, PW);
   sc.failSet("pendingContent");
   let r = null, threw = false;

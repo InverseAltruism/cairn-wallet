@@ -46,7 +46,7 @@ const maybeAnswer = () => ({ ok: false, status: 502, json: async () => ({ error:
 
 console.log("(1) an idle lock between broadcast and record keeps an ok send's history row");
 {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   const { addr } = await w.importKey(generate().privkey, PW);
   let lockNow = true;
   mkFetch([mkCoin(41_00000000)], okAnswer, async () => { if (lockNow) await w.lock(); });
@@ -72,7 +72,7 @@ console.log("(1) an idle lock between broadcast and record keeps an ok send's hi
 
 console.log("(2) the same for a SUBMIT_MAYBE_INFLIGHT send: its maybe row is the double-pay backstop");
 {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(generate().privkey, PW);
   mkFetch([mkCoin(42_00000000)], maybeAnswer, async () => { await w.lock(); });
   const r = await w.send(RCPT, 3_00000000, 1_000_000);
@@ -91,7 +91,7 @@ console.log("(2) the same for a SUBMIT_MAYBE_INFLIGHT send: its maybe row is the
 console.log("(3) paired: a send with no lock writes its row to the store and parks nothing");
 {
   const st = memoryStore();
-  const w = new Wallet(st);
+  const w = new Wallet({ local: st });
   const { addr } = await w.importKey(generate().privkey, PW);
   mkFetch([mkCoin(43_00000000)], okAnswer);
   const r = await w.send(RCPT, 3_00000000, 1_000_000);
@@ -106,7 +106,7 @@ console.log("(3) paired: a send with no lock writes its row to the store and par
 console.log("(4) a reset in the same window still drops the row");
 {
   const st = memoryStore();
-  const w = new Wallet(st);
+  const w = new Wallet({ local: st });
   const { addr } = await w.importKey(generate().privkey, PW);
   let resetP = null;
   mkFetch([mkCoin(44_00000000)], okAnswer, async () => { resetP = w.reset(); });

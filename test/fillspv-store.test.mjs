@@ -148,7 +148,7 @@ async function walletFill(rpcBase, { unserved, block, switchApiTo } = {}) {
   reset();
   if (unserved) net.unserved = unserved;
   if (block) net.blocks.set(OFFER.height, block);
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   assert.equal((await w.importKey(meKey, "pw-fillspv-store-1")).addr.toLowerCase(), ME);
   await w.setApi(API);   // the header source the refusal names is the one the light client reads
   w.nameSpvForTest = splitSource(await liveSpvSource(opts(memStore(), rpcBase)), window);
@@ -215,7 +215,7 @@ console.log("the wallet's SPV source follows the RPC and API settings in the sam
 // in this process; the fixture holds the FIX_ANCHORS chunks). Every request URL is logged.
 const OTHER_BODY = () => ({ ...JSON.parse(readFileSync(new URL("./fixtures/name-cairn-30224.json", import.meta.url), "utf8")).block, height: OFFER.height });
 async function settingsWallet() {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.init();
   const prodOpts = Object.getPrototypeOf(w).spvOpts;
   w.spvOpts = function () { return { ...prodOpts.call(this), store: async () => memStore(), anchors: FIX_ANCHORS }; };

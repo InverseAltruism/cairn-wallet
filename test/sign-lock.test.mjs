@@ -32,7 +32,7 @@ const two = () => [mkCoin(3e8, 7), mkCoin(3e8, 8)];
 async function walletAt({ h, tipHeight, bound, during }) {
   const s = stub(two(), tipHeight);
   const store = memoryStore();
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   w.forkRules = new ForkRules(store, { release: h === null ? null : { h, k: K } });
   w.nameSpvForTest = { heldTip: () => null };
   w.keyBinding = () => bound;

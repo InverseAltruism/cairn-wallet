@@ -51,7 +51,7 @@ async function main() {
   void serialize;
 
   console.log("=== wallet.signInWithCsd binds the attested origin ===");
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(generate().privkey, "correct horse battery staple");
   const addr = (await w.status()).addr!;
   const r0 = await w.signInWithCsd({ nonce: "abc123def456", statement: "Sign in to CSD Casino." }, "https://casino.example");

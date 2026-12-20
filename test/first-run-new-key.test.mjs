@@ -47,7 +47,7 @@ function profile(net = {}) {
     if (u.pathname.includes("/explorer/api/proposals")) return net.listDown ? json({}, 503) : json({ at: { height: TIP, hash: h32(TIP) }, rows: net.records ?? [], next: null });
     return stub([], TIP).fetch(url, init);
   };
-  const store = net.store ?? memoryStore(), w = new Wallet(store);
+  const store = net.store ?? memoryStore(), w = new Wallet({ local: store });
   w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
   return { w, store, asked };
 }
@@ -64,7 +64,7 @@ try {
     const doc = JSON.parse(await openWith(await store.get("vault"), w.vault.vaultKey));
     check("(1) a wallet without words: no recovery phrase, and no account in the vault", w.vault.mnemonic === null && !doc.mnemonic && doc.accounts.length === 0 && w.vault.accts.length === 1);
     check(`(1) nothing is asked of any other account (${asked.length})`, asked.length === 0);
-    const again = new Wallet(store); await again.init(); await again.unlock(PW);
+    const again = new Wallet({ local: store }); await again.init(); await again.unlock(PW);
     check("(1) after a restart: the same account open, the same list", again.accounts().map((a) => a.addr.toLowerCase()).join() === A && again.vault.addr().toLowerCase() === A);
   }
   // (2)

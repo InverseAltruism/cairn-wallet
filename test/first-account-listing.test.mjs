@@ -46,7 +46,7 @@ const settle = async (w) => { await w.firstUsedRun; await w.firstUsedRun; };
 const unused = () => { counts = { [A1.origin]: { [F]: 0 }, [A2.origin]: { [F]: 0 } }; };
 async function restored() {
   asked = [];
-  const store = memoryStore(), w = new Wallet(store);
+  const store = memoryStore(), w = new Wallet({ local: store });
   await w.restore(PHRASE, PW);
   return { w, store };
 }
@@ -74,7 +74,7 @@ try {
   // (3)
   {
     unused(); asked = [];
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     const { addr, mnemonic } = await w.create(PW), old = deriveAccount(mnemonic, 0).addr.toLowerCase();
     await w.addAccount(); await w.switchAccount(addr); await settle(w);
     check(`(3) a wallet created here: two new-form accounts listed, the words' first old account not (${listed(w).length}; asked ${asked.length})`, listed(w).length === 2 && listed(w)[0] === addr.toLowerCase() && !listed(w).includes(old) && w.vault.keys.hidden?.[old] === true);
@@ -83,23 +83,23 @@ try {
   // (4)
   {
     counts = { [A1.origin]: {}, [A2.origin]: {} };
-    const store = memoryStore(), w = new Wallet(store);
+    const store = memoryStore(), w = new Wallet({ local: store });
     const { addr } = await w.restore(PHRASE, PW), first = addr.toLowerCase();
     const second = (await w.addAccount()).addr.toLowerCase();
     await w.switchAccount(first);
     await w.removeAccount(first);
     check(`(4) "Remove": off the list, the next one open (${listed(w)}; ${await openOf(w)})`, listed(w).join() === second && (await openOf(w)) === second);
     check("(4) the vault keeps it", w.vault.accts.some((a) => a.addr.toLowerCase() === first) && /^0x[0-9a-f]{64}$/.test(await w.exportKey(PW, first)));
-    const again = new Wallet(store); await again.init(); await again.unlock(PW); await settle(again);
+    const again = new Wallet({ local: store }); await again.init(); await again.unlock(PW); await settle(again);
     check(`(4) a worker started since does not list it either (${listed(again)})`, listed(again).join() === second);
     // An older release after a rollback lists every account the vault holds and may leave the first one open.
     const v = await store.get("vault"), doc = JSON.parse(await (await import("../src/core/keystore.ts")).openWith(v, again.vault.vaultKey));
     await store.set("vault", await (await import("../src/core/keystore.ts")).sealWith(JSON.stringify({ ...doc, active: 0 }), again.vault.vaultKey, v.salt, v.iter));
-    const back = new Wallet(store); await back.init(); await back.unlock(PW);
+    const back = new Wallet({ local: store }); await back.init(); await back.unlock(PW);
     const opened = await openOf(back); await settle(back);
     check(`(4) left open by an older release: the list's account is opened at the unlock, the one that signs too (${opened})`, opened === second);
     counts = { [A1.origin]: { [first]: 1 }, [A2.origin]: { [first]: 1 } };
-    const later = new Wallet(store); await later.init(); await later.unlock(PW); await settle(later);
+    const later = new Wallet({ local: store }); await later.init(); await later.unlock(PW); await settle(later);
     check(`(4) once it is read as used it is listed again (${listed(later)})`, listed(later).join() === `${first},${second}`);
     check("(4) ...and the removal is forgotten", later.vault.keys.hidden?.[first] === undefined);
     let no = ""; try { await later.removeAccount(first); } catch (e) { no = e.message; }

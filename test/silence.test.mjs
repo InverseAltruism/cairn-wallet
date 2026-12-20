@@ -49,7 +49,7 @@ function spied() {
   const write = (f) => async (k, v) => { writes.push(k); allWrites.push(k); if (w.refuse) { w.refuse = false; throw new Error("QUOTA_BYTES quota exceeded"); } return f(k, v); };
   return Object.assign(w, { set: write(s.set), del: write(s.del) });
 }
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("super-secret-pw");
 const read = async () => { try { return await w.balance(); } catch (e) { return { thrown: String(e?.message ?? e) }; } };
 const later = (days) => { skew += days * DAY; };

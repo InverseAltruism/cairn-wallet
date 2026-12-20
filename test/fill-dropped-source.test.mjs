@@ -130,7 +130,7 @@ function serve(buyer) {
   return C.requiredFillOutputs(servedOffer, BigInt(V)).map(({ to, value }) => ({ to, value: Number(value) }));
 }
 async function walletFor(buyer, st = storeToH(), built = []) {
-  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const w = new C.Wallet({ local: C.memoryStore(), session: C.memoryStore() });
   w.spvBuildForTest = async (o) => {
     const s = await C.liveSpvSource({ ...o, store: async () => st, legacy: undefined });
     built.push(s);

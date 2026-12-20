@@ -21,7 +21,7 @@ const RAW = "QUOTA_BYTES quota exceeded";
 const raw = memoryStore();
 let refuse = false;
 const refusing = (op) => (k, v) => (refuse && k === USER_SERVER_KEY ? Promise.reject(new Error(RAW)) : op(k, v));
-const w = new Wallet({ get: (k) => raw.get(k), set: refusing(raw.set), del: refusing(raw.del) });
+const w = new Wallet({ local: { get: (k) => raw.get(k), set: refusing(raw.set), del: refusing(raw.del) } });
 await w.init();
 await w.create("correct horse battery staple");
 const U = "https://node.example.org", U2 = "https://other.example.net";
@@ -51,7 +51,7 @@ const has = (id) => (byId("server-box")?.innerHTML ?? "").includes(`id="${id}"`)
 const rejected = [];
 const click = async (id) => { try { await byId(id).click(); } catch (e) { rejected.push(String(e?.message ?? e)); } await flush(); };
 const rawShown = () => box().includes(RAW) || (byId("msg")?.textContent ?? "").includes(RAW);
-async function afterRestart() { setUserHost(null); const r = new Wallet(raw); await r.init(); const s = (await r.status()).server; setUserHost(null); await w.init(); return s?.origin ?? null; }
+async function afterRestart() { setUserHost(null); const r = new Wallet({ local: raw }); await r.init(); const s = (await r.status()).server; setUserHost(null); await w.init(); return s?.origin ?? null; }
 
 // (1)
 refuse = true;

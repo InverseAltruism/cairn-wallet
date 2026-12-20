@@ -146,7 +146,7 @@ function chromeLocal(seed, { bytesInUse = (k) => (k === "spvHeaderChain" ? 33_00
 const keptIdentical = (mem) => Object.entries(KEPT).every(([k, v]) => JSON.stringify(mem.get(k)) === JSON.stringify(v));
 // Wallet.spvOpts() with only the store replaced: IndexedDB does not exist in this process.
 const walletOpts = async (store, local = chromeStore()) => {
-  const w = new Wallet(local, null);
+  const w = new Wallet({ local: local, session: null });
   await w.init();
   return { ...w.spvOpts(), store: async () => store, anchors: FIX_ANCHORS };
 };

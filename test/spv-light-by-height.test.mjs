@@ -66,7 +66,7 @@ console.log("(1) from a server H, an old-form record is checked against its sign
   const HS = 33_700;
   const store = memoryStore();
   await store.set(FORK_RULES_KEY, { v: 1, h: HS, k: HS });   // as two of Cairn's machines agreeing write it
-  const w = new Wallet(store, memoryStore());
+  const w = new Wallet({ local: store, session: memoryStore() });
   w.forkRules = new ForkRules(store, { release: null });   // a release that names no pair takes the kept one
   await w.init();
   let built = null;

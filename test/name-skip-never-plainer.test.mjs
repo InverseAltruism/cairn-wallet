@@ -57,7 +57,7 @@ const ROWS = [
   ["honest, no server added", {}, null, { "A1 history": hist, "A2 history": hist, "A1 resolve": { addr: A, owner: A } }, true],
 ];
 const origFetch = globalThis.fetch;
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("pw-skip-never-plainer");
 try {
   for (const [label, states, replaced, by, noServer] of ROWS) {

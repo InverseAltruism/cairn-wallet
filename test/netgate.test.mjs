@@ -119,7 +119,7 @@ console.log("3. the gate: quiet only QUIET_MS after the last foreground request;
 console.log("4. a balance during a background run: the page in flight is cancelled, none starts until the foreground is quiet, the run ends at the tip:");
 {
   const src = await liveSpvSource(opts(storeTo(136000)));
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.create("correct horse battery");
   reset();
   hdr.hold = () => true;

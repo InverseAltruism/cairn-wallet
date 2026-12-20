@@ -287,7 +287,7 @@ console.log("12b. the walk names the latest-dated record, not the newest one (ti
 console.log("13. the Wallet hands the light client its session storage as the pin slot:");
 {
   const session = memoryStore();
-  const w = new Wallet(memoryStore(), session);
+  const w = new Wallet({ local: memoryStore(), session: session });
   let seen = null;
   w.spvBuildForTest = async (o) => { seen = o; return { prepare: async () => ({}) }; };
   w.prewarmSpv();
@@ -295,7 +295,7 @@ console.log("13. the Wallet hands the light client its session storage as the pi
   const pin = pinOf({ newest: NEWEST, tip: FIX_TOP, hash: hashOf(FIX_TOP), work: "1" }, RELEASE_H);
   await seen?.pin?.set(pin);
   check("spvOpts carries a pin slot over chrome.storage.session key spvPin", JSON.stringify(await session.get("spvPin")) === JSON.stringify(pin) && JSON.stringify(await seen.pin.get()) === JSON.stringify(pin));
-  const w2 = new Wallet(memoryStore(), null);
+  const w2 = new Wallet({ local: memoryStore(), session: null });
   let seen2 = null;
   w2.spvBuildForTest = async (o) => { seen2 = o; return { prepare: async () => ({}) }; };
   w2.prewarmSpv();

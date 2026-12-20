@@ -6,7 +6,7 @@
 // Storage-injected so it runs in the service worker, a dev page, or a test.
 import type { Vault } from "./keystore.js";
 import { AccountVault, type Acct, type PubAcct } from "./vault.js";
-import type { KeysProblem } from "./keycopies.js";
+import type { ForcedStore, KeysProblem } from "./keycopies.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
@@ -144,6 +144,12 @@ const shownOf = (x: unknown): Shown | null => {
 
 /** What a list of coins holds, in base units. */
 const freeOf = (utxos: readonly { value?: unknown }[]): number => utxos.reduce((n, u) => n + (Number(u?.value) || 0), 0);
+
+/** The stores a shell hands the Wallet. `local`: the vault, the accounts, the settings and the history. `session`:
+ *  memory that outlives a restart of the shell's worker, through which an unlocked wallet stays unlocked; null or absent,
+ *  none. `strict`: the store whose writes are on the disk when they return, for the second copy of the new keys
+ *  (keycopies.ts); null, none; absent, `strictStore()` over the shell's IndexedDB (vault.ts). */
+export interface WalletStores { local: Store; session?: Store | null; strict?: ForcedStore | null }
 
 export class Wallet {
   // The accounts, the phrase and the vault they are sealed in (vault.ts), and what the rest of the wallet does around it.
@@ -293,7 +299,12 @@ export class Wallet {
     this.stopSyncReads();
     try { await this.setRulesGate(null); } catch (e) { console.warn("[wallet] the rules read's gate not opened:", e); }
   }
-  constructor(private store: Store, private session: Store | null = null) {
+  private store: Store;
+  private session: Store | null;
+  constructor(stores: WalletStores) {
+    const { local: store, session = null, strict } = stores;
+    this.store = store;
+    this.session = session;
     this.vault = new AccountVault(store, session, {
       keyDropped: () => { this.headersReleased = false; },
       resumed: () => this.releaseHeaders(),
@@ -319,7 +330,7 @@ export class Wallet {
         const k = histKey(a);
         return this.hist.inHistChain(async () => { this.hist.pendingHist = this.hist.pendingHist.filter((p) => p.k !== k); await this.store.del(k); await this.hist.dropOtherClocksOf(a); await this.upgrades.forget(a); });
       },
-    });
+    }, strict);
     this.forkRules = new ForkRules(store);
     this.keyStates = new KeyStates(store, {
       // Another key for an account: the payments since are read again, and whose each listed key is, is settled anew.

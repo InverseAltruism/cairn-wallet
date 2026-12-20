@@ -50,7 +50,7 @@ const stub = (by) => async (url) => {
 let blockReads = 0;
 const spv = () => { const s = source(nova.blocks, C + 200); return { ...s, blockAt: (h) => { blockReads++; return s.blockAt(h); }, hashAt: async (h) => "0x" + h.toString(16).padStart(64, "0") }; };
 const origFetch = globalThis.fetch;
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("pw-alone-by-records");
 const run = (by, m) => { sent = []; globalThis.fetch = stub(by); w.nameSpvForTest = spv(); return m === "confirm" ? w.confirmName("nova") : w.resolveName("nova"); };
 const tag = (r) => (r.userAlone ? "A20" : "none");

@@ -21,7 +21,7 @@ import { generate } from "../src/core/account.js";
 const { check, done } = checker();
 const origFetch = globalThis.fetch;
 
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 const { addr: A } = await w.importKey(generate().privkey, "super-secret-pw");
 // F2-legacy: the legacy CSD lane now binds the payment recipient to the merkle-proven offer author. The success
 // case's offer is honest (payto 0xce, seller 0xcd); inject the proven author so it is not falsely refused. The
@@ -99,7 +99,7 @@ console.log("\nOffer expiry on the offer-id CSD lane:");
   const expOuts = requiredFillOutputs(expOffer, 5_000_000n).map(({ to, value }) => ({ to, value: Number(value) }));
   const fresh = async (floor = 0) => {
     const st = memoryStore();
-    const wx = new Wallet(st);
+    const wx = new Wallet({ local: st });
     const { addr } = await wx.importKey(generate().privkey, "expiry-pw-12345");
     if (floor > 0) await st.set("spvNodeTipFloor", floor);
     wx.provenPaytoForTest = () => ({ payto: "0x" + "ce".repeat(20), seller: "0x" + "cd".repeat(20), expiresEpoch: E, height: H0, terms: { height: H0, feeBps: 150, value: "5000000", taker: String(addr).toLowerCase(), bid: undefined, giveTicker: "TKN", giveAmount: "5", giveName: undefined, wantType: "csd" } });
@@ -135,7 +135,7 @@ console.log("\nOffer expiry on the offer-id CSD lane:");
   const EXP1 = offerExpiryHeightOf(E1, H1), LAST1 = EXP1 - 1, SERVED = 50_000;
   check(`fixture: last live block ${LAST1.toLocaleString("en-US")} is past the served tip plus the margin and within the margin of the anchor ${SPV_NEWEST.toLocaleString("en-US")}`, LAST1 >= SERVED + 4 && LAST1 < SPV_NEWEST + 4);
   const st = memoryStore();
-  const wx = new Wallet(st);
+  const wx = new Wallet({ local: st });
   const { addr } = await wx.importKey(generate().privkey, "anchor-pw-12345");
   wx.provenPaytoForTest = () => ({ payto: "0x" + "ce".repeat(20), seller: "0x" + "cd".repeat(20), expiresEpoch: E1, height: H1, terms: { height: H1, feeBps: 150, value: "5000000", taker: String(addr).toLowerCase(), bid: undefined, giveTicker: "TKN", giveAmount: "5", giveName: undefined, wantType: "csd" } });
   const served = { ...offer, id: "0x" + "7f".repeat(32), expiresEpoch: E1, height: H1, taker: addr };

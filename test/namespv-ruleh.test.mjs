@@ -292,7 +292,7 @@ console.log("6. the session record:");
   const local = C.memoryStore(), session = C.memoryStore(), localKeys = [];
   const realSet = local.set;
   local.set = async (k, v) => { localKeys.push(k); return realSet(k, v); };
-  const w = new C.Wallet(local, session);
+  const w = new C.Wallet({ local: local, session: session });
   let seen = null;
   w.spvBuildForTest = async (o) => { seen = o; return { prepare: async () => ({}) }; };
   w.prewarmSpv();
@@ -308,7 +308,7 @@ console.log("6. the session record:");
 }
 
 {
-  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const w = new C.Wallet({ local: C.memoryStore(), session: C.memoryStore() });
   const calls = { background: 0, compare: 0 };
   w.spvBuildForTest = async () => ({ prepare: async () => ({}), background: () => { calls.background++; }, compareHosts: async () => { calls.compare++; } });
   w.syncSpv(); await tick(20);
@@ -321,7 +321,7 @@ console.log("6. the session record:");
 {
   // A lock while the light client is restored: no background run, no comparison; unlocked, the comparison gets a
   // signal that the next lock aborts.
-  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const w = new C.Wallet({ local: C.memoryStore(), session: C.memoryStore() });
   await w.importKey("22".repeat(32), "pw-rule-h-sync-2");
   const calls = { background: 0, compare: 0, signal: null };
   let finish = () => undefined;

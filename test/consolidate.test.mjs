@@ -61,7 +61,7 @@ function mkStub({ coins, served, overrides = {}, submit, txDelayMs = 0 }) {
   };
   return { fetch: wrapped, stats };
 }
-const mkWallet = async () => { const w = new Wallet(memoryStore()); const { addr } = await w.importKey(generate().privkey, "super-secret-pw"); return { w, addr }; };
+const mkWallet = async () => { const w = new Wallet({ local: memoryStore() }); const { addr } = await w.importKey(generate().privkey, "super-secret-pw"); return { w, addr }; };
 
 const origFetch = globalThis.fetch;
 try {
@@ -284,7 +284,7 @@ try {
     const { fetch } = mkStub({ coins, served: coins });
     globalThis.fetch = fetch;
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.consolidate(FEE);
     check("merge recorded (setup)", r.ok === true && typeof r.txid === "string");
@@ -318,7 +318,7 @@ try {
       submit: () => ({ ok: false, status: 502, json: async () => ({ ok: false, error: "node unreachable" }) }),
     });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.consolidate(FEE);
     check("gateway-5xx merge → SUBMIT_MAYBE_INFLIGHT with a local txid", r.ok === false && r.code === "SUBMIT_MAYBE_INFLIGHT" && /^0x[0-9a-f]{64}$/.test(String(r.txid)));
@@ -336,7 +336,7 @@ try {
       submit: () => ({ ok: true, status: 200, json: async () => ({ ok: false, err: "already present or mempool conflict" }) }),
     });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.consolidate(FEE);
     check("duplicate answer → SUBMIT_DUPLICATE (own code, additive)", r.ok === false && r.code === "SUBMIT_DUPLICATE");
@@ -380,7 +380,7 @@ try {
     const { fetch } = mkStub({ coins, served: coins });
     globalThis.fetch = fetch;
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     // manufacture an unconfirmed MAYBE merge entry whose output IS one of the coins the send will
     // spend (maybe:true so the latch's flag-resolution is pinned too)
@@ -409,7 +409,7 @@ try {
     });
     globalThis.fetch = fetch;
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     const { addr: addrA } = await w.importKey(generate().privkey, "super-secret-pw");
     const { addr: addrB } = await w.addAccount("second");
     await w.switchAccount(addrA);
@@ -439,7 +439,7 @@ try {
     const { fetch } = mkStub({ coins, served: coins, submit });
     globalThis.fetch = fetch;
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     const to = "0x" + "44".repeat(20);
     const r1 = await w.send(to, 70e8, FEE);
@@ -473,7 +473,7 @@ try {
     const { fetch } = mkStub({ coins, served: coins, submit });
     globalThis.fetch = fetch;
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
     const to = "0x" + "55".repeat(20);
     const r1 = await w.send(to, 80e8, FEE);
@@ -484,7 +484,7 @@ try {
     check("duplicate resolution cleared the maybe flag", hist.find((x) => x.txid === r1.txid)?.maybe === undefined);
     // a dup with NO prior entry must not invent one
     const store2 = memoryStore();
-    const w2 = new Wallet(store2);
+    const w2 = new Wallet({ local: store2 });
     const { addr: addr2 } = await w2.importKey(generate().privkey, "super-secret-pw");
     const r3 = await w2.send(to, 80e8, FEE); // straight to dup (mode stays "dup")
     const hist2 = (await store2.get("txHistory:" + addr2)) || [];
@@ -499,7 +499,7 @@ try {
     const { fetch } = mkStub({ coins, served: coins, submit });
     globalThis.fetch = fetch;
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     await w.importKey(generate().privkey, "super-secret-pw");
     const rp = await w.cairnPost({ domain: "csd:apps", title: "t", body: "b", fee: 25_000_000 });
     check("maybe-inflight post classifies SUBMIT_MAYBE_INFLIGHT", rp.code === "SUBMIT_MAYBE_INFLIGHT");
@@ -522,7 +522,7 @@ try {
   //        zero-extra-requests (early return, no fetch, flag untouched) ──
   {
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     let fetches = 0;
     globalThis.fetch = async () => { fetches++; return { ok: false, status: 500, json: async () => ({}) }; };
     const { addr } = await w.importKey(generate().privkey, "super-secret-pw");
@@ -548,7 +548,7 @@ try {
     const submit = async () => ({ ok: true, status: 200, json: async () => { throw new Error("truncated body"); } });
     const { fetch } = mkStub({ coins, served: coins, submit });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send("0x" + "77".repeat(20), 90e8, FEE);
     check("unparseable 2xx submit answer classifies SUBMIT_MAYBE_INFLIGHT (server processed it)", r.ok === false && r.code === "SUBMIT_MAYBE_INFLIGHT" && !!r.txid);

@@ -219,7 +219,7 @@ console.log("5. stale lists are a normal store state (invariant 1):");
 
 console.log("6. the Wallet hands the source its seal key getter and the unlock signal:");
 {
-  const w = new Wallet(memoryStore(), memoryStore());
+  const w = new Wallet({ local: memoryStore(), session: memoryStore() });
   let seen = null;
   w.spvBuildForTest = async (o) => { seen = o; return { prepare: async () => ({}) }; };
   await w.create("correct horse battery");
@@ -245,7 +245,7 @@ console.log("6. the Wallet hands the source its seal key getter and the unlock s
 console.log("7. a reset and a new vault in the same worker drop the source and the session pin:");
 {
   const session = memoryStore();
-  const w = new Wallet(memoryStore(), session);
+  const w = new Wallet({ local: memoryStore(), session: session });
   const st = memStore();
   let builds = 0;
   w.spvBuildForTest = (o) => { builds++; return liveSpvSource({ ...o, rpcBase: `${API}/api/rpc`, headersBase: API, anchors: SEAL_ANCHORS, store: async () => st, legacy: undefined }); };
@@ -285,7 +285,7 @@ console.log("7b. a source superseded by a reset seals only under the vault it wa
 
   // Mid-sync: vault A's source waits on its first header page while a reset and vault B happen, then finishes.
   {
-    const w = new Wallet(memoryStore(), memoryStore());
+    const w = new Wallet({ local: memoryStore(), session: memoryStore() });
     const st = honestStore(142000);
     const writes = [];
     const sources = built(w, st, writes);
@@ -323,7 +323,7 @@ console.log("7b. a source superseded by a reset seals only under the vault it wa
 
   // Parked locked: vault A's source waits for the unlock, a reset and vault B happen, and B's balance wakes it.
   {
-    const w = new Wallet(memoryStore(), memoryStore());
+    const w = new Wallet({ local: memoryStore(), session: memoryStore() });
     const st = honestStore();
     const writes = [];
     const sources = built(w, st, writes);
@@ -351,7 +351,7 @@ console.log("8. a source parked while locked makes no header request before the 
   const fetchLog = [];
   const inner = globalThis.fetch;
   globalThis.fetch = (url, init) => { fetchLog.push(String(url)); return inner(url, init); };
-  const w = new Wallet(memoryStore(), memoryStore());
+  const w = new Wallet({ local: memoryStore(), session: memoryStore() });
   const st = honestStore();
   st.chunks.delete(NEWEST_K);
   w.spvBuildForTest = (o) => liveSpvSource({ ...o, rpcBase: `${API}/api/rpc`, headersBase: API, anchors: SEAL_ANCHORS, store: async () => st, legacy: undefined });

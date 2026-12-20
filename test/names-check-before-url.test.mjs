@@ -15,7 +15,7 @@ import { DEFAULT_TRADE_API } from "../src/core/sources.ts";
 import { world, source } from "./_spvrig.ts";
 
 const { check, done } = checker("a name is checked before any request:");
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("pw-names-check-before-url");
 w.nameSpvForTest = { ...source(world([]).blocks, 100_000), hashAt: async (h) => "0x" + h.toString(16).padStart(64, "0") };
 const seen = [];

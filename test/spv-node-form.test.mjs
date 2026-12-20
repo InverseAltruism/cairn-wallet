@@ -91,7 +91,7 @@ const outputsFor = (served) => requiredFillOutputs(served, BigInt(V)).map(({ to,
 // Wallet.fillOffer with the wallet holding the buyer key, its light client replaced by `source`, and the resolver,
 // the coin and the submit route stubbed. Returns the result and the submitted bodies.
 async function walletFill(source, lane) {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   if ((await w.importKey(meKey, "pw-node-form-123")).addr.toLowerCase() !== ME) throw new Error("setup: wrong account");
   w.nameSpvForTest = source;
   const coin = mkCoin(100_000_002);
@@ -171,7 +171,7 @@ const nSet = proposeTx({ ...pick(buildNameSet({ name: NM, addr: TARGET })), priv
 const nAttest = attestTx({ proposalId: "0x" + "ef".repeat(32), score: 0, priv: strangerKey });
 const nameBlocks = new Map([[H_N, [nClaim, nAttest]], [H_S, [nSet]]]);
 const history = { ok: true, addr: TARGET, owner: A, via: "nset", resolve: { addr: TARGET, owner: A, via: "nset" }, events: [{ txid: idOf(nClaim), height: H_N, pos: 0 }, { txid: idOf(nSet), height: H_S, pos: 0 }] };
-const nameWallet = new Wallet(memoryStore());
+const nameWallet = new Wallet({ local: memoryStore() });
 await nameWallet.create("pw-node-form-name");
 
 async function verifyWith(source) {

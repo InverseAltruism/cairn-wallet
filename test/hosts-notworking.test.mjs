@@ -51,7 +51,7 @@ const asked = () => log.filter((l) => l.startsWith("U ")).length;
 const run = async (f) => { leaveWindows(); log = []; try { return { v: await f() }; } catch (e) { return { e: String(e?.message ?? e).slice(0, 80) }; } };
 
 setUserHost(U, false);
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.importKey(generate().privkey, "notworking-pw");
 const reads = {
   "the tip": async () => { const t = await node.tip(DEFAULT_RPC); return t === 5_001 ? "U's" : `tip ${t}`; },

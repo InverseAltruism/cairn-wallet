@@ -125,7 +125,7 @@ globalThis.fetch = async (url) => {
 // `written` collects every fact the code writes in this file, for section 7.
 const written = [];
 async function walletOn(st, { seals = true } = {}) {
-  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const w = new C.Wallet({ local: C.memoryStore(), session: C.memoryStore() });
   w.sources = [];
   w.spvBuildForTest = async (o) => {
     const writes = [];

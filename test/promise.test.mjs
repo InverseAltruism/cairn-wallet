@@ -42,7 +42,7 @@ try {
     if (u.includes("/utxos/") && !u.includes(IMP.slice(2))) return new Response(JSON.stringify({ confirmed_balance: 0, utxos: [] }), { status: 200 });
     return s.fetch(url, init);
   };
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
   await w.setRpc(LOCAL);
   await w.restore(W24, PW); await w.searches.settled();

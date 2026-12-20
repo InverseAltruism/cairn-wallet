@@ -46,7 +46,7 @@ try {
     if (u.pathname.includes("/utxos/")) return json({ confirmed_balance: 0, utxos: coins.map((c) => c.coin) });
     return stub(coins, TIP).fetch(url, init);
   };
-  const store = memoryStore(), w = new Wallet(store);
+  const store = memoryStore(), w = new Wallet({ local: store });
   w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = w.provenRecord = async () => true;
   await w.restore(PHRASE, PW);
   const tx = (i) => "0x" + String(i).padStart(2, "0").repeat(32);

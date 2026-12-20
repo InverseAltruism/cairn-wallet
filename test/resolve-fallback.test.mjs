@@ -44,7 +44,7 @@ try {
   const realNow = Date.now;
   let skew = 0;
   Date.now = () => realNow() + skew;
-  const mkWallet = async () => { skew += BACKUP_FIRST_MS + 1_000; const w = new Wallet(memoryStore()); await w.create("super-secret-pw"); return w; };
+  const mkWallet = async () => { skew += BACKUP_FIRST_MS + 1_000; const w = new Wallet({ local: memoryStore() }); await w.create("super-secret-pw"); return w; };
 
   // 1. healthy primary answers; clarvis is never consulted
   {

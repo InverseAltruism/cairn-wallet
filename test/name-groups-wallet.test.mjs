@@ -54,7 +54,7 @@ const spv = (states, opts) => {
   return withHostChecks(counted, states, opts);
 };
 const origFetch = globalThis.fetch;
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("pw-name-groups");
 
 try {

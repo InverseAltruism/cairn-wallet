@@ -304,7 +304,7 @@ const spv = (states = {}, opts = {}) => {
 const pinnedAt = { settledTo: F + 40 };
 const key = (r) => nameKeyOf({ verified: r.verified, userAlone: r.userAlone, soleSource: r.soleSource, disagree: r.disagree, sources: r.sources });
 const origFetch = globalThis.fetch;
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("pw-verdict-derive");
 
 try {

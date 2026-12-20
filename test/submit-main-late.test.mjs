@@ -49,7 +49,7 @@ globalThis.fetch = async (url, init) => {
 };
 async function sendWith(p) {
   plan = p;
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(generate().privkey, "super-secret-pw");
   const t0 = Date.now();
   const r = await w.send(RCPT, 1e8, 1e6);

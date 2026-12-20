@@ -52,7 +52,7 @@ for (const [served, stores] of [[NEWEST + 0.5, 0], [NEWEST + 11.25, 0], [NEWEST 
 const coin = mkCoin(5_000_000_000);
 const hexOf = (b) => "0x" + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 for (const floor of [0, ANCHOR + 5, ...FRACT]) {
-  const st = memoryStore(); const w = new Wallet(st);
+  const st = memoryStore(); const w = new Wallet({ local: st });
   const { addr } = await w.importKey(generate().privkey, "pw-int-floor-12345");
   if (floor) await st.set("spvNodeTipFloor", floor);
   const submitted = [];
@@ -74,7 +74,7 @@ for (const floor of [0, ANCHOR + 5, ...FRACT]) {
 
 // C. The same stored floor in every other check.
 {
-  const st = memoryStore(); const w = new Wallet(st);
+  const st = memoryStore(); const w = new Wallet({ local: st });
   await w.importKey(generate().privkey, "pw-int-floor-c-12345");
   await st.set("spvNodeTipFloor", ANCHOR + 0.5);
   const tf = await w.tipFloor();

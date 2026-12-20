@@ -128,7 +128,7 @@ function mkStub() {
   };
   return stats;
 }
-async function freshWallet(pw) { const w = new Wallet(memoryStore()); await w.create(pw); return w; }
+async function freshWallet(pw) { const w = new Wallet({ local: memoryStore() }); await w.create(pw); return w; }
 {
   // the tip-floored (lapsed-behind-deflation) io -> the wallet returns the retryable VERIFY_UNAVAILABLE copy.
   const io = await runLive({ verifiedTip: HOLD_END - 20, nodeTip: HOLD_END - 20, floorTip: HOLD_END + 10 });

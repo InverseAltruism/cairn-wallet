@@ -208,7 +208,7 @@ try {
     return s.fetch(url, init);
   };
   const local = memoryStore(), session = memoryStore();
-  const walletOn = () => { const w = new Wallet(local, session); w.forkRules = new ForkRules(local, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => K + 20 }; return w; };
+  const walletOn = () => { const w = new Wallet({ local: local, session: session }); w.forkRules = new ForkRules(local, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => K + 20 }; return w; };
   const read = async (w) => { asked.length = 0; w.syncSpv(); await w.keyRecordsRun; await w.keyStateRun; return w.keysElsewhere(true); };
   const w = walletOn(); await w.init();
   const { addr: first } = await w.restore(PHRASE, PW);
@@ -244,7 +244,7 @@ try {
   check("reset deletes what is kept", (await local.get(KEY_RECORDS_KEY)) == null);
   // A vault with no recovery phrase makes no key: its account with a key record is named. A key further on of the
   // phrase is the wallet's own.
-  const bare = new Wallet(memoryStore(), memoryStore()); bare.nameSpvForTest = { heldTip: () => K + 20 }; await bare.init();
+  const bare = new Wallet({ local: memoryStore(), session: memoryStore() }); bare.nameSpvForTest = { heldTip: () => K + 20 }; await bare.init();
   const only = (await bare.importKey("0x" + "43".repeat(32), PW)).addr; keys[only.toLowerCase()] = h32(0x55);
   check("a wallet of one private key, upgraded elsewhere: named", (await read(bare)).accounts.map((a) => a.addr).join() === only);
   const third = commitmentAt(first.toLowerCase(), 3), finder = new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [], made: {} }), () => undefined);

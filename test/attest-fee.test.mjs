@@ -28,7 +28,7 @@ async function walletAt({ h, tipHeight }) {
   const s = stub([mkCoin(3e8, 7), mkCoin(3e8, 8)], tipHeight);
   globalThis.fetch = s.fetch;
   const store = memoryStore();
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   w.forkRules = new ForkRules(store, { release: h === null ? null : { h, k: K } });
   w.nameSpvForTest = { heldTip: () => null };
   w.keyBinding = () => null;

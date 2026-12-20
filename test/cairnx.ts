@@ -203,7 +203,7 @@ async function main() {
   try {
     // (a) API unreachable → { ok:false }, NEVER a throw (the popup keeps the CSD UI + quiet retry)
     (globalThis as any).fetch = async () => { throw new Error("ECONNREFUSED"); };
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "pw-cairnx-test");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "pw-cairnx-test");
     check("cairnxAssets degrades to {ok:false} when API is down (no throw)", (await w.cairnxAssets()).ok === false);
     check("cairnxTokens degrades to {ok:false} when API is down (no throw)", (await w.cairnxTokens()).ok === false);
     (globalThis as any).fetch = async () => ({ ok: false, status: 502, json: async () => ({}) });
@@ -411,7 +411,7 @@ async function main() {
         }
         return { ok: false, status: 404, json: async () => ({}) };
       };
-      const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "pw-xrepo1");
+      const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "pw-xrepo1");
       const review = await w.resolveName(NAME);              // review-time resolution
       check("XREPO-1 behavioral: review-time resolveName returns the reviewed addr", review.ok && review.addr === REVIEWED.toLowerCase());
       const confirm = await w.resolveName(NAME);             // confirm-time re-resolution (server re-points)
@@ -428,7 +428,7 @@ async function main() {
     const PID = "0x" + "ab".repeat(32);
     const RCPT = "0x" + "cc".repeat(20);
     try {
-      const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "pw-stale-offer");
+      const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "pw-stale-offer");
       // (1) resolver AFFIRMATIVELY reports the offer cancelled → refuse BEFORE signing (node never reached)
       (globalThis as any).fetch = async (url: any) =>
         String(url).includes("/cairnx/offer/") ? { ok: true, status: 200, json: async () => ({ status: "cancelled" }) }
@@ -457,7 +457,7 @@ async function main() {
     const origFetch = (globalThis as any).fetch;
     const PID = "0x" + "1a".repeat(32);
     try {
-      const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "pw-tokenfill-quote");
+      const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "pw-tokenfill-quote");
       (globalThis as any).fetch = async (url: any) =>
         String(url).includes("/cairnx/offer/")
           ? { ok: true, status: 200, json: async () => ({ status: "open", feeBps: 100, want: { ticker: "FOO", amount: "1000" } }) }
@@ -485,7 +485,7 @@ async function main() {
 
   // L5: a custom RPC/API endpoint must be https (or loopback http) with NO embedded credentials.
   {
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "pw-rpc-validation");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "pw-rpc-validation");
     let credRej = false, httpRej = false, schemeRej = false, remoteRej = false, proxyOk = false, loopbackOk = false;
     try { await w.setRpc("https://user:pass@evil.example/api"); } catch { credRej = true; }
     try { await w.setApi("http://evil.example"); } catch { httpRej = true; }            // plain-http remote

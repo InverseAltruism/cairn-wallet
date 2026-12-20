@@ -81,7 +81,7 @@ function mkStub({ coins, served, poisons = [], overrides = {} }) {
   };
   return stats;
 }
-const freshWallet = async (pw) => { const w = new Wallet(memoryStore()); const { addr } = await w.importKey(generate().privkey, pw); return { w, addr }; };
+const freshWallet = async (pw) => { const w = new Wallet({ local: memoryStore() }); const { addr } = await w.importKey(generate().privkey, pw); return { w, addr }; };
 
 console.log("W6 (ND-1) - one dust coin from a stranger must not brick consolidate():\n");
 

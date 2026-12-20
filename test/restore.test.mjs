@@ -261,7 +261,7 @@ function walletOn(st, stores = { local: memoryStore(), strict: memoryStore() }) 
     if (u.includes("/api/rpc/key/")) { const addr = u.slice(u.lastIndexOf("/") + 1), r = st.a.records.filter((x) => x.proposer === addr).at(-1); return new Response(JSON.stringify({ ok: true, address: addr, tip_height: TIP, key_records_from: K, key: r ? { commitment: r.payload_hash, txid: r.txid, height: r.height } : null, pending: null }), { status: 200 }); }
     return s.fetch(url, init);
   };
-  const w = new Wallet(stores.local); w.vault.copies = new w.vault.copies.constructor(stores.strict, stores.local); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } });
+  const w = new Wallet({ local: stores.local }); w.vault.copies = new w.vault.copies.constructor(stores.strict, stores.local); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } });
   w.nameSpvForTest = st.spv ?? { heldTip: () => TIP, prepare: async () => ({ verifiedTip: TIP, nodeTip: TIP, servedTip: TIP, tipKnown: true }) };
   return { w, s, stores };
 }

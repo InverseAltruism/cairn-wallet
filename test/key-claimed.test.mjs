@@ -39,7 +39,7 @@ globalThis.fetch = async (url, init) => {
   return s.fetch(url, init);
 };
 try {
-  const store = memoryStore(), w = new Wallet(store);
+  const store = memoryStore(), w = new Wallet({ local: store });
   let headersShow = true;
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
   w.provenMined = w.provenRecord = async () => headersShow;

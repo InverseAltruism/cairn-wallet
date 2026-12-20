@@ -22,7 +22,7 @@ const PW = "super-secret-pw";
 const RAW = "0x" + "7b".repeat(32);
 
 const store = memoryStore(), session = memoryStore();
-const w = new Wallet(store, session);
+const w = new Wallet({ local: store, session: session });
 await w.create(PW);
 const { addr: hd } = await w.addAccount("hd-two");
 const { addr: imp } = await w.importAccount(RAW, "cold-import");
@@ -67,7 +67,7 @@ console.log("A2: concurrent double-remove cannot splice a stale index (fresh-eye
   // SAME imported account both pass findIndex, both park in the KDF, and pre-fix the second spliced a
   // STALE index, silently removing the NEXT imported account (history wiped, both calls report ok).
   const st0 = memoryStore(), se0 = memoryStore();
-  const w2 = new Wallet(st0, se0);
+  const w2 = new Wallet({ local: st0, session: se0 });
   await w2.create(PW);
   const { addr: impA } = await w2.importAccount("0x" + "5c".repeat(32), "imp-A");
   const { addr: impB } = await w2.importAccount("0x" + "6d".repeat(32), "imp-B");

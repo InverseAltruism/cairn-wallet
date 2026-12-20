@@ -47,7 +47,7 @@ function route(main, second) {
 }
 async function max(main, second) {
   nextMinute();
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.create("max-two-hosts-pw");
   route(main, second);
   return w.maxSendable(1_000_000);

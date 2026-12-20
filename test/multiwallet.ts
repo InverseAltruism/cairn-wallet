@@ -38,7 +38,7 @@ async function main() {
   (globalThis as any).fetch = stub();
   try {
     console.log("== account management ==");
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     const a1 = (await w.restore(WORDS[0], PW)).addr;
     let st = await w.status();
     check("a wallet of words → 1 account, active 0, default label", st.accounts.length === 1 && st.active === 0 && st.accounts[0]?.label === "Account 1");
@@ -93,7 +93,7 @@ async function main() {
 
     console.log("\n== remove account (isolation + safety) ==");
     const rmStore = memoryStore();
-    const w2 = new Wallet(rmStore); const b1 = (await w2.restore(WORDS[1], PW)).addr;
+    const w2 = new Wallet({ local: rmStore }); const b1 = (await w2.restore(WORDS[1], PW)).addr;
     const b2 = (await w2.addAccount()).addr;
     await w2.switchAccount(b2);
     const sealB = await w2.sealClaim({ claim: "b2 secret" });
@@ -118,7 +118,7 @@ async function main() {
     await ls.set("addr", legacyAddr);
     await ls.set("txHistory", [{ txid: "0xold", type: "send" }]);   // OLD global history
     await ls.set("sealedClaims", [{ txid: "0xoldseal", claim: "x" }]);
-    const wl = new Wallet(ls);
+    const wl = new Wallet({ local: ls });
     const unlockedAddr = (await wl.unlock(PW)).addr;
     check("legacy vault unlocks to the same address", unlockedAddr.toLowerCase() === legacyAddr.toLowerCase());
     check("legacy vault → exactly 1 account after migration", (await wl.status()).accounts.length === 1);
@@ -132,11 +132,11 @@ async function main() {
     // refuses that doc). It refuses by name; the same doc shape with one account exports that account's key.
     const cs = memoryStore();
     await cs.set("vault", await seal(JSON.stringify({ v: 2, accounts: [], active: 0 }), PW));
-    let exportErr = ""; try { await new Wallet(cs).exportKey(PW); } catch (e) { exportErr = String((e as Error)?.message ?? e); }
+    let exportErr = ""; try { await new Wallet({ local: cs }).exportKey(PW); } catch (e) { exportErr = String((e as Error)?.message ?? e); }
     check(`exportKey refuses an account whose key the vault does not hold (${exportErr})`, exportErr === "this wallet holds no such private key for this account");
     const onePriv = "0x" + "33".repeat(32);
     await cs.set("vault", await seal(JSON.stringify({ v: 2, accounts: [{ priv: onePriv, label: "A" }], active: 0 }), PW));
-    check("exportKey returns the one account's key from the same doc shape", (await new Wallet(cs).exportKey(PW)) === onePriv);
+    check("exportKey returns the one account's key from the same doc shape", (await new Wallet({ local: cs }).exportKey(PW)) === onePriv);
 
     console.log("\n== vault crypto (adversarial) ==");
     const v = await seal("hello-secret", PW);
@@ -151,7 +151,7 @@ async function main() {
 
     console.log("\n== re-seal rolls the IV on every change ==");
     const rs2 = memoryStore();
-    const w3 = new Wallet(rs2); await w3.restore(WORDS[2], PW);
+    const w3 = new Wallet({ local: rs2 }); await w3.restore(WORDS[2], PW);
     const iv1 = (await rs2.get("vault")).iv;
     await w3.addAccount();
     const iv2 = (await rs2.get("vault")).iv;

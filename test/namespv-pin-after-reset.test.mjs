@@ -53,7 +53,7 @@ const H = 141500;
 const which = (got) => (got === null ? "none" : got === xHash(H) ? "X" : got === hashOf(H) ? "real" : "other");
 
 const session = C.memoryStore();
-const w = new C.Wallet(C.memoryStore(), session);
+const w = new C.Wallet({ local: C.memoryStore(), session: session });
 // The profile's header store, shared across the reset as the IndexedDB store is.
 const st = memStore();
 for (const k of [31, 32, 33]) st.chunks.set(k, records(k * CH, topOf(k)));

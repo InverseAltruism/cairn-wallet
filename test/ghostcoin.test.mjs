@@ -59,7 +59,7 @@ try {
     const g3 = mkCoin(3e8), g2 = mkCoin(2e8);
     const { fetch, stats } = mkStub({ coins: [ghost, g3, g2], served: [g3, g2] });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 4e8, 1e6);
     check("ghost among many: send succeeds", r.ok === true);
     const ins = submittedInputTxids(stats.submits[0]);
@@ -75,7 +75,7 @@ try {
     const g1 = mkCoin(1e8);
     const { fetch, stats } = mkStub({ coins: [ghost, g1], served: [g1] });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 5e8, 1e6);
     check("ghost + shortfall: send fails", r.ok === false);
     check("…with the honest skip message (count + value + need)", /1 coin\(s\) totalling 51 CSD .*skipped/.test(r.error || ""));
@@ -88,7 +88,7 @@ try {
     const ghost = mkCoin(52e8); ghost.coin.txid = "0x" + "95".repeat(32);
     const { fetch } = mkStub({ coins: [ghost], served: [] });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 1e8, 1e6);
     check("all-ghost: fails with skip message, not the tamper string", r.ok === false && /could not be verified on the chain and were skipped/.test(r.error || "") && !/refusing to risk a burned fee/.test(r.error || ""));
     check("all-ghost: code is GHOST_INPUTS_SKIPPED (WS5)", r.code === "GHOST_INPUTS_SKIPPED");
@@ -101,7 +101,7 @@ try {
     let broken = true;
     const { fetch, stats } = mkStub({ coins: [c], served: [c], overrides: { [id]: () => broken ? { ok: false, status: 500, json: async () => ({}) } : txReply(`/tx/${id}`, [c]) } });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r1 = await w.send(RCPT, 1e8, 1e6);
     check("transient: fails retryably (try again copy)", r1.ok === false && /try again in a moment/.test(r1.error || ""));
     check("transient: code is the retryable VERIFY_UNAVAILABLE (WS5)", r1.code === "VERIFY_UNAVAILABLE");
@@ -117,7 +117,7 @@ try {
     const forged = JSON.parse(JSON.stringify(c.body)); forged.outputs[0].value = 9e8 * 2; // inflate → recompute mismatch
     const { fetch, stats } = mkStub({ coins: [c], served: [c], overrides: { [id]: () => ({ ok: true, status: 200, json: async () => ({ ok: true, tx: forged }) }) } });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 1e8, 1e6);
     check("tamper: exact legacy refusal string", r.error === "could not verify selected inputs against the chain (refusing to risk a burned fee)");
     check("tamper: code is the non-retryable VERIFY_TAMPER (WS5, string unchanged)", r.code === "VERIFY_TAMPER");
@@ -130,7 +130,7 @@ try {
     const a = mkCoin(4e8), b = mkCoin(3.5e8);
     const { fetch, stats } = mkStub({ coins: [a, b], served: [a, b] });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 6e8, 1e6);
     check("happy path: succeeds", r.ok === true);
     check("happy path: exactly one /tx fetch per selected input", stats.tx === submittedInputTxids(stats.submits[0]).length);
@@ -154,7 +154,7 @@ try {
     const good = mkCoin(6e8);
     const { fetch, stats } = mkStub({ coins: [ghost, good], served: [good] });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     await w.send(RCPT, 1e8, 1e6);                       // learns the ghost (1 probe)
     const probes1 = stats.txByIds[ghost.coin.txid.toLowerCase()] || 0;
     await w.send(RCPT, 1e8, 1e6);                       // retry within TTL: cache-seeded exclude
@@ -171,7 +171,7 @@ try {
     const a = mkCoin(5.5e8), b = mkCoin(4.5e8);
     const { fetch, stats } = mkStub({ coins: [hz, a, b], served: [hz, a, b], overrides: { [String(hz.coin.txid).toLowerCase()]: horizonReply } });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 6e8, 1e6);
     check("horizon among many: send succeeds (skippable per coin, like a ghost)", r.ok === true);
     const ins = submittedInputTxids(stats.submits[0]);
@@ -186,7 +186,7 @@ try {
     const small = mkCoin(1.5e8);
     const { fetch, stats } = mkStub({ coins: [hz, small], served: [hz, small], overrides: { [String(hz.coin.txid).toLowerCase()]: horizonReply } });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 5e8, 1e6);
     check("horizon + shortfall: send fails", r.ok === false);
     check("…with the distinct VERIFY_HORIZON code (severity above notfound, below transient/tamper)", r.code === "VERIFY_HORIZON");
@@ -203,7 +203,7 @@ try {
     let broken = true;
     const { fetch, stats } = mkStub({ coins: [c], served: [c], overrides: { [id]: () => broken ? { ok: false, status: 503, json: async () => ({ ok: false, err: "unavailable" }) } : txReply(`/tx/${id}`, [c]) } });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r1 = await w.send(RCPT, 1e8, 1e6);
     check("plain 503: whole spend refused retryably (transient, fielded behavior unchanged)", r1.ok === false && r1.code === "VERIFY_UNAVAILABLE" && /try again in a moment/.test(r1.error || ""));
     broken = false;
@@ -216,7 +216,7 @@ try {
     const c = mkCoin(44e8);
     const { fetch } = mkStub({ coins: [c], served: [c], overrides: { [String(c.coin.txid).toLowerCase()]: () => ({ ok: false, status: 503, json: async () => ({ ok: false, code: "SCAN_INCOMPLETE", at: "0x" + "00".repeat(32), why: "missing body" }) }) } });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 1e8, 1e6);
     check("SCAN_INCOMPLETE: NOT a horizon; whole spend refused as transient (the walk broke, retry)", r.ok === false && r.code === "VERIFY_UNAVAILABLE");
   }
@@ -228,7 +228,7 @@ try {
     const good = mkCoin(3.3e8);
     const { fetch, stats } = mkStub({ coins: [ghost, hz, good], served: [hz, good], overrides: { [String(hz.coin.txid).toLowerCase()]: horizonReply } });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 3e8, 1e6);
     check("mixed ghost+horizon: send completes on the provable coin (0.2.53 per-coin rule intact)", r.ok === true);
     const ins = submittedInputTxids(stats.submits[stats.submits.length - 1]);
@@ -241,7 +241,7 @@ try {
     const hz = mkCoin(38e8);
     const { fetch, stats } = mkStub({ coins: [ghost, hz], served: [hz], overrides: { [String(hz.coin.txid).toLowerCase()]: horizonReply } });
     globalThis.fetch = fetch;
-    const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw");
+    const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw");
     const r = await w.send(RCPT, 5e8, 1e6);
     check("both-classes shortfall: VERIFY_HORIZON outranks the ghost code in reporting", r.ok === false && r.code === "VERIFY_HORIZON");
     check("…and the copy still accounts for the skipped ghost honestly", /1 other coin\(s\) totalling 37 CSD could not be found on the chain and were also skipped/.test(r.error || ""));

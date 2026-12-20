@@ -80,7 +80,7 @@ const proposalReads = (which) => log.filter((e) => e.which === which && e.u.incl
 async function sealedWallet({ holds = true, readable = true, tamper = false, throws = false } = {}) {
   submitted = []; posted = [];
   route(host(missing), host(missing));
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(generate().privkey, "seal-proof-pw");
   const r = await w.sealClaim({ domain: "csd:sealed", claim: "the claim" });
   assert.equal(r.ok, true, String(r.error));
@@ -100,7 +100,7 @@ try {
     nextMinute();
     submitted = []; posted = [];
     route(host(missing), host(missing));
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     await w.importKey(generate().privkey, "seal-proof-pw");
     const r = await w.cairnPost({ domain: "csd:apps", title: "a post", body: "text", fee: 25_000_000 });
     assert.equal(r.ok, true, String(r.error));

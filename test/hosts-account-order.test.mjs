@@ -150,7 +150,7 @@ setUserHost(null);
   for (const [putFirst, verdict] of [[false, "accept"], [false, "refuse"], [true, "accept"]]) {
     const coin = mkCoin(5e8);
     coins = [coin];
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     await w.importKey(generate().privkey, "account-order-pw");
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (url, init) => {

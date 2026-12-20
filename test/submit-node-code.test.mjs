@@ -56,7 +56,7 @@ globalThis.fetch = async (url, init) => {
 };
 async function sendWith(p) {
   plan = p; submits = [];
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(generate().privkey, "super-secret-pw");
   setUserHost(p.user ? USER : null, p.first === true);
   const r = await w.send(RCPT, 1e8, 1e6);

@@ -113,7 +113,7 @@ function mkStub({ offerReply, tip = 50_000 }) {
   return stats;
 }
 
-async function freshWallet(pw) { const w = new Wallet(memoryStore()); const { addr } = await w.importKey(generate().privkey, pw); return { w, addr }; }
+async function freshWallet(pw) { const w = new Wallet({ local: memoryStore() }); const { addr } = await w.importKey(generate().privkey, pw); return { w, addr }; }
 
 console.log("B6: fclaim-lane fill preflight (verifyFillSpv fund boundary):");
 
@@ -220,7 +220,7 @@ let honestBody = null, honestWallet = null;
   // The honest wallet's key and coin in a wallet with no history, so deterministic signing makes equal bytes comparable
   // (the honest wallet itself now refuses a second fill of this reservation while its first is unconfirmed:
   // test/fill-refill-after-send.test.mjs).
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(await honestWallet.exportKey("pw-noclarvis"), "pw-noclarvis-twin");
   w.fillSpvIoForTest = (oid, fc, me) => makeIo([...baseFor(), fcFor(fcH, OID, H0 + 3, me)], HOLD_END - 5, me, H0 + 3);
   const s = mkStub({ offerReply: () => ({ ok: true, status: 200, json: async () => servedOffer(fcH, H0 + 3, { want: { value: String(V), payto: S, amount: "999" } }) }) });
@@ -767,7 +767,7 @@ const swapSig = (rpcTx, newPriv) => { const t = JSON.parse(JSON.stringify(rpcTx)
 const withGuardRemoved = withWalletMutant;
 
 const mut = await withGuardRemoved("MUTATE_FCLAIM_GUARD", async (mod) => {
-  const wm = new mod.Wallet(memoryStore());
+  const wm = new mod.Wallet({ local: memoryStore() });
   await wm.importKey(generate().privkey, "pw-mutant");
   wm.fillSpvIoForTest = (oid, fc, me) => makeIo([...baseFor(), fcFor(fc1, OID, H0 + 3, me), fcFor(fc2, OID, H0 + 5, me)], HOLD_END - 5, me, H0 + 5);
   const s = mkStub({ offerReply: () => ({ ok: true, status: 200, json: async () => servedOffer(fc2, H0 + 5) }) });
@@ -782,7 +782,7 @@ check(`MUTATION[denied-fclaim guard removed]: the forgery now SUBMITS (proves th
 {
   const ATT = "0x" + "a7".repeat(20);
   const mutS = await withGuardRemoved("MUTATE_FCLAIM_SUMS_BIND", async (mod) => {
-    const wm = new mod.Wallet(memoryStore());
+    const wm = new mod.Wallet({ local: memoryStore() });
     await wm.importKey(generate().privkey, "pw-sums-mut");
     const served = { ...servedOffer(fcH, H0 + 3), want: { value: String(V), payto: ATT } };
     const outs = requiredFillOutputs(served, BigInt(V)).map(({ to, value }) => ({ to, value: Number(value) }));
@@ -803,7 +803,7 @@ check(`MUTATION[denied-fclaim guard removed]: the forgery now SUBMITS (proves th
   const ATT_L = "0x" + "a9".repeat(20);
   const takerFor = (me, extra) => ({ id: OID, seller: S, give: { ticker: "AAA", amount: "10" }, want: { value: String(V), payto: S }, status: "open", height: 47_000, feeBps: 150, taker: me, ...extra });
   const mutL = await withGuardRemoved("MUTATE_LEGACY_PAYTO_GUARD", async (mod) => {
-    const wm = new mod.Wallet(memoryStore());
+    const wm = new mod.Wallet({ local: memoryStore() });
     const { addr } = await wm.importKey(generate().privkey, "pw-legacy-payto-mut");
     const me = addr.toLowerCase();
     const served = takerFor(me, { want: { value: String(V), payto: ATT_L } });   // REDIRECTED served want.payto (attacker)

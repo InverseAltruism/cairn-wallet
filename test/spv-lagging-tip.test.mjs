@@ -102,7 +102,7 @@ const route = async (url) => {
 Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: route });
 
 async function walletOn() {
-  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const w = new C.Wallet({ local: C.memoryStore(), session: C.memoryStore() });
   const st = chain.storeTo(H);
   w.spvBuildForTest = async (o) => {
     const s = await C.liveSpvSource({ ...o, store: async () => st, legacy: undefined });

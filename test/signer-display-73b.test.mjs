@@ -91,7 +91,7 @@ console.log("F. malformed fill id");
   const orig = globalThis.fetch;
   const urls = [];
   globalThis.fetch = async (u) => { urls.push(String(u)); return { ok: false, status: 404, json: async () => ({}) }; };
-  const w = new Wallet(memoryStore()); await w.create("pw-73b-preflight");
+  const w = new Wallet({ local: memoryStore() }); await w.create("pw-73b-preflight");
   const me = (await w.status()).addr;
   const bad = await w["fillOfferPreflight"]("0x1234", [{ to: A1, value: 1 }], me);
   check("F1 a malformed id is refused BAD_REQUEST by the preflight, with no read", bad?.ok === false && bad.code === "BAD_REQUEST" && urls.length === 0);
@@ -106,7 +106,7 @@ console.log("G. saved remote RPC");
   const s = memoryStore();
   await s.set("rpc", REMOTE);
   await s.set("customRpcs", [REMOTE, "http://127.0.0.1:9000"]);
-  const w = new Wallet(s); await w.init();
+  const w = new Wallet({ local: s }); await w.init();
   check("G1 the wallet loads on the Cairn proxy", w.rpc === PROXY && (await s.get("rpc")) === PROXY);
   check("G2 status reports the moved RPC once for the popup notice", (await w.status()).rpcMovedFrom === REMOTE);
   check("G3 the remote entry leaves the RPC menu; the local one stays", JSON.stringify(await w.rpcList()) === JSON.stringify(["http://127.0.0.1:9000"]));
@@ -116,14 +116,14 @@ console.log("G. saved remote RPC");
   globalThis.fetch = orig;
   check("G4 the next chain read goes to the Cairn proxy, not the remote host", urls.length > 0 && urls.every((u) => u.startsWith(PROXY)));
   await w.dismissRpcNotice();
-  const w2 = new Wallet(s); await w2.init();
+  const w2 = new Wallet({ local: s }); await w2.init();
   check("G5 honest: after the notice was shown, a reload says nothing more", (await w2.status()).rpcMovedFrom === null && w2.rpc === PROXY);
   for (const local of ["http://127.0.0.1:8789", "http://localhost:18789", "https://localhost:8443", PROXY]) {
     const sl = memoryStore(); await sl.set("rpc", local);
-    const wl = new Wallet(sl); await wl.init();
+    const wl = new Wallet({ local: sl }); await wl.init();
     check(`G6 honest: a saved ${local} stays and raises no notice`, wl.rpc === local && (await wl.status()).rpcMovedFrom === null);
   }
-  const fresh = new Wallet(memoryStore()); await fresh.init();
+  const fresh = new Wallet({ local: memoryStore() }); await fresh.init();
   check("G7 honest: a fresh install starts on the Cairn proxy with no notice", fresh.rpc === PROXY && (await fresh.status()).rpcMovedFrom === null);
 }
 

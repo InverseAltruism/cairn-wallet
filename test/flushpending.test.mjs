@@ -30,7 +30,7 @@ const check = (n, c) => { c ? pass++ : (fail++, console.error("  ✗ " + n)); if
 const origFetch = globalThis.fetch;
 
 const store = memoryStore();
-const w = new Wallet(store);
+const w = new Wallet({ local: store });
 await w.importKey(generate().privkey, "super-secret-pw");
 const TX_A = "0x" + "a1".repeat(32), TX_B = "0x" + "b2".repeat(32);
 
@@ -144,7 +144,7 @@ console.log("a lasting refusal stops the retries; other failures back off:");
 console.log("a post whose text the server refuses for good says so in its history row:");
 {
   const ps = memoryStore();
-  const pw = new Wallet(ps);
+  const pw = new Wallet({ local: ps });
   const { addr } = await pw.importKey(generate().privkey, "super-secret-pw-2");
   const cm = mkCoin(10e8), coin = cm.coin;
   let contentStatus = 413;

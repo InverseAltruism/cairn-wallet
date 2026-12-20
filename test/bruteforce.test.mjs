@@ -12,7 +12,7 @@ const ok = (n, c) => { console.log(`  ${c ? "✅" : "❌"} ${n}`); if (!c) faile
 
 // (1) session present → lockout after 5 bad attempts
 {
-  const w = new Wallet(memoryStore(), memoryStore()); // 2nd arg = session store ⇒ guard ACTIVE
+  const w = new Wallet({ local: memoryStore(), session: memoryStore() }); // 2nd arg = session store ⇒ guard ACTIVE
   await w.create(PW);
   await w.lock();
   for (let i = 0; i < 5; i++) {
@@ -27,7 +27,7 @@ const ok = (n, c) => { console.log(`  ${c ? "✅" : "❌"} ${n}`); if (!c) faile
 
 // (2) no session store (tests / non-extension) → guard inert, correct password always works
 {
-  const w = new Wallet(memoryStore()); // no session ⇒ guard inert
+  const w = new Wallet({ local: memoryStore() }); // no session ⇒ guard inert
   await w.create(PW);
   await w.lock();
   for (let i = 0; i < 8; i++) { try { await w.unlock("nope"); } catch { /* expected bad password */ } }

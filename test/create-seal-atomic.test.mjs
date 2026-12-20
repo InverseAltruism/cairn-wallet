@@ -57,7 +57,7 @@ const flows = [
 console.log("(1) a password under 8 characters is refused and changes nothing");
 for (const [name, run] of flows) {
   const st = mkStore();
-  const w = new Wallet(st.store);
+  const w = new Wallet({ local: st.store });
   await assert.rejects(run(w, SHORT), /password must be at least 8 characters/, `${name}: the short password is refused`);
   await assertUntouched(w, st, `(1) ${name}`);
   console.log(`  ok ${name}`);
@@ -66,7 +66,7 @@ for (const [name, run] of flows) {
 console.log("(2) an empty password is refused and changes nothing");
 for (const [name, run] of flows) {
   const st = mkStore();
-  const w = new Wallet(st.store);
+  const w = new Wallet({ local: st.store });
   await assert.rejects(run(w, ""), /password required/);
   await assertUntouched(w, st, `(2) ${name}`);
   console.log(`  ok ${name}`);
@@ -76,7 +76,7 @@ console.log("(3) a failed vault write after a good seal changes nothing in memor
 for (const [name, run] of flows) {
   const st = mkStore();
   st.failVaultWrites(true);
-  const w = new Wallet(st.store);
+  const w = new Wallet({ local: st.store });
   await assert.rejects(run(w, PW), /QuotaExceededError/);
   const s = await w.status();
   assert.equal(s.unlocked, false, `(3) ${name}: the wallet stays locked`);
@@ -88,7 +88,7 @@ for (const [name, run] of flows) {
 console.log("(4) paired: a valid password creates, stores and reopens the wallet");
 for (const [name, run] of flows) {
   const st = mkStore();
-  const w = new Wallet(st.store);
+  const w = new Wallet({ local: st.store });
   // a refused attempt first, then the user retries with a good password on the same wallet instance
   await assert.rejects(run(w, SHORT));
   const r = await run(w, PW);

@@ -51,7 +51,7 @@ try {
     const s = stub(coins);
     globalThis.fetch = async (url, init) => (pair && String(url).endsWith("/tip") ? (s.log.push(String(url)), { ok: true, status: 200, json: async () => ({ height: pair.h - 2 }) }) : s.fetch(url, init));
     const store = memoryStore();
-    const w = new Wallet(store);
+    const w = new Wallet({ local: store });
     w.forkRules = new ForkRules(store, { release: pair });
     await w.restore(PHRASE, "super-secret-pw");
     const r = await act(w);

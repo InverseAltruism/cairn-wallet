@@ -34,16 +34,16 @@ const V12 = "abandon ".repeat(11) + "about", V24 = "abandon ".repeat(23) + "art"
 
 const made = Array.from({ length: 20 }, () => newMnemonic());
 check("a new phrase has 24 words, is valid, and is another one each time", made.every((m) => m.split(" ").length === 24 && isValidMnemonic(m)) && new Set(made).size === 20);
-const w = new Wallet(memoryStore()), own = await w.create(PW);
+const w = new Wallet({ local: memoryStore() }), own = await w.create(PW);
 check("a new wallet's accounts are the new-form addresses its 24 words give, 0 and 1", own.mnemonic.split(" ").length === 24 && own.addr === newFormOf(own.mnemonic, 0) && (await w.addAccount()).addr === newFormOf(own.mnemonic, 1));
 for (const [name, phrase] of [["24", V24], ["12", V12], ["24 as typed", `  ${V24.toUpperCase().replace(/ /g, "\n ")} `]]) {
-  const r = new Wallet(memoryStore()), norm = phrase.trim().toLowerCase().replace(/\s+/g, " ");
+  const r = new Wallet({ local: memoryStore() }), norm = phrase.trim().toLowerCase().replace(/\s+/g, " ");
   const { addr } = await r.restore(phrase, PW), second = (await r.addAccount()).addr;
   // 24 words make the wallet Create makes (new-form addresses 0 and 1); 12 the accounts with an old key by number
   const at = norm.split(" ").length === 24 ? newFormOf : addressOf;
   check(`${name} words restored: accounts 1 and 2 (${addr.slice(0, 10)}, ${second.slice(0, 10)}), and shown as they are`, addr === at(norm, 0) && second === at(norm, 1) && (await r.exportMnemonic(PW)) === norm);
 }
-const refused = async (p) => new Wallet(memoryStore()).restore(p, PW).then(() => false, (e) => /invalid recovery phrase/.test(e.message));
+const refused = async (p) => new Wallet({ local: memoryStore() }).restore(p, PW).then(() => false, (e) => /invalid recovery phrase/.test(e.message));
 // fixed phrases: a random wrong word passes a 24-word phrase's 8-bit checksum once in 256
 const Z24 = "zoo ".repeat(23) + "vote";
 check("paired: the second fixed phrase is one", !(await refused(Z24)));

@@ -33,7 +33,7 @@ const H = (tx, h) => ({ txid: ctxid(rpcTxToTx(tx)), height: h, pos: 0 });
 const withheld = { ok: true, resolve: { addr: ATTACKER, owner: B, via: "nset" }, events: [H(bClaim, 33705), H(bNset, 33715)] };
 const honest = { ok: true, resolve: { addr: TARGET, owner: A, via: "nset" }, events: [H(aClaim, 33700), H(aNset, 33710)] };
 
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("pw-name-sources");
 w.nameSpvForTest = source(blocks, 33800);
 const origFetch = globalThis.fetch;

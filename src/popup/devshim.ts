@@ -16,7 +16,7 @@ let dev: PopupContext | null = null;
 async function devContext(): Promise<PopupContext> {
   if (!dev) {
     const [{ Wallet }, { localStore }] = await Promise.all([import("../core/wallet.js"), import("../core/storage.js")]);
-    const w: Wallet = new Wallet(localStore());
+    const w: Wallet = new Wallet({ local: localStore() });
     await w.init();
     // No worker here: no connected sites, approvals or notices, and the lock, the switch and the reset are the Wallet's.
     dev = { w, host: {

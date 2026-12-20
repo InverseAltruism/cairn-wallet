@@ -24,7 +24,7 @@ import { generate } from "../src/core/account.ts";
 
 const t = checker("name actions re-read the name before they sign");
 const { byId } = installFakeDom({ autoCreate: true });
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.importKey(generate().privkey, "pw-name-gate-12345");
 const ME = (await w.status()).addr;
 const OTHER = "0x" + "c4".repeat(20);

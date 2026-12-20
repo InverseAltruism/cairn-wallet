@@ -26,7 +26,7 @@ const ACCEPTED = { ok: true }, REFUSED = { ok: false, err: "feerate too low (0 <
 // `submit[origin]`: a status (3xx: a redirect to the hop) or an answer body (200).
 async function sendWith(submit) {
   const hops = [], submits = [];
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(generate().privkey, "super-secret-pw");
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url), origin = new URL(u).origin;

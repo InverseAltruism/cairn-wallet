@@ -24,7 +24,7 @@ let n = 1;
 const nid = () => "0x" + (0xb8000 + n++).toString(16).padStart(64, "0");
 const prop = (who, rec, h, paidTo = {}) => ({ kind: "propose", id: nid(), proposer: who, uri: rec.uri, payloadHash: rec.payloadHash, height: h, pos: 1, expiresEpoch: epochOf(h) + 50_000, paidTo });
 
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 const { addr } = await w.importKey(PRIV, "pw-offerid-terms");
 const A = String(addr).toLowerCase();
 const h0 = V29_HEIGHT + 30_000, tipNow = h0 + 6;

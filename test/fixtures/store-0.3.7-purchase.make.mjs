@@ -20,7 +20,7 @@ const m = new Map();
 const store = { async get(k) { return m.has(k) ? structuredClone(m.get(k)) : null; }, async set(k, x) { m.set(k, structuredClone(x)); }, async del(k) { m.delete(k); } };
 const PASSWORD = "correct horse battery staple";
 const IMPORTED = createHash("sha256").update("cairn-wallet test fixture: an imported key of 0.3.7").digest("hex");
-const w = new Wallet(store, null);
+const w = new Wallet({ local: store, session: null });
 const { mnemonic } = await w.create(PASSWORD);
 await w.addAccount("Second");
 await w.importAccount(IMPORTED, "Imported");

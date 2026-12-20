@@ -78,7 +78,7 @@ const settled = async () => { for (let n = -1; n !== log.length;) { n = log.leng
 const memSlot = () => { const s = { value: null, get: async () => (s.value ? structuredClone(s.value) : null), set: async (v) => { s.value = structuredClone(v); } }; return s; };
 // An unlocked Wallet whose header source is the production one on an in-memory store; `src()` is that source.
 async function unlocked() {
-  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const w = new C.Wallet({ local: C.memoryStore(), session: C.memoryStore() });
   const st = memStore(), slot = memSlot();
   let built = null;
   w.spvBuildForTest = (o) => (built = C.liveSpvSource({ rpcBase: C.DEFAULT_RPC, headersBase: C.DEFAULT_API, store: async () => st, ruleH: slot, signal: o.signal }));

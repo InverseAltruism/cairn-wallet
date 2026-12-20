@@ -42,7 +42,7 @@ function gatedStore() {
 console.log("persistVault race — a concurrent add∥import must not drop the imported key:");
 {
   const g = gatedStore();
-  const w = new Wallet(g.store, memoryStore());
+  const w = new Wallet({ local: g.store, session: memoryStore() });
   await w.create(PW);            // wallet [A]; create's own persist runs before arm (not gated)
   g.arm();                       // the NEXT vault write is gated
 
@@ -72,7 +72,7 @@ console.log("persistVault race — a concurrent add∥import must not drop the i
 
 console.log("persistVault — a normal single persist still works (no serialization deadlock):");
 {
-  const w = new Wallet(memoryStore(), memoryStore());
+  const w = new Wallet({ local: memoryStore(), session: memoryStore() });
   await w.create(PW);
   const r = await w.addAccount("solo");
   await w.importAccount(RAW, "cold2");
@@ -87,7 +87,7 @@ console.log("reset() must not race a persist and RESURRECT the wiped vault (RESE
   // AFTER the deletes and re-create the encrypted vault + cleartext mirror — defeating "wipe everything"
   // and locking out create/restore. MUTATION CONTRACT: fails on the pre-fix reset (deletes not chained).
   const g = gatedStore();
-  const w = new Wallet(g.store, memoryStore());
+  const w = new Wallet({ local: g.store, session: memoryStore() });
   await w.create(PW);           // [A]; create's persist runs before arm
   g.arm();                      // gate the next vault write
   const p1 = w.addAccount("B"); // persist parks at the gated vault write ([A,B] sealed, held)
@@ -102,7 +102,7 @@ console.log("reset() must not race a persist and RESURRECT the wiped vault (RESE
   check("reset() leaves NO vault ciphertext after a racing persist (wipe holds)", vault === null);
   check("reset() leaves NO cleartext account mirror", wallets === null || (Array.isArray(wallets) && wallets.length === 0));
   let created = false;
-  try { const w2 = new Wallet(g.store, memoryStore()); await w2.create(PW); created = true; } catch { created = false; }
+  try { const w2 = new Wallet({ local: g.store, session: memoryStore() }); await w2.create(PW); created = true; } catch { created = false; }
   check("a fresh create() succeeds after reset (no 'wallet already exists' lockout)", created);
 }
 

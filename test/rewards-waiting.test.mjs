@@ -20,7 +20,7 @@ const coin = { txid: "0x" + "01".repeat(32), vout: 0, value: 5e8, confirmations:
 console.log("(1) the read:");
 const realFetch = globalThis.fetch;
 try {
-  const w = new Wallet(memoryStore()), { addr } = await w.create("rewards-waiting-pw");
+  const w = new Wallet({ local: memoryStore() }), { addr } = await w.create("rewards-waiting-pw");
   let asked = [], body = { ok: true, utxos: [reward], confirmed_balance: 5e8, waiting_balance: 150e8 }, status = 200;
   globalThis.fetch = async (u) => { asked.push(String(u)); return new Response(JSON.stringify(body), { status }); };
   const ask = async (utxos, host) => { asked = []; return w.rewardsWaiting(utxos, host); };

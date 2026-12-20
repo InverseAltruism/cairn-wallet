@@ -150,7 +150,7 @@ try {
     consolidatePreview: (fee, forMerge) => w.consolidatePreview(fee, forMerge === true),   // background.ts's mapping
   });
   route(nodeOf([A]), nodeOf([A]));
-  w = new Wallet(memoryStore());
+  w = new Wallet({ local: memoryStore() });
   me = (await w.importKey(generate().privkey, "hosts-short-pw")).addr;
   globalThis.setInterval = () => 0;
   await import("../src/popup/popup.ts");
@@ -186,7 +186,7 @@ try {
   }
 
   console.log("3. the coin selection");
-  const wallet = async () => { const x = new Wallet(memoryStore()); await x.importKey(generate().privkey, "hosts-short-pw"); return x; };
+  const wallet = async () => { const x = new Wallet({ local: memoryStore() }); await x.importKey(generate().privkey, "hosts-short-pw"); return x; };
   const spentFrom = () => submits().map((e) => JSON.parse(e.body).tx.inputs.map((i) => i.prevout.vout));
   {
     nextMinute();

@@ -106,7 +106,7 @@ console.log("Wallet.confirmName skip (no merkle on the cheap path):");
   const TARGET = "0x" + "ab".repeat(20);
   const origFetch = globalThis.fetch;
   const merkleHits = { n: 0 };
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.create("pw-hintset-confirm");
   w.nameHintCacheForTest().set("alice", { ...cache, addr: TARGET, ts: Date.now(), epoch: Math.floor(33800 / 30) });
   w.nameSpvForTest = {

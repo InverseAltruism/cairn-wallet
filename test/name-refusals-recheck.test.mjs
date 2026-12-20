@@ -50,7 +50,7 @@ function stub(by) {
   };
 }
 const origFetch = globalThis.fetch;
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("pw-name-refusals");
 w.nameSpvForTest = source(nova.blocks, C + 200);
 async function lookup(by) {

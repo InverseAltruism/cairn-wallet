@@ -74,7 +74,7 @@ try {
     if (u.pathname.includes("/utxos/")) return json({ confirmed_balance: 0, utxos: (coins[a] ?? []).map((c) => c.coin) });
     return stub(Object.values(coins).flat(), TIP).fetch(url, init);
   };
-  const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = w.provenRecord = async () => true;
+  const w = new Wallet({ local: memoryStore() }); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = w.provenRecord = async () => true;
   // A restore starts the search for the words' accounts: it ends before the page's requests are counted.
   await w.restore(PHRASE, PW); await w.searches.settled(); most = 0; for (const p of imps) await w.importAccount(p); await w.vault.addNewKey("0x" + "d4".repeat(20), "ab".repeat(48), "Cold");
   key[addr[4]] = "0x" + "0c".repeat(32);

@@ -38,7 +38,7 @@ async function rig(st, { store = memoryStore(), coins = [mkCoin(9e8, 7), mkCoin(
     if (u.endsWith("/status")) return st.status === null ? json({}, 503) : json({ ok: true, ...st.status });
     return s.fetch(url, init);
   };
-  const w = new Wallet(store); w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.held ?? st.tip };
+  const w = new Wallet({ local: store }); w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.held ?? st.tip };
   if (known) { await w.init(); await w.unlock(PW); } else await w.restore(PHRASE, PW);
   const readKey = async () => { await w.upgradeState(ME, true); await w.keyStates.chain; await w.hist.histChain; };
   const look = async () => { await w.pendingMerge([], undefined, { role: "default", clearsMarks: true }); return (await w.history()).map((r) => inclusionMark(r) ?? (r.recheck ? "recheck" : "plain")); };

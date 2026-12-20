@@ -54,7 +54,7 @@ function net(key, hold = async () => undefined) {
   return { fetch, s, keyReads };
 }
 function walletOn(local, session) {
-  const w = new Wallet(local, session);
+  const w = new Wallet({ local: local, session: session });
   w.forkRules = new ForkRules(local, { release: { h: H, k: K } });
   w.nameSpvForTest = { heldTip: () => null };
   return w;

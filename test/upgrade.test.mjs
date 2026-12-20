@@ -89,7 +89,7 @@ async function rig(st, { store = memoryStore(), strict = memoryStore(), coins = 
     if (u.includes("/tx/submit") && s.answer) { const a = s.answer(); if (a) return a; }
     return s.fetch(url, init);
   };
-  const w = new Wallet(store, session);
+  const w = new Wallet({ local: store, session: session });
   w.vault.copies = new w.vault.copies.constructor(strict, store);
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } });
   w.nameSpvForTest = { heldTip: () => st.verified };

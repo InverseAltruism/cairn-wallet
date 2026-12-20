@@ -137,7 +137,7 @@ const opensText = (w, o) => {
 
 /** One wallet of PHRASE with an account of its old key and one with a new key only, whose readings each row sets. */
 export async function goldenWallet() {
-  const store = counted("store"), w = new Wallet(store, counted("session"));
+  const store = counted("store"), w = new Wallet({ local: store, session: counted("session") });
   w.vault.copies = new w.vault.copies.constructor(counted("strict"), store);
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } });
   await w.restore(PHRASE, PW);

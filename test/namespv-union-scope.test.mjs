@@ -193,7 +193,7 @@ function capWorld(V, h0, heldPrefix, extra = []) {
   const reads = { n: 0 };
   const spv = source(all.blocks, TIP);
   const hashOf = (h) => "0x" + h.toString(16).padStart(64, "0");
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.create("pw-union-scope-confirm");
   w.nameSpvForTest = { ...spv, hashAt: async (h) => hashOf(h), async blockAt(h) { reads.n++; return spv.blockAt(h); } };
   const PRI = DEFAULT_TRADE_API, CLA = CLARVIS_TRADE_API;

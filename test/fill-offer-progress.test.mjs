@@ -96,7 +96,7 @@ check(`a listed fill whose signature is not the coin owner's, one host: a block 
     return txReply(u, [coin]) ?? { ok: false, status: 404, json: async () => ({}) };
   };
   const walletA = async (blocks, failOnce) => {
-    const wal = new Wallet(memoryStore());
+    const wal = new Wallet({ local: memoryStore() });
     const { addr } = await wal.importKey(keyA, "fill-progress-pw-123");
     const base = source(blocks, TIP);
     // the read of each coin in `failOnce` fails the first time (a timeout, a node without the old tx), as the live

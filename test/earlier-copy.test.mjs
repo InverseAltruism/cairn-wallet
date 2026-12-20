@@ -43,7 +43,7 @@ const origFetch = globalThis.fetch;
 globalThis.fetch = async () => new Response("{}", { status: 404 });
 /** A store forced to the disk that can list its names, as IndexedDB's can. */
 function forced() { const m = memoryStore(), names = new Set(); return { ...m, async set(k, v) { names.add(k); await m.set(k, v); }, async del(k) { names.delete(k); await m.del(k); }, async clear() { names.clear(); await m.clear(); }, async keys() { return [...names]; } }; }
-function walletOn(local, strict) { const w = new Wallet(local); w.vault.copies = new w.vault.copies.constructor(strict, local); return w; }
+function walletOn(local, strict) { const w = new Wallet({ local: local }); w.vault.copies = new w.vault.copies.constructor(strict, local); return w; }
 const said = (p) => p.then(() => "done", (e) => e.message);
 const listedOf = (w) => w.accounts().map((a) => a.addr.toLowerCase());
 /** A copy of the forced store `s` that lists its names in `order`, as IndexedDB lists by key. */

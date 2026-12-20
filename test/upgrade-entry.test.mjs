@@ -81,7 +81,7 @@ function network(coins, key, net) {
   return asked;
 }
 async function walletOf(words, net) {
-  const store = memoryStore(), w = new Wallet(store);
+  const store = memoryStore(), w = new Wallet({ local: store });
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => net.tip }; w.provenMined = w.provenRecord = async () => true;
   // A restore starts the search for the words' accounts: its requests end before the opens below are counted.
   await w.restore(words, PW); await w.searches.settled();
@@ -177,7 +177,7 @@ try {
     const store = memoryStore(), session = memoryStore();
     /** A worker on the one storage: the first restores the words, each later one starts and is unlocked. */
     const worker = async (first) => {
-      const x = new Wallet(store, session);
+      const x = new Wallet({ local: store, session: session });
       x.forkRules = new ForkRules(store, { release: { h: H, k: K } }); x.nameSpvForTest = { heldTip: () => net6.tip }; x.provenMined = x.provenRecord = async () => true;
       if (first) await x.restore(words6, PW); else { await x.init(); await x.unlock(PW); }
       return x;
@@ -257,7 +257,7 @@ try {
         if (u.pathname.includes("/key/")) return json({ ok: true, address: a, tip_height: tip, key_records_from: K, key: a === me ? key : null, pending: null });
         return stub([], tip).fetch(url, init);
       };
-      const x = new Wallet(memoryStore());
+      const x = new Wallet({ local: memoryStore() });
       x.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); x.nameSpvForTest = { heldTip: () => tip }; x.provenMined = async () => true;
       await x.restore(words, PW); x.syncSpv(); await x.keyRecordsRun;
       return (await x.upgradeOffer()).records;

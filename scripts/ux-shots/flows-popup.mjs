@@ -114,7 +114,7 @@ async function onboarding(walk) {
   await walk.shot(page, "onboarding", "16-import-ask-address", "a new private key alone that no list names: the address is asked", { end: true });
   // the new keys of an earlier wallet, its vault gone: a forced store that lists its names, as IndexedDB's does
   await walk.close(); await via("reset");
-  const copies = wallet.vault.copies, strict = strictStore(fakeIdbFactory()), gone = new Wallet(memoryStore());
+  const copies = wallet.vault.copies, strict = strictStore(fakeIdbFactory()), gone = new Wallet({ local: memoryStore() });
   try {
     wallet.vault.copies = new KeyCopies(strict, wallet.vault.store); gone.vault.copies = new KeyCopies(strict, gone.vault.store);
     await gone.restore("legal winner thank year wave sausage worth useful legal winner thank yellow", PW);

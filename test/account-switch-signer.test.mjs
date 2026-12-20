@@ -61,7 +61,7 @@ function mkStub({ coinsByAddr, served, offer, parkFirstTip = false }) {
 
 // Two accounts, coins for both (so a pre-fix wrong-signer build SUCCEEDS and the mutation is vivid:
 // the fill submits from B instead of refusing).
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 const { addr: A } = await w.importKey(generate().privkey, "super-secret-pw");
 // F2-legacy: the legacy/dApp CSD lane now binds the payment recipient to the merkle-proven offer author. This
 // test's offer is honest (payto 0xce, seller 0xcd), so inject the proven author so the bind passes and the flow

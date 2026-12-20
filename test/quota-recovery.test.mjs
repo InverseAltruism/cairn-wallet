@@ -45,7 +45,7 @@ const throwOnEverySet = (seed) => { const m = new Map(Object.entries(seed || {})
 
 // establish a real wallet and its TRUE secrets on a roomy store
 const roomy = quotaStore(10_000_000);
-const w0 = new Wallet(roomy.store, memoryStore());
+const w0 = new Wallet({ local: roomy.store, session: memoryStore() });
 // A wallet of words whose account has an old key to export: a wallet made by Create has new-form accounts only.
 const { addr } = await w0.restore("legal winner thank year wave sausage worth useful legal winner thank yellow", PW);
 const MNEMONIC = await w0.exportMnemonic(PW);
@@ -54,7 +54,7 @@ const PRIV = await w0.exportKey(PW);
 console.log("quota-recovery:");
 console.log(" Case A — every local write throws (wedged storage), wallet LOCKED:");
 {
-  const w = new Wallet(throwOnEverySet(roomy.dump()), memoryStore()); // fresh instance = locked
+  const w = new Wallet({ local: throwOnEverySet(roomy.dump()), session: memoryStore() }); // fresh instance = locked
   check("exportMnemonic returns the real seed when every write throws", (await safe(w.exportMnemonic(PW))) === MNEMONIC);
   check("exportKey returns the real private key when every write throws", (await safe(w.exportKey(PW))) === PRIV);
   const u = await safe(w.unlock(PW)); // unlock re-seals (a write) so it MAY be blocked here; recovery above is what matters
@@ -69,7 +69,7 @@ console.log(" Case B — realistic quota AT the cap, wallet LOCKED then unlocked
   let cliff = false; try { await qs.store.set("spvHeaderChain2", "x".repeat(5_000)); } catch { cliff = true; }
   check("the store enforces the cap: a further growing write is rejected", cliff);
 
-  const w = new Wallet(qs.store, memoryStore()); // locked, pointed at the full store
+  const w = new Wallet({ local: qs.store, session: memoryStore() }); // locked, pointed at the full store
   check("LOCKED + FULL: exportMnemonic returns the real seed", (await safe(w.exportMnemonic(PW))) === MNEMONIC);
   check("LOCKED + FULL: exportKey returns the real private key", (await safe(w.exportKey(PW))) === PRIV);
 
@@ -79,7 +79,7 @@ console.log(" Case B — realistic quota AT the cap, wallet LOCKED then unlocked
 
   let addThrew = false; try { await w.addAccount("second"); } catch { addThrew = true; }
   check("adding a NEW account at the cap fails (growing write rejected)", addThrew);
-  const w2 = new Wallet(qs.store, memoryStore()); // reopen = read the persisted vault
+  const w2 = new Wallet({ local: qs.store, session: memoryStore() }); // reopen = read the persisted vault
   check("the seed is INTACT after that failed add", (await safe(w2.exportMnemonic(PW))) === MNEMONIC);
   check("the original private key is INTACT after that failed add", (await safe(w2.exportKey(PW))) === PRIV);
 }

@@ -160,7 +160,7 @@ const HIGH = 999_999_999;
   check(`(4) a worker kill during the outage keeps the clocks: the notice still comes at 10 blocks (${clocks(await k.row())})`, (await k.row()).stuck === true);
   // lock and reset drop the record, through the wallet's own session store
   const session = memoryStore();
-  const wl = new Wallet(memoryStore(), session);
+  const wl = new Wallet({ local: memoryStore(), session: session });
   await wl.create("history-clocks-pw");
   await session.set(OTHER_CLOCKS_KEY, { [ADDR]: { [TX]: { sub: 6_000 } } });
   await wl.lock();
@@ -228,7 +228,7 @@ const HIGH = 999_999_999;
   setUserHost(null);
   // the popup's call through the wallet: a host handed over as a user's server is one, whatever else it says
   const store = memoryStore();
-  const wl = new Wallet(store);
+  const wl = new Wallet({ local: store });
   const { addr } = await wl.create("history-clocks-pw2");
   await store.set("txHistory:" + addr, [{ ...mergeRow, ts: Date.now() }]);
   nextMinute(); hosts = { main: host(), backup: host() }; reads = {};
@@ -257,7 +257,7 @@ const HIGH = 999_999_999;
   // read 2 is the pass's own read of the record, before the writer; read 3 is the writer's, after its check
   for (const [how, at] of [["lock", 2], ["reset", 2], ["lock", 3]]) {
     const g = gated(at), local = memoryStore();
-    const wl = new Wallet(local, g.store);
+    const wl = new Wallet({ local: local, session: g.store });
     const { addr } = await wl.create("history-clocks-pw7");
     await local.set("txHistory:" + addr, [{ type: "send", txid: TX, ts: Date.now(), maybe: true, inputs: [] }]);
     nextMinute(); hosts = { main: host({ up: false }), backup: host({ tip: 6_000 }) }; reads = {};
@@ -272,7 +272,7 @@ const HIGH = 999_999_999;
     const left = await g.store.get(OTHER_CLOCKS_KEY);
     check(`(7) ${how === "lock" ? "lock and unlock" : how} during a pass (held at the record's read ${at}: ${g.reads() >= at}): the pass writes nothing back (${JSON.stringify(left)})`, g.reads() >= at && left === null);
     if (how === "reset") {
-      const again = new Wallet(local, g.store);
+      const again = new Wallet({ local: local, session: g.store });
       await again.create("history-clocks-pw7b");
       check(`(7) a wallet created after the reset finds no record (${JSON.stringify(await g.store.get(OTHER_CLOCKS_KEY))})`, (await g.store.get(OTHER_CLOCKS_KEY)) === null);
     }
@@ -351,7 +351,7 @@ const HIGH = 999_999_999;
   check(`(9) over a long outage the record never holds more entries than open rows (entries/open per block: ${sizes.join(" ")})`, sizes.every((x) => { const [n, o] = x.split("/").map(Number); return n <= o; }) && sizes[0] === "6/6");
   // an account removed: its entry goes; the other account's stays
   const session = memoryStore();
-  const wl = new Wallet(memoryStore(), session);
+  const wl = new Wallet({ local: memoryStore(), session: session });
   const { addr: a0 } = await wl.create("history-clocks-pw9");
   const { addr: a1 } = await wl.addAccount("second");
   await session.set(OTHER_CLOCKS_KEY, { [a0]: { [TX]: { sub: 6_000 } }, [a1]: { [TX]: { sub: 6_000 } } });

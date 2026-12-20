@@ -44,7 +44,7 @@ const origFetch = globalThis.fetch;
     if (u.includes("/tx/submit")) { const fee = 9e8 - JSON.parse(init.body).tx.outputs.reduce((n, o) => n + o.value, 0); if (fee < price || code !== "node_price") return json({ ok: false, code, err: "refused" }); fees.push(fee); return json({ ok: true, txid: "0x" + "aa".repeat(32) }); }
     return s.fetch(url, init);
   };
-  const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: 40_000 } }); w.nameSpvForTest = { heldTip: () => null }; w.keyBinding = () => null;
+  const w = new Wallet({ local: memoryStore() }); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: 40_000 } }); w.nameSpvForTest = { heldTip: () => null }; w.keyBinding = () => null;
   await w.restore(PHRASE, "super-secret-pw");
   const no = await w.send(RCPT, 1e8, 1_000_000), rows = (await w.history()).length, yes = await w.send(RCPT, 1e8, no.askedFee);
   check(`(3) refused for its price (${no.reason}): they ask ${no.askedFee}; nothing in the history; sent with that fee (${fees[0]})`, no.ok === false && no.askedFee === 2_000_000 && rows === 0 && yes.ok === true && fees.every((f) => f === 2_000_000) && (await w.history())[0].fee === 2_000_000);

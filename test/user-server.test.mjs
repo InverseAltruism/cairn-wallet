@@ -162,7 +162,7 @@ const defaultsDown = () => { hosts[A1.origin] = down; hosts[A2.origin] = down; }
 async function freshWallet(stored = {}) {
   const s = memoryStore();
   for (const [k, v] of Object.entries(stored)) await s.set(k, v);
-  const w = new Wallet(s);
+  const w = new Wallet({ local: s });
   await w.init();
   return { w, s };
 }
@@ -242,11 +242,11 @@ const OPEN = { origin: U, layout: "cairn", provides: ["rpc", "headers", "names"]
     await a.create(PW);
     await a.setServer(OPEN);
     for (const k of ["vault", "wallets", "active", "addr", "txHistory", "sealedClaims", "pendingContent"]) await rs.del(k);
-    const other = memoryStore(), b = new Wallet(other);
+    const other = memoryStore(), b = new Wallet({ local: other });
     await b.init(); await b.create("another password entirely");
     await rs.set("vault", await other.get("vault"));
     setUserHost(null);
-    const fwd = new Wallet(rs);
+    const fwd = new Wallet({ local: rs });
     await fwd.init();
     check(`(3) after a rollback, a reset there and a new wallet, the update forward has no server (${JSON.stringify((await fwd.status()).server)}, ${hostList().length} hosts, stored ${JSON.stringify(await rs.get(USER_SERVER_KEY))})`, (await fwd.status()).server === null && hostList().length === DEFAULT_HOSTS.length && (await rs.get(USER_SERVER_KEY)) == null);
   }

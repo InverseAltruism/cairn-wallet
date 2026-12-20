@@ -117,7 +117,7 @@ console.log("the confirm-time hint-set skip over the store (plan 3.5, names.ts r
 
 // The wallet with its production name sources and RPC; the light client is the live store source over the fixture.
 async function walletOn(store) {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   w.nameSpvForTest = await liveSpvSource({ ...opts(store), rpcBase: "https://cairn-substrate.com/api/rpc", headersBase: API });
   return w;
 }

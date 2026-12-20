@@ -5,6 +5,7 @@
 import { Wallet, AUTO_LOCK_MS } from "./core/wallet.js";
 import { POPUP_READS, runPopupMethod, type PopupContext, type PopupHost } from "./popup-methods.js";
 import { chromeStore, chromeSessionStore } from "./core/storage.js";
+import { strictStore } from "./core/strictstore.js";
 import { PortRegistry } from "./core/events.js";
 import { APPROVE_REARM, APPROVE_WINDOW } from "./approve-window.js";
 import { fillTargetOf } from "./core/fillpreflight.js";
@@ -21,7 +22,7 @@ try { (chrome as any).storage?.session?.setAccessLevel?.({ accessLevel: "TRUSTED
 // storage.local holds the vault ciphertext and the header snapshot; content scripts can reach it by default, and
 // content.ts never uses chrome.storage, so restrict it to extension pages and this worker.
 try { (chrome as any).storage?.local?.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" }); } catch { /* older runtime */ }
-const wallet = new Wallet(chromeStore(), chromeSessionStore());
+const wallet = new Wallet({ local: chromeStore(), session: chromeSessionStore(), strict: strictStore() });
 // Test-only wallet handle: the E2E boundary suite (extension-boundary.ts) injects the documented Wallet test
 // seams (fillSpvIoForTest / provenPaytoForTest) through this. Guarded by a global the harness sets BEFORE
 // importing this module; the packaged extension never sets __CAIRN_TEST__, so the handle is never exposed in

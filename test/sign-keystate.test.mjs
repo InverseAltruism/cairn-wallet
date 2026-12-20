@@ -78,7 +78,7 @@ async function walletAt({ tip, key, k = () => K, hold = () => null, index, index
     return s.fetch(url, init);
   };
   const store = memoryStore();
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   w.forkRules = new ForkRules(store, { release: { h: H, k: K } });
   w.nameSpvForTest = { heldTip: () => null };
   const { addr } = await w.restore(PHRASE, "super-secret-pw");

@@ -10,7 +10,7 @@ import { checker } from "./helpers/check.mjs";
 globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 const { check, done } = checker("account labels are capped where they are stored:");
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 const { addr: A } = await w.create("super-secret-pw");
 const long = "word ".repeat(400);
 const labelOf = (addr) => w.accounts().find((a) => a.addr === addr)?.label;

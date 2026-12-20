@@ -150,7 +150,7 @@ try {
   }
   // (7)
   {
-    const local = memoryStore(), session = memoryStore(), { w: first, main, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet(local, session)) });
+    const local = memoryStore(), session = memoryStore(), { w: first, main, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet({ local: local, session: session })) });
     let w = first;
     const { digest, words } = await w.upgradeWords(); await w.checkWords(digest, words);
     const run = await clickOf(w, digest, [main, bought, shop]), r1 = await w.upgradeAccount(main, run);
@@ -159,7 +159,7 @@ try {
     check(`(7) a restart in a run: the first worker sends Main (${r1.ok ? "sent" : r1.code}), the next one the click's other two (${r2.ok ? "sent" : r2.code}, ${r3.ok ? "sent" : r3.code})`, r1.ok === true && r2.ok === true && r3.ok === true && sent().length === 3);
   }
   {
-    const local = memoryStore(), session = memoryStore(), { w: first, st, main, sent } = await world(PHRASE, { pw: PW, wallet: useMadeKeys(new Wallet(local, session)) });
+    const local = memoryStore(), session = memoryStore(), { w: first, st, main, sent } = await world(PHRASE, { pw: PW, wallet: useMadeKeys(new Wallet({ local: local, session: session })) });
     const served = globalThis.fetch, asked = []; let down = false, w = first;
     globalThis.fetch = (url, init) => { asked.push(String(url).toLowerCase()); return down && String(url).includes("/tx/submit") ? Promise.resolve(new Response("{}", { status: 503 })) : served(url, init); };
     const call = async (m, ...a) => (await w[m](...a)) ?? null, open = async () => { const f = new UpgradeFlow(call, () => undefined); await f.start(); if (f.s.step === "locked") await f.unlock(PW); return f; };
@@ -184,7 +184,7 @@ try {
     globalThis.fetch = served;
   }
   {
-    const local = memoryStore(), session = memoryStore(), { w: first, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet(local, session)) });
+    const local = memoryStore(), session = memoryStore(), { w: first, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet({ local: local, session: session })) });
     const { digest, words } = await first.upgradeWords(); await first.checkWords(digest, words);
     const stale = await clickOf(first, digest, [bought, shop]), one = await first.upgradeAccount(bought, await clickOf(first, digest, [bought])), refused = await first.upgradeAccount(bought, stale);
     const next = useMadeKeys(await restarted(local, session, st)), later = await next.upgradeAccount(shop, stale);

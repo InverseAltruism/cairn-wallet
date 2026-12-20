@@ -41,7 +41,7 @@ function mkFetch(coins, onSubmit) {
 console.log("(1) an idle lock between the commit broadcast and the seal write keeps the reveal preimage");
 {
   const st = memoryStore();
-  const w = new Wallet(st);
+  const w = new Wallet({ local: st });
   const { addr } = await w.importKey(generate().privkey, PW);
   let lockNow = true;
   const registered = mkFetch([mkCoin(51_00000000)], async () => { if (lockNow) await w.lock(); });
@@ -69,7 +69,7 @@ console.log("(1) an idle lock between the commit broadcast and the seal write ke
 console.log("(2) the history row of the same commit also survives (and is written on unlock)");
 {
   const st = memoryStore();
-  const w = new Wallet(st);
+  const w = new Wallet({ local: st });
   const { addr } = await w.importKey(generate().privkey, PW);
   mkFetch([mkCoin(52_00000000)], async () => { await w.lock(); });
   const r = await w.sealClaim({ claim: "second" });
@@ -84,7 +84,7 @@ console.log("(2) the history row of the same commit also survives (and is writte
 console.log("(3) paired: an unlocked commit seals and persists as before");
 {
   const st = memoryStore();
-  const w = new Wallet(st);
+  const w = new Wallet({ local: st });
   const { addr } = await w.importKey(generate().privkey, PW);
   const registered = mkFetch([mkCoin(53_00000000)]);
   const r = await w.sealClaim({ claim: "honest claim" });
@@ -105,7 +105,7 @@ console.log("(3) paired: an unlocked commit seals and persists as before");
 console.log("(4) a reset in the same window drops the record");
 {
   const st = memoryStore();
-  const w = new Wallet(st);
+  const w = new Wallet({ local: st });
   const { addr } = await w.importKey(generate().privkey, PW);
   let resetP = null;
   mkFetch([mkCoin(54_00000000)], async () => { resetP = w.reset(); });

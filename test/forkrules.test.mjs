@@ -107,7 +107,7 @@ const reader = (store, by, hosts = [A1, A2, B], release = null) => {
 const NAMED = { h: 180_000, k: 175_000 };
 // A wallet of a release that names no pair: its H and K come from the machines, which is what these parts are about.
 const walletOf = (local, session) => {
-  const w = session === undefined ? new Wallet(local) : new Wallet(local, session);
+  const w = session === undefined ? new Wallet({ local: local }) : new Wallet({ local: local, session: session });
   w.forkRules = new ForkRules(local, { release: null });
   return w;
 };

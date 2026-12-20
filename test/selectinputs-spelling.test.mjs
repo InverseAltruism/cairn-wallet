@@ -44,7 +44,7 @@ function mkStub(list, served) {
   return { fetch, stats };
 }
 const inputsOf = (sub) => (sub?.tx?.inputs ?? []).map((i) => hexOf(i.prevout.txid).toLowerCase());
-const wallet = async () => { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw"); return w; };
+const wallet = async () => { const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, "super-secret-pw"); return w; };
 
 const origFetch = globalThis.fetch;
 try {

@@ -109,7 +109,7 @@ const said = (r) => (r.ok ? "sent" : r.code);
 // A1 holding a pending spend of `p`: its list leaves `p` out, its mined set keeps it (node.ts othersMayServe says no).
 const pendingA1 = (free, opts = {}) => { const p = coin(); return { p, a1: nodeOf(free, { mined: [p, ...free], all: [p, ...free], ...opts }) }; };
 
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 const { addr } = await w.importKey(generate().privkey, "spend-source-pw");
 try {
   // The base's own retry serves these: the same requests, in the same order, as before.

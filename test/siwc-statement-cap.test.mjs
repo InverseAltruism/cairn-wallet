@@ -18,7 +18,7 @@ import { generate } from "../src/core/account.js";
 
 const ORIGIN = "https://casino.example";
 const NONCE = "abc123def456";
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.importKey(generate().privkey, "correct horse battery staple");
 
 console.log("(1) a statement over 256 characters is refused");

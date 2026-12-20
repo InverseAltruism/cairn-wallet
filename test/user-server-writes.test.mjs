@@ -50,13 +50,13 @@ function heldStore() {
 }
 async function walletOn(h) {
   setUserHost(null);
-  const w = new Wallet(h.store);
+  const w = new Wallet({ local: h.store });
   await w.init();
   return w;
 }
 const PW = "correct horse battery staple";
 const OPEN = (origin = U) => ({ origin, layout: "cairn", provides: ["rpc", "headers", "names"] });
-async function restartOn(h) { setUserHost(null); const w = new Wallet(h.raw); await w.init(); return { server: (await w.status()).server, hosts: hostList().map((x) => x.origin) }; }
+async function restartOn(h) { setUserHost(null); const w = new Wallet({ local: h.raw }); await w.init(); return { server: (await w.status()).server, hosts: hostList().map((x) => x.origin) }; }
 // (0) the honest path: one save, its write held, then one removal; each as asked, in memory, stored and after a restart.
 {
   const h = heldStore();

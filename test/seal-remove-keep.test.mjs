@@ -35,7 +35,7 @@ const sealKey = (a) => "sealedClaims:" + a;
 
 // 1. An HD account with one revealed and one unrevealed claim: removal drops the revealed one and keeps the other.
 const store = memoryStore();
-const w = new Wallet(store);
+const w = new Wallet({ local: store });
 const a1 = (await w.restore(WORDS, PW)).addr;
 const a2 = (await w.addAccount()).addr;
 const a2key = await w.exportKey(PW);
@@ -71,7 +71,7 @@ check("3. honest path: removing an account with no seals stores no list for it",
 const ps = memoryStore();
 let failSeals = false;
 const pstore = { ...ps, async set(k, v) { if (failSeals && k.startsWith("sealedClaims:")) throw new Error("quota"); return ps.set(k, v); } };
-const pw = new Wallet(pstore);
+const pw = new Wallet({ local: pstore });
 const b1 = (await pw.restore(WORDS, PW)).addr;
 const b2 = (await pw.addAccount()).addr;
 failSeals = true;
@@ -88,7 +88,7 @@ check(`4. the parked record is in the kept list after removal (${pl.length})`, p
 {
   const os = memoryStore(), order = [];
   const ostore = { ...os, async set(k, v) { order.push(k); return os.set(k, v); } };
-  const ow = new Wallet(ostore);
+  const ow = new Wallet({ local: ostore });
   const c1 = (await ow.restore(WORDS, PW)).addr;
   const c2 = (await ow.addAccount()).addr;
   await ow.sealClaim({ claim: "ordered" });
@@ -114,7 +114,7 @@ check("5. honest path: after reset no sealed-claim list is left for any address"
   const ps = memoryStore();
   let failSeals = false;
   const fstore = { ...ps, async set(k, v) { if (failSeals && k.startsWith("sealedClaims:")) throw new Error("quota"); return ps.set(k, v); } };
-  const fw = new Wallet(fstore);
+  const fw = new Wallet({ local: fstore });
   const b1 = (await fw.restore(WORDS, PW)).addr;
   const b2 = (await fw.addAccount()).addr;
   await fstore.set("txHistory:" + b2, [{ txid: "0x" + "aa".repeat(32), ts: 1, type: "send" }]);
@@ -136,7 +136,7 @@ check("5. honest path: after reset no sealed-claim list is left for any address"
 // 7. Removals run one at a time: two removals at once on a two-account wallet remove one account and refuse the other at
 // the last-account floor (RED-FIRST: call removeAccountNow directly and both pass the floor, leaving no account).
 {
-  const tw = new Wallet(memoryStore());
+  const tw = new Wallet({ local: memoryStore() });
   const c1 = (await tw.restore(WORDS, PW)).addr;
   const c2 = (await tw.addAccount()).addr;
   const [r1, r2] = await Promise.allSettled([tw.removeAccount(c2), tw.removeAccount(c1)]);

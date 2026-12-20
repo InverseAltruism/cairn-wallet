@@ -31,7 +31,7 @@ const T = TREASURY_ADDR.toLowerCase();
 const S = "0x" + "5e".repeat(20);
 const W = 100_000_000n, MIN = 10_000_000n, GIVE = 100n;
 
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 const { addr } = await w.importKey(generate().privkey, "taker-partial-pw-123");
 const A = String(addr).toLowerCase();
 const h0 = V29_HEIGHT + 30_000;

@@ -172,7 +172,7 @@ const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("
   check("(4) its secrets are gone from both copies, and another account is open", docs.every((d) => !d.includes(SECRET) && !d.includes("cd".repeat(32))) && names(w3) === "Account 1,Third" && w3.accounts().some((a) => a.addr === w3.addr()));
 }
 {
-  const { Wallet } = await import("../src/core/wallet.ts"), store = memoryStore(), w = new Wallet(store);
+  const { Wallet } = await import("../src/core/wallet.ts"), store = memoryStore(), w = new Wallet({ local: store });
   await w.create(PW); await w.vault.addNewKey(NEW, SECRET, "Cold");
   const st = await w.status(), kept = await store.get(WALLET_KEYS_KEY);
   check(`(4) the wallet's status names it, open and marked (${st.accounts.map((a) => a.label).join(", ")})`, st.addr === NEW && st.active === 1 && st.accounts[1].holds.old === null && kept !== null);
@@ -305,7 +305,7 @@ const said = (p) => p.then(() => "done", (e) => e.message), secretsOf = (v, a) =
   check("(7) a store that takes the write and gives no answer to the read back is left out", (await said(w.addNewKey(NEW, SECRET, "Cold"))) === "done" && w.keysProblem === "unread" && (await said(w.renameAccount(NEW, "Colder"))) === "done");
   // the order of a reset, and a wallet made after one whose copies could not be read
   const { Wallet } = await import("../src/core/wallet.ts"), st = memoryStore(), order = [], del = st.del; st.del = async (k) => { order.push(k); return del(k); };
-  const z = new Wallet(st); await z.create(PW); await z.reset();
+  const z = new Wallet({ local: st }); await z.create(PW); await z.reset();
   check("(7) a reset deletes the vault before the document", order.indexOf("vault") >= 0 && order.indexOf("vault") < order.indexOf(WALLET_KEYS_KEY));
   const f = vaultOn(memoryStore(), null, memoryStore()); f.copies.unread.set(f.copies.places[0], "newer"); await f.create(PW);
   check("(7) a new wallet knows nothing of what was wrong with the copies before it", f.keysProblem === null && (await said(f.renameAccount(f.addr(), "One"))) === "done");

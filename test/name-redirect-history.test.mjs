@@ -66,7 +66,7 @@ for (const bad of ["visit evil.example", "<b>alice</b>", "a".repeat(40), 7, { na
 
 console.log("3. the token send keeps it too");
 {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.restore(WORDS, "correct horse battery staple");
   const t = await w.cairnxTransfer({ ticker: "TKN", amount: "5", to: TO, decimals: 0, name: "bob" });
   const row = (await w.history())[0];
@@ -75,10 +75,10 @@ console.log("3. the token send keeps it too");
 
 console.log("4. the transaction is unchanged");
 {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   const mnemonic = WORDS;
   await w.restore(mnemonic, "correct horse battery staple");
-  const w2 = new Wallet(memoryStore());
+  const w2 = new Wallet({ local: memoryStore() });
   await w2.restore(mnemonic, "correct horse battery staple");
   submits.length = 0;
   await w.send(TO, 2e8, 1e6, undefined, "alice");

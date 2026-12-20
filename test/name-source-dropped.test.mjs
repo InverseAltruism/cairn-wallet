@@ -91,7 +91,7 @@ const sources = [{ label: "primary", base: PRIMARY }, { label: "clarvis", base: 
 
 /** A wallet whose header sources are the real liveSpvSource on one store held to H; `built` lists their hosts. */
 async function walletOn(st = chain.storeTo(H), { create = false } = {}) {
-  const w = new C.Wallet(C.memoryStore(), C.memoryStore());
+  const w = new C.Wallet({ local: C.memoryStore(), session: C.memoryStore() });
   const built = [], srcs = [];
   w.spvBuildForTest = async (o) => {
     built.push(o.headersBase);

@@ -78,7 +78,7 @@ const outputsFor = (offer) => requiredFillOutputs(offer, 5_000_000n).map(({ to, 
 
 async function freshWallet(pw, { floor = 0, expiresEpoch = 9e15, taker = false, height = 47_000 } = {}) {
   const st = memoryStore();
-  const w = new Wallet(st);
+  const w = new Wallet({ local: st });
   const { addr } = await w.importKey(generate().privkey, pw);
   if (floor > 0) await st.set("spvNodeTipFloor", floor);
   w.provenPaytoForTest = () => ({ payto: PAYTO, seller: SELLER, expiresEpoch, height, terms: { ...provenTerms, height, taker: taker ? String(addr).toLowerCase() : undefined } });
@@ -133,7 +133,7 @@ for (const tip of [50_000, SPV_NEWEST + 5_000]) {
     check(`exempt: taker-bound CSD fill at served tip ${fmt(tip)} is signed (${r?.error ?? "ok"})`, r?.ok === true && s.submits.length === 1);
   }
   {
-    const st = memoryStore(); const w = new Wallet(st); await w.importKey(generate().privkey, `pw-token-${tip}-12345`);
+    const st = memoryStore(); const w = new Wallet({ local: st }); await w.importKey(generate().privkey, `pw-token-${tip}-12345`);
     const offer = { id: OID, seller: SELLER, give: { ticker: "TKN", amount: "5" }, want: { ticker: "PAY", amount: "7" }, status: "open", expiresEpoch: 9e15, height: 47_000, feeBps: 150 };
     w.provenPaytoForTest = () => ({ payto: PAYTO, seller: SELLER, expiresEpoch: 9e15, height: 47_000, terms: { height: 47_000, feeBps: 150, value: undefined, taker: undefined, bid: undefined, giveTicker: "TKN", giveAmount: "5", giveName: undefined, wantType: "token", wantTicker: "PAY", wantAmount: "7" }, wantTicker: "PAY", wantAmount: "7" });
     const s = mkStub({ offer, tip });

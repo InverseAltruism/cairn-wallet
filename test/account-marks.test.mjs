@@ -48,7 +48,7 @@ try {
     return stub([], H + 9).fetch(url, init);
   };
   for (const [tip, want] of [[H + 9, "old"], [H - 10, null]]) {
-    const w = new Wallet(memoryStore());
+    const w = new Wallet({ local: memoryStore() });
     w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => tip };
     await w.restore(PHRASE, "pw-marks-1");
     const read = (await w.upgradeState(me, true)).state, marks = await w.accountMarks();

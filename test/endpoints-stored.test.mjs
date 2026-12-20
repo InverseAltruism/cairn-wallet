@@ -24,7 +24,7 @@ globalThis.fetch = async (u) => { sent.push(String(u)); return new Response("{}"
 async function walletWith(stored) {
   const s = memoryStore();
   for (const [k, v] of Object.entries(stored)) await s.set(k, v);
-  const w = new Wallet(s);
+  const w = new Wallet({ local: s });
   await w.init();
   return { w, s };
 }
@@ -91,7 +91,7 @@ async function readsOf(w) {
   const a = await refusal(() => w.setApi(SAVED)), t = await refusal(() => w.setTradeApi(SAVED + "/trade/api"));
   check(`(4) with a server saved, its origin is refused as the API and the trade API (${a}; ${t})`, a === "API " + API_LOCAL_ERR && t === "trade API " + API_LOCAL_ERR);
   await s.set("api", SAVED); await s.set("tradeApi", SAVED + "/trade/api");
-  const again = new Wallet(s);
+  const again = new Wallet({ local: s });
   await again.init();
   const st = await again.status();
   const origins = await readsOf(again);

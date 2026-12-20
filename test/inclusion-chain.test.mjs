@@ -100,7 +100,7 @@ function mkChain(coins) {
 async function mkWallet(chain, rpc) {
   globalThis.fetch = chain.fetch;
   const store = memoryStore();
-  const w = new Wallet(store);
+  const w = new Wallet({ local: store });
   const { addr } = await w.importKey(generate().privkey, "inclusion-pw");
   if (rpc) await w.setRpc(rpc);
   const rows = async () => (await store.get("txHistory:" + addr)) || [];

@@ -58,7 +58,7 @@ async function rig(net = {}) {
     if (u.pathname.includes("/explorer/api/address/")) return net.useDown ? json({}, 503) : json({ address: addr, chain_stats: { tx_count: (net.used ?? []).includes(addr) ? 2 : 0 } });
     return s.fetch(url, init);
   };
-  const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
+  const w = new Wallet({ local: memoryStore() }); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
   await w.restore(W24, PW);
   const stored = () => JSON.stringify([w.vault.keys.secrets, w.accounts().map((x) => x.addr)]);
   const enter = async (text, more) => { const before = stored(), r = await w.enter(text, more); return { ...r.entered, same: before === stored() }; };

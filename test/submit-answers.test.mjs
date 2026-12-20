@@ -22,7 +22,7 @@ const COIN = mkCoin(5e8);
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 async function sendWith(submit) {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.importKey(generate().privkey, "super-secret-pw");
   globalThis.fetch = async (url) => {
     const u = String(url);

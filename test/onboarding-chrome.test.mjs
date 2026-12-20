@@ -164,7 +164,7 @@ try {
     check("(5) honest: no copy of an earlier wallet, no line", !(await visible(none.page, "earlier")));
     await none.ctx.close();
     const strict = strictStore(fakeIdbFactory()), OWN = "0x" + "4c".repeat(32), own = fromPriv(OWN).addr.toLowerCase(), COLD = "0x" + "c0".repeat(20);
-    const first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store); useMadeKeys(first);
+    const first = new Wallet({ local: memoryStore() }); first.vault.copies = new KeyCopies(strict, first.vault.store); useMadeKeys(first);
     await first.restore(P12, OLD_PW); await first.importAccount(OWN, "Own"); await first.vault.addNewKey(COLD, "ab".repeat(48), "Cold");
     const { digest, words } = await first.upgradeWords(); await first.checkWords(digest, words);
     const LATER = fromPriv("0x" + "4e".repeat(32)).addr.toLowerCase(); await first.importAccount("0x" + "4e".repeat(32), "Later");
@@ -188,7 +188,7 @@ try {
   }
   {
     // a copy written before any upgrade: its words typed in at a restore, no confirmed words, no account named as lost
-    const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
+    const strict = strictStore(fakeIdbFactory()), first = new Wallet({ local: memoryStore() }); first.vault.copies = new KeyCopies(strict, first.vault.store);
     await first.restore(P12, OLD_PW); await first.importAccount("0x" + "4d".repeat(32), "Own"); await first.vault.addNewKey("0x" + "c1".repeat(20), "ab".repeat(48), "Cold");
     const { page, ctx } = await fresh({ used: new Set([num(0)]) }, strict);
     await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
@@ -209,7 +209,7 @@ try {
     else {
       const s037 = old.memoryStore(), made = await new old.Wallet(s037, null).create(OLD_PW), local = memoryStore();
       for (const k of ["vault", "wallets", "active"]) { const v = await s037.get(k); if (v != null) await local.set(k, v); }
-      const strict = strictStore(fakeIdbFactory()), first = new Wallet(local); first.vault.copies = new KeyCopies(strict, first.vault.store);
+      const strict = strictStore(fakeIdbFactory()), first = new Wallet({ local: local }); first.vault.copies = new KeyCopies(strict, first.vault.store);
       await first.unlock(OLD_PW); await first.vault.addNewKey("0x" + "c2".repeat(20), "ab".repeat(48), "Cold");
       const { page, ctx } = await fresh({ used: new Set([made.addr.toLowerCase()]) }, strict);
       await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
@@ -223,7 +223,7 @@ try {
   }
   {
     // the same copy once the earlier wallet's search had finished: its accounts were in the vault that is gone
-    const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
+    const strict = strictStore(fakeIdbFactory()), first = new Wallet({ local: memoryStore() }); first.vault.copies = new KeyCopies(strict, first.vault.store);
     await first.restore(P12, OLD_PW); first.searches.stop(); await first.searches.settled(); await first.vault.searched(digestOf(P12));
     const { page, ctx } = await fresh({ used: new Set([num(0), num(1)]) }, strict);
     await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
@@ -241,7 +241,7 @@ try {
   {
     // 12 typed words (accounts 2 and 3 used, the search finished), then the upgrade's words step, which makes 24 words
     // that were never entered back; the storage lost; [Bring it back].
-    const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
+    const strict = strictStore(fakeIdbFactory()), first = new Wallet({ local: memoryStore() }); first.vault.copies = new KeyCopies(strict, first.vault.store);
     await first.restore(P12, OLD_PW); first.searches.stop(); await first.searches.settled(); await first.vault.searched(digestOf(P12));
     const up = await first.upgradeWords();
     const { page, ctx } = await fresh({ used: new Set([num(1), num(2)]) }, strict);

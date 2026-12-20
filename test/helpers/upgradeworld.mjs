@@ -37,7 +37,7 @@ export async function world(phrase = PHRASE, { pw, lock = true, wallet, create =
     if (u.pathname.includes("/tx/submit")) paid.set(init.body, feeOf(JSON.parse(init.body))); // each submit goes to both servers
     return s.fetch(url, init);
   };
-  const store = memoryStore(), w = wallet ?? new Wallet(store);
+  const store = memoryStore(), w = wallet ?? new Wallet({ local: store });
   onWorld(w, st, store);
   const made = create ? await w.create(pw) : null, first = made ? made.addr.toLowerCase() : main;
   if (!made) { await w.restore(phrase, pw); await w.searches.settled(); }
@@ -51,7 +51,7 @@ export async function world(phrase = PHRASE, { pw, lock = true, wallet, create =
 function onWorld(w, st, store) { w.forkRules = new ForkRules(store, { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = w.provenRecord = async () => true; return w; }
 /** A worker Chrome started again on the stores of one it stopped (chrome.storage.local and .session): its Wallet, unlocked
  *  from the session as the background's start unlocks it. */
-export async function restarted(local, session, st) { const w = onWorld(new Wallet(local, session), st, local); await w.init(); return w; }
+export async function restarted(local, session, st) { const w = onWorld(new Wallet({ local: local, session: session }), st, local); await w.init(); return w; }
 /** A click as the upgrade's page makes it (upgrade-flow.ts toSum, runAll): the name of the sum the worker made and the
  *  page showed, which every record of the run sends. */
 export const clickOf = async (w, digest, addrs, fee = UPGRADE_FEE) => (await w.upgradeFees(digest, addrs, fee)).click;

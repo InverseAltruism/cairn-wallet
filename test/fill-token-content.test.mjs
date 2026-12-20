@@ -50,7 +50,7 @@ function mkStub({ offerReply }) {
   return stats;
 }
 
-async function freshWallet(pw, proven = TRUE_PROVEN) { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, pw); w.provenPaytoForTest = proven; return w; }
+async function freshWallet(pw, proven = TRUE_PROVEN) { const w = new Wallet({ local: memoryStore() }); await w.importKey(generate().privkey, pw); w.provenPaytoForTest = proven; return w; }
 // Fill a served token offer; the merkle-proven terms are always the HONEST ones (TRUE_PROVEN).
 // The quote the approval window would DISPLAY for a served offer (0.2.71: the signer requires it).
 function quoteFor(o) {

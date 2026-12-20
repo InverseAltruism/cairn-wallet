@@ -27,7 +27,7 @@ globalThis.fetch = async (url) => { requests.push(String(url)); return new Respo
 const realNow = Date.now;
 Date.now = () => F.ts + 5 * 60_000;
 
-const w = new Wallet(store, null);
+const w = new Wallet({ local: store, session: null });
 const opened = await w.unlock(F.password).then((r) => r, (e) => ({ error: String(e?.message ?? e) }));
 // An imported account is one whose old key is held as a key, not made from the phrase (accountkind.ts Holding).
 const accounts = w.accounts().map((a) => ({ addr: a.addr, label: a.label, imported: a.holds.old === "key" }));

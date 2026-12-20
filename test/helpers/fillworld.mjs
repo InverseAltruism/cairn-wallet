@@ -104,7 +104,7 @@ export function recordAnswer(w, tipHeight = w.tip, txid = w.fc.id) {
 export const truthful = (w, tipHeight = w.tip) => (_init, u) => (String(u).includes("/cairnx/record/") ? recordAnswer(w, tipHeight) : body(w.truth)());
 
 export async function fill(kind, clarvis, scanMs = 0) {
-  const w0 = new Wallet(memoryStore());
+  const w0 = new Wallet({ local: memoryStore() });
   const { addr } = await w0.importKey(PRIV, "pw-xcheck");
   const w = world(addr.toLowerCase(), kind);
   w0.fillSpvIoForTest = () => w.io(scanMs);

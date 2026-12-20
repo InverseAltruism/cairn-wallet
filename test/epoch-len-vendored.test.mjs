@@ -34,7 +34,7 @@ globalThis.fetch = async (url) => {
   if (String(url).endsWith("/tip")) return { ok: true, status: 200, json: async () => ({ height: TIP }) };
   return { ok: false, status: 404, json: async () => ({}) };
 };
-const w = new Wallet(memoryStore());
+const w = new Wallet({ local: memoryStore() });
 await w.create("correct horse battery staple");
 assert.equal(await w.epoch(), Math.floor(TIP / 30), "epoch() = floor(tip / 30)");
 assert.equal(await w.epoch(), 2181);

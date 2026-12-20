@@ -27,7 +27,7 @@ async function walletOn(values, { next = H + 1, h = H } = {}) {
   const coins = values.map((v, i) => mkCoin(v, i));
   const s = stub(coins, next - 1);
   globalThis.fetch = s.fetch;
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   w.forkRules = new ForkRules(memoryStore(), h === null ? {} : { release: { h, k: 40_000 } });
   w.nameSpvForTest = { heldTip: () => null };
   w.keyBinding = () => null;

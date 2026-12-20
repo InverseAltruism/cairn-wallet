@@ -33,7 +33,7 @@ function lapsedStub() {
 }
 
 async function freshWallet(verifyName) {
-  const w = new Wallet(memoryStore());
+  const w = new Wallet({ local: memoryStore() });
   await w.create("pw-lapse-12345");
   w.verifyName = verifyName;   // instance override: isolate the corroboration wiring from the SPV machinery
   return w;
@@ -141,7 +141,7 @@ console.log("\nNS-2 - proven-lapse gate on the OMITTED served flag:");
 {
   await withWalletMutant("MUTATE_NS2_PROVEN_LAPSE", async (mod) => {
     omittedLapseStub();
-    const w = new mod.Wallet(memoryStore());
+    const w = new mod.Wallet({ local: memoryStore() });
     await w.create("pw-ns2-mut-123");
     w.verifyName = async () => ({ verified: false, lapsed: true, reason: "lease lapsed", scope: "full" });
     const r = await w.resolveName("alice");

@@ -85,7 +85,7 @@ ok("MUT fixture: the detector REDS on the pre-fix raw-persist line", RAW_PERSIST
 // `spvNodeTipFloorRest` (namespv.ts FloorRest), read back as stored.
 {
   const local = memoryStore();
-  const w = new Wallet(local, memoryStore());
+  const w = new Wallet({ local: local, session: memoryStore() });
   let seen = null;
   w.spvBuildForTest = async (o) => { seen = o; return { prepare: async () => ({}) }; };
   w.prewarmSpv();
