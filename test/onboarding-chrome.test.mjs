@@ -14,15 +14,20 @@
 //       search for its words starts. A copy written before any upgrade (no confirmed words, no account named): what it
 //       cannot bring back is said in general, and the search of the words it held starts, also where the earlier wallet's
 //       search had finished: both of its used accounts come back, and the new words' own account, open, has a new key
-//       from the start as after "Create". Honest: a profile with no such copy shows no line.
+//       from the start as after "Create". A copy whose only words made here are an upgrade's never entered back: those
+//       words get the wallet "Create" makes, no old-key account of them is listed, and the page searches the typed
+//       words too before [Continue]. A wallet of 0.3.7 carried over and not upgraded, whose copy a change wrote: new
+//       words, its own account not back, and the page says the copy held no recovery phrase and that the phrase restores
+//       those accounts (SKIP without the v0.3.7 tag); honest: a copy that holds words has no such line. Honest: a profile
+//       with no such copy shows no line.
 //   (6) after "Create": the sentence on a post-quantum key from the start, the key's own note and its new private key
 //       (96 characters, @, the address), the tick box for the words, and who asks
 //       for words; [Continue] takes the words and the key off the page. (4) also: an imported key leaves its fields.
 //   (7) the lock: a refused unlock and an honest one each leave the password field empty; the honest one unlocks.
-// Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
+// Mutations (each red): MUTATE_NO_WORDS_SILENT (no line for a copy that held no words) -> 5; MUTATE_BACK_COUNTS_MADE (the account the bring-back made counted as back) -> 5; MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
 // searchState -> 1; MUTATE_NONE_UNFINISHED (an unfinished search that found nothing says none was used) -> 2;
 // MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; MUTATE_NO_UNFINISHED (no search without confirmed
-// words) -> 5; vault.ts MUTATE_EARLIER_SEARCHED -> 5; MUTATE_EARLIER_NEW_OLD -> 5; MUTATE_CANNOT_WITH_NAMES (the general sentence only without names) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
+// words) -> 5; vault.ts MUTATE_EARLIER_SEARCHED -> 5; MUTATE_EARLIER_NEW_OLD -> 5; MUTATE_PAGE_ONE_SET (the page searches one set only) -> 5; MUTATE_CANNOT_WITH_NAMES (the general sentence only without names) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
 // words and key) -> 6; MUTATE_UNLOCK_KEPT (the password left in the field) -> 7.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // routes the second host itself
@@ -31,6 +36,7 @@ import { launchOrSkip, openWalletPage } from "./helpers/walletpage.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { realWorker } from "./helpers/bgworker.mjs";
 import { fakeIdbFactory } from "./helpers/fakeidb.mjs";
+import { release037 } from "./helpers/release037.mjs";
 import { useMadeKeys, FIXED_WORDS } from "./helpers/upgrade-keys.mjs";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
@@ -190,9 +196,30 @@ try {
     await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
     const back = await textOf(page, "found-back"), s = (await via("searchState")).now;
     check("(5) a copy written before any upgrade: what it cannot bring back is said in general", back.includes(onboardLine("EARLIER_NEW_WORDS")) && back.includes(onboardLine("EARLIER_CANNOT")));
+    check("(5) honest: a copy that holds the words: no line that it held none", !back.includes(onboardLine("EARLIER_NO_WORDS")));
+    check(`(5) the same: the account it brought back is counted, not the new words' account it made (${back.match(/\d+ accounts? (is|are) back\./)?.[0]})`, back.includes(onboardLine("BACK_ONE")));
     const found = await lineUntil(page, onboardLine("FOUND_ONE"));
     check(`(5) and the search of the words it held starts and finds their account (${found})`, s?.digest === digestOf(P12) && found === onboardLine("FOUND_ONE") && (await via("status")).accounts.some((a) => a.addr.toLowerCase() === num(0)));
     await ctx.close();
+  }
+  {
+    // a wallet of 0.3.7 carried over and not upgraded, whose copy a change wrote: the copy knows none of its words
+    const old = await release037();
+    if (!old) console.log("SKIP (5) 0.3.7 carried over: no v0.3.7 tag in this clone (fetch the tags to run it)");
+    else {
+      const s037 = old.memoryStore(), made = await new old.Wallet(s037, null).create(OLD_PW), local = memoryStore();
+      for (const k of ["vault", "wallets", "active"]) { const v = await s037.get(k); if (v != null) await local.set(k, v); }
+      const strict = strictStore(fakeIdbFactory()), first = new Wallet(local); first.vault.copies = new KeyCopies(strict, first.vault.store);
+      await first.unlock(OLD_PW); await first.vault.addNewKey("0x" + "c2".repeat(20), "ab".repeat(48), "Cold");
+      const { page, ctx } = await fresh({ used: new Set([made.addr.toLowerCase()]) }, strict);
+      await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+      await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");
+      await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
+      const back = await textOf(page, "found-back"), listed = (await via("status")).accounts.map((a) => a.addr.toLowerCase());
+      check(`(5) a wallet of 0.3.7, not upgraded, its copy written by a change: new words, its own account not back (${!listed.includes(made.addr.toLowerCase())}), and the page says the copy held no recovery phrase and that the phrase restores them`,
+        !listed.includes(made.addr.toLowerCase()) && back.includes(onboardLine("EARLIER_NEW_WORDS")) && back.includes(onboardLine("EARLIER_NO_WORDS")));
+      await ctx.close();
+    }
   }
   {
     // the same copy once the earlier wallet's search had finished: its accounts were in the vault that is gone
@@ -202,12 +229,35 @@ try {
     await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
     await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");
     await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
-    const found = await lineUntil(page, onboardLine("FOUND_MANY", { n: 2 }));
+    const atOnce = await textOf(page, "found-back"), found = await lineUntil(page, onboardLine("FOUND_MANY", { n: 2 }));
+    check(`(5) only the new words' account there at first: no line counts accounts back (${!/ back\./.test(atOnce)})`, !atOnce.includes(onboardLine("BACK_ONE")) && !/accounts are back/.test(atOnce));
     await page.click("#btn-found-done");
     await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
     const st = await via("status"), listed = st.accounts.map((a) => a.addr.toLowerCase()), open = st.accounts.find((a) => a.addr === st.addr);
     check(`(5) its search had finished: the words it held are searched again and both used accounts are back (${found}; ${listed.length} listed)`, found === onboardLine("FOUND_MANY", { n: 2 }) && listed.includes(num(0)) && listed.includes(num(1)));
     check(`(5) the new words make the wallet as "Create" does: the open account has a new key from the start (${JSON.stringify(open?.holds)}), and the main screen shows it`, open?.holds?.old === null && listed.length === 3 && (await textOf(page, "acct-select")).includes(open.label));
+    await ctx.close();
+  }
+  {
+    // 12 typed words (accounts 2 and 3 used, the search finished), then the upgrade's words step, which makes 24 words
+    // that were never entered back; the storage lost; [Bring it back].
+    const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
+    await first.restore(P12, OLD_PW); first.searches.stop(); await first.searches.settled(); await first.vault.searched(digestOf(P12));
+    const up = await first.upgradeWords();
+    const { page, ctx } = await fresh({ used: new Set([num(1), num(2)]) }, strict);
+    await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+    await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");
+    await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
+    const found = await lineUntil(page, onboardLine("FOUND_MANY", { n: 2 }), 40_000), s = await via("searchState");
+    await page.click("#btn-found-done");
+    await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
+    await page.waitForTimeout(1_500);
+    const st = await via("status"), listed = st.accounts.map((a) => a.addr.toLowerCase()), open = st.accounts.find((a) => a.addr === st.addr);
+    const upOld0 = deriveAccount(up.words, 0).addr.toLowerCase();
+    check(`(5) an upgrade's words never entered back: the page searches the typed words too before [Continue] (${found}; ${s.unfinished.length} left), and both used accounts are back (${listed.includes(num(1))}, ${listed.includes(num(2))}) with no line on the main screen (${!(await visible(page, "search-unfinished"))})`,
+      found === onboardLine("FOUND_MANY", { n: 2 }) && s.unfinished.length === 0 && listed.includes(num(1)) && listed.includes(num(2)) && !(await visible(page, "search-unfinished")));
+    check(`(5) the same: no old-key account of the words 0.4.1 made is listed (${!listed.includes(upOld0)}); their account has a new key from the start (${JSON.stringify(st.accounts.filter((a) => a.holds?.old === null).length)} such)`,
+      !listed.includes(upOld0) && st.accounts.some((a) => a.holds?.old === null) && open !== undefined);
     await ctx.close();
   }
   // (6)

@@ -184,11 +184,18 @@ const findLine = $("find-accts-line") as HTMLElement, further = $("btn-find-furt
 $("btn-find-accts").textContent = lineOf("FIND_GO"); further.textContent = lineOf("FIND_FURTHER");
 /** Whether [Look further] goes on with `s`: a search ended complete, or at its most numbers (restore.ts GAP, NUMBERS_MAX). */
 export const goesFurther = (s: SearchState): boolean => !s.running && (s.why === null || s.why === "numbers");
+/** The line of a finished search that [Look further] started: what it found itself, and the numbers it went through;
+ *  null for a search from the first number. */
+export function furtherLine(s: SearchState): string | null {
+  if (s.running || s.why !== null || s.from === 0) return null; // MUTATE_FURTHER_COUNTS_ALL
+  const n = s.found.length - s.before, range = { start: s.from + 1, end: s.reached };
+  return n === 0 ? lineOf("FIND_MORE_NONE", range) : n === 1 ? lineOf("FIND_MORE_ONE", range) : lineOf("FIND_MORE_MANY", { n, ...range });
+}
 /** The sheet's line for the search as the worker reports it (Wallet.searchState). */
 export function findLineOf(s: { now: SearchState | null; unfinished: string[] }): string | null {
   const n = s.now;
   if (n?.running) return lineOf("FIND_RUNNING", { n: n.found.length });
-  if (n && n.why === null) return `${n.found.length === 0 ? lineOf("FIND_NONE", { start: n.from + 1, end: n.reached }) : n.found.length === 1 ? lineOf("FIND_ONE") : lineOf("FIND_MANY", { n: n.found.length })} ${lineOf("FIND_NOT_FROM_WORDS")}`;
+  if (n && n.why === null) return `${furtherLine(n) ?? (n.found.length === 0 ? lineOf("FIND_NONE", { start: n.from + 1, end: n.reached }) : n.found.length === 1 ? lineOf("FIND_ONE") : lineOf("FIND_MANY", { n: n.found.length }))} ${lineOf("FIND_NOT_FROM_WORDS")}`;
   return n || s.unfinished.length ? lineOf("FIND_UNFINISHED") : null; // MUTATE_UNFINISHED_SILENT
 }
 let following: Promise<void> | null = null, startedNow = false, last: SearchState | null = null;

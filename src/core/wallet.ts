@@ -200,6 +200,7 @@ export class Wallet {
       return r;
     },
     store: () => this.store,
+    holds: (addr) => this.vault.accts !== null && this.accounts().some((a) => a.addr.toLowerCase() === addr.toLowerCase()),
     net: () => {
       const rpc = this.rpc, local = rpc !== DEFAULT_RPC && isLoopbackUrl(rpc), k = this.forkRules.view(rpc).k ?? 0;
       return {

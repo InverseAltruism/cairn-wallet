@@ -11,9 +11,20 @@
 //   (4) honest: with a wallet on the profile the setup sees no earlier wallet, and a reset deletes the copies.
 //   (5) a wallet of 12 typed words whose search had finished: brought back with new words, its 12 words are looked for
 //       again, since their accounts were in the vault that is gone; honest (2): given-up words are not.
+//   (6) two and three copies under one password (a bring-back, then another loss), listed in each order: every account
+//       of all of them is back, the account the first bring-back made open with its key (the words' new-form number 0, as
+//       Create opens); nothing in the forced store deleted.
+//   (7) two wallets of their own words under one password, the second holding an account of the first as a saved key:
+//       the same wallet in either order, the first's words, the account's number of those words kept.
+//   (8) a copy a newer release wrote, under the same password, beside one of this release's: passed over in either
+//       order; alone, the wallet says to update and makes nothing.
 // Mutations (each red): MUTATE_EARLIER_OWN (the vault's own copy counted as earlier) -> 4; MUTATE_LOST (nothing named as
 // lost) -> 2; vault.ts MUTATE_EARLIER_SEARCHED (the copy's search marks kept as they were) -> 5;
-// MUTATE_EARLIER_NEW_OLD (new words made with their old-key first account open, `born` null) -> 3.
+// MUTATE_EARLIER_NEW_OLD (new words made with their old-key first account open, `born` null) -> 3; the same made
+// for confirmed words too (the `mark !== "checked"` term dropped) -> 2;
+// vault.ts MUTATE_FIRST_COPY_ONLY (a break after the first copy that opens) -> 6, 7; MUTATE_EARLIER_OPEN_ZERO (`zero`
+// left out of the open account) -> 6, 7; MUTATE_NEWER_STOPS (a newer release's
+// copy thrown at once) -> 8; walletkeys.ts MUTATE_SOURCE_FIRST (`a.source ?? b.source`) -> 7, and walletkeys (8).
 // Run: npx tsx test/earlier-copy.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -24,6 +35,7 @@ import { digestOf } from "../src/core/walletkeys.ts";
 import { strictNameOf } from "../src/core/keycopies.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
+import { seal } from "../src/core/keystore.ts";
 
 const { check, done } = checker("the new keys of an earlier wallet, its vault gone:");
 const PW = "pw-earlier-1", OWN = "0x" + "4c".repeat(32), own = fromPriv(OWN).addr.toLowerCase(), COLD = "0x" + "c0".repeat(20), SECRET = "ab".repeat(48);
@@ -33,6 +45,11 @@ globalThis.fetch = async () => new Response("{}", { status: 404 });
 function forced() { const m = memoryStore(), names = new Set(); return { ...m, async set(k, v) { names.add(k); await m.set(k, v); }, async del(k) { names.delete(k); await m.del(k); }, async clear() { names.clear(); await m.clear(); }, async keys() { return [...names]; } }; }
 function walletOn(local, strict) { const w = new Wallet(local); w.vault.copies = new w.vault.copies.constructor(strict, local); return w; }
 const said = (p) => p.then(() => "done", (e) => e.message);
+const listedOf = (w) => w.accounts().map((a) => a.addr.toLowerCase());
+/** A copy of the forced store `s` that lists its names in `order`, as IndexedDB lists by key. */
+async function copied(s, order) { const t = forced(); for (const k of order) await t.set(k, structuredClone(await s.get(k))); return t; }
+/** Every copy of `s` is in `t` as it was. */
+async function kept(s, t) { for (const k of await s.keys()) if (JSON.stringify(await t.get(k)) !== JSON.stringify(await s.get(k))) return false; return true; }
 
 try {
   // (1)
@@ -57,18 +74,22 @@ try {
   check(`(2) the account of its own private key, never upgraded, is named as not brought back (${r.brought.lost})`, r.brought.lost.join() === own && !lost.vault.accts.some((a) => a.addr.toLowerCase() === own));
   check(`(2) the open account is one the list shows (${r.addr})`, listed.includes(r.addr.toLowerCase()) && lost.vault.addr() === r.addr);
   check("(2) the copy is left as it is, and the new wallet's copy stands beside it", JSON.stringify(await strict.get(strictNameOf(salt))) === before && lost.vault.salt !== salt && (await strict.get(strictNameOf(lost.vault.salt))) !== null);
+  check(`(2) honest: confirmed words bring the accounts back as they stood, none added, an earlier one open (${listed.length} listed)`, listed.length === 2 && listed.includes(f12) && listed.includes(COLD) && r.addr.toLowerCase() === f12);
   check("(2) the old words are known with their mark", lost.vault.keys.phrases[digestOf(old12)]?.mark === "old");
   check(`(2) honest: the old words' accounts came back by where each came from, so their finished search is not asked again (${lost.searchState().unfinished.length})`, lost.searchState().unfinished.length === 0);
   // (3)
   {
     const s2 = forced(), a = walletOn(memoryStore(), s2);
-    await a.importKey(OWN, PW); await a.vault.addNewKey(COLD, SECRET, "Cold");
+    await a.importKey(OWN, PW); await a.vault.addNewKey(COLD, SECRET, "Account 1"); // the name the made account would take
     const b = walletOn(memoryStore(), s2), q = await b.restoreEarlier(PW);
     check(`(3) no checked words in the copy: new 24 words, and the saved key beside them (${q.brought.words})`, q.brought.words === null && b.vault.mnemonic.split(" ").length === 24 && b.accounts().some((x) => x.addr.toLowerCase() === COLD) && b.vault.keys.secrets[COLD]?.[0] === SECRET);
     const words = b.vault.mnemonic, seed = seedOf(words), zero = newAccountOf(seed, 0).addr.toLowerCase(), old0 = deriveAccount(words, 0).addr.toLowerCase(), st = await b.status(); seed.fill(0);
     const open = st.accounts.find((x) => x.addr.toLowerCase() === st.addr?.toLowerCase());
-    check(`(3) the new words make the wallet as "Create" does: their new-form number 0 opens (${st.addr?.toLowerCase() === zero}), their first old-key account is off the list and in the vault`,
-      st.addr?.toLowerCase() === zero && open?.holds?.old === null && !st.accounts.some((x) => x.addr.toLowerCase() === old0) && b.vault.accts.some((x) => x.addr.toLowerCase() === old0) && b.vault.keys.accounts[zero]?.source?.index === 0);
+    const made = st.accounts.find((x) => x.addr.toLowerCase() === zero), labels = st.accounts.map((x) => x.label);
+    check(`(3) the new words make the wallet as "Create" does: their new-form number 0 made and listed (${q.made === zero}) with a new key from the start, their first old-key account off the list and in the vault`,
+      q.made === zero && made?.holds?.old === null && !st.accounts.some((x) => x.addr.toLowerCase() === old0) && b.vault.accts.some((x) => x.addr.toLowerCase() === old0) && b.vault.keys.accounts[zero]?.source?.index === 0);
+    check(`(3) beside the account it brought back the made one is empty: the one brought back opens (${open?.addr.toLowerCase() === COLD}), and no name is given twice (${labels.join(", ")})`,
+      open?.addr.toLowerCase() === COLD && new Set(labels).size === labels.length);
   }
   // (5)
   {
@@ -78,6 +99,68 @@ try {
     const b = walletOn(memoryStore(), s3), q = await b.restoreEarlier(PW), st = b.searchState();
     check(`(5) brought back with new words, its 12 words are known and their accounts are looked for again (${st.unfinished.length} unfinished)`,
       q.brought.words === null && b.vault.wordsOf(d12) === old12 && st.unfinished.join() === d12);
+  }
+  // (6)
+  {
+    const s6 = forced(), d12 = digestOf(old12), C1 = "0x" + "c1".repeat(20), C2 = "0x" + "c2".repeat(20), C3 = "0x" + "c3".repeat(20);
+    const a = walletOn(memoryStore(), s6);
+    await a.restore(old12, PW); a.searches.stop(); await a.searches.settled(); await a.vault.searched(d12); await a.vault.addNewKey(C1, SECRET, "One");
+    const b = walletOn(memoryStore(), s6), z1 = (await b.restoreEarlier(PW)).made?.toLowerCase(), n1 = b.vault.mnemonic, key1 = b.vault.keys.secrets[z1]?.[0];
+    b.searches.stop(); await b.searches.settled(); await b.vault.addNewKey(C2, SECRET, "Two");
+    // The typed words' unused first account is listed in neither bring-back: their accounts are looked for again ((5)).
+    const both = new Set([...listedOf(a).filter((x) => x !== deriveAccount(old12, 0).addr.toLowerCase()), ...listedOf(b)]), two = await s6.keys();
+    check(`(6) setup: one bring-back, the wallets before and after it under one password (${two.length} copies, ${both.size} accounts)`, two.length === 2 && key1 !== undefined && both.has(z1) && both.has(C1) && both.has(C2));
+    let c3 = null, s3copies = null;
+    for (const order of [two, [...two].reverse()]) {
+      const s = await copied(s6, order), c = walletOn(memoryStore(), s), r = await c.restoreEarlier(PW), ls = listedOf(c);
+      check(`(6) a second loss, the copies listed ${order === two ? "oldest" : "newest"} first: every account of both is back (${[...both].filter((x) => !ls.includes(x)).length} missing), the account the first bring-back made open with its key (${r.addr.toLowerCase() === z1}), its words the wallet's`,
+        [...both].every((x) => ls.includes(x)) && r.addr.toLowerCase() === z1 && c.vault.keys.secrets[z1]?.[0] === key1 && c.vault.mnemonic === n1 && c.searchState().unfinished.includes(d12));
+      check(`(6) the same: nothing in the forced store is deleted or changed (${(await s.keys()).length} copies)`, await kept(s6, s));
+      if (!c3) { c.searches.stop(); await c.searches.settled(); await c.vault.addNewKey(C3, SECRET, "Three"); c3 = c; s3copies = s; }
+    }
+    const all = new Set([...both, ...listedOf(c3)]), three = await s3copies.keys();
+    for (const order of [three, [...three].reverse(), [three[1], three[2], three[0]]]) {
+      const s = await copied(s3copies, order), c = walletOn(memoryStore(), s), r = await c.restoreEarlier(PW), ls = listedOf(c);
+      check(`(6) three copies, listed ${order.map((n) => three.indexOf(n)).join("")}: every account of the three is back (${[...all].filter((x) => !ls.includes(x)).length} missing of ${all.size}), the same account open with its key`,
+        [...all].every((x) => ls.includes(x)) && r.addr.toLowerCase() === z1 && c.vault.keys.secrets[z1]?.[0] === key1 && c.vault.mnemonic === n1 && (await kept(s3copies, s)));
+    }
+  }
+  // (7)
+  {
+    const s7 = forced(), w1 = walletOn(memoryStore(), s7);
+    await w1.create(PW);
+    const z0 = w1.vault.addr().toLowerCase(), z1 = (await w1.addAccount()).addr.toLowerCase(), m1 = w1.vault.mnemonic, key1 = w1.vault.keys.secrets[z1]?.[0];
+    const w2 = walletOn(memoryStore(), s7); await w2.create(PW); // the earlier wallet not brought back: a new one made
+    const m2 = w2.vault.mnemonic, z2 = w2.vault.addr().toLowerCase();
+    await w2.vault.addNewKey(z1, key1, "Saved"); // the first wallet's account, its key saved in the second with no words
+    const two = await s7.keys();
+    check(`(7) setup: two wallets of their own words under one password, the second holding the first's account as a saved key (${JSON.stringify(w2.vault.keys.accounts[z1]?.source ?? null)})`,
+      two.length === 2 && m1 !== m2 && w1.vault.keys.accounts[z1]?.source?.index === 1 && w2.vault.keys.accounts[z1]?.source === "secrets");
+    const seen = [];
+    for (const order of [two, [...two].reverse()]) {
+      const s = await copied(s7, order), c = walletOn(memoryStore(), s), r = await c.restoreEarlier(PW), ls = listedOf(c);
+      const more = (await c.addAccount()).addr.toLowerCase(); // the next account of the words: not one the wallet holds
+      seen.push(JSON.stringify({ words: c.vault.mnemonic, open: r.addr.toLowerCase(), ls: [...ls].sort(), source: c.vault.keys.accounts[z1]?.source ?? null, more }));
+      check(`(7) copies listed ${order === two ? "first wallet" : "second wallet"} first: the first wallet's words are the wallet's, the second's are kept, the accounts listed once with their keys, the words' number kept over the saved key's (${JSON.stringify(c.vault.keys.accounts[z1]?.source)}), the next account a new one (${!ls.includes(more)})`,
+        c.vault.mnemonic === m1 && c.vault.wordsOf(digestOf(m2)) === m2 && ls.filter((x) => x === z1).length === 1 && ls.includes(z0) && ls.includes(z2) && c.vault.keys.secrets[z1]?.includes(key1) && c.vault.keys.secrets[z2]?.length > 0
+        && c.vault.keys.accounts[z1]?.source?.phrase === digestOf(m1) && c.vault.keys.accounts[z1]?.source?.index === 1 && r.addr.toLowerCase() === z0 && !ls.includes(more));
+    }
+    check("(7) the same wallet in either order", seen[0] === seen[1]);
+  }
+  // (8)
+  {
+    const s8 = forced(), a = walletOn(memoryStore(), s8);
+    await a.restore(old12, PW); await a.vault.addNewKey(COLD, SECRET, "Cold");
+    const v = await seal(JSON.stringify({ v: 2, later: {} }), PW), ours = await s8.keys();
+    await s8.set(strictNameOf(v.salt), v); // a copy a newer release wrote under the same password
+    const both = await s8.keys();
+    for (const order of [both, [...both].reverse()]) {
+      const b = walletOn(memoryStore(), await copied(s8, order)), r = await said(b.restoreEarlier(PW));
+      check(`(8) a newer release's copy beside one of this release's, ${order[0] === ours[0] ? "after" : "before"} it: passed over, the wallet made (${r}) with the saved key (${listedOf(b).includes(COLD)})`, r === "done" && listedOf(b).includes(COLD));
+    }
+    const alone = forced(); await alone.set(strictNameOf(v.salt), v);
+    const c = walletOn(memoryStore(), alone), r = await said(c.restoreEarlier(PW));
+    check(`(8) that copy alone: it says to update the wallet (${r}), no wallet made`, /newer version/.test(r) && (await c.status()).hasVault === false);
   }
   // (4)
   check("(4) honest: with a wallet on the profile, no earlier wallet is seen", (await lost.earlierWallet()) === false && (await first.earlierWallet()) === false);

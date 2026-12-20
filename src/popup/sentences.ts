@@ -367,6 +367,9 @@ export const UPGRADE = {
   FIND_NONE: "No other accounts of your words were found. Checked: accounts {start} to {end}, and every upgrade.",
   FIND_ONE: "1 account found.",
   FIND_MANY: "{n} accounts found.",
+  FIND_MORE_NONE: "No more accounts found. Checked: accounts {start} to {end}.",
+  FIND_MORE_ONE: "Found 1 more account. Checked: accounts {start} to {end}.",
+  FIND_MORE_MANY: "Found {n} more accounts. Checked: accounts {start} to {end}.",
   FIND_UNFINISHED: "Could not check everything. Some accounts may be missing.",
   FIND_AGAIN: "Try again",
   // the search by number goes on from where the last one stopped (restore.ts `reached`)
@@ -389,7 +392,7 @@ export const UPGRADE = {
   // the wallet's own record while one server alone names another key for the account (KEY_CLAIMED stands above it)
   KEY_NEW_DISPUTED: "From this wallet's upgrade, which may not be the one in use. Keep the old key below too.",
   // the key not read now, or answers that differ (Wallet.showKeys state "unread"): one server may have answered
-  KEY_NEW_UNREAD: "The network's answer could not be checked now. This is the new key the wallet found last.",
+  KEY_NEW_UNREAD: "This key could not be checked with the network now. It is the last new key this wallet has for the account.",
   KEY_NEW_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
   // a private key entered for its own new-form address (core/enterkey.ts note "newForm")
   ENTER_NEW_FORM: "Added. This address belongs to the key itself, so the key moves its coins.",
@@ -474,6 +477,7 @@ export const ONBOARD = {
   EARLIER_TITLE: "Your earlier wallet",
   EARLIER_WORDS: "Its words are back. The wallet looks for the accounts they open.",
   EARLIER_NEW_WORDS: "It held no words you had confirmed, so the wallet made new ones: Recovery phrase shows them.",
+  EARLIER_NO_WORDS: "It held no recovery phrase. If the earlier wallet had one, the accounts of that phrase are not back: restore the phrase to get them.",
   BACK_ONE: "1 account is back.",
   BACK_MANY: "{n} accounts are back.",
   EARLIER_CANNOT: "Private keys you imported and did not upgrade were only in the wallet that is gone. Import them again from your copy.",

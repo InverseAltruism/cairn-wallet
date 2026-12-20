@@ -184,8 +184,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   alone, open, with no account in the vault, and "New account" a random key marked until [I saved it]; its second
   document is written, to every copy and read back, before the vault. A first run with 128 characters (an old key and
   its new secret) is one step too: the old key's account in the vault, the secret in the second document written before
-  it to the copies that answer, so a refused write or a stop leaves no wallet or the whole one
-  (test/keycopies-worker.test.mjs (6)). "Create" (`create`) makes 24 words and, as the
+  it, in the mode of a restore of 24 words ("held"): made while one copy took the document, none where no copy did, and
+  a stop leaves no wallet or the whole one (test/keycopies-first128-worker.test.mjs (6)). "Create" (`create`) makes 24 words and, as the
   first account, their new-form address number 0 (`newkeys.ts` `newAccountOf`: csd-slh `KIND_NEW_ADDRESS`, generation
   0), its secret in `walletKeys` `secrets` and its `source` (the words' digest and the number); the vault holds the
   words' first account with an old key, marked `hidden`, and the second document is written before the vault to every
@@ -211,17 +211,25 @@ test/provider-discovery.test.mjs pins the discovery part.
   wallet is never written over: when `chrome.storage.local` is lost whole it is all that is left of it; a reset deletes
   every one. With no vault on the profile, `Wallet.earlierWallet` says such a copy is there (the forced store lists its
   names, `strictstore.ts` `keys`, IndexedDB's `getAllKeys`; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
-  own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
-  brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
-  made here (a wallet that made its own and was not upgraded), else from new words, the wallet made of them as
-  "Create" makes one (`bornOf`: their new-form address number 0 open, their first account with an old key off the
-  list; test/earlier-copy.test.mjs (3)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  own salt and iteration count, so that password opens it (one try for the guard however many copies there are). Every
+  copy the password opens is read and they are joined (`joinKeys`): after one bring-back the copy of the wallet before
+  it is there too under the same password, and the store's order says nothing of which is newer
+  (test/earlier-copy.test.mjs (6), (7)); none is deleted. It brings back what the copies hold (`broughtBack`): from its checked words as a restore does, else from the first words
+  made here (a wallet that made its own and was not upgraded), else from new words; unconfirmed words of which the copy
+  holds no new-form account (new words, or an upgrade's words never entered back) get the wallet "Create" makes (`bornOf`:
+  their new-form address number 0, their first account with an old key off the list; test/earlier-copy.test.mjs (3),
+  test/onboarding-chrome.test.mjs (5)); beside accounts the copies brought back that made account is empty, so the
+  first of theirs opens, and a name it gives is "Account <n>" with a number none of theirs is called by
+  (test/earlier-copy.test.mjs (3)); a copy that knew no words (`phrases` 0: a wallet of a private key, or one carried
+  from 0.3.7 and not upgraded whose copy a change wrote) gets the line that it held no recovery phrase
+  (test/onboarding-chrome.test.mjs (5)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
   holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the
   vault now gone held its accounts (test/earlier-copy.test.mjs (5)). The setup screen shows the line
   and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
-  the words it brought back, or of the first unfinished words (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
+  the words it brought back, or of the first unfinished words, then of every other set not searched to the end, before
+  [Continue] (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
   whatever needs both (new words, the removal of an account with a new key); `AccountVault.keysProblem` says which of
   three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`; the unlocked main screen
   says so in one line (`popup-elsewhere.ts` `paintKeysProblem`, test/keys-unread-chrome.test.mjs). A database that gives no
@@ -230,7 +238,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   the document writes it before the vault, one that takes something out writes it after: a stop in between loses no key,
   and a private key whose account neither document names is listed. A copy that refuses a write is passed over and the
   copies after it are still written; the write then fails for its caller with the copies behind
-  (test/keycopies-worker.test.mjs (2), (4)). A copy that fell behind is written by the next change of any kind. A
+  (test/keycopies-worker.test.mjs (2), (4)). A call refused by the forced store alone answers its error while
+  chrome.storage.local holds the change, which the next start joins in: it is there then. A copy that fell behind is written by the next change of any kind. A
   restore of 24 words is made while one copy took the document, its open account living there alone, and makes no
   wallet when none did ((5)). A wallet made from a phrase notes here whether it made the words itself; one of a private key alone has no
   such document until it gets words, a new key or a further account (test/walletkeys.test.mjs,
@@ -384,7 +393,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   following the one the restore started or starting it when none runs, through `searchState` until [Continue]
   (test/onboarding-chrome.test.mjs). A search that ended complete, or at its most numbers, gets [Look further] there
   and in the Accounts sheet, which starts the same words' search at its `reached`; "no account" names the accounts
-  it checked by number (test/restore-search-chrome.test.mjs (3), (4)).
+  it checked by number, and the line after [Look further] gives that search's own finds (`found` past `before`) and
+  numbers (`furtherLine`; test/restore-search-chrome.test.mjs (3), (4)). A search carries over the finds of the last
+  search of the same words that the wallet still holds (test/search-enter-worker.test.mjs (k), (l)).
 - `keyforms.ts`: what a user enters to open an account (an old key of 64 characters, a new one of 96 with or without
   `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
   it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).

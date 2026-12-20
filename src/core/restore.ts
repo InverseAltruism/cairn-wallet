@@ -346,8 +346,9 @@ export async function findByAddress(words: string, address: string, io: Pick<Sea
 }
 
 /** A search as the screens see it: `why` null once it finished and found all there is to find; `from` the number it
- *  started at; `found` what it found, and what the search before it found when that was of the same words. */
-export type SearchState = { digest: string; running: boolean; progress: Progress | null; found: string[]; again: string[]; unchecked: string[]; why: Incomplete | null; from: number; reached: number };
+ *  started at; `found` what it found, after the first `before` that the search before it found when that was of the same
+ *  words and that the wallet still holds. */
+export type SearchState = { digest: string; running: boolean; progress: Progress | null; found: string[]; before: number; again: string[]; unchecked: string[]; why: Incomplete | null; from: number; reached: number };
 /** Where each phrase's search has reached in the list, by the phrase's digest: outside the sealed document, since a digest
  *  and a height are no secret. */
 export const SEARCH_PLACES_KEY = "searchPlaces";
@@ -361,6 +362,8 @@ export interface SearchesIo {
   net(): Omit<SearchIo, "hit" | "progress" | "signal" | "from" | "place" | "placed"> & { stop: AbortSignal };
   /** Where the places are kept; none: a search starts at the list's first record each time. */
   store?(): Store;
+  /** Whether the wallet holds the account `addr` now (one the user removed it does not). */
+  holds?(addr: string): boolean;
 }
 /** The searches of one wallet, one at a time. What is found is stored at once and the place as it grows, so a search that
  *  is cut short loses only the records it was trying. */
@@ -382,9 +385,10 @@ export class Searches {
     this.stop();
     const at = Number.isSafeInteger(from) && from > 0 ? from : 0;
     const net = this.io.net(), stop = new AbortController(), gen = this.gen;
-    // What the last search of these words found stays counted: a retry skips the records below the place it reached.
-    const had = this.now?.state.digest === digest ? this.now.state.found : []; // MUTATE_RETRY_FORGETS
-    const state: SearchState = { digest, running: true, progress: null, found: [...had], again: [], unchecked: [], why: null, from: at, reached: at };
+    // What the last search of these words found stays counted: a retry skips the records below the place it reached. An
+    // account removed since is not counted: the retry skips its record too, and finds it only by its number.
+    const had = (this.now?.state.digest === digest ? this.now.state.found : []).filter((a) => this.io.holds?.(a) ?? true); // MUTATE_RETRY_FORGETS, MUTATE_REMOVED_COUNTED
+    const state: SearchState = { digest, running: true, progress: null, found: [...had], before: had.length, again: [], unchecked: [], why: null, from: at, reached: at };
     net.stop.addEventListener("abort", () => stop.abort(), { once: true });
     if (net.stop.aborted) stop.abort();
     const run = this.placeOf(digest).then((place) => findAccounts(words, {

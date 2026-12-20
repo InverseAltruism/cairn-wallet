@@ -356,12 +356,12 @@ export class AccountVault {
   // write of it that fails is warned of and the wallet is made all the same: the copy after a refusing one still takes
   // the note, memory keeps it, and the next change writes the copies behind.
   // `secret`: the new key that came with the old one (a 128-character backup), in the second document before the vault
-  // names the wallet, to the copies that answer: a refused write leaves no wallet, and the next try makes it whole.
+  // names the wallet: made while one copy took it, so no wallet holds the old key without it, and none where no copy did.
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null, secret?: string) {
     const d = phrase && digestOf(phrase.words);
     const noted: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
     const keys: WalletKeys = secret === undefined ? noted : { ...noted, secrets: { [a.addr.toLowerCase()]: [secret] } };
-    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, secret !== undefined ? "answering" : phrase ? "note" : false); // MUTATE_NOTE_LATER
+    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, secret !== undefined ? "held" : phrase ? "note" : false); // MUTATE_NOTE_LATER, MUTATE_128_ANSWERING
   }
 
   /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document is
@@ -370,7 +370,8 @@ export class AccountVault {
    *  no answer is left out, as in any change, and a failure leaves no wallet, for a new wallet's first account, which its
    *  words make again; "note": as "answering", and a failure is warned of, for the note on the words, which the vault does
    *  not need; "held": as "note" while one copy took the document, and else no wallet, for a restore of 24 words, whose
-   *  open account the words make again but only that document holds. */
+   *  open account the words make again but only that document holds, and for the 128-character first run, whose new key
+   *  the user holds and only that document keeps. */
   private async storeFresh(password: string, next: Open, keysFirst: "every" | "answering" | "note" | "held" | false): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
@@ -381,7 +382,7 @@ export class AccountVault {
       catch (e) {
         if (keysFirst !== "note" && keysFirst !== "held") throw e;
         if (keysFirst === "held" && (await this.copies.stored(seal)) === null) throw e; // MUTATE_HELD_NOWHERE
-        console.warn("[wallet] where the words come from was not noted in every copy; the next change writes it:", e); // MUTATE_NOTE_DECLINES
+        console.warn("[wallet] the second document was not written to every copy; the next change writes it:", e); // MUTATE_NOTE_DECLINES
       }
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
@@ -464,49 +465,69 @@ export class AccountVault {
 
   /** How many forced copies of earlier wallets this profile holds whose vault is gone (keycopies.ts earlier). */
   async earlierCopies(): Promise<number> { return (await this.copies.earlier(this.vaultIdNow)).length; }
-  /** Makes the wallet again from the forced copy of an earlier wallet whose vault is gone: the first copy `password` opens,
-   *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from the words it made
-   *  itself, else from new words made as "Create" makes a wallet (bornOf); beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
+  /** Makes the wallet again from the forced copies of earlier wallets whose vault is gone: every copy `password` opens,
+   *  joined, counted as one password try. From the copy's checked words as a restore makes a wallet, else from the words it made
+   *  itself, else from new words; unconfirmed words of which the copy holds no new-form account get the wallet "Create" makes
+   *  (bornOf); beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
    *  keys, its accounts with a new key only, those its words upgraded, and the accounts of its older words with their old
    *  keys. The words' first account is left off the list unless the copy names it. The copy itself is left as it is. */
-  async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack }> {
+  /** `made`: the account this bring-back made (the words' new-form number 0 of a wallet made as "Create" makes one), not
+   *  one the copies held; null when it made none. */
+  async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack; made: string | null }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists");
     await this.authGuardCheck();
-    let doc: WalletKeys | null = null;
+    // Every copy the password opens, joined: a wallet brought back is sealed under the same password, so after one
+    // bring-back the copy of the wallet before it is there too, and the store lists them in no order that says which is
+    // newer. A copy a newer release wrote is passed over while another opens.
+    const docs: WalletKeys[] = [];
+    let newer: unknown = null;
     for (const salt of await this.copies.earlier(null)) {
       const v = await this.copies.earlierSealed(salt);
       if (!v) continue;
-      try { doc = await KeyCopies.openEarlier(v, await deriveVaultKey(password, v.salt, v.iter)); break; }
-      catch (e) { if (!/bad password/.test(String((e as Error)?.message))) throw e; }
+      try { docs.push(await KeyCopies.openEarlier(v, await deriveVaultKey(password, v.salt, v.iter))); } // MUTATE_FIRST_COPY_ONLY
+      catch (e) { if (/bad password/.test(String((e as Error)?.message))) continue; newer ??= e; } // MUTATE_NEWER_STOPS
     }
-    await this.authGuardRecord(doc !== null);
-    if (!doc) throw new Error("bad password");
+    await this.authGuardRecord(docs.length > 0 || newer !== null);
+    if (!docs.length) throw newer ?? new Error("bad password");
+    const doc = docs.reduce(joinKeys);
     const brought = broughtBack(doc), words = brought.words ?? newMnemonic(), d = digestOf(words);
-    // New words are made as "Create" makes them: their new-form address number 0 opens, their first old-key account is off the list.
-    const born = brought.words === null ? this.bornOf(words, true) : null; // MUTATE_EARLIER_NEW_OLD
+    // Words the user never confirmed of which the copy holds no new-form account (new words; an upgrade's never entered
+    // back) make the wallet as "Create" does: their new-form address number 0 is its account, their first old-key account
+    // off the list. Confirmed words were the wallet's, with its accounts as they stood: nothing is added to them.
+    const theirs = Object.values(doc.accounts).some((a) => typeof a.source === "object" && a.source.phrase === d);
+    const born = brought.words === null || (doc.phrases[d]?.mark !== "checked" && !theirs) ? this.bornOf(words, true) : null; // MUTATE_EARLIER_NEW_OLD
     const first = born?.first ?? this.hdAcct(words, 0, "Account 1"), f = first.addr.toLowerCase();
     const phrases = d in doc.phrases ? doc.phrases : { ...doc.phrases, [d]: { words, made: true, at: Date.now(), mark: "unchecked" as const, next: 1 } };
     const own: OwnAcct[] = [first];
+    // Names the copies do not give: "Account <n>" with the first number no account of theirs is called by.
+    const taken = new Set(Object.values(doc.accounts).map((a) => a.label));
+    const fresh = (): string => { let n = 1; while (taken.has(`Account ${n}`)) n++; taken.add(`Account ${n}`); return `Account ${n}`; }; // MUTATE_LABELS_REPEAT
     for (const a of brought.fromWords) {
       const o = doc.origin[a], p = o && o !== "own" ? phrases[o.phrase] : undefined;
-      if (!p || o === "own" || !o) continue;
-      const acct = o.phrase === d ? this.hdAcct(words, o.index, `Account ${own.length + 1}`) : { ...this.hdAcct(p.words, o.index, `Account ${own.length + 1}`), imported: true };
-      if (same(acct.addr, a) && !own.some((x) => same(x.addr, a))) own.push(acct);
+      if (!p || o === "own" || !o || own.some((x) => same(x.addr, a))) continue;
+      const acct = o.phrase === d ? this.hdAcct(words, o.index, "") : { ...this.hdAcct(p.words, o.index, ""), imported: true };
+      if (same(acct.addr, a)) own.push({ ...acct, label: fresh() });
     }
     // An account its words upgraded and whose old key the vault alone held: opened by its new key from here on.
-    const upgraded = Object.fromEntries(Object.values(doc.made).map((m) => m.addr).filter((a) => !own.some((x) => same(x.addr, a)) && !(a in doc!.accounts)).map((a) => [a, { label: "Account" }]));
+    const upgraded = Object.fromEntries(Object.values(doc.made).map((m) => m.addr).filter((a) => !own.some((x) => same(x.addr, a)) && !(a in doc.accounts)).map((a) => [a, { label: fresh() }]));
+    if (born) born.keys.accounts[born.born.addr] = { ...born.keys.accounts[born.born.addr]!, label: fresh() };
     const named = f in doc.origin || f in doc.secrets || f in doc.accounts || Object.values(doc.made).some((m) => m.addr === f);
     // A finished search meant that the vault now gone held the accounts of those words; only an old phrase's accounts all
     // carry an origin (words.ts checkedWords), so every other phrase but the wallet's own is looked for again.
-    const search = { ...doc.search, ...Object.fromEntries(Object.entries(doc.phrases).filter(([k, p]) => k !== d && p.mark !== "old").map(([k]) => [k, searchMarked(doc!.search[k], false)])) }; // MUTATE_EARLIER_SEARCHED
+    const search = { ...doc.search, ...Object.fromEntries(Object.entries(doc.phrases).filter(([k, p]) => k !== d && p.mark !== "old").map(([k]) => [k, searchMarked(doc.search[k], false)])) }; // MUTATE_EARLIER_SEARCHED
     const keys: WalletKeys = {
       ...doc, phrases, accounts: { ...doc.accounts, ...upgraded, ...born?.keys.accounts }, secrets: { ...doc.secrets, ...born?.keys.secrets }, search, open: null,
-      ...(named && !born ? {} : { hidden: { ...doc.hidden, [f]: true } }),
+      ...(named ? {} : { hidden: { ...doc.hidden, [f]: true } }),
     };
     const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
-    const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: born?.born.addr ?? first.addr }, keys);
+    // Opened as "Create" opens a wallet: on the words' new-form address number 0, where the copy holds it.
+    const zero = Object.entries(doc.accounts).find(([, x]) => typeof x.source === "object" && x.source.phrase === d && x.source.index === 0)?.[0];
+    const made = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: born?.born.addr ?? zero ?? first.addr }, keys); // MUTATE_EARLIER_OPEN_ZERO
+    // Beside accounts the copies brought back, the one made here is empty: the first of theirs opens.
+    const theirsFirst = born ? listedOf(made, this.used).find((a) => !same(a.addr, born.born.addr)) : undefined;
+    const next = theirsFirst ? { ...made, open: theirsFirst.addr } : made; // MUTATE_EARLIER_OPENS_MADE
     await this.storeFresh(password, openListed(next, this.used), "every");
-    return { addr: this.must().addr, brought };
+    return { addr: this.must().addr, brought, made: born?.born.addr ?? null };
   }
 
   // Brute-force throttle for the password-gated paths (unlock / exportKey / exportMnemonic). PBKDF2-600k

@@ -1,7 +1,7 @@
 // Create, restore and import a wallet, the backup screen, and unlock; after a restore the search for the accounts of the
 // words; and the earlier wallet whose new keys this browser still holds (design sections 3, 6 and 7).
 import type { SearchState } from "../core/restore.js";
-import { goesFurther } from "./popup-accounts.js";
+import { furtherLine, goesFurther } from "./popup-accounts.js";
 import { call } from "./popup-bridge.js";
 import { short } from "./clearsign.js";
 import { $, copyText, msg, show, val } from "./popup-dom.js";
@@ -105,7 +105,7 @@ async function importKey(anyway: boolean): Promise<void> {
   else msg(note, "ok");
   render();
 }
-input("import-key").addEventListener("input", () => { input("import-addr").value = ""; });
+input("import-key").addEventListener("input", () => { input("import-addr").value = ""; }); // MUTATE_KEY_EDIT_KEEPS_ADDR
 for (const [id, anyway] of [["btn-import", false], ["btn-import-anyway", true]] as const)
   $(id).addEventListener("click", () => importKey(anyway).catch((e: any) => msg(e.message, "err")));
 // The password leaves the field once it was sent, whatever the answer: a lock only hides the view.
@@ -128,10 +128,14 @@ $("btn-earlier").addEventListener("click", async () => {
   try {
     const pw = val("earlier-pw");
     if (!pw) return msg("Enter a password.", "err");
-    const { brought } = await call("restoreEarlier", pw);
+    const { brought, made } = await call("restoreEarlier", pw);
     input("earlier-pw").value = ""; earlierThere = false;
-    const n = ((await call("status")).accounts ?? []).length, lost: string[] = brought.lost;
-    const back = [line(brought.words !== null ? "EARLIER_WORDS" : "EARLIER_NEW_WORDS"), n === 1 ? line("BACK_ONE") : line("BACK_MANY", { n })];
+    // The account the bring-back made is not one that came back.
+    const n = ((await call("status")).accounts ?? []).filter((a: { addr: string }) => a.addr.toLowerCase() !== made?.toLowerCase()).length, lost: string[] = brought.lost; // MUTATE_BACK_COUNTS_MADE
+    const back = [line(brought.words !== null ? "EARLIER_WORDS" : "EARLIER_NEW_WORDS"), ...(n === 0 ? [] : [n === 1 ? line("BACK_ONE") : line("BACK_MANY", { n })])];
+    // A copy that knew no words at all: a wallet with a private key alone, or one carried over from 0.3.7 that a change
+    // wrote before any upgrade noted its words; the copy does not say which.
+    if (brought.phrases === 0) back.push(line("EARLIER_NO_WORDS")); // MUTATE_NO_WORDS_SILENT
     // The copy names the accounts it cannot bring back that an upgrade recorded where each came from; a key imported
     // before the copy knew of words, or after the upgrade, it does not name: the general sentence stands beside the names.
     if (lost.length) back.push(line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }));
@@ -143,8 +147,12 @@ $("btn-earlier").addEventListener("click", async () => {
 
 // The page after a restore: the setup's other parts give way to it until [Continue]. A search that runs is followed (a
 // restore that started its own as it is); else one starts: `own`, for the wallet's words; `unfinished`, for the first
-// words whose search is not finished, and none when there are none.
+// words whose search is not finished, and none when there are none. Once one ends, the page goes on with every other set
+// of words whose search is not finished, and says what they found together.
 let polling: ReturnType<typeof setTimeout> | undefined, shown: string | null = null, reached = 0;
+/** What this page's searches found together, the words it has searched, and why the first that could not check
+ *  everything stopped. */
+const page = { found: new Set<string>(), searched: new Set<string>(), why: null as SearchState["why"] };
 /** The setup's parts, or the page after a restore; the mark stays over both. */
 function setupParts(on: boolean): void {
   for (const c of $("view-setup").children) if (c instanceof HTMLElement) c.hidden = c.id === "found" ? on : !on || (c.id === "earlier" && !earlierThere);
@@ -154,6 +162,7 @@ async function showFound(title: string, back: readonly string[], words: "own" | 
   text("found-title", title);
   $("found-back").replaceChildren(...back.map((t) => Object.assign(document.createElement("p"), { textContent: t })));
   $("found-again").replaceChildren(); $("found-unfinished").hidden = true; $("found-enter").hidden = true; $("btn-found-further").hidden = true;
+  Object.assign(page, { found: new Set<string>(), searched: new Set<string>(), why: null });
   const st = await call("searchState"), digest: string | undefined = words === "own" ? undefined : st.unfinished[0];
   const search = st.now !== null || words === "own" || digest !== undefined; // MUTATE_NO_UNFINISHED
   for (const id of ["found-line", "found-not-from", "btn-found-enter"]) $(id).hidden = !search;
@@ -165,26 +174,35 @@ async function showFound(title: string, back: readonly string[], words: "own" | 
 }
 /** What the search has found, while it runs and at its end; nothing is said to be unused while it could not check all. */
 function searchLine(s: SearchState): string {
-  const n = s.found.length, p = s.progress;
+  const n = page.found.size, p = s.progress;
   if (s.running) return p?.step === "records" ? line("FIND_RECORDS", { done: p.done, of: p.of ?? p.done, n }) : line("FIND_NUMBERS", { n });
-  if (n === 0) return s.why === null ? line("FOUND_NONE", { start: s.from + 1, end: s.reached }) : ""; // MUTATE_NONE_UNFINISHED
+  const more = furtherLine(s);
+  if (more !== null) return more;
+  if (n === 0) return page.why === null ? line("FOUND_NONE", { start: s.from + 1, end: s.reached }) : ""; // MUTATE_NONE_UNFINISHED
   return n === 1 ? line("FOUND_ONE") : line("FOUND_MANY", { n });
 }
-/** Paints the search as the worker has it, and asks again while it runs and the page shows. */
+/** Paints the search as the worker has it, and asks again while it runs and the page shows; once it ends, starts the
+ *  search of the next set of words not searched to the end that this page has not searched yet. */
 async function follow(): Promise<void> {
   clearTimeout(polling);
-  const s: SearchState | null = (await call("searchState")).now;
+  const { now: s, unfinished }: { now: SearchState | null; unfinished: string[] } = await call("searchState");
   if (!s) return;
-  shown = s.digest; reached = s.reached;
+  shown = s.digest; reached = s.reached; page.searched.add(s.digest);
+  for (const a of s.found) page.found.add(a);
+  if (!s.running) {
+    page.why ??= s.why;
+    const next = unfinished.find((d) => !page.searched.has(d));
+    if (next !== undefined && !$("found").hidden) { page.searched.add(next); await call("findAccounts", next); return follow(); } // MUTATE_PAGE_ONE_SET
+  }
   text("found-line", searchLine(s));
   // A search by number ends at 20 unused in a row or at its most numbers; [Look further] goes on from there.
   $("btn-found-further").hidden = !goesFurther(s); // MUTATE_FURTHER_HIDDEN
   $("found-again").replaceChildren(...s.again.map((a) => Object.assign(document.createElement("p"), { textContent: line("AGAIN", { addr: short(a) }) })));
-  $("found-unfinished").hidden = s.running || s.why === null;
+  $("found-unfinished").hidden = s.running || page.why === null;
   if (s.running && !$("found").hidden) polling = setTimeout(() => void follow().catch((e: unknown) => text("found-line", String((e as Error)?.message ?? e))), 1_000);
 }
 $("btn-found-again").addEventListener("click", async () => {
-  try { $("found-unfinished").hidden = true; await call("findAccounts", shown); await follow(); } catch (e: any) { msg(e.message, "err"); }
+  try { $("found-unfinished").hidden = true; Object.assign(page, { searched: new Set<string>(), why: null }); await call("findAccounts", shown); await follow(); } catch (e: any) { msg(e.message, "err"); }
 });
 $("btn-found-further").addEventListener("click", async () => {
   try { $("btn-found-further").hidden = true; await call("findAccounts", shown, reached); await follow(); } catch (e: any) { msg(e.message, "err"); }
