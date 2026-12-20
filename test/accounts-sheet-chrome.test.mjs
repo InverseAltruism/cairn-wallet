@@ -83,7 +83,7 @@ globalThis.fetch = async (url, init) => {
 async function wallet({ words, priv, listDown = false }) {
   await via("reset");
   Object.assign(st, { tip: H + 3, key: {}, a1: {}, coins: {}, used: new Set(), listDown, keyAt: {} });
-  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.provenMined = async () => true;
+  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.provenMined = w.provenRecord = async () => true;
   // Headers synced to the servers' tip: a search is complete only against them (restore.ts SearchIo.tip, F1).
   w.nameSpvForTest = { heldTip: () => st.tip, prepare: async () => ({ verifiedTip: st.tip, nodeTip: st.tip, servedTip: st.tip, tipKnown: true }) };
   if (words) await via("restore", words, PW); else await via("import", priv, PW);
@@ -200,7 +200,8 @@ try {
   me = third; await via("switchAccount", me);
   st.coins[me] = [mkCoin(3e8, 1, {}, me)];
   const { digest } = await via("upgradeWords"); await via("checkWords", digest, words);
-  const click = (await via("upgradeFees", digest, [me])).click, sent = await via("upgradeAccount", me, click);
+  // The words were typed in at a restore: the click carries the choice to keep them (S1-C, UPGRADE_WORDS otherwise).
+  const click = (await via("upgradeFees", digest, [me], undefined, true)).click, sent = await via("upgradeAccount", me, click);
   check(`(7) setup: the record of the open account sent (${sent.ok ? "sent" : sent.code})`, sent.ok === true);
   st.a1[me] = OTHER;
   p = await open(); await p.waitForSelector("#key-claimed:not([hidden])", { timeout: 15_000 }).catch(() => undefined);

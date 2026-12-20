@@ -48,7 +48,8 @@ if (!second) {
   const all = (await via("status")).accounts.map((x) => x.addr.toLowerCase()), fourth = all[3];
   st.coins[fourth] = [mkCoin(3e8, 10, {}, fourth)];
   const { digest } = await via("upgradeWords"); await via("checkWords", digest, words);
-  const fees = await via("upgradeFees", digest, [fourth]);
+  // The words were typed in at a restore: the click carries the choice to keep them (S1-C, UPGRADE_WORDS otherwise).
+  const fees = await via("upgradeFees", digest, [fourth], undefined, true);
   st.submitDown = true;
   const r = await via("upgradeAccount", fourth, fees.click);
   st.submitDown = false;
