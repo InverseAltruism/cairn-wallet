@@ -13,6 +13,7 @@ import { strictStore } from "./strictstore.js";
 import { digestOf, emptyKeys, joinKeys, sameKeys, type MadeFrom, type WalletKeys } from "./walletkeys.js";
 import type { HeldForKeys } from "./newkeys.js";
 import { originOf, takenOver, wordsToTakeOver } from "./words.js";
+import { CodedError } from "./coded.js";
 import { checkWords, newUpgradeWords, upgradeWords, wordsForRecord, type UpgradeWords } from "./upgradewords.js";
 import { addFound, addWords, searched } from "./foundaccounts.js";
 import { histKey } from "./history.js";
@@ -22,8 +23,8 @@ import { holding, type Holding } from "./accountkind.js";
 /** An account as the screens know it: `holds`, what the wallet holds of it (accountkind.ts; what the network names is
  *  read, never kept here); `unsaved`: its random key exists nowhere but here until the user says that they saved it;
  *  `own`: its old key is its own, made by no words the wallet knows (an imported private key; words.ts originOf), also
- *  once the words were taken over. */
-export interface PubAcct { addr: string; label: string; holds: Holding; unsaved?: true; own?: true }
+ *  once the words were taken over; `first`: the words' first account, which "Remove" only takes off the list. */
+export interface PubAcct { addr: string; label: string; holds: Holding; unsaved?: true; own?: true; first?: true }
 // An account label is display text in the popup and the approval window's signer line; one line of it is enough.
 export const MAX_LABEL = 40;
 
@@ -38,7 +39,7 @@ const holdsOf = (o: Open, a: Acct): Holding => holding(!hasOldKey(a) ? null : a.
 // The account list kept in cleartext beside the vault for the locked screens: no key material.
 const pubOf = (o: Open) => (a: Acct): PubAcct => ({
   addr: a.addr, label: a.label, holds: holdsOf(o, a), ...(o.keys.random[a.addr.toLowerCase()] === false ? { unsaved: true as const } : {}),
-  ...(hasOldKey(a) && originOf(a, o) === "own" ? { own: true as const } : {}), // MUTATE_OWN_BY_ORIGIN
+  ...(hasOldKey(a) && originOf(a, o) === "own" ? { own: true as const } : {}), ...(a === firstOf(o) ? { first: true as const } : {}), // MUTATE_OWN_BY_ORIGIN
 });
 /** The words' first account: number 0 of the vault's phrase, which stays in the vault whatever the list shows, so that a
  *  release before 0.4.1 always finds an account there; null in a wallet without words. */
@@ -703,7 +704,7 @@ export class AccountVault {
       }
       if (target === firstOf(now)) { // MUTATE_FIRST_KEPT
         const k = target.addr.toLowerCase();
-        if (this.used.get(k) === true) throw new Error("this account was used, so it stays in the list");
+        if (this.used.get(k) === true) throw new CodedError("FIRST_ACCOUNT_USED", "this account was used, so it stays in the list");
         return { next: { keys: { ...now.keys, hidden: { ...now.keys.hidden, [k]: true } } }, out: null };
       }
       // Its unrevealed sealed claims are kept before anything else changes: a failed write throws with the account still

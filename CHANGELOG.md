@@ -86,7 +86,8 @@
   first account, where it brought new words and none of its accounts.
 - The worker's account list marks an account whose old key is its own, made by no words the wallet knows (`own`, for
   the "Imported" badge), by where the key came from and not by the vault's mark, which every account carries once
-  new words were taken over.
+  new words were taken over; and the words' first account (`first`), which "Remove" only takes off the list. Removing
+  it once it was used is refused with the code `FIRST_ACCOUNT_USED`.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

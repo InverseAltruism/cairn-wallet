@@ -13,6 +13,7 @@ import { sendFields, revealFields } from "./core/signfields.js";
 import { opaqueOrigin } from "./core/origin.js";
 import { setDefaultsRecorder } from "./core/hosts.js";
 import { silenceRecorder } from "./core/silence.js";
+import { CodedError } from "./core/coded.js";
 
 const chrome: any = (globalThis as any).chrome;
 // session store (chrome.storage.session, in-RAM) lets an unlocked wallet survive MV3 SW idle-kills.
@@ -221,8 +222,9 @@ const popupHost: PopupHost = {
 const popupContext: PopupContext = { w: wallet, host: popupHost };
 
 // Wallet methods that need the key throw Error("locked") while the vault is locked; that is
-// WALLET_LOCKED, not an internal fault. Anything else thrown stays INTERNAL.
-const thrownCode = (e: unknown): string => ((e as { message?: unknown })?.message === "locked" ? "WALLET_LOCKED" : "INTERNAL");
+// WALLET_LOCKED, not an internal fault. A refusal thrown with its code (core/coded.ts) answers that code. Anything else
+// thrown stays INTERNAL.
+const thrownCode = (e: unknown): string => (e instanceof CodedError ? e.code : (e as { message?: unknown })?.message === "locked" ? "WALLET_LOCKED" : "INTERNAL");
 
 // RT-W2: `displayedTokenQuote` is the debit quote the approve window actually showed (threaded from
 // approve.ts); the token-fill preflight refuses unless it equals the chain-proven want.
