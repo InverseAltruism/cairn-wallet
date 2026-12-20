@@ -8,7 +8,9 @@
 //   (4) the send sheet: the line names the fee, its button opens the review with it, and Confirm signs that fee.
 //   (5) the button clicked while the merge sheet is open: the send sheet comes back with its review, and a merge signs the
 //       fee its sheet showed, not the raised one.
-// Mutations (each red): MUTATE_PRICE_RANGE -> 2; MUTATE_MERGE_FEE -> 5.
+//   (6) the merge sheet: a merge every server refuses for its price names it and offers the review at that fee, which
+//       Confirm then signs; honest: a merge refused for anything else offers none.
+// Mutations (each red): MUTATE_PRICE_RANGE -> 2; MUTATE_MERGE_FEE -> 5; MUTATE_MERGE_NO_ASKED -> 6.
 // Run: npx tsx test/raised-price.test.mjs   (offline)
 // routes the second host itself
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
@@ -53,12 +55,12 @@ const origFetch = globalThis.fetch;
 // (4)
 {
   const { byId } = installFakeDom({ autoCreate: true }), made = [], create = document.createElement; document.createElement = (...a) => { const el = create(...a); made.push(el); return el; };
-  const ME = "0x" + "ab".repeat(20), TO = "0x" + "31".repeat(20), sent = [], merged = []; let price = 2_500_000;
+  const ME = "0x" + "ab".repeat(20), TO = "0x" + "31".repeat(20), sent = [], merged = []; let price = 2_500_000, mergeAnswer = () => ({ ok: false, code: "SUBMIT_REJECTED", sighashMatch: true });
   installBridge({
     status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true, pqHeight: 50_000 }),
     balance: () => ({ confirmed: 100e8, utxos: [] }), pendingMerge: () => ({ pending: false, amount: 0, maybe: false }), prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [], defaultsNotice: () => null, hostsOff: () => false,
     cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }), cairnxTokens: () => ({ ok: true, tokens: [] }), keysElsewhere: () => ({ accounts: [], h: null, now: false }),
-    consolidatePreview: () => ({ ok: true, coins: 5, merge: 5, total: 5e8, out: 5e8 - 1e6 }), consolidate: (...a) => { merged.push(a); return { ok: false, code: "SUBMIT_REJECTED", sighashMatch: true }; },
+    consolidatePreview: () => ({ ok: true, coins: 5, merge: 5, total: 5e8, out: 5e8 - 1e6 }), consolidate: (...a) => { merged.push(a); return mergeAnswer(a[0]); },
     send: (...a) => { sent.push(a); return a[2] < price ? { ok: false, code: "SUBMIT_REJECTED", reason: "NODE_PRICE", askedFee: price, sighashMatch: true } : { ok: true, txid: "0x" + "77".repeat(32), sighashMatch: true }; },
   });
   globalThis.setInterval = () => 0;
@@ -79,5 +81,19 @@ const origFetch = globalThis.fetch;
   const back = byId("send-form").hidden === false && byId("consolidate-form").hidden === true && byId("c-fee").textContent === "0.09 CSD";
   await byId("btn-consolidate-confirm").click(); await flush();
   check(`(5) the merge sheet showed ${shown}; the button brought the send sheet back (${back}); a merge signs what its sheet showed (${merged[0]?.[0]})`, again !== button && back && shown === "0.025 CSD" && merged.length === 1 && merged[0][0] === 2_500_000);
+  // (6)
+  const ASK = 14_654_400, paid = merged.length;
+  mergeAnswer = (fee) => (fee < ASK ? { ok: false, code: "SUBMIT_REJECTED", reason: "NODE_PRICE", askedFee: ASK, sighashMatch: true } : { ok: true, txid: "0x" + "78".repeat(32), sighashMatch: true, remaining: 0 });
+  await openConsolidatePanel(true); await flush(); await byId("btn-consolidate-confirm").click(); await flush();
+  const review = made.filter((b) => b.textContent === "Review with this fee").at(-1), mline = byId("msg").textContent || byId("msg").innerHTML;
+  check(`(6) a merge every server refuses for its price: the line names it and offers the review (${mline.slice(0, 70)})`, /asks 0\.146544 CSD for this payment now\. Nothing was sent\./.test(mline) && !!review && review !== again && merged.length === paid + 1 && merged.at(-1)[0] === 9_000_000);
+  await review.click(); await flush();
+  check(`(6) the merge sheet again, at that fee (${byId("cs-fee").textContent}), nothing signed yet`, byId("consolidate-form").hidden === false && byId("cs-fee").textContent === "0.146544 CSD" && merged.length === paid + 1);
+  await byId("btn-consolidate-confirm").click(); await flush();
+  check(`(6) Confirm signs that fee (${merged.at(-1)?.[0]})`, merged.length === paid + 2 && merged.at(-1)[0] === ASK);
+  mergeAnswer = () => ({ ok: false, code: "SUBMIT_REJECTED", reason: "SPENT", sighashMatch: true });
+  const buttons = made.filter((b) => b.textContent === "Review with this fee").length;
+  await openConsolidatePanel(true); await flush(); await byId("btn-consolidate-confirm").click(); await flush();
+  check("(6) honest: a merge refused for anything else offers no review at another fee", made.filter((b) => b.textContent === "Review with this fee").length === buttons && merged.length === paid + 3);
 }
 done("raised-price");

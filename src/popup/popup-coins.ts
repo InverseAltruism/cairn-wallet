@@ -1,11 +1,12 @@
 // The coin count in Settings and the Merge coins sheet.
 import { fmtCsd, fmtBalance } from "./clearsign.js";
 import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
-import { $, busy, msg } from "./popup-dom.js";
+import { $, busy, msg, msgAction } from "./popup-dom.js";
 import { openPanel } from "./popup-panels.js";
 import { mergePendingNow, refreshBalance } from "./popup-balance.js";
 import { renderConnectedSites } from "./popup-settings.js";
 import { sendFeeNow } from "./popup-send.js";
+import { ASKED_BUTTON } from "./sentences.js";
 
 // ── coins / consolidate (popup-only; see node.consolidate for the trust posture) ─────────────
 // Settings shows a live coin count; "merge coins…" appears only when a merge would actually help
@@ -38,7 +39,9 @@ let mergeFee = 0;
 // here would be a decline path on a designed flow. Only two things keep Confirm down: a merge
 // in flight in THIS popup (the double-fire latch) and a dust-only preview (out = 0 would just
 // burn the fee at the engine's INSUFFICIENT refusal).
-export async function openConsolidatePanel(force = false) {
+// `asked`: the fee every server asked for the merge just refused, which the user agreed to: the sheet shows it and Confirm
+// signs it (node.consolidate caps it as every fee).
+export async function openConsolidatePanel(force = false, asked = 0) {
   if (!openPanel("consolidate-form")) {
     if (!force) return;                                        // settings-button toggle: closing is a valid click
     ($("consolidate-form") as HTMLElement).hidden = false;     // action path: always end OPEN
@@ -47,7 +50,7 @@ export async function openConsolidatePanel(force = false) {
   ($("btn-consolidate-confirm") as HTMLButtonElement).disabled = true;
   note.textContent = "";
   try {
-    mergeFee = sendFeeNow();
+    mergeFee = Math.max(sendFeeNow(), asked);
     const p = await call("consolidatePreview", mergeFee, true);   // a merge the user asked for (node.ts consolidatePreview)
     if (!p?.ok || p.coins < 2) { note.textContent = p?.ok ? "Nothing to merge: fewer than two spendable coins." : "Node unreachable: try again in a moment."; return; }
     $("cs-merge").textContent = String(p.merge) + (p.coins > p.merge ? ` of ${p.truncated ? "at least " : ""}${p.coins}` : "");
@@ -87,7 +90,9 @@ $("btn-consolidate-confirm").addEventListener("click", async () => {
       // maybe-inflight is recorded maybe:true and duplicate means the merge IS pending, so the pending
       // line takes over and Confirm stays down; any other code is a clean refusal.
       const o = refusedCopy(r, "merge");
-      msg(o.text, o.cls);
+      // Refused for the servers' price, which they name: the merge reviewed again at that fee, as Send does.
+      if (o.key === "R4_ASKED" && Number.isSafeInteger(r.askedFee)) msgAction(o.text, ASKED_BUTTON, () => { void openConsolidatePanel(true, r.askedFee); }, "err", o.details); // MUTATE_MERGE_NO_ASKED
+      else msg(o.text, o.cls);
       if (o.maybe) { ($("consolidate-form") as HTMLElement).hidden = true; refreshBalance(); }
       else btn.disabled = false;
     }

@@ -9,6 +9,7 @@
 //   (6) honest: what is no key and no words is said, and nothing is kept.
 // Mutations (each red): MUTATE_FIELD_CLEARED (the text stays) -> 1, 2; "Keep it anyway" sending no answer -> 4.
 // Run: npx tsx test/enterfield.test.mjs   (offline)
+// routes the second host itself
 import { installFakeDom } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
 import { realWorker } from "./helpers/bgworker.mjs";

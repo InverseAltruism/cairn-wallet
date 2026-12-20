@@ -168,7 +168,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   (`persistChain`), each on what the one before wrote; a change is written first and taken over then, so a failed write
   changes nothing, and a lock in between ends it. An account is named by its address; `active` is for display.
   The words' first account (number 0 of the vault's phrase) never leaves the vault, so that a release before 0.4.1
-  always finds an account there; the list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
+  always finds an account there; where the words were taken over, or that account was removed by such a release, the
+  removal of the last account with an old key puts it back in its place, hidden. The list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
   it off when the user removed it (`walletKeys` `hidden`, which is all "Remove" does to it) or when its words were typed
   in at a restore of this release and the explorer's machines say it was never used. Used or not (its history here, or
   `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock, only where the answer can hide it, and kept
@@ -193,8 +194,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   every one. With no vault on the profile, `Wallet.earlierWallet` says such a copy is there (the forced store lists its
   names, `strictstore.ts` `keys`, IndexedDB's `getAllKeys`; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
-  brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from new words as
-  "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
+  made here (a wallet that made its own and was not upgraded), else from new words as "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. The setup screen shows the line
   and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
@@ -900,8 +901,12 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   no site opens or starts it. Its steps: the accounts (`Wallet.upgradeRows`, `upgradelist.ts` `rowOf`: ready ones
   ticked, every other with its reason; one reason is a warning the user may pass, "payment": a payment the account
   sent in the last 36 hours may still wait, by one status read each of at most 8 of its rows, its own key records left
-  out, `history.ts` `paymentWaiting`), the 24 words (`upgradeWords`; the wallet's own against the password,
-  `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
+  out, `history.ts` `paymentWaiting`; that row is unticked until the user ticks it; the row of an account upgraded
+  elsewhere carries `enterfield.ts`, which `upgrade.ts` keeps with its text across the page's redraws), where the
+  wallet's own 24 words were typed in at a restore the choice of those or new ones (`upgradeWords` answers `choose`;
+  new ones from `newUpgradeWords`; the choice of the typed ones goes with the click, `upgradeFees`' `mine`, without
+  which the wallet makes no record from them, `UPGRADE_WORDS`), the 24 words (`upgradeWords`; the wallet's own against
+  the password, `showWords`), their copy in full (`checkWords`) beside the exact sum the run pays (`upgradeFees`: the price and each
   account's marker; the worker keeps that sum, its words and its price under a name, in `chrome.storage.session`, so a
   worker Chrome started again finds it) and each account left out by name with what to keep, the run (`upgradeAccount`
   one account after the other, each sending the sum's name only, each tick after the network's answer; each record

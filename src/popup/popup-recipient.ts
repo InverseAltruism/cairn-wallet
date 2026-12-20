@@ -27,6 +27,8 @@ export async function resolveRecipient(raw: string, wait?: ReviewWait): Promise<
     if (isZeroAddr(r)) return { ok: false, error: "That is the zero address: sends there are burned and unrecoverable." };
     return { ok: true, addr: r.toLowerCase(), name: null, label: null };
   }
+  // 0x and hex digits alone is an address cut short or too long, not a name; a name that begins with 0x goes with its .csd.
+  if (/^0x[0-9a-f]*$/i.test(r)) return { ok: false, error: "This address is not complete: an address is 0x and 40 characters." }; // MUTATE_SHORT_HEX_NAME
   if (looksLikeName(r)) {
     const nm = r.toLowerCase().replace(/\.csd$/, "");
     let res: any;

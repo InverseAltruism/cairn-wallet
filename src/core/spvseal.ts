@@ -44,8 +44,10 @@ export function sealKeyGetter(vaultKey: () => CryptoKey | null): () => Promise<S
     const vk = vaultKey();
     if (!vk) return null;
     const raw = hexToBytes(await exportKeyRaw(vk));
-    if (vaultKey() !== vk) return null;
-    return hmac(sha256, raw, utf8ToBytes("cairn-wallet/spv-seal-key/v1")) as SealKey;
+    try {
+      if (vaultKey() !== vk) return null;
+      return hmac(sha256, raw, utf8ToBytes("cairn-wallet/spv-seal-key/v1")) as SealKey;
+    } finally { raw.fill(0); }
   };
 }
 

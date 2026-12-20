@@ -93,6 +93,54 @@
   block that server names and show the record there; a block above them reads "not checked", with no line.
 - One server alone saying that no key holds an address does not make the upgrade send a record again over a
   confirmation the wallet kept: the account stays "Confirmed". Two servers saying so do.
+- The upgrade's page asks, where the wallet's 24 words were typed in at a restore, whose words they are before any are
+  made: "Continue with my words" or "Make new words", and with new words says how many sets of words the user then
+  keeps. A record from typed-in words is made only on a click that carries that choice (`UPGRADE_WORDS` otherwise).
+- On the upgrade's page an account whose payment may still wait is a warning row the user may tick; the row of an
+  account upgraded elsewhere has the field for its words or private key; a wrong password is said in plain words under
+  the field; a run stopped part way no longer says that nothing was sent. Every screen that shows or takes words says
+  who asks for them.
+- Activity names an upgrade "Upgrade sent", and "Upgraded" once the account list says Confirmed.
+- Max on an account this wallet cannot spend (upgraded elsewhere, from the upgrade's height on, or with a new key only
+  that the network names no key for) says so instead of filling an amount; the approval window says so above such a
+  request and keeps Approve down, Reject up.
+- A name's renewal or set-primary that the confirmed balance does not cover shows Send's warning and keeps Confirm down;
+  a refusal for the balance reads as a sentence, not the engine's text.
+- The help page on servers carries the wallet's name and a link back to the wallet.
+- The upgrade's end and the page of what opens what keep the old words and private keys for one more day: they are
+  named, with the line to keep them, until the upgrade lies a day (720 blocks) deep, not only until "Confirmed".
+- A refusal for the servers' own price names what they ask also in the approval window (a page's send, purchase or
+  record) and for a name's renewal or set-primary, in the line and under Details.
+- "What opens your accounts" says when each set of words was made here, or entered.
+- The upgrade's end says "Perhaps sent", with the line to keep the old words, when a record may have left (no server
+  took it, or no answer came); "Nothing was upgraded" only when none can have. A record a server holds already reads
+  as sent.
+- Merge coins refused for the servers' own price offers "Review with this fee", as Send does: the merge sheet again at
+  the fee they ask, which Confirm then signs.
+- The worker's `export` while locked, with no address, takes the open account as the unlock reads it: an account with a
+  new key only is refused as it is while unlocked, and no other account's key is given in its place.
+- Removing the last account with an old key from a wallet with words, beside accounts with a new key only (after
+  the words were taken over), puts the words' first account back in the vault, off the list: 0.3.7 after a rollback
+  refused to open a vault with no account ("corrupt vault (no accounts)") and now opens it on that account.
+- Secret bytes are zeroed once used: the phrase's seed and the HD key in account derivation and in the upgrade's price,
+  the raw vault key the header seal reads, and the password, plaintext and raw key bytes of the vault's encryption.
+- What the wallet kept of the network's list of key records counts only for the vault it was read under: after a
+  rollback to 0.3.7, a reset there and a new wallet of the same address, the account's key is asked again.
+- A copy of what the wallet knows about new keys that could not be read at the unlock and is read later repairs the
+  other copy at once, and words or keys it brings make the wallet check the accounts upgraded elsewhere again.
+- Create and Restore write the note on where the words come from with the wallet, before the vault. A storage write of
+  it that is refused is warned of and the wallet is made all the same; the note stays in memory and the next change
+  writes it, where before it was lost and the wallet later asked the user to choose between its own words and new ones
+  as if they had been typed in.
+- The worker's `status` says, once unlocked, when no copy of what the wallet knows about new keys opens (`keysProblem`:
+  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. Core only: the
+  screen's line comes later.
+- An earlier wallet's copy whose wallet made its own words and was not upgraded brings those words back, and their
+  first account, where it brought new words and none of its accounts.
+- The worker's account list marks an account whose old key is its own, made by no words the wallet knows (`own`, for
+  the "Imported" badge), by where the key came from and not by the vault's mark, which every account carries once
+  new words were taken over; and the words' first account (`first`), which "Remove" only takes off the list. Removing
+  it once it was used is refused with the code `FIRST_ACCOUNT_USED`.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

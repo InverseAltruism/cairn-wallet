@@ -42,12 +42,15 @@ export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins:
 export type Opens = { by: "words"; digest: string } | { by: "key" } | { by: "nothing" };
 /** `until`: what opens the account as long as its upgrade is not confirmed, beside what will. */
 export interface OpensRow { addr: string; label: string; state: KindState; opens: Opens; until?: Opens }
-export interface KnownWords { digest: string; own: boolean; made: boolean; mark: Mark; count: number; first: string; last: string }
+/** `at`: when the words were made here, or entered (ms); 0 where the wallet did not note it. */
+export interface KnownWords { digest: string; own: boolean; made: boolean; at: number; mark: Mark; count: number; first: string; last: string }
 
 /** `maker`: what makes the key the network names for an upgraded account, null when the wallet does not make it or that
  *  was not read; an account that is not upgraded is opened by what its old key comes from (`origin`), and one with no old
- *  key here (`origin` null) by its maker in every state but "elsewhere". */
-export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, origin: Origin | null, maker: { phrase: string } | "key" | null): OpensRow {
+ *  key here (`origin` null) by its maker in every state but "elsewhere". `until` stands while the old words or the old
+ *  private key are still needed: the one time of the account list (markOf `keep`), the upgrade under way or less than
+ *  OLD_WORDS_DEPTH deep by the wallet's headers at `at`. */
+export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, origin: Origin | null, maker: { phrase: string } | "key" | null, at?: { tip: number | null; h: number | null }): OpensRow {
   const old: Opens = origin && origin !== "own" ? { by: "words", digest: origin.phrase } : { by: "key" };
   const byMaker = (): Opens => (maker === null ? old : maker === "key" ? { by: "key" } : { by: "words", digest: maker.phrase });
   let opens: Opens;
@@ -57,14 +60,15 @@ export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, orig
     case "old": case "again": case "other": case "claimed": case "unread": opens = origin === null ? byMaker() : old; break; // MUTATE_OPENS_NO_OLD
     default: return noSuchCase(s);
   }
-  return { addr: a.addr, label: a.label, state: s.state, opens, ...(s.state === "upgrading" && JSON.stringify(old) !== JSON.stringify(opens) ? { until: old } : {}) }; // MUTATE_OLD_WORDS_DONE
+  const keep = (s.state === "upgrading" || s.state === "confirmed") && markOf(a.addr, s, at).keep !== null; // MUTATE_UNTIL_CONFIRMED
+  return { addr: a.addr, label: a.label, state: s.state, opens, ...(keep && JSON.stringify(old) !== JSON.stringify(opens) ? { until: old } : {}) }; // MUTATE_OLD_WORDS_DONE
 }
 
 /** The words the wallet knows, its own first, then the newest: the first and the last word name them on screen. */
 export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWords[] {
   return Object.entries(keys.phrases).sort(([a, p], [b, q]) => Number(b === ownDigest) - Number(a === ownDigest) || q.at - p.at).map(([digest, p]) => {
     const w = normalizeMnemonic(p.words).split(" ");
-    return { digest, own: digest === ownDigest, made: p.made, mark: p.mark, count: w.length, first: w[0]!, last: w.at(-1)! };
+    return { digest, own: digest === ownDigest, made: p.made, at: p.at, mark: p.mark, count: w.length, first: w[0]!, last: w.at(-1)! }; // MUTATE_NO_TIME
   });
 }
 

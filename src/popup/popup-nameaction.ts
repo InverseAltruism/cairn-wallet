@@ -1,7 +1,9 @@
 // The review and signature of a name renew or set-primary.
-import { fmtCsd, fmtBalance, foldNote } from "./clearsign.js";
+import { fmtCsd, fmtBalance, foldNote, balanceShortNote, escapeHtml } from "./clearsign.js";
 import { call, refusedCopy, thrownCopy } from "./popup-bridge.js";
-import { $, busy, msg, showFold } from "./popup-dom.js";
+import { sentenceOutcome } from "./popup-outcome.js";
+import { setWarn } from "./popup-sendflow.js";
+import { $, busy, msg, msgOutcome, showFold } from "./popup-dom.js";
 import { curAddr, namedH, reviewState, dropReviews, bindView, viewCurrent } from "./popup-state.js";
 import { dropStaleView, openPanel } from "./popup-panels.js";
 import { refreshBalance } from "./popup-balance.js";
@@ -46,10 +48,19 @@ export async function confirmNameAction(kind: "renew" | "primary", name: string)
   $("nc-total").textContent = (kind === "renew" && !renewFee) ? "Unknown (priced at confirm)" : fmtCsd(total);
   // M8 residual (Fable final QC): when the renew fee is unpriceable the AFTER balance is likewise
   // unknown; subtracting the anchor-only 0.25 would understate a 15.25 action in the second row too.
-  let after = "";
-  try { const b = await call("balance"); after = (kind === "renew" && !renewFee) ? "" : fmtBalance(b.confirmed - total) + " CSD"; } catch { /* offline */ }
+  let after = "", short = false;
+  try {
+    const b = await call("balance"), priced = !(kind === "renew" && !renewFee);
+    after = priced ? fmtBalance(b.confirmed - total) + " CSD" : "";
+    // As Send does: a negative balance-after keeps Confirm down with the danger note; an unreadable balance or an
+    // unpriced fee does not block, and the engine's INSUFFICIENT stays the backstop.
+    short = priced && Number(b.confirmed) - total < 0; // MUTATE_NAME_SHORT
+  } catch { /* offline */ }
   if (seq !== nameActSeq || !viewCurrent(bound)) return;   // superseded or switched after the balance fetch; abort before priming the snapshot
   $("nc-after").textContent = after || "Unknown";
+  $("nc-after").className = short ? "err" : "dim";
+  setWarn($("nc-warn") as HTMLElement, short ? [{ tier: "danger", html: escapeHtml(balanceShortNote("Go back")) }] : []);
+  ($("btn-name-confirm") as HTMLButtonElement).disabled = short;
   $("nc-note").textContent = kind === "renew"
     ? "Extends this name's lease by one term. Anyone may renew a live lease."
     // QA #5: the wallet's set-primary is a single nset→self; it makes the name primary only if it's your
@@ -74,9 +85,10 @@ async function doNameAction() {
     const what = kind === "renew" ? "renewal" : "set-primary";
     if (r.ok) { ($("name-action-form") as HTMLElement).hidden = true; msg(`${kind === "renew" ? "Renewed" : "Set primary"}: ${name}.csd · ${String(r.txid).slice(0, 12)}… (takes effect once it is mined).`, "ok"); refreshBalance(); renderAssets(); }
     else {
-      const o = refusedCopy(r, what);
+      // INSUFFICIENT is worded here and not for every flow: a merge's means its coins are smaller than the fee.
+      const o = r.code === "INSUFFICIENT" ? sentenceOutcome("S4_NAME", r.code) : refusedCopy(r, what); // MUTATE_NAME_UNWORDED
       if (o.maybe) { ($("name-action-form") as HTMLElement).hidden = true; refreshBalance(); }
-      msg(o.text, o.cls);
+      msgOutcome(o); // with its Details: the fee the servers ask, the code // MUTATE_NAME_NO_DETAILS
     }
   } catch (e: any) {
     const m = String(e?.message || e);

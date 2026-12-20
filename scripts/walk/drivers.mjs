@@ -51,8 +51,9 @@ export async function popupOn(s, name, addr) {
 export const accountsOf = async (s, page) => (await s.ask(page, "status")).accounts.map((a) => ({ addr: String(a.addr), label: a.label }));
 export const labelOf = async (s, page, addr) => (await accountsOf(s, page)).find((a) => sameAddr(a.addr, addr))?.label ?? null;
 
-/** A new wallet of its own words in profile `name`: the backup screen's 24 words kept as the run's secret. */
-export async function createWallet(s, t, name) {
+/** A new wallet of its own words in profile `name`: the backup screen's words (24; 0.3.7 made 12) kept as the run's
+ *  secret. */
+export async function createWallet(s, t, name, count = 24) {
   const p = await s.profile(name), page = await s.page(p);
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
   s.world.pw[name] = s.secret(password());
@@ -60,7 +61,7 @@ export async function createWallet(s, t, name) {
   await page.click("#btn-create");
   await page.waitForSelector("#view-backup:not([hidden])", { timeout: 120_000 });
   const words = await page.$$eval("#seed-words .seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()));
-  t.check(`profile ${name}: the backup screen shows 24 words`, words.length === 24, words.length);
+  t.check(`profile ${name}: the backup screen shows ${count} words`, words.length === count, words.length);
   s.world.words ??= {};
   s.world.words[name] = s.secret(words.join(" "));
   await page.check("#ack-backup");
@@ -68,15 +69,17 @@ export async function createWallet(s, t, name) {
   await page.waitForSelector("#view-main:not([hidden])", { timeout: 60_000 });
   return { p, page };
 }
-/** Imports `key` through the Accounts sheet's one field (enterfield.ts `imp-acct`) with `label`, which the sheet gives the
- *  account once the wallet has it; returns the account's address. */
+/** Imports `key` under the Accounts sheet with `label`; returns the account's address. The sheet's field for words or a
+ *  key (enterfield.ts, `#imp-acct-text`), or 0.3.7's field for a key alone.
+ *  The sheet gives the account its label once the wallet has it, so the wait is for the label too. */
 export async function importUnderAccounts(s, t, page, key, label) {
   await reach(page, "btn-accts");
   await page.waitForSelector("#accts-panel:not([hidden])");
   const before = await accountsOf(s, page);
-  await s.typeSecret(page, "#imp-acct-text", key);
+  const field = (await page.$("#imp-acct-text")) ? ["#imp-acct-text", "#imp-acct-go"] : ["#imp-acct-key", "#btn-imp-acct"];
+  await s.typeSecret(page, field[0], key);
   await page.fill("#imp-acct-label", label);
-  await page.click("#imp-acct-go");
+  await page.click(field[1]);
   const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label), 60_000, 500);
   const added = after.find((a) => !before.some((b) => b.addr === a.addr));
   t.check(`${label} is in the account list under its label`, added?.label === label, added?.label);
@@ -99,6 +102,20 @@ export async function payAndMine(s, t, page, to, amount, what) {
   const txid = fresh[0].txid, heights = await s.mined(txid);
   t.check(`${what}: both machines' nodes hold it in one block`, heights.n1 === heights.n2, heights);
   return { txid, height: heights.n1 };
+}
+/** Pays `amount` from the miner's account of profile A to `to`, mined on both machines. */
+export async function fund(s, t, to, amount = AMOUNT, what = `Miner to ${to}`) {
+  const { page } = await popupOn(s, "a", s.world.miner);
+  try { return await payAndMine(s, t, page, to, amount, what); } finally { await page.close(); }
+}
+/** Turns a switch of the network and checks it took by the status line the network's CLI prints after it (the line it
+ *  echoes first carries the time, so it does not match). The CLI's exit code is kept with the output: its isolation
+ *  check may also count the walk's own browser as a client it did not start. */
+export async function flip(s, t, name, value, rule) {
+  const r = await s.testnet("switch", name, value, ...(rule ? [rule] : []));
+  const want = /^(drop|forge):/.test(name) && value === "on" ? new RegExp(`^switch ${name} on, `, "m") : new RegExp(`^switch ${name} ${value}$`, "m");
+  t.check(`switch ${name} ${value}: the network says it took`, want.test(r.text), { code: r.code, file: r.file });
+  return { code: r.code, file: r.file, text: r.text };
 }
 /** The upgrade's page opened from Settings' row (or its list of what opens what), in its own tab. */
 export async function upgradePage(s, p, page, row = "upgrade-settings-go") {
@@ -147,7 +164,7 @@ export async function confirmedMark(s, name, addr) {
     (m) => m?.mark?.includes(lineOf("STATE_CONFIRMED")) && m.mark.includes(lineOf("PQ")) && m.ring === true, 900_000, 20_000);
 }
 /** The text of an outcome is a sentence of the table that says nothing was sent, or one that says it is on its way. */
-const refusalTexts = () => ["SIGN_KEY", "SIGN_KEY_NO_PHRASE", "SIGN_KEY_STATE", "KEY_OLD", "R1", "R4", "R5"].map((k) => sentenceOf(k).text);
+export const refusalTexts = () => ["SIGN_KEY", "SIGN_KEY_NO_PHRASE", "SIGN_KEY_STATE", "KEY_OLD", "R1", "R4", "R5"].map((k) => sentenceOf(k).text);
 
 // ---- the steps: the walk's profiles ----
 
@@ -336,15 +353,20 @@ export async function revealUp(s, t) {
   await page.click("#btn-reveal-close");
   return { titles: v.titles, shots };
 }
-export async function importOld(s, t) {
-  const p = await s.profile("c"), page = await s.page(p);
+/** A first run of profile `name` that imports `key` (any key form) on the setup screen; the popup on its main view. */
+export async function importOnFirstRun(s, name, key) {
+  const p = await s.profile(name), page = await s.page(p);
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
-  s.world.pw.c = s.secret(password());
+  s.world.pw[name] = s.secret(password());
   await page.click("details:has(#import-key) > summary");
-  await s.typeSecret(page, "#import-key", minerKey(s, "n1").privkey);
-  await s.typeSecret(page, "#import-pw", s.world.pw.c);
+  await s.typeSecret(page, "#import-key", key);
+  await s.typeSecret(page, "#import-pw", s.world.pw[name]);
   await page.click("#btn-import");
   await page.waitForSelector("#view-main:not([hidden])", { timeout: 60_000 });
+  return { p, page };
+}
+export async function importOld(s, t) {
+  const { page } = await importOnFirstRun(s, "c", minerKey(s, "n1").privkey);
   const acc = await accountsOf(s, page);
   t.check("the first-run screen's import opens a wallet on the miner's address", acc.length === 1 && sameAddr(acc[0].addr, s.world.miner), acc);
   const r = await payAndMine(s, t, page, s.world.acct1, SMALL, "Miner, imported on an empty profile, to Account 1");
@@ -353,7 +375,7 @@ export async function importOld(s, t) {
 
 // ---- section 4: the worker ended, lock and unlock, a node on this computer ----
 
-async function worker(s, t, name, addr, label, line = null) {
+export async function worker(s, t, name, addr, label, line = null) {
   const { p, page } = await popupOn(s, name, addr);
   const ended = await s.endWorker(p, page);
   const again = await s.page(p);
@@ -367,13 +389,8 @@ async function worker(s, t, name, addr, label, line = null) {
   await s.main(again, s.world.pw[name]);
   const after = await s.shownBalance(again);
   t.check(`${label}: locked, then unlocked with the password, the account and its balance are back`, Number.isFinite(after.amount) && sameAddr(await open(), addr), { before, after });
-  await again.click("#btn-settings");
-  await again.waitForSelector("#settings:not([hidden])");
-  await again.click("#btn-rpc");
-  const local = `http://127.0.0.1:${s.stack.n1Port}`;
-  const said = await s.after(again, () => again.click(`#rpc-menu [data-url="${local}"]`));
+  const said = await chooseRpc(s, again, `http://127.0.0.1:${s.stack.n1Port}`);
   t.check(`${label}: the node on this computer is chosen as the server`, said === `RPC: 127.0.0.1:${s.stack.n1Port}`, said);
-  await again.click("#layer > .sheet:not([hidden]) .panel-head .panel-back");
   const n0 = await s.nodeBalance(addr), shown = await s.shownBalance(again), n1 = await s.nodeBalance(addr);
   t.check(`${label}: with the node on this computer the balance shown is the node's`, shown.amount >= Math.min(n0.confirmed, n1.confirmed) / 1e8 - 0.00005 && shown.amount <= Math.max(n0.confirmed, n1.confirmed) / 1e8 + 0.00005, { shown, node: [n0, n1] });
   if (line) {
@@ -381,11 +398,19 @@ async function worker(s, t, name, addr, label, line = null) {
     t.check(`${label}: the line under the balance stands with the node on this computer`, l.line === line, l);
   }
   const shots = await s.shot(again, `worker-${label}-local`);
-  await again.click("#btn-settings");
-  await again.click("#btn-rpc");
-  const back = await s.after(again, () => again.click('#rpc-menu [data-url="https://cairn-substrate.com/api/rpc"]'));
+  const back = await chooseRpc(s, again, CAIRN_RPC);
   t.check(`${label}: Cairn's server is chosen again`, back === "RPC: cairn-substrate.com/api/rpc", back);
   return { ended, before, after, local: shown, shots: [...lockShots, ...shots] };
+}
+export const CAIRN_RPC = "https://cairn-substrate.com/api/rpc";
+/** Chooses `url` in Settings' RPC menu and closes Settings; returns the line the popup says. */
+export async function chooseRpc(s, page, url) {
+  await page.click("#btn-settings");
+  await page.waitForSelector("#settings:not([hidden])");
+  await page.click("#btn-rpc");
+  const said = await s.after(page, () => page.click(`#rpc-menu [data-url="${url}"]`));
+  await page.click("#layer > .sheet:not([hidden]) .panel-head .panel-back");
+  return said;
 }
 export const workerOld = (s, t) => worker(s, t, "a", s.world.miner, "old");
 export const workerUp = (s, t) => worker(s, t, "a", s.world.acct1, "up");
@@ -432,6 +457,19 @@ export async function runWorkerEnded(s, t) {
   for (const a of two) marks[a] = await confirmedMark(s, "a", a);
   t.check("both accounts end Confirmed, each with the one key the network names", Object.keys(marks).length === 2, marks);
   return { funded, sentAtEnd, leftText: leftText.slice(0, 600), continued: left.length, records, shots: [...shotsMid, ...(await s.shot(again, "run-worker-ended-after"))] };
+}
+
+/** The upgrade of `addr` alone from the upgrade's page, in a wallet whose words were entered before (so the page asks
+ *  "Upgrade these accounts" and not for the words), until the page says its one record was sent; returns the page. */
+export async function upgradeAgain(s, p, page, addr, label) {
+  const up = await upgradePage(s, p, page);
+  await until(`${label} offered`, async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.tick && sameAddr(r.addr, addr)), 600_000, 15_000);
+  await tickOnly(up, [addr]);
+  await act(up, "words");
+  await h1Is(up, lineOf("SURE_TITLE"));
+  await act(up, "go");
+  await h1Is(up, lineOf("END_ONE"), 300_000);
+  return up;
 }
 
 // ---- section 7 part 4: two machines, a reorganisation ----
@@ -514,13 +552,7 @@ export async function reorgUpgrade(s, t) {
   const funded = await payAndMine(s, t, page, w.acct4, AMOUNT, "Miner to Account 4");
   const on = await s.testnet("switch", "partition", "on");
   t.check("partition on: the machines are apart, each mining", on.code === 0 && /machines apart/.test(on.text), on.file);
-  const up = await upgradePage(s, p, page);
-  await until("Account 4 offered", async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.tick && sameAddr(r.addr, w.acct4)), 600_000, 15_000);
-  await tickOnly(up, [w.acct4]);
-  await act(up, "words");
-  await h1Is(up, lineOf("SURE_TITLE"));
-  await act(up, "go");
-  await h1Is(up, lineOf("END_ONE"), 300_000);
+  await upgradeAgain(s, p, page, w.acct4, "Account 4");
   const sideA = await until("the record named or waiting on primary's node", () => s.keyAnswer(w.acct4, "n1"), (k) => k?.key !== null || k?.pending !== null, 1_200_000, 15_000);
   const fork = await until("two blocks on each side of the partition", async () => [await s.tip("n1"), await s.tip("n2")], (v) => Array.isArray(v) && v.every((x) => x >= (sideA.tip ?? 0) + 2), 2_400_000, 30_000);
   const off = await s.testnet("switch", "partition", "off");
@@ -545,26 +577,43 @@ export async function reorgUpgrade(s, t) {
 
 // ---- section 4: removal and the page of what opens what ----
 
-async function removeAccount(s, t, name, addr, label) {
+/** Removes `addr` from profile `name` through its row in the Accounts sheet: the warning the row shows first must be the
+ *  sentence `warning` (sentences.ts, by the account's kind: REMOVE_KEY_OLD, REMOVE_KEY_NEW, UPGRADING_REMOVE), and the
+ *  password is typed where the row asks for it (a key the words do not make, or an upgrade under way). Then the page of
+ *  what opens what names every account left once and not the removed one; with no account left that has a new key or a
+ *  record, Settings offers no such page. */
+export async function removeAccount(s, t, name, addr, label, warning) {
   const { p, page } = await popupOn(s, name, null);
   await reach(page, "btn-accts");
   await page.waitForSelector("#accts-panel:not([hidden])");
   await page.click(`#accts-list [data-open="${addr}"]`);
   await page.click(`#accts-list [data-remove="${addr}"]`);
-  await page.waitForSelector(`#accts-list .acct-remove-pw[data-addr="${addr}"]`, { timeout: 10_000 });
+  await page.waitForSelector(`#accts-list [data-confirm-remove="${addr}"]`, { timeout: 10_000 });
   const warn = await page.$eval("#accts-list .acct-row.open", (e) => e.textContent.replace(/\s+/g, " ").trim());
+  const asked = Boolean(await page.$(`#accts-list .acct-remove-pw[data-addr="${addr}"]`));
   const shots = await s.shot(page, `remove-${label}`);
-  await s.typeSecret(page, `#accts-list .acct-remove-pw[data-addr="${addr}"]`, s.world.pw[name]);
+  if (asked) await s.typeSecret(page, `#accts-list .acct-remove-pw[data-addr="${addr}"]`, s.world.pw[name]);
   await page.click(`#accts-list [data-confirm-remove="${addr}"]`);
   const gone = await until(`${label} removed`, () => accountsOf(s, page), (l) => Array.isArray(l) && !l.some((a) => sameAddr(a.addr, addr)), 30_000, 500);
-  t.check(`${label}: removed against the password, with the warning shown first`, /not\b.*recovery phrase|nowhere else/i.test(warn), warn);
+  t.check(`${label}: removed${asked ? " against the password" : ""}, after the warning ${warning}`, warn.includes(lineOf(warning)), warn);
+  // Settings offers the page of what opens what only while an account has a new key or a record (Wallet.upgradeOffer).
+  if (!(await s.ask(page, "upgradeOffer")).records) {
+    await page.click("#accts-panel .panel-back");
+    await page.click("#btn-settings");
+    await page.waitForSelector("#settings:not([hidden])");
+    await page.waitForTimeout(2_000); // the rows are painted again once the worker's offer is read
+    const hidden = await page.$eval("#upgrade-settings-opens", (e) => e.hidden);
+    t.check(`${label}: no account left has a new key or a record, and Settings offers no page of what opens what`, hidden, { accounts: gone });
+    return { warn, asked, accounts: gone, groups: null, shots: [...shots, ...(await s.shot(page, `settings-after-remove-${label}`))] };
+  }
   const up = await upgradePage(s, p, page, "upgrade-settings-opens");
   await h1Is(up, lineOf("OPENS_TITLE"));
   const groups = await opensGroups(up), labels = groups.flatMap((g) => g.rows.map((r) => r.label));
   t.check(`${label}: the page of what opens what names every account left once, and not the removed one`, gone.every((a) => labels.filter((x) => x === a.label).length === 1) && !labels.includes(label), { groups, accounts: gone });
   shots.push(...(await s.shot(up, `opens-after-remove-${label}`)));
-  return { warn, accounts: gone, groups, shots };
+  return { warn, asked, accounts: gone, groups, shots };
 }
-export const removeUp = (s, t) => removeAccount(s, t, "a", s.world.second, "Second");
-export const removeAway = (s, t) => removeAccount(s, t, "b", s.world.away, "Away");
-export const removeOld = (s, t) => removeAccount(s, t, "a", s.world.miner, "Miner");
+export const removeUp = (s, t) => removeAccount(s, t, "a", s.world.second, "Second", "REMOVE_KEY_NEW");
+export const removeAway = (s, t) => removeAccount(s, t, "b", s.world.away, "Away", "REMOVE_KEY_OLD");
+export const removeOld = (s, t) => removeAccount(s, t, "a", s.world.miner, "Miner", "REMOVE_KEY_OLD");
+

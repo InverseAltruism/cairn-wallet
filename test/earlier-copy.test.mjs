@@ -11,6 +11,7 @@
 // Mutations (each red): MUTATE_EARLIER_OWN (the vault's own copy counted as earlier) -> 4; MUTATE_LOST (nothing named as
 // lost) -> 2.
 // Run: npx tsx test/earlier-copy.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { useMadeKeys, FIXED_WORDS } from "./helpers/upgrade-keys.mjs";
 import { deriveAccount, fromPriv } from "../src/core/account.ts";

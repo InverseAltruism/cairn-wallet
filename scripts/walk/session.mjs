@@ -14,7 +14,7 @@ import { redact } from "./report.mjs";
 /** The fields a secret is shown or typed in, on the popup and on the upgrade's page: masked in every screenshot. */
 export const SECRET_SELECTORS = Object.freeze([
   "#seed-words", ".seed-word", ".u-words", "#backup-priv", "#reveal-out", ".secret", "#phrase-out", "#import-key",
-  ".enter-field textarea", "#restore-phrase", "#u-copy", "input[type=password]",
+  "#imp-acct-key", "#restore-phrase", "#u-copy", "input[type=password]", ".enter-field textarea",
 ]);
 export const THEMES = Object.freeze(["light", "dark"]);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -34,33 +34,35 @@ export async function until(what, read, ok, ms, every = 5_000) {
 
 /**
  * One walk's session. `testnet(cmd, ...args)` runs the network's CLI; `stack` is the parsed endpoints.json (launch.mjs
- * readStack) and `endpoints` its whole JSON; `out` the run's folder.
+ * readStack) and `endpoints` its whole JSON; `out` the run's folder; `testnetConfig` the network's configuration file.
  */
-export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endpoints, out, headed, testnet, log = () => undefined }) {
+export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endpoints, out, headed, testnet, testnetConfig = null, log = () => undefined }) {
   const secrets = new Set();
   const profiles = new Map();
-  // The page errors of a profile closed by `close`, kept for pageErrors.
+  // The page errors of a profile closed by `closeProfile`, kept for pageErrors.
   const closedErrors = new Map();
   const shotsDir = join(out, "shots");
   mkdirSync(shotsDir, { recursive: true });
 
   const s = {
-    secrets, stack, endpoints, out, world: {},
+    secrets, stack, endpoints, out, profileFile, testnetConfig, world: {},
     /** Keeps `v` as a secret of the run (taken out of everything written) and returns it. */
     secret(v) { secrets.add(String(v)); return String(v); },
 
-    /** The browser profile `name`, started once through the launcher under the network's data root. */
-    async profile(name) {
+    /** The browser profile `name`, started once through the launcher under the network's data root; with `pkg` another
+     *  test package of the profile (the 0.3.7 leg's). */
+    async profile(name, { pkg: use = pkg } = {}) {
       if (profiles.has(name)) return profiles.get(name);
-      const r = await launch({ chromium, stackFile, profileFile, pkg, userData: join(stack.dataDir, "chrome", name), headed });
+      const r = await launch({ chromium, stackFile, profileFile, pkg: use, userData: join(stack.dataDir, "chrome", name), headed });
       const p = { name, ctx: r.ctx, id: await extensionIdOf(TEST_KEY), errors: [], preflight: r.seen };
       profiles.set(name, p);
       return p;
     },
     /** The page errors each profile's pages raised so far, by profile. */
     pageErrors: () => Object.fromEntries([...profiles.values()].map((p) => [p.name, [...(closedErrors.get(p.name) ?? []), ...p.errors]]).concat([...closedErrors].filter(([n]) => !profiles.has(n)))),
-    /** Closes profile `name`'s browser as a user quits it; its folder stays, and `profile(name)` starts it again. */
-    async close(name) {
+    /** Closes profile `name`'s browser; its user data stays, so `profile(name)` starts it again (an update in place, or
+     *  a browser closed and opened again). The page errors it raised stay in pageErrors. */
+    async closeProfile(name) {
       const p = profiles.get(name);
       if (!p) return;
       profiles.delete(name);
@@ -118,16 +120,31 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
       await action();
       return s.msgText(page);
     },
-    /** Send through the popup's Send sheet from the open account; returns the outcome line. */
-    async send(page, to, amount) {
+    /** Opens the Send sheet of the open account with `to` typed in, the status line cleared. */
+    async openSend(page, to) {
       await page.evaluate(() => { document.getElementById("msg").textContent = ""; });
       await page.click("#btn-send-t");
       await page.waitForSelector("#send-form:not([hidden])", { timeout: 10_000 });
       await page.fill("#s-to", to);
-      await page.fill("#s-amt", amount);
+    },
+    /** Presses Max on the open Send sheet; returns the amount it typed ("" for none) and its note (null when hidden). */
+    async max(page) {
+      await page.click("#s-max");
+      await page.waitForFunction(() => { const b = document.getElementById("s-max"), n = document.getElementById("s-max-note"); return !b.disabled && (document.getElementById("s-amt").value !== "" || (!n.hidden && !n.textContent.startsWith("Working out"))); }, null, { timeout: 180_000 });
+      return page.evaluate(() => ({ amount: document.getElementById("s-amt").value, note: document.getElementById("s-max-note").hidden ? null : document.getElementById("s-max-note").textContent.trim() }));
+    },
+    /** Presses Review on the open Send sheet: the review card shown (`review` true), or the line said instead. */
+    async review(page) {
       await page.click("#btn-send");
       const at = await page.waitForFunction(() => { const m = document.getElementById("msg"), t = (m?.textContent ?? "").trim(); return !document.getElementById("send-confirm").hidden ? "review" : t && !m.querySelector(".spinner") ? "line" : null; }, null, { timeout: 180_000 }).then((h) => h.jsonValue());
-      if (at === "line") return { review: false, line: await s.msgText(page) };
+      return at === "line" ? { review: false, line: await s.msgText(page) } : { review: true };
+    },
+    /** Send through the popup's Send sheet from the open account; returns the outcome line. */
+    async send(page, to, amount) {
+      await s.openSend(page, to);
+      await page.fill("#s-amt", amount);
+      const r = await s.review(page);
+      if (!r.review) return r;
       await page.click("#btn-send-confirm");
       return { review: true, line: await s.msgText(page) };
     },

@@ -7,6 +7,7 @@
 //       without headers. An account that is not upgraded keeps nothing of this kind.
 // Mutations (each red): MUTATE_OLD_WORD (no word for an old account) -> 1, 2; MUTATE_KEEP_DEPTH (kept at any depth) -> 3.
 // Run: npx tsx test/account-marks.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { markOf, OLD_WORDS_DEPTH } from "../src/core/upgradelist.ts";

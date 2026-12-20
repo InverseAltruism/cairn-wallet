@@ -8,6 +8,7 @@
 // Mutations (each red): MUTATE_PAYMENT_ROW (`row(null)` whatever `paying` says) -> 1, 2; MUTATE_PAYMENT_WINDOW (the 36 hours
 // not applied) -> 2; the key record rows not left out -> 2 (and test/upgrade-flow.test.mjs 7).
 // Run: npx tsx test/upgrade-payment-waiting.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";

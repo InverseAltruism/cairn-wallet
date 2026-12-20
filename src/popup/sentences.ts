@@ -39,6 +39,8 @@ export const SENTENCES = {
   R11: { text: "Could not sign you in. Try again.", tone: "grey", details: "The first-party sign-in verify answered not ok, or no nonce." },
   S2: { text: "This is the zero address: anything sent there is lost. Enter another address.", tone: "red", details: "Recipient is the zero address (popup check; the token builder refuses it too)." },
   S4: { text: "Your confirmed balance doesn't cover this payment and its fee. Nothing was sent.", tone: "red", details: "INSUFFICIENT: verified coins do not cover amount plus fee." },
+  // [S4] for a name's renewal or set-primary (popup-nameaction.ts), where the fees are the payment. A draft for the owner.
+  S4_NAME: { text: "Your confirmed balance doesn't cover this name's fees. Nothing was sent.", tone: "red", details: "INSUFFICIENT: verified coins do not cover the fees, the renewal fee where there is one and the anchor fee." },
   S5: { text: "A coin merge of {amount} is still confirming. Try again once it is.", tone: "grey", details: "Added to INSUFFICIENT or TOO_MANY_INPUTS while a consolidation is pending." },
   S8: { text: "This amount needs more coins than one payment can use, so nothing was sent. Send less, or merge coins first.", tone: "red", details: "TOO_MANY_INPUTS: more than the 512-input per-transaction limit." },
   S12: { text: "The fee is above what the wallet allows ({cap} here). Nothing was sent.", tone: "red", details: "FEE_CAP: fee above max(1 CSD, 10% of the inputs)." },
@@ -115,7 +117,7 @@ export const SENTENCES = {
   // The node's refusal of a payment signed with the old key of an account that has a new key (SUBMIT_REJECTED, reason
   // OLD_KEY). A draft for the owner's signature.
   KEY_OLD: { text: "This account has a new key and this payment used the old one. Nothing was sent; try again in a moment.", tone: "red", details: "SUBMIT_REJECTED, classed as OLD_KEY: the network holds a key record for this address, so its old key signs nothing for it. The wallet reads the account's new key again at once." },
-  // Accounts whose new key this wallet cannot make (core/keyrecords.ts, popup-elsewhere.ts). Drafts for the owner.
+  // Accounts whose new key this wallet cannot make (core/keyrecordlist.ts, popup-elsewhere.ts). Drafts for the owner.
   KEY_ELSEWHERE: { text: "{name} was upgraded somewhere else. From height {height} this wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and nothing in this wallet makes the key it names. From the fork height only that key spends the account. If you did not do this, move its coins before then: until that height the key in this wallet still spends them." },
   KEY_ELSEWHERE_NOW: { text: "{name} was upgraded somewhere else. This wallet can't spend it.", tone: "red", details: "The network holds a key record for this account, and nothing in this wallet makes the key it names. Only that key spends the account: enter the words or the private key it was upgraded with." },
   KEYS_ELSEWHERE: { text: "{name} were upgraded somewhere else. From height {height} this wallet can't spend them.", tone: "red", details: "As for one account: the network holds a key record for each, and nothing in this wallet makes the keys. If you did not do this, move their coins before then." },
@@ -138,6 +140,8 @@ export const HELD_BUTTONS = LAPSE_BUTTONS;
 export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as const;
 /** [Q5]'s button: the second click that reveals a seal the wallet could not check (the popup's list, the approval window). */
 export const REVEAL_ANYWAY = "Reveal anyway";
+/** [R4_ASKED]'s button, after a send or a merge every server refused for its price: the review again at that fee. */
+export const ASKED_BUTTON = "Review with this fee";
 /** [A16]'s button, shown from D12's 10 s while the check runs and the name service has answered. */
 export const SKIP_CHECK = "Send without check";
 /** [X14], the server field, and the buttons of the server lines in Settings. */
@@ -203,7 +207,7 @@ const fillParts = (t: string, vars: Readonly<Record<string, string | undefined>>
 // screen and the row in Settings, the upgrade's page (upgrade-view.ts), the account list and Reveal key. Drafts for the
 // owner's signature, held to the copy rule (test/sentences-copy.test.mjs). The caller fills the parts: `{n}`, `{i}` and
 // `{count}` numbers, `{fee}`, `{total}`, `{least}` and `{has}` amounts as "0.001 CSD", `{list}` places as "5 and 6",
-// `{first}` and `{last}` words, `{name}` an account's label.
+// `{first}` and `{last}` words, `{name}` an account's label, `{day}` noticeDay's.
 export const UPGRADE = {
   CARD_ONE: "Upgrade this account to a post-quantum key. Address, coins, tokens and names stay the same.",
   CARD_MANY: "Upgrade your accounts to post-quantum keys. Addresses, coins, tokens and names stay the same.",
@@ -231,12 +235,20 @@ export const UPGRADE = {
   WHY_OTHER: "An upgrade from another wallet is waiting for it.",
   WHY_NEW_ONLY: "Has a new key already.",
   WHY_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
+  WHY_PAYMENT: "A payment from this account may still be waiting. The upgrade can stop it: wait until it arrives, or tick this anyway.",
   CHECK_AGAIN: "Check again",
   CONTINUE: "Continue",
+  // where the wallet's own 24 words were typed in at a restore (design section 4, "Whose words")
+  CHOOSE_TITLE: "Choose your words",
+  CHOOSE_LEAD: "This wallet's 24 words were typed in when it was restored. The accounts you upgrade will open with the words you choose here.",
+  CHOOSE_MINE: "Continue with my words",
+  CHOOSE_MINE_SUB: "Only you have ever seen them.",
+  CHOOSE_NEW: "Make new words",
+  CHOOSE_NEW_SUB: "Someone gave them to you, or someone else has seen them.",
   // 2. the words
   WORDS_TITLE: "Save these 24 words",
   WORDS_LEAD: "After the upgrade, these words open all the accounts you upgrade.",
-  WORDS_NOBODY: "Nobody from Cairn will ever ask for these words.",
+  SETS: "You will then keep {n} sets of words: these, and the ones you entered before.",
   WORDS_KEEP: "Keep them where you keep your passwords, or on paper. Anyone who has them has your accounts.",
   OWN_TITLE: "Your 24 words",
   OWN_LINE: "These are already your wallet's words.",
@@ -263,6 +275,7 @@ export const UPGRADE = {
   SURE_TITLE: "Upgrade these accounts",
   SURE_LEAD: "Your 24 words were entered before, so they are not asked for again.",
   CHANGED: "Something changed since this page was drawn, perhaps in another tab. Nothing was sent: check the accounts again.",
+  CHANGED_LATER: "Something changed since this page was drawn, perhaps in another tab. The rest was not sent: check the accounts again.",
   // 4. the run
   RUN_TITLE: "Upgrading",
   RUN_ONE: "Upgrading. Keep this page open.",
@@ -280,8 +293,9 @@ export const UPGRADE = {
   END_ONE: "1 upgrade sent",
   END_MANY: "{n} upgrades sent",
   END_NONE: "Nothing was upgraded",
+  END_MAYBE: "Perhaps sent",
   END_LEAD: "They are usually confirmed within half an hour. You can close this page; the account list shows when they are done.",
-  KEEP_UNTIL: "Keep your old words and private keys for one more day. The account list says when you no longer need them.",
+  KEEP_UNTIL: "Keep your old words and private keys, and this extension, for one more day. The account list says when you no longer need them.",
   END_ASKED: "The network asks {fee} for each account now.",
   END_ASKED_GO: "Continue with this fee",
   // 5. what opens what
@@ -298,6 +312,8 @@ export const UPGRADE = {
   OPENS_NOTHING_YET: "These words open nothing yet.",
   OPENS_KEEP_OTHER: "Keep old words if you use them on another computer.",
   OPENS_SHOW: "Show these words",
+  WORDS_MADE: "Made on {day}",
+  WORDS_ENTERED: "Entered on {day}",
   OPENS_COPY: "Copy this list (no secrets)",
   OPENS_MORE: "Upgrade accounts",
   LIST_WORDS: "{count} words, {first} ... {last}",
@@ -308,7 +324,7 @@ export const UPGRADE = {
   STATE_OLD: "Not upgraded",
   STATE_UNREAD: "Not checked",
   STATE_AWAY: "Not in this wallet",
-  STATE_UNTIL: "Until it is confirmed",
+  STATE_UNTIL: "Needed for a day after the upgrade",
   PQ: "Post-quantum",
   // the page's other states
   LOADING: "Reading your accounts",
@@ -317,7 +333,11 @@ export const UPGRADE = {
   UNLOCK_TITLE: "Unlock your wallet",
   UNLOCK: "Unlock",
   PASSWORD: "Password",
+  WRONG_PASSWORD: "Wrong password. Try again.",
   SHOW: "Show",
+  // Activity (popup-history.ts): an upgrade's record
+  ACTIVITY_SENT: "Upgrade sent",
+  ACTIVITY_DONE: "Upgraded",
   // the account list (popup-accounts.ts)
   MARK_UPGRADING_LINE: "Keep the old words or private key for now. This line goes when you no longer need them.",
   UPGRADING_REMOVE: "This account is being upgraded. Wait until it says Confirmed.",
@@ -362,8 +382,8 @@ export const lineOf = (key: UpgradeLine, vars: Readonly<Record<string, string | 
 // keyforms.ts; design section 7). Drafts for the owner's signature, held to the copy rule
 // (test/sentences-copy.test.mjs). `{list}`: places as "5 and 6"; `{addr}`: an address, shortened.
 export const ENTRY = {
-  // On every screen that shows or takes words, and the same on the site (design section 4), in place of
-  // UPGRADE.WORDS_NOBODY, which said nobody from Cairn would ask one screen before Cairn Wallet asks for all 24.
+  // On every screen that shows or takes words, and the same on the site (design section 4): one screen before the
+  // wallet asks for all 24, "nobody from Cairn will ever ask" was untrue.
   WHO_ASKS: "Only this wallet asks for these words, on a page you opened from its button in the browser's toolbar. No website, e-mail or caller ever needs them.",
   FIELD_LABEL: "Words or private key",
   FIELD_GO: "Add",
@@ -441,6 +461,18 @@ export const onboardLine = (key: OnboardLine, vars: Readonly<Record<string, stri
 export function maxRefusedText(r: { code?: unknown; reason?: unknown; error?: unknown } | null | undefined): string {
   if (sentenceKeyOf(r) === "SIGN_HEIGHT") return SENTENCES.SIGN_HEIGHT.text;
   return `Max is not available: ${String(r?.error ?? "the coins could not be read")}`;
+}
+
+/** What the wallet last read of the accounts it cannot spend (Wallet.keysElsewhere). */
+export type Unspendable = { accounts: readonly { addr: string }[]; unnamed: readonly string[]; now: boolean };
+/** The line for an account this wallet cannot spend now, for Send's Max and the approval window, null for one it can:
+ *  upgraded elsewhere once the upgrade's height is reached (below it the old key still spends), or with a new key only
+ *  that the network names no key for. The signer refuses both the same way. */
+export function unspendableKey(e: Unspendable | null | undefined, addr: string): "KEY_ELSEWHERE_NOW" | "KEY_NOT_NAMED_RECEIVE" | null {
+  const a = String(addr).toLowerCase();
+  if (!e || !a) return null;
+  if (e.now && e.accounts.some((x) => String(x.addr).toLowerCase() === a)) return "KEY_ELSEWHERE_NOW"; // MUTATE_AWAY_BEFORE_H
+  return e.unnamed.some((x) => String(x).toLowerCase() === a) ? "KEY_NOT_NAMED_RECEIVE" : null;
 }
 
 /** A send review's name line, by the copy sheet's tags. A11_SOLE (a source listed records the chain refutes, and fewer

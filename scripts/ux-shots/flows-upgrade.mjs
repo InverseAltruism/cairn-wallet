@@ -105,7 +105,10 @@ async function own(walk) {
   await freshWorld({ own24: generateMnemonic(wordlist, 256) });
   const { page } = await walk.open("upgrade");
   await unlock(page); await on(page, "Choose your accounts");
-  await act(page, "words"); await on(page, "Your 24 words");
+  // typed in at the restore: whose words they are comes first, and the walk keeps them
+  await act(page, "words"); await on(page, "Choose your words");
+  await walk.shot(page, "upgrade-page", "17b-choose-words", "a wallet restored from 24 typed words: whose words, before any are made", { full: true });
+  await act(page, "mine"); await on(page, "Your 24 words");
   await walk.shot(page, "upgrade-page", "18-own-words", "a wallet of 24 words of its own: they are not shown before the password", { full: true });
   await act(page, "reveal-own"); await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
   await walk.shot(page, "upgrade-page", "19-own-words-shown", "the password: the wallet's own words", { full: true });

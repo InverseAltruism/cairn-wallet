@@ -350,8 +350,8 @@ try {
     const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
     const dappLine = bg.split("\n").find((l) => l.includes("const DAPP_METHODS"));
     check("pendingMerge is NOT a dApp method", !!dappLine && !dappLine.includes("pendingMerge"));
-    const roLine = bg.split("\n").find((l) => l.includes("const READ_ONLY_METHODS"));
-    check("pendingMerge is a READ-ONLY popup method (must not reset the idle lock)", !!roLine && roLine.includes("pendingMerge"));
+    const { POPUP_READS } = await import("../src/popup-methods.ts");
+    check("pendingMerge is a READ-ONLY popup method (must not reset the idle lock)", POPUP_READS.has("pendingMerge") && /\bREAD_ONLY_METHODS = POPUP_READS;/.test(bg));
     const popup = scriptSource("popup.ts");
     check("TOO_MANY_INPUTS refusal offers the inline merge action", popup.includes('"Merge coins now"'));
     const { refusedCopy } = await import("../src/popup/popup-outcome.ts");

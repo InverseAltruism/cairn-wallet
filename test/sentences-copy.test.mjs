@@ -108,8 +108,8 @@ const coins = { ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch yo
 check("(8) honest: VERIFY_UNAVAILABLE without the height's reason is [S9] in a send and elsewhere, the engine's text in a fill", refusedCopy(coins, "transaction", "send").key === "S9" && refusedCopy(coins, "merge").key === "S9" && refusedCopy(coins, "transaction", "fill").key === undefined);
 // (9) The upgrade's lines (UPGRADE) under the same rule, filled with short and long parts; no line says "add keys", and
 // the design's own sentences stand as it words them.
-const UP_EXAMPLES = [{ n: 2, i: 1, count: 12, fee: "0.001 CSD", total: "0.002 CSD", least: "0.00114095 CSD", has: "0.0002 CSD", list: "5 and 6", first: "abandon", last: "about", name: "Main" },
-  { n: 120, i: 119, count: 24, fee: "100 CSD", total: "92,233,720,368.54775807 CSD", least: "100.00114095 CSD", has: "92,233,720,368.54775807 CSD", list: "1, 2, 3, 4, 5 and 6", first: "abandon", last: "zoo", name: "a".repeat(40) }];
+const UP_EXAMPLES = [{ day: "12 March 2027", n: 2, i: 1, count: 12, fee: "0.001 CSD", total: "0.002 CSD", least: "0.00114095 CSD", has: "0.0002 CSD", list: "5 and 6", first: "abandon", last: "about", name: "Main" },
+  { day: "30 September 2027", n: 120, i: 119, count: 24, fee: "100 CSD", total: "92,233,720,368.54775807 CSD", least: "100.00114095 CSD", has: "92,233,720,368.54775807 CSD", list: "1, 2, 3, 4, 5 and 6", first: "abandon", last: "zoo", name: "a".repeat(40) }];
 for (const k of Object.keys(UPGRADE)) {
   const bad = [];
   for (const v of UP_EXAMPLES) {
@@ -124,11 +124,11 @@ for (const k of Object.keys(UPGRADE)) {
   }
   check(`(9) ${k}: ${UPGRADE[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
 }
-check("(9) the design's sentences as it words them (section 4, 5, 7)", UPGRADE.WORDS_NOBODY === "Nobody from Cairn will ever ask for these words." && UPGRADE.OWN_LINE === "These are already your wallet's words."
+check("(9) the design's sentences as it words them (section 4, 5, 7); \"Nobody from Cairn will ever ask\" is gone for ENTRY.WHO_ASKS", !Object.values(UPGRADE).some((t) => /nobody from cairn/i.test(t)) && UPGRADE.CHOOSE_MINE === "Continue with my words" && UPGRADE.CHOOSE_MINE_SUB === "Only you have ever seen them." && UPGRADE.CHOOSE_NEW === "Make new words" && UPGRADE.CHOOSE_NEW_SUB === "Someone gave them to you, or someone else has seen them." && UPGRADE.OWN_LINE === "These are already your wallet's words."
   && UPGRADE.ACCOUNTS_UNTICK === "Does a program or another wallet also use one of these keys? Untick that account first." && UPGRADE.UPGRADING_REMOVE === "This account is being upgraded. Wait until it says Confirmed."
   && UPGRADE.KEY_COPY_ALL === "Copy everything, also the part after the @." && UPGRADE.ENTER_LEAD.startsWith("Open the place where you saved them and paste them from there.")
   && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."
-  && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys for one more day. The account list says when you no longer need them.");
+  && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys, and this extension, for one more day. The account list says when you no longer need them." && !/Confirmed/.test(UPGRADE.STATE_UNTIL));
 check("(9) a part a caller does not give reads ?, and a part is filled wherever it stands", lineOf("WHY_POOR", { least: "1 CSD" }) === "Needs 1 CSD. It has ?." && lineOf("GO_MANY", { n: 3 }) === "Upgrade 3 accounts");
 // (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts), and (11) those of the first run, the
 // restore's search and the earlier wallet (ONBOARD, popup-onboarding.ts), under the same rule, filled with short and long

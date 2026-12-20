@@ -79,14 +79,15 @@ export async function readRecordList(host: Host, from: number, visit: (r: Listed
  *  height it was last listed at when that key was read, `backed` when two machines named it, or a node on this computer
  *  set as the RPC. Facts the kind is read from (accountkind.ts), not the kind. */
 export type KeyVerdict = { commitment: string; own: boolean; seen: number; backed?: true };
-type Kept = { v: 1; k: number; through: number; at: number; addrs: string[]; listed: Record<string, number>; verdicts: Record<string, KeyVerdict> };
+/** `vault`: the id of the vault it was read under (Wallet.vaultId); what another vault's reading found is not used. */
+type Kept = { v: 1; vault: string | null; k: number; through: number; at: number; addrs: string[]; listed: Record<string, number>; verdicts: Record<string, KeyVerdict> };
 
 function keptOf(x: unknown): Kept | null {
   const e = obj(x), listed = obj(e?.listed), verdicts = obj(e?.verdicts);
-  if (!e || e.v !== 1 || !count(e.k) || !count(e.through) || !count(e.at) || !Array.isArray(e.addrs) || !e.addrs.every((a) => typeof a === "string") || !listed || !verdicts) return null;
+  if (!e || e.v !== 1 || (e.vault !== null && typeof e.vault !== "string") || !count(e.k) || !count(e.through) || !count(e.at) || !Array.isArray(e.addrs) || !e.addrs.every((a) => typeof a === "string") || !listed || !verdicts) return null;
   if (!Object.values(listed).every(count)) return null;
   for (const v of Object.values(verdicts)) { const w = obj(v); if (!w || !HASH.test(low(w.commitment)) || typeof w.own !== "boolean" || !count(w.seen) || (w.backed !== undefined && w.backed !== true)) return null; }
-  return { v: 1, k: e.k, through: e.through, at: e.at, addrs: e.addrs as string[], listed: listed as Record<string, number>, verdicts: verdicts as Record<string, KeyVerdict> };
+  return { v: 1, vault: e.vault as string | null, k: e.k, through: e.through, at: e.at, addrs: e.addrs as string[], listed: listed as Record<string, number>, verdicts: verdicts as Record<string, KeyVerdict> };
 }
 
 export type WatchIo = {
@@ -112,11 +113,13 @@ export class KeyRecordWatch {
   private gen = 0;
   /** Every write runs on this chain; reset waits for it. */
   chain: Promise<unknown> = Promise.resolve();
-  constructor(private readonly store: Store, private readonly io: WatchIo) {}
+  /** `vault`: the id of the vault open now (Wallet.vaultId). A release before 0.4.1 keeps this key through its reset, so a
+   *  reading of a wallet that is gone can meet a new one at the same address. */
+  constructor(private readonly store: Store, private readonly io: WatchIo, private readonly vault: () => string | null = () => null) {}
 
   async load(): Promise<void> {
     const gen = this.gen, k = keptOf(await this.store.get(KEY_RECORDS_KEY));
-    if (gen === this.gen) this.kept = k;
+    if (gen === this.gen) this.kept = k?.vault === this.vault() ? k : null; // MUTATE_OTHER_VAULT
   }
 
   /** What the last reading under K found of `addr`'s key, null for nothing. */
@@ -168,7 +171,7 @@ export class KeyRecordWatch {
       if (!live()) return;
       if (own !== undefined) verdicts[a] = { commitment: key, own, seen: listed[a]!, ...by };
     }
-    const next: Kept = { v: 1, k, through, at: now, addrs: mine, listed, verdicts };
+    const next: Kept = { v: 1, vault: this.vault(), k, through, at: now, addrs: mine, listed, verdicts };
     const run = this.chain.then(async () => {
       if (!live()) return;
       await this.store.set(KEY_RECORDS_KEY, next);
