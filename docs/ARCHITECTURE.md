@@ -362,10 +362,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   machine's other key or "no key", answers that differ, or no answer add the account as not checked, and two machines'
   "no key" keeps the search open ("waiting") until the record's latest expiry. What is found is added at once
   (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the chain's height,
-  the wallet's headers synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers;
-  with no node tip read (`tipKnown: false`) there is no height, and the search is "behind" (lists below it are read once more above their end, and again after `CATCH_UP_MS`, two polls of an indexer; still
-  below it the search is "behind"), and a newest header
-  hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`). A record still
+  the wallet's headers synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers
+  (lists below it are read once more above their end, and again after `CATCH_UP_MS`, two polls of an indexer; still
+  below it the search is "behind"; a list that moved on since the numbers were asked gets them asked once more,
+  test/restore-search-chrome.test.mjs (7)). With no node tip read (`tipKnown: false`) there is no height and the search
+  is "behind" (test/search-enter-worker.test.mjs (c2)), and a newest header hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`). A record still
   waiting in a pool is in no list: the search cannot see it until it is mined.
   `findByAddress` (`Wallet.addByAddress`) finds an account by its address alone: the key any node names, against the
   words' 20 generations for it; where the answers differ, a key of the words that one of them names adds it, not

@@ -168,7 +168,7 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   // Two machines that stand still together look like an empty wallet: the chain's height says where it is. A list that
   // stands below it has not shown the blocks above its end, where a record mined a moment ago lies: they are read once
   // more, and again after a bounded wait for an indexer a poll or two behind its node; a list still below the height
-  // leaves the search open.
+  // leaves the search open, and one that moved on gets the numbers asked again.
   const done = async (): Promise<SearchResult> => {
     const at = (await height) ?? (await chain());
     const below = (h: number | null): h is number => h !== null && io.hosts.length > 0 && ends.some((e) => e !== null && e < h);
@@ -177,6 +177,8 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
       await bounded(new Promise<never>(() => undefined), io.catchUpWait ?? CATCH_UP_MS, io.signal);
       if (!io.signal.aborted) await readAbove(at);
     }
+    // A list that moved on since the numbers were asked has shown blocks their answers did not count: asked once more.
+    if (!io.signal.aborted && ends.some((e, i) => e !== null && e > (asked[i] ?? e))) await numbers(); // MUTATE_NUMBERS_ONCE
     if (io.signal.aborted) return result();
     if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at) || (io.age?.() ?? 0) > STALE_MS)) worse("behind"); // MUTATE_STANDING_STILL
     // A record of these words that two machines name no key for can still enter a block until its latest expiry.
@@ -213,24 +215,30 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
       for (const i of batch) { addrs.push(addrOf(i)); await turn(); }
       const used = await Promise.all(addrs.map(ask));
       if (io.signal.aborted) return null;
-      for (const [j, i] of batch.entries()) if (used[j]) { last = i; await keep(hit(addrs[j]!, i)); }
+      for (const [j, i] of batch.entries()) if (used[j]) { last = i; if (!found.has(addrs[j]!)) await keep(hit(addrs[j]!, i)); }
       next += batch.length;
       io.progress?.({ step: "numbers", done: done + next - from, of: null, found: found.size });
     }
     if (next - last <= GAP) worse("numbers"); // MUTATE_NUMBERS_SILENT
     return next;
   };
-  const oldNext = await byNumber((i) => deriveAccount(words, i).addr.toLowerCase(), (addr, i) => ({ addr, index: i, key: null }), 0);
-  if (oldNext === null) return result();
-  reached = oldNext;
-  if (enoughWords(words)) { // MUTATE_NO_NEW_FORM_SEARCH
-    const seed = seedOf(words), digest = digestOf(words);
-    let newNext: number | null;
-    try { newNext = await byNumber((i) => newFormAddress(digest, seed, i), (addr, i) => ({ addr, index: null, key: null, newAddress: i }), oldNext - from); }
-    finally { seed.fill(0); }
-    if (newNext === null) return result();
-    reached = Math.min(oldNext, newNext);
-  }
+  /** Both passes by number; false once stopped. */
+  const numbers = async (): Promise<boolean> => {
+    const oldNext = await byNumber((i) => deriveAccount(words, i).addr.toLowerCase(), (addr, i) => ({ addr, index: i, key: null }), 0);
+    if (oldNext === null) return false;
+    reached = oldNext;
+    if (enoughWords(words)) { // MUTATE_NO_NEW_FORM_SEARCH
+      const seed = seedOf(words), digest = digestOf(words);
+      let newNext: number | null;
+      try { newNext = await byNumber((i) => newFormAddress(digest, seed, i), (addr, i) => ({ addr, index: null, key: null, newAddress: i }), oldNext - from); }
+      finally { seed.fill(0); }
+      if (newNext === null) return false;
+      reached = Math.min(oldNext, newNext);
+    }
+    return true;
+  };
+  const asked = [...ends];
+  if (!(await numbers())) return result();
 
   // By the list: the records whose fee carries the words' marker for their address, then every other one above the place.
   const seed = seedOf(words), tagKey = tagKeyOf(seed); seed.fill(0);

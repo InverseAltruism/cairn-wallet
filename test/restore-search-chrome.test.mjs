@@ -10,10 +10,13 @@
 //       [Look further], which goes on from 21 and finds it. (4) the same from Accounts, [Find accounts].
 //   (6) an account found by a record without the words' marker, the first search behind, then [Try again] once the
 //       lists caught up: the page still counts it.
+//   (7) both lists one block behind when the numbers are asked, caught up within the wait; account 2 first paid in that
+//       block: the numbers are asked again and it is found.
 // Mutations (each red): vault.ts MUTATE_SEARCH_ASKS_FIRST (a search's end asks nothing again) -> 1; MUTATE_HIT_USED (a
 // search's hit on the first account not noted as used) -> 2 (the explorer silent after it); MUTATE_FURTHER_HIDDEN (no [Look further] on the found page) -> 3,
 // MUTATE_SHEET_FURTHER_HIDDEN (none in Accounts) -> 4; restore.ts MUTATE_RETRY_FORGETS (a retry starts its count at
-// nothing) -> 6; foundaccounts.ts MUTATE_OLD0_NOT_OPENED (only an account not there opens) -> 5.
+// nothing) -> 6; foundaccounts.ts MUTATE_OLD0_NOT_OPENED (only an account not there opens) -> 5; restore.ts
+// MUTATE_NUMBERS_ONCE (the numbers not asked again after the lists moved on) -> 7.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. One case:
 // npx tsx test/restore-search-chrome.test.mjs <name>
 import { checker } from "./helpers/check.mjs";
@@ -116,6 +119,20 @@ const cases = {
     const line = await textOf(t.page, "found-line");
     await toMain(t.page);
     check(`(6) a retry keeps what the last search of the same words found ("${first}", then "${line}")`, first === onboardLine("FOUND_ONE") && line === onboardLine("FOUND_ONE") && listed(await t.via("status")).includes(IMP));
+    await t.ctx.close();
+  },
+  async lag() {
+    // Both lists one block behind for 3 s after the restore starts, then at the tip; account 2 was first paid in that
+    // block, so the explorer counts it only from then on.
+    let t0 = 0;
+    const caught = () => t0 > 0 && Date.now() - t0 > 3_000;
+    reset({ at: () => (caught() ? TIP : TIP - 1), used: (_o, a) => caught() && a === p12(1) });
+    const t = await opened();
+    t0 = Date.now();
+    await restore(t.page, P12); await ended(t);
+    const line = await textOf(t.page, "found-line"), s = (await t.via("searchState")).now;
+    await toMain(t.page);
+    check(`(7) lists that catch up during the wait: the numbers are asked again and account 2 is found ("${line}", ${s.why ?? "complete"})`, line === onboardLine("FOUND_ONE") && s.found.includes(p12(1)) && listed(await t.via("status")).includes(p12(1)));
     await t.ctx.close();
   },
   async gap() {
