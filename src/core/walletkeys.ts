@@ -119,9 +119,10 @@ export function joinKeys(a: WalletKeys, b: WalletKeys): WalletKeys {
     search: both(a.search, b.search, joinSearch), random: both(a.random, b.random, either), open: a.open, ...missed, ...hidden,
   };
 }
-/** The name of the first; the source of either, the first's where both have one. */
+/** The name of the first; the source of either, a phrase's number over "secrets" (as a key is added: vault.ts), the
+ *  first's where both name a phrase. */
 function joinAccount(a: WalletKeys["accounts"][string], b: WalletKeys["accounts"][string]): WalletKeys["accounts"][string] {
-  const source = a.source ?? b.source;
+  const source = typeof b.source === "object" && typeof a.source !== "object" ? b.source : a.source ?? b.source; // MUTATE_SOURCE_FIRST
   return source === undefined ? { label: a.label } : { label: a.label, source };
 }
 /** Finished counts, and the further place. */

@@ -210,8 +210,10 @@ test/provider-discovery.test.mjs pins the discovery part.
   wallet is never written over: when `chrome.storage.local` is lost whole it is all that is left of it; a reset deletes
   every one. With no vault on the profile, `Wallet.earlierWallet` says such a copy is there (the forced store lists its
   names, `strictstore.ts` `keys`, IndexedDB's `getAllKeys`; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
-  own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
-  brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
+  own salt and iteration count, so that password opens it (one try for the guard however many copies there are). Every
+  copy the password opens is read and they are joined (`joinKeys`): after one bring-back the copy of the wallet before
+  it is there too under the same password, and the store's order says nothing of which is newer
+  (test/earlier-copy.test.mjs (6), (7)); none is deleted. It brings back what the copies hold (`broughtBack`): from its checked words as a restore does, else from the first words
   made here (a wallet that made its own and was not upgraded), else from new words; unconfirmed words of which the copy
   holds no new-form account (new words, or an upgrade's words never entered back) get the wallet "Create" makes (`bornOf`:
   their new-form address number 0, their first account with an old key off the list; test/earlier-copy.test.mjs (3),
