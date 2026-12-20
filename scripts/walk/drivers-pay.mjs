@@ -558,18 +558,18 @@ export async function notMinedLong(s, t) {
   const ch = await s.mined(c.txid), ctx = await txOf(s, c.txid);
   t.check("a payment after the restart: mined on both machines", ch.n1 === ch.n2, ch);
   t.check("the payment after the restart spends no coin a mined payment spent", !ctx.inputs.some((i) => spent.includes(`${i.prev_txid}:${i.vout}`)), "inputs compared");
-  // The wallet's own balance answer beside the node's coins, so a difference names the coins it is made of.
-  const n0 = await s.nodeBalance(payer), shown = await s.shownBalance(back), mine = await s.ask(back, "balance", 0).catch((e) => ({ error: String(e?.message ?? e) }));
-  const coins = (await s.node("n1", `/utxos/${lc(payer)}?available=true`))?.utxos?.map((u) => `${u.txid}:${u.vout} ${u.value} c${u.confirmations}`) ?? [];
-  t.check("the balance shown is the node's (rounded to 4 places)", Math.abs(shown.amount - n0.confirmed / 1e8) <= 0.00005, { shown, node: n0, wallet: { confirmed: mine?.confirmed, utxos: mine?.utxos?.length }, coins });
   for (const x of sent) x.mined = await txOf(s, x.txid);
   out.after = { txid: c.txid, height: ch.n1, sameAsA: c.txid === sent[0].txid };
   out.shots = await s.shot(back, "i08-after");
   // Ten blocks past the submit (INCLUSION_NOTICE_BLOCKS), and two more for the popup's reconcile: a payment that is
   // still in no block says so on its row; a mined one carries no mark.
   await until("twelve blocks past the payments", () => s.tip("n1"), (tip) => tip >= tip0[0] + 12, 2_400_000, 15_000);
+  // A popup opened again (an open one paints its balance once, so it is not read for this): the balance on screen is the
+  // node's, and the wallet's own balance answer and the node's coins are kept beside it.
   const { page: later } = await popupOn(s, "a", payer);
-  await s.shownBalance(later);
+  const n0 = await s.nodeBalance(payer), shown = await s.shownBalance(later), mine = await s.ask(later, "balance", 0).catch((e) => ({ error: String(e?.message ?? e) }));
+  const coins = (await s.node("n1", `/utxos/${lc(payer)}?available=true`))?.utxos?.map((u) => `${u.txid}:${u.vout} ${u.value} c${u.confirmations}`) ?? [];
+  t.check("the balance shown is the node's (rounded to 4 places)", Math.abs(shown.amount - n0.confirmed / 1e8) <= 0.00005, { shown, node: n0, wallet: { confirmed: mine?.confirmed, utxos: mine?.utxos?.length }, coins });
   await later.waitForTimeout(5_000);
   const lateRows = await s.activity(later);
   for (const x of sent) { x.mined = await txOf(s, x.txid); x.row = lateRows.find((y) => y.txid === x.txid)?.text ?? null; }
