@@ -2,7 +2,9 @@
 // (helpers/popupworld.mjs; popup-onboarding.ts, popup-dom.ts oneAtATime): Create, Restore, the key's [Continue] and
 // [Bring it back] each send one call for a double press, and the page shows what that call made with no refusal of a
 // second one over it. (1) Create: one wallet, its 24 words, no red line. (2) Restore. (3) a private key. (4) an earlier
-// wallet brought back. Honest: one press of each makes its wallet as before (the other first-run files).
+// wallet brought back. Honest: one press of each makes its wallet as before (the other first-run files). (5) a vault
+// stored without the list of accounts beside it (a worker stopped inside writeVault): the unlock screen, the password
+// opens it, Recovery phrase is there.
 // Mutation (red): popup-onboarding.ts MUTATE_PRESS_TWICE (the buttons' handlers not wrapped by `firstRun`) -> 1 to 4.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 import { checker } from "./helpers/check.mjs";
@@ -81,6 +83,21 @@ const cases = {
     await t.page.waitForTimeout(1_500);
     const b = await bar(t.page);
     check(`(4) [Bring it back] pressed twice: ${t.calls.restoreEarlier} call, no refusal drawn ("${b.text}")`, t.calls.restoreEarlier === 1 && !refused(b));
+    await t.ctx.close();
+  },
+  async noList() {
+    // The state a worker stopped between the two writes of writeVault leaves (test/create-stop-worker.test.mjs): the
+    // vault stored, the list of accounts for the locked screen not.
+    net.reset();
+    const t = await opened([]);
+    await t.via("create", PW); await t.via("lock"); await t.w.store.del("wallets");
+    await t.page.reload(); await t.page.waitForSelector("#view-locked:not([hidden])", { timeout: 20_000 });
+    const setup = await t.page.isVisible("#view-setup");
+    await t.page.fill("#unlock-pw", PW); await t.page.click("#btn-unlock");
+    await t.page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 }).catch(() => undefined);
+    const main = await t.page.isVisible("#view-main"), phrase = await t.page.evaluate(() => document.getElementById("btn-phrase")?.hidden === false);
+    check(`(5) a vault stored without its list of accounts: the next start shows the unlock screen, not the first run (${!setup}); the password opens the main screen (${main}), with Recovery phrase there (${phrase})`,
+      !setup && main && phrase);
     await t.ctx.close();
   },
 };
