@@ -470,6 +470,7 @@ export const ONBOARD = {
   EARLIER_TITLE: "Your earlier wallet",
   EARLIER_WORDS: "Its words are back. The wallet looks for the accounts they open.",
   EARLIER_NEW_WORDS: "It held no words you had confirmed, so the wallet made new ones: Recovery phrase shows them.",
+  EARLIER_NO_WORDS: "It held no recovery phrase. If the earlier wallet had one, the accounts of that phrase are not back: restore the phrase to get them.",
   BACK_ONE: "1 account is back.",
   BACK_MANY: "{n} accounts are back.",
   EARLIER_CANNOT: "Private keys you imported and did not upgrade were only in the wallet that is gone. Import them again from your copy.",

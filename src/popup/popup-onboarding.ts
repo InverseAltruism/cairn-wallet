@@ -133,6 +133,9 @@ $("btn-earlier").addEventListener("click", async () => {
     // The account the bring-back made is not one that came back.
     const n = ((await call("status")).accounts ?? []).filter((a: { addr: string }) => a.addr.toLowerCase() !== made?.toLowerCase()).length, lost: string[] = brought.lost; // MUTATE_BACK_COUNTS_MADE
     const back = [line(brought.words !== null ? "EARLIER_WORDS" : "EARLIER_NEW_WORDS"), ...(n === 0 ? [] : [n === 1 ? line("BACK_ONE") : line("BACK_MANY", { n })])];
+    // A copy that knew no words at all: a wallet with a private key alone, or one carried over from 0.3.7 that a change
+    // wrote before any upgrade noted its words; the copy cannot tell which.
+    if (brought.phrases === 0) back.push(line("EARLIER_NO_WORDS")); // MUTATE_NO_WORDS_SILENT
     // The copy names the accounts it cannot bring back that an upgrade recorded where each came from; a key imported
     // before the copy knew of words, or after the upgrade, it does not name: the general sentence stands beside the names.
     if (lost.length) back.push(line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }));
