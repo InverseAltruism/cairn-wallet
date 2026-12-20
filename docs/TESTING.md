@@ -223,10 +223,16 @@ nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet
   listed constants (`profile-diff.mjs`); starts Chrome only through `launch.mjs`, whose fence and preflight stand;
   drives the rows; closes Chrome, runs `check` again and stops the network.
 - The rows are data (`scripts/walk/rows.mjs`): every cell of section 4's table (a cell walked in parts, as a payment's
-  send, all coins, merge and to a name, is a row per part), section 7 part 4, the rows added since (W1 to W5) and the
-  handbook's interruptions. Each row has its source line and either a driver (`scripts/walk/drivers.mjs`) or what it
-  waits for (a slice: K2, N, F, S1, 8, 9; the walk's next round, 10.2; the power-cut machine, VM; mainnet; a test; or
-  track S's network) with the reason. Rows that need others (`needs`) run after them; removals run last.
+  send, all coins, merge and to a name, is a row per part), section 7 part 4, the rows added since (W1 to W6) and the
+  handbook's interruptions. Each row has its source line and either a driver or what it waits for (a slice: K2, N, F, S1, 8, 9; the walk's next round, 10.2; the power-cut machine, VM; mainnet; a test; or
+  track S's network) with the reason. Rows that need others (`needs`) run after them; removals run last. A driver is a
+  function of `scripts/walk/drivers-all.mjs`, which gathers round 1's `drivers.mjs` and each later file's
+  (`drivers-upgrade.mjs`: the upgrade by kind, two accounts in one click, two computers, a run interrupted, a
+  reorganisation that takes the record back, servers that name the key at another transaction, typed-in words). A
+  round-2 row makes its own browser profiles, funds them from the first miner's account, and checks each sentence the
+  upgrade's page ended with against the records the nodes and both indexers show for the address.
+- W6 asks the network for a `forge:<machine>` switch (the address's key answers name a given commitment at a given
+  txid and height); without it the row fails saying so.
 - Results (`scripts/walk/report.mjs`): PASS only when a driver returned after at least one check and every check held;
   a throw, a failed check, a driver that checked nothing or one that did not end in time is FAIL. A selected row that
   waits, names no driver function, or whose need did not pass is NOT DRIVEN with the reason; a row `--rows` did not
@@ -240,12 +246,13 @@ nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet
   the Accounts sheet's import field (the second miner's key is imported the same way, to be upgraded in one profile
   and held by its old key in another). A secret (a key, a password, the words) is typed into its field only; every
   screenshot masks the fields that show or take one (`session.mjs` `SECRET_SELECTORS`), and the report and every log
-  are written with each secret the run handled replaced by `[secret]`.
+  are written with each secret the run handled replaced by `[secret]`. A round-2 row also makes private keys of its
+  own (random, kept as secrets) and funds them, for an account two wallets share.
 - The browser profiles live under the network's data root, which the stop removes; `out/` stays, `out/tree` with its
   copy of `node_modules` included, and is removed by hand.
 
 Tests without a network: `test/walk-rows.test.mjs` (the registry against its sources: 22 actions and 76 written cells
-of section 4, part 4's 30 rows, the 13 added rows, the 39 interruptions; every driver a function, every wait known),
+of section 4, part 4's 30 rows, the 14 added rows, the 39 interruptions; every driver a function, every wait known),
 `test/walk-report.test.mjs` (the verdicts and the report, a secret kept out), `test/walk-stack.test.mjs` (each refusal
 before a row beside its honest case, through `walk.mjs` with a stand-in network CLI), `test/walk-launch.test.mjs` (the
 profile's gate and chunk) and `test/walk-launch-chrome.test.mjs` (a secret field masked in both themes' screenshots

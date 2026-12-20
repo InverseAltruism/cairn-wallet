@@ -14,7 +14,7 @@ import { redact } from "./report.mjs";
 /** The fields a secret is shown or typed in, on the popup and on the upgrade's page: masked in every screenshot. */
 export const SECRET_SELECTORS = Object.freeze([
   "#seed-words", ".seed-word", ".u-words", "#backup-priv", "#reveal-out", ".secret", "#phrase-out", "#import-key",
-  "#imp-acct-key", "#restore-phrase", "#u-copy", "input[type=password]",
+  ".enter-field textarea", "#restore-phrase", "#u-copy", "input[type=password]",
 ]);
 export const THEMES = Object.freeze(["light", "dark"]);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -39,6 +39,8 @@ export async function until(what, read, ok, ms, every = 5_000) {
 export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endpoints, out, headed, testnet, log = () => undefined }) {
   const secrets = new Set();
   const profiles = new Map();
+  // The page errors of a profile closed by `close`, kept for pageErrors.
+  const closedErrors = new Map();
   const shotsDir = join(out, "shots");
   mkdirSync(shotsDir, { recursive: true });
 
@@ -56,7 +58,15 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
       return p;
     },
     /** The page errors each profile's pages raised so far, by profile. */
-    pageErrors: () => Object.fromEntries([...profiles.values()].map((p) => [p.name, [...p.errors]])),
+    pageErrors: () => Object.fromEntries([...profiles.values()].map((p) => [p.name, [...(closedErrors.get(p.name) ?? []), ...p.errors]]).concat([...closedErrors].filter(([n]) => !profiles.has(n)))),
+    /** Closes profile `name`'s browser as a user quits it; its folder stays, and `profile(name)` starts it again. */
+    async close(name) {
+      const p = profiles.get(name);
+      if (!p) return;
+      profiles.delete(name);
+      closedErrors.set(name, [...(closedErrors.get(name) ?? []), ...p.errors]);
+      await p.ctx.close();
+    },
     async closeAll() {
       for (const p of profiles.values()) await p.ctx.close().catch((e) => log(`walk: profile ${p.name} did not close: ${String(e?.message ?? e).split("\n")[0]}`));
       profiles.clear();

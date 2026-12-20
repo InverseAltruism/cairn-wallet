@@ -8,7 +8,7 @@
 //      package and the store package of that copy, and refuses on any difference outside the listed constants
 //      (profile-diff.mjs);
 //   3. starts Chrome only through launch.mjs (its fence and preflight stand; the walk adds no host rule);
-//   4. drives the selected rows and the steps they need (drivers.mjs);
+//   4. drives the selected rows and the steps they need (drivers-all.mjs);
 //   5. closes Chrome, runs `check` once more with its own clients closed, and stops the network.
 // It writes walk.json and walk.md (scripts/walk/report.mjs) and everything else into the configuration's `out`; the
 // browser profiles live under the network's data root, which the stop removes. Exit 0 only when every selected row is
@@ -126,7 +126,7 @@ export async function main(argv) {
     Object.assign(meta, { version: built.version, profile: { id: built.profile.id, pqHeight: built.profile.pqHeight, keyRecordsFrom: built.profile.keyRecordsFrom, floor: built.profile.table.floor.height }, profileDiff: built.diff });
     log(`walk: head ${head.commit}, ${built.diff}`);
     const chromium = await (await import("../playwright-core.mjs")).loadChromium();
-    const drivers = await import("./drivers.mjs");
+    const drivers = await import("./drivers-all.mjs");
     const { makeSession } = await import("./session.mjs");
     session = makeSession({ chromium, stackFile, profileFile: built.profileFile, pkg: built.pkg, stack, endpoints: JSON.parse(readFileSync(stackFile, "utf8")), out, headed: config.headed, testnet: net, log });
     result = await runRows({ selection, drivers, ctx: session, log });

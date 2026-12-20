@@ -11,26 +11,28 @@ import { ROOT } from "../netprofile.mjs";
 import { lineOf, sentenceOf } from "../../src/popup/sentences.ts";
 import { until } from "./session.mjs";
 
-/** The depth at which the wallet calls an upgrade confirmed, read from its one line in src/core/accountkind.ts. */
-export function upgradeDepth(root = ROOT) {
-  const m = /^export const UPGRADE_DEPTH = (\d+);$/m.exec(readFileSync(join(root, "src", "core", "accountkind.ts"), "utf8"));
-  if (!m) throw new Error("walk: src/core/accountkind.ts names no UPGRADE_DEPTH");
+/** A whole-number constant of the wallet, read from its one line `export const <name> = <n>;` in src/core/<file>. */
+export function constantOf(file, name, root = ROOT) {
+  const m = new RegExp(`^export const ${name} = (\\d+);$`, "m").exec(readFileSync(join(root, "src", "core", file), "utf8"));
+  if (!m) throw new Error(`walk: src/core/${file} names no ${name}`);
   return Number(m[1]);
 }
+/** The depth at which the wallet calls an upgrade confirmed (src/core/accountkind.ts). */
+export const upgradeDepth = (root = ROOT) => constantOf("accountkind.ts", "UPGRADE_DEPTH", root);
 
-const AMOUNT = "1", SMALL = "0.01";
-const lc = (a) => String(a).toLowerCase();
-const plain = (a) => lc(a).replace(/^0x/, "");
-const sameAddr = (a, b) => plain(a) === plain(b);
+export const AMOUNT = "1", SMALL = "0.01";
+export const lc = (a) => String(a).toLowerCase();
+export const plain = (a) => lc(a).replace(/^0x/, "");
+export const sameAddr = (a, b) => plain(a) === plain(b);
 // The sent line: what was sent, then "Transaction <12 hex>… is waiting for inclusion in a block." (popup-sendflow.ts).
-const SENT = /Transaction ([0-9a-f]{12})… is waiting for inclusion in a block\./;
-const password = () => randomBytes(18).toString("base64url");
+export const SENT = /Transaction ([0-9a-f]{12})… is waiting for inclusion in a block\./;
+export const password = () => randomBytes(18).toString("base64url");
 
 // ---- the screens a row reaches, as a user reaches them ----
 
 /** A trigger that sits in the More menu or behind an open sheet, reached as a person does: the sheet closed, the menu
  *  opened. */
-async function reach(page, id) {
+export async function reach(page, id) {
   const back = await page.$("#layer > .sheet:not([hidden]) .panel-head .panel-back");
   if (back) await back.click();
   if (await page.evaluate(() => !document.getElementById("activity")?.hidden)) await page.click("#nav-home");
@@ -39,18 +41,18 @@ async function reach(page, id) {
   await page.click(`#${id}`);
 }
 /** A popup of profile `name` on its main view, the account `addr` open. */
-async function popupOn(s, name, addr) {
+export async function popupOn(s, name, addr) {
   const p = await s.profile(name), page = await s.page(p);
   await s.main(page, s.world.pw[name]);
   if (addr) await s.switchTo(page, addr);
   return { p, page };
 }
 /** The status's accounts: each address as the wallet writes it (selectors use it so) and its label. */
-const accountsOf = async (s, page) => (await s.ask(page, "status")).accounts.map((a) => ({ addr: String(a.addr), label: a.label }));
-const labelOf = async (s, page, addr) => (await accountsOf(s, page)).find((a) => sameAddr(a.addr, addr))?.label ?? null;
+export const accountsOf = async (s, page) => (await s.ask(page, "status")).accounts.map((a) => ({ addr: String(a.addr), label: a.label }));
+export const labelOf = async (s, page, addr) => (await accountsOf(s, page)).find((a) => sameAddr(a.addr, addr))?.label ?? null;
 
 /** A new wallet of its own words in profile `name`: the backup screen's 24 words kept as the run's secret. */
-async function createWallet(s, t, name) {
+export async function createWallet(s, t, name) {
   const p = await s.profile(name), page = await s.page(p);
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
   s.world.pw[name] = s.secret(password());
@@ -66,27 +68,28 @@ async function createWallet(s, t, name) {
   await page.waitForSelector("#view-main:not([hidden])", { timeout: 60_000 });
   return { p, page };
 }
-/** Imports `key` under the Accounts sheet with `label`; returns the account's address. */
-async function importUnderAccounts(s, t, page, key, label) {
+/** Imports `key` through the Accounts sheet's one field (enterfield.ts `imp-acct`) with `label`, which the sheet gives the
+ *  account once the wallet has it; returns the account's address. */
+export async function importUnderAccounts(s, t, page, key, label) {
   await reach(page, "btn-accts");
   await page.waitForSelector("#accts-panel:not([hidden])");
   const before = await accountsOf(s, page);
-  await s.typeSecret(page, "#imp-acct-key", key);
+  await s.typeSecret(page, "#imp-acct-text", key);
   await page.fill("#imp-acct-label", label);
-  await page.click("#btn-imp-acct");
-  const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1, 60_000, 500);
+  await page.click("#imp-acct-go");
+  const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label), 60_000, 500);
   const added = after.find((a) => !before.some((b) => b.addr === a.addr));
   t.check(`${label} is in the account list under its label`, added?.label === label, added?.label);
   return added.addr;
 }
 /** The miner key file `n` (n1, n2) of the network: { privkey, addr }. */
-function minerKey(s, n) {
+export function minerKey(s, n) {
   const k = JSON.parse(readFileSync(s.endpoints.minerKeys[n], "utf8"));
   return { privkey: s.secret(k.privkey), addr: lc(k.addr20) };
 }
 /** Sends `amount` from the open account to `to` through Send; returns the txid read from Activity and the heights both
  *  machines name for it. */
-async function payAndMine(s, t, page, to, amount, what) {
+export async function payAndMine(s, t, page, to, amount, what) {
   const before = new Set((await s.activity(page)).map((r) => r.txid));
   const r = await s.send(page, to, amount);
   const m = SENT.exec(r.line);
@@ -98,7 +101,7 @@ async function payAndMine(s, t, page, to, amount, what) {
   return { txid, height: heights.n1 };
 }
 /** The upgrade's page opened from Settings' row (or its list of what opens what), in its own tab. */
-async function upgradePage(s, p, page, row = "upgrade-settings-go") {
+export async function upgradePage(s, p, page, row = "upgrade-settings-go") {
   const open = await page.$("#layer > .sheet:not([hidden]) .panel-head .panel-back");
   if (open) await open.click();
   await page.click("#btn-settings");
@@ -109,20 +112,20 @@ async function upgradePage(s, p, page, row = "upgrade-settings-go") {
   up.on("pageerror", (e) => p.errors.push(`upgrade.html: ${String(e.message).split("\n")[0]}`));
   return up;
 }
-const h1Is = (up, text, ms = 120_000) => up.waitForFunction((x) => document.querySelector("#u h1")?.textContent.includes(x), text, { timeout: ms });
-const act = (up, name) => up.click(`[data-act="${name}"]`);
+export const h1Is = (up, text, ms = 120_000) => up.waitForFunction((x) => document.querySelector("#u h1")?.textContent.includes(x), text, { timeout: ms });
+export const act = (up, name) => up.click(`[data-act="${name}"]`);
 const pageText = (up) => up.evaluate(() => document.getElementById("u").innerText);
 /** The upgrade page's account rows: label, address, whether it can be ticked, ticked, and its line. */
-const upgradeRows = (up) => up.$$eval("#u .u-row", (l) => l.map((r) => ({ label: r.querySelector("b")?.textContent ?? "", addr: r.getAttribute("data-addr") ?? "", tick: r.matches("button[data-act=tick]"), ticked: r.getAttribute("aria-checked") === "true", line: r.querySelector("em")?.textContent ?? "", tag: r.querySelector(".u-tag")?.textContent ?? "" })));
+export const upgradeRows = (up) => up.$$eval("#u .u-row", (l) => l.map((r) => ({ label: r.querySelector("b")?.textContent ?? "", addr: r.getAttribute("data-addr") ?? "", tick: r.matches("button[data-act=tick]"), ticked: r.getAttribute("aria-checked") === "true", line: r.querySelector("em")?.textContent ?? "", tag: r.querySelector(".u-tag")?.textContent ?? "" })));
 /** Ticks exactly `want` (addresses) among the tickable rows. */
-async function tickOnly(up, want) {
+export async function tickOnly(up, want) {
   for (const r of await upgradeRows(up)) if (r.tick && r.ticked !== want.some((a) => sameAddr(a, r.addr))) await up.click(`#u [data-act=tick][data-addr="${r.addr}"]`);
   return (await upgradeRows(up)).filter((r) => r.ticked).map((r) => r.addr);
 }
 /** The page of what opens what: each group's title and its rows' labels with their states. */
-const opensGroups = (up) => up.$$eval("#u section.u-group", (l) => l.map((g) => ({ title: g.querySelector("h2")?.firstChild?.textContent?.trim() ?? "", rows: [...g.querySelectorAll(".u-row")].map((r) => ({ label: r.querySelector("b")?.textContent ?? "", state: r.querySelector(".u-tag")?.textContent ?? "" })) })));
+export const opensGroups = (up) => up.$$eval("#u section.u-group", (l) => l.map((g) => ({ title: g.querySelector("h2")?.firstChild?.textContent?.trim() ?? "", rows: [...g.querySelectorAll(".u-row")].map((r) => ({ label: r.querySelector("b")?.textContent ?? "", state: r.querySelector(".u-tag")?.textContent ?? "" })) })));
 /** The account list's state words for `addr` and whether the header's picture carries the ring. */
-async function markOf(page, addr) {
+export async function markOf(page, addr) {
   await reach(page, "btn-accts");
   await page.waitForSelector("#accts-panel:not([hidden])");
   await page.waitForFunction(() => document.querySelectorAll("#accts-list [data-mark-for]").length > 0, null, { timeout: 30_000 });
@@ -132,14 +135,14 @@ async function markOf(page, addr) {
   return v;
 }
 /** The node's key answer for `addr` on both machines, once both name a key; its height and txid. */
-async function namedOnBoth(s, addr, ms = 1_800_000) {
+export async function namedOnBoth(s, addr, ms = 1_800_000) {
   const both = await until(`a key named for ${addr} on both machines`, async () => [await s.keyAnswer(addr, "n1"), await s.keyAnswer(addr, "n2")], (v) => Array.isArray(v) && v.every((k) => Number.isSafeInteger(k.key?.height)) && v[0].key.txid === v[1].key.txid, ms, 15_000);
   return both[0];
 }
 /** Waits until the tip is `depth` blocks above `height` (inclusive), the wallet's confirmed depth. */
-const toDepth = (s, height, depth) => until(`the tip at depth ${depth} above ${height}`, () => s.tip("n1"), (tip) => Number.isSafeInteger(tip) && tip - height + 1 >= depth, 1_800_000, 15_000);
+export const toDepth = (s, height, depth) => until(`the tip at depth ${depth} above ${height}`, () => s.tip("n1"), (tip) => Number.isSafeInteger(tip) && tip - height + 1 >= depth, 1_800_000, 15_000);
 /** Reopens the popup until the account list says Confirmed with the ring for `addr`. */
-async function confirmedMark(s, name, addr) {
+export async function confirmedMark(s, name, addr) {
   return until(`Confirmed for ${addr} in the account list`, async () => { const { page } = await popupOn(s, name, addr); const m = await markOf(page, addr); await page.close(); return m; },
     (m) => m?.mark?.includes(lineOf("STATE_CONFIRMED")) && m.mark.includes(lineOf("PQ")) && m.ring === true, 900_000, 20_000);
 }
@@ -305,7 +308,7 @@ export const receiveAway = (s, t) => receive(s, t, "b", s.world.away, { line: "K
 
 // ---- section 4: Reveal key, and an old key on an empty profile ----
 
-async function reveal(s, page, pw) {
+export async function reveal(s, page, pw) {
   await reach(page, "btn-export");
   await page.waitForSelector("#reveal-panel:not([hidden])");
   await s.typeSecret(page, "#reveal-pw", pw);
