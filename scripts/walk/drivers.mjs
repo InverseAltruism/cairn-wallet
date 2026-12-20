@@ -649,6 +649,14 @@ export async function reorgUpgrade(s, t) {
 
 // ---- section 4: removal and the page of what opens what ----
 
+/** Whether Settings, opened on `page`, hides its row to the page of what opens what (Wallet.upgradeOffer names no
+ *  record); Settings is left open. */
+export async function opensRowHidden(page) {
+  await page.click("#btn-settings");
+  await page.waitForSelector("#settings:not([hidden])");
+  await page.waitForTimeout(2_000); // the rows are painted again once the worker's offer is read
+  return page.$eval("#upgrade-settings-opens", (e) => e.hidden);
+}
 /** Removes `addr` from profile `name` through its row in the Accounts sheet: the warning the row shows first must be the
  *  sentence `warning` (sentences.ts, by the account's kind: REMOVE_KEY_OLD, REMOVE_KEY_NEW, UPGRADING_REMOVE), and the
  *  password is typed where the row asks for it (a key the words do not make, or an upgrade under way). Then the page of
@@ -671,11 +679,7 @@ export async function removeAccount(s, t, name, addr, label, warning) {
   // Settings offers the page of what opens what only while an account has a new key or a record (Wallet.upgradeOffer).
   if (!(await s.ask(page, "upgradeOffer")).records) {
     await page.click("#accts-panel .panel-back");
-    await page.click("#btn-settings");
-    await page.waitForSelector("#settings:not([hidden])");
-    await page.waitForTimeout(2_000); // the rows are painted again once the worker's offer is read
-    const hidden = await page.$eval("#upgrade-settings-opens", (e) => e.hidden);
-    t.check(`${label}: no account left has a new key or a record, and Settings offers no page of what opens what`, hidden, { accounts: gone });
+    t.check(`${label}: no account left has a new key or a record, and Settings offers no page of what opens what`, await opensRowHidden(page), { accounts: gone });
     return { warn, asked, accounts: gone, groups: null, shots: [...shots, ...(await s.shot(page, `settings-after-remove-${label}`))] };
   }
   const up = await upgradePage(s, p, page, "upgrade-settings-opens");

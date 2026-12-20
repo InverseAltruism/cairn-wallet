@@ -10,7 +10,7 @@ import { wordlist } from "@scure/bip39/wordlists/english";
 import { entryLine, lineOf, sentenceOf } from "../../src/popup/sentences.ts";
 import { until } from "./session.mjs";
 import {
-  AMOUNT, SMALL, SENT, accountsOf, act, constantOf, createWallet, flip, fund, h1Is, importUnderAccounts, labelOf, lc, markOf, minerKey, namedOnBoth, oldWallet, opensGroups,
+  AMOUNT, SMALL, SENT, accountsOf, act, constantOf, createWallet, flip, fund, h1Is, importUnderAccounts, labelOf, lc, markOf, minerKey, namedOnBoth, oldWallet, opensGroups, opensRowHidden,
   password, payAndMine, plain, popupOn, reach, restoreFirst, reveal, sameAddr, tickOnly, toDepth, upgradeDepth, upgradePage, upgradeRows, confirmedMark,
 } from "./drivers.mjs";
 
@@ -483,11 +483,19 @@ export async function removedAfter(s, t) {
   // A Confirmed account asked for the password must not be told it is still being upgraded.
   t.check("no line says a Confirmed account is still being upgraded", !removed.asked || !`${removed.asked.msg} ${removed.asked.warn}`.includes(lineOf("UPGRADING_REMOVE")), removed.asked);
   const { p, page: home } = await popupOn(s, "up-24", null);
-  const opens = await upgradePage(s, p, home, "upgrade-settings-opens");
-  await h1Is(opens, lineOf("OPENS_TITLE"));
-  const groups = await opensGroups(opens);
-  t.check("the page of what opens what no longer names it", !groups.some((g) => g.rows.some((r) => r.label === run.rows.find((x2) => sameAddr(x2.addr, x))?.label)), groups);
-  await opens.close();
+  // Settings offers the page of what opens what only while an account has a new key or a record (Wallet.upgradeOffer):
+  // with the one upgraded account removed, none is left, and the row is gone.
+  let groups = null;
+  if ((await s.ask(home, "upgradeOffer")).records) {
+    const opens = await upgradePage(s, p, home, "upgrade-settings-opens");
+    await h1Is(opens, lineOf("OPENS_TITLE"));
+    groups = await opensGroups(opens);
+    t.check("the page of what opens what no longer names it", !groups.some((g) => g.rows.some((r) => r.label === run.rows.find((x2) => sameAddr(x2.addr, x))?.label)), groups);
+    await opens.close();
+  } else {
+    t.check("no account left has a new key or a record, and Settings offers no page of what opens what", await opensRowHidden(home), null);
+    await home.click("#layer > .sheet:not([hidden]) .panel-head .panel-back");
+  }
   // Find accounts looks for the accounts of the words, the upgraded ones by their records.
   await reach(home, "btn-accts");
   await home.waitForSelector("#accts-panel:not([hidden])");
