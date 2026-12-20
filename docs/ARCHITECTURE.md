@@ -65,6 +65,9 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
 
 - Queue caps: `MAX_PENDING_GLOBAL` = 32, `MAX_PENDING_PER_ORIGIN` = 5. A request returned to its reservation confirm
   step is re-queued without re-checking them, so a site can sit one above its cap per such request.
+- Request size: `MAX_REQUEST_BYTES` = 256 KiB of parameters as UTF-8 JSON, checked first in `queueDappRequest`
+  (`BAD_REQUEST`); the approval window and the popup read the whole queue at every poll. A send to 500 recipients is
+  about 37 KiB (test/background-queue-caps.test.mjs).
 - One fill request per fill target (`fillTargetOf` in `fillpreflight.ts`: a `fillOffer`, or an `attest` at the
   token-fill confidence, `fillOf` in `signfields.ts`) across sites and reloads: another is refused `FILL_IN_PROGRESS`
   before it is queued, until the first request's answer goes to its page (test/fill-one-request-per-offer.test.mjs;
