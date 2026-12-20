@@ -610,11 +610,14 @@ its page, raise the window with the first click and land the second on Approve. 
 250 ms (a hung page) is raised anyway. The floor also follows a window that comes back by other means: shown again
 after it was hidden or minimised, resized, or moved (the window looks at its place and size every 100 ms and again when
 Approve is clicked). Another extension can do each of these with no permission at all, and a click right after signs
-nothing (test/approve-raise-rearm.test.mjs, test/approve-return-chrome.test.mjs). A focus the user gives a window that
-has not moved re-arms nothing, so their own click lands at once (test/approve-raise-rearm.test.mjs,
-test/approve-raise-chrome.test.mjs). The floor does not follow a window that another window covered and then uncovered
-without moving it: a site's own popup window opened over the approval window and closed between the two clicks of a
-double click leaves Approve live, and the second click is taken. A refused second fill raises the window
+nothing (test/approve-raise-rearm.test.mjs, test/approve-return-chrome.test.mjs). It also follows a window that lost
+the focus and gets it back, which is what a window another window covered and then uncovered does without moving: a
+site's own popup window opened over the approval window and closed between the two clicks of a double click leaves both
+buttons off for 700 ms, and the second click signs nothing (test/approve-raise-rearm.test.mjs,
+test/approve-cover-chrome.test.mjs). The cost is one click: a user who comes back to the window by clicking Approve
+itself has that click dropped while the window says both buttons wait 700 ms, and clicks again. A window that kept the
+focus and has not moved takes the user's click at once (test/approve-raise-rearm.test.mjs,
+test/approve-raise-chrome.test.mjs, test/approve-cover-chrome.test.mjs). A refused second fill raises the window
 at most once per 5 seconds, whichever site sends it, so a page that repeats one cannot keep Approve and Reject off or
 keep pulling the window forward; what remains is one raise and its 700 ms floor per 5 seconds while it repeats
 (test/approve-raise-refused-bound.test.mjs).

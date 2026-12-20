@@ -1,7 +1,8 @@
 // The wallet built from src/ as an unpacked extension in Chromium, for the in-Chrome tests that need its real worker:
 // `buildExtension` lays out the files build.mjs ships (no popup bundle; the approval window with `approve`) plus an
 // extension page, ctl.html, whose script is `ctl` (a module source, bundled); `launchExtension` starts Chromium with
-// it, any `others` (unpacked extensions loaded beside it), its host rules, and, with
+// it, any `others` (unpacked extensions loaded beside it), its host rules, with `display` headed on that X display
+// (window focus is real there; headless Chromium gives pages no blur or focus), and, with
 // `withheld`, the wallet's site access restricted the way Chrome's extension settings restrict it ("On click"): the
 // profile's `withholding_permissions`, so the browser grants no host, declared or matched, and every request to a
 // host asks CORS of it. Needs openssl for `testCertificate`.
@@ -38,11 +39,11 @@ export async function buildExtension(dir, { manifest = JSON.parse(readFileSync(j
 }
 
 /** Chromium with the extension at `ext`; returns the context, its worker, the ctl page and `call`, the popup channel. */
-export async function launchExtension(chromium, ext, profile, { hostRules, withheld = false, others = [] }) {
+export async function launchExtension(chromium, ext, profile, { hostRules, withheld = false, others = [], display = null }) {
   const all = [ext, ...others].join(",");
   const launch = () => chromium.launchPersistentContext(profile, {
-    headless: false, executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined,
-    args: ["--headless=new", `--disable-extensions-except=${all}`, `--load-extension=${all}`, "--no-sandbox", "--no-first-run", "--ignore-certificate-errors", `--host-resolver-rules=${hostRules}`],
+    headless: false, executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined, ...(display ? { env: { ...process.env, DISPLAY: display } } : {}),
+    args: [...(display ? [] : ["--headless=new"]), `--disable-extensions-except=${all}`, `--load-extension=${all}`, "--no-sandbox", "--no-first-run", "--ignore-certificate-errors", `--host-resolver-rules=${hostRules}`],
   });
   // The wallet's worker is background.js; an extension of `others` must name its worker otherwise.
   const walletWorker = async (ctx) => {

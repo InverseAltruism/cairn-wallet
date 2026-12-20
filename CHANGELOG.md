@@ -6,6 +6,10 @@
   shown again after it was minimised or hidden, resized, or moved. Another extension, with no permission at all, could
   minimise, restore and place the window or shrink it until the recipient was out of view, with Approve live at once
   for a click aimed elsewhere. A window that nobody moves takes the user's click as before.
+- The floor also follows a window that lost the focus and gets it back. A site could open its own popup window over the
+  approval window on the first click of a double click and close it before the second, which then landed on a live
+  Approve. A user who comes back to the window by clicking Approve itself now has that click dropped while the window
+  says both buttons wait 700 ms.
 - A page's request whose parameters are longer than 256 KiB as UTF-8 JSON is answered `BAD_REQUEST` before it is
   queued, and no window opens. The queue counted requests, not bytes: five sends carrying 8 MiB each were queued, and
   each read of the queue by the approval window and the popup took almost two seconds. The longest send the wallet

@@ -862,9 +862,10 @@ $("btn-unlock").addEventListener("click", async () => {
   try { await call("unlock", pw.value); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } finally { pw.value = ""; } // MUTATE_PW_KEPT
 });
 // The painted request arms again (armButtons: both buttons off for the floor) whenever the window may have come back
-// under a click aimed at something else: the wallet's own raise, the document shown again, and the window resized or
-// moved, which any other extension can do with no permission through the browser's windows API. A request still being painted
-// arms when its paint ends. A focus the user gives a window that has not moved re-arms nothing, so their click lands at once.
+// under a click aimed at something else: the wallet's own raise, the document shown again, the window resized or
+// moved, which any other extension can do with no permission through the browser's windows API, and the focus given
+// back to a window that lost it. A request still being painted
+// arms when its paint ends. A window that kept the focus and did not move takes the user's click at once.
 function rearmPainted(): void {
   if (current && renderedId === current.id && armedPaintGen === paintGen) armButtons();
 }
@@ -882,6 +883,12 @@ function placeMoved(): boolean {
 setInterval(() => { if (placeMoved()) rearmPainted(); }, PLACE_LOOK_MS);
 window.addEventListener("resize", () => { placeMoved(); rearmPainted(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") rearmPainted(); });
+// A window that lost the focus re-arms when it gets it back: one another window covered and then uncovered (a site's own
+// popup closed between the two clicks of a double click) changes neither place nor size. A user who comes back to the
+// window by clicking Approve itself has that click dropped and clicks again once the floor has run.
+let focusLost = false;
+window.addEventListener("blur", () => { focusLost = true; });
+window.addEventListener("focus", () => { if (!focusLost) return; focusLost = false; rearmPainted(); });
 $("btn-approve").addEventListener("click", () => {
   if (placeMoved()) rearmPainted();   // turns Approve off, so the check below drops this click
   if (!($("btn-approve") as HTMLButtonElement).disabled) resolve(true);
