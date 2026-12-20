@@ -18,10 +18,16 @@ export function unfinishedWords(keys: WalletKeys, mnemonic: string | null = null
   const own = mnemonic === null ? null : digestOf(mnemonic);
   return Object.entries(keys.phrases).filter(([d, p]) => d !== own && p.made && p.mark === "unchecked" && enoughWords(p.words)).map(([, p]) => p).sort((a, b) => b.at - a.at)[0] ?? null; // MUTATE_FRESH_OWN
 }
-/** Whether the user chooses the words of an upgrade: the wallet's own 24 were typed in, not made here (at a restore, or in
- *  0.3.7, which kept no entry for them), so somebody else may hold them. His choice: these, or new ones. */
-export function wordsToChoose(s: Pick<WordsState, "mnemonic" | "keys">): boolean {
-  return s.mnemonic !== null && enoughWords(s.mnemonic) && s.keys.phrases[digestOf(s.mnemonic)]?.made !== true; // MUTATE_NO_CHOICE
+/** Whether the wallet's own words make the new key of an upgrade: 24 of them, made here. Words typed in (at a restore, or
+ *  in 0.3.7, which kept no entry for them) may be somebody else's too, so an upgrade makes 24 new ones. */
+export function ownWordsUpgrade(s: Pick<WordsState, "mnemonic" | "keys">): boolean {
+  return s.mnemonic !== null && enoughWords(s.mnemonic) && s.keys.phrases[digestOf(s.mnemonic)]?.made === true; // MUTATE_TYPED_UPGRADE
+}
+/** Whether "New account" makes the next new-form address of the wallet's words, a new key from the start: in a wallet of
+ *  24 words, made here or typed in (24 words come only from 0.4.1 on, which makes no other account from them). In a
+ *  wallet of 12 it makes an account with an old key, as before. */
+export function newFormNext(s: Pick<WordsState, "mnemonic">): boolean {
+  return s.mnemonic !== null && enoughWords(s.mnemonic); // MUTATE_RESTORED_OLD
 }
 /** The sets of 24 words the user keeps once `digest` names the wallet's words: those, the wallet's own, and every other
  *  set of 24 it knows (entered, or given up), but none made here and never entered. Above 1: the screen says so before

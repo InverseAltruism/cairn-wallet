@@ -33,9 +33,8 @@ export const upgradeLeast = (asked = UPGRADE_FEE): number => asked + TAG_STEP - 
  *  while no server was heard to take it and one may hold it; `mined` the height it was proven at, 6 deep. */
 type Kept = { v: 1; k: number; commitment: string; txid: string; expiresEpoch: number; inputs: string[]; unclear?: true; mined?: number };
 
-/** What the user approved, for every record of the run: the words by their digest, the fee asked, and `mine` where he
- *  chose words typed in at a restore as his own (words.ts wordsToChoose). */
-export type Approval = { digest: string; fee: number; mine?: true };
+/** What the user approved, for every record of the run: the words by their digest and the fee asked. */
+export type Approval = { digest: string; fee: number };
 /** What the screen showed at the click that began a run: the approval, the accounts in the order the page runs them, and
  *  the exact sum of their records it showed (Wallet.upgradeFees). */
 export type Click = Approval & { addrs: string[]; total: number };
@@ -59,13 +58,14 @@ export interface UpgradeIo {
   keyState(addr: string, fresh: boolean): Promise<KeyState | null>;
   /** Whether the wallet makes the key with this commitment (newkeys.ts); undefined while it is locked. */
   holds(addr: string, commitment: string): Promise<boolean | undefined>;
-  /** What the wallet holds of the account: its old key, and anything a new key is made from; null while locked. */
-  held(addr: string): { old: boolean; sources: boolean } | null;
+  /** What the wallet holds of the account: its old key, anything a new key is made from, and whether the address is the
+   *  own new-form address of a key it holds (walletkeys.ts isNewForm); null while locked. */
+  held(addr: string): { old: boolean; sources: boolean; newForm: boolean } | null;
   /** The wallet's own headers prove, in the block at this height, the transaction of this txid to be `addr`'s key record
    *  `own` (spvbind.ts keyRecordInBlock). */
   provenRecord(txid: string, height: number, addr: string, own: OwnKeyRecord): Promise<boolean>;
   /** The words a record may be made from, read from the disk now (vault.ts wordsForRecord); null: not these. */
-  words(digest: string, addr: string, mine: boolean): Promise<string | null>;
+  words(digest: string, addr: string): Promise<string | null>;
   /** The digest of the words the wallet has in memory, null for none or while locked. */
   digest(): string | null;
   record(histKey: string, r: node.SubmitResult, meta: Record<string, unknown>): Promise<void>;
@@ -87,7 +87,7 @@ const refusalOf = (k: AccountKind): UpgradeRefusal | null => {
   switch (k.state) {
     case "old": case "again": return null;
     case "upgrading": return refusal("UPGRADE_WAITING", "this account's upgrade is waiting to be mined; nothing was signed");
-    case "confirmed": case "newOnly": return refusal("UPGRADE_DONE", "this account is upgraded already; nothing was signed");
+    case "confirmed": case "newOnly": case "newForm": return refusal("UPGRADE_DONE", "this account has a new key already; nothing was signed");
     case "elsewhere": return refusal("UPGRADE_ELSEWHERE", "this account was upgraded with a key this wallet does not have; nothing was signed");
     case "other": return refusal("UPGRADE_OTHER", "another new key for this account is waiting to be mined; nothing was signed");
     case "unread": return k.why === "no-answer" || k.why === "disputed" ? UNREAD() : CLOSED();
@@ -204,7 +204,7 @@ export class Upgrades {
     if (!held) return { state: "unread", why: "locked" };
     for (const c of [...(s?.key.kind === "bound" ? [s.key.commitment] : []), ...(s?.waiting ?? []).map((w) => w.commitment)]) if (!mine.has(c)) mine.set(c, await this.io.holds(addr, c));
     const input = {
-      old: held.old, sources: held.sources, net: netOfState(s), waiting: s?.waiting ?? [], headers: { tip, h },
+      old: held.old, sources: held.sources, newForm: held.newForm, net: netOfState(s), waiting: s?.waiting ?? [], headers: { tip, h },
       makes: (c: string) => { const m = mine.get(c); return m === undefined ? undefined : m ? "held" as const : false; },
       own: own && { commitment: own.commitment, txid: own.txid, mined: own.mined, unclear: own.unclear, expired: s !== null && tip !== null && expiredBy(own, s, tip) },
     };
@@ -278,7 +278,7 @@ export class Upgrades {
     if (stop.aborted) return CLOSED();
     // The words as the disk has them in this very step: the ones approved, checked, and the vault's (vault.ts).
     let words: string | null;
-    try { words = await this.io.words(ok.digest, addr, ok.mine === true); }
+    try { words = await this.io.words(ok.digest, addr); }
     catch (e) { return refusal("UPGRADE_STORAGE", `${e instanceof Error ? e.message : String(e)}; nothing was signed`); }
     if (words === null) return WORDS();
     const made = this.make(words, addr);

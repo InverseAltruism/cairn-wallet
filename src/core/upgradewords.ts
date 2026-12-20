@@ -4,34 +4,29 @@
 import { fromPriv } from "./account.js";
 import { openWith, type Vault } from "./keystore.js";
 import { digestOf, joinKeys } from "./walletkeys.js";
-import { checkedWords, enoughWords, setsOf, takenOver, unfinishedWords, wordsToChoose, wrongWords } from "./words.js";
+import { checkedWords, enoughWords, ownWordsUpgrade, setsOf, takenOver, unfinishedWords, wrongWords } from "./words.js";
 import type { Change, Open, VaultDoc, VaultTurns } from "./vault.js";
 
-/** `choose`: the wallet's own words were typed in, and the user picks these or new ones (newUpgradeWords). `sets`: the
- *  sets of 24 words he keeps once these are the wallet's (words.ts setsOf). */
-export type UpgradeWords = { digest: string; own: boolean; made: boolean; checked: boolean; choose: boolean; sets: number; words: string | null };
+/** `sets`: the sets of 24 words the user keeps once these are the wallet's (words.ts setsOf). */
+export type UpgradeWords = { digest: string; own: boolean; made: boolean; checked: boolean; sets: number; words: string | null };
 
-/** The words an upgrade makes the new keys from. The wallet's own when it has 24: `words` is then null, they are shown
- *  only against the password (exportMnemonic). Else new ones (`newWords`), the same again until the user has finished
- *  with them, given out only once every copy of the second document holds them, read back. */
+/** The words an upgrade makes the new keys from. The wallet's own when it made 24 itself (words.ts ownWordsUpgrade):
+ *  `words` is then null, they are shown only against the password (exportMnemonic). Else 24 new ones (`newWords`), the
+ *  same again until the user has finished with them, given out only once every copy of the second document holds them,
+ *  read back; once his copy is checked (checkWords) they are the wallet's, the words before are old, and their accounts
+ *  stand as private keys. */
 export function upgradeWords(t: VaultTurns, newWords: () => string): Promise<UpgradeWords> {
   return t.change<UpgradeWords>((now) => {
-    if (now.mnemonic && enoughWords(now.mnemonic)) {
-      const digest = digestOf(now.mnemonic), p = now.keys.phrases[digest];
-      return { next: null, out: { digest, own: true, made: p?.made === true, checked: p?.mark === "checked", choose: wordsToChoose(now), sets: setsOf(now, digest), words: null } };
+    if (ownWordsUpgrade(now)) {
+      const digest = digestOf(now.mnemonic!), p = now.keys.phrases[digest];
+      return { next: null, out: { digest, own: true, made: true, checked: p?.mark === "checked", sets: setsOf(now, digest), words: null } };
     }
     return madeWords(now, newWords);
   }, { every: true });
 }
-/** New words on request, for a wallet that has 24 of its own too: the user's choice where those were typed in. As any new
- *  words: the same again until he has finished with them, given out once every copy holds them; once his copy is checked
- *  (checkWords) they are the wallet's, the words before are old, and their accounts stand as private keys. */
-export function newUpgradeWords(t: VaultTurns, newWords: () => string): Promise<UpgradeWords> {
-  return t.change<UpgradeWords>((now) => madeWords(now, newWords), { every: true });
-}
 function madeWords(now: Open, newWords: () => string): Change<UpgradeWords> {
   const p = unfinishedWords(now.keys, now.mnemonic) ?? { words: newWords(), made: true, at: Date.now(), mark: "unchecked" as const, next: 0 }, digest = digestOf(p.words);
-  return { next: { keys: { ...now.keys, phrases: { ...now.keys.phrases, [digest]: p } } }, out: { digest, own: false, made: true, checked: false, choose: false, sets: setsOf(now, digest), words: p.words } };
+  return { next: { keys: { ...now.keys, phrases: { ...now.keys.phrases, [digest]: p } } }, out: { digest, own: false, made: true, checked: false, sets: setsOf(now, digest), words: p.words } };
 }
 
 /** The user's whole copy of the words `digest` names. The same: they are marked checked, the account list keeps where
@@ -63,10 +58,10 @@ function compareWords(t: VaultTurns, digest: string, typed: string): Promise<{ o
 }
 
 /** The words a key record of `addr` may be made from, read from the disk in this step: the stored vault's phrase, when it
- *  is the one `digest` names, the second document marks it checked where its writes are forced to the disk, the vault
- *  holds the account's old key, and, where those words were typed in (words.ts wordsToChoose), the user chose them as his
- *  own (`mine`); else null. What was checked and not yet taken over is taken over first. */
-export async function wordsForRecord(t: VaultTurns, digest: string, addr: string, mine: boolean): Promise<string | null> {
+ *  is the one `digest` names, 24 words made here (words.ts ownWordsUpgrade) that the second document marks checked where
+ *  its writes are forced to the disk, and the vault holds the account's old key; else null. What was checked and not yet
+ *  taken over is taken over first. */
+export async function wordsForRecord(t: VaultTurns, digest: string, addr: string): Promise<string | null> {
   await t.change(() => ({ next: null, out: undefined }), { every: true });
   return t.inTurn(async () => {
     const seal = t.seal(), gen = t.gen(), v: Vault | null = await t.store.get("vault");
@@ -74,7 +69,7 @@ export async function wordsForRecord(t: VaultTurns, digest: string, addr: string
     const doc = JSON.parse(await openWith(v, seal.key)) as Partial<VaultDoc>, words = typeof doc.mnemonic === "string" ? doc.mnemonic : null;
     const stored = await t.copies().forced(seal);
     if (t.gen() !== gen || !words || digestOf(words) !== digest || !enoughWords(words) || stored?.phrases[digest]?.mark !== "checked") return null; // MUTATE_WORDS_OF_DISK
-    if (!mine && wordsToChoose({ mnemonic: words, keys: stored })) return null; // MUTATE_TYPED_TAKEN
+    if (!ownWordsUpgrade({ mnemonic: words, keys: stored })) return null; // MUTATE_TYPED_TAKEN
     return doc.accounts?.some((x) => fromPriv(x.priv).addr.toLowerCase() === addr.toLowerCase()) ? words : null;
   });
 }

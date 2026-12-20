@@ -6,9 +6,9 @@
 //   (2) two tabs at the step with the sum, the words entered before: tab B leaves "Shop" out and upgrades "Bought key";
 //       the click in tab A sends nothing, also not for "Shop". Asked again, tab A shows "Shop" alone, and its one click
 //       sends that record.
-//   (3) one tab, the words checked under the page (a restore's search marks them): "Continue" sends nothing and asks
-//       whose words they are; "Continue with my words" shows the exact sum; one click there sends exactly the records of
-//       the ticked accounts.
+//   (3) one tab, the wallet's 24 words typed in at a restore and checked under the page (a restore's search marks them):
+//       "Continue" sends nothing and shows 24 new words, not the typed ones, with no question; their copy entered, the
+//       run sends exactly the records of the ticked accounts, made from the new words.
 //   (4) the wallet: the earlier call shape (the click's values sent by the page), a click the worker never made, and one
 //       for an account it does not name sign nothing; once a click is refused at its first record its later records are
 //       refused too; a lock forgets the clicks; the honest click is sent.
@@ -42,7 +42,7 @@ import { viewOf } from "../src/popup/upgrade-view.ts";
 import { lineOf } from "../src/popup/sentences.ts";
 import { fmtCsd } from "../src/popup/clearsign.ts";
 import { commitmentOf } from "../src/core/newkeys.ts";
-import { FIXED_WORDS, keyOf, useMadeKeys } from "./helpers/upgrade-keys.mjs";
+import { FIXED_WORDS, keyOf, make, useMadeKeys } from "./helpers/upgrade-keys.mjs";
 import { deriveAccount } from "../src/core/account.ts";
 import { UPGRADE_FEE } from "../src/core/upgrade.ts";
 import { realWorker } from "./helpers/bgworker.mjs";
@@ -92,18 +92,17 @@ try {
   }
   // (3)
   {
-    const own = FIXED_WORDS, { w, main, sent } = await made(own, { pw: PW }), A = await tab(w);
+    const own = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless";
+    const { w, main, sent } = await made(own, { pw: PW }), A = await tab(w);
     check(`(3) the page shows "Continue" (${button(A)})`, button(A) === lineOf("CONTINUE") && A.s.checked === false);
-    const second = deriveAccount(own, 1).addr.toLowerCase(), { digest } = await w.upgradeWords();
+    const second = deriveAccount(own, 1).addr.toLowerCase(), digest = w.vault.digest;
     await w.vault.addFound(digest, { addr: second, index: 1, key: commitmentOf(keyOf(own, second, 0).publicKey) });
-    check("(3) setup: the wallet's words are now checked under the page", (await w.upgradeWords()).checked === true);
+    check("(3) setup: the typed words are now checked under the page", w.vault.keys.phrases[digest]?.mark === "checked");
     await A.toWords();
-    check(`(3) the words were typed in at the restore: the page asks whose words first, and sends nothing (${A.s.step}; ${sent().length})`, A.s.step === "choose" && sent().length === 0 && viewOf(A.s).includes(lineOf("CHOOSE_MINE")) && viewOf(A.s).includes(lineOf("CHOOSE_NEW")));
-    await A.keepTyped();
-    const sum = await w.upgradeFees(digest, [main, bought, shop]);
-    check(`(3) "Continue with my words": nothing sent, the exact sum with one button (${sent().length}; ${A.s.step}; ${button(A)})`, sent().length === 0 && A.s.step === "enter" && button(A) === "Upgrade 3 accounts" && A.s.sum?.total === sum.total && !viewOf(A.s).includes("u-copy"));
-    await A.go();
-    check(`(3) one click there sends exactly the ticked accounts' records (${sent().length}; ${await states(w, [main, bought, shop])})`, sent().length === 3 && (await states(w, [main, bought, shop])) === "upgrading,upgrading,upgrading" && A.s.run.every((r) => r.at === "sent"));
+    check(`(3) "Continue": 24 new words, not the typed ones, no question, nothing sent (${A.s.step}; ${A.s.own}; ${sent().length})`, A.s.step === "words" && !A.s.own && A.s.words === FIXED_WORDS && A.s.digest !== digest && sent().length === 0);
+    await A.saved(); await A.enter(FIXED_WORDS);
+    check(`(3) their copy entered: exactly the ticked accounts' records are sent (${sent().length}; ${await states(w, [main, bought, shop])})`, sent().length === 3 && (await states(w, [main, bought, shop])) === "upgrading,upgrading,upgrading" && A.s.run.every((r) => r.at === "sent"));
+    check("(3) ... made from the new words", [main, bought, shop].every((a) => w.upgrades.recordOf(a)?.commitment === make(FIXED_WORDS, a).commitment));
   }
   // (4)
   {

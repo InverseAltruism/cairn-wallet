@@ -11,8 +11,10 @@
 //   vault reopens to the same address after lock and unlock.
 //
 // Run: node --import tsx test/create-seal-atomic.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import assert from "node:assert/strict";
 import { Wallet } from "../src/core/wallet.js";
+globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 const SHORT = "seven77";
 const PW = "correct horse battery staple";
@@ -97,9 +99,15 @@ for (const [name, run] of flows) {
   assert.equal(s.hasVault, true, `(4) ${name}: the vault is stored`);
   assert.equal(s.hasMnemonic, name !== "importKey", `(4) ${name}: seed phrase held only for HD wallets`);
   // An imported key is its own (`own`); the words' account is their first (`first`), which "Remove" only takes off the list.
+  // Create's account is a new-form address of its words (no old key), and the vault keeps the words' first account
+  // with an old key beside it (vault.ts create).
   const kind = name === "importKey" ? { own: true } : { first: true };
-  assert.deepEqual(st.raw.get("wallets"), [{ addr: r.addr, label: "Account 1", holds: { old: name === "importKey" ? "key" : "words", guarded: name === "importKey" }, ...kind }], `(4) ${name}: the cleartext mirror lists the account`);
-  assert.equal(st.raw.get("active"), 0);
+  const old = (a) => ({ addr: a, label: "Account 1", holds: { old: name === "importKey" ? "key" : "words", guarded: name === "importKey" }, ...kind });
+  const mirror = st.raw.get("wallets");
+  if (name === "create") assert.deepEqual(mirror?.[1], { addr: r.addr, label: "Account 1", holds: { old: null, guarded: false } }, `(4) ${name}: the cleartext mirror lists the account`);
+  else assert.deepEqual(mirror, [old(r.addr)], `(4) ${name}: the cleartext mirror lists the account`);
+  if (name === "create") assert.deepEqual(mirror[0], old(mirror[0].addr), `(4) ${name}: the mirror keeps the words' first old account beside it`);
+  assert.equal(st.raw.get("active"), name === "create" ? 1 : 0);
   await w.lock();
   await w.unlock(PW);
   assert.equal((await w.status()).addr, r.addr, `(4) ${name}: the stored vault reopens to the same address`);

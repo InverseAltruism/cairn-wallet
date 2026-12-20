@@ -7,8 +7,8 @@
 //       is not named, and one seen able to pay stays named while another is open; none while locked. `records` once a
 //       record of this wallet exists. The row in Settings from H on, coins or not.
 //   (3) removal while a record is under way: refused without the password with the popup's signal for the design's
-//       sentence, and with a wrong one; done with the right one. Honest: another account is removed as before, and the
-//       upgraded one without a password once its upgrade is confirmed.
+//       sentence, and with a wrong one; done with the right one. Honest: another account is removed as before, and once
+//       the upgrade is confirmed only the old key's own guard asks (the upgrade made new words, which do not make it).
 //   (4) the marks through the real Wallet: sent, "Upgrading" without a ring; confirmed, "Confirmed" with it; a restored
 //       wallet's account whose key the network names and the wallet makes is read afresh, and confirmed with the ring.
 //   (5) a popup open of a wallet of ten accounts, each of which can pay: no request names an account other than the open
@@ -44,7 +44,7 @@ import { UPGRADE_SEEN_KEY } from "../src/core/upgradeseen.ts";
 import { stub, PHRASE } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { markOf } from "../src/core/upgradelist.ts";
-import { UPGRADES_KEY, UPGRADE_FEE, upgradeLeast } from "../src/core/upgrade.ts";
+import { UPGRADES_KEY, upgradeLeast } from "../src/core/upgrade.ts";
 import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
 import { deriveAccount } from "../src/core/account.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
@@ -88,7 +88,8 @@ async function walletOf(words, net) {
   return w;
 }
 try {
-  const words = generateMnemonic(wordlist, 256), me = deriveAccount(words, 0).addr.toLowerCase(), coins = {}, key = {}, net = { tip: H + 3 };
+  // a wallet of 12 words: its accounts have old keys by number, and its upgrade makes 24 new words
+  const words = generateMnemonic(wordlist, 128), me = deriveAccount(words, 0).addr.toLowerCase(), coins = {}, key = {}, net = { tip: H + 3 };
   const asked = network(coins, key, net), w = await walletOf(words, net);
   /** The popup's open as far as the card goes: the balance, then the offer. */
   const opened = async (x = w) => { await x.balance(); x.syncSpv(); await x.keyStateRun; return x.upgradeOffer(); };
@@ -108,9 +109,10 @@ try {
   check("(2) an account short of what a record needs is not named; the one seen able to pay before still is", (await opened()).payable.join() === me);
   await w.switchAccount(me);
   // (3)
-  const { digest } = await w.upgradeWords();
-  check("(3) setup: the wallet's own 24 words serve", digest === digestOf(words) && (await w.checkWords(digest, words)).ok === true);
-  const r = await w.upgradeAccount(me, await clickOf(w, digest, [me], UPGRADE_FEE, true)); // his own words, typed in at the restore, chosen
+  // Words typed in at a restore key no upgrade: the upgrade makes 24 new ones, which key the record.
+  const { digest, words: made } = await w.upgradeWords();
+  check("(3) setup: 24 new words, not the typed ones, entered", digest !== digestOf(words) && (await w.checkWords(digest, made)).ok === true);
+  const r = await w.upgradeAccount(me, await clickOf(w, digest, [me]));
   check(`(3) setup: the record is sent (${r.code ?? "ok"})`, r.ok === true && (await w.upgradeState(me)).state === "upgrading");
   const after = await opened();
   check("(2) a record of this wallet: the list of what opens what has something to say, and the upgraded account no longer pays", after.records === true && after.payable.length === 0 && after.offer === false);
@@ -124,13 +126,14 @@ try {
   await w.removeAccount(third);
   check("(3) honest: another account of the words is removed as before, without a password", w.accounts().length === 2 && !w.accounts().some((a) => a.addr.toLowerCase() === third));
   // (4)
-  key[me] = commitmentOf(keyOfPhrase(words, me, 0).publicKey); net.tip = H + 12;
+  key[me] = commitmentOf(keyOfPhrase(made, me, 0).publicKey); net.tip = H + 12;
   mk = await marks(true);
   check(`(4) confirmed: "Confirmed" with the ring (${JSON.stringify(mk[me])})`, mk[me].word === "confirmed" && mk[me].pq === true && (await w.upgradeState(me)).state === "confirmed");
-  check("(3) honest: confirmed, the account is removed without a password", (await refused()) === "removed" && w.accounts().length === 1);
+  // Upgraded with new words, its old key is no longer one the wallet's words make: only the key's own guard asks now.
+  check("(3) honest: confirmed, the gate of an upgrade under way is gone: only the old key's own guard asks, and the password removes it", (await refused()) === "REMOVE_IMPORTED_REAUTH" && (await refused(PW)) === "removed" && w.accounts().length === 1);
   // (4) a restored wallet: no record of its own, the network names the account's key 12 deep
   {
-    const r = await walletOf(words, net); r.keyRecords.verdict = (a) => (a.toLowerCase() === me ? { commitment: key[me], own: true, seen: 1 } : null);
+    const r = await walletOf(words, net); await r.vault.addWords(made); r.keyRecords.verdict = (a) => (a.toLowerCase() === me ? { commitment: key[me], own: true, seen: 1 } : null);
     const m = (await r.accountMarks(true)).find((x) => x.addr.toLowerCase() === me);
     check(`(4) restored: the account whose key the network names and the wallet makes is read afresh, "Confirmed" with the ring (${JSON.stringify(m)})`, m?.word === "confirmed" && m.pq === true);
   }
@@ -138,7 +141,7 @@ try {
   check("(2) locked: no card", (await w.upgradeOffer()).offer === false);
   // (5)
   {
-    const one = generateMnemonic(wordlist, 256), ten = generateMnemonic(wordlist, 256), c = {}, n = { tip: H + 3 }, paths = network(c, {}, n);
+    const one = generateMnemonic(wordlist, 128), ten = generateMnemonic(wordlist, 128), c = {}, n = { tip: H + 3 }, paths = network(c, {}, n);
     const a = await walletOf(one, n), b = await walletOf(ten, n);
     for (let i = 0; i < 9; i++) await b.addAccount();
     const all = b.accounts().map((x) => x.addr.toLowerCase()), first = deriveAccount(one, 0).addr.toLowerCase();
@@ -160,12 +163,12 @@ try {
     check(`(5) another account opened: it is named beside the first, and only it is asked for (${later.o.payable.length}; ${later.named.length})`, later.o.payable.join() === [all[0], all[3]].join() && later.named.join() === all[3]);
     await b.upgradeRows();
     check("(5) the page read every account: the card names all ten", (await open(b)).o.payable.length === 10);
-    const { digest } = await b.upgradeWords(); await b.checkWords(digest, ten);
-    const sent7 = await b.upgradeAccount(all[7], await clickOf(b, digest, [all[7]], UPGRADE_FEE, true)), after7 = await open(b);
+    const { digest, words: tenNew } = await b.upgradeWords(); await b.checkWords(digest, tenNew);
+    const sent7 = await b.upgradeAccount(all[7], await clickOf(b, digest, [all[7]])), after7 = await open(b);
     check(`(5) an account not open, upgraded from the page: no longer named (${sent7.ok ? "sent" : sent7.code}; ${after7.o.payable.length})`, sent7.ok === true && after7.o.payable.length === 9 && !after7.o.payable.includes(all[7]));
     c[all[5]] = [mkCoin(20_000, 30, {}, all[5])];
     const seen = await b.store.get(UPGRADE_SEEN_KEY);
-    const run = await b.upgradeAccount(all[5], await clickOf(b, digest, [all[5]], UPGRADE_FEE, true)), row = (await b.upgradeRows()).rows.find((r) => r.addr.toLowerCase() === all[5]);
+    const run = await b.upgradeAccount(all[5], await clickOf(b, digest, [all[5]])), row = (await b.upgradeRows()).rows.find((r) => r.addr.toLowerCase() === all[5]);
     check(`(5) a hint that an account can pay is not what the run or the page go by: refused (${run.code}), shown short (${row?.why})`, seen[all[5]] === true && run.ok === false && run.code === "INSUFFICIENT" && row?.why === "poor");
   }
   // (6)
@@ -260,7 +263,7 @@ try {
       return (await x.upgradeOffer()).records;
     };
     check("(9) restored on another computer, the network naming a key its words make: what opens the accounts is named", await second(generateMnemonic(wordlist, 256), true));
-    check("(9) honest: a wallet whose account has no key named: not named", !(await second(generateMnemonic(wordlist, 256), false)));
+    check("(9) honest: a wallet of 12 words whose account has no key named: not named", !(await second(generateMnemonic(wordlist, 128), false)));
   }
 } finally { globalThis.fetch = origFetch; }
 done("upgrade-entry");

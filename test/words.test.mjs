@@ -3,9 +3,11 @@
 // wallet shows words it has not stored, or goes on with other words than the ones that were checked.
 //   (1) the comparison: every place that differs, a missing or a further word, and neither case nor spaces.
 //   (2) which words: a wallet of 12 words, or of none, gets 24 new ones, the same again until it has finished with them,
-//       stored in both copies before they are given out; a wallet of 24 keeps its own, which are not handed out.
+//       stored in both copies before they are given out; a wallet of 24 it made keeps its own, which are not handed out;
+//       one of 24 typed in gets 24 new ones too, its own never keying the upgrade.
 //   (3) a wrong copy changes nothing; the right one makes the words the wallet's: every account is still there with its
-//       key, where each came from is kept, the phrase before is kept as old, and the next account is the new words'.
+//       key, where each came from is kept, the phrase before is kept as old, and the next account is the new words'
+//       first new-form address (the words are the wallet's own, made here).
 //   (4) the power goes after any write of it: every account and every phrase is there afterwards, and words that were
 //       marked checked are the wallet's after the next unlock, or at the next change when the wallet stayed open.
 //   (5) words that were given up, short ones and unknown ones are never taken, typed-in ones never handed out; a second
@@ -20,7 +22,8 @@ import { WALLET_KEYS_KEY, strictNameOf } from "../src/core/keycopies.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
 import { wrongWords } from "../src/core/words.ts";
 import { openWith } from "../src/core/keystore.ts";
-import { deriveAccount, isValidMnemonic } from "../src/core/account.ts";
+import { deriveAccount, isValidMnemonic, seedOf } from "../src/core/account.ts";
+import { newAccountOf } from "../src/core/newkeys.ts";
 
 const { check, done } = checker("the words of an upgrade:");
 const PW = "pw-words-123", P12 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
@@ -65,8 +68,9 @@ check("(1) a word missing at the end, one too many, nothing entered", wrongWords
   const made = disk().vault(), { mnemonic } = await made.create(PW), m = await made.upgradeWords();
   check("(2) a wallet this one made keeps its 24 words, and they are not handed out", m.own && m.made && !m.checked && m.words === null && m.digest === digestOf(mnemonic));
   const typed = disk().vault(); await typed.restore(P24, PW); const t = await typed.upgradeWords();
-  check("(2) so does one restored from 24, marked as typed in", t.own && !t.made && t.words === null);
-  check("(2) its whole copy entered: checked, and asked no more", (await typed.checkWords(t.digest, P24)).ok && (await typed.upgradeWords()).checked && typed.accts[0].index === 0 && !typed.accts[0].imported);
+  check("(2) one restored from 24, typed in: they key no upgrade, which gets 24 new ones", !t.own && t.words?.split(" ").length === 24 && t.digest !== digestOf(P24));
+  check("(2) the new ones' whole copy entered: the wallet's from then on, the typed words' accounts kept: the first with an old key as its private key, number 0 with its new key", (await typed.checkWords(t.digest, t.words)).ok && typed.mnemonic === t.words && (await typed.upgradeWords()).own && typed.accts.length === 2
+    && typed.accts.some((a) => a.imported && a.privkey === deriveAccount(P24, 0).privkey) && typed.accts.some((a) => a.addr === newAccountOf(seedOf(P24), 0).addr && typed.keys.secrets[a.addr]?.length === 1));
 }
 
 // (3)
@@ -83,12 +87,12 @@ check("(1) a word missing at the end, one too many, nothing entered", wrongWords
     check(`(3) ... where each came from is kept (${Object.keys(x.keys.origin).length}), and the words before as old ones, their last number with them`, o(0).index === 0 && o(2).index === 2 && o(0).phrase === digestOf(P12) && Object.values(x.keys.origin).filter((p) => p === "own").length === 1
       && x.keys.phrases[digestOf(P12)].mark === "old" && x.keys.phrases[digestOf(P12)].words === P12 && x.keys.phrases[digestOf(P12)].next === 3 && x.keys.phrases[w.digest].mark === "checked");
   }
-  check("(3) the next account is the new words' first", (await fresh.addAccount("New")).addr === deriveAccount(w.words, 0).addr);
+  check("(3) the next account is the new words' first new-form address", (await fresh.addAccount("New")).addr === newAccountOf(seedOf(w.words), 0).addr);
   check("(3) the words shown against the password are the new ones", (await fresh.exportMnemonic(PW)) === w.words);
   const own = await fresh.upgradeWords();
   check("(3) the next upgrade asks for no other words, and not to enter them again", own.own && own.checked && own.digest === w.digest);
   const bare = disk(), b = bare.vault(); await b.importKey(BOUGHT, PW); const bw = await b.upgradeWords(); await b.checkWords(bw.digest, bw.words);
-  check("(3) a wallet of one private key has words from then on", b.mnemonic === bw.words && b.accts.length === 1 && b.keys.origin[b.accts[0].addr.toLowerCase()] === "own" && (await b.addAccount()).addr === deriveAccount(bw.words, 0).addr);
+  check("(3) a wallet of one private key has words from then on", b.mnemonic === bw.words && b.accts.length === 1 && b.keys.origin[b.accts[0].addr.toLowerCase()] === "own" && (await b.addAccount()).addr === newAccountOf(seedOf(bw.words), 0).addr);
 }
 
 // (4)
@@ -133,12 +137,12 @@ check("(1) a word missing at the end, one too many, nothing entered", wrongWords
   for (const [what, digest, words] of [["words given up", digestOf(P12), P12], ["words it never knew", digestOf(P24), P24]])
     check(`(5) ${what} are not taken (${await fails(v.checkWords(digest, words))})`, /did not show these words/.test(await fails(v.checkWords(digest, words))) && v.mnemonic === was);
   // a second change of words: what opened the accounts before stays known, and 24 words given up never come back
-  const first = v.mnemonic; await v.addAccount("Of the second"); await v.importAccount("0x" + "78".repeat(32), "Later");
+  const first = v.mnemonic, ofSecond = (await v.addAccount("Of the second")).addr.toLowerCase(); await v.importAccount("0x" + "78".repeat(32), "Later");
   await v.change((now) => ({ next: { keys: { ...now.keys, phrases: { ...now.keys.phrases, [digestOf(P24)]: { words: P24, made: false, at: Date.now() + 9, mark: "unchecked", next: 0 } } } }, out: undefined }));
   const offered = await v.upgradeWords(); await v.checkWords(digestOf(P24), P24);
   const o = v.keys.origin, of = (words, i) => o[deriveAccount(words, i).addr.toLowerCase()];
   check("(5) words typed in are never handed out as new ones", offered.own && offered.words === null);
-  check("(5) taken as the wallet's by the user's own choice: every origin and number of both phrases before is kept", v.mnemonic === P24 && of(P12, 0).phrase === digestOf(P12) && of(first, 0).phrase === digestOf(first) && of(first, 0).index === 0 && v.keys.phrases[digestOf(first)].mark === "old" && v.keys.phrases[digestOf(first)].next === 1 && v.accts.every((a) => a.privkey));
+  check("(5) taken as the wallet's by the user's own choice: every origin and number of both phrases before is kept", v.mnemonic === P24 && of(P12, 0).phrase === digestOf(P12) && JSON.stringify(v.keys.accounts[ofSecond]?.source) === JSON.stringify({ phrase: digestOf(first), index: 0 }) && v.keys.phrases[digestOf(first)].mark === "old" && v.accts.every((a) => a.privkey || v.keys.secrets[a.addr.toLowerCase()]?.length === 1));
   check(`(5) 24 words that were given up are not taken back (${await fails(v.checkWords(digestOf(first), first))})`, /did not show these words/.test(await fails(v.checkWords(digestOf(first), first))) && v.mnemonic === P24);
   const bare = disk().vault(); await bare.importKey(BOUGHT, PW);
   await bare.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(P24)]: { words: P24, made: false, at: 1, mark: "unchecked", next: 0 }, [digestOf(first)]: { words: first, made: true, at: 2, mark: "old", next: 0 } } } }, out: undefined }));

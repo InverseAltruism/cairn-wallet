@@ -776,9 +776,12 @@ line that it cannot change CairnX names, tokens or offers.
 
 The one record in `csd.key` the wallet can sign is its own (`src/core/upgrade.ts`; no page method reaches it): the kind-2
 key of the account's address made from the wallet's 24 words, its commitment made inside the background process and never
-taken from the popup or a server. It is signed only for words whose whole copy the user entered: in the step that signs,
-the stored vault is opened again and must hold the approved words, and the copy of the second document whose writes are
-forced to the disk must call them checked. A key record counts only when its transaction's locktime is K, the height key
+taken from the popup or a server. It is signed only for 24 words that this wallet made itself and whose whole copy the user
+entered: in the step that signs, the stored vault is opened again and must hold the approved words, and the copy of the
+second document whose writes are forced to the disk must call them made here and checked. Words that were typed in (at a
+restore, or by 0.3.7, which kept no note of them) may be somebody else's too, so they key no upgrade: the upgrade makes 24
+new ones instead, with no question, and a click that names the typed words is refused `UPGRADE_WORDS`
+(test/words-choice.test.mjs). A key record counts only when its transaction's locktime is K, the height key
 records count from, so this record carries K: the release's, the one Cairn's machines agree on (never one of their
 servers' answer alone), or, with a node on this computer set as the RPC, that node's answer alone; it is the one
 transaction the signer signs with a locktime other than 0 (`signer.ts` `signableLocktime`). It is signed by the account's
@@ -789,6 +792,15 @@ is mined. Both would name the same key. An account reads "confirmed" only for a 
 machines name: the headers prove that a transaction was mined, not what one server says it is. Its fee carries a 12-bit
 marker made from the words and the address, by which a restore finds its accounts without naming an address to a server; to
 anybody without the words the marker reads as chance.
+
+A wallet made by "Create", or restored from 24 words, has no account with an old key on its list unless one is used
+(`src/core/vault.ts` `bornFresh`, test/born-pq.test.mjs).
+Its accounts, the first and every "New account", are new-form addresses of its 24 words (csd-slh `KIND_NEW_ADDRESS`, its
+number), whose own key spends them from H with no key record; the secret of each is kept in the second sealed document
+with the words, and its private key is shown as `<96 characters>@<address>`. Such an account is never offered an upgrade.
+Below H, or while H is not named, nothing signs for it (`KEY_TOO_EARLY`): the network takes no new-form signature there.
+The vault keeps the words' first account with an old key, off the list, so that 0.3.7 opens the vault after a rollback; it
+shows that account, empty, and the new-form accounts and their coins are back when the wallet rolls forward.
 
 Which form a payment is signed in is decided by the height of the block it is built for: once the switch-on height H
 is named (by the release, or by the `/rules` record two machines agree on, `src/core/forkrules.ts`), a spend takes
@@ -803,7 +815,8 @@ a word alone does not replace a key two machines named before: while reads that 
 none, the signer keeps signing with that key and the network decides; a key no backed read ever named is taken from
 one machine's word, as below. The signer then
 signs with the curve key or with a key this wallet makes whose commitment matches, checked before anything is sent; an
-account that has a new key only is never signed for in the old form. A commitment the wallet does not make (none of the
+account that has a new key only is never signed for in the old form, and a new-form address that the network names no key
+for is signed for by the saved key whose own new-form address it is, the node checking that the key hashes to it. A commitment the wallet does not make (none of the
 first 20 keys of any phrase it has known and no private key saved for the account, a search that takes seconds) is refused `KEY_NOT_FOUND` only when answers from two machines name it, or a node on this computer
 set as the RPC names it (the only host the payment goes to, which refuses the curve key there); named by one machine,
 the payment is signed with the curve key, and if the address does have a key record the network refuses it with nothing
@@ -831,7 +844,8 @@ Finding the accounts of a recovery phrase (`src/core/restore.ts`). For the accou
 reads the same whole list, which names no address, and tries the phrase on each record itself; each record the phrase
 fits is then asked for by its address, on both machines, so the servers learn which records are the phrase's, as the
 balance reads that follow tell them of any account. For the accounts made by number it asks both machines about one
-address after another, at least 20, the unused ones included, from one connection: whoever runs them can tell that those
+address after another, at least 20, the unused ones included, from one connection, and for 24 words as many again of the
+words' new-form addresses (each costs the making of a key, about a third of a second): whoever runs them can tell that those
 addresses belong together, as they can of the accounts of a wallet that shows their balances. With a node on this
 computer as the server no list is read and Cairn's machines are asked nothing. One machine cannot hide an account: the
 two lists are joined row by row and a row they name differently leaves the search open; a found record's key counts from
@@ -844,8 +858,9 @@ search just after an upgrade made on another computer does not see it until it i
 and the phrase's keys for that address are tried against it, with no list and no server of Cairn's. Nothing a server
 says takes an account away or makes a key the wallet's: a found account is one whose key the phrase makes.
 
-A private key that is entered (`src/core/enterkey.ts`, `src/core/keyforms.ts`). The new key of an upgraded account is
-entered and shown as `<96 characters>@<address>`. Whoever has that line controls the account, as with an old key; it
+A private key that is entered (`src/core/enterkey.ts`, `src/core/keyforms.ts`). The new key of an upgraded account, and
+that of a new-form address, is entered and shown as `<96 characters>@<address>`; where the address is the key's own
+new-form address the wallet keeps it so, and that key spends it from H. Whoever has that line controls the account, as with an old key; it
 opens neither the phrase nor any other account. The address in it is no secret added: the key's fingerprint and the
 address stand together in the public list. The wallet asks before it adds a new key whose address was never used and
 has no key two machines name (an upgraded account was used, so one wrong character in a copied line would name a

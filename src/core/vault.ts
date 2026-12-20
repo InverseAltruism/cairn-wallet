@@ -5,16 +5,17 @@
 // under the same key, stands a second document with what the wallet knows about new keys (walletkeys.ts, keycopies.ts),
 // since a release before 0.4.1 opens no vault that holds an account without an old key. It knows nothing of payments,
 // names or servers: what must happen around it stands in VaultIo, which wallet.ts fills in.
-import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic } from "./account.js";
+import { generate, fromPriv, newMnemonic, deriveAccount, isValidMnemonic, normalizeMnemonic, seedOf } from "./account.js";
 import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw, type Vault } from "./keystore.js";
 import { KeyCopies, broughtBack, type BroughtBack, type KeysProblem, type VaultSeal } from "./keycopies.js";
 import type { ClearableStore, Store } from "./storage.js";
 import { strictStore } from "./strictstore.js";
-import { digestOf, emptyKeys, joinKeys, sameKeys, type MadeFrom, type WalletKeys } from "./walletkeys.js";
-import type { HeldForKeys } from "./newkeys.js";
-import { originOf, takenOver, wordsToTakeOver } from "./words.js";
+import { digestOf, emptyKeys, isSecret, joinKeys, nextNewIndex, sameKeys, type MadeFrom, type Source, type WalletKeys } from "./walletkeys.js";
+import { keyOfSecret, newAccountOf, newAddressOf, type HeldForKeys } from "./newkeys.js";
+import { keyLine, seedOfSaved } from "./keyforms.js";
+import { enoughWords, newFormNext, originOf, takenOver, wordsToTakeOver } from "./words.js";
 import { CodedError } from "./coded.js";
-import { checkWords, newUpgradeWords, upgradeWords, wordsForRecord, type UpgradeWords } from "./upgradewords.js";
+import { checkWords, upgradeWords, wordsForRecord, type UpgradeWords } from "./upgradewords.js";
 import { addFound, addWords, searched } from "./foundaccounts.js";
 import { histKey } from "./history.js";
 import { sealKey } from "./claims.js";
@@ -34,8 +35,12 @@ export interface Acct { addr: string; label: string; privkey: string | null; ind
 type OwnAcct = Acct & { privkey: string };
 const hasOldKey = (a: Acct): a is OwnAcct => a.privkey !== null;
 const same = (a: string, b: string): boolean => a.toLowerCase() === String(b).toLowerCase();
-/** What the wallet holds of `a` (accountkind.ts holding). */
-const holdsOf = (o: Open, a: Acct): Holding => holding(!hasOldKey(a) ? null : a.imported === true ? "key" : "words", a.addr.toLowerCase() in o.keys.secrets);
+/** What the wallet holds of `a` (accountkind.ts holding): the secret kept for a new-form address of the present words is
+ *  theirs, not a saved key. */
+const holdsOf = (o: Open, a: Acct): Holding => {
+  const k = a.addr.toLowerCase(), src = o.keys.accounts[k]?.source, words = !hasOldKey(a) && typeof src === "object" && o.mnemonic !== null && src.phrase === digestOf(o.mnemonic); // MUTATE_NEW_FORM_GUARDED
+  return holding(!hasOldKey(a) ? null : a.imported === true ? "key" : "words", !words && k in o.keys.secrets, words);
+};
 // The account list kept in cleartext beside the vault for the locked screens: no key material.
 const pubOf = (o: Open) => (a: Acct): PubAcct => ({
   addr: a.addr, label: a.label, holds: holdsOf(o, a), ...(o.keys.random[a.addr.toLowerCase()] === false ? { unsaved: true as const } : {}),
@@ -65,6 +70,14 @@ const openListed = (o: Open, used: ReadonlyMap<string, boolean>): Open => {
 const newOnlyOf = (own: readonly Acct[], keys: WalletKeys): Acct[] =>
   [...new Set([...Object.keys(keys.accounts), ...Object.keys(keys.secrets)])].filter((a) => !own.some((x) => same(x.addr, a)))
     .map((addr) => ({ addr, label: keys.accounts[addr]?.label || "Account", privkey: null }));
+/** The own new-form address of a saved key (newkeys.ts newAddressOf); null for one in no form the document holds, which
+ *  the document's read-back then refuses (keycopies.ts). */
+const ownAddressOf = (secret: string): string | null => {
+  if (!isSecret(secret)) return null;
+  const key = keyOfSecret(secret);
+  key.secretKey.fill(0);
+  return newAddressOf(key.publicKey);
+};
 // Encrypted-vault document (the plaintext sealed under the password). v2 adds the
 // HD seed phrase + the next free derivation index; v1 (no mnemonic) still opens.
 interface StoredAcct { priv: string; label: string; index?: number; imported?: boolean }
@@ -343,20 +356,22 @@ export class AccountVault {
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
     const d = phrase && digestOf(phrase.words);
     const keys: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
-    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, phrase ? "answering" : false); // MUTATE_NOTE_LATER
+    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, phrase ? "note" : false); // MUTATE_NOTE_LATER
   }
 
   /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document is
-   *  written before the vault, each copy read back. True: to every copy, and a failure there leaves no wallet, for a
-   *  wallet whose open account only that document holds; "answering": a copy that gives no answer is left out, as in any
-   *  change, and a failure is warned of, for the note on the words, which the vault does not need. */
-  private async storeFresh(password: string, next: Open, keysFirst: boolean | "answering"): Promise<void> {
+   *  written before the vault, each copy read back. "every": to every copy, and a failure there leaves no wallet, for a
+   *  wallet whose open account only that document holds and whose words the user never saw; "answering": a copy that gives
+   *  no answer is left out, as in any change, and a failure leaves no wallet, for a new wallet's first account, which its
+   *  words make again; "note": as "answering", and a failure is warned of, for the note on the words, which the vault does
+   *  not need. */
+  private async storeFresh(password: string, next: Open, keysFirst: "every" | "answering" | "note" | false): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
       if (await this.store.get("vault")) throw new Error("wallet already exists"); // made in another window meanwhile
       this.copies.forget();
-      if (keysFirst) try { await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, keysFirst === true); } // MUTATE_KEYS_FIRST
-      catch (e) { if (keysFirst === true) throw e; console.warn("[wallet] where the words come from was not noted; the next change writes it:", e); } // MUTATE_NOTE_DECLINES
+      if (keysFirst) try { await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, keysFirst === "every"); } // MUTATE_KEYS_FIRST
+      catch (e) { if (keysFirst !== "note") throw e; console.warn("[wallet] where the words come from was not noted; the next change writes it:", e); } // MUTATE_NOTE_DECLINES
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
       this.vaultIdNow = vault.salt;
@@ -368,24 +383,41 @@ export class AccountVault {
   }
 
   // ── vault lifecycle ────────────────────────────────────────────────────────
-  // New HD wallet: generate a 24-word seed phrase, derive account 0 from it. The
-  // phrase is returned ONCE so the UI can show it for backup; it lives encrypted in
-  // the vault and is re-shown only via exportMnemonic (password-gated).
+  /** A new wallet: 24 words made here (bornFresh). The words are returned once for the backup screen, with the
+   *  account's new private key as it is shown (keyforms.ts keyLine); the words are shown again only against the password
+   *  (exportMnemonic). Popup-only. */
   async create(password: string): Promise<{ addr: string; mnemonic: string; privkey: string }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists");
-    const mnemonic = newMnemonic();
-    const a = this.hdAcct(mnemonic, 0, "Account 1");
-    await this.sealFresh(password, a, { words: mnemonic, made: true });
-    // Return the account-0 private key too so the backup screen can show BOTH the
-    // recovery phrase and the (portable) private key. Same trusted SW→popup channel
-    // as the mnemonic; never crosses the dApp boundary.
-    return { addr: a.addr, mnemonic, privkey: a.privkey };
+    const mnemonic = newMnemonic(), born = await this.bornFresh(password, mnemonic, true);
+    return { addr: born.addr, mnemonic, privkey: keyLine(seedOfSaved(born.secret), born.addr) };
   }
-  // Restore an HD wallet from an existing seed phrase (derives account 0).
+  /** A wallet of 24 words, made here (`made`) or typed in at a restore: its first account is the words' new-form address
+   *  number 0, a new key from the start (newkeys.ts newAccountOf), kept in the second document before any vault names
+   *  the wallet. The vault keeps the words' first account with an old key, so that a release before 0.4.1 opens it after
+   *  a rollback: off the list in a wallet made here, and in one typed in once it is known unused (listedOf), as the
+   *  restore's search finds the rest. A second document that cannot be stored leaves no wallet made here, whose words the
+   *  user has not seen yet; one typed in is made all the same, with a warning, as a restore of 12 (storeFresh "note"):
+   *  the user holds the words that make its account again. */
+  private async bornFresh(password: string, words: string, made: boolean): Promise<{ addr: string; secret: string }> {
+    const d = digestOf(words), first = this.hdAcct(words, 0, "Account 1"), seed = seedOf(words);
+    let born: { addr: string; secret: string };
+    try { born = newAccountOf(seed, 0); } finally { seed.fill(0); }
+    const a: Acct = { addr: born.addr, label: "Account 1", privkey: null }, k = born.addr;
+    const keys: WalletKeys = {
+      ...emptyKeys(), phrases: { [d]: { words, made, at: Date.now(), mark: "unchecked", next: 1 } },
+      secrets: { [k]: [born.secret] }, accounts: { [k]: { label: a.label, source: { phrase: d, index: 0 } } },
+      ...(made ? { hidden: { [first.addr.toLowerCase()]: true } } : { search: { [d]: false } }),
+    };
+    await this.storeFresh(password, { ...none, mnemonic: words, nextIndex: 1, accts: [first, a], open: k, keys }, made ? "answering" : "note"); // MUTATE_CREATE_OLD
+    return born;
+  }
+  /** Restore a wallet from its words: one of 24 as Create makes it (bornFresh), one of 12 with its first account by
+   *  number. The restore's search (restore.ts) finds the other accounts. */
   async restore(mnemonic: string, password: string): Promise<{ addr: string }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists: reset first to restore");
     if (!isValidMnemonic(mnemonic)) throw new Error("invalid recovery phrase (check the words and order)");
     const m = normalizeMnemonic(mnemonic);
+    if (enoughWords(m)) return { addr: (await this.bornFresh(password, m, false)).addr }; // MUTATE_RESTORE_OLD_FIRST
     const a = this.hdAcct(m, 0, "Account 1");
     await this.sealFresh(password, a, { words: m, made: false });
     return { addr: a.addr };
@@ -406,8 +438,9 @@ export class AccountVault {
    *  has checked the key against the network (enterkey.ts). */
   async importNewKey(password: string, addr: string, secret: string): Promise<{ addr: string }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists");
-    const k = addr.toLowerCase(), keys: WalletKeys = { ...emptyKeys(), secrets: { [k]: [secret] }, accounts: { [k]: { label: "Account 1" } } };
-    await this.storeFresh(password, { ...none, accts: [{ addr: k, label: "Account 1", privkey: null }], open: k, keys }, true); // MUTATE_UNSEEN_WORDS
+    const k = addr.toLowerCase(), own = ownAddressOf(secret) === k;
+    const keys: WalletKeys = { ...emptyKeys(), secrets: { [k]: [secret] }, accounts: { [k]: { label: "Account 1", ...(own ? { source: "secrets" as const } : {}) } } };
+    await this.storeFresh(password, { ...none, accts: [{ addr: k, label: "Account 1", privkey: null }], open: k, keys }, "every"); // MUTATE_UNSEEN_WORDS
     return { addr: k };
   }
 
@@ -445,7 +478,7 @@ export class AccountVault {
     const keys: WalletKeys = { ...doc, phrases, accounts: { ...doc.accounts, ...upgraded }, open: null, ...(named ? {} : { hidden: { ...doc.hidden, [f]: true } }) };
     const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
     const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: first.addr }, keys);
-    await this.storeFresh(password, openListed(next, this.used), true);
+    await this.storeFresh(password, openListed(next, this.used), "every");
     return { addr: this.must().addr, brought };
   }
 
@@ -614,9 +647,8 @@ export class AccountVault {
   /** Makes the new words of an upgrade; a test replaces it with words whose keys were made before. */
   newWords: () => string = newMnemonic;
   upgradeWords(): Promise<UpgradeWords> { return upgradeWords(this.turns, this.newWords); }
-  newUpgradeWords(): Promise<UpgradeWords> { return newUpgradeWords(this.turns, this.newWords); }
   checkWords(digest: string, typed: string): Promise<{ ok: boolean; wrong: number[]; later?: true }> { return checkWords(this.turns, digest, typed); }
-  wordsForRecord(digest: string, addr: string, mine: boolean): Promise<string | null> { return wordsForRecord(this.turns, digest, addr, mine); }
+  wordsForRecord(digest: string, addr: string): Promise<string | null> { return wordsForRecord(this.turns, digest, addr); }
 
   // ── words from elsewhere, and what they open (foundaccounts.ts, restore.ts) ──
   /** The words `digest` names, the wallet's own or others it knows; null when it knows none by that name. */
@@ -640,18 +672,29 @@ export class AccountVault {
     return t ? Array.from(t).slice(0, MAX_LABEL).join("") : fallback;
   }
 
-  // Add an account. With a phrase it is the phrase's next number, so the phrase alone brings it back; a number whose
-  // address is in the list already (its private key was imported) is skipped. Without a phrase it is a random key that
-  // exists nowhere else, marked so until the user says that they saved it.
+  // Add an account. Where the words make new keys of their own (words.ts newFormNext) it is their next new-form address, a
+  // new key from the start; else, with a phrase, the phrase's next number, so the phrase alone brings it back; a number
+  // whose address is in the list already (its private key was imported) is skipped. Without a phrase it is a random key
+  // that exists nowhere else, marked so until the user says that they saved it.
   addAccount(label?: string): Promise<{ addr: string; index: number }> {
     return this.change((now) => {
-      const name = AccountVault.label(label, `Account ${now.accts.length + 1}`);
+      const name = AccountVault.label(label, `Account ${listedOf(now, this.used).length + 1}`);
+      if (newFormNext(now)) return this.newFormAcct(now, name);
       let nextIndex = now.nextIndex, a: OwnAcct;
       if (now.mnemonic) do { a = this.hdAcct(now.mnemonic, nextIndex, name); nextIndex += 1; } while (now.accts.some((x) => same(x.addr, a.addr)));
       else a = this.acct(generate().privkey, name, { imported: true });
       const keys = now.mnemonic ? now.keys : { ...now.keys, random: { ...now.keys.random, [a.addr.toLowerCase()]: false } };
       return { next: { ...AccountVault.with(now, a), nextIndex, keys }, out: { addr: a.addr, index: now.accts.length } };
     });
+  }
+  /** `now` with the next new-form address of its words added and opened (addAccount). */
+  private newFormAcct(now: Open, name: string): Change<{ addr: string; index: number }> {
+    const words = now.mnemonic!, d = digestOf(words), seed = seedOf(words);
+    let index = nextNewIndex(now.keys, d), made: { addr: string; secret: string };
+    try { do made = newAccountOf(seed, index++); while (now.accts.some((x) => same(x.addr, made.addr))); } finally { seed.fill(0); }
+    const a: Acct = { addr: made.addr, label: name, privkey: null }, source: Source = { phrase: d, index: index - 1 };
+    const keys = { ...now.keys, secrets: { ...now.keys.secrets, [a.addr]: [made.secret] }, accounts: { ...now.keys.accounts, [a.addr]: { label: name, source } } };
+    return { next: { ...AccountVault.with(now, a), keys }, out: { addr: a.addr, index: now.accts.length } };
   }
   /** The user saved the private key of `addr`, which had no other copy. */
   savedKey(addr: string): Promise<void> {
@@ -672,12 +715,16 @@ export class AccountVault {
    *  key, whose secret is kept beside any other of that address. One that is in the list already only gets the secret.
    *  Whoever calls has checked that the key is the account's (keyforms.ts, restore.ts). */
   addNewKey(addr: string, secret: string | null, label?: string): Promise<{ addr: string }> {
+    const k = addr.toLowerCase(), own = secret !== null && ownAddressOf(secret) === k;
     return this.change((now) => {
-      const k = addr.toLowerCase(), had = now.accts.find((x) => same(x.addr, k)), kept = now.keys.secrets[k] ?? [];
+      const had = now.accts.find((x) => same(x.addr, k)), kept = now.keys.secrets[k] ?? [];
       const secrets = secret === null || kept.includes(secret) ? now.keys.secrets : { ...now.keys.secrets, [k]: [...kept, secret] };
-      if (had) return { next: { open: had.addr, keys: { ...now.keys, secrets } }, out: { addr: had.addr } };
-      const a: Acct = { addr: k, label: AccountVault.label(label, `Account ${now.accts.length + 1}`), privkey: null };
-      return { next: { accts: [...now.accts, a], open: k, keys: { ...now.keys, secrets, accounts: { ...now.keys.accounts, [k]: { label: a.label } } } }, out: { addr: k } };
+      // The address is the key's own: kept as such, so that the key signs for it from H with no key record.
+      const kept1 = now.keys.accounts[k], mark = own && !kept1?.source;
+      const a: Acct = had ?? { addr: k, label: AccountVault.label(label, `Account ${now.accts.length + 1}`), privkey: null };
+      const accounts = !had || mark ? { ...now.keys.accounts, [k]: { label: kept1?.label ?? a.label, ...(kept1?.source ? { source: kept1.source } : own ? { source: "secrets" as const } : {}) } } : now.keys.accounts; // MUTATE_ENTERED_NEW_FORM
+      if (had) return { next: { open: had.addr, keys: { ...now.keys, secrets, accounts } }, out: { addr: had.addr } };
+      return { next: { accts: [...now.accts, a], open: k, keys: { ...now.keys, secrets, accounts } }, out: { addr: k } };
     }, { late: true });
   }
   /** `o` with `a` added and opened; the accounts with an old key stand before the others, as the vault reads back. */

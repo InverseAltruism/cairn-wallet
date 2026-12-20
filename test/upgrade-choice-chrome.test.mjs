@@ -6,14 +6,14 @@
 //   (3) the row of the account upgraded elsewhere carries the field for its words or private key, with the sentence on
 //       who asks for words; what is typed in it stays through a redraw of the list; the words that make its key, entered
 //       there, are kept by the wallet and the row reads as under way.
-//   (4) "Continue": whose words comes first; "Make new words" shows 24 others with the line on the sets kept; their copy
-//       entered, the ticked accounts' records are sent, Shop's among them.
+//   (4) "Continue" in a wallet of 24 typed words: 24 others at once, with no question, the line on the sets kept and
+//       who asks for words, nothing sent; their copy entered, the ticked accounts' records are sent, Shop's among them.
 //   (6) left on the words' step and shown again from the browser's back-forward cache: no words on the page, and they
 //       can be shown again, the same ones.
 //   (5) dark: the same screens; in both themes the new texts at 4.5 to 1 or more, the new controls 44 px high or more,
 //       nothing wider than a phone's page; no error.
 // Mutations (each red): MUTATE_FIELD_REDRAWN (a redraw makes the field anew) -> 3; the field's `done` not reading the
-// accounts again -> 3; MUTATE_NO_CHOICE_PAGE -> 4; the worker's newUpgradeWords entry routed to upgradeWords -> 4; MUTATE_WORDS_KEPT_HIDDEN
+// accounts again -> 3; MUTATE_TYPED_UPGRADE (words.ts: typed words key the upgrade) -> 4; MUTATE_WORDS_KEPT_HIDDEN
 // (the words left in the page's state at pagehide) -> 6.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each screen in each theme.
@@ -96,14 +96,10 @@ try {
       check(`${t}: (3) its words entered there: kept, the field gone, the row under way (${row})`, row === lineOf("WHY_WAITING") && (await bw.upgradeState(away)).state === "upgrading");
     }
     // (4)
-    await page.click('[data-act="words"]'); await on(page, lineOf("CHOOSE_TITLE"));
-    const choice = await text(page);
-    check(`${t}: (4) "Continue": whose words comes first, nothing sent (${sent().length})`, choice.includes(lineOf("CHOOSE_MINE")) && choice.includes(lineOf("CHOOSE_MINE_SUB")) && choice.includes(lineOf("CHOOSE_NEW")) && choice.includes(lineOf("CHOOSE_NEW_SUB")) && choice.includes(ENTRY.WHO_ASKS) && sent().length === 0);
-    lows.choose = lowest(await page.evaluate(contrasts, "#u .lead, #u .dim, #u .u-row b, #u .u-row small, #u button")); small.push(...await page.evaluate(short, "#u button")); over.push(await wide(page));
-    await shot(page, `${t}-3-choose`);
-    await page.click('[data-act="new-words"]'); await on(page, lineOf("WORDS_TITLE"));
+    await page.click('[data-act="words"]'); await on(page, lineOf("WORDS_TITLE"));
     const shown = (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" "), sets = t === "light" ? 3 : 2;
-    check(`${t}: (4) "Make new words": 24 others, with the line on the ${sets} sets kept`, shown === FIXED_WORDS && (await text(page)).includes(lineOf("SETS", { n: sets })) && (await text(page)).includes(ENTRY.WHO_ASKS));
+    check(`${t}: (4) "Continue": 24 others at once, no question, the line on the ${sets} sets kept, nothing sent (${sent().length})`, shown === FIXED_WORDS && (await text(page)).includes(lineOf("SETS", { n: sets })) && (await text(page)).includes(ENTRY.WHO_ASKS) && sent().length === 0 && !(await text(page)).includes("Choose your words"));
+    small.push(...await page.evaluate(short, "#u button"));
     lows.words = lowest(await page.evaluate(contrasts, "#u .lead, #u .dim, #u .u-line, #u .seed-word")); over.push(await wide(page));
     await shot(page, `${t}-4-new-words`);
     // (6)
