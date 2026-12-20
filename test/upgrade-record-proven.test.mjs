@@ -9,14 +9,16 @@
 //       not "confirmed" (Reveal key hides the old key only on that mark, popup-secrets.ts keysHtml) and the old key is
 //       still given.
 //   (2) the named txid is (a) a real key record of K for this commitment by another address, or (b) a real record of K
-//       by this address for another commitment: neither is confirmed, nothing is kept as mined.
+//       by this address for another commitment, or (c) this address's record for this commitment with K + 1 in its
+//       locktime: none is confirmed, nothing is kept as mined.
 //   (3) honest: (a) the wallet's own sent record, mined 6 deep, reads "confirmed" and is kept; (b) a record made on
 //       another computer from these words, signed by the same old key, reads "confirmed" and is kept.
 //   (4) one machine alone names a key the wallet does not make: (a) "claimed" when its txid is that key's record by this
 //       address; (b) not read when the txid is a coinbase.
-// Mutations (each red): MUTATE_RECORD_CONTENT -> 2b; MUTATE_RECORD_SIGNER -> 2a (no signer is bound to the coinbases of
+// Mutations (each red): MUTATE_RECORD_CONTENT -> 2b, 2c; MUTATE_RECORD_SIGNER -> 2a (no signer is bound to the coinbases of
 // 1 and 4b, so it also stands behind the content check there); the upgrade's proof by the txid alone (wallet.ts
-// provenRecord over txidInBlock, as before) -> 1, 2a, 2b, 4b.
+// provenRecord over txidInBlock, as before) -> 1, 2a, 2b, 4b; K taken from the transaction's own locktime in place of
+// the record's (keyrecord.ts isOwnKeyRecord) -> 2c.
 // Run: npx tsx test/upgrade-record-proven.test.mjs   (offline)
 // routes the second host itself
 import { spawnSync } from "node:child_process";
@@ -41,12 +43,12 @@ const C = make(FIXED_WORDS, ME).commitment, STRANGE = "0x" + "0c".repeat(32), MA
 
 /** A key record of K for `commitment`, as a node's block body writes it, spending a coin of `priv`'s address and signed
  *  by that key in the old form. */
-function keyRecord(priv, commitment) {
+function keyRecord(priv, commitment, k = K) {
   const owner = fromPriv(priv).addr.toLowerCase(), prevTxid = newCoin(owner, 3e8), expiresEpoch = 9_999;
-  const tx = { version: 1, locktime: K, inputs: [{ prevTxid, vout: 0, scriptSig: "0x" }], outputs: [{ value: 2e8, scriptPubkey: owner }], app: { type: "Propose", domain: KEY_RECORD_DOMAIN, payloadHash: commitment, uri: KEY_RECORD_URI, expiresEpoch } };
+  const tx = { version: 1, locktime: k, inputs: [{ prevTxid, vout: 0, scriptSig: "0x" }], outputs: [{ value: 2e8, scriptPubkey: owner }], app: { type: "Propose", domain: KEY_RECORD_DOMAIN, payloadHash: commitment, uri: KEY_RECORD_URI, expiresEpoch } };
   const { sig64, pub33 } = signSighash(vSighash(tx), priv);
   return nodeTx({
-    version: 1, locktime: K, inputs: [{ prev_txid: prevTxid, vout: 0, script_sig: buildScriptSig(sig64, pub33) }], outputs: [{ value: 2e8, script_pubkey: owner }],
+    version: 1, locktime: k, inputs: [{ prev_txid: prevTxid, vout: 0, script_sig: buildScriptSig(sig64, pub33) }], outputs: [{ value: 2e8, script_pubkey: owner }],
     app: { type: "Propose", domain: KEY_RECORD_DOMAIN, payload_hash: commitment, uri: KEY_RECORD_URI, expires_epoch: expiresEpoch },
   });
 }
@@ -91,6 +93,7 @@ async function runCase(name) {
     case "1": await send(); named = [C, place([]), DEEP]; break;
     case "2a": { await send(); const rec = keyRecord(OTHER, C); place([rec]); named = [C, rec, SIX]; break; }
     case "2b": { await send(); const rec = keyRecord(ACCT.privkey, STRANGE); place([rec]); named = [C, rec, SIX]; break; }
+    case "2c": { await send(); const rec = keyRecord(ACCT.privkey, C, K + 1); place([rec]); named = [C, rec, SIX]; break; }
     case "3a": { const rec = await send(); place([rec]); named = [C, rec, SIX]; break; }
     case "3b": { const rec = keyRecord(ACCT.privkey, C); place([rec]); named = [C, rec, SIX]; break; }
     case "4a": { const rec = keyRecord(ACCT.privkey, STRANGE); place([rec]); net.hosts = 1; named = [STRANGE, rec, SIX]; break; }
@@ -126,7 +129,7 @@ const said = (x) => `${x.state}, ${x.why}, mark ${x.mark}, kept ${x.kept?.mined 
   check(`(1) two machines name the wallet's commitment with a coinbase's txid, 800 deep: upgrading, not kept as mined (${said(x)})`, x.state === "upgrading" && x.why === "waiting" && x.kept !== null && x.kept.mined === undefined);
   check(`(1) ... the mark is not "confirmed" and Reveal key still gives the old key (${x.mark}, ${x.old})`, x.mark !== undefined && x.mark !== "confirmed" && x.old === true);
 }
-for (const [n, what] of [["2a", "another address's record for this commitment"], ["2b", "this address's record for another commitment"]]) {
+for (const [n, what] of [["2a", "another address's record for this commitment"], ["2b", "this address's record for another commitment"], ["2c", "this address's record for this commitment with K + 1"]]) {
   const x = inWorker(n);
   check(`(${n}) the named txid is ${what}: not confirmed, not kept as mined (${said(x)})`, x.state === "upgrading" && x.kept !== null && x.kept.mined === undefined && x.mark !== "confirmed");
 }
