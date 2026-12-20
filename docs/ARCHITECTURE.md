@@ -715,7 +715,9 @@ Beside it:
   locktime, a Propose in `csd.key` with the record's text, the commitment as its payload, a 32-bit expiry). No other caller passes one. The node's refusal of an old-key spend
   (`old_key`) reads as the reason `OLD_KEY` and starts a key state read at once (`Spender.keyRefused`). A flow captures a `Spender` with its account before its first await (`wallet.ts` `captureSigner`). While
   forkrules.ts names H the spend reads the next block beside its coin list: the higher of the first host's `/tip`
-  (`tipAt` refuses an answer that is not a height, so the next host is asked) plus 1 (an answer that is not a height
+  (`tipAt` refuses an answer that is not a height, so the next host is asked; while the held tip is below H - 1, a
+  first answer below H - 1 is weighed against the other default hosts' within `HEDGE_MS` and one at or above H - 1 wins,
+  `node.ts` `tipRead` with `atLeast`, `hosts.ts` `firstAnswerUnless`) plus 1 (an answer that is not a height
   or has no next height, chainbound.ts `nextHeightOf`, counts as none, a held tip likewise) and the held tip plus 1 of
   a light client already built (a spend never builds or syncs one, so it waits on no header page), refused
   `VERIFY_UNAVAILABLE` with nothing signed when neither is known; with no tip read the held tip decides from H - 1;

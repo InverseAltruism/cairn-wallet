@@ -807,7 +807,12 @@ Which form a payment is signed in is decided by the height of the block it is bu
 is named (by the release, or by the `/rules` record two machines agree on, `src/core/forkrules.ts`), a spend takes
 that next block as the higher of the first server's `/tip` plus 1 and the light client's verified tip plus 1 (that tip
 alone from H - 1, and below it only after the user's "Send anyway" on a caution that the payment may be refused), and
-from H an address with a key record signs with its new key (`src/core/signer.ts`). A server can make that height
+from H an address with a key record signs with its new key (`src/core/signer.ts`). While the verified tip is below
+H - 1, a first `/tip` below H - 1 is weighed against the other default servers' tips that come within 1.5 s, and one
+at or above H - 1 wins, so one server behind the chain, or naming a lower tip, does not hold a payment below H while
+another default server or the wallet's own headers are past it (test/spend-height-hosts.test.mjs). A tip at or above
+H - 1 is taken from whichever server names it first, as before; below the real H that is the accepted case at the end
+of this section. A server can make that height
 wrong, never the payee: a wrong form is refused by the network with nothing moved. A server can also make the key
 wrong, within this wallet's own keys: the key state (`src/core/keystate.ts`) takes the key named at the highest tip
 among the answers that count, so one host it asks (a Cairn node, the saved server when asked, an index whose key

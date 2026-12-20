@@ -43,18 +43,20 @@ async function postRaw(base: string, path: string, body: unknown): Promise<Submi
 /** A `/tip` answer that is not a height (chainbound.ts heightOf). */
 export class NotAHeight extends Error {}
 // An answer that is not a height throws, so firstAnswer asks the next host.
-export async function tipAt(host: string): Promise<number> {
-  const n = heightOf((await get(host, "/tip"))?.height);
+export async function tipAt(host: string, stop?: AbortSignal): Promise<number> {
+  const n = heightOf((await get(host, "/tip", GET_TIMEOUT_MS, stop))?.height);
   if (n === 0) throw new NotAHeight(`${host}/tip: the answer is not a height`);
   return n;
 }
 // The account reads (this tip, proposals, the balance, a spend's coin list) ask in the account order (sources.ts first()).
-// tipRead's `by` is the host that gave the height (none for a node on this computer).
-export async function tipRead(rpc: string): Promise<{ height: number; by?: Host }> {
-  const a = await firstAnswer(rpc, tipAt, accountOrder());
+// tipRead's `by` is the host that gave the height (none for a node on this computer). `atLeast`: a first answer below it
+// is weighed against the other default hosts' within HEDGE_MS of it, and one at or above it wins (hosts.ts
+// firstAnswerUnless); a first answer at or above it returns at once, with no other request.
+export async function tipRead(rpc: string, atLeast?: number): Promise<{ height: number; by?: Host }> {
+  const a = atLeast === undefined ? await firstAnswer(rpc, tipAt, accountOrder()) : await firstAnswerUnless(rpc, tipAt, (t) => t >= atLeast, HEDGE_MS, accountOrder());
   return { height: a.value, ...(a.by ? { by: a.by } : {}) };
 }
-export async function tip(rpc: string): Promise<number> { return (await tipRead(rpc)).height; }
+export async function tip(rpc: string, atLeast?: number): Promise<number> { return (await tipRead(rpc, atLeast)).height; }
 // Display only; reads one host. The Cairn proxy answers /tx/:id/status (mined, pending or unknown across both backends); a
 // loopback node has no such route (404), so its /tx/:id says mined, or not mined (`definite` when its scan was
 // complete; it has no mempool view). null: nothing knowable this time.
@@ -413,7 +415,7 @@ function atOnly(key: Spender, at: SpendAt): Spender {
 }
 /** The spend's next block and H (Spender.context) with the RPC's tip, for a spend, the merge, Max and the merge's
  *  preview. */
-export function spendAtOf(rpc: string, spender: Pick<Spender, "context">): Promise<SpendAt | SignRefusal> { return spender.context(() => tip(rpc)); }
+export function spendAtOf(rpc: string, spender: Pick<Spender, "context">): Promise<SpendAt | SignRefusal> { return spender.context((atLeast) => tip(rpc, atLeast)); }
 // The tail of every value tx after its fee caps: the transaction over the verified `inputs`, `beforeSign` on its txid,
 // its signing at `at` (signer.ts), the submit, and the spent outpoints (and once sent their txids) on the result.
 // `fee`: from H the fee it pays, for the rules' floor (signAndSubmit). `own`: the wallet's own key record (upgrade.ts), the

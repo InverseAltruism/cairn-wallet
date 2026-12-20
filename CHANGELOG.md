@@ -45,6 +45,10 @@
   to cairn-substrate.com as Main.", "Renew quay.csd."), built from the fields the wallet signs; the amount, the fee and
   the total follow, then the warnings. The request's kind as the protocol names it, and its ids, hashes, domains and
   epochs, are behind a Details button, closed on every request; a warning is never behind it.
+- The height a payment is signed for no longer rests on the main server alone: when its tip and the wallet's own
+  headers put the next block below the upgrade height, the other two servers' tips that come within 1.5 s are weighed,
+  and one past it wins. A main server behind the chain no longer stops a post-quantum account's payments, nor gets an
+  upgraded account's payment signed with its old key.
 - "Create" makes a post-quantum wallet: its first account, and every "New account", is a new-form address of its 24
   words, whose own new key moves its coins from the upgrade height on with no key record, so it is never offered an
   upgrade and wears the ring and "Post-quantum". The backup screen shows that account's new private key (`96@address`),

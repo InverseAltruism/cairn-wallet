@@ -79,7 +79,8 @@ const conflict = () => json(400, { ok: false, err: "mempool conflict: a differen
 const failed = () => json(503, {});
 const submits = () => log.filter((e) => e.u.endsWith("/tx/submit"));
 const minedReads = () => log.filter((e) => e.u.includes("/utxos-all/")).length;
-const secondReads = () => log.filter((e) => (e.which === "second" || e.which === "b") && !e.u.endsWith("/tx/submit")).length;
+// A tip read is left out: below H a spend's height read asks every default for its tip (signer.ts spendContext), which test/spend-height-hosts.test.mjs pins.
+const secondReads = () => log.filter((e) => (e.which === "second" || e.which === "b") && !e.u.endsWith("/tx/submit") && !e.u.endsWith("/tip")).length;
 
 // A wallet holding `coins` that sent P1 (spending `spent`, answered by the main host only); afterwards the main host
 // holds P1: its available list leaves `spent` out, its mined set keeps it, and another spend of it is a conflict there.
