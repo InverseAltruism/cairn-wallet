@@ -369,11 +369,11 @@ export async function closedInFlight(s, t) {
   const funded = await fund(s, t, addr, AMOUNT, "Miner to up-06 account 1");
   const run = await toLastClick(s, t, "up-06", [addr], "I.06");
   // The browser is closed the moment a pool holds the record, before the page has the answer if the timing allows.
-  const watch = until("the record in a pool", () => s.keyAnswer(addr, "n1"), (k) => k?.ok === true && (k.pending !== null || k.key !== null), 120_000, 100);
+  const watch = until("the record in a pool", () => s.keyAnswer(addr, "n1"), (k) => k?.ok === true && (k.pending !== null || k.key !== null), 120_000, 20);
   await run.click();
   const inPool = await watch;
-  const at = await run.up.$$eval("#u .u-row.run", (l) => l.map((x) => x.className)).catch((e) => [`unread: ${String(e?.message ?? e).split("\n")[0]}`]);
-  await s.closeProfile("up-06");
+  // The page's rows are read in the same moment the browser starts to close.
+  const [at] = await Promise.all([run.up.$$eval("#u .u-row.run", (l) => l.map((x) => x.className)).catch((e) => [`unread: ${String(e?.message ?? e).split("\n")[0]}`]), s.closeProfile("up-06")]);
   const seen = [await recordsOf(s, addr)];
   // Opened again: the page offers the account again (only on the same coins), or says it is under way or done.
   const { p, page: pp } = await popupOn(s, "up-06", addr);
@@ -554,7 +554,8 @@ async function reorgBack(s, t) {
     const { page: pn } = await popupOn(s, "up-ro-new", addr);
     await pn.click("#btn-receive");
     await pn.waitForSelector("#receive-panel:not([hidden])");
-    await pn.waitForTimeout(2_000);
+    // The line is painted once the worker's read of the keys ends: up to 20 s, then read as it stands.
+    await pn.waitForSelector("#receive-elsewhere:not([hidden])", { timeout: 20_000 }).then(() => true, () => false);
     const receive = await s.lineAt(pn, "receive-elsewhere");
     await pn.close();
     const deep = [k1, k2].every((k) => Number.isSafeInteger(k.key?.height) && tip - k.key.height + 1 >= depth);
