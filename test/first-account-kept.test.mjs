@@ -5,6 +5,9 @@
 //       key only is entered beside it; the user removes the old account. The account goes, and its key with it; the
 //       first account of the 24 words takes its place in the vault, off the list, so 0.3.7 opens the vault on it.
 //   (2) honest: with another account of an old key left, the removal adds nothing, and 0.3.7 opens the vault on that one.
+// Accepted, not tested here (the lead's decision of 2026-12-20): a wallet without words keeps no such account. One made
+// by a first run with `96@address` holds its account only in the second document, and one of a single imported key can
+// lose its last old key beside an account with a new key only; 0.3.7 opens neither vault, and rolling forward does.
 // Stand-in: every request is answered 503 (no answer counts), so the entered key is added unchecked; nothing compared
 // passes through it. Prints SKIP without the v0.3.7 tag (a shallow clone; CI fetches it).
 // Mutation (red): the removal of the last account with an old key left as it was (MUTATE_FIRST_BACK) -> 1.
