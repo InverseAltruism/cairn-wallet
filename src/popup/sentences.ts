@@ -378,7 +378,8 @@ export const UPGRADE = {
   KEY_NEW_WAITING: "From the upgrade on its way. Keep the old key below too.",
   // the wallet's own record while one server alone names another key for the account (KEY_CLAIMED stands above it)
   KEY_NEW_DISPUTED: "From this wallet's upgrade, which may not be the one in use. Keep the old key below too.",
-  KEY_NEW_UNREAD: "The network could not be asked now. This is the new key the wallet found last.",
+  // the key not read now, or answers that differ (Wallet.showKeys state "unread"): one server may have answered
+  KEY_NEW_UNREAD: "The network's answer could not be checked now. This is the new key the wallet found last.",
   KEY_NEW_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
   // a private key entered for its own new-form address (core/enterkey.ts note "newForm")
   ENTER_NEW_FORM: "Added. This address belongs to the key itself, so the key moves its coins.",
