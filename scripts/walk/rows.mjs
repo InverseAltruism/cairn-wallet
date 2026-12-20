@@ -189,12 +189,32 @@ const DRIVEN = Object.freeze({
   "S4.remove.up": { driver: "removeUp", needs: ["S4.upgrade.old", "profileB"], last: true },
   "S4.remove.away": { driver: "removeAway", needs: ["profileB"], last: true },
   "S4.remove.old": { driver: "removeOld", needs: ["S4.showkey.import.old"], last: true },
+  // Payments, all coins and merges (drivers-pay.mjs). Account 1 is spent by the up and new rows in turn and each leaves
+  // it paid; its merges run after its all-coins rows (their need), since a merge leaves its coins as one or, refused,
+  // many. P4.minfee and W2 need a run whose nodes ask more than 0.01 CSD (node.minFee raised in its configuration).
+  "S4.payment.send.new": { driver: "paymentNew", needs: ["profileN"] },
+  "S4.payment.send.unnamed": { driver: "paymentUnnamed", needs: ["profileN"] },
+  "S4.payment.max.old": { driver: "maxOld", needs: ["payAccounts"] },
+  "S4.payment.max.up": { driver: "maxUp", needs: ["profileN"] },
+  "S4.payment.max.new": { driver: "maxNew", needs: ["profileN"] },
+  "S4.payment.max.away": { driver: "maxAway", needs: ["profileB"] },
+  "S4.payment.max.unnamed": { driver: "maxUnnamed", needs: ["profileN"] },
+  "S4.payment.merge.old": { driver: "mergeOld", needs: ["payAccounts"] },
+  "S4.payment.merge.up": { driver: "mergeUp", needs: ["S4.payment.max.new"] },
+  "S4.payment.merge.new": { driver: "mergeNew", needs: ["S4.payment.max.new"] },
+  "S4.payment.merge.away": { driver: "mergeAway", needs: ["profileB"] },
+  "S4.payment.merge.unnamed": { driver: "mergeUnnamed", needs: ["profileN"] },
+  "P4.minfee": { driver: "minFeeServers", needs: ["profileA"] },
+  W2: { driver: "minFeeLocal", needs: ["profileA"] },
+  "I.08": { driver: "notMinedLong", needs: ["payAccounts"] },
 });
 
 /** The steps a row may need that are not rows: the walk's profiles, set up through the screens. */
 export const STEPS = Object.freeze({
   profileA: { driver: "setupProfileA", needs: [], what: "profile A: a new wallet of its own words, three more accounts of them, the miners' two keys imported under Accounts" },
   profileB: { driver: "setupProfileB", needs: ["S4.upgrade.old"], what: "profile B: a new wallet with the second miner's key imported, after profile A upgraded that address" },
+  payAccounts: { driver: "setupPayAccounts", needs: ["profileA"], what: "profile A: Account 5 and Account 6 of its words, never upgraded, Account 5 paid twice" },
+  profileN: { driver: "setupProfileN", needs: ["S4.upgrade.old"], what: "profile N: a first run with Account 1's new key alone (New), and a new key the network names no key for (Unnamed), paid twice" },
 });
 
 // Section 4's defaults by action; for New and Unnamed the kind's reason wins, except on a row a test holds.
@@ -205,7 +225,7 @@ const S4_DEFAULT = Object.freeze({
   worker: WHY.round2, beforeh: ["10.2", "needs a profile saved while its chain was below H: a profile kept from an archive below H, round 2"], syncing: WHY.test,
 });
 const S4_OVERRIDE = Object.freeze({
-  "S4.payment.name.old": WHY.names, "S4.payment.name.up": WHY.names, "S4.payment.name.away": WHY.names,
+  "S4.payment.name.old": WHY.names, "S4.payment.name.up": WHY.names, "S4.payment.name.new": WHY.names, "S4.payment.name.away": WHY.names, "S4.payment.name.unnamed": WHY.names,
   "S4.upgrade.away": ["S1", "the field for words or a key on an account upgraded elsewhere is S1's screen"],
   "S4.showkey.import.up": ["S1", "importing a new key's line on the first-run screen is S1's screen"],
 });

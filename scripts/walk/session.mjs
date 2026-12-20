@@ -108,16 +108,31 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
       await action();
       return s.msgText(page);
     },
-    /** Send through the popup's Send sheet from the open account; returns the outcome line. */
-    async send(page, to, amount) {
+    /** Opens the Send sheet of the open account with `to` typed in, the status line cleared. */
+    async openSend(page, to) {
       await page.evaluate(() => { document.getElementById("msg").textContent = ""; });
       await page.click("#btn-send-t");
       await page.waitForSelector("#send-form:not([hidden])", { timeout: 10_000 });
       await page.fill("#s-to", to);
-      await page.fill("#s-amt", amount);
+    },
+    /** Presses Max on the open Send sheet; returns the amount it typed ("" for none) and its note (null when hidden). */
+    async max(page) {
+      await page.click("#s-max");
+      await page.waitForFunction(() => { const b = document.getElementById("s-max"), n = document.getElementById("s-max-note"); return !b.disabled && (document.getElementById("s-amt").value !== "" || (!n.hidden && !n.textContent.startsWith("Working out"))); }, null, { timeout: 180_000 });
+      return page.evaluate(() => ({ amount: document.getElementById("s-amt").value, note: document.getElementById("s-max-note").hidden ? null : document.getElementById("s-max-note").textContent.trim() }));
+    },
+    /** Presses Review on the open Send sheet: the review card shown (`review` true), or the line said instead. */
+    async review(page) {
       await page.click("#btn-send");
       const at = await page.waitForFunction(() => { const m = document.getElementById("msg"), t = (m?.textContent ?? "").trim(); return !document.getElementById("send-confirm").hidden ? "review" : t && !m.querySelector(".spinner") ? "line" : null; }, null, { timeout: 180_000 }).then((h) => h.jsonValue());
-      if (at === "line") return { review: false, line: await s.msgText(page) };
+      return at === "line" ? { review: false, line: await s.msgText(page) } : { review: true };
+    },
+    /** Send through the popup's Send sheet from the open account; returns the outcome line. */
+    async send(page, to, amount) {
+      await s.openSend(page, to);
+      await page.fill("#s-amt", amount);
+      const r = await s.review(page);
+      if (!r.review) return r;
       await page.click("#btn-send-confirm");
       return { review: true, line: await s.msgText(page) };
     },

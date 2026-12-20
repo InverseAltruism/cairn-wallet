@@ -18,19 +18,19 @@ export function upgradeDepth(root = ROOT) {
   return Number(m[1]);
 }
 
-const AMOUNT = "1", SMALL = "0.01";
-const lc = (a) => String(a).toLowerCase();
-const plain = (a) => lc(a).replace(/^0x/, "");
-const sameAddr = (a, b) => plain(a) === plain(b);
+export const AMOUNT = "1", SMALL = "0.01";
+export const lc = (a) => String(a).toLowerCase();
+export const plain = (a) => lc(a).replace(/^0x/, "");
+export const sameAddr = (a, b) => plain(a) === plain(b);
 // The sent line: what was sent, then "Transaction <12 hex>… is waiting for inclusion in a block." (popup-sendflow.ts).
-const SENT = /Transaction ([0-9a-f]{12})… is waiting for inclusion in a block\./;
-const password = () => randomBytes(18).toString("base64url");
+export const SENT = /Transaction ([0-9a-f]{12})… is waiting for inclusion in a block\./;
+export const password = () => randomBytes(18).toString("base64url");
 
 // ---- the screens a row reaches, as a user reaches them ----
 
 /** A trigger that sits in the More menu or behind an open sheet, reached as a person does: the sheet closed, the menu
  *  opened. */
-async function reach(page, id) {
+export async function reach(page, id) {
   const back = await page.$("#layer > .sheet:not([hidden]) .panel-head .panel-back");
   if (back) await back.click();
   if (await page.evaluate(() => !document.getElementById("activity")?.hidden)) await page.click("#nav-home");
@@ -39,15 +39,15 @@ async function reach(page, id) {
   await page.click(`#${id}`);
 }
 /** A popup of profile `name` on its main view, the account `addr` open. */
-async function popupOn(s, name, addr) {
+export async function popupOn(s, name, addr) {
   const p = await s.profile(name), page = await s.page(p);
   await s.main(page, s.world.pw[name]);
   if (addr) await s.switchTo(page, addr);
   return { p, page };
 }
 /** The status's accounts: each address as the wallet writes it (selectors use it so) and its label. */
-const accountsOf = async (s, page) => (await s.ask(page, "status")).accounts.map((a) => ({ addr: String(a.addr), label: a.label }));
-const labelOf = async (s, page, addr) => (await accountsOf(s, page)).find((a) => sameAddr(a.addr, addr))?.label ?? null;
+export const accountsOf = async (s, page) => (await s.ask(page, "status")).accounts.map((a) => ({ addr: String(a.addr), label: a.label }));
+export const labelOf = async (s, page, addr) => (await accountsOf(s, page)).find((a) => sameAddr(a.addr, addr))?.label ?? null;
 
 /** A new wallet of its own words in profile `name`: the backup screen's 24 words kept as the run's secret. */
 async function createWallet(s, t, name) {
@@ -67,7 +67,7 @@ async function createWallet(s, t, name) {
   return { p, page };
 }
 /** Imports `key` under the Accounts sheet with `label`; returns the account's address. */
-async function importUnderAccounts(s, t, page, key, label) {
+export async function importUnderAccounts(s, t, page, key, label) {
   await reach(page, "btn-accts");
   await page.waitForSelector("#accts-panel:not([hidden])");
   const before = await accountsOf(s, page);
@@ -80,13 +80,13 @@ async function importUnderAccounts(s, t, page, key, label) {
   return added.addr;
 }
 /** The miner key file `n` (n1, n2) of the network: { privkey, addr }. */
-function minerKey(s, n) {
+export function minerKey(s, n) {
   const k = JSON.parse(readFileSync(s.endpoints.minerKeys[n], "utf8"));
   return { privkey: s.secret(k.privkey), addr: lc(k.addr20) };
 }
 /** Sends `amount` from the open account to `to` through Send; returns the txid read from Activity and the heights both
  *  machines name for it. */
-async function payAndMine(s, t, page, to, amount, what) {
+export async function payAndMine(s, t, page, to, amount, what) {
   const before = new Set((await s.activity(page)).map((r) => r.txid));
   const r = await s.send(page, to, amount);
   const m = SENT.exec(r.line);
@@ -144,7 +144,7 @@ async function confirmedMark(s, name, addr) {
     (m) => m?.mark?.includes(lineOf("STATE_CONFIRMED")) && m.mark.includes(lineOf("PQ")) && m.ring === true, 900_000, 20_000);
 }
 /** The text of an outcome is a sentence of the table that says nothing was sent, or one that says it is on its way. */
-const refusalTexts = () => ["SIGN_KEY", "SIGN_KEY_NO_PHRASE", "SIGN_KEY_STATE", "KEY_OLD", "R1", "R4", "R5"].map((k) => sentenceOf(k).text);
+export const refusalTexts = () => ["SIGN_KEY", "SIGN_KEY_NO_PHRASE", "SIGN_KEY_STATE", "KEY_OLD", "R1", "R4", "R5"].map((k) => sentenceOf(k).text);
 
 // ---- the steps: the walk's profiles ----
 
@@ -305,7 +305,7 @@ export const receiveAway = (s, t) => receive(s, t, "b", s.world.away, { line: "K
 
 // ---- section 4: Reveal key, and an old key on an empty profile ----
 
-async function reveal(s, page, pw) {
+export async function reveal(s, page, pw) {
   await reach(page, "btn-export");
   await page.waitForSelector("#reveal-panel:not([hidden])");
   await s.typeSecret(page, "#reveal-pw", pw);
@@ -333,15 +333,20 @@ export async function revealUp(s, t) {
   await page.click("#btn-reveal-close");
   return { titles: v.titles, shots };
 }
-export async function importOld(s, t) {
-  const p = await s.profile("c"), page = await s.page(p);
+/** A first run of profile `name` that imports `key` (any key form) on the setup screen; the popup on its main view. */
+export async function importOnFirstRun(s, name, key) {
+  const p = await s.profile(name), page = await s.page(p);
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
-  s.world.pw.c = s.secret(password());
+  s.world.pw[name] = s.secret(password());
   await page.click("details:has(#import-key) > summary");
-  await s.typeSecret(page, "#import-key", minerKey(s, "n1").privkey);
-  await s.typeSecret(page, "#import-pw", s.world.pw.c);
+  await s.typeSecret(page, "#import-key", key);
+  await s.typeSecret(page, "#import-pw", s.world.pw[name]);
   await page.click("#btn-import");
   await page.waitForSelector("#view-main:not([hidden])", { timeout: 60_000 });
+  return { p, page };
+}
+export async function importOld(s, t) {
+  const { page } = await importOnFirstRun(s, "c", minerKey(s, "n1").privkey);
   const acc = await accountsOf(s, page);
   t.check("the first-run screen's import opens a wallet on the miner's address", acc.length === 1 && sameAddr(acc[0].addr, s.world.miner), acc);
   const r = await payAndMine(s, t, page, s.world.acct1, SMALL, "Miner, imported on an empty profile, to Account 1");
@@ -350,6 +355,17 @@ export async function importOld(s, t) {
 
 // ---- section 4: the worker ended, lock and unlock, a node on this computer ----
 
+/** Cairn's server, as Settings' RPC menu names it. */
+export const CAIRN_RPC = "https://cairn-substrate.com/api/rpc";
+/** Chooses `url` in Settings' RPC menu and closes Settings; returns the line the popup says. */
+export async function chooseRpc(s, page, url) {
+  await page.click("#btn-settings");
+  await page.waitForSelector("#settings:not([hidden])");
+  await page.click("#btn-rpc");
+  const said = await s.after(page, () => page.click(`#rpc-menu [data-url="${url}"]`));
+  await page.click("#layer > .sheet:not([hidden]) .panel-head .panel-back");
+  return said;
+}
 async function worker(s, t, name, addr, label, line = null) {
   const { p, page } = await popupOn(s, name, addr);
   const ended = await s.endWorker(p, page);
@@ -364,13 +380,8 @@ async function worker(s, t, name, addr, label, line = null) {
   await s.main(again, s.world.pw[name]);
   const after = await s.shownBalance(again);
   t.check(`${label}: locked, then unlocked with the password, the account and its balance are back`, Number.isFinite(after.amount) && sameAddr(await open(), addr), { before, after });
-  await again.click("#btn-settings");
-  await again.waitForSelector("#settings:not([hidden])");
-  await again.click("#btn-rpc");
-  const local = `http://127.0.0.1:${s.stack.n1Port}`;
-  const said = await s.after(again, () => again.click(`#rpc-menu [data-url="${local}"]`));
+  const said = await chooseRpc(s, again, `http://127.0.0.1:${s.stack.n1Port}`);
   t.check(`${label}: the node on this computer is chosen as the server`, said === `RPC: 127.0.0.1:${s.stack.n1Port}`, said);
-  await again.click("#layer > .sheet:not([hidden]) .panel-head .panel-back");
   const n0 = await s.nodeBalance(addr), shown = await s.shownBalance(again), n1 = await s.nodeBalance(addr);
   t.check(`${label}: with the node on this computer the balance shown is the node's`, shown.amount >= Math.min(n0.confirmed, n1.confirmed) / 1e8 - 0.00005 && shown.amount <= Math.max(n0.confirmed, n1.confirmed) / 1e8 + 0.00005, { shown, node: [n0, n1] });
   if (line) {
@@ -378,9 +389,7 @@ async function worker(s, t, name, addr, label, line = null) {
     t.check(`${label}: the line under the balance stands with the node on this computer`, l.line === line, l);
   }
   const shots = await s.shot(again, `worker-${label}-local`);
-  await again.click("#btn-settings");
-  await again.click("#btn-rpc");
-  const back = await s.after(again, () => again.click('#rpc-menu [data-url="https://cairn-substrate.com/api/rpc"]'));
+  const back = await chooseRpc(s, again, CAIRN_RPC);
   t.check(`${label}: Cairn's server is chosen again`, back === "RPC: cairn-substrate.com/api/rpc", back);
   return { ended, before, after, local: shown, shots: [...lockShots, ...shots] };
 }
