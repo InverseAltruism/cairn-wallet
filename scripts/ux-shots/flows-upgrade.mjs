@@ -6,7 +6,7 @@ import { lineOf } from "../../src/popup/sentences.ts";
 import { commitmentOf, keyOfPhrase } from "../../src/core/newkeys.ts";
 import { freshWorld, via, wallet, PW } from "./world.mjs";
 import { later, loaded, press, toHome } from "./flows-popup.mjs";
-import { POPUP } from "./shooter.mjs";
+import { POPUP, WIDTH } from "./shooter.mjs";
 import { phoneFaults } from "../../test/helpers/pagecheck.mjs";
 
 /** A phone's page, where the upgrade's page and the help page must read and work. */
@@ -15,6 +15,7 @@ const PHONE = { width: 390, height: 844 };
  *  (test/helpers/pagecheck.mjs phoneFaults). */
 export async function withPhone(walk, page, flow, state, how) {
   await walk.shot(page, flow, state, how, { full: true });
+  if (WIDTH) return; // the walk is at a phone's width already, and measured at each picture
   const was = page.viewportSize();
   await page.setViewportSize(PHONE);
   const faults = await page.evaluate(phoneFaults);
@@ -119,13 +120,10 @@ async function own(walk) {
   await freshWorld({ own24: generateMnemonic(wordlist, 256) });
   const { page } = await walk.open("upgrade");
   await unlock(page); await on(page, "Choose your accounts");
-  // typed in at the restore: whose words they are comes first, and the walk keeps them
-  await act(page, "words"); await on(page, "Choose your words");
-  await walk.shot(page, "upgrade-page", "17b-choose-words", "a wallet restored from 24 typed words: whose words, before any are made", { full: true });
-  await act(page, "mine"); await on(page, "Your 24 words");
-  await walk.shot(page, "upgrade-page", "18-own-words", "a wallet of 24 words of its own: they are not shown before the password", { full: true });
-  await act(page, "reveal-own"); await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
-  await walk.shot(page, "upgrade-page", "19-own-words-shown", "the password: the wallet's own words", { full: true });
+  // typed in at the restore: the upgrade makes 24 new words for them (core/upgradewords.ts upgradeWords)
+  await act(page, "words"); await on(page, "Save these 24 words");
+  await withPhone(walk, page, "upgrade-page", "18-restored-new-words", "a wallet restored from 24 typed words: the upgrade makes 24 new ones");
+  walk.record.skip("upgrade-page", "own-words", "a wallet's own 24 words are shown only for words it made itself (core/words.ts ownWordsUpgrade); the fixture restores typed words, and a wallet made from 0.4.1 has new keys already");
   await via("reset");
   const { page: none } = await walk.open("upgrade");
   await none.waitForSelector("#u h1", { timeout: 20_000 });

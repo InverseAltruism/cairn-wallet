@@ -7,8 +7,9 @@ import * as v from "../../src/vendor/cairnx-spv.js";
 import { APPROVE_FRAME_PX, APPROVE_WINDOW } from "../../src/approve-window.ts";
 import { freshWorld, via, PW } from "./world.mjs";
 import { later, loaded, press } from "./flows-popup.mjs";
+import { WIDTH } from "./shooter.mjs";
 
-const VIEW = { width: APPROVE_WINDOW.width, height: APPROVE_WINDOW.height - APPROVE_FRAME_PX };
+const VIEW = { width: WIDTH ?? APPROVE_WINDOW.width, height: APPROVE_WINDOW.height - APPROVE_FRAME_PX };
 const O = "https://cairn-substrate.com", D = "https://dapp.example";
 const RCPT = "0x" + "31".repeat(20), R2 = "0x" + "32".repeat(20), R3 = "0x" + "33".repeat(20), LOOK = "0x313131" + "9".repeat(30) + "3131";
 const PID = "0x" + "cd".repeat(32), T = cx.TREASURY_ADDR;
