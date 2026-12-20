@@ -524,7 +524,13 @@ export async function keyWhileWaiting(s, t) {
     })(), b1 = await named(s, w);
     tr.refusal = { namedBefore: b0, namedAfter: b1, line: refusal };
     if (!b0 && !b1) {
-      t.check("a payment while the record waits is refused: the network names no key for the address", refusal.startsWith(sentenceOf("SIGN_KEY_NOT_NAMED").text), tr.refusal);
+      // The account's coins are in the change of its own record while that waits, so the review stops at the balance
+      // (clearsign.ts: Confirm held, "does not cover this request") before any key is asked for; with a coin it can
+      // spend, the refusal is the key's.
+      const spendable = (await s.nodeBalance(w)).confirmed;
+      tr.refusal.spendable = spendable;
+      const held = refusal === "review shown, Confirm disabled" && /Your spendable balance does not cover this request\. A recent transaction may still hold some of your coins until it is mined\./.test(tr.review?.text ?? "");
+      t.check(`a payment while the record waits is refused (${spendable === 0 ? "no coin it can spend: the review holds Confirm" : "the network names no key for the address"})`, spendable === 0 ? held || refusal.startsWith(sentenceOf("SIGN_KEY_NOT_NAMED").text) : refusal.startsWith(sentenceOf("SIGN_KEY_NOT_NAMED").text), tr.refusal);
       const kv = await (async () => { const o = await popupOn(s, name, w); const x = await revealKeys(s, o.page, s.world.pw[name]); await o.page.close(); return x; })();
       tr.revealed = { ...shapeOf(kv), namedAfter: await named(s, w) };
       if (!tr.revealed.namedAfter) t.check("Reveal key there names the key \"not named\", the line entered", kv.titles[0] === `${lineOf("KEY_NEW")} ${lineOf("KEY_NEW_UNNAMED")}` && sameLine(kv.keys[0], line), tr.revealed);
