@@ -105,7 +105,8 @@ export async function oldWallet(s, t, name) {
 }
 /** Imports `key` under the Accounts sheet with `label`; returns the account's address. The sheet's field for words or a
  *  key (enterfield.ts, `#imp-acct-text`), or 0.3.7's field for a key alone.
- *  The sheet gives the account its label once the wallet has it, so the wait is for the label too. The field's question
+ *  The sheet gives the account its label once the wallet has it, so the wait is for the label too, on an address the list
+ *  did not hold (the list may drop the words' first account at the same time, vault.ts listedOf). The field's question
  *  for an address never used (a key that no coin has reached yet) is checked and answered "Add it anyway". */
 export async function importUnderAccounts(s, t, page, key, label) {
   await reach(page, "btn-accts");
@@ -118,12 +119,13 @@ export async function importUnderAccounts(s, t, page, key, label) {
   // The field asks first when the key's address was never paid or spent from (ASK_NEVER_USED), as the second miner's
   // is: n2 mines only while the machines are apart. The walk answers as the user who checked the key: "Add it anyway".
   const asked = () => page.evaluate(() => { const b = document.getElementById("imp-acct-anyway"); return b && !b.hidden ? document.getElementById("imp-acct-line").textContent.trim() : null; });
-  const first = await until(`the import of ${label}, or the field's question`, async () => ({ l: await accountsOf(s, page), ask: await asked() }), (v) => Boolean(v.ask) || (Array.isArray(v.l) && v.l.length === before.length + 1 && v.l.some((a) => a.label === label)), 60_000, 500);
+  const has = (l) => Array.isArray(l) && l.some((a) => a.label === label && !before.some((b) => b.addr === a.addr));
+  const first = await until(`the import of ${label}, or the field's question`, async () => ({ l: await accountsOf(s, page), ask: await asked() }), (v) => Boolean(v.ask) || has(v.l), 60_000, 500);
   if (first.ask) {
     t.check(`${label}: the field asks whether the key of an address never used is complete`, first.ask === entryLine("ASK_NEVER_USED"), first.ask);
     await page.click("#imp-acct-anyway");
   }
-  const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label), 60_000, 500);
+  const after = await until(`the import of ${label}`, () => accountsOf(s, page), has, 60_000, 500);
   const added = after.find((a) => !before.some((b) => b.addr === a.addr));
   t.check(`${label} is in the account list under its label`, added?.label === label, added?.label);
   return added.addr;
