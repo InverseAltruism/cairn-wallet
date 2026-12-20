@@ -20,7 +20,8 @@
 //   step, (10d) mined and never taken out reads as before at every depth with no status read, (10e) one tip read a
 //   refresh until it lies ten deep and no request after. The watch ends on a reading: the early close on the stored
 //   height alone (a57f85e) fails (10f); paired, (10g) one status read at 15 deep closes it and none follows, and (9)'s
-//   change-less payment, seen mined at 9 deep, takes a second status read at 10 deep.
+//   change-less payment, seen mined at 9 deep, takes a second status read at 10 deep. (10i): two readings at one tip
+//   are one (inclusion.ts unminedStep's `<=` made `<` fails it).
 //   PAIRED HONEST PATH: (9) an answered payment mined in the window shows no notice; (5) a mined txid clears the row; (6e) an input spent by a different mined tx,
 //   with our txid unknown at two tips, shows gone. Calls use the popup's shape: pendingMerge(<the utxos the
 //   balance fetch got>, via, <the host that answered it>), the main host here.
@@ -30,7 +31,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { confirmedUtxos } from "../src/core/node.ts";
 import { opKey } from "../src/core/coinverify.ts";
-import { inclusionMark } from "../src/core/inclusion.ts";
+import { inclusionMark, unminedStep } from "../src/core/inclusion.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
 import { generate } from "../src/core/account.ts";
@@ -550,6 +551,27 @@ try {
     for (let t = 1_016; t <= 1_030; t++) await at(chain, t, refresh);
     const e = await row(r.txid);
     check(`(10g) honest: one status read at 15 deep closes the watch, none after (${first}, then ${chain.statusReads}; minedAt ${e.minedAt})`, first === 1 && chain.statusReads === 1 && e.confirmed === true && e.minedAt === undefined && inclusionMark(e) === null);
+  }
+  {
+    // (10i) two refreshes at one tip are one reading: a mined payment without change that the main server wrongly reads
+    // as not mined at one tip stays confirmed, and its next "mined" ends the doubt
+    const coins = [mkCoin(651e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 651e8 - FEE, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_001;
+    chain.mine(r.txid, r.inputs, []);
+    await at(chain, 1_010, refresh);                      // seen mined at the tenth block, 10 deep there: one reading closes it
+    check("(10i) a payment first read ten deep is closed by that reading", (await row(r.txid)).minedAt === undefined);
+    const e0 = { type: "send", confirmed: true, minedAt: 1_001 };
+    unminedStep(e0, 1_005);
+    const again = unminedStep(e0, 1_005);
+    check(`(10i) two not-mined readings at one tip are one: still confirmed and watched (${JSON.stringify(e0)}, changed ${again})`, e0.confirmed === true && e0.minedAt === 1_001 && e0.unminedTip === 1_005 && again === false);
+    unminedStep(e0, 1_006);
+    check(`(10i) paired: a second reading at another tip takes confirmed off (${JSON.stringify(e0)})`, e0.confirmed === undefined && e0.minedAt === undefined);
   }
 } finally { globalThis.fetch = origFetch; }
 
