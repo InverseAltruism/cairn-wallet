@@ -201,7 +201,7 @@ const DRIVEN = Object.freeze({
   "P4.reorg.resend": { driver: "reorgResend", needs: ["profileA"] },
   "P4.reorg.unnamed": { driver: "reorgUnnamed", needs: ["profileA"] },
   "W6": { driver: "forgedTxid", needs: ["S4.payment.send.old"] },
-  "I.C4": { driver: "oldKeyKept", needs: ["P4.reorg.resend", "W6"] },
+  "I.C4": { driver: "oldKeyKept", needs: ["W6"] },
   // Removals run after every other row of the run, since they take accounts the others use.
   "S4.remove.up": { driver: "removeUp", needs: ["S4.upgrade.old", "profileB"], last: true },
   "S4.remove.away": { driver: "removeAway", needs: ["profileB"], last: true },

@@ -635,12 +635,16 @@ export async function forgedTxid(s, t) {
 }
 
 export async function oldKeyKept(s, t) {
-  const r = s.world.upReorg, f = s.world.upForge;
-  for (const o of r.seen) t.check(`reorganised, at tip ${o.tip}: Reveal key shows the old key${o.mark.mark?.includes(lineOf("STATE_CONFIRMED")) ? ", Confirmed, with the line to keep it" : ""}`, o.old === true && (!o.mark.mark?.includes(lineOf("STATE_CONFIRMED")) || o.keepLine === true), o);
+  // Two halves: the servers name the key at another transaction (W6, always), and a reorganisation that gave up the
+  // record's block (reorgBack's observations, when a reorganisation row ran in this run).
+  const r = s.world.upReorg ?? null, f = s.world.upForge, keep = constantOf("upgradelist.ts", "OLD_WORDS_DEPTH");
   for (const o of f.seen) t.check(`never mined as named, at ${o.at}: Reveal key shows the old key`, o.keys.old === true, o);
-  const now = await keysShown(s, "up-ro", r.addr), tip = await s.tip("n1"), height = r.seen.at(-1).n1?.height ?? 0, keep = constantOf("upgradelist.ts", "OLD_WORDS_DEPTH");
-  t.check(`now, ${tip - height + 1} deep (under ${keep}): the old key is still shown with the line to keep it`, tip - height + 1 < keep && now.old === true && now.keepLine === true, now.titles);
-  return { reorg: r.seen.map((o) => ({ tip: o.tip, old: o.old, keepLine: o.keepLine })), forged: f.seen.map((o) => ({ at: o.at, old: o.keys.old })), now: now.titles, depth: tip - height + 1 };
+  const forged = await keysShown(s, "up-w6", f.addr), fdeep = (await s.tip("n1")) - f.honest.record.height + 1;
+  t.check(`confirmed on its own record, ${fdeep} deep (under ${keep}): the old key is still shown with the line to keep it`, fdeep < keep && forged.old === true && forged.keepLine === true, forged.titles);
+  if (r) {
+    for (const o of r.seen) t.check(`reorganised, at tip ${o.tip}: Reveal key shows the old key${o.mark.mark?.includes(lineOf("STATE_CONFIRMED")) ? ", Confirmed, with the line to keep it" : ""}`, o.old === true && (!o.mark.mark?.includes(lineOf("STATE_CONFIRMED")) || o.keepLine === true), o);
+  }
+  return { forged: f.seen.map((o) => ({ at: o.at, old: o.keys.old })), forgedNow: { titles: forged.titles, depth: fdeep }, reorg: r ? r.seen.map((o) => ({ tip: o.tip, old: o.old, keepLine: o.keepLine })) : "no reorganisation row ran in this run" };
 }
 
 // ---- words someone else knows ----
