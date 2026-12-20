@@ -88,7 +88,7 @@ try {
   // (2)
   {
     const { w, enter } = await rig({ key: { [A]: of(W24, A) } }), line = keyLine(S, A), r = await enter(line), y = await enter(line, { anyway: true });
-    check("(2) the network names another key: asked, nothing stored; added on the user's word", r.ok === false && r.ask === "otherKey" && r.addr === A && r.same && y.ok === true && y.note === "unchecked" && w.accounts().some((x) => x.addr === A));
+    check(`(2) the network names another key: asked, nothing stored; added on the user's word, noted as kept against it (${y.note})`, r.ok === false && r.ask === "otherKey" && r.addr === A && r.same && y.ok === true && y.note === "other" && w.accounts().some((x) => x.addr === A));
     const one = await (await rig({ key: { [A]: of(W24, A) }, one: true, used: [A] })).enter(line);
     check(`(2) one server's word alone does not stand in the way of an address in use (${one.note})`, one.ok === true && one.note === "unchecked");
     const typo = await (await rig({ key: { [A]: of(W24, A) }, one: true })).enter(line), typoMine = await (await rig({ key: { [A]: C }, one: true })).enter(line), typoDark = await (await rig({ keyDown: true })).enter(line);

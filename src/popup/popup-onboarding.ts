@@ -4,7 +4,7 @@ import type { SearchState } from "../core/restore.js";
 import { call } from "./popup-bridge.js";
 import { short } from "./clearsign.js";
 import { $, copyText, msg, show, val } from "./popup-dom.js";
-import { enterFieldHtml, enterSaid, wireEnterField, type EnterAsk } from "./enterfield.js";
+import { enterFieldHtml, enterSaid, wireEnterField } from "./enterfield.js";
 import { render } from "./popup-render.js";
 import { seedGridHtml } from "./seedgrid.js";
 import { ENTRY, entryLine, onboardLine as line } from "./sentences.js";
@@ -68,7 +68,7 @@ export function resetBackupView(): void {
   backupPhrase = ""; backupPriv = ""; $("seed-words").innerHTML = ""; $("backup-priv").textContent = ""; // MUTATE_BACKUP_KEPT
   for (const id of ["import-key", "import-addr", "import-pw", "unlock-pw", "restore-phrase", "restore-pw", "earlier-pw", "setup-pw"]) input(id).value = "";
   input("found-entry-text").value = "";
-  importAsk = null; $("import-addr").hidden = true; $("btn-import-anyway").hidden = true; text("import-line", "");
+  $("import-addr").hidden = true; $("btn-import-anyway").hidden = true; text("import-line", "");
 }
 $("btn-backup-done").addEventListener("click", () => {
   resetBackupView();
@@ -80,29 +80,31 @@ $("btn-backup-done").addEventListener("click", () => {
 });
 // A first run with a private key in any form (Wallet.importKey). A new key may come back with a question and nothing made
 // (`addr` null): its address, or whether to keep it anyway; the answer goes with the same key again.
-let importAsk: EnterAsk = null;
 async function importKey(anyway: boolean): Promise<void> {
   const pw = val("import-pw");
   if (!pw) return msg("Enter a password to encrypt the key.", "err");
-  const addr = importAsk === "address" ? val("import-addr").trim() : "";
+  // The address given for this key goes again with the next question's answer; editing the key drops it.
+  const addr = val("import-addr").trim(); // MUTATE_ADDR_KEPT
   const r = await call("import", val("import-key").trim(), pw, { ...(addr ? { addr } : {}), ...(anyway ? { anyway: true } : {}) });
   if (r.addr === null) { // MUTATE_IMPORT_ASK
     const said = enterSaid({ form: "key", entered: r.entered });
-    importAsk = said.ask;
     text("import-line", said.text);
     $("import-addr").hidden = said.ask !== "address";
     $("btn-import-anyway").hidden = said.ask !== "otherKey" && said.ask !== "neverUsed";
     text("btn-import-anyway", entryLine(said.ask === "otherKey" ? "KEEP_ANYWAY" : "ADD_ANYWAY"));
     return;
   }
-  importAsk = null;
   for (const id of ["import-key", "import-addr", "import-pw"]) input(id).value = "";
   $("import-addr").hidden = true; $("btn-import-anyway").hidden = true; text("import-line", "");
-  const note = r.entered ? enterSaid({ form: "key", entered: r.entered }).text : "";
-  if (r.entered) msg(line("FIRST_NEW_KEY"), "ok", r.entered.ok && r.entered.note !== "inUse" ? note : undefined);
-  else msg(line("IMPORTED"), "ok");
+  const e = r.entered, note = e ? enterSaid({ form: "key", entered: e }).text : "";
+  // The first sentence says the key opens the account: only where the network or the address itself shows it.
+  const opens = e?.ok === true && (e.note === "inUse" || e.note === "newForm"); // MUTATE_BAR_OPENS
+  if (!e) msg(line("IMPORTED"), "ok");
+  else if (opens) msg(line("FIRST_NEW_KEY"), "ok", e.note !== "inUse" ? note : undefined);
+  else msg(note, "ok");
   render();
 }
+input("import-key").addEventListener("input", () => { input("import-addr").value = ""; });
 for (const [id, anyway] of [["btn-import", false], ["btn-import-anyway", true]] as const)
   $(id).addEventListener("click", () => importKey(anyway).catch((e: any) => msg(e.message, "err")));
 // The password leaves the field once it was sent, whatever the answer: a lock only hides the view.

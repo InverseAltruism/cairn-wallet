@@ -939,8 +939,10 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 - `enterfield.ts`: the one field for words or a private key that open an account, an account upgraded elsewhere
   included (the main screen's line and a row of the upgrade's page place it): it sends the text to `Wallet.enter`
   through the channel its page passes in, says what became of it (`sentences.ts` `ENTRY`), asks the question the wallet
-  asks first (the address, "Keep it anyway", "Add it anyway") and sends again with the answer, and lets go of the text
-  once the wallet has it (test/enterfield.test.mjs, through the real worker).
+  asks first (the address, "Keep it anyway", "Add it anyway") and sends again with the answer, the address given for the
+  same text included, and lets go of the text once the wallet has it (test/enterfield.test.mjs, through the real
+  worker). The first run's import (`popup-onboarding.ts`) does the same, and says that the key opens the account only
+  where two machines name it or the address is the key's own (test/first-run-key-chrome.test.mjs).
 - `sentences.ts`: the copy. Every line the wallet's results put on screen is an entry of one table keyed by the copy
   sheet's tag (`R1`, `S4`, ...): its text, its level (grey, amber, red) and its Details, the technical sentence one
   tap away under the line. A selector chooses the key from a result's code and refusal reason, not from a text, so

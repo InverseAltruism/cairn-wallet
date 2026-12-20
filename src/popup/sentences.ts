@@ -409,6 +409,8 @@ export const ENTRY = {
   KEY_IN_USE: "Added. This key moves the account's coins.",
   KEY_NOT_YET: "Saved. The network has not confirmed this key for the account yet; the wallet checks again by itself.",
   KEY_UNCHECKED: "Saved. It could not be checked now; the wallet checks again by itself.",
+  // kept with [Keep it anyway] while two machines name another key for the account (core/enterkey.ts note "other")
+  KEY_OTHER: "Saved. This account uses another new key, so the one you entered does not move its coins.",
   KEY_OLD: "Added. This account was not upgraded, so this key moves its coins.",
   KEY_UPGRADED: "This account was upgraded, so this private key can't move coins any more. Enter the new private key or the 24 words.",
   ASK_ADDRESS: "Which account is this key for? Enter its address.",
