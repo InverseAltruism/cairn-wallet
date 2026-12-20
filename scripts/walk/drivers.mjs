@@ -274,6 +274,10 @@ export async function upgradeFirstClick(s, t) {
   await act(up, "enter");
   await h1Is(up, lineOf("END_MANY", { n: 2 }), 300_000);
   const endShots = await s.shot(up, "upgrade-3-end");
+  // The end's own button, clicked at the end of the run, as a user does: by the time the records are confirmed the clock
+  // may have locked the wallet, and this page with it.
+  await act(up, "opens");
+  await h1Is(up, lineOf("OPENS_TITLE"));
   const depth = upgradeDepth(), records = {};
   for (const a of want) {
     const k = await namedOnBoth(s, a);
@@ -285,8 +289,6 @@ export async function upgradeFirstClick(s, t) {
   const marks = {};
   for (const a of want) marks[a] = await confirmedMark(s, "a", a);
   t.check("the account list says Confirmed and Post-quantum, the picture has the ring", Object.values(marks).every((m) => m.ring), marks);
-  await act(up, "opens");
-  await h1Is(up, lineOf("OPENS_TITLE"));
   const { page: home } = await popupOn(s, "a", w.acct1);
   const opened = await upgradePage(s, p, home, "upgrade-settings-opens");
   await h1Is(opened, lineOf("OPENS_TITLE"));
