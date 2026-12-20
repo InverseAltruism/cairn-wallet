@@ -321,7 +321,7 @@ the defaults and the limits are not part of the contract; a change to a default 
 ## Where each number lives
 
 - The page match patterns and the top frame: `public/manifest.json` (`content_scripts`).
-- `rdns`, `name`, the per-load `uuid`, the event list and `getCapabilities().methods`: `src/inpage.ts`.
+- `rdns`, `name`, the per-load `uuid`, the event list and `getCapabilities().methods`: `src/provider.ts`.
 - Output caps 8, 500, 100, the flat fee cap (`MAX_FEE` 100 CSD) and the address and hash shapes:
   `src/core/txvalidate.ts`, the proportional fee cap: the vendored csd-tx `feeCap`, applied in `src/core/node.ts`; the
   checks made before the window, `proposeRefusal` and `sendRefusal` in `txvalidate.ts`, and

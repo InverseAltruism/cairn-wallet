@@ -122,7 +122,7 @@ semantics, and the code-less legacy strings consumers must still know live in
 The extension layer:
 
 * `background.ts`: the service worker. It owns the unlocked key and the dApp approval queue.
-* `content.ts` and `inpage.ts`: inject the `window.cairn` provider and relay requests to the background, behind explicit approval and same-origin checks.
+* `provider.ts`: the `window.cairn` provider. `inpage.ts` and `content.ts` inject it and relay its requests to the background, behind explicit approval and same-origin checks.
 * `popup/`: the user interface.
 
 ## `.csd` name verification from several sources

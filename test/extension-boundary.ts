@@ -428,7 +428,7 @@ async function main() {
   // the PORT-based sibling of onMessageExternal (B8w): both are external-message entrypoints and either
   // one re-opens the surface, so both must be covered here as well as in build.mjs's FORBIDDEN tripwire.
   const SCAN = [
-    "../src/background.ts", "../src/content.ts", "../src/inpage.ts",
+    "../src/background.ts", "../src/content.ts", "../src/inpage.ts", "../src/provider.ts",
     "../src/popup/approve.ts", "../src/popup/clearsign.ts",
     "../src/core/wallet.ts", "../src/core/node.ts", "../public/manifest.json",
   ].map((p) => readFileSync(new URL(p, import.meta.url), "utf8")).concat(scriptSource("popup.ts")).join("\n");
@@ -449,13 +449,13 @@ async function main() {
     const handled = new RegExp(`(?:p|msg)\\.method === "${m}"`).test(bgSrc);
     check(`CQ-4: dApp method '${m}' has a handler (no allowlist↔dispatch drift)`, handled);
   }
-  // CQ-4 (2.9): the dApp surface is ALSO advertised to pages via inpage.ts getCapabilities().methods; the
+  // CQ-4 (2.9): the dApp surface is ALSO advertised to pages via provider.ts getCapabilities().methods; the
   // one hand-synced list no test covered. Parse it as text and assert it matches DAPP_METHODS as a SET,
   // case-insensitively: getCapabilities uses the camelCase JS method names (signIn/signInWithCsd) the dApp
   // dev calls, while the wire allowlist uses the lowercase wire strings (signinwithcsd). A method
   // advertised-but-not-allowlisted (or vice-versa) is a real drift bug; a page told it can call something
   // the background rejects, or an allowlisted method the page can't discover.
-  const inpageSrc = readFileSync(new URL("../src/inpage.ts", import.meta.url), "utf8");
+  const inpageSrc = readFileSync(new URL("../src/provider.ts", import.meta.url), "utf8");
   const capMatch = inpageSrc.match(/getCapabilities[\s\S]*?methods:\s*\[([^\]]*)\]/);
   const capMethods = capMatch ? [...(capMatch[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? "") : [];
   check("CQ-4: inpage getCapabilities().methods parses + is non-trivial", capMethods.length >= 10);

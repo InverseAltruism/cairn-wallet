@@ -144,11 +144,13 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   `revealClaim` answers it `SEAL_UNKNOWN` after approval. A seal records the asking origin on its record (`origin`; the
   extension's own for a popup seal, none for an opaque origin), which `clearsign.ts` `revealPreviewHtml` shows.
 
-## Provider (`src/content.ts`, `src/inpage.ts`)
+## Provider (`src/provider.ts`, `src/inpage.ts`, `src/content.ts`)
 
-They inject the frozen `window.cairn` provider and relay it over same-origin `window` messages (source, target and
-origin checked; replies are not authenticated, a script on the page can read and forge them), with
-`csd:announceProvider` discovery. The two replies `content.ts` writes itself carry codes: `WALLET_RELOADED` (an
+`provider.ts` (`installProvider`) is the frozen `window.cairn` object, its event handlers, `cairn#initialized` and the
+`csd:announceProvider` discovery, over a transport its shell gives (`ProviderTransport`: a request and its answer, the
+events for this page). The extension's transport is `inpage.ts`: same-origin `window` messages to `content.ts`, which
+relays them to the background (source, target and origin checked; replies are not authenticated, a script on the page
+can read and forge them). The two replies `content.ts` writes itself carry codes: `WALLET_RELOADED` (an
 orphaned content script after an update) and `WALLET_UNAVAILABLE` (a closed channel). `getCapabilities().methods`
 lists every `DAPP_METHODS` entry, and `siwcNewKey: true` announces the sign-in's new form
 (test/extension-boundary.ts CQ-4, test/inpage-relay.test.mjs). The contract this surface offers applications

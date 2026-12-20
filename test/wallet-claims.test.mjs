@@ -19,7 +19,7 @@ const stripCode = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[\s;{}()
 const stripHtml = (s) => s.replace(/<!--[\s\S]*?-->/g, "");
 const files = (dir, ext) => readdirSync(join(ROOT, dir), { recursive: true }).map(String)
   .filter((f) => ext.some((e) => f.endsWith(e)) && !f.includes("vendor") && !f.includes("qr/")).map((f) => join(dir, f));
-const sources = [...files("src/popup", [".ts", ".html"]), ...files("src/core", [".ts"]), "src/background.ts", "src/inpage.ts", "store/STORE-LISTING.md", "README.md", "SECURITY.md", "AGENTS.md", "docs/PROVIDER.md"];
+const sources = [...files("src/popup", [".ts", ".html"]), ...files("src/core", [".ts"]), "src/background.ts", "src/inpage.ts", "src/provider.ts", "store/STORE-LISTING.md", "README.md", "SECURITY.md", "AGENTS.md", "docs/PROVIDER.md"];
 
 export function hits(path, text) {
   const shown = path.endsWith(".ts") ? stripCode(text) : path.endsWith(".html") ? stripHtml(text) : text;

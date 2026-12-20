@@ -1,11 +1,12 @@
-// How a page finds the provider (docs/PROVIDER.md, "Finding the provider"), through the real src/inpage.ts on a window
+// How a page finds the provider (docs/PROVIDER.md, "Finding the provider"), through the real src/inpage.ts (the provider
+// of src/provider.ts over the extension's transport) on a window
 // that is a real EventTarget: `cairn#initialized` fires once at inject with window.cairn already set;
 // `csd:announceProvider` fires at inject and again on every `csd:requestProvider`; its detail carries info.rdns
 // "com.cairn-substrate.wallet", info.name, a uuid that is the same within a page load and new on the next, and the
 // provider, which is window.cairn. The provider, the detail and its info are frozen, window.cairn cannot be replaced,
 // and the provider's members are the documented ones.
 //   RED-FIRST: drop the cairn#initialized dispatch, the csd:requestProvider listener, the rdns value, or the
-//   Object.freeze around the provider from inpage.ts and a check below fails for each.
+//   Object.freeze around the provider from provider.ts and a check below fails for each.
 // Run: npx tsx test/provider-discovery.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 
