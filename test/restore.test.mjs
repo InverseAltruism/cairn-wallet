@@ -5,11 +5,13 @@
 //       tries; a record without the marker, or with no fee in the list, behind them; records of others are none; no
 //       request names an address of the list.
 //   (3) the key counts that the network names now: upgraded again with other words is said, not added; a key not read is
-//       not added and the search is not complete; two records for one address of which the first binds (a later one
-//       binds nothing below H): the second's key, which these words make, is not found, whether the key read names the
-//       first or fails.
+//       added as not checked, with the record's key of these words kept as made, and the search is not complete, as for
+//       one machine's word; two records for one address of which the first binds (a later one binds nothing below H): the
+//       second's key, which these words make, is not found while the key read names the first, and added as not checked
+//       while the read fails.
 //   (4) "nothing there" needs both machines at the height of the wallet's own headers: one silent, one standing still,
-//       both standing still, no headers: never complete, with the reason; what was found all the same is kept.
+//       both standing still, both a few blocks behind, no headers: never complete, with the reason; what was found all
+//       the same is kept. Lists below the height are read again above their end, once: a record mined there is found.
 //   (5) a node on this computer: coins found by number, never complete.
 //   (6) through the real Wallet: a restore from 24 words in an empty profile finds the phrase's accounts, an imported one
 //       and one of older words, all upgraded, and each signs from H; the words are not asked for again; the search is
@@ -18,15 +20,17 @@
 //       wallet's own words stay, and the next new account is still theirs; entered twice nothing is there twice; an
 //       account with a new key alone gets its old key once the words make it by number.
 //   (8) one machine cannot hide an account: two machines naming one transaction differently keep both rows and leave the
-//       search open, whichever answers last; another key or no key named by one machine alone adds the account as not
-//       checked and leaves the search open, and the wallet's own headers check it; two machines that name no key for a
-//       record of these words: not added, the search open until the record can no longer be mined.
+//       search open, whichever answers last; another key or no key named by one machine alone, or answers that differ,
+//       add the account as not checked and leave the search open, and the wallet's own headers check the record itself
+//       (the proof is kept with what is found); two machines that name no key for a record of these words: not added, the
+//       search open until the record can no longer be mined.
 //   (9) "complete" against the chain's height: a newest verified header hours old is "behind", and so is a height
 //       that never comes (the wait is bounded); through the real Wallet,
 //       both machines standing still while the held headers are the release's checkpoint: the headers are synced first,
 //       and the search is "behind".
 //  (10) the address alone, with no list: the words' key for it found among their generations, checked or not; another
-//       key, none, no answer; [Look further] goes on from the number reached; the end at 1,000 numbers is said.
+//       key, none, one machine's none, no answer; answers that differ, one naming the words' key: found, not checked;
+//       [Look further] goes on from the number reached; the end at 1,000 numbers is said.
 //  (11) the place: the records without the marker tried once, again only above the place less the margin; a search cut
 //       short goes on from its place; a record left open holds the place below it; a list one machine did not give whole
 //       moves no place; reset deletes it.
@@ -34,7 +38,9 @@
 //       addresses answer is not complete; a search stopped by a change of server is not finished; entered words keep
 //       their search open until one finished; a node on this computer: no request to Cairn's machines; reset ends the
 //       search and the next wallet sees nothing of it.
-// Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND -> 3;
+// Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED, MUTATE_NO_TAIL -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND
+// (the dispute refused as before: `if (now.commitment === undefined) { worse("servers"); return true; }`) -> 3, 8;
+// MUTATE_NOT_PROVEN -> 8; MUTATE_NONE_BY_ONE_FIELD, MUTATE_DISPUTE_FIELD -> 10;
 // MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_OLD_KEY_BY_NUMBER -> 7; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY, MUTATE_UNCHECKED_NOT_MADE -> 8;
 // MUTATE_TIP_UNSYNCED, MUTATE_NO_AGE (wallet.ts), MUTATE_TIP_UNBOUNDED -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED, MUTATE_PLACE_HELD -> 11; MUTATE_RESTORE_NO_SEARCH
 // (wallet.ts), MUTATE_LIST_ENDS, MUTATE_STOPPED_DONE -> 12.
@@ -118,9 +124,9 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   const a = "0x" + "d3".repeat(20), b = "0x" + "d4".repeat(20), rec = [record(a, W24), record(a, OTHER), record(b, W24)];
   const r = await search(W24, m(rec)), q = await search(W24, m(rec), m(rec), { keyNow: async (x) => (x === a ? OTHER : undefined) });
   check(`(3) upgraded again with other words: said (${r.again}), not added`, r.again.join() === a && r.found.map((f) => f.addr).join() === b && r.why === null);
-  check(`(3) a key that was not read: not added, and not complete (${q.why})`, q.found.length === 0 && q.why === "servers");
+  check(`(3) a key that was not read: added as not checked (${q.unchecked}), its key of these words kept as made, and not complete (${q.why})`, q.found.map((f) => f.addr).join() === b && q.unchecked.join() === b && q.hitsWhole.find((f) => f.addr === b)?.made === keyFor(W24, b) && q.why === "servers");
   const first = [record(a, OTHER), record(a, W24)], named = await search(W24, m(first), m(first), { keyNow: async () => OTHER }), unread = await search(W24, m(first), m(first), { keyNow: async () => undefined });
-  check(`(3) two records, the first binding: the second's key is not found with the first named (${named.found.length}) or the key not read (${unread.found.length}, ${unread.why})`, named.found.length === 0 && named.again.join() === a && unread.found.length === 0 && unread.why === "servers");
+  check(`(3) two records, the first binding: the second's key is not found with the first named (${named.found.length}); with the key not read it is added as not checked (${unread.unchecked.length}, ${unread.why})`, named.found.length === 0 && named.again.join() === a && unread.found.length === 1 && unread.found[0].key === null && unread.unchecked.join() === a && unread.why === "servers");
   const mineFirst = [record(a, W24), record(a, OTHER)], ours = keyFor(W24, a), honest = await search(W24, m(mineFirst), m(mineFirst), { keyNow: async () => ours });
   check("(3) honest path: the first record's key, which these words make, named: found", honest.found.map((f) => f.addr).join() === a && honest.found[0].key === ours);
   const back = await search(W24, m([record(a, W24), record(a, OTHER), record(a, W24)]));
@@ -130,7 +136,7 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
 {
   const used = [num(P12, 0)], full = m([], used);
   const rows = { "one is silent": [full, m([], [], { silent: true }), {}, "servers"], "one gives no addresses": [full, m([], used, { noAddress: true }), {}, "servers"], "one stands still": [full, m([], used, { tip: TIP - 400 }), {}, "behind"], "both stand still": [m([], used, { tip: TIP - 400 }), m([], used, { tip: TIP - 400 }), {}, "behind"],
-    "no headers of the wallet's own": [full, full, { tip: async () => null }, "behind"], "nothing at all": [m([], [], { silent: true }), m([], [], { silent: true }), {}, "servers"], "both a few blocks behind": [m([], used, { tip: TIP - 3 }), m([], used, { tip: TIP - 9 }), {}, null],
+    "no headers of the wallet's own": [full, full, { tip: async () => null }, "behind"], "nothing at all": [m([], [], { silent: true }), m([], [], { silent: true }), {}, "servers"], "both a few blocks behind": [m([], used, { tip: TIP - 3 }), m([], used, { tip: TIP - 9 }), {}, "behind"],
     "one machine's list fails alone while its addresses answer": [full, m([], used, { noList: true }), {}, "servers"] };
   for (const [what, [a, b, over, why]] of Object.entries(rows)) {
     const r = await search(P12, a, b, over);
@@ -138,6 +144,12 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   }
   const late = await search(P12, full, full, { tip: (() => { let n = 0; return async () => (n++ ? TIP : null); })() });
   check("(4) headers that arrive while it searches count", late.why === null);
+  // The lists stand 5 below the chain's height when first read, and a record of the words was mined above their end; read
+  // again, they stand at the height.
+  const imp = fromPriv("0x" + "42".repeat(32)).addr.toLowerCase(), fresh = record(imp, W24, { height: TIP - 2 }), was = { moved: false };
+  const moving = () => ({ used: [], get tip() { return was.moved ? TIP : TIP - 5; }, get records() { return was.moved ? [fresh] : []; } });
+  const caught = await search(W24, moving(), moving(), { tip: async () => { was.moved = true; return TIP; }, keyNow: async (x) => (x === imp ? fresh.payload_hash : null) });
+  check(`(4) lists below the chain's height: read again above their end, the record mined there found (${caught.found.length}), complete (${caught.why})`, caught.found.length === 1 && caught.found[0].key === fresh.payload_hash && caught.why === null);
 }
 // (5)
 {
@@ -160,8 +172,16 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   check(`(8) one machine alone names no key: added, not checked, the search open (${none.why})`, none.found.map((f) => f.addr).join() === imp && none.unchecked.join() === imp && none.why === "servers");
   // Not checked, the words' key the record carries is kept as what makes it: the signer takes it against one machine.
   check(`(8) not checked: the record's key of these words kept as made (${none.hitsWhole[0]?.made === ours})`, none.hitsWhole[0]?.key === null && none.hitsWhole[0]?.made === ours);
-  const proven = []; const byHeaders = await search(W24, m([honest]), m([honest]), { backed: false, proven: async (txid, height) => { proven.push([txid, height]); return true; } });
-  check(`(8) one machine names its key and the wallet's own headers show the record: checked (${byHeaders.why})`, byHeaders.found[0]?.key === ours && byHeaders.unchecked.length === 0 && byHeaders.why === null && proven[0]?.[0] === honest.txid && proven[0]?.[1] === honest.height);
+  const proven = []; const byHeaders = await search(W24, m([honest]), m([honest]), { backed: false, proven: async (r) => { proven.push(r); return true; } });
+  check(`(8) one machine names its key and the wallet's own headers prove the record: checked (${byHeaders.why}), the proof kept with it`, byHeaders.found[0]?.key === ours && byHeaders.unchecked.length === 0 && byHeaders.why === null && proven.length === 1 && proven[0].txid === honest.txid && proven[0].height === honest.height && proven[0].addr === imp && proven[0].commitment === ours && byHeaders.hitsWhole[0].proven?.txid === honest.txid);
+  for (const [what, said] of [["another key", OTHER], ["answers that differ", undefined]]) {
+    const r = await search(W24, m([honest]), m([honest]), { keyNow: async () => said, backed: false, proven: async () => true });
+    check(`(8) ${what}, the record proven: added as not checked, its key made and its proof kept, the search open (${r.why})`, r.found[0]?.key === null && r.hitsWhole[0]?.made === ours && r.hitsWhole[0]?.proven?.height === honest.height && r.unchecked.join() === imp && r.why === "servers");
+  }
+  const dispute = await search(W24, m([honest]), m([honest]), { keyNow: async () => undefined, backed: false });
+  check(`(8) answers that differ (a second machine at the same tip naming another key or none): added as not checked, made, open (${dispute.why})`, dispute.found.map((f) => f.addr).join() === imp && dispute.hitsWhole[0]?.made === ours && dispute.unchecked.join() === imp && dispute.why === "servers");
+  const twoNamed = []; await search(W24, m([honest]), m([honest]), { keyNow: async () => ours, proven: async (r) => { twoNamed.push(r); return true; } });
+  check(`(8) honest path: two machines name its key: no proof asked (${twoNamed.length})`, twoNamed.length === 0);
   const notShown = await search(W24, m([honest]), m([honest]), { backed: false, proven: async () => false });
   check(`(8) the headers do not show it: not checked (${notShown.why})`, notShown.found[0]?.key === null && notShown.unchecked.join() === imp && notShown.why === "servers");
   const gone = await search(W24, m([honest]), m([honest]), { keyNow: async () => null });
@@ -186,8 +206,11 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   check(`(10) the words' key named by two machines: found and checked (${JSON.stringify(ok)})`, ok.ok && ok.checked && ok.found.addr === imp && ok.found.key === g0 && ok.found.index === null);
   check("(10) a later generation of the words: found, its key left to the signer's own search", later.ok && later.checked && later.found.key === null);
   check("(10) named by one machine alone: found, not checked", one.ok && !one.checked && one.found.key === null);
-  const answers = [await by(OTHER), await by(OTHER, false), await by(null), await by(undefined), await by(g0, true, "0x12")].map((r) => r.ok ? "ok" : r.why);
-  check(`(10) another key by two machines, by one, none, no answer, no address: ${answers}`, answers.join() === "other,unread,none,unread,address");
+  const answers = [await by(OTHER), await by(OTHER, false), await by(null), await by(null, false), await by(undefined), await by(g0, true, "0x12")].map((r) => r.ok ? "ok" : r.why);
+  check(`(10) another key by two machines, by one, none by two, none by one, no answer, no address: ${answers}`, answers.join() === "other,unread,none,unread,unread,address");
+  const differ = (disputed) => findByAddress(W24, imp, { keyNow: async () => ({ commitment: undefined, backed: false, disputed }) });
+  const mineSaid = await differ([OTHER, g0]), noneSaid = await differ([null, g0]), otherSaid = await differ([OTHER, null]);
+  check(`(10) answers that differ, one naming the words' key: found, not checked, its key made (${mineSaid.ok}, ${noneSaid.ok}); naming none of them: unread (${otherSaid.why})`, mineSaid.ok && !mineSaid.checked && mineSaid.found.key === null && mineSaid.found.made === g0 && noneSaid.ok && noneSaid.found.made === g0 && otherSaid.why === "unread");
   const u = [0, 21].map((i) => num(P12, i)), first = await search(P12, m([], u)), further = await search(P12, m([], u), m([], u), { from: first.reached });
   check(`(10) accounts 1 and 22: the first search stops at the gap (${first.found.map((f) => f.index)}, reached ${first.reached}, ${first.why ?? "complete"}); [Look further] goes on from there (${further.found.map((f) => f.index)})`, first.found.map((f) => f.index).join() === "0" && first.reached === 21 && further.found.map((f) => f.index).join() === "21");
   const every = Array.from({ length: NUMBERS_MAX / 10 }, (_, i) => num(P12, i * 10)), far = await search(P12, m([], every));

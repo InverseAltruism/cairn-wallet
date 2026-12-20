@@ -62,6 +62,10 @@ export interface SpenderHost {
    *  the account's, else the private key last saved for it; null for none. Asked only where one machine alone names
    *  another key or none for an account with a new key only (accountkind.ts KindInput `mine`). */
   ownKey?(addr: string): Promise<string | null>;
+  /** The commitment of the key whose record of `addr` the wallet keeps proven mined (upgrade.ts, OwnRecord `mined`); null
+   *  for none. Asked for an account with its old key where one machine alone names another key or none, and where no
+   *  answer names a key (accountkind.ts KindInput `mine`). */
+  minedKey?(addr: string): string | null;
 }
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
@@ -147,15 +151,17 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
       const first = kindOf(input);
       let { signWith } = first, own: { commitment: string; key: FoundKey } | null = null;
       // One machine alone names another key or none for an account with a new key only: the key the wallet holds as the
-      // account's own signs where it makes it, and the node decides.
-      if (signWith.by === "none" && signWith.refusal !== "LOCKED" && first.backing === "one" && host?.ownKey) { // MUTATE_NO_OWN_KEY
-        const mine = await host.ownKey(addr);
-        if (mine && mine !== named) {
-          own = { commitment: mine, key: await host.findKey(addr, mine) };
-          if (now() === null || overtaken()) { zero(key); zero(own.key); return now() === null ? LOCKED : SIGN_FAILED; }
-          const ownKey = own.key;
-          ({ signWith } = kindOf({ ...input, mine, makes: (c) => (c === mine ? (ownKey === "stopped" ? undefined : typeof ownKey === "string" ? false : "held") : input.makes(c)) }));
-        }
+      // account's own signs where it makes it, and the node decides. With the old key here, or with no answer naming a
+      // key, only a key whose record the wallet keeps proven mined.
+      const unread = asked && input.net.key === "unread";
+      const ownAsked = signWith.by === "none" && signWith.refusal !== "LOCKED" && first.backing === "one"; // MUTATE_NO_OWN_KEY
+      const minedAsked = asked && (signWith.by === "old" ? first.backing === "one" || unread : signWith.by === "none" && signWith.refusal === "KEY_UNREAD" && unread); // MUTATE_NO_MINED_KEY
+      const mine = ownAsked && host?.ownKey ? await host.ownKey(addr) : minedAsked ? host?.minedKey?.(addr) ?? null : null;
+      if (mine && mine !== named) {
+        own = { commitment: mine, key: await host!.findKey(addr, mine) };
+        if (now() === null || overtaken()) { zero(key); zero(own.key); return now() === null ? LOCKED : SIGN_FAILED; }
+        const ownKey = own.key;
+        ({ signWith } = kindOf({ ...input, mine, makes: (c) => (c === mine ? (ownKey === "stopped" ? undefined : typeof ownKey === "string" ? false : "held") : input.makes(c)) }));
       }
       const signs = signWith.by === "new" && own?.commitment === signWith.commitment ? own.key : key;
       if (signs !== key) zero(key);

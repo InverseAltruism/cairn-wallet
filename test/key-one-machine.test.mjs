@@ -13,22 +13,31 @@
 //       key; a confirmation kept by this wallet, with no key state (RF56o's seeded shape). One machine alone naming
 //       another key or none: signed with the account's own key (signer.ts SpenderHost.ownKey). Two machines agreeing
 //       still refuse; both naming its key sign with it.
+//   (5) an account with a new key only that a restore's search found in the list while one machine one block higher
+//       named another key: signed with the account's own key (the search keeps the record's key as made).
+//   (6) an upgraded account that keeps its old key, its record kept confirmed (upgrade.ts `mined`), no key state: no
+//       answer, one machine alone naming another key or none, one at a higher tip against the other: signed in the new
+//       form with its own key, not the old one the node refuses. Two machines naming another key: KEY_NOT_FOUND; two
+//       naming none: the old key signs. Without a record kept confirmed, one machine alone naming another key: the old
+//       key signs, as before.
 // Mutation (red): the key a backed read named not taken (MUTATE_ONE_MACHINE_KEY) -> 1, 2; the account's own key not
 // asked (MUTATE_NO_OWN_KEY) or not taken (MUTATE_MINE_IGNORED) -> 4; a find by address one machine named keeps no
-// key (MUTATE_UNCHECKED_NOT_MADE) -> 4 (found by its address).
+// key (MUTATE_UNCHECKED_NOT_MADE) -> 4 (found by its address), 5; the kept record's key not asked (MUTATE_NO_MINED_KEY) or
+// not taken for the old key (MUTATE_MINED_OLD_IGNORED) -> 6.
 // Run: npx tsx test/key-one-machine.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
 import { realWorker } from "./helpers/bgworker.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
-import { deriveAccount, fromPriv } from "../src/core/account.ts";
+import { deriveAccount, fromPriv, seedOf } from "../src/core/account.ts";
 import { commitmentOf, keyOfPhrase, keyOfSecret } from "../src/core/newkeys.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { A1, A2 } from "../src/core/sources.ts";
 import { parseSigArea } from "../src/vendor/csd-slh.js";
+import { tagKeyOf, tagOf, taggedFee } from "../src/core/recordtag.ts";
 
 const { check, done } = checker("one machine alone does not decide the key the signer takes:");
 const W24 = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless";
@@ -41,12 +50,13 @@ const bound = { [W0]: keyFor(W0), [N]: keyFor(N), [M]: keyFor(M), [E]: commitmen
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status });
 const coins = Object.fromEntries([W0, N, M, E, R].map((a, i) => [a, [mkCoin(9e8, i + 1, {}, a)]])), s = stub(Object.values(coins).flat(), TIP);
 /** What each machine's node answers for an address: a commitment, null for none, "silent"; `up` one block higher. */
-const net = { a1: () => null, a2: () => null, up: false, from: null };
+const net = { a1: () => null, a2: () => null, up: false, from: null, rows: null };
 const answer = (addr, said, tip) => (said === "silent" ? json({}, 503) : json({ ok: true, address: addr, tip: "0x" + "7a".repeat(32), tip_height: tip, key_records_from: K, key: said ? { commitment: said, txid: "0x" + "a1".repeat(32), height: K + 5 } : null, pending: null }));
 const origFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const u = new URL(String(url)), a = u.pathname.split("/").at(-1).toLowerCase();
   if (u.origin !== A1.origin && u.origin !== A2.origin) return json({}, 503);
+  if (u.pathname === "/explorer/api/proposals" && net.rows) return json({ at: { height: TIP, hash: "0x" + "7b".repeat(32) }, rows: net.rows, next: null });
   if (u.pathname.startsWith("/explorer/api/")) return json({}, 404);
   if (u.pathname.includes("/key/")) return u.origin === A1.origin ? answer(a, net.a1(a), net.up ? TIP + 1 : TIP) : answer(a, net.a2(a), TIP);
   if (u.pathname.includes("/utxos/")) return json({ confirmed_balance: 0, utxos: (coins[a] ?? []).map((c) => c.coin) });
@@ -64,8 +74,9 @@ const worker = async () => {
   w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP };
   const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(r?.error ?? `${m} failed`); return r.result ?? null; };
   /** The open account's key read as the popup's open makes it, then one payment: how it was signed, or its refusal. */
-  const pay = async (addr, a1, a2, up = false) => {
-    Object.assign(net, { a1, a2, up, from: addr });
+  const pay = async (addr, a1, a2, up = false, judged = true) => {
+    // `judged`: the node refuses the old form of a bound address; else it takes it, and "old" says what was signed.
+    Object.assign(net, { a1, a2, up, from: judged ? addr : null });
     await via("switchAccount", addr); w.syncSpv(); await w.forkRulesRun; await w.keyStateRun;
     const n = s.submits.length, r = (await ask("send", [RCPT, 1e8, 1e6])).result; await w.keyStateRun;
     const sent = s.submits[n] ? parseSigArea(Uint8Array.from(JSON.parse(s.submits[n]).tx.inputs[0].script_sig)) : null;
@@ -122,6 +133,36 @@ try {
     await w.upgrades.load(); await w.vault.addNewKey(R, null, "Kept");
     check(`(4) setup: a confirmation kept, no key state (${JSON.stringify(w.upgrades.recordOf(R))})`, w.upgrades.recordOf(R)?.mined === K + 5 && w.keyStates.noneBy(R, K, w.rpc) === null);
     await rowsOf("a confirmation kept", pay, R);
+  }
+  // (5)
+  {
+    const { w, via, pay } = await worker();
+    net.rows = [{ txid: "0x" + "c5".repeat(32), domain: "csd.key", payload_hash: bound[N], uri: "csd:key:v1", expires_epoch: 9, proposer: N, height: K + 5, pos: 1, fee: taggedFee(100_000, tagOf(tagKeyOf(seedOf(W24)), N)) }];
+    Object.assign(net, { a1: other, a2: both, up: true });
+    await via("restore", W24, PW); await w.searches.settled(); net.rows = null;
+    const st = w.searchState().now;
+    check(`(5) setup: a restore's search found it in the list while one machine one block higher named another key: not checked (${st.unchecked.includes(N)})`, st.found.includes(N) && st.unchecked.includes(N) && (await via("status")).accounts.some((x) => x.addr.toLowerCase() === N));
+    const r = await pay(N, other, both, true);
+    check(`(5) a payment from it, the same machine still one block higher: ${r}`, r === "new own");
+  }
+  // (6) No answer first (a fresh key state), then one machine's word, then two machines agreeing.
+  {
+    const { w, via, pay } = await worker();
+    await via("restore", W24, PW); await w.searches.settled();
+    await globalThis.chrome.storage.local.set({ upgrades: { [W0]: { v: 1, k: K, commitment: bound[W0], txid: "0x" + "b8".repeat(32), expiresEpoch: 0, inputs: [], mined: K + 5 } } });
+    await w.upgrades.load();
+    check(`(6) setup: its record kept confirmed, no key state (${w.upgrades.recordOf(W0)?.mined}, ${JSON.stringify(w.keyStates.binding(W0, K, w.rpc))})`, w.upgrades.recordOf(W0)?.mined === K + 5 && w.keyStates.binding(W0, K, w.rpc) === "unknown");
+    const silentBoth = await pay(W0, silent, silent);
+    check(`(6) its old key here, no answer: ${silentBoth}`, silentBoth === "new own");
+    for (const [row, a1, a2, up] of oneRows) { const r = await pay(W0, a1, a2, up); check(`(6) its old key here, ${row}: ${r}`, r === "new own"); }
+    const two = await pay(W0, other, other), gone = await pay(W0, none, none, false, false), honest = await pay(W0, both, both);
+    check(`(6) two machines name another key (${two}); two name none: the old key signs (${gone}); both name its key: ${honest}`, two === "KEY_NOT_FOUND" && gone === "old" && honest === "new own");
+  }
+  {
+    const { w, via, pay } = await worker();
+    await via("restore", W24, PW); await w.searches.settled();
+    const r = await pay(W0, other, silent, false, false);
+    check(`(6) honest rule without a record kept confirmed: one machine alone naming another key, the old key signs (${r})`, w.upgrades.recordOf(W0) === null && r === "old");
   }
 } finally { globalThis.fetch = origFetch; }
 done("key-one-machine");

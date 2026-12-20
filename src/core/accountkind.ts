@@ -85,7 +85,10 @@ export interface KindInput {
   readonly record?: boolean;
   /** The commitment of the key this wallet holds as the account's own (the signer's host, signer.ts SpenderHost.ownKey),
    *  asked where one machine alone names another key or none for an account with a new key only: it signs when the
-   *  wallet makes it, and the node decides. Two machines naming either still refuse. */
+   *  wallet makes it, and the node decides. Two machines naming either still refuse. For an account with its old key,
+   *  and where no answer names a key, it is given only when the wallet keeps that key's record proven mined
+   *  (SpenderHost.minedKey): once a key record of the address is mined the node refuses the old form for good, so the
+   *  key of such a record signs in place of the old key, and two machines naming another key or none still decide. */
   readonly mine?: string;
 }
 export interface KindAnswer {
@@ -122,7 +125,7 @@ export function kindOf(i: KindInput): KindAnswer {
     if (has === false) {
       const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE"), tip = i.headers?.tip ?? null;
       if (keyed.by !== "one") return answer({ state: "elsewhere" }, lost); // MUTATE_KIND_ELSEWHERE_ONE
-      const sign = i.old ? OLD : mineOr(lost);
+      const sign = mineOr(i.old ? OLD : lost); // MUTATE_MINED_OLD_IGNORED
       // One machine alone names a key the wallet does not make: a claim, not checked. The old key signs and the node
       // decides, and this wallet's own record, kept confirmed, sent, unclear or expired, does not stand against it. It is
       // a claim only where the wallet's headers reach the record's block and show it there; else it is not read
@@ -147,26 +150,29 @@ export function kindOf(i: KindInput): KindAnswer {
   }
   // One machine alone says no key is named: what signs is as for any "no key", what is shown is as for no answer.
   const noneByOne = net.key === null && net.by === "one"; // MUTATE_NONE_BY_ONE
+  // No answer names a key: a key whose record the wallet keeps proven mined may sign (`mine`).
+  const unreadOr = (r: SignWith): SignWith => (net.key === "unread" && (net.why === "no-answer" || net.why === "disputed") ? mineOr(r) : r);
   if (!i.old) {
     if (net.key === null && !noneByOne) return answer({ state: "unnamed" }, none("KEY_NOT_NAMED")); // MUTATE_KIND_UNNAMED
     // Not read now: a confirmation kept stands, as for an account with its old key; nothing signs until the key is read.
     const shown: AccountKind = own?.mined !== undefined ? since! : { state: "unread", why: net.key === "unread" ? unreadWhy(net.why) : "no-answer" };
-    return answer(shown, net.key === null ? mineOr(none("KEY_NOT_NAMED")) : none("KEY_UNREAD")); // MUTATE_KIND_NEWONLY_KEPT
+    return answer(shown, net.key === null ? mineOr(none("KEY_NOT_NAMED")) : unreadOr(none("KEY_UNREAD"))); // MUTATE_KIND_NEWONLY_KEPT
   }
   // The old key is here, and the network names no key or was not read: the old key signs.
   if (net.key === "unread" && net.why === "rules") return answer(own?.mined !== undefined ? since! : { state: "unread", why: "rules" }, OLD);
   const hd = i.headers;
   if (hd && (hd.tip === null || hd.tip + 1 < hd.h)) return answer(since ?? { state: "unread", why: "headers" }, OLD); // MUTATE_BELOW_H
-  if (net.key === "unread") return answer(since ?? { state: "unread", why: unreadWhy(net.why) }, OLD); // MUTATE_UNREAD_SIGNS
+  if (net.key === "unread") return answer(since ?? { state: "unread", why: unreadWhy(net.why) }, unreadOr(OLD)); // MUTATE_UNREAD_SIGNS
+  const old = noneByOne ? mineOr(OLD) : OLD;
   // A confirmation kept stands against one machine's "no key", also once it reads as expired: no record is made again.
-  if (noneByOne && own?.mined !== undefined) return answer(since!, OLD); // MUTATE_NONE_ONE_KEPT
+  if (noneByOne && own?.mined !== undefined) return answer(since!, old); // MUTATE_NONE_ONE_KEPT
   // Its own one, past its expiry, can wait in a pool as long as it likes: it is never mined.
   const past = own !== null && own.mined === undefined && own.expired;
   const ours = (i.waiting ?? []).filter((w) => !(past && w.txid.toLowerCase() === own.txid)).map((w) => (w.commitment === own?.commitment ? true : held(i.makes(w.commitment))));
-  if (ours.some((x) => x !== true)) return answer(ours.includes(undefined) ? { state: "unread", why: "locked" } : { state: "other" }, OLD);
-  if (ours.length) return answer({ state: "upgrading" }, OLD);
-  if (!own) return answer({ state: "old" }, OLD);
-  return answer({ state: own.unclear || own.expired ? "again" : "upgrading" }, OLD);
+  if (ours.some((x) => x !== true)) return answer(ours.includes(undefined) ? { state: "unread", why: "locked" } : { state: "other" }, old);
+  if (ours.length) return answer({ state: "upgrading" }, old);
+  if (!own) return answer({ state: "old" }, old);
+  return answer({ state: own.unclear || own.expired ? "again" : "upgrading" }, old);
 }
 
 const held = (m: From | false | undefined): boolean | undefined => (m === undefined ? undefined : m !== false);

@@ -29,29 +29,18 @@ import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { realWorker } from "./helpers/bgworker.mjs";
 import { useMadeKeys, make, FIXED_WORDS } from "./helpers/upgrade-keys.mjs";
-import { source, nodeTx, nodeTxOfSubmitted, pqCoinbase, newCoin, signSighash, buildScriptSig, vSighash, rpcTxToTx, prevoutFor } from "./_spvrig.ts";
+import { source, nodeTxOfSubmitted, pqCoinbase, rpcTxToTx, prevoutFor, keyRecordTx } from "./_spvrig.ts";
 import { ForkRules, RELEASE_H, RELEASE_K } from "../src/core/forkrules.ts";
 import { memoryStore } from "../src/core/storage.ts";
-import { deriveAccount, fromPriv } from "../src/core/account.ts";
+import { deriveAccount } from "../src/core/account.ts";
 import { A1, A2 } from "../src/core/sources.ts";
 import { UPGRADES_KEY, UPGRADE_FEE } from "../src/core/upgrade.ts";
-import { KEY_RECORD_DOMAIN, KEY_RECORD_URI } from "../src/vendor/cairnx-spv.js";
 
 const H = RELEASE_H, K = RELEASE_K, PW = "pw-record-proven", AT = H + 3, MINED = H + 4, SIX = MINED + 5, DEEP = MINED + 800;
 const ACCT = deriveAccount(PHRASE, 0), ME = ACCT.addr.toLowerCase(), OTHER = "0x" + "42".repeat(32);
 const C = make(FIXED_WORDS, ME).commitment, STRANGE = "0x" + "0c".repeat(32), MARK = "RECORD-PROVEN-CASE ";
 
-/** A key record of K for `commitment`, as a node's block body writes it, spending a coin of `priv`'s address and signed
- *  by that key in the old form. */
-function keyRecord(priv, commitment, k = K) {
-  const owner = fromPriv(priv).addr.toLowerCase(), prevTxid = newCoin(owner, 3e8), expiresEpoch = 9_999;
-  const tx = { version: 1, locktime: k, inputs: [{ prevTxid, vout: 0, scriptSig: "0x" }], outputs: [{ value: 2e8, scriptPubkey: owner }], app: { type: "Propose", domain: KEY_RECORD_DOMAIN, payloadHash: commitment, uri: KEY_RECORD_URI, expiresEpoch } };
-  const { sig64, pub33 } = signSighash(vSighash(tx), priv);
-  return nodeTx({
-    version: 1, locktime: k, inputs: [{ prev_txid: prevTxid, vout: 0, script_sig: buildScriptSig(sig64, pub33) }], outputs: [{ value: 2e8, script_pubkey: owner }],
-    app: { type: "Propose", domain: KEY_RECORD_DOMAIN, payload_hash: commitment, uri: KEY_RECORD_URI, expires_epoch: expiresEpoch },
-  });
-}
+const keyRecord = (priv, commitment, k = K) => keyRecordTx(priv, commitment, k);
 
 /** One case in this process's worker: a wallet of the test phrase restored and its 24 words checked through the popup's
  *  methods, its record sent where the case says so, the block at MINED placed and the key named; then what the popup

@@ -9,7 +9,7 @@
 // module-scoped; each tsx test file is its own process, so the registry is naturally isolated per file.
 import { TREASURY_ADDR } from "../src/core/cairnx.js";
 import { signSighash, buildScriptSig, addrFromPriv } from "../src/core/csdtx.js";
-import { txid as ctxid, sighash as vSighash, merkleRoot, rpcTxToTx, countOtherHoldsAtGrant, parseRecord, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST, type RpcTxJson, type Tx } from "../src/vendor/cairnx-spv.js";
+import { txid as ctxid, sighash as vSighash, merkleRoot, rpcTxToTx, countOtherHoldsAtGrant, parseRecord, CONVENTION_MIN_FEE_PROPOSE, CONVENTION_MIN_FEE_ATTEST, KEY_RECORD_DOMAIN, KEY_RECORD_URI, type RpcTxJson, type Tx } from "../src/vendor/cairnx-spv.js";
 import { sigTreeRoot, u64 } from "@inversealtruism/csd-codec";
 import { bytesToHex } from "@noble/hashes/utils";
 
@@ -135,6 +135,18 @@ export function proposeTx(p: { uri: string; payloadHash: string; expiresEpoch?: 
     inputs: inputs.map((i) => ({ prev_txid: i.prevTxid, vout: 0, script_sig: i.scriptSig })),
     outputs: outputs.map((o) => ({ value: o.value, script_pubkey: o.to })),
     app: { type: "Propose", domain, payload_hash: payloadHash, uri, expires_epoch: expiresEpoch },
+  });
+}
+
+/** A key record of K for `commitment`, as a node's block body writes it, spending a coin of `priv`'s address and signed
+ *  by that key in the old form. */
+export function keyRecordTx(priv: string, commitment: string, k: number): RpcTxJson {
+  const owner = addrFromPriv(priv).toLowerCase(), prevTxid = newCoin(owner, 3e8), expiresEpoch = 9_999;
+  const tx = { version: 1, locktime: k, inputs: [{ prevTxid, vout: 0, scriptSig: "0x" }], outputs: [{ value: 2e8, scriptPubkey: owner }], app: { type: "Propose" as const, domain: KEY_RECORD_DOMAIN, payloadHash: commitment, uri: KEY_RECORD_URI, expiresEpoch } };
+  const { sig64, pub33 } = signSighash(vSighash(tx as any), priv);
+  return nodeTx({
+    version: 1, locktime: k, inputs: [{ prev_txid: prevTxid, vout: 0, script_sig: buildScriptSig(sig64, pub33) }], outputs: [{ value: 2e8, script_pubkey: owner }],
+    app: { type: "Propose", domain: KEY_RECORD_DOMAIN, payload_hash: commitment, uri: KEY_RECORD_URI, expires_epoch: expiresEpoch },
   });
 }
 

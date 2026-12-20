@@ -8,10 +8,22 @@
 //       not complete ("behind").
 //   (d1) a first run with a bare new key and one lying server's row as the only candidate: no account at that address.
 //   (d2) the same key entered into an open wallet: the address is asked for, nothing stored.
-//   (e) `<96>@<address>` with one wrong character, an address never used and with no key named: asked first.
+//   (d3) the lying server also names that key for its own address one block higher, the other's list down or without
+//        the user's record: at the first run and in an open wallet, the address is asked for, no account at the liar's.
+//   (e) `<96>@<address>` with one wrong character, an address never used and with no key named: asked first; the same
+//       while one lying server names a key for it one block higher.
 //   (f) two old keys pasted on two lines: read as two keys, nothing stored.
+//   (g) a second server at the same tip names another key, or none, for the record's address (a dispute): the account is
+//       added as not checked, and the search is not complete.
+//   (h) both servers name no key for a listed record of these words: not added, the search "waiting".
+//   (i) both lists 5 blocks below the chain's height, still there when read again: not complete ("behind").
+//   (j) the address field: one server one block higher naming no key: "unread"; both naming none: "none"; a dispute in
+//       which one names the words' key: added, not checked.
 //   Honest: one candidate both servers list and both nodes name: taken without a question; `<96>@<address>` with that
 //   address's key named: taken; one 128-character key on one line: still one account's backup.
+// Mutations (each red): MUTATE_CANDIDATE_ONE_MACHINE (enterkey.ts) -> d3; MUTATE_TYPO_ONE_MACHINE (enterkey.ts) -> e;
+// MUTATE_UNREAD_FOUND (restore.ts, the dispute refused as before) -> g; MUTATE_NONE_NEVER_BACKED (wallet.ts) -> h, j;
+// MUTATE_NO_TAIL with the height check at 10 below (restore.ts, as before) -> i; MUTATE_DISPUTE_FIELD -> j.
 // The worker's table holds no `enter`, `findAccounts` or `searchState` at this commit: those are asked of the worker's
 // own Wallet; restore, create, import and status go through its popup channel.
 // Run: npx tsx test/search-enter-worker.test.mjs   (offline)
@@ -47,7 +59,7 @@ async function worker(net, spv = { heldTip: () => TIP, prepare: async () => ({ v
     if (u.pathname === "/explorer/api/proposals") return side.rows ? json({ at: { height: side.at ?? TIP, hash: h32(side.at ?? TIP) }, rows: side.rows, next: null }) : json({}, 503);
     if (u.pathname.startsWith("/explorer/api/address/")) return json({ address: a, chain_stats: { tx_count: (net.used ?? []).includes(a) ? 2 : 0 } });
     if (u.pathname.startsWith("/explorer/api/key/")) return json({}, 404);
-    if (u.pathname.includes("/key/")) { const k = side.key?.(a) ?? null; return k === "silent" ? json({}, 503) : keyBody(a, k); }
+    if (u.pathname.includes("/key/")) { const k = side.key?.(a) ?? null; return k === "silent" ? json({}, 503) : keyBody(a, k, side.tip ?? TIP); }
     return json({}, 404);
   };
   const { ask, wallet } = await realWorker();
@@ -91,9 +103,50 @@ try {
     // (e)
     const typo = await t.wallet.enter(keyLine(S, TYPO));
     check(`(e) one wrong character in the address, never used and no key named: asked first (${typo.entered?.ask})`, typo.entered?.ok === false && typo.entered.ask === "neverUsed" && !(await t.accounts()).includes(TYPO));
+    const v = await worker({ a1: { rows: [] }, a2: { rows: [], tip: TIP + 1, key: (a) => (a === TYPO ? { commitment: h32(999), txid: h32(778), height: H + 6 } : null) } }); await v.call("create", PW);
+    const lied = await v.wallet.enter(keyLine(S, TYPO));
+    check(`(e) the same while one lying server names a key for it one block higher: asked first (${lied.entered?.ask})`, lied.entered?.ok === false && lied.entered.ask === "neverUsed" && !(await v.accounts()).includes(TYPO));
     // (f)
     const two = await t.wallet.enter(`${KEY1}\n${KEY2}`), accts = await t.accounts();
     check(`(f) two old keys on two lines: read as two (${two.form} ${two.why}), nothing stored`, two.form === "none" && two.why === "two" && !accts.includes(fromPriv("0x" + KEY1).addr.toLowerCase()) && !accts.includes(fromPriv("0x" + KEY2).addr.toLowerCase()));
+  }
+  // (d3)
+  for (const [what, a1] of [["the other's list down", { rows: null }], ["the other's list without the user's record", { rows: [] }]]) {
+    // The liar also calls its address used, which one machine's word makes it: the question is item d3's alone.
+    const liar = { a1, a2: { rows: [rowOf({ proposer: LIAR, txid: h32(777), fee: 100_000 })], tip: TIP + 1, key: (a) => (a === LIAR ? { commitment: C, txid: h32(777), height: H + 5 } : null) }, used: [LIAR] };
+    const t = await worker(liar); let first;
+    try { first = await t.call("import", S, PW); } catch (e) { first = { refused: e.message }; }
+    const accts = (await t.call("status")).hasVault ? await t.accounts() : [];
+    check(`(d3) ${what}, the liar naming the key for its own address one block higher: the first run asks for the address (${first?.entered?.ask}), no account at the liar's`, first?.entered?.ok === false && first.entered.ask === "address" && !accts.includes(LIAR));
+    const u = await worker(liar); await u.call("create", PW); const r = await u.wallet.enter(S);
+    check(`(d3) ${what}, in an open wallet: asked (${r.entered?.ask}), nothing stored`, r.entered?.ok === false && r.entered.ask === "address" && !(await u.accounts()).includes(LIAR));
+  }
+  // (g)
+  for (const [what, said] of [["another key", { commitment: h32(999), txid: h32(778), height: H + 6 }], ["no key", null]]) {
+    const { st, accounts } = await searched({ a1: { rows: [rowOf()], key: named({ commitment: C, txid: TX, height: H + 5 }) }, a2: { rows: [rowOf()], key: named(said) } });
+    check(`(g) a second server at the same tip names ${what}: added as not checked (${st.now.unchecked.join()}), not complete (${st.now.why})`, st.now.unchecked.includes(IMP) && (await accounts()).includes(IMP) && st.now.why === "servers" && st.unfinished.length === 1);
+  }
+  // (h)
+  {
+    const { st, accounts } = await searched({ a1: { rows: [rowOf()], key: () => null }, a2: { rows: [rowOf()], key: () => null } });
+    check(`(h) both servers name no key for a listed record of these words: not added, waiting (${st.now.why})`, st.now.why === "waiting" && !(await accounts()).includes(IMP) && st.unfinished.length === 1);
+  }
+  // (i)
+  {
+    const behind = { rows: [], at: TIP - 5 }, { st } = await searched({ a1: behind, a2: behind });
+    check(`(i) both lists 5 blocks below the chain's height, still there when read again: ${st.now.why}`, st.now.why === "behind" && st.unfinished.length === 1);
+  }
+  // (j)
+  {
+    const field = async (a2) => { const t = await worker({ a1: { rows: [], key: named({ commitment: C, txid: TX, height: H + 5 }) }, a2: { rows: [], ...a2 } }); await t.call("restore", W24, PW); await t.wallet.searches.settled(); return { r: await t.wallet.addByAddress(null, IMP), t }; };
+    const one = (await field({ key: () => null, tip: TIP + 1 })).r, two = (await field({ key: () => null })).r;
+    check(`(j) the address field, one server one block higher naming no key: ${one.why}`, one.ok === false && one.why === "unread");
+    const none = await worker({ a1: { rows: [], key: () => null }, a2: { rows: [], key: () => null } }); await none.call("restore", W24, PW); await none.wallet.searches.settled();
+    const both = await none.wallet.addByAddress(null, IMP);
+    check(`(j) both naming none: ${both.why}`, both.ok === false && both.why === "none");
+    check(`(j) a dispute at the same tip, one naming the words' key and one none: added, not checked (${two.ok} ${two.checked})`, two.ok === true && two.checked === false && two.found.made === C);
+    const { r: differ, t } = await field({ key: named({ commitment: h32(999), txid: h32(778), height: H + 6 }) });
+    check(`(j) a dispute in which one names the words' key: added, not checked (${differ.ok} ${differ.checked})`, differ.ok === true && differ.checked === false && differ.found.made === C && (await t.accounts()).includes(IMP));
   }
   // honest paths
   {
