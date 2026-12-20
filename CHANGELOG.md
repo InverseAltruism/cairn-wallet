@@ -2,6 +2,10 @@
 
 ## 0.4.1 (unreleased)
 
+- The approval window leads with one plain sentence of what the site asks ("Send 1.5 CSD to 0x313131…3131.", "Sign in
+  to cairn-substrate.com as Main.", "Renew quay.csd."), built from the fields the wallet signs; the amount, the fee and
+  the total follow, then the warnings. The request's kind as the protocol names it, and its ids, hashes, domains and
+  epochs, are behind a Details button, closed on every request; a warning is never behind it.
 - A restore opens a page that looks for the accounts of the words, says what it found, offers [Try again] when it
   could not check everything, and names what words cannot find, with a field for older words or a private key; the
   wallet then opens on a used account. The first run takes a private key in any form the wallet shows (64 characters,

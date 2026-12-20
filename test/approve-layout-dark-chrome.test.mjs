@@ -6,14 +6,14 @@
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip } from "./helpers/walletpage.mjs";
-import { INNER_H, WIDTH, cases, records, longLabel, profileRow, moreBelow, queueAdvance, newRequest } from "./helpers/approve-layout.mjs";
+import { INNER_H, WIDTH, cases, records, longLabel, profileRow, moreBelow, queueAdvance, newRequest, detailsToggle } from "./helpers/approve-layout.mjs";
 
 const browser = await launchOrSkip();
 if (!browser) process.exit(0);
 const t = checker(`approval window layout in Chrome, dark, and the line under the buttons (${WIDTH} by ${INNER_H})`);
 const run = { t, browser, themes: ["dark"], table: [] };
 try {
-  for (const section of [cases, records, longLabel, profileRow, moreBelow, queueAdvance, newRequest]) await section(run);
+  for (const section of [cases, records, longLabel, profileRow, moreBelow, queueAdvance, newRequest, detailsToggle]) await section(run);
 } finally {
   await browser.close();
 }

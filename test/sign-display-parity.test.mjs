@@ -2,8 +2,9 @@
 // goes through the REAL background worker to the REAL approval window (src/popup/approve.ts on helpers/approve-dom.mjs,
 // its pre-paint reads answered by the worker over the popup channel), and a click on its Approve button sends it to the
 // real Wallet on a fetch stub that records the submitted transaction. For every shape the wallet signs, the painted
-// fields equal the signed transaction's: the title's kind, the attestation's score and confidence, each output's
-// recipient and amount, the network fee, the domain, the expiry epoch; and every pre-paint read the window makes about
+// fields equal the signed transaction's: the kind (Details' label, a send's sentence), the lead sentence, the large
+// figure and the total, the attestation's score and confidence, each output's recipient and amount, the network fee,
+// the domain, the expiry epoch; and every pre-paint read the window makes about
 // a target (attestTarget, tokenFillQuote, fillOfferView) names the target the transaction signs, with the cancel read
 // made only for an attest the wallet signs as an attest. For a shape the wallet refuses, nothing is submitted and the
 // window says it will be refused.
@@ -21,7 +22,8 @@ import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { mountApproveWindow, loadApprove, flush, sleep } from "./helpers/approve-dom.mjs";
 import { fmtCsd, CONF_TOKEN_FILL, CAIRNX_DOMAIN, buildNameProfile } from "../src/core/cairnx.ts";
-import { PROFILE_DROP_PENDING, nfinalizeApproveGate } from "../src/popup/clearsign.ts";
+import { PROFILE_DROP_PENDING, nfinalizeApproveGate, short } from "../src/popup/clearsign.ts";
+import { approveLine } from "../src/popup/sentences.ts";
 import { world, truthful, PRIV } from "./helpers/fillworld.mjs";
 import {
   offer, transfer, deploy, mint, bid, offerCancelAll, nameCommitRecord, nameClaim, nameFinalize, nameXfer, nameSet, nameRenew,
@@ -120,6 +122,10 @@ function shown(html) {
   const att = rows.find((r) => r.label === "Attestation")?.value ?? "";
   return {
     title: strip(String(html).match(/<div class="ap-title">([\s\S]*?)<\/div>/)?.[1] ?? ""),
+    say: strip(String(html).match(/<p class="ap-say">([\s\S]*?)<\/p>/)?.[1] ?? "").replace(/&amp;/g, "&"),
+    amt: strip(String(html).match(/<div class="ap-amt">([\s\S]*?)<\/div>/)?.[1] ?? ""),
+    // what the window calls the request: its kind label in Details, else (a send) its sentence
+    get kind() { return this.title || this.say; },
     fee: rows.find((r) => r.label === "Network fee")?.value ?? "",
     score: Number(att.match(/score (\d+)/)?.[1] ?? NaN), confidence: Number(att.match(/confidence (\d+)/)?.[1] ?? NaN),
     outputs: rows.filter((r) => r.label === "To").map((r) => ({ to: r.to, amount: r.value.split(" ").slice(-2).join(" ") })),
@@ -141,7 +147,7 @@ function signed(tx) {
   const app = a === "None" ? { kind: "None" }
     : a.Attest ? { kind: "Attest", target: hex(a.Attest.proposal_id), score: a.Attest.score, confidence: a.Attest.confidence }
     : { kind: "Propose", domain: a.Propose.domain, expires: a.Propose.expires_epoch };
-  return { app, fee, outputs: outs.filter((o) => o.to !== me).map((o) => ({ to: o.to.toLowerCase(), amount: fmtCsd(o.value) })) };
+  return { app, fee, outputs: outs.filter((o) => o.to !== me).map((o) => ({ to: o.to.toLowerCase(), amount: fmtCsd(o.value), value: o.value })) };
 }
 
 const req = () => String(registry.get("req").innerHTML);
@@ -184,6 +190,25 @@ async function round(method, params, origin = ORIGIN, beforeClick = async () => 
   const fetches = { paint: fetchLog.slice(f0, f1), click: fetchLog.slice(f1) };
   return { queued: true, page, d: shown(html), html, face, drop, reads, calls, preview, armedMs, labels, fetches, replyMs: Date.now() - clicked, tx: submits.length > n ? signed(submits.at(-1)) : null };
 }
+// The lead sentence and the large figure the window must show for a signed transaction, from its fields: the outputs
+// that leave the wallet, the attest's score and confidence, the proposal's domain. A cairnx:v1 record's sentence is
+// section 9's, from the signed record. `d.title` tells a cancel (the target read, checked below) and a seal apart. A
+// proposal's CSD outputs have no figure of their own: the cost block's "Transferred out" and "Total" are its figures.
+function signedSay(d, tx) {
+  const total = tx.outputs.reduce((a, o) => a + o.value, 0), sum = fmtCsd(total);
+  const tos = [...new Set(tx.outputs.map((o) => o.to))];
+  if (tx.app.kind === "None") return { say: tos.length > 1 ? approveLine("SEND_MANY", { amount: sum, n: tos.length }) : approveLine("SEND", { amount: sum, to: short(tos[0]) }), amt: sum };
+  if (tx.app.kind === "Attest") {
+    if (/^Fill offer/.test(d.title)) return tx.app.confidence === CONF_TOKEN_FILL ? { say: approveLine("BUY_TOKENS"), amt: "" } : { say: approveLine("BUY", { amount: sum }), amt: sum };
+    if (/^Cancel your (offer|bid)$/.test(d.title)) return { say: approveLine(d.title.endsWith("bid") ? "CANCEL_BID" : "CANCEL_OFFER"), amt: "" };
+    if (tx.app.score === 50 && tx.app.confidence === 0) return { say: approveLine("RESERVE_OFFER"), amt: "" };
+    return { say: approveLine("RATE", { score: tx.app.score }), amt: "" };
+  }
+  if (/^Seal a claim$/.test(d.title)) return { say: approveLine("SEAL"), amt: "" };
+  if (tx.app.domain !== CAIRNX_DOMAIN) return { say: tx.outputs.length ? approveLine("POST_PAY", { amount: sum }) : approveLine("POST"), amt: "", out: tx.outputs.length ? sum : undefined };
+  if (/^Post a proposal$/.test(d.title)) return { say: tx.outputs.length ? approveLine("POST_UNREAD_PAY", { amount: sum }) : approveLine("POST_UNREAD"), amt: "", out: tx.outputs.length ? sum : undefined };
+  return null;
+}
 const sameOutputs = (d, s) => d.length === s.length && d.every((o, i) => o.to.toLowerCase() === s[i].to && o.amount === s[i].amount);
 // The invariant for a signed request; `kind` is what the title must call it, `wantReads` the target reads it must make.
 function agree(label, r, kind, wantReads = []) {
@@ -194,10 +219,19 @@ function agree(label, r, kind, wantReads = []) {
   const att = tx.app.kind === "Attest" ? d.score === tx.app.score && (d.confidence === tx.app.confidence || claimRow) : true;
   const dom = tx.app.kind === "Propose" ? d.domain === tx.app.domain && (d.expires === "" || d.expires.includes(String(tx.app.expires))) : true;
   check(`${label}: title "${d.title}", fee ${d.fee}${tx.app.kind === "Attest" ? `, score ${d.score} · confidence ${d.confidence}` : ""}${tx.app.kind === "Propose" ? `, domain ${d.domain}` : ""} shown = signed (${JSON.stringify({ ...tx.app, fee: fmtCsd(tx.fee) })})`,
-    kind.test(d.title) && d.fee === fmtCsd(tx.fee) && att && dom && sameOutputs(d.outputs, tx.outputs));
+    kind.test(d.kind) && d.fee === fmtCsd(tx.fee) && att && dom && sameOutputs(d.outputs, tx.outputs));
   const target = tx.app.target;
   check(`${label}: the window's target reads ${JSON.stringify(reads.map(([m]) => m))} name the signed target, and are the ones this shape makes ${JSON.stringify(wantReads)}`,
     reads.every(([, id]) => id === target) && reads.map(([m]) => m).sort().join() === [...wantReads].sort().join());
+  const want = signedSay(d, tx);
+  if (want) {
+    // a send to several shows its total with "to N recipients" beside it
+    const amtOk = want.amt === "" ? d.amt === "" : tx.app.kind === "None" && tx.outputs.length > 1 ? d.amt === `${want.amt} to ${tx.outputs.length} recipients` : d.amt === want.amt;
+    // the cost block's figures: what leaves besides the fee (a proposal's own row) and the total out of the account
+    const out = tx.outputs.reduce((a, o) => a + o.value, 0);
+    const costOk = (want.out === undefined || d.rows["Transferred out"] === want.out) && (out > 0 ? d.rows.Total === fmtCsd(out + tx.fee) : !("Total" in d.rows));
+    check(`${label}: the sentence "${d.say}", the figure "${d.amt}" and the total "${d.rows.Total ?? "none"}" are the signed fields' ("${want.say}", "${want.amt}", ${out > 0 ? fmtCsd(out + tx.fee) : "none"})`, d.say === want.say && amtOk && costOk);
+  }
 }
 function refusedShown(label, r) {
   check(`${label}: nothing is signed, and the window says it will be refused (${r.d?.text?.slice(0, 90)})`, r.tx === null && r.d?.refused === true);
@@ -205,9 +239,9 @@ function refusedShown(label, r) {
 
 const TO = "0x" + "31".repeat(20), TO2 = "0x" + "32".repeat(20);
 // 1. send
-agree("1. send, fee omitted", await round("send", { to: TO, amount: 150_000_000 }), /Send CSD/);
-agree("1. send, explicit fee", await round("send", { to: TO, amount: 150_000_000, fee: 2_000_000 }), /Send CSD/);
-agree("1. send to two, fee omitted, one amount a digit string", await round("send", { outputs: [{ to: TO, value: "250000000" }, { to: TO2, value: 100_000_000 }] }), /Send CSD/);
+agree("1. send, fee omitted", await round("send", { to: TO, amount: 150_000_000 }), /^Send /);
+agree("1. send, explicit fee", await round("send", { to: TO, amount: 150_000_000, fee: 2_000_000 }), /^Send /);
+agree("1. send to two, fee omitted, one amount a digit string", await round("send", { outputs: [{ to: TO, value: "250000000" }, { to: TO2, value: 100_000_000 }] }), /^Send /);
 // 2. propose
 const PH = "0x" + "ab".repeat(32);
 agree("2. propose, fee omitted", await round("propose", { domain: "example:v1", payloadHash: PH, uri: "data:,hi", expiresEpoch: 9_000 }), /Post a proposal/);
@@ -263,12 +297,15 @@ for (const [label, params] of [["5. a seal, domain and fee omitted", { claim: "f
 for (const [label, params] of [["7. a sign-in with a statement, uri omitted", { nonce: "Nonce1234abcdef", statement: "Sign in" }], ["7. a sign-in asking a 99999 s expiry and a not-before", { nonce: "Nonce1234abcdef", expirationSecs: 99_999, notBeforeSecs: 30, uri: "https://site.example/login", resources: ["https://site.example/terms"] }]]) {
   const r = await round("signinWithCsd", params);
   const d = r.d;
+  const st = (await popup("status")).result;
+  const acct = st.accounts[st.active ?? 0]?.label;
   const msg = String(r.page.reply?.result?.message ?? "");
   const line = (k) => msg.split("\n").find((l) => l.startsWith(k + ": "))?.slice(k.length + 2);
   const secs = (Date.parse(line("Expiration Time")) - Date.parse(line("Issued At"))) / 1000;
   const rows = d.rows;
   check(`${label}: audience ${rows.Audience}, URI ${rows.URI}, expiry ${rows.Expires} shown = signed (${msg.split("\n")[0].split(" ")[0]}, ${line("URI")}, ${secs} s)`,
     msg.startsWith(`${rows.Audience} wants you`) && rows.URI === line("URI") && rows.Expires === `in ~${secs}s` && line("Nonce") === params.nonce && (!params.statement || (d.text.includes(params.statement) && msg.includes("\n" + params.statement + "\n"))) && (params.notBeforeSecs ? d.text.includes(`~${params.notBeforeSecs}s from now`) && !!line("Not Before") : !line("Not Before")));
+  check(`${label}: the sentence "${d.say}" names the signed audience and the account that signs (${acct})`, !!acct && d.say === approveLine("SIGN_IN", { site: msg.split(" ")[0], account: acct }));
 }
 // 8. nprofile replaces the name's whole profile. The card says so with the request, and its reserved row lists the keys
 // of the current profile the new map drops, read from the configured name service (never the requesting site), for a
@@ -345,11 +382,26 @@ nameAnswer = async () => ({ ok: false, status: 503, json: async () => ({}) });
     ["fclaim", /^Reserve an open offer$/, fclaim({ offer: MINE })],
   ];
   const painted = (r) => JSON.stringify({ req: r.html, ...r.face, "ap-origin": undefined, "ap-tile": undefined });
+  // The sentence each record must lead with, from the record as signed. AAA is a token the wallet does not pin, so its
+  // amounts are not scaled in a sentence (the Amount row shows both scales).
+  const side = (x) => ("name" in x ? `${x.name}.csd` : "value" in x ? fmtCsd(x.value) : `${x.ticker} tokens`);
+  const recordSay = (rec) => ({
+    transfer: () => approveLine("TOKEN_SEND_UNSCALED", { ticker: rec.ticker, to: short(rec.to) }), deploy: () => approveLine("DEPLOY", { ticker: rec.ticker }),
+    mint: () => approveLine("MINT_UNSCALED", { ticker: rec.ticker }), offer: () => approveLine("OFFER", { give: side(rec.give), want: side(rec.want) }),
+    bid: () => approveLine("BID", { give: side(rec.give), want: side(rec.want) }), ocancel: () => approveLine("CANCEL_TICKER", { ticker: rec.ticker }),
+    ncommit: () => approveLine("NAME_COMMIT"), name: () => approveLine("NAME_RESERVE", { name: `${rec.name}.csd` }), nfinalize: () => approveLine("NAME_FINISH", { name: `${rec.name}.csd` }),
+    nxfer: () => approveLine("NAME_GIVE", { name: `${rec.name}.csd`, to: short(rec.to) }), nset: () => approveLine("NAME_POINT", { name: `${rec.name}.csd`, to: short(rec.addr) }),
+    nrenew: () => approveLine("NAME_RENEW", { name: `${rec.name}.csd` }), nprofile: () => approveLine("NAME_PROFILE", { name: `${rec.name}.csd` }),
+    tmeta: () => approveLine("TOKEN_META", { ticker: rec.ticker }), fclaim: () => approveLine("RESERVE_OFFER"),
+  })[rec?.t]?.();
   for (const [t, titled, b] of RECORDS) {
     const params = { domain: CAIRNX_DOMAIN, uri: b.uri, payloadHash: b.payloadHash, expiresEpoch: 9_000 };
     const third = await round("propose", params, ORIGIN);
     check(`9. ${t} from ${ORIGIN}: the decoded card "${third.d.title}", signed with the request's uri and payload hash`,
       titled.test(third.d.title) && third.d.rows["Anchored as"] === "a cairnx:v1 proposal" && !("Domain" in third.d.rows) && signedAsRequested(third, params));
+    const a = submits.at(-1).app.Propose, rec = parseRecord(a.uri, hexOf(a.payload_hash).replace(/^(?!0x)/, "0x"));
+    const want = recordSay(rec);
+    check(`9. ${t}: the sentence "${third.d.say}" is the signed record's ("${want}")`, !!rec && third.d.say === want);
     const first = await round("propose", params, FIRST_PARTY);
     check(`9. ${t}: ${FIRST_PARTY} paints the same window as ${ORIGIN} but for the origin line (${first.face["ap-origin"]} / ${third.face["ap-origin"]})`,
       signedAsRequested(first, params) && painted(first) === painted(third) && first.face["ap-origin"] === FIRST_PARTY && third.face["ap-origin"] === ORIGIN);
@@ -392,8 +444,8 @@ nameAnswer = async () => ({ ok: false, status: 503, json: async () => ({}) });
   const perms = async (origin) => { const out = dapp("getPermissions", undefined, origin); await until(() => out.reply !== undefined); return out.reply; };
   check(`11. setup: neither ${NEVER} nor ${JOINS} is connected (${JSON.stringify(await sites())})`, !(await sites()).includes(NEVER) && !(await sites()).includes(JOINS));
   const r = await round("send", { to: TO, amount: 120_000_000 }, NEVER);
-  check(`11. a send from ${NEVER}, never connected, is painted in the approval window (${r.face?.["ap-origin"] ?? JSON.stringify(r.page.reply)})`, r.queued && r.face["ap-origin"] === NEVER && r.d.title === "Send CSD");
-  agree("11. the unconnected site's send", r, /^Send CSD$/);
+  check(`11. a send from ${NEVER}, never connected, is painted in the approval window (${r.face?.["ap-origin"] ?? JSON.stringify(r.page.reply)})`, r.queued && r.face["ap-origin"] === NEVER && /^Send /.test(r.d.say));
+  agree("11. the unconnected site's send", r, /^Send /);
   const p = await perms(NEVER);
   check(`11. the signed request recorded no connection: not listed, getPermissions ${JSON.stringify(p)}`, !(await sites()).includes(NEVER) && p?.ok === true && Array.isArray(p.result) && p.result.length === 0);
   const c = await round("connect", undefined, JOINS);

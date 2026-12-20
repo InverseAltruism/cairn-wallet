@@ -464,6 +464,58 @@ export type OnboardLine = keyof typeof ONBOARD;
 export const onboardLine = (key: OnboardLine, vars: Readonly<Record<string, string | number>> = {}): string =>
   fillParts(ONBOARD[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
 
+// The approval window's lead sentence, one per request kind (clearsign.ts sayOf), and its Details button. Drafts for the
+// owner's signature, held to the copy rule (test/sentences-copy.test.mjs). Every part is a field the wallet signs
+// (core/signfields.ts, siwcparams.ts), the asking site's host or the signing account's label: `{site}` a host,
+// `{account}` a label, `{amount}` "1.5 CSD" or "15 CAIRN", `{to}` an address shortened, `{n}` a count, `{name}` a .csd
+// name, `{ticker}` a token, `{give}` and `{want}` an amount or a name, `{score}` a number.
+export const APPROVE = {
+  CONNECT: "Let {site} see your address.",
+  SIGN_IN: "Sign in to {site} as {account}.",
+  SIGN_IN_ANY: "Sign in to {site}.",
+  SEND: "Send {amount} to {to}.",
+  SEND_MANY: "Send {amount} in total to {n} addresses.",
+  TOKEN_SEND_UNSCALED: "Send {ticker} tokens to {to}.",
+  NAME_RENEW: "Renew {name}.",
+  NAME_POINT: "Point {name} at {to}.",
+  NAME_POINT_SELF: "Point {name} at this account.",
+  NAME_UNPOINT: "Clear the address {name} points to.",
+  NAME_GIVE: "Give {name} to {to}.",
+  NAME_PROFILE: "Change the profile of {name}.",
+  NAME_PROFILE_CLEAR: "Clear the profile of {name}.",
+  NAME_COMMIT: "Start registering a name: step 1 of 3.",
+  NAME_RESERVE: "Reserve {name}: step 2 of 3 of its registration.",
+  NAME_CLAIM: "Claim {name}.",
+  NAME_FINISH: "Finish registering {name}: step 3 of 3.",
+  OFFER: "Offer {give} for {want}.",
+  BID: "Bid {give} for {want}.",
+  CANCEL_TICKER: "Cancel your open {ticker} offers.",
+  CANCEL_NAME: "Cancel your open offers for {name}.",
+  CANCEL_ALL: "Cancel all your open offers.",
+  DEPLOY: "Create the token {ticker}.",
+  MINT: "Mint {amount}.",
+  MINT_UNSCALED: "Mint {ticker} tokens.",
+  TOKEN_META: "Set the details of the token {ticker}.",
+  RESERVE_OFFER: "Reserve an offer so only you can buy it.",
+  BUY: "Buy from an offer for {amount}.",
+  BUY_TOKENS: "Buy from an offer, paid with your tokens.",
+  CANCEL_OFFER: "Cancel your offer.",
+  CANCEL_BID: "Cancel your bid.",
+  RATE: "Rate a proposal: score {score}.",
+  SEAL: "Seal a claim now and reveal it later.",
+  REVEAL: "Make a sealed claim public.",
+  POST: "Post a record for another app.",
+  POST_PAY: "Post a record for another app and pay {amount}.",
+  POST_UNREAD: "Post a CairnX record this wallet cannot read.",
+  POST_UNREAD_PAY: "Post a CairnX record this wallet cannot read, and pay {amount}.",
+  OTHER: "Sign a request this wallet cannot describe.",
+  DETAILS: "Details",
+} as const satisfies Record<string, string>;
+export type ApproveLine = keyof typeof APPROVE;
+/** An approval line with its parts filled; a caller showing it as markup passes parts it escaped. */
+export const approveLine = (key: ApproveLine, vars: Readonly<Record<string, string | number>> = {}): string =>
+  fillParts(APPROVE[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
+
 /** The send sheet's note when Max is refused: the height refusal's own line ([SIGN_HEIGHT]), else the engine's words
  *  after "Max is not available: ". */
 export function maxRefusedText(r: { code?: unknown; reason?: unknown; error?: unknown } | null | undefined): string {
