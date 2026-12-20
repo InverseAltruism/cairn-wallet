@@ -108,4 +108,14 @@ const keysOf = async () => (await ask("status")).result.accounts.map((a) => a.ad
   const g = field(); g.text.value = "legal winner thank year wave sausage worth useful legal winner thank zzz"; await g.go.click();
   check(`(6) honest: neither key nor words: said, nothing kept, the text stays (${f.line.textContent}; ${g.line.textContent})`, f.line.textContent === entryLine("NONE_LENGTH") && g.line.textContent === entryLine("NONE_WORDS", { list: "12" }) && f.text.value === "abc def" && f.got.length === 0 && JSON.stringify(await keysOf()) === JSON.stringify(before));
 }
+{
+  // (7) the question for the address names no candidate: one machine alone listing an address for the key (the only
+  // case the address is asked with a single candidate, enterkey.ts) must not hand the user the address to type.
+  const { enterSaid } = await import("../src/popup/enterfield.ts");
+  const liar = "0x" + "ab".repeat(20);
+  const one = enterSaid({ form: "key", entered: { ok: false, ask: "address", candidates: [liar], listRead: true } });
+  const none = enterSaid({ form: "key", entered: { ok: false, ask: "address", candidates: [], listRead: false } });
+  check(`(7) a single candidate one machine lists is not shown in the question (${one.text})`, one.text === entryLine("ASK_ADDRESS") && !one.text.toLowerCase().includes("abab") && one.ask === "address");
+  check(`(7) honest: with no candidate the same question (${none.text})`, none.text === entryLine("ASK_ADDRESS"));
+}
 done("enterfield");

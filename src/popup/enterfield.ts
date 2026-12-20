@@ -5,7 +5,6 @@
 // is for, another key the network names, an account never used) is answered here and sent again with the answer. The
 // text leaves the field as soon as the wallet has it. No screen of its own: the caller places the markup and wires it.
 import type { Wallet } from "../core/wallet.js";
-import { short } from "./clearsign.js";
 import { entryLine, lineOf, type EntryLine } from "./sentences.js";
 
 /** What the worker's `enter` answers. */
@@ -26,7 +25,9 @@ export function enterSaid(r: EnterAnswer): EnterSaid {
   if (r.form === "none") return { text: entryLine(Object.hasOwn(NONE, r.why) ? NONE[r.why]! : "NONE_LENGTH", { list: places(r.places ?? []) }), kept: false, ask: null };
   const e = r.entered;
   if (!e.ok) {
-    if (e.ask === "address") return { text: e.candidates.length === 1 ? entryLine("ASK_CANDIDATE", { addr: short(e.candidates[0]!) }) : entryLine("ASK_ADDRESS"), kept: false, ask: "address" };
+    // The address is asked only when no address two machines name stands for the key (enterkey.ts): a candidate one
+    // machine alone lists is not shown, so a lying server cannot hand the user the address to type.
+    if (e.ask === "address") return { text: entryLine("ASK_ADDRESS"), kept: false, ask: "address" };
     return { text: entryLine(e.ask === "otherKey" ? "ASK_OTHER_KEY" : "ASK_NEVER_USED"), kept: false, ask: e.ask };
   }
   switch (e.note) {

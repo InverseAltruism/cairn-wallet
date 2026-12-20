@@ -406,7 +406,6 @@ export const ENTRY = {
   KEY_OLD: "Added. This account was not upgraded, so this key moves its coins.",
   KEY_UPGRADED: "This account was upgraded, so this private key can't move coins any more. Enter the new private key or the 24 words.",
   ASK_ADDRESS: "Which account is this key for? Enter its address.",
-  ASK_CANDIDATE: "This key may be for {addr}. Enter the address it is for.",
   ASK_OTHER_KEY: "This account now uses another new key than the one you entered.",
   ASK_NEVER_USED: "This account has not been used before. Is the key complete?",
   NONE_EMPTY: "Enter words or a private key.",
