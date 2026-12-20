@@ -129,8 +129,10 @@ $("btn-earlier").addEventListener("click", async () => {
     input("earlier-pw").value = ""; earlierThere = false;
     const n = ((await call("status")).accounts ?? []).length, lost: string[] = brought.lost;
     const back = [line(brought.words !== null ? "EARLIER_WORDS" : "EARLIER_NEW_WORDS"), n === 1 ? line("BACK_ONE") : line("BACK_MANY", { n })];
-    // The copy names the accounts it cannot bring back once an upgrade recorded where each came from; before that, none.
-    back.push(lost.length ? line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }) : line("EARLIER_CANNOT"));
+    // The copy names the accounts it cannot bring back that an upgrade recorded where each came from; a key imported
+    // before the copy knew of words, or after the upgrade, it does not name: the general sentence stands beside the names.
+    if (lost.length) back.push(line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }));
+    back.push(line("EARLIER_CANNOT")); // MUTATE_CANNOT_WITH_NAMES
     msg(line("RESTORED"), "ok");
     await showFound(line("EARLIER_TITLE"), back, brought.words !== null ? "own" : "unfinished");
   } catch (e: any) { msg(e.message, "err"); }
