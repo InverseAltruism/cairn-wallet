@@ -14,6 +14,7 @@
 // account left where it is) -> 1, 4; MUTATE_FIRST_KEPT (the first account removed as any other) -> 4, 5; the unlock not
 // settling the open account (`open` without openListed) -> 4.
 // Run: npx tsx test/first-account-listing.test.mjs   (offline)
+import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { PHRASE } from "./helpers/signrig.mjs";
 import { deriveAccount, fromPriv } from "../src/core/account.ts";

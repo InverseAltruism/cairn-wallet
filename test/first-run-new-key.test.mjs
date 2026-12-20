@@ -13,6 +13,7 @@
 // Mutations (each red): MUTATE_FIRST_RUN_NEW (every key through the old path) -> 1, 2, 3; MUTATE_KEYS_FIRST (the vault
 // written alone, the second document after it) -> 4; MUTATE_FIRST_RUN_BOTH (128 characters through the old path) -> 6.
 // Run: npx tsx test/first-run-new-key.test.mjs   (offline)
+// routes the second host itself
 import { checker } from "./helpers/check.mjs";
 import { stub } from "./helpers/signrig.mjs";
 import { fromPriv } from "../src/core/account.ts";
