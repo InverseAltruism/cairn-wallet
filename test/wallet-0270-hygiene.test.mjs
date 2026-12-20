@@ -3,6 +3,7 @@
 // through the real module in approve-guards-dom.test.mjs and approve-repaint-dom.test.mjs.
 import { readFileSync } from "node:fs";
 import { scriptSource } from "../scripts/popup-ids.mjs";
+import { POPUP_READS } from "../src/popup-methods.ts";
 import { refuse } from "../src/core/refuse.ts";
 import { SPV_CHECKPOINTS } from "../src/core/namespv.ts";
 import { SPV_FLOOR } from "../src/core/spvanchors.ts";
@@ -22,7 +23,8 @@ const bg = src("src/background.ts");
 ok("await ready still sendResponse on init reject",
   /await ready/.test(bg) && /WALLET_UNAVAILABLE/.test(bg) && /failed to initialize/.test(bg));
 ok("openApprovalWindow is single-flight latched", /openingApproval/.test(bg) && /if \(openingApproval\) return openingApproval/.test(bg));
-ok("confirmName is popup-bridged and READ_ONLY", /\bconfirmName: \(c: PopupContext, name/.test(src("src/popup-methods.ts")) && /READ_ONLY_METHODS = new Set\(\[[^\]]*"confirmName"/.test(bg));
+ok("confirmName is popup-bridged and READ_ONLY", /\bconfirmName: \(c: PopupContext, name/.test(src("src/popup-methods.ts"))
+  && POPUP_READS.has("confirmName") && /\bREAD_ONLY_METHODS = POPUP_READS;/.test(bg));
 
 const popup = scriptSource("popup.ts");
 ok("popup has no Wallet value import", !/import\s*\{[^}]*\bWallet\b/.test(popup));
