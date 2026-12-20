@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../netprofile.mjs";
-import { lineOf, sentenceOf } from "../../src/popup/sentences.ts";
+import { entryLine, lineOf, sentenceOf } from "../../src/popup/sentences.ts";
 import { until } from "./session.mjs";
 
 /** A whole-number constant of the wallet, read from its one line `export const <name> = <n>;` in src/core/<file>. */
@@ -80,6 +80,14 @@ export async function importUnderAccounts(s, t, page, key, label) {
   await s.typeSecret(page, field[0], key);
   await page.fill("#imp-acct-label", label);
   await page.click(field[1]);
+  // The field asks first when the key's address was never paid or spent from (ASK_NEVER_USED), as the second miner's
+  // is: n2 mines only while the machines are apart. The walk answers as the user who checked the key: "Add it anyway".
+  const asked = () => page.evaluate(() => { const b = document.getElementById("imp-acct-anyway"); return b && !b.hidden ? document.getElementById("imp-acct-line").textContent.trim() : null; });
+  const first = await until(`the import of ${label}, or the field's question`, async () => ({ l: await accountsOf(s, page), ask: await asked() }), (v) => Boolean(v.ask) || (Array.isArray(v.l) && v.l.length === before.length + 1 && v.l.some((a) => a.label === label)), 60_000, 500);
+  if (first.ask) {
+    t.check(`${label}: the field asks whether the key of an address never used is complete`, first.ask === entryLine("ASK_NEVER_USED"), first.ask);
+    await page.click("#imp-acct-anyway");
+  }
   const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label), 60_000, 500);
   const added = after.find((a) => !before.some((b) => b.addr === a.addr));
   t.check(`${label} is in the account list under its label`, added?.label === label, added?.label);
