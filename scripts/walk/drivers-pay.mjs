@@ -504,17 +504,20 @@ export async function minFeeLocal(s, t) {
 // ---- the handbook I.08: sent, not in a block for long ----
 
 export async function notMinedLong(s, t) {
-  const w = s.world, out = { switches: [] };
+  // The payer is Account 5, whose coins are all payments (the miner's address gains a reward each block): its balance on
+  // screen is compared with the node's exactly. It is paid from the miner first when it holds less than half a CSD.
+  const w = s.world, out = { switches: [] }, payer = w.acct5, to = w.acct6;
+  out.start = await ready(s, t, payer);
   for (const m of ["primary", "clarvis"]) {
     const on = await flip(s, t, `still:${m}`, "on");
     out.switches.push(on.file);
   }
   const tip0 = [await s.tip("n1"), await s.tip("n2")];
-  const { page } = await popupOn(s, "a", w.miner);
+  const { page } = await popupOn(s, "a", payer);
   const before = await txidsNow(s, page), sent = [];
   // A payment, then another while the first waits (its change pending).
   for (const label of ["A", "B"]) {
-    const r = await s.send(page, w.acct5, SMALL), m = SENT.exec(r.line);
+    const r = await s.send(page, to, SMALL), m = SENT.exec(r.line);
     t.check(`payment ${label}: on its way`, Boolean(m), r.line);
     sent.push({ label, prefix: m[1] });
   }
@@ -542,23 +545,25 @@ export async function notMinedLong(s, t) {
   // A popup opened again, as a user comes back to it after the wait.
   out.beforeShots = await s.shot(page, "i08-restarted");
   await page.close();
-  const { page: back } = await popupOn(s, "a", w.miner);
-  const r = await s.send(back, w.acct5, SMALL), m = SENT.exec(r.line);
+  const { page: back } = await popupOn(s, "a", payer);
+  const r = await s.send(back, to, SMALL), m = SENT.exec(r.line);
   t.check("a payment after the restart: on its way", Boolean(m), r.line);
   const c = (await s.activity(back)).find((x) => x.txid?.startsWith(m[1]));
   t.check("a payment after the restart: Activity has its row", Boolean(c), m[1]);
   const ch = await s.mined(c.txid), ctx = await txOf(s, c.txid);
   t.check("a payment after the restart: mined on both machines", ch.n1 === ch.n2, ch);
   t.check("the payment after the restart spends no coin a mined payment spent", !ctx.inputs.some((i) => spent.includes(`${i.prev_txid}:${i.vout}`)), "inputs compared");
-  const n0 = await s.nodeBalance(w.miner), shown = await s.shownBalance(back), n1 = await s.nodeBalance(w.miner);
-  t.check("the balance shown is the node's (rounded to 4 places)", shown.amount >= Math.min(n0.confirmed, n1.confirmed) / 1e8 - 0.00005 && shown.amount <= Math.max(n0.confirmed, n1.confirmed) / 1e8 + 0.00005, { shown, node: [n0, n1] });
+  // The wallet's own balance answer beside the node's coins, so a difference names the coins it is made of.
+  const n0 = await s.nodeBalance(payer), shown = await s.shownBalance(back), mine = await s.ask(back, "balance", 0).catch((e) => ({ error: String(e?.message ?? e) }));
+  const coins = (await s.node("n1", `/utxos/${lc(payer)}?available=true`))?.utxos?.map((u) => `${u.txid}:${u.vout} ${u.value} c${u.confirmations}`) ?? [];
+  t.check("the balance shown is the node's (rounded to 4 places)", Math.abs(shown.amount - n0.confirmed / 1e8) <= 0.00005, { shown, node: n0, wallet: { confirmed: mine?.confirmed, utxos: mine?.utxos?.length }, coins });
   for (const x of sent) x.mined = await txOf(s, x.txid);
   out.after = { txid: c.txid, height: ch.n1, sameAsA: c.txid === sent[0].txid };
   out.shots = await s.shot(back, "i08-after");
   // Ten blocks past the submit (INCLUSION_NOTICE_BLOCKS), and two more for the popup's reconcile: a payment that is
   // still in no block says so on its row; a mined one carries no mark.
   await until("twelve blocks past the payments", () => s.tip("n1"), (tip) => tip >= tip0[0] + 12, 2_400_000, 15_000);
-  const { page: later } = await popupOn(s, "a", w.miner);
+  const { page: later } = await popupOn(s, "a", payer);
   await s.shownBalance(later);
   await later.waitForTimeout(5_000);
   const lateRows = await s.activity(later);
