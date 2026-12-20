@@ -31,7 +31,7 @@ function paint(id: "key-elsewhere" | "key-claimed" | "receive-elsewhere" | "keys
 
 /** What was not read, by status `keysProblem` (core/keycopies.ts KeysProblem), for the line's Details. */
 const NOT_READ: Record<KeysProblem, string> = {
-  unread: "a copy gave no answer when the wallet was unlocked; a restart of the browser may let it be read",
+  unread: "a copy gave no answer; a restart of the browser may let it be read",
   newer: "a copy was written by a later version of this wallet, which this one does not read",
   damaged: "no copy of it opens",
 };
