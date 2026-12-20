@@ -356,12 +356,12 @@ export class AccountVault {
   // write of it that fails is warned of and the wallet is made all the same: the copy after a refusing one still takes
   // the note, memory keeps it, and the next change writes the copies behind.
   // `secret`: the new key that came with the old one (a 128-character backup), in the second document before the vault
-  // names the wallet, to the copies that answer: a refused write leaves no wallet, and the next try makes it whole.
+  // names the wallet: made while one copy took it, so no wallet holds the old key without it, and none where no copy did.
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null, secret?: string) {
     const d = phrase && digestOf(phrase.words);
     const noted: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
     const keys: WalletKeys = secret === undefined ? noted : { ...noted, secrets: { [a.addr.toLowerCase()]: [secret] } };
-    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, secret !== undefined ? "answering" : phrase ? "note" : false); // MUTATE_NOTE_LATER
+    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, secret !== undefined ? "held" : phrase ? "note" : false); // MUTATE_NOTE_LATER, MUTATE_128_ANSWERING
   }
 
   /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document is
@@ -370,7 +370,8 @@ export class AccountVault {
    *  no answer is left out, as in any change, and a failure leaves no wallet, for a new wallet's first account, which its
    *  words make again; "note": as "answering", and a failure is warned of, for the note on the words, which the vault does
    *  not need; "held": as "note" while one copy took the document, and else no wallet, for a restore of 24 words, whose
-   *  open account the words make again but only that document holds. */
+   *  open account the words make again but only that document holds, and for the 128-character first run, whose new key
+   *  the user holds and only that document keeps. */
   private async storeFresh(password: string, next: Open, keysFirst: "every" | "answering" | "note" | "held" | false): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
@@ -381,7 +382,7 @@ export class AccountVault {
       catch (e) {
         if (keysFirst !== "note" && keysFirst !== "held") throw e;
         if (keysFirst === "held" && (await this.copies.stored(seal)) === null) throw e; // MUTATE_HELD_NOWHERE
-        console.warn("[wallet] where the words come from was not noted in every copy; the next change writes it:", e); // MUTATE_NOTE_DECLINES
+        console.warn("[wallet] the second document was not written to every copy; the next change writes it:", e); // MUTATE_NOTE_DECLINES
       }
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;

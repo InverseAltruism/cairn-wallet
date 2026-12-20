@@ -183,8 +183,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   alone, open, with no account in the vault, and "New account" a random key marked until [I saved it]; its second
   document is written, to every copy and read back, before the vault. A first run with 128 characters (an old key and
   its new secret) is one step too: the old key's account in the vault, the secret in the second document written before
-  it to the copies that answer, so a refused write or a stop leaves no wallet or the whole one
-  (test/keycopies-first128-worker.test.mjs (6)). "Create" (`create`) makes 24 words and, as the
+  it, in the mode of a restore of 24 words ("held"): made while one copy took the document, none where no copy did, and
+  a stop leaves no wallet or the whole one (test/keycopies-first128-worker.test.mjs (6)). "Create" (`create`) makes 24 words and, as the
   first account, their new-form address number 0 (`newkeys.ts` `newAccountOf`: csd-slh `KIND_NEW_ADDRESS`, generation
   0), its secret in `walletKeys` `secrets` and its `source` (the words' digest and the number); the vault holds the
   words' first account with an old key, marked `hidden`, and the second document is written before the vault to every
