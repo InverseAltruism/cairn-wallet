@@ -17,7 +17,8 @@ bookkeeping fields on the row.
   `minedAt`: the height the main host's "mined" names, else the main host's tip when it was first seen mined (0 until a
   main pass stamps it). A reorganisation may take it out until then. A
   watched payment is settled each pass by its change in the caller's coin set with no status read, else by one status
-  read a block. The watch ends on a reading at ten deep or more (its change in the main host's coin set, or a status
+  read a block of the main host (`chkTip`, test/inclusion-chain.test.mjs (10j)); while only another server answers it
+  is read at each refresh, at most `INCLUSION_READS_MAX` rows. The watch ends on a reading at ten deep or more (its change in the main host's coin set, or a status
   read that it is mined), not on the tip's advance alone, so a payment taken out while the popup was closed is read when
   the popup is next opened (test/inclusion-chain.test.mjs (10f)). Two readings of the main host
   at two tips that it is not mined (held in its pool, or unknown after a complete look), under the gates `gone` has

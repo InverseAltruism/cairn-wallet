@@ -21,7 +21,8 @@
 //   refresh until it lies ten deep and no request after. The watch ends on a reading: the early close on the stored
 //   height alone (a57f85e) fails (10f); paired, (10g) one status read at 15 deep closes it and none follows, and (9)'s
 //   change-less payment, seen mined at 9 deep, takes a second status read at 10 deep. (10i): two readings at one tip
-//   are one (inclusion.ts unminedStep's `<=` made `<` fails it).
+//   are one (inclusion.ts unminedStep's `<=` made `<` fails it). (10j): a watched payment whose change is in no coin
+//   list is read once a tip (MUTATE_WATCH_READ_EVERY_REFRESH: three reads a tip).
 //   PAIRED HONEST PATH: (9) an answered payment mined in the window shows no notice; (5) a mined txid clears the row; (6e) an input spent by a different mined tx,
 //   with our txid unknown at two tips, shows gone. Calls use the popup's shape: pendingMerge(<the utxos the
 //   balance fetch got>, via, <the host that answered it>), the main host here.
@@ -572,6 +573,26 @@ try {
     check(`(10i) two not-mined readings at one tip are one: still confirmed and watched (${JSON.stringify(e0)}, changed ${again})`, e0.confirmed === true && e0.minedAt === 1_001 && e0.unminedTip === 1_005 && again === false);
     unminedStep(e0, 1_006);
     check(`(10i) paired: a second reading at another tip takes confirmed off (${JSON.stringify(e0)})`, e0.confirmed === undefined && e0.minedAt === undefined);
+  }
+  {
+    // (10j) a watched payment whose change is in no coin list (a later payment spends it) is read once a tip, however
+    // often the popup refreshes
+    const coins = [mkCoin(661e8), mkCoin(662e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_001;
+    chain.mine(r.txid, r.inputs, [1e8, 662e8 - 1e8 - FEE]);
+    await refresh();
+    // its change spent by a payment still waiting (this model's coin set is every mined coin, the payee's too)
+    for (const v of [0, 1]) chain.held.add(`${r.txid.toLowerCase()}:${v}`);
+    const per = [];
+    for (const t of [1_002, 1_003]) { chain.tip = t; const n0 = chain.statusReads; for (let i = 0; i < 3; i++) await refresh(); per.push(chain.statusReads - n0); }
+    const e = await row(r.txid);
+    check(`(10j) its change in no coin list: one status read a tip over three refreshes each (${per.join(",")}), still confirmed and watched`, per.every((n) => n === 1) && e.confirmed === true && e.minedAt === 1_001);
   }
 } finally { globalThis.fetch = origFetch; }
 

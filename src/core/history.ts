@@ -464,6 +464,8 @@ export class TxHistory {
           const before = JSON.stringify(e);
           // A payment first seen mined is watched from here (minedStep); one watched already moves its depth.
           if (e.type === "send" && (!e.confirmed || isWatchedPayment(e))) minedStep(e, mainOk && st?.state === "mined" ? st.height : undefined, mainOk ? mainTip : null); // MUTATE_LATCH_AT_SIGHT
+          // a watched payment read at this main tip is read again at the next one, not at every refresh (chkOf)
+          if (isWatchedPayment(e) && st && mainOk) e.chkTip = mainTip; // MUTATE_WATCH_READ_EVERY_REFRESH
           delete e.maybe; delete e.recheck; delete e.stuck; delete e.stuckFrom; delete e.gone; delete e.goneTip; delete e.claimTip;
           if (e.type === "consolidate" || e.type === "send") e.confirmed = true;
           delete other[id];
