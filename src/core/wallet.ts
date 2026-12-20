@@ -37,7 +37,7 @@ import { USER_SERVER_KEY, checkServer, parseSaved, savedOf, type SavedServer, ty
 import { ForkRules, FORK_RULES_KEY, type Pair } from "./forkrules.js";
 import { KeyStates, KEY_STATES_KEY, KEY_STATES_LOCAL_KEY, type KeyState } from "./keystate.js";
 import { KeyRecordWatch, KEY_RECORDS_KEY } from "./keyrecordlist.js";
-import { Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type Click, type UpgradeRefusal } from "./upgrade.js";
+import { CHANGED, Upgrades, UPGRADES_KEY, UPGRADE_FEE, upgradeLeast, type Approval, type Click, type UpgradeRefusal } from "./upgrade.js";
 import { kindOf, netOfBinding, noSuchCase, type AccountKind, type NetView } from "./accountkind.js";
 import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type KnownWords, type OpensRow, type UpgradeRow } from "./upgradelist.js";
 import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
@@ -126,8 +126,6 @@ const shownOf = (x: unknown): Shown | null => {
   if (!c || typeof c !== "object" || typeof c.digest !== "string" || !whole(c.fee) || !whole(c.total) || !whole(c.at) || !Array.isArray(c.addrs) || !c.addrs.every((a) => typeof a === "string")) return null;
   return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at, ...(c.mine === true ? { mine: true as const } : {}) };
 };
-/** A click that names no account: what an unknown or forgotten click counts as, refused for every account. */
-const NO_CLICK: Click = { digest: "", fee: 0, addrs: [], total: 0 };
 
 /** What a list of coins holds, in base units. */
 const freeOf = (utxos: readonly { value?: unknown }[]): number => utxos.reduce((n, u) => n + (Number(u?.value) || 0), 0);
@@ -785,10 +783,10 @@ export class Wallet {
     if (!this.vault.accts) throw new Error("locked");
     const a = this.vault.accts.find((x) => x.addr.toLowerCase() === String(addr).toLowerCase()), sum = (d: string, l: string[], f: number) => this.feesOf(d, l, f).total;
     // An account removed since the page was drawn: a refusal the page reads as one, never as a record perhaps sent.
-    if (!a) return (await this.upgrades.clickRefusal(String(addr), NO_CLICK, sum))!; // MUTATE_REMOVED_THROWS
+    if (!a) return CHANGED(); // MUTATE_REMOVED_THROWS
     const ctx = this.captureSigner(a);
     const ok = await this.clickFor(String(click), ctx.addr.toLowerCase(), sum);
-    if (!ok) return (await this.upgrades.clickRefusal(ctx.addr, NO_CLICK, sum))!;
+    if (!ok) return CHANGED();
     if ("code" in ok) return ok;
     return this.upgrades.run({ addr: ctx.addr, spender: ctx.spender, histKey: ctx.histKey }, ok);
   }
