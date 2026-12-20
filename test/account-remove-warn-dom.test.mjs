@@ -4,6 +4,8 @@
 // Run: npx tsx test/account-remove-warn-dom.test.mjs   (offline)
 import { installFakeDom, installBridge, flush } from "./_fakedom.mjs";
 import { checker } from "./helpers/check.mjs";
+import { lineOf } from "../src/popup/sentences.ts";
+import { escapeHtml } from "../src/popup/clearsign.ts";
 
 const { check, done } = checker("account removal: the HD step says how to reach the coins again:");
 const { byId } = installFakeDom({ autoCreate: true });
@@ -33,7 +35,9 @@ let html = await removeStep(B);
 check("the HD remove step asks Remove this account? and shows how to reach the coins again", /Remove this account\?/.test(html) && html.includes(HD_LINE));
 await list().querySelectorAll("[data-cancel]")[0].click(); await flush();
 html = await removeStep(I);
-check("the imported remove step keeps its own warning and no HD line", /is <b>not<\/b> in your recovery phrase/.test(html) && !html.includes(HD_LINE));
+// The removal's line by kind (S1-B): an imported old key's, a new key's (sentences.ts REMOVE_KEY_OLD, REMOVE_KEY_NEW).
+const KEY_OLD = escapeHtml(lineOf("REMOVE_KEY_OLD")), KEY_NEW = escapeHtml(lineOf("REMOVE_KEY_NEW"));
+check("the imported remove step keeps its own warning and no HD line", html.includes(KEY_OLD) && !html.includes(HD_LINE));
 // Removal keeps unrevealed sealed claims, revealable only with the account in this wallet: the step counts them.
 check("the HD remove step names its 2 unrevealed sealed claims and how they come back", html.length > 0 && (await (async () => {
   await list().querySelectorAll("[data-cancel]")[0].click(); await flush();
@@ -42,7 +46,7 @@ check("the HD remove step names its 2 unrevealed sealed claims and how they come
 })()));
 await list().querySelectorAll("[data-cancel]")[0].click(); await flush();
 html = await removeStep(I);
-check("the imported remove step names its 1 unrevealed sealed claim beside its own warning", html.includes("1 sealed claim not yet revealed") && /is <b>not<\/b> in your recovery phrase/.test(html));
+check("the imported remove step names its 1 unrevealed sealed claim beside its own warning", html.includes("1 sealed claim not yet revealed") && html.includes(KEY_OLD));
 await list().querySelectorAll("[data-cancel]")[0].click(); await flush();
 html = await removeStep(A);
 check("a count that cannot be read says what is known, not a number", html.includes("could not count this account's sealed claims") && !/\d+ sealed claims? not yet revealed/.test(html));
@@ -52,7 +56,7 @@ check("honest path: an account with no unrevealed sealed claims shows no sealed-
 // an account of the phrase that also holds a private key for its new one: the phrase does not make that
 await list().querySelectorAll("[data-cancel]")[0].click(); await flush();
 html = await removeStep(N);
-check("an account holding a new private key asks for the password and says what is lost", /new private key may be <b>nowhere else<\/b>/.test(html) && /acct-remove-pw/.test(html) && !html.includes(HD_LINE));
+check("an account holding a new private key asks for the password and says what is lost", html.includes(KEY_NEW) && /acct-remove-pw/.test(html) && !html.includes(HD_LINE));
 const field = { value: "" }; list().querySelector = (sel) => (sel === `.acct-remove-pw[data-addr="${N}"]` ? field : null);
 const go = () => list().querySelectorAll("[data-confirm-remove]")[0].click();
 await go(); await flush();
