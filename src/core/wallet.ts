@@ -626,15 +626,17 @@ export class Wallet {
     const lineOf = (c: string | null | undefined) => (c ? this.newKeys.lineOf(a.addr, c) : Promise.resolve(null));
     const last = this.lastFound(a.addr);
     const [boundLine, sentLine, lastLine] = await Promise.all([lineOf(bound), lineOf(own?.commitment), lineOf(last)]);
+    // The key of a record kept confirmed, as the signer is given it (SpenderHost.minedKey): where it signs, it is shown in use.
+    const mine = own?.mined !== undefined ? own.commitment : undefined; // MUTATE_SHOWKEYS_NO_MINE
     const { kind, signWith } = kindOf({
-      old: a.privkey !== null, sources: true, net: this.keptNet(a.addr), own: own && { ...own, expired: false },
-      makes: (c) => (c === bound ? (boundLine ? "held" : false) : undefined),
+      old: a.privkey !== null, sources: true, net: this.keptNet(a.addr), own: own && { ...own, expired: false }, ...(mine ? { mine } : {}),
+      makes: (c) => (c === bound ? (boundLine ? "held" : false) : c === mine ? (sentLine ? "held" : false) : undefined),
     });
     const shown = (state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed", now: string | null) => ({ state, now });
     const waitingOr = (state: "old" | "unread") => (sentLine ? shown("waiting", sentLine) : shown(state, state === "unread" ? lastLine : null));
     let s: { state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed"; now: string | null };
     switch (kind.state) {
-      case "confirmed": case "upgrading": case "newOnly": s = signWith.by === "new" ? shown("inUse", boundLine) : waitingOr("unread"); break;
+      case "confirmed": case "upgrading": case "newOnly": s = signWith.by === "new" ? shown("inUse", signWith.commitment === bound ? boundLine : sentLine) : waitingOr("unread"); break;
       case "again": s = waitingOr("old"); break;
       case "unread": case "claimed": s = waitingOr("unread"); break;
       case "elsewhere": s = shown("elsewhere", null); break;

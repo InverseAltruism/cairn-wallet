@@ -964,8 +964,9 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   flag, read from no network) has no mark. An account whose key the network names (`keyrecordlist.ts` `ours`) is read
   afresh so that it can become confirmed. An account whose record the wallet sent and has not seen confirmed is removed
   only against the password (`Wallet.removeAccount`, `REMOVE_UPGRADING_REAUTH`). Reveal key (`popup-secrets.ts`) asks
-  `Wallet.showKeys`: an upgraded account's new line first, and its old key below it, named as old, until it is
-  confirmed and `keep` is gone; the line to keep it only while `keep` stands (not for an account upgraded elsewhere), and
+  `Wallet.showKeys`: an upgraded account's new line first, in use where the signer takes it (the key of a record kept
+  confirmed given as the signer's `minedKey` is), and its old key below it, named as old, until it is confirmed and
+  `keep` is gone; the line to keep it only while `keep` stands (not for an account upgraded elsewhere), and
   a Copy button of its own only beside a new key. The Accounts sheet (`popup-accounts.ts`): the removal step names
   what brings the account back (its new key once it has one, else its own private key); [Find accounts]
   (`Wallet.findAccounts`, followed by `searchState` while it runs); import through `enterfield.ts` (`Wallet.enter`:

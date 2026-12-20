@@ -165,7 +165,8 @@
   indexer) and read once more before the search says "Could not check everything".
 - An upgraded account whose record the wallet keeps confirmed, or whose record a restore's search proved in the wallet's
   own headers, signs with its new key against one server's other key or "no key" and when no server answers for its
-  key, with its old key here or not; two servers agreeing still decide.
+  key, with its old key here or not; two servers agreeing still decide. Reveal key then says its new key is in use, as
+  the account list says "Confirmed", not that the upgrade is on its way.
 - One machine alone, at whatever tip, no longer stops the payments of an upgraded account: a key two machines named
   stays the one the signer takes while reads that are not backed say otherwise, and the network decides. Where no two
   machines ever named it (an account found or entered while one machine said otherwise, a confirmation kept), an account
