@@ -17,7 +17,9 @@ bookkeeping fields on the row.
   `minedAt`: the height the main host's "mined" names, else the main host's tip when it was first seen mined (0 until a
   main pass stamps it). A reorganisation may take it out until then. A
   watched payment is settled each pass by its change in the caller's coin set with no status read, else by one status
-  read a block; once the main host's tip puts it ten deep the watch ends without a read. Two readings of the main host
+  read a block. The watch ends on a reading at ten deep or more (its change in the main host's coin set, or a status
+  read that it is mined), not on the tip's advance alone, so a payment taken out while the popup was closed is read when
+  the popup is next opened (test/inclusion-chain.test.mjs (10f)). Two readings of the main host
   at two tips that it is not mined (held in its pool, or unknown after a complete look), under the gates `gone` has
   (the main host's pass, heights allowed by `tiphigh.ts`), take `confirmed` off again (`unminedTip`, then
   `inclusion.ts` `unminedStep`), and from there the notice and `gone` apply as to any payment not mined; a "mined" in
@@ -42,8 +44,9 @@ bookkeeping fields on the row.
 
 An answered payment's status is read only from `INCLUSION_NOTICE_BLOCKS` past its `subTip`: before that a reading
 could raise nothing. Its change in the caller's coin set settles a mined one with no status read; a payment with no
-change costs one status read at the tenth block. Seen mined, it costs one tip read a refresh until it lies ten deep
-(and a status read a block while its change is not in the coin set), and no request from then on.
+change costs one status read at the tenth block, and one more at the next block when that reading found it under ten
+deep. Seen mined, it costs one tip read a refresh until a reading finds it ten deep (and a status read a block while its
+change is not in the coin set), and no request from then on.
 
 ## Cost per refresh
 
