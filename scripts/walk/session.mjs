@@ -151,6 +151,9 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
     },
     /** The full txids of the open account's Activity, newest first, read from each row's link. */
     async activity(page) {
+      // A sheet left open (a refused send keeps its form) is closed first, as a user closes it to reach the tab.
+      const sheet = await page.$("#layer > .sheet:not([hidden]) .panel-head .panel-back");
+      if (sheet) await sheet.click();
       await page.click("#btn-activity-t");
       await page.waitForSelector("#activity:not([hidden])", { timeout: 10_000 });
       await page.waitForFunction(() => document.getElementById("history-list")?.children.length > 0, null, { timeout: 30_000 });
