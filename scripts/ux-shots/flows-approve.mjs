@@ -21,12 +21,17 @@ function dapp(origin, method, params) {
 }
 const early = (p, ms = 800) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]);
 
-/** Opens the window over what is queued, takes its picture, and ends it with `end` ("reject" or "approve"). */
-async function shoot(walk, state, how, { end = "reject", full = false } = {}) {
+/** Opens the window over what is queued, takes its picture, and ends it with `end` ("reject" or "approve"); with
+ *  `details`, a second picture with Details open (`<state>-details`). */
+async function shoot(walk, state, how, { end = "reject", full = false, details = false } = {}) {
   const { page, ctx } = await walk.open("approve", { viewport: VIEW });
   await page.waitForSelector("#view-req:not([hidden]), #view-locked:not([hidden])", { timeout: 20_000 });
   await page.waitForFunction(() => document.getElementById("btn-approve")?.disabled === false || !document.getElementById("view-locked").hidden, null, { timeout: 20_000 }).catch(() => undefined);
   await walk.shot(page, "approve", state, how, { full, settle: 900 });
+  if (details) {
+    await page.click(".ap-more-btn");
+    await walk.shot(page, "approve", `${state}-details`, `${how}, with Details open`, { full, settle: 400 });
+  }
   if (end && !(await page.$("#view-locked:not([hidden])"))) {
     await page.click(end === "approve" ? "#btn-approve" : "#btn-reject");
     await page.waitForTimeout(end === "approve" ? 4000 : 600);
@@ -47,7 +52,7 @@ async function requests(walk) {
   await one(walk, "01-connect", "connect() from a page not connected before", D, "connect", {});
   await one(walk, "02-get-address", "getAddress() from a page not connected before", D, "getAddress", {});
   await one(walk, "03-request-permissions", "requestPermissions()", D, "requestPermissions", {});
-  await one(walk, "04-signin-csd", "signInWithCsd() from the Cairn site", O, "signinWithCsd", { nonce: "n0nce7f3a9c21e5b84d10", statement: "Sign in to Cairn", expirationSecs: 600, uri: `${O}/trade` });
+  await one(walk, "04-signin-csd", "signInWithCsd() from the Cairn site", O, "signinWithCsd", { nonce: "n0nce7f3a9c21e5b84d10", statement: "Sign in to Cairn", expirationSecs: 600, uri: `${O}/trade` }, { details: true });
   await one(walk, "05-signin-csd-mismatch", "signInWithCsd() naming another domain than the page's", D, "signinWithCsd", { nonce: "abc123def456", domain: "cairn-substrate.com" });
   await one(walk, "06-signin-first-party", "signIn(), the first-party sign-in, from the Cairn site", O, "signin", {});
   await one(walk, "07-send-first-time", "send() to an address never paid", D, "send", { to: RCPT, amount: 150_000_000, fee: 1_000_000 });
@@ -56,16 +61,18 @@ async function requests(walk) {
   await one(walk, "10-send-short", "send() of more than the balance", D, "send", { to: RCPT, amount: 900_000_000, fee: 1_000_000 });
   await via("send", RCPT, 10_000_000);
   await one(walk, "11-send-lookalike", "send() to an address that looks like one paid before", D, "send", { to: LOOK, amount: 150_000_000, fee: 1_000_000 });
-  await one(walk, "12-propose-token-transfer", "propose(): a CAIRN transfer", O, "propose", prop(cx.buildTransfer({ ticker: "CAIRN", amount: "1500000000", to: RCPT })));
+  await one(walk, "12-propose-token-transfer", "propose(): a CAIRN transfer", O, "propose", prop(cx.buildTransfer({ ticker: "CAIRN", amount: "1500000000", to: RCPT })), { details: true });
   await one(walk, "13-propose-raw", "propose(): a record of a domain the wallet does not read", D, "propose", { domain: "csd:apps", payloadHash: "0x" + "77".repeat(32), uri: `${D}/p/42`, fee: 25_000_000, expiresEpoch: 4_100 });
   await one(walk, "14-propose-outputs", "propose() that pays two addresses", D, "propose", { domain: "csd:apps", payloadHash: "0x" + "77".repeat(32), uri: `${D}/p/42`, fee: 25_000_000, expiresEpoch: 4_100, outputs: [{ to: RCPT, value: 100_000_000 }, { to: R2, value: 200_000_000 }] });
   await one(walk, "15-name-renew", "propose(): a name's renewal, paid to the treasury", O, "propose", prop(cx.buildNameRenew({ name: "quay" }), { outputs: [{ to: T, value: 1_500_000_000 }] }));
   await one(walk, "16-name-set-lookalike", "propose(): a name pointed at a look-alike of a paid address", O, "propose", prop(cx.buildNameSet({ name: "quay", addr: LOOK })));
+  const me = String((await via("status")).addr);
+  await one(walk, "16b-name-set-primary", "propose(): a name pointed at this account (the site's set-primary)", O, "propose", prop(cx.buildNameSet({ name: "quay", addr: me })));
   await one(walk, "17-name-profile", "propose(): a name's profile", O, "propose", prop(cx.buildNameProfile({ name: "quay", profile: { bio: "builder", url: "https://example.org", wallet: RCPT } })));
   await one(walk, "18-offer", "propose(): an offer of a name for CSD", O, "propose", prop(v.offer({ give: { name: "quay" }, want: { value: "500000000", payto: R2 } })));
   await one(walk, "19-attest-reservation", "attest(): a reservation of the legacy kind", O, "attest", { proposalId: "0x" + "ef".repeat(32), score: 50, confidence: 0, fee: 1_000_000 });
   await one(walk, "20-attest-token-fill", "attest(): a token-priced fill", O, "attest", { proposalId: PID, score: 100, confidence: cx.CONF_TOKEN_FILL, fee: 5_000_000 });
-  await one(walk, "21-fill", "fillOffer(): a CSD fill whose listing the resolver does not serve", O, "fillOffer", { proposalId: PID, outputs: [{ to: RCPT, value: 250_000_000 }, { to: T, value: 3_750_000 }], fee: 5_000_000, score: 100, confidence: 100 });
+  await one(walk, "21-fill", "fillOffer(): a CSD fill whose listing the resolver does not serve", O, "fillOffer", { proposalId: PID, outputs: [{ to: RCPT, value: 250_000_000 }, { to: T, value: 3_750_000 }], fee: 5_000_000, score: 100, confidence: 100 }, { details: true });
   const sealed = await one(walk, "22-seal", "sealClaim(): approved, so the next request can reveal it", O, "sealClaim", { domain: "csd:sealed", claim: "ETH > $4000 by Friday", fee: 25_000_000 }, { end: "approve" });
   const txid = sealed?.result?.txid ?? sealed?.result?.commitTxid ?? null;
   if (txid) await one(walk, "23-reveal", "revealClaim() of the claim sealed before", O, "revealClaim", txid);

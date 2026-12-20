@@ -130,8 +130,9 @@ const densityOf = () => {
 };
 // The paints that must come out roomy (they fit the window whole with every mount at its tallest) and compact, at this
 // size, which takes the largest frame seen; FULL_HEIGHT below repeats the common requests in the whole 716 px.
-const ROOMY = new Set(["connect", "signin", "signin-mismatch", "seal", "propose-raw", "offer-cancel"]);
-const COMPACT = new Set(["send-3-worst", "send-short-long-origin", "fill-unconfirmed", "queue", "name-nfinalize-underpaid", "name-ncommit"]);
+// A registration's first step paints roomy since its commit hash sits behind Details, closed on every paint.
+const ROOMY = new Set(["connect", "signin", "signin-mismatch", "seal", "propose-raw", "offer-cancel", "name-ncommit"]);
+const COMPACT = new Set(["send-3-worst", "send-short-long-origin", "fill-unconfirmed", "queue", "name-nfinalize-underpaid"]);
 // a send to n recipients, each sent 0.1 CSD
 const many = (n) => sendTo(Array.from({ length: n }, (_, i) => ["0x" + (0x41 + i).toString(16).repeat(20), 10_000_000]));
 
@@ -157,6 +158,7 @@ export async function cases({ t, browser, themes, table }) {
       t.check(`${name}: each warning row has its tier, danger for a look-alike, caution for a first send (${r.tiers.map((x) => x.tier).join(",") || "none"})`, r.tiers.every((x) => x.ok));
       t.check(`${name}: the line under the buttons matches the latch and what is below the fold ("${r.cue.text}", ${r.cue.hiddenRcpt} recipient rows hidden) and covers nothing`, r.cue.text === cueText(r.cue) && r.cue.clear);
       t.check(`${name}: no <br> in the request is hidden (${r.hiddenBr}) and the text breaks at every one (${r.lost.join("; ") || "all kept"})`, r.hiddenBr === 0 && r.lost.length === 0);
+      t.check(`${name}: Details is closed and holds no warning, figure or recipient once every mount has filled (${r.details.present ? `holds: ${r.details.inBox.join(", ") || "none"}` : "no Details"})`, !r.details.present || (r.details.closed && r.details.inBox.length === 0));
       const fx = await windowFixed(page);
       t.check(`${name}: the window itself does not scroll (document ${fx.doc.h} of ${fx.doc.inner} px; origin and Approve at ${fx.before.join(",")} then ${fx.after.join(",")})`, fx.ok);
       const d = await page.evaluate(densityOf);
@@ -438,6 +440,43 @@ export async function newRequest({ t, browser, themes, table }) {
       t.check(`${tag}: the request body enters over 320 ms from transparent (${at.duration} ms, fades ${at.fades})`, at.duration === 320 && at.fades);
       t.check(`${tag}: ${reducedMotion === "reduce" ? "a crossfade, no movement" : "it rises as it enters"} (moves ${at.moves})`, at.moves === (reducedMotion !== "reduce"));
       t.check(`${tag}: once armed the line says Approve is ready ("${after}")`, after === STATE.ready);
+      t.check(`${tag}: no page error (${errors.join(" | ") || "none"})`, errors.length === 0);
+    } finally {
+      await ctx.close();
+    }
+  }
+}
+
+export async function detailsToggle({ t, browser, themes }) {
+  // Details opens on a click and closes on the next, with its button saying which; the buttons and the request area do
+  // not move, Approve stays as it was, and the line under the buttons follows what is now below the fold. Every new
+  // paint draws it closed again. RED-FIRST: drop approve.ts's click listener on #req and the open checks fail; let it
+  // toggle the box without aria-expanded and the button-state checks fail.
+  console.log("details:");
+  for (const theme of themes) for (const [name, queue, extra] of CASES.filter(([n]) => n === "token-send" || n === "fill-csd" || n === "signin")) {
+    const tag = `${theme} details, ${name}`;
+    const { page, ctx, errors } = await openWalletPage(browser, "approve", { ...base, pending: queue, ...extra }, { viewport: { width: WIDTH, height: INNER_H }, colorScheme: theme });
+    try {
+      await page.waitForSelector("#view-req:not([hidden])", { timeout: 10_000 });
+      await settle(page);
+      const state = () => page.evaluate(() => {
+        const box = document.getElementById("ap-details"), btn = document.querySelector(".ap-more-btn");
+        const rows = [...(box?.querySelectorAll(".kv > div") ?? [])];
+        return { open: !!box && !box.hidden, expanded: btn?.getAttribute("aria-expanded"), shownRows: rows.filter((r) => r.getClientRects().length > 0).length, rows: rows.length,
+          approve: !document.getElementById("btn-approve").disabled, line: document.getElementById("ap-state").textContent };
+      });
+      const before = { s: await state(), at: await buttonsAt(page) };
+      await page.click(".ap-more-btn");
+      await page.waitForTimeout(250);
+      const opened = { s: await state(), at: await buttonsAt(page), r: await page.evaluate(measure, [[], queue[0].origin]) };
+      await page.click(".ap-more-btn");
+      await page.waitForTimeout(250);
+      const closed = await state();
+      t.check(`${tag}: closed after the paint (${JSON.stringify(before.s)})`, !before.s.open && before.s.expanded === "false" && before.s.shownRows === 0 && before.s.rows > 0);
+      t.check(`${tag}: a click opens it, every row shown, the button says so (${opened.s.shownRows} of ${opened.s.rows} rows, aria-expanded ${opened.s.expanded})`, opened.s.open && opened.s.expanded === "true" && opened.s.shownRows === opened.s.rows);
+      t.check(`${tag}: the buttons and the request area stay put and Approve is as it was (${before.at} / ${opened.at}, ${opened.s.approve})`, opened.at.join() === before.at.join() && opened.s.approve === before.s.approve);
+      t.check(`${tag}: open, the line under the buttons follows the fold ("${opened.r.cue.text}")`, opened.r.cue.text === cueText(opened.r.cue));
+      t.check(`${tag}: a second click closes it (${JSON.stringify(closed)})`, !closed.open && closed.expanded === "false" && closed.shownRows === 0);
       t.check(`${tag}: no page error (${errors.join(" | ") || "none"})`, errors.length === 0);
     } finally {
       await ctx.close();

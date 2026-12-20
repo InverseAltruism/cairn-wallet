@@ -128,7 +128,15 @@ export function measure([expect, origin]) {
     const want = /address-poisoning/.test(c.textContent) ? "danger" : "caution";
     return { tier, ok: tier === want };
   });
-  return { below, cue, late, marked, missing, tiers, lowest: lowest && { what: lowest.what, gap: Math.round(fold - lowest.bottom) }, scrollTop: reqEl.scrollTop, hiddenBr, lost };
+  // Details (clearsign.ts details): drawn closed, and nothing with weight inside it, the mounts filled after the paint
+  // included (a warning, a refusal span, a figure, the cost, the lead sentence, a money or recipient row)
+  const detailsBox = document.getElementById("ap-details");
+  const WEIGHTY = ".check, .err, .ap-amt, .ap-say, #cost, #send-warn, #token-sim, #fill-view, #reveal-preview, #nfin-note, #profile-drop";
+  const inBox = !detailsBox ? [] : [...reqEl.querySelectorAll(`${WEIGHTY}, .kv > div`)]
+    .filter((el) => detailsBox.contains(el) && (!el.matches(".kv > div") || WEIGHT_ROWS.has(el.querySelector("dt")?.textContent ?? "")))
+    .map((el) => (el.id ? `#${el.id}` : el.matches(".kv > div") ? `row ${el.querySelector("dt")?.textContent}` : `.${el.classList[0]}`));
+  const details = { present: !!detailsBox, closed: !!detailsBox && detailsBox.hidden && !shown(detailsBox), inBox };
+  return { below, cue, late, marked, missing, tiers, lowest: lowest && { what: lowest.what, gap: Math.round(fold - lowest.bottom) }, scrollTop: reqEl.scrollTop, hiddenBr, lost, details };
 }
 
 // Wait until Reject is armed, every mount the request carries is painted (the listing, the token quote, the reveal

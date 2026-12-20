@@ -991,7 +991,13 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   (test/approve-paint-throw-requeue-dom.test.mjs).
 - `clearsign.ts`: pure formatters, among them `groupedAddr`, the one address-in-groups-of-four display both pages
   use, lookalike detection and the nfinalize approve gate: it re-fetches the reservation and runs
-  `finalizeWinnerCheck` before allowing a fee-burning finalize.
+  `finalizeWinnerCheck` before allowing a fee-burning finalize. `describe()` leads each request with one plain sentence
+  (`sayOf`, its words in `sentences.ts` `APPROVE`) built from the fields the wallet signs, the asking site's host and
+  the signing account, then the figures and the cost block, then the warnings; the request's kind as the protocol
+  names it and its technical rows (ids, hashes, domains, epochs, a sign-in message's lines) sit behind a Details button
+  that every paint draws closed. A technical row that carries a warning (an expiry already past, a truncated field)
+  stays in view; no check row, mount or money row is ever behind the button (test/approve-details.test.mjs, and in
+  Chrome test/approve-layout-chrome.test.mjs).
 - `qr/`: the QR code (third-party `qrcodegen.ts` and the drawing).
 - The identity avatar is cairn-ui's `avatar.js`, vendored with the theme files and the logos in
   `src/vendor/cairn-ui/` (`PROVENANCE.json`, checked by `scripts/check-ui-vendor.mjs`).

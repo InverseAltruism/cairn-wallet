@@ -130,7 +130,8 @@ measurements the approval window's layout tests share (`measure`, `settle`, the 
 `test/helpers/approve-measure.mjs`. The layout checks run in two files over the sections of
 `test/helpers/approve-layout.mjs`, so that each stays well under the per-file cap: `approve-layout-chrome` (the light
 theme, the whole window, row marks, many recipients) and `approve-layout-dark-chrome` (the dark theme, and the line
-under the buttons as a request scrolls, grows or is replaced). `headerstore-kill-chrome` launches its own Chromium (`PLAYWRIGHT_CHROMIUM` or
+under the buttons as a request scrolls, grows or is replaced); both check that Details is closed and holds nothing with
+weight once every mount has filled, and that it opens and closes without moving the buttons. `headerstore-kill-chrome` launches its own Chromium (`PLAYWRIGHT_CHROMIUM` or
 playwright-core's) on a temporary persistent profile, with the DevTools port the OS picks, so it can send SIGKILL to
 that one PID mid-write and relaunch on the same profile.
 

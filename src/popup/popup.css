@@ -905,15 +905,29 @@
   /* the previous request's held outcome above the next one (approve.ts `carried`), in the colours of the line under the buttons */
   .ap-body > .req.prior.ok { color: var(--ui-up); }
   .ap-body > .req.prior.err { color: var(--ui-down); }
-  /* describe(): the title, the amount, label and value rows, check rows, the cost rows */
+  /* describe(): the lead sentence, the amount, label and value rows, check rows, the cost rows, Details */
   .ap-body > .req:not(.dim) { display: flex; flex-direction: column; gap: var(--ui-space-2); color: var(--ui-ink); }
-  .ap-title { color: var(--ui-muted); font-size: var(--ui-text-xs); line-height: var(--ui-leading-body); }
+  /* the request's kind as the protocol names it, first in Details (clearsign.ts details) */
+  .ap-title { padding-bottom: var(--ui-space-1); color: var(--ui-ink-2); font-size: var(--ui-text-xs); font-weight: 500; line-height: var(--ui-leading-body); }
   .ap-title code { color: var(--ui-ink); }
   .ap-amt {
     font-size: var(--ui-text-stat); font-weight: 600; letter-spacing: var(--ui-track-heading); line-height: var(--ui-leading-tight);
     font-variant-numeric: tabular-nums;
   }
   .ap-amt .dim { font-size: var(--ui-text-sm); letter-spacing: 0; }
+  /* the lead sentence (clearsign.ts sayHtml): what the request asks, in the wallet's words, from the signed fields */
+  .ap-say {
+    margin: 0; color: var(--ui-ink); font-size: var(--ui-text-subhead); font-weight: 600;
+    letter-spacing: var(--ui-track-snug); line-height: var(--ui-leading-snug);
+  }
+  /* the cost block's figures read before their labels */
+  #cost .kv dd { font-weight: 500; color: var(--ui-ink); }
+  /* Details (clearsign.ts details): the technical rows behind a quiet button, closed on every paint (approve.ts) */
+  .ap-more-btn { gap: var(--ui-space-1); }
+  .ap-more-btn svg.i { width: 14px; height: 14px; }
+  .ap-more-btn[aria-expanded="true"] { color: var(--ui-ink); }
+  .ap-more-btn[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+  .ap-details { margin-top: var(--ui-space-1); }
   .ap-lede { color: var(--ui-ink-2); }
   .ap-note { margin-top: var(--ui-space-1); color: var(--ui-muted); font-size: var(--ui-text-caption); }
   .page-approve .kv { margin: 0; display: flex; flex-direction: column; border-top: 1px solid var(--ui-line); }
@@ -993,6 +1007,7 @@
   #app[data-density="roomy"] .ap-body { padding: var(--ui-space-4); line-height: var(--ui-leading-body); }
   #app[data-density="roomy"] .ap-body > * + * { margin-top: var(--ui-space-3); }
   #app[data-density="roomy"] .ap-body > .req:not(.dim) { gap: var(--ui-space-3); }
+  #app[data-density="roomy"] .ap-say { font-size: var(--ui-text-lg); }
   #app[data-density="roomy"] .ap-amt { font-size: var(--ui-text-3xl); font-weight: 500; letter-spacing: var(--ap-amt-track); line-height: 1; }
   #app[data-density="roomy"] .kv > div { padding: var(--ap-row-pad) 0; font-size: var(--ap-row-text); line-height: var(--ui-leading-body); }
   #app[data-density="roomy"] .kv dd code { font-size: var(--ap-small-text); }
@@ -1004,6 +1019,7 @@
   #app[data-density="roomy"] .ap-box { padding: var(--ui-space-2) var(--ui-space-3); }
   @media (prefers-reduced-motion: no-preference) {
     .page-approve section:not([hidden]) { animation: fade var(--ui-dur-2) var(--ui-ease) both; }
+    .ap-more-btn svg.i { transition: transform var(--ui-dur-2) var(--ui-ease); }
   }
   @keyframes fade { from { opacity: 0; } }
 }
