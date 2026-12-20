@@ -153,9 +153,9 @@ $("btn-earlier").addEventListener("click", firstRun(async () => {
 // words whose search is not finished, and none when there are none. Once one ends, the page goes on with every other set
 // of words whose search is not finished, and says what they found together.
 let polling: ReturnType<typeof setTimeout> | undefined, shown: string | null = null, reached = 0;
-/** What this page's searches found together, the words it has searched, and why the first that could not check
- *  everything stopped. */
-const page = { found: new Set<string>(), searched: new Set<string>(), why: null as SearchState["why"] };
+/** What this page's searches found together, the words it has searched, why the first that could not check everything
+ *  stopped, the sets whose search failed, and those [Try again] has still to search. */
+const page = { found: new Set<string>(), searched: new Set<string>(), why: null as SearchState["why"], failed: [] as string[], again: [] as string[] };
 /** The setup's parts, or the page after a restore; the mark stays over both. */
 function setupParts(on: boolean): void {
   for (const c of $("view-setup").children) if (c instanceof HTMLElement) c.hidden = c.id === "found" ? on : !on || (c.id === "earlier" && !earlierThere);
@@ -165,7 +165,7 @@ async function showFound(title: string, back: readonly string[], words: "own" | 
   text("found-title", title);
   $("found-back").replaceChildren(...back.map((t) => Object.assign(document.createElement("p"), { textContent: t })));
   $("found-again").replaceChildren(); $("found-unfinished").hidden = true; $("found-enter").hidden = true; $("btn-found-further").hidden = true;
-  Object.assign(page, { found: new Set<string>(), searched: new Set<string>(), why: null });
+  Object.assign(page, { found: new Set<string>(), searched: new Set<string>(), why: null, failed: [], again: [] });
   const st = await call("searchState"), digest: string | undefined = words === "own" ? undefined : st.unfinished[0];
   const search = st.now !== null || words === "own" || digest !== undefined; // MUTATE_NO_UNFINISHED
   for (const id of ["found-line", "found-not-from", "btn-found-enter"]) $(id).hidden = !search;
@@ -194,7 +194,8 @@ async function follow(): Promise<void> {
   for (const a of s.found) page.found.add(a);
   if (!s.running) {
     page.why ??= s.why;
-    const next = unfinished.find((d) => !page.searched.has(d));
+    if (s.why !== null && !page.failed.includes(s.digest)) page.failed.push(s.digest);
+    const next = [...page.again, ...unfinished].find((d) => !page.searched.has(d));
     if (next !== undefined && !$("found").hidden) { page.searched.add(next); await call("findAccounts", next); return follow(); } // MUTATE_PAGE_ONE_SET
   }
   text("found-line", searchLine(s));
@@ -205,7 +206,14 @@ async function follow(): Promise<void> {
   if (s.running && !$("found").hidden) polling = setTimeout(() => void follow().catch((e: unknown) => text("found-line", String((e as Error)?.message ?? e))), 1_000);
 }
 $("btn-found-again").addEventListener("click", async () => {
-  try { $("found-unfinished").hidden = true; Object.assign(page, { searched: new Set<string>(), why: null }); await call("findAccounts", shown); await follow(); } catch (e: any) { msg(e.message, "err"); }
+  // Every set whose search failed on this page goes again, the first now and the others as each one ends; the wallet's own
+  // words carry no unfinished mark, so they would not come back by that list.
+  try {
+    $("found-unfinished").hidden = true;
+    const again = page.failed.length ? page.failed : shown === null ? [] : [shown]; // MUTATE_AGAIN_LAST_ONLY
+    Object.assign(page, { searched: new Set<string>(), why: null, failed: [], again: again.slice(1) });
+    await call("findAccounts", again[0] ?? shown); await follow();
+  } catch (e: any) { msg(e.message, "err"); }
 });
 $("btn-found-further").addEventListener("click", async () => {
   try { $("btn-found-further").hidden = true; await call("findAccounts", shown, reached); await follow(); } catch (e: any) { msg(e.message, "err"); }

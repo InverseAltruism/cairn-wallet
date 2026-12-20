@@ -1,0 +1,52 @@
+// [Try again] on the page after [Bring it back], in the popup in Chrome on the real worker (helpers/popupworld.mjs;
+// popup-onboarding.ts follow): a wallet made by Create, its words confirmed, 12 other words entered; brought back while no
+// server answers about the addresses of its own words, so their search fails and the 12 words' ends complete after it.
+// The page says it could not check everything; once the servers answer, [Try again] searches the wallet's own words
+// again, and only then does the page read complete.
+// Mutation (red): popup-onboarding.ts MUTATE_AGAIN_LAST_ONLY ([Try again] repeats the set searched last) -> 1.
+// Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
+import { checker } from "./helpers/check.mjs";
+import { launchOrSkip } from "./helpers/walletpage.mjs";
+import { network, opened } from "./helpers/popupworld.mjs";
+import { fakeIdbFactory } from "./helpers/fakeidb.mjs";
+import { KeyCopies } from "../src/core/keycopies.ts";
+import { strictStore } from "../src/core/strictstore.ts";
+import { memoryStore } from "../src/core/storage.ts";
+import { Wallet } from "../src/core/wallet.ts";
+import { deriveAccount, seedOf } from "../src/core/account.ts";
+import { newAccountOf } from "../src/core/newkeys.ts";
+import { digestOf } from "../src/core/walletkeys.ts";
+
+const browser = await launchOrSkip();
+if (!browser) process.exit(0);
+const { check, done } = checker("[Try again] after a bring-back, through the real worker:");
+const H = 168_000, K = 165_000, TIP = H + 20, PW = "pw-earlier-again-1";
+const P12 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+const net = network({ TIP, K, H });
+const visible = (page, id) => page.evaluate((i) => { const e = document.getElementById(i); return !!e && !e.closest("[hidden]"); }, id);
+
+try {
+  const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
+  const { mnemonic: own } = await first.create(PW), up = await first.upgradeWords(); await first.checkWords(up.digest, own);
+  await first.enter(P12); first.searches.stop(); await first.searches.settled();
+  const silent = new Set(), seed = seedOf(own);
+  for (let i = 0; i < 60; i++) { silent.add(deriveAccount(own, i).addr.toLowerCase()); silent.add(newAccountOf(seed, i).addr.toLowerCase()); }
+  seed.fill(0);
+  net.reset({ refuse: (u) => silent.has(u.pathname.split("/").at(-1).toLowerCase()) });
+  const t = await opened(browser, { TIP, K, H, strict }), asked = [], find = t.w.findAccounts.bind(t.w);
+  t.w.findAccounts = (...a) => { asked.push(a[0] ?? null); return find(...a); };
+  await t.page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+  await t.page.fill("#earlier-pw", PW); await t.page.click("#btn-earlier");
+  await t.page.waitForSelector("#found-unfinished:not([hidden])", { timeout: 60_000 }).catch(() => undefined);
+  const failed = await visible(t.page, "found-unfinished"), n = asked.length;
+  net.refuse = () => false;
+  await t.page.click("#btn-found-again");
+  await t.page.waitForFunction(() => document.getElementById("found-unfinished").hidden && /Found|No account/.test(document.getElementById("found-line")?.textContent ?? ""), null, { timeout: 60_000 }).catch(() => undefined);
+  await t.page.waitForTimeout(1_500);
+  const again = asked.slice(n), d = digestOf(own);
+  check(`(1) [Try again] after the wallet's own words' search failed and another set's ended: theirs is searched again (${again.map((x) => (x === d ? "own" : "other")).join(", ")}), and the page reads complete only then (${failed}, ${!(await visible(t.page, "found-unfinished"))})`,
+    failed && again.includes(d) && !(await visible(t.page, "found-unfinished")) && (await t.via("searchState")).unfinished.length === 0);
+  await t.ctx.close();
+} catch (e) { check(`the case ran to its end (${String(e?.message ?? e).split("\n")[0]})`, false); }
+finally { await browser.close(); }
+done("earlier-again-chrome");

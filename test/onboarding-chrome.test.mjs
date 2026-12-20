@@ -19,7 +19,8 @@
 //       words too before [Continue]. A wallet of 0.3.7 carried over and not upgraded, whose copy a change wrote: new
 //       words, its own account not back, and the page says the copy held no recovery phrase and that the phrase restores
 //       those accounts (SKIP without the v0.3.7 tag), also where the copy was written by the upgrade's words step and
-//       holds only those unconfirmed words; honest: a copy that holds words has no such line. Honest: a profile
+//       holds only those unconfirmed words; honest: a copy that holds words has no such line. ([Try again] after the
+//       wallet's own words' search failed: earlier-again-chrome.test.mjs.) Honest: a profile
 //       with no such copy shows no line.
 //   (6) after "Create": the sentence on a post-quantum key from the start, the key's own note and its new private key
 //       (96 characters, @, the address), the tick box for the words, and who asks
