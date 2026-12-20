@@ -87,6 +87,8 @@
 - The upgrade's end says "Perhaps sent", with the line to keep the old words, when a record may have left (no server
   took it, or no answer came); "Nothing was upgraded" only when none can have. A record a server holds already reads
   as sent.
+- Merge coins refused for the servers' own price offers "Review with this fee", as Send does: the merge sheet again at
+  the fee they ask, which Confirm then signs.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

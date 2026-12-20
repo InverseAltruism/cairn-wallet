@@ -140,6 +140,8 @@ export const HELD_BUTTONS = LAPSE_BUTTONS;
 export const UNCHECKED_BUTTONS = { confirm: "Send anyway", back: "Wait" } as const;
 /** [Q5]'s button: the second click that reveals a seal the wallet could not check (the popup's list, the approval window). */
 export const REVEAL_ANYWAY = "Reveal anyway";
+/** [R4_ASKED]'s button, after a send or a merge every server refused for its price: the review again at that fee. */
+export const ASKED_BUTTON = "Review with this fee";
 /** [A16]'s button, shown from D12's 10 s while the check runs and the name service has answered. */
 export const SKIP_CHECK = "Send without check";
 /** [X14], the server field, and the buttons of the server lines in Settings. */
