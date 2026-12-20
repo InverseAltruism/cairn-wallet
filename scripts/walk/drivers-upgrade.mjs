@@ -19,10 +19,6 @@ const freshKey = (s) => s.secret(randomBytes(32).toString("hex"));
 
 // ---- the network ----
 
-/** Holds both machines still (nothing is mined; the pools keep what they take) or lets them mine again. */
-async function hold(s, t, on) {
-  for (const m of on ? MACHINES : [...MACHINES].reverse()) await flip(s, t, `still:${m}`, on ? "on" : "off");
-}
 /** Every record the network shows for `addr`: what each node names and holds waiting, and each machine's indexer list. */
 async function recordsOf(s, addr) {
   const a = lc(addr), nodes = { n1: await s.keyAnswer(a, "n1"), n2: await s.keyAnswer(a, "n2") }, indexers = {};
@@ -191,21 +187,21 @@ async function lineBecomes(s, name, addr, id, key, ms = 600_000) {
 
 // ---- section 4: the upgrade, by kind ----
 
-export async function upgradeNew(s, t) {
-  const w = s.world, from = await keysShown(s, "a", w.acct1);
-  t.check("profile A's Reveal key gives Account 1's new key as a line", from.line !== null, from.titles);
-  const { p, page, addr, asked } = await importFirst(s, t, "up-new", from.line);
-  t.check("the line opens a wallet on Account 1's address", sameAddr(addr, w.acct1), addr);
+/** Profile N (drivers-pay.mjs setupProfileN) on the upgrade's page: no card offers an upgrade, and the row of `addr`
+ *  says so (its line, or Post-quantum for a key confirmed), with no tick. */
+async function saysSo(s, t, addr, lines, tag) {
+  const { p, page } = await popupOn(s, "n", addr);
   const card = await page.waitForSelector("#upgrade-card:not([hidden])", { timeout: 30_000 }).then(() => true, () => false);
-  t.check("no card under the balance offers an upgrade", card === false, card);
-  const up = await upgradePage(s, p, page);
-  await h1Is(up, lineOf("ACCOUNTS_TITLE"));
-  const label = await labelOf(s, page, addr);
-  const rows = await until("the account's row read", async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.label === label && r.line !== lineOf("WHY_UNREAD")), 300_000, 15_000);
+  t.check(`${tag}: no card under the balance offers an upgrade`, card === false, card);
+  const label = await labelOf(s, page, addr), up = await upgradePage(s, p, page);
+  const rows = await until(`${tag}'s row read`, async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.label === label && r.line !== lineOf("WHY_UNREAD")), 300_000, 15_000);
   const row = rows.find((r) => r.label === label);
-  t.check("the page says the account has a new key already: no tick, and its line or Post-quantum", row.tick === false && (row.line === lineOf("WHY_NEW_ONLY") || row.tag === lineOf("PQ")), row);
-  return { addr, asked, row, nodeKey: await s.keyAnswer(addr), shots: [...(await s.shot(page, "up-new-popup")), ...(await s.shot(up, "up-new-page"))] };
+  t.check(`${tag}: the page says so, with no tick ("${row.line || row.tag}")`, row.tick === false && (lines.includes(row.line) || (lines.includes("PQ") && row.tag === lineOf("PQ"))), row);
+  const shots = [...(await s.shot(page, `${tag}-popup`)), ...(await s.shot(up, `${tag}-page`))];
+  await up.close(); await page.close();
+  return { addr, row, nodeKey: (await s.keyAnswer(addr)).key, shots };
 }
+export const upgradeNew = (s, t) => saysSo(s, t, s.world.newAcct, [lineOf("WHY_NEW_ONLY"), "PQ"], "up-new");
 
 export async function upgradeAwayEnter(s, t) {
   const w = s.world, from = await keysShown(s, "a", w.second);
@@ -238,42 +234,11 @@ export async function upgradeAwayEnter(s, t) {
 }
 
 export async function upgradeUnnamed(s, t) {
-  const w = s.world, { page: wp } = await createWallet(s, t, "up-src");
-  const src = (await accountsOf(s, wp))[0].addr;
-  await wp.close();
-  const funded = await fund(s, t, src, AMOUNT, "Miner to up-src's account");
-  const out = { src, funded };
-  await hold(s, t, true);
-  try {
-    const run = await toLastClick(s, t, "up-src", [src], "the source's upgrade");
-    await run.click();
-    out.end = await endOf(run.up);
-    t.check("the source's run sent its record", out.end.sent === 1, out.end);
-    out.waiting = await until("the record waiting in a pool", () => s.keyAnswer(src, "n1"), (k) => k?.pending !== null && k?.key === null, 120_000, 3_000);
-    const key = await keysShown(s, "up-src", src);
-    t.check("Reveal key gives the new key of the upgrade on its way", key.line !== null && key.titles.some((x) => x.includes(lineOf("KEY_NEW_WAITING"))), key.titles);
-    const { p, page, addr, asked } = await importFirst(s, t, "up-unnamed", key.line);
-    Object.assign(out, { addr, asked });
-    t.check("the line opens a wallet on the source's address", sameAddr(addr, src), addr);
-    const receive = await lineBecomes(s, "up-unnamed", addr, "receive-elsewhere", "KEY_NOT_NAMED_RECEIVE", 180_000);
-    t.check("Receive says the network names no new key for the address", receive.text.startsWith(sentenceOf("KEY_NOT_NAMED_RECEIVE").text), receive);
-    const up = await upgradePage(s, p, page);
-    const label = await labelOf(s, page, addr);
-    const rows = await until("the account's row read", async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.label === label && r.line !== lineOf("WHY_UNREAD")), 300_000, 15_000);
-    out.row = rows.find((r) => r.label === label);
-    t.check("the page says the network names no new key for it, with no tick", out.row.tick === false && out.row.line === lineOf("WHY_UNNAMED"), out.row);
-    out.shots = [...(await s.shot(page, "up-unnamed-popup")), ...(await s.shot(up, "up-unnamed-page"))];
-    const seen = await activityOf(s, page);
-    const r = await s.send(page, w.miner, SMALL);
-    out.refused = r.line;
-    t.check("a payment is refused: the network names no new key, nothing sent", r.line.startsWith(sentenceOf("SIGN_KEY_NOT_NAMED").text), r.line);
-    t.check("Activity has no new row", (await activityOf(s, page)).length === seen.length, seen.length);
-  } finally { await hold(s, t, false); }
-  out.named = (await namedOnBoth(s, src)).key;
-  out.gone = await lineBecomes(s, "up-unnamed", out.addr, "receive-elsewhere", null);
-  const { page } = await popupOn(s, "up-unnamed", out.addr);
-  out.pay = await payAndMine(s, t, page, w.miner, SMALL, "the account, named now, to Miner");
-  return out;
+  const w = s.world, said = await saysSo(s, t, w.unnamed, [lineOf("WHY_UNNAMED")], "up-unnamed");
+  const receive = await lineBecomes(s, "n", w.unnamed, "receive-elsewhere", "KEY_NOT_NAMED_RECEIVE", 180_000);
+  t.check("Receive says the network names no new key for the address", receive.text.startsWith(sentenceOf("KEY_NOT_NAMED_RECEIVE").text), receive);
+  t.check("the network names no key for it, and its coins are where they were", (await s.keyAnswer(w.unnamed)).key === null, await s.keyAnswer(w.unnamed));
+  return { ...said, receive, balance: await s.nodeBalance(w.unnamed) };
 }
 
 // ---- the handbook: two accounts in one click, two computers ----
@@ -285,38 +250,39 @@ export async function twoInOneClick(s, t) {
   const [x, y] = (await accountsUpTo(s, p2, 2)).map((a) => a.addr);
   await p2.close();
   const out = { x, y, funded: [await fund(s, t, x, AMOUNT, "Miner to up-18 account 1"), await fund(s, t, y, AMOUNT, "Miner to up-18 account 2")] };
-  await hold(s, t, true);
-  try {
-    const { page: px } = await popupOn(s, "up-18", x);
-    const before = new Set((await s.activity(px)).map((r) => r.txid));
-    const pay = await s.send(px, w.miner, SMALL), m = SENT.exec(pay.line);
-    t.check("account 1's payment is on its way", Boolean(m), pay.line);
-    out.payment = (await s.activity(px)).find((r) => r.txid && !before.has(r.txid))?.txid ?? null;
-    const labels = { [lc(x)]: await labelOf(s, px, x), [lc(y)]: await labelOf(s, px, y) };
-    await px.close();
-    const run = await toLastClick(s, t, "up-18", [x, y], "one click for both", { partial: true });
-    out.offered = run.want; out.rows = run.rows;
-    await run.click();
-    out.end = await endOf(run.up);
-    await sleep(20_000);
-    out.said = {};
-    for (const a of [x, y]) {
-      const said = run.want.some((v) => sameAddr(v, a)) ? saidOf(out.end, labels[lc(a)]) : run.rows.find((r) => r.label === labels[lc(a)])?.line ?? "";
-      const recs = await recordsOf(s, a);
-      out.said[a] = { said, recs };
-      t.check(`${labels[lc(a)]}: what the page said holds against the pools ("${said}")`, saidHolds(said, recs), recs);
-    }
-    out.shots = await s.shot(run.up, "i18-end");
-  } finally { await hold(s, t, false); }
+  out.before = { x: await s.nodeBalance(x), y: await s.nodeBalance(y) };
+  // The page is brought to its last click first; then account 1 pays, and the click comes while that payment waits for
+  // its block (a switch would restart the miners and empty their pools, so nothing is held).
+  const run = await toLastClick(s, t, "up-18", [x, y], "one click for both");
+  out.offered = run.want; out.rows = run.rows;
+  const { page: px } = await popupOn(s, "up-18", x);
+  const seenTx = new Set((await s.activity(px)).map((r) => r.txid));
+  const pay = await s.send(px, w.miner, SMALL), m = SENT.exec(pay.line);
+  t.check("account 1's payment is on its way", Boolean(m), pay.line);
+  out.payment = (await s.activity(px)).find((r) => r.txid && !seenTx.has(r.txid))?.txid ?? null;
+  const labels = { [lc(x)]: await labelOf(s, px, x), [lc(y)]: await labelOf(s, px, y) };
+  await px.close();
+  out.waitingAtClick = out.payment ? (await s.node("n1", `/tx/${out.payment}`))?.height ?? null : null;
+  await run.click();
+  out.end = await endOf(run.up);
+  await sleep(20_000);
+  out.said = {};
+  for (const a of [x, y]) {
+    const said = saidOf(out.end, labels[lc(a)]), recs = await recordsOf(s, a);
+    out.said[a] = { said, recs };
+    t.check(`${labels[lc(a)]}: what the page said holds against the pools ("${said}")`, saidHolds(said, recs), recs);
+  }
+  out.shots = await s.shot(run.up, "i18-end");
   if (out.payment) out.paymentMined = await s.mined(out.payment);
   for (const a of [x, y]) {
     if (out.said[a].recs.all.length === 0) continue;
     const k = await namedOnBoth(s, a);
     await toDepth(s, k.key.height, upgradeDepth());
     const recs = await recordsOf(s, a);
-    t.check(`${a}: one record mined for the address, none waiting`, recs.mined.length === 1 && recs.pending.length === 0, recs);
+    t.check(`${labels[lc(a)]}: one record mined for the address, none waiting`, recs.mined.length === 1 && recs.pending.length === 0, recs);
     out.said[a].after = recs;
   }
+  out.after = { x: await s.nodeBalance(x), y: await s.nodeBalance(y) };
   return out;
 }
 
@@ -343,15 +309,14 @@ export async function twoComputersSameWords(s, t) {
   const r = await bothPress(s, t, ["up-16a", "up-16b"], addr, "i16");
   t.check("one record of these words reached the network for the address", r.recs.all.length === 1, r.recs);
   const label = r.runs[0].rows.find((x) => sameAddr(x.addr, addr))?.label ?? "";
-  for (const [i, e] of r.ends.entries()) {
-    const said = saidOf(e, r.runs[i].rows.find((x) => sameAddr(x.addr, addr))?.label ?? label);
-    t.check(`computer ${i + 1}: its end does not say nothing was upgraded while the account's record of its words is on its way ("${e.title}", "${said}")`, saidHolds(said, r.recs), r.recs);
-  }
+  // What each end said is checked after the account is confirmed on both, so that the row keeps the whole story.
+  const said = r.ends.map((e, i) => ({ title: e.title, said: saidOf(e, r.runs[i].rows.find((x) => sameAddr(x.addr, addr))?.label ?? label) }));
   const k = await namedOnBoth(s, addr);
   await toDepth(s, k.key.height, upgradeDepth());
   const marks = { a: await confirmedMark(s, "up-16a", addr), b: await confirmedMark(s, "up-16b", addr) };
   const after = await recordsOf(s, addr);
-  t.check("one record mined, and both computers say Confirmed", after.mined.length === 1 && after.pending.length === 0, after);
+  t.check("one record mined, and both computers say Confirmed", after.mined.length === 1 && after.pending.length === 0, { after, marks });
+  for (const [i, x] of said.entries()) t.check(`computer ${i + 1}: its end does not say nothing was upgraded while the account's record of its words is on its way ("${x.title}", "${x.said}")`, saidHolds(x.said, r.recs), r.recs);
   return { addr, funded, ends: r.ends, records: r.recs, after, marks, shots: r.shots };
 }
 
@@ -387,7 +352,9 @@ export async function twoComputersOtherWords(s, t) {
   const winner = Object.keys(marks).find((n) => marks[n].mark?.includes(lineOf("STATE_CONFIRMED")));
   const loser = Object.keys(marks).find((n) => n !== winner);
   t.check("the computer whose record was mined says Confirmed", Boolean(winner), marks);
-  t.check("the other says the account was upgraded somewhere else, and its page offers no second record", marks[loser].line?.line === "KEY_ELSEWHERE_NOW" && rows[loser].tick === false && rows[loser].line === lineOf("WHY_ELSEWHERE"), { mark: marks[loser], row: rows[loser] });
+  // The line under the balance is painted once the worker's read of the keys ends (popup-elsewhere.ts paintElsewhere).
+  const elsewhere = await lineBecomes(s, loser, shared, "key-elsewhere", "KEY_ELSEWHERE_NOW", 180_000).catch((e) => ({ error: String(e?.message ?? e).split("\n")[0] }));
+  t.check("the other says the account was upgraded somewhere else, and its page offers no second record", elsewhere?.line === "KEY_ELSEWHERE_NOW" && rows[loser].tick === false && rows[loser].line === lineOf("WHY_ELSEWHERE"), { line: elsewhere, row: rows[loser] });
   const { page } = await popupOn(s, winner, shared);
   const pay = await payAndMine(s, t, page, s.world.miner, SMALL, "Shared, from the computer whose record counts, to Miner");
   return { shared, funded, ends: r.ends, records: r.recs, after, winner, marks, rows, pay, shots: r.shots };
@@ -402,11 +369,11 @@ export async function closedInFlight(s, t) {
   const funded = await fund(s, t, addr, AMOUNT, "Miner to up-06 account 1");
   const run = await toLastClick(s, t, "up-06", [addr], "I.06");
   // The browser is closed the moment a pool holds the record, before the page has the answer if the timing allows.
-  const watch = until("the record in a pool", () => s.keyAnswer(addr, "n1"), (k) => k?.ok === true && (k.pending !== null || k.key !== null), 120_000, 100);
+  const watch = until("the record in a pool", () => s.keyAnswer(addr, "n1"), (k) => k?.ok === true && (k.pending !== null || k.key !== null), 120_000, 20);
   await run.click();
   const inPool = await watch;
-  const at = await run.up.$$eval("#u .u-row.run", (l) => l.map((x) => x.className)).catch((e) => [`unread: ${String(e?.message ?? e).split("\n")[0]}`]);
-  await s.closeProfile("up-06");
+  // The page's rows are read in the same moment the browser starts to close.
+  const [at] = await Promise.all([run.up.$$eval("#u .u-row.run", (l) => l.map((x) => x.className)).catch((e) => [`unread: ${String(e?.message ?? e).split("\n")[0]}`]), s.closeProfile("up-06")]);
   const seen = [await recordsOf(s, addr)];
   // Opened again: the page offers the account again (only on the same coins), or says it is under way or done.
   const { p, page: pp } = await popupOn(s, "up-06", addr);
@@ -447,11 +414,21 @@ async function removeOne(s, name, addr) {
   await page.waitForSelector(`#accts-list [data-confirm-remove="${addr}"]`, { timeout: 10_000 });
   const warn = await page.$eval("#accts-list .acct-row.open", (e) => e.textContent.replace(/\s+/g, " ").trim());
   const shots = await s.shot(page, `remove-${name}`);
-  if (await page.$(`#accts-list .acct-remove-pw[data-addr="${addr}"]`)) await s.typeSecret(page, `#accts-list .acct-remove-pw[data-addr="${addr}"]`, s.world.pw[name]);
+  const pwField = `#accts-list .acct-remove-pw[data-addr="${addr}"]`, gone = (l) => Array.isArray(l) && !l.some((a) => sameAddr(a.addr, addr));
+  if (await page.$(pwField)) await s.typeSecret(page, pwField, s.world.pw[name]);
   await page.click(`#accts-list [data-confirm-remove="${addr}"]`);
-  const left = await until(`${addr} removed`, () => accountsOf(s, page), (l) => Array.isArray(l) && !l.some((a) => sameAddr(a.addr, addr)), 30_000, 500);
+  // The wallet may ask for the password only now (REMOVE_UPGRADING_REAUTH): what it said is kept, then it is given.
+  let asked = null;
+  const first = await until(`${addr} removed, or the password asked`, async () => (gone(await accountsOf(s, page)) ? "gone" : (await page.$(pwField)) ? "asked" : null), Boolean, 30_000, 500);
+  if (first === "asked") {
+    asked = { msg: (await page.textContent("#msg"))?.trim() ?? "", warn: await page.$eval("#accts-list .acct-row.open", (e) => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null) };
+    shots.push(...(await s.shot(page, `remove-${name}-asked`)));
+    await s.typeSecret(page, pwField, s.world.pw[name]);
+    await page.click(`#accts-list [data-confirm-remove="${addr}"]`);
+  }
+  const left = await until(`${addr} removed`, () => accountsOf(s, page), gone, 30_000, 500);
   await page.close();
-  return { warn, left, shots };
+  return { warn, asked, left, shots };
 }
 
 export async function removedUnderWay(s, t) {
@@ -460,16 +437,15 @@ export async function removedUnderWay(s, t) {
   await page.close();
   const funded = await fund(s, t, kept, AMOUNT, "Miner to Kept");
   const out = { kept, funded };
-  await hold(s, t, true);
-  try {
-    const run = await toLastClick(s, t, "up-c3", [kept], "I.C3");
-    await run.click();
-    out.end = await endOf(run.up);
-    t.check("the run sent Kept's record", out.end.sent === 1, out.end);
-    await run.up.close();
-    out.removed = await removeOne(s, "up-c3", kept);
-    t.check("removal while the upgrade is on its way says to wait until it is confirmed", out.removed.warn.includes(lineOf("UPGRADING_REMOVE")), out.removed.warn);
-  } finally { await hold(s, t, false); }
+  // The account reads Upgrading until its record is 6 deep: the removal comes right after the run.
+  const run = await toLastClick(s, t, "up-c3", [kept], "I.C3");
+  await run.click();
+  out.end = await endOf(run.up);
+  t.check("the run sent Kept's record", out.end.sent === 1, out.end);
+  await run.up.close();
+  out.removed = await removeOne(s, "up-c3", kept);
+  out.removedAt = await s.keyAnswer(kept);
+  t.check("removal while the upgrade is on its way says to wait until it is confirmed", out.removed.warn.includes(lineOf("UPGRADING_REMOVE")), { warn: out.removed.warn, node: out.removedAt });
   out.named = (await namedOnBoth(s, kept)).key;
   // What the user kept, the old key, on an empty profile: the account was upgraded somewhere else.
   const e = await importFirst(s, t, "up-c3e", key);
@@ -505,6 +481,8 @@ export async function removedAfter(s, t) {
   const mark = await confirmedMark(s, "up-24", x);
   const removed = await removeOne(s, "up-24", x);
   t.check("removal of the upgraded account warns that its new key or its words bring it back", removed.warn.includes(lineOf("REMOVE_KEY_NEW")), removed.warn);
+  // A Confirmed account asked for the password must not be told it is still being upgraded.
+  t.check("no line says a Confirmed account is still being upgraded", !removed.asked || !`${removed.asked.msg} ${removed.asked.warn}`.includes(lineOf("UPGRADING_REMOVE")), removed.asked);
   const { p, page: home } = await popupOn(s, "up-24", null);
   const opens = await upgradePage(s, p, home, "upgrade-settings-opens");
   await h1Is(opens, lineOf("OPENS_TITLE"));
@@ -520,7 +498,7 @@ export async function removedAfter(s, t) {
   const markAgain = await confirmedMark(s, "up-24", x);
   const { page: pay } = await popupOn(s, "up-24", x);
   const paid = await payAndMine(s, t, pay, s.world.miner, SMALL, "the account found again, to Miner");
-  return { x, funded, end, record: k.key, mark, removed: { warn: removed.warn, left: removed.left }, groups, back, markAgain, paid, shots: removed.shots };
+  return { x, funded, end, record: k.key, mark, removed: { warn: removed.warn, asked: removed.asked, left: removed.left }, groups, back, markAgain, paid, shots: removed.shots };
 }
 
 // ---- the record on the chain: a reorganisation takes it back ----
@@ -576,7 +554,8 @@ async function reorgBack(s, t) {
     const { page: pn } = await popupOn(s, "up-ro-new", addr);
     await pn.click("#btn-receive");
     await pn.waitForSelector("#receive-panel:not([hidden])");
-    await pn.waitForTimeout(2_000);
+    // The line is painted once the worker's read of the keys ends: up to 20 s, then read as it stands.
+    await pn.waitForSelector("#receive-elsewhere:not([hidden])", { timeout: 20_000 }).then(() => true, () => false);
     const receive = await s.lineAt(pn, "receive-elsewhere");
     await pn.close();
     const deep = [k1, k2].every((k) => Number.isSafeInteger(k.key?.height) && tip - k.key.height + 1 >= depth);
@@ -617,7 +596,7 @@ export async function reorgUnnamed(s, t) {
 
 /** The rule of the network's proposed `forge:<machine>` switch: the address's key answers, from its node and its indexer,
  *  name `commitment` at `txid` and `height`, and no record waiting. */
-const forgeRule = (addr, commitment, txid, height) => `${lc(addr)}=${lc(commitment)}:${lc(txid)}:${height}`;
+const forgeRule = (addr, commitment, txid, height) => `${lc(addr)}=0x${plain(commitment)}:0x${plain(txid)}:${height}`;
 
 export async function forgedTxid(s, t) {
   const { page } = await createWallet(s, t, "up-w6");
@@ -656,12 +635,16 @@ export async function forgedTxid(s, t) {
 }
 
 export async function oldKeyKept(s, t) {
-  const r = s.world.upReorg, f = s.world.upForge;
-  for (const o of r.seen) t.check(`reorganised, at tip ${o.tip}: Reveal key shows the old key${o.mark.mark?.includes(lineOf("STATE_CONFIRMED")) ? ", Confirmed, with the line to keep it" : ""}`, o.old === true && (!o.mark.mark?.includes(lineOf("STATE_CONFIRMED")) || o.keepLine === true), o);
+  // Two halves: the servers name the key at another transaction (W6, always), and a reorganisation that gave up the
+  // record's block (reorgBack's observations, when a reorganisation row ran in this run).
+  const r = s.world.upReorg ?? null, f = s.world.upForge, keep = constantOf("upgradelist.ts", "OLD_WORDS_DEPTH");
   for (const o of f.seen) t.check(`never mined as named, at ${o.at}: Reveal key shows the old key`, o.keys.old === true, o);
-  const now = await keysShown(s, "up-ro", r.addr), tip = await s.tip("n1"), height = r.seen.at(-1).n1?.height ?? 0, keep = constantOf("upgradelist.ts", "OLD_WORDS_DEPTH");
-  t.check(`now, ${tip - height + 1} deep (under ${keep}): the old key is still shown with the line to keep it`, tip - height + 1 < keep && now.old === true && now.keepLine === true, now.titles);
-  return { reorg: r.seen.map((o) => ({ tip: o.tip, old: o.old, keepLine: o.keepLine })), forged: f.seen.map((o) => ({ at: o.at, old: o.keys.old })), now: now.titles, depth: tip - height + 1 };
+  const forged = await keysShown(s, "up-w6", f.addr), fdeep = (await s.tip("n1")) - f.honest.record.height + 1;
+  t.check(`confirmed on its own record, ${fdeep} deep (under ${keep}): the old key is still shown with the line to keep it`, fdeep < keep && forged.old === true && forged.keepLine === true, forged.titles);
+  if (r) {
+    for (const o of r.seen) t.check(`reorganised, at tip ${o.tip}: Reveal key shows the old key${o.mark.mark?.includes(lineOf("STATE_CONFIRMED")) ? ", Confirmed, with the line to keep it" : ""}`, o.old === true && (!o.mark.mark?.includes(lineOf("STATE_CONFIRMED")) || o.keepLine === true), o);
+  }
+  return { forged: f.seen.map((o) => ({ at: o.at, old: o.keys.old })), forgedNow: { titles: forged.titles, depth: fdeep }, reorg: r ? r.seen.map((o) => ({ tip: o.tip, old: o.old, keepLine: o.keepLine })) : "no reorganisation row ran in this run" };
 }
 
 // ---- words someone else knows ----

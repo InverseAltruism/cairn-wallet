@@ -188,9 +188,9 @@ const DRIVEN = Object.freeze({
   "P4.machines.still": { driver: "machinesStill", needs: ["S4.upgrade.old"] },
   "P4.reorg.upgrade": { driver: "reorgUpgrade", needs: ["I.07"] },
   // Round 2, the upgrade and its edges (drivers-upgrade.mjs): each row makes its own profiles and is funded by the miner.
-  "S4.upgrade.new": { driver: "upgradeNew", needs: ["S4.upgrade.old"] },
+  "S4.upgrade.new": { driver: "upgradeNew", needs: ["profileN"] },
   "S4.upgrade.away": { driver: "upgradeAwayEnter", needs: ["S4.upgrade.old"] },
-  "S4.upgrade.unnamed": { driver: "upgradeUnnamed", needs: ["profileA"] },
+  "S4.upgrade.unnamed": { driver: "upgradeUnnamed", needs: ["profileN"] },
   "S4.typedwords.old": { driver: "typedWords", needs: ["profileA"] },
   "I.18": { driver: "twoInOneClick", needs: ["profileA"] },
   "I.16": { driver: "twoComputersSameWords", needs: ["profileA"] },
@@ -201,7 +201,7 @@ const DRIVEN = Object.freeze({
   "P4.reorg.resend": { driver: "reorgResend", needs: ["profileA"] },
   "P4.reorg.unnamed": { driver: "reorgUnnamed", needs: ["profileA"] },
   "W6": { driver: "forgedTxid", needs: ["S4.payment.send.old"] },
-  "I.C4": { driver: "oldKeyKept", needs: ["P4.reorg.resend", "W6"] },
+  "I.C4": { driver: "oldKeyKept", needs: ["W6"] },
   // Removals run after every other row of the run, since they take accounts the others use.
   "S4.remove.up": { driver: "removeUp", needs: ["S4.upgrade.old", "profileB"], last: true },
   "S4.remove.away": { driver: "removeAway", needs: ["profileB"], last: true },

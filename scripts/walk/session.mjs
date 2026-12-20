@@ -217,13 +217,15 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
 /** Screenshots of `page` into `dir`, one per theme (the page's system theme emulated), every field of SECRET_SELECTORS
  *  masked; returns each file (relative to `base`) and the theme the page took, or "did not follow". */
 export async function maskedShots(page, dir, name, base = dir) {
+  // The upgrade's page fades a new step in (upgrade.ts `data-enter`, 1.6 s): a picture waits for it, up to 3 s.
+  const settled = await page.waitForFunction(() => !document.querySelector("[data-enter]"), null, { timeout: 3_000 }).then(() => true, () => false);
   const files = [];
   for (const colorScheme of THEMES) {
     await page.emulateMedia({ colorScheme });
     const theme = await page.waitForFunction((t) => document.documentElement.dataset.theme === t, colorScheme, { timeout: 5_000 }).then(() => colorScheme, () => "did not follow");
     const file = join(dir, `${name}-${colorScheme}.png`.replace(/[^\w.-]/g, "_"));
     await page.screenshot({ path: file, fullPage: true, mask: SECRET_SELECTORS.map((x) => page.locator(x)), maskColor: MASK_COLOR });
-    files.push({ file: file.slice(base.length + 1), theme });
+    files.push({ file: file.slice(base.length + 1), theme, ...(settled ? {} : { settled }) });
   }
   await page.emulateMedia({ colorScheme: null });
   return files;

@@ -105,7 +105,8 @@ export async function setupProfileN(s, t) {
   const first = await accountsOf(s, page);
   t.check("the first run with the new key alone opens a wallet on Account 1's address", first.length === 1 && sameAddr(first[0].addr, w.acct1), first);
   const unnamed = `0x${randomBytes(20).toString("hex")}`;
-  const added = await importUnderAccounts(s, t, page, s.secret(`${randomBytes(48).toString("hex")}@${unnamed}`), "Unnamed");
+  // An address no coin has reached: the field asks whether the key is complete, and it is.
+  const added = await importUnderAccounts(s, t, page, s.secret(`${randomBytes(48).toString("hex")}@${unnamed}`), "Unnamed", { anyway: true });
   t.check("the new key is kept for the address the network names no key for", sameAddr(added, unnamed), added);
   t.check("the network names no key for it", (await s.keyAnswer(unnamed)).key === null, await s.keyAnswer(unnamed));
   await s.switchTo(a, w.miner);

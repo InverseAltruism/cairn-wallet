@@ -123,7 +123,8 @@ export async function fund(s, t, to, amount = AMOUNT, what = `Miner to ${to}`) {
  *  check may also count the walk's own browser as a client it did not start. */
 export async function flip(s, t, name, value, rule) {
   const r = await s.testnet("switch", name, value, ...(rule ? [rule] : []));
-  const want = /^(drop|forge):/.test(name) && value === "on" ? new RegExp(`^switch ${name} on, `, "m") : new RegExp(`^switch ${name} ${value}$`, "m");
+  // The status line: "switch drop:<m> on, leaves out ...", "switch partition on; machines apart; ...", "switch still:<m> off".
+  const want = new RegExp(`^switch ${name} ${value}(?:$|[,;] )`, "m");
   t.check(`switch ${name} ${value}: the network says it took`, want.test(r.text), { code: r.code, file: r.file });
   return { code: r.code, file: r.file, text: r.text };
 }
@@ -363,9 +364,11 @@ export async function revealUp(s, t) {
   const { page } = await popupOn(s, "a", s.world.acct1);
   await reveal(s, page, s.world.pw.a);
   const v = await page.evaluate(() => ({ titles: [...document.querySelectorAll("#reveal-out .key-title")].map((x) => x.textContent.trim()), keys: [...document.querySelectorAll("#reveal-out .secret")].map((x) => x.textContent.trim()) }));
-  t.check("Reveal key shows the new key, in use, and no old key once confirmed", v.titles.length === 1 && v.titles[0] === `${lineOf("KEY_NEW")} ${lineOf("KEY_NEW_IN_USE")}`, v.titles);
+  // Confirmed, the old key stays shown, with the line to keep it, until the record lies OLD_WORDS_DEPTH deep.
+  const keep = constantOf("upgradelist.ts", "OLD_WORDS_DEPTH"), deep = (await s.tip("n1")) - s.world.records[s.world.acct1].height + 1;
+  t.check(`Reveal key shows the new key in use first, then the old key to keep (${deep} of ${keep} deep)`, deep < keep && v.titles.length === 2 && v.titles[0] === `${lineOf("KEY_NEW")} ${lineOf("KEY_NEW_IN_USE")}` && v.titles[1] === `${lineOf("KEY_OLD")} ${lineOf("KEY_OLD_UNTIL")}`, v.titles);
   const [key, at] = (v.keys[0] ?? "").split("@");
-  t.check("the new key is a line of 96 characters, @, the account's address", v.keys.length === 1 && /^[0-9a-f]{96}$/i.test(plain(key ?? "")) && sameAddr(at ?? "", s.world.acct1), { lines: v.keys.length, chars: plain(key ?? "").length, addressMatches: sameAddr(at ?? "", s.world.acct1) });
+  t.check("the new key is a line of 96 characters, @, the account's address; the old key one of 64", v.keys.length === 2 && /^[0-9a-f]{96}$/i.test(plain(key ?? "")) && sameAddr(at ?? "", s.world.acct1) && /^[0-9a-f]{64}$/i.test(plain(v.keys[1] ?? "")), { lines: v.keys.length, chars: plain(key ?? "").length, addressMatches: sameAddr(at ?? "", s.world.acct1) });
   const shots = await s.shot(page, "reveal-up");
   await page.click("#btn-reveal-close");
   return { titles: v.titles, shots };
@@ -547,13 +550,22 @@ export async function machinesStill(s, t) {
     const on = await flip(s, t, `still:${m}`, "on");
     const seen = await screensOf(s, "a", w.acct1, `still-${m}`);
     t.check(`still:${m} on: Account 1 stays Confirmed with the ring and is offered nothing`, seen.mark.mark?.includes(lineOf("STATE_CONFIRMED")) && seen.mark.ring === true && seen.offered === false, seen.mark);
+    const before = await s.nodeBalance(w.acct1);
     const pay = await honestPayment(s, t, "a", w.acct1, w.miner, `still:${m} on: a payment from Account 1`);
     const off = await flip(s, t, `still:${m}`, "off");
     t.check(`still:${m} off: the machines join on one chain`, /^(one chain|last rejoin)/m.test(off.text), off.file);
     if (pay.txid) {
-      const h = await s.mined(pay.txid);
-      t.check(`still:${m} off: the payment is in both machines' chains`, h.n1 === h.n2, h);
-      pay.after = h;
+      // The switch restarts the machine's miner, whose pool is not kept: a payment the nodes took while it stood still
+      // may be in no pool once they join. Then it is in no block, and nothing left the account.
+      const h = await s.mined(pay.txid, 600_000).catch((e) => ({ lost: String(e?.message ?? e).split(" (last:")[0] }));
+      if (h.lost) {
+        const after = await s.nodeBalance(w.acct1);
+        t.check(`still:${m} off: the payment is in no block 10 minutes after the join, and the node's balance of Account 1 did not fall`, after.confirmed >= before.confirmed, { before, after });
+        pay.lost = { ...h, before, after };
+      } else {
+        t.check(`still:${m} off: the payment is in both machines' chains`, h.n1 === h.n2, h);
+        pay.after = h;
+      }
     }
     out[m] = { screens: seen, payment: pay, check: /^(one chain|last rejoin).*$/m.exec(off.text)?.[0] ?? null };
   }
