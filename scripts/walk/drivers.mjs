@@ -25,7 +25,7 @@ export const lc = (a) => String(a).toLowerCase();
 export const plain = (a) => lc(a).replace(/^0x/, "");
 export const sameAddr = (a, b) => plain(a) === plain(b);
 // The sent line: what was sent, then "Transaction <12 hex>… is waiting for inclusion in a block." (popup-sendflow.ts).
-export const SENT = /Transaction ([0-9a-f]{12})… is waiting for inclusion in a block\./;
+export const SENT = /Transaction (?:0x)?([0-9a-f]{10,12})… is waiting for inclusion in a block\./;
 export const password = () => randomBytes(18).toString("base64url");
 
 // ---- the screens a row reaches, as a user reaches them ----
