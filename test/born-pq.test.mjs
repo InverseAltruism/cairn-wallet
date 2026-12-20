@@ -22,7 +22,7 @@
 //       account of its own there. Rolled forward, this release opens the same profile with both new-form accounts back,
 //       0.3.7's account beside them, and the first old account still off the list. Prints SKIP for this case without
 //       the v0.3.7 tag (a shallow clone; CI fetches it).
-//   (8) an earlier wallet of a private key and its new secret (128 characters), its storage lost, brought back from its forced copy with new words on
+//   (8) an earlier wallet of 12 typed words, its storage lost, brought back from its forced copy with new words on
 //       the entropy Create is given (the first 32 random bytes, armed): the words, the open address, the vault document,
 //       every part of the second document Create stores, the open account's row and flags, Reveal key and a send are
 //       Create's.
@@ -106,11 +106,12 @@ const cases = {
     const made = await t.via("create", PW);
     return { given: random.given, ...(await madeOf(t, made.addr, made.mnemonic, t.local)), sent: await sendFrom(t, made.addr, bornOf(made.mnemonic, 0), H + 3) };
   },
-  /** An earlier wallet of a private key and its new secret: its forced copy, then (`back`, another process) the copy brought back on
+  /** An earlier wallet of 12 typed words (no account listed but by their search): its forced copy, then (`back`, another process) the copy brought back on
    *  an empty chrome.storage.local, its new words from `E`. */
   async earlierKey() {
     const [file] = caseArgs(), t = await workerWith({ down: false, refuse: 0 });
-    await t.via("import", "4c".repeat(32) + "6b".repeat(32), PW); // its old key and its new secret: a second document
+    await t.via("restore", "legal winner thank year wave sausage worth useful legal winner thank yellow", PW); // 12 typed words: a second document noting them
+    t.w.searches.stop(); await t.w.searches.settled();
     writeFileSync(file, JSON.stringify({ ...(await storesOf(t.idb, t)), local: {}, session: {} }));
     return { stored: true };
   },
@@ -270,8 +271,8 @@ else {
     if (made.failed || back.failed) check(`(8) cases ran (${made.failed ?? back.failed})`, false);
     // The earlier wallet's own note on its private key stays beside what Create makes; every part Create stores is the same.
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), born = made.keys ?? {}, got = back.keys ?? {};
-    const parts = ["phrases", "secrets", "accounts", "hidden", "search", "made", "open"].filter((k) => !same(born[k] ?? null, k === "phrases" || k === "secrets" || k === "accounts" || k === "hidden" ? Object.fromEntries(Object.entries(got[k] ?? {}).filter(([n]) => n in (born[k] ?? {}))) : got[k] ?? null));
-    check(`(8) an earlier wallet of a private key brought back with new words is Create's on the same entropy: the words and the open address (${back.given}, ${made.given} armed; ${back.brought === null ? "new words" : "the copy's"})`,
+    const parts = ["phrases", "secrets", "accounts", "hidden", "search", "made", "open"].filter((k) => !same(born[k] ?? null, k !== "made" && k !== "open" ? Object.fromEntries(Object.entries(got[k] ?? {}).filter(([n]) => n in (born[k] ?? {}))) : got[k] ?? null));
+    check(`(8) an earlier wallet of 12 typed words brought back with new words is Create's on the same entropy: the words and the open address (${back.given}, ${made.given} armed; ${back.brought === null ? "new words" : "the copy's"})`,
       made.given === 1 && back.given === 1 && back.brought === null && back.words === made.words && back.addr === made.addr && back.open === made.addr);
     check(`(8) the vault document is Create's (${same(back.vault, made.vault)}), and the second document holds what Create's holds, each the same (${parts.join(", ") || "all"})`,
       same(back.vault, made.vault) && parts.length === 0 && Object.keys(born.secrets ?? {}).length > 0);

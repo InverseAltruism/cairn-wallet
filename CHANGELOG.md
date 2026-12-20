@@ -54,7 +54,8 @@
   back, with the accounts it cannot bring back named, and looks again for the accounts of every set of words it held
   and did not give up, whether or not its own search had finished. New words where it held no confirmed words, and an
   upgrade's words never entered back, make a wallet as "Create" makes one, and its page looks through every other set of words it held before [Continue]; its count of accounts back leaves
-  out the account it made, and says nothing when none came back. The backup after "Create" says what its private key opens,
+  out the account it made, and says nothing when none came back. Where accounts came back beside the made one, the
+  first of them opens, and no name is given twice. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another

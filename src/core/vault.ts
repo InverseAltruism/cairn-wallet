@@ -498,14 +498,18 @@ export class AccountVault {
     const first = born?.first ?? this.hdAcct(words, 0, "Account 1"), f = first.addr.toLowerCase();
     const phrases = d in doc.phrases ? doc.phrases : { ...doc.phrases, [d]: { words, made: true, at: Date.now(), mark: "unchecked" as const, next: 1 } };
     const own: OwnAcct[] = [first];
+    // Names the copies do not give: "Account <n>" with the first number no account of theirs is called by.
+    const taken = new Set(Object.values(doc.accounts).map((a) => a.label));
+    const fresh = (): string => { let n = 1; while (taken.has(`Account ${n}`)) n++; taken.add(`Account ${n}`); return `Account ${n}`; }; // MUTATE_LABELS_REPEAT
     for (const a of brought.fromWords) {
       const o = doc.origin[a], p = o && o !== "own" ? phrases[o.phrase] : undefined;
-      if (!p || o === "own" || !o) continue;
-      const acct = o.phrase === d ? this.hdAcct(words, o.index, `Account ${own.length + 1}`) : { ...this.hdAcct(p.words, o.index, `Account ${own.length + 1}`), imported: true };
-      if (same(acct.addr, a) && !own.some((x) => same(x.addr, a))) own.push(acct);
+      if (!p || o === "own" || !o || own.some((x) => same(x.addr, a))) continue;
+      const acct = o.phrase === d ? this.hdAcct(words, o.index, "") : { ...this.hdAcct(p.words, o.index, ""), imported: true };
+      if (same(acct.addr, a)) own.push({ ...acct, label: fresh() });
     }
     // An account its words upgraded and whose old key the vault alone held: opened by its new key from here on.
-    const upgraded = Object.fromEntries(Object.values(doc.made).map((m) => m.addr).filter((a) => !own.some((x) => same(x.addr, a)) && !(a in doc.accounts)).map((a) => [a, { label: "Account" }]));
+    const upgraded = Object.fromEntries(Object.values(doc.made).map((m) => m.addr).filter((a) => !own.some((x) => same(x.addr, a)) && !(a in doc.accounts)).map((a) => [a, { label: fresh() }]));
+    if (born) born.keys.accounts[born.born.addr] = { ...born.keys.accounts[born.born.addr]!, label: fresh() };
     const named = f in doc.origin || f in doc.secrets || f in doc.accounts || Object.values(doc.made).some((m) => m.addr === f);
     // A finished search meant that the vault now gone held the accounts of those words; only an old phrase's accounts all
     // carry an origin (words.ts checkedWords), so every other phrase but the wallet's own is looked for again.
@@ -517,7 +521,10 @@ export class AccountVault {
     const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
     // Opened as "Create" opens a wallet: on the words' new-form address number 0, where the copy holds it.
     const zero = Object.entries(doc.accounts).find(([, x]) => typeof x.source === "object" && x.source.phrase === d && x.source.index === 0)?.[0];
-    const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: born?.born.addr ?? zero ?? first.addr }, keys); // MUTATE_EARLIER_OPEN_ZERO
+    const made = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: born?.born.addr ?? zero ?? first.addr }, keys); // MUTATE_EARLIER_OPEN_ZERO
+    // Beside accounts the copies brought back, the one made here is empty: the first of theirs opens.
+    const theirsFirst = born ? listedOf(made, this.used).find((a) => !same(a.addr, born.born.addr)) : undefined;
+    const next = theirsFirst ? { ...made, open: theirsFirst.addr } : made; // MUTATE_EARLIER_OPENS_MADE
     await this.storeFresh(password, openListed(next, this.used), "every");
     return { addr: this.must().addr, brought, made: born?.born.addr ?? null };
   }

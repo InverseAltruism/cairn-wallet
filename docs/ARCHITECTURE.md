@@ -217,7 +217,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   made here (a wallet that made its own and was not upgraded), else from new words; unconfirmed words of which the copy
   holds no new-form account (new words, or an upgrade's words never entered back) get the wallet "Create" makes (`bornOf`:
   their new-form address number 0, their first account with an old key off the list; test/earlier-copy.test.mjs (3),
-  test/onboarding-chrome.test.mjs (5)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  test/onboarding-chrome.test.mjs (5)); beside accounts the copies brought back that made account is empty, so the
+  first of theirs opens, and a name it gives is "Account <n>" with a number none of theirs is called by
+  (test/earlier-copy.test.mjs (3)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
   holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the
