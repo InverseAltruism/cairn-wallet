@@ -46,7 +46,8 @@
   wallet then opens on a used account. The first run takes a private key in any form the wallet shows (64 characters,
   96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then. A browser
   that still holds the new keys of an earlier wallet says so on the setup screen, and that wallet's password brings it
-  back, with the accounts it cannot bring back named. The backup after "Create" says what its private key opens,
+  back, with the accounts it cannot bring back named, and looks again for the accounts of every set of words it held
+  and did not give up, whether or not its own search had finished. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another

@@ -11,8 +11,8 @@
 //   (5) the new keys of an earlier wallet, its vault gone: the line on the setup screen; a wrong password makes nothing;
 //       its password brings the wallet back, says what came back and names the account it cannot bring back, and the
 //       search for its words starts. A copy written before any upgrade (no confirmed words, no account named): what it
-//       cannot bring back is said in general, and the search of the words it held starts. Honest: a profile with no
-//       such copy shows no line.
+//       cannot bring back is said in general, and the search of the words it held starts, also where the earlier wallet's
+//       search had finished: both of its used accounts come back. Honest: a profile with no such copy shows no line.
 //   (6) after "Create": the sentence on a post-quantum key from the start, the key's own note and its new private key
 //       (96 characters, @, the address), the tick box for the words, and who asks
 //       for words; [Continue] takes the words and the key off the page. (4) also: an imported key leaves its fields.
@@ -20,7 +20,7 @@
 // Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
 // searchState -> 1; MUTATE_NONE_UNFINISHED (an unfinished search that found nothing says none was used) -> 2;
 // MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; MUTATE_NO_UNFINISHED (no search without confirmed
-// words) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
+// words) -> 5; vault.ts MUTATE_EARLIER_SEARCHED -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
 // words and key) -> 6; MUTATE_UNLOCK_KEPT (the password left in the field) -> 7.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // routes the second host itself
@@ -188,6 +188,21 @@ try {
     check("(5) a copy written before any upgrade: what it cannot bring back is said in general", back.includes(onboardLine("EARLIER_NEW_WORDS")) && back.includes(onboardLine("EARLIER_CANNOT")));
     const found = await lineUntil(page, onboardLine("FOUND_ONE"));
     check(`(5) and the search of the words it held starts and finds their account (${found})`, s?.digest === digestOf(P12) && found === onboardLine("FOUND_ONE") && (await via("status")).accounts.some((a) => a.addr.toLowerCase() === num(0)));
+    await ctx.close();
+  }
+  {
+    // the same copy once the earlier wallet's search had finished: its accounts were in the vault that is gone
+    const strict = strictStore(fakeIdbFactory()), first = new Wallet(memoryStore()); first.vault.copies = new KeyCopies(strict, first.vault.store);
+    await first.restore(P12, OLD_PW); first.searches.stop(); await first.searches.settled(); await first.vault.searched(digestOf(P12));
+    const { page, ctx } = await fresh({ used: new Set([num(0), num(1)]) }, strict);
+    await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+    await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");
+    await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
+    const found = await lineUntil(page, onboardLine("FOUND_MANY", { n: 2 }));
+    await page.click("#btn-found-done");
+    await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
+    const listed = (await via("status")).accounts.map((a) => a.addr.toLowerCase());
+    check(`(5) its search had finished: the words it held are searched again and both used accounts are back (${found}; ${listed.length} listed)`, found === onboardLine("FOUND_MANY", { n: 2 }) && listed.includes(num(0)) && listed.includes(num(1)));
     await ctx.close();
   }
   // (6)

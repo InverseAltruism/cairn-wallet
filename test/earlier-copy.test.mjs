@@ -8,8 +8,10 @@
 //       The copy itself is left as it is, and the new wallet's copy stands beside it.
 //   (3) a copy with no checked words: new words, as "Create" makes them, and the saved keys beside them.
 //   (4) honest: with a wallet on the profile the setup sees no earlier wallet, and a reset deletes the copies.
+//   (5) a wallet of 12 typed words whose search had finished: brought back with new words, its 12 words are looked for
+//       again, since their accounts were in the vault that is gone; honest (2): given-up words are not.
 // Mutations (each red): MUTATE_EARLIER_OWN (the vault's own copy counted as earlier) -> 4; MUTATE_LOST (nothing named as
-// lost) -> 2.
+// lost) -> 2; vault.ts MUTATE_EARLIER_SEARCHED (the copy's search marks kept as they were) -> 5.
 // Run: npx tsx test/earlier-copy.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -37,6 +39,7 @@ try {
   await first.restore(old12, PW);
   await first.importAccount(OWN, "Own"); await first.vault.addNewKey(COLD, SECRET, "Cold");
   const { digest, words } = await first.upgradeWords(); await first.checkWords(digest, words);
+  first.searches.stop(); await first.searches.settled(); await first.vault.searched(digestOf(old12));
   const salt = first.vault.salt, before = JSON.stringify(await strict.get(strictNameOf(salt)));
   check(`(1) setup: the wallet took its 24 words over (${first.vault.mnemonic === FIXED_WORDS})`, first.vault.mnemonic === words && words === FIXED_WORDS);
   const lost = walletOn(memoryStore(), strict);
@@ -52,12 +55,22 @@ try {
   check(`(2) the open account is one the list shows (${r.addr})`, listed.includes(r.addr.toLowerCase()) && lost.vault.addr() === r.addr);
   check("(2) the copy is left as it is, and the new wallet's copy stands beside it", JSON.stringify(await strict.get(strictNameOf(salt))) === before && lost.vault.salt !== salt && (await strict.get(strictNameOf(lost.vault.salt))) !== null);
   check("(2) the old words are known with their mark", lost.vault.keys.phrases[digestOf(old12)]?.mark === "old");
+  check(`(2) honest: the old words' accounts came back by where each came from, so their finished search is not asked again (${lost.searchState().unfinished.length})`, lost.searchState().unfinished.length === 0);
   // (3)
   {
     const s2 = forced(), a = walletOn(memoryStore(), s2);
     await a.importKey(OWN, PW); await a.vault.addNewKey(COLD, SECRET, "Cold");
     const b = walletOn(memoryStore(), s2), q = await b.restoreEarlier(PW);
     check(`(3) no checked words in the copy: new 24 words, and the saved key beside them (${q.brought.words})`, q.brought.words === null && b.vault.mnemonic.split(" ").length === 24 && b.accounts().some((x) => x.addr.toLowerCase() === COLD) && b.vault.keys.secrets[COLD]?.[0] === SECRET);
+  }
+  // (5)
+  {
+    const s3 = forced(), a = walletOn(memoryStore(), s3), d12 = digestOf(old12);
+    await a.restore(old12, PW); a.searches.stop(); await a.searches.settled(); await a.vault.searched(d12);
+    check("(5) setup: a wallet of 12 typed words whose search finished", a.searchState().unfinished.length === 0 && a.vault.keys.search[d12] === true);
+    const b = walletOn(memoryStore(), s3), q = await b.restoreEarlier(PW), st = b.searchState();
+    check(`(5) brought back with new words, its 12 words are known and their accounts are looked for again (${st.unfinished.length} unfinished)`,
+      q.brought.words === null && b.vault.wordsOf(d12) === old12 && st.unfinished.join() === d12);
   }
   // (4)
   check("(4) honest: with a wallet on the profile, no earlier wallet is seen", (await lost.earlierWallet()) === false && (await first.earlierWallet()) === false);

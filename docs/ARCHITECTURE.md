@@ -208,9 +208,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
   made here (a wallet that made its own and was not upgraded), else from new words as "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
-  the vault held; those the copy names are listed in `lost`. The copy is left as it is. The setup screen shows the line
+  the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
+  holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the
+  vault now gone held its accounts (test/earlier-copy.test.mjs (5)). The setup screen shows the line
   and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
-  the words it brought back (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
+  the words it brought back, or of the first unfinished words (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
   whatever needs both (new words, the removal of an account with a new key); `AccountVault.keysProblem` says which of
   three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`. A database that gives no
   answer counts as unread after 4 s, so it never keeps

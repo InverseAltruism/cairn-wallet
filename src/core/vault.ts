@@ -10,7 +10,7 @@ import { sealNew, sealWith, openWith, deriveVaultKey, exportKeyRaw, importKeyRaw
 import { KeyCopies, broughtBack, type BroughtBack, type KeysProblem, type VaultSeal } from "./keycopies.js";
 import type { ClearableStore, Store } from "./storage.js";
 import { strictStore } from "./strictstore.js";
-import { digestOf, emptyKeys, isSecret, joinKeys, nextNewIndex, sameKeys, type MadeFrom, type Source, type WalletKeys } from "./walletkeys.js";
+import { digestOf, emptyKeys, isSecret, joinKeys, nextNewIndex, sameKeys, searchMarked, type MadeFrom, type Source, type WalletKeys } from "./walletkeys.js";
 import { keyOfSecret, newAccountOf, newAddressOf, type HeldForKeys } from "./newkeys.js";
 import { keyLine, seedOfSaved } from "./keyforms.js";
 import { enoughWords, newFormNext, originOf, takenOver, wordsToTakeOver } from "./words.js";
@@ -475,7 +475,10 @@ export class AccountVault {
     // An account its words upgraded and whose old key the vault alone held: opened by its new key from here on.
     const upgraded = Object.fromEntries(Object.values(doc.made).map((m) => m.addr).filter((a) => !own.some((x) => same(x.addr, a)) && !(a in doc!.accounts)).map((a) => [a, { label: "Account" }]));
     const named = f in doc.origin || f in doc.secrets || f in doc.accounts || Object.values(doc.made).some((m) => m.addr === f);
-    const keys: WalletKeys = { ...doc, phrases, accounts: { ...doc.accounts, ...upgraded }, open: null, ...(named ? {} : { hidden: { ...doc.hidden, [f]: true } }) };
+    // A finished search meant that the vault now gone held the accounts of those words; only an old phrase's accounts all
+    // carry an origin (words.ts checkedWords), so every other phrase but the wallet's own is looked for again.
+    const search = { ...doc.search, ...Object.fromEntries(Object.entries(doc.phrases).filter(([k, p]) => k !== d && p.mark !== "old").map(([k]) => [k, searchMarked(doc!.search[k], false)])) }; // MUTATE_EARLIER_SEARCHED
+    const keys: WalletKeys = { ...doc, phrases, accounts: { ...doc.accounts, ...upgraded }, search, open: null, ...(named ? {} : { hidden: { ...doc.hidden, [f]: true } }) };
     const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
     const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: first.addr }, keys);
     await this.storeFresh(password, openListed(next, this.used), "every");
