@@ -17,6 +17,7 @@ import { memoryStore } from "../src/core/storage.js";
 import { cairnPayloadHash } from "../src/core/csdtx.js";
 import { checker } from "./_check.ts";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("L5 sealed-claim preimage encryption at rest:");
 const PW = "correct horse battery staple";
@@ -39,7 +40,7 @@ const hexOf = (bytes) => "0x" + bytes.map((b) => Number(b).toString(16).padStart
 
 const store = memoryStore();
 const w = new Wallet(store, memoryStore());
-await w.create(PW);
+await w.importKey(generate().privkey, PW);
 const addr = (await w.status()).addr;
 const sealKey = "sealedClaims:" + addr;
 

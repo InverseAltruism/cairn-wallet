@@ -11,6 +11,7 @@
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
 import { siwcMessageFor } from "../src/core/siwcparams.ts";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("a sign-in the wallet would refuse is refused before it is queued:");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -35,7 +36,7 @@ function signin(params, origin = ORIGIN) {
   return out;
 }
 const pending = async () => (await popup("pending")).result;
-check("setup: a wallet", (await popup("create", "correct horse battery staple")).ok === true);
+check("setup: a wallet", (await popup("import", generate().privkey, "correct horse battery staple")).ok === true);
 
 // 1. Each shape the wallet refuses after approval is refused at the door, with BAD_REQUEST, and nothing is queued.
 const BAD = [

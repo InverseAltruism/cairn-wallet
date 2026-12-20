@@ -38,6 +38,7 @@ import { HEDGE_MS, BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import * as node from "../src/core/node.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("one host's short answer (balance gates, coin selection):");
 const realNow = Date.now.bind(Date);
@@ -150,7 +151,7 @@ try {
   });
   route(nodeOf([A]), nodeOf([A]));
   w = new Wallet(memoryStore());
-  me = (await w.create("hosts-short-pw")).addr;
+  me = (await w.importKey(generate().privkey, "hosts-short-pw")).addr;
   globalThis.setInterval = () => 0;
   await import("../src/popup/popup.ts");
   await flush(40);
@@ -185,7 +186,7 @@ try {
   }
 
   console.log("3. the coin selection");
-  const wallet = async () => { const x = new Wallet(memoryStore()); await x.create("hosts-short-pw"); return x; };
+  const wallet = async () => { const x = new Wallet(memoryStore()); await x.importKey(generate().privkey, "hosts-short-pw"); return x; };
   const spentFrom = () => submits().map((e) => JSON.parse(e.body).tx.inputs.map((i) => i.prevout.vout));
   {
     nextMinute();

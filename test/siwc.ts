@@ -10,6 +10,7 @@ import { memoryStore } from "../src/core/storage.js";
 import { describe, costBlock, debitOf } from "../src/popup/clearsign.js";
 import { sha256 } from "@noble/hashes/sha256";
 import { utf8ToBytes, bytesToHex, concatBytes } from "@noble/hashes/utils";
+import { generate } from "../src/core/account.js";
 
 declare const process: { exit(code: number): void };
 declare const Buffer: any;
@@ -51,7 +52,7 @@ async function main() {
 
   console.log("=== wallet.signInWithCsd binds the attested origin ===");
   const w = new Wallet(memoryStore());
-  await w.create("correct horse battery staple");
+  await w.importKey(generate().privkey, "correct horse battery staple");
   const addr = (await w.status()).addr!;
   const r = await w.signInWithCsd({ nonce: "abc123def456", statement: "Sign in to CSD Casino." }, "https://casino.example");
   check("returns the active account", r.account === addr);

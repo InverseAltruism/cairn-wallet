@@ -20,11 +20,12 @@ import { memoryStore } from "../src/core/storage.ts";
 import { nameRegFee, buildFeeHeight, TREASURY_ADDR } from "../src/core/cairnx.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { nameActApproveGate } from "../src/core/namegate.ts";
+import { generate } from "../src/core/account.ts";
 
 const t = checker("name actions re-read the name before they sign");
 const { byId } = installFakeDom({ autoCreate: true });
 const w = new Wallet(memoryStore());
-await w.create("pw-name-gate-12345");
+await w.importKey(generate().privkey, "pw-name-gate-12345");
 const ME = (await w.status()).addr;
 const OTHER = "0x" + "c4".repeat(20);
 const NAME = "alice";

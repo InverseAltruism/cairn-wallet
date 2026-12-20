@@ -9,6 +9,7 @@ import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("selectinputs-spelling");
 const RCPT = "0x" + "11".repeat(20);
@@ -43,7 +44,7 @@ function mkStub(list, served) {
   return { fetch, stats };
 }
 const inputsOf = (sub) => (sub?.tx?.inputs ?? []).map((i) => hexOf(i.prevout.txid).toLowerCase());
-const wallet = async () => { const w = new Wallet(memoryStore()); await w.create("super-secret-pw"); return w; };
+const wallet = async () => { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw"); return w; };
 
 const origFetch = globalThis.fetch;
 try {

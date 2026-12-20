@@ -51,6 +51,7 @@ import { repeatedFillRefusal } from "../src/core/fillpreflight.ts";
 import { OWN_FILL_INDEX_WAIT_MS } from "../src/core/history.ts";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("history marks: which host settles a row");
 const realNow = Date.now.bind(Date);
@@ -94,7 +95,7 @@ async function mkWallet({ proof = true } = {}) {
   route(host({ up: false }), host());
   const store = memoryStore();
   const w = new Wallet(store);
-  const { addr } = await w.create("history-marks-pw");
+  const { addr } = await w.importKey(generate().privkey, "history-marks-pw");
   // the light client: a verified block at H that holds the send when `proof`, and another transaction when not
   const proofs = [];
   const blocks = new Map([[H, proof ? [OTHER, SENT] : [OTHER]]]);
@@ -307,7 +308,7 @@ try {
     await import("../src/background.ts");
     const POPUP = { id: "cairnwallettestid", url: "chrome-extension://x/popup.html" };
     const popup = (method, ...args) => new Promise((res) => chrome.listener({ kind: "popup", method, args }, POPUP, (r) => res(r?.result)));
-    const me = (await popup("create", "history-marks-bg-pw")).addr;
+    const me = (await popup("import", generate().privkey, "history-marks-bg-pw")).addr;
     const bg = globalThis.__cairnBgWallet;
     const seedBg = () => bg.hist.store.set("txHistory:" + me, [{ type: "send", txid: TXID, ts: Date.now(), maybe: true, inputs: [opKey("0x" + "e0".repeat(32), 0)] }]);
     const rowBg = async () => ((await bg.hist.store.get("txHistory:" + me)) || [])[0];

@@ -19,6 +19,7 @@ import { BACKUP_FIRST_MS } from "../src/core/hosts.js";
 import { histKey } from "../src/core/history.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("=== one host per spend ===");
 const RCPT = "0x" + "11".repeat(20);
@@ -58,7 +59,7 @@ function route(main, backup) {
 }
 const srcReads = (host) => log.filter((e) => e.host === host && /\/tx\/0x[0-9a-f]{64}$/i.test(e.u)).length;
 const submitsTo = (host) => log.filter((e) => e.host === host && e.u.endsWith("/tx/submit"));
-async function wallet() { const w = new Wallet(memoryStore()); await w.create("super-secret-pw"); return w; }
+async function wallet() { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw"); return w; }
 
 // ── P1: the main host down, the spend reads everything from the second host ──
 let w = await wallet();
@@ -123,7 +124,7 @@ check(`P6: consolidate with the main host down verifies on the second host only 
 nextMinute();
 const store7 = memoryStore();
 w = new Wallet(store7);
-await w.create("super-secret-pw");
+await w.importKey(generate().privkey, "super-secret-pw");
 const hist = [{ txid: "0x" + "ee".repeat(32), ts: Date.now(), type: "send", to: RCPT, amount: 1e8, fee: 1e6, maybe: true, inputs: [`${A.coin.txid}:0`] }];
 const addr = (await w.status()).addr;
 await store7.set(histKey(addr), hist);

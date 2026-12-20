@@ -18,6 +18,7 @@ import "./helpers/backup-host.mjs";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { mkCoin, txReply } from "./_coin.ts";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("=== an account switch during an approval: refused inside status(), the shown account after it ===");
 const mem = new Map();
@@ -60,7 +61,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 await import("../src/background.ts");
 await tick();
 const PW = "correct horse battery staple";
-const A = (await popup("create", PW)).result.addr;
+const A = (await popup("import", generate().privkey, PW)).result.addr;
 const B = (await popup("addAccount", "B")).result.addr;
 const privB = (await popup("export", PW)).result;
 await popup("switchAccount", A);

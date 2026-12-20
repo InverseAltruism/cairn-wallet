@@ -26,6 +26,7 @@ import { requiredFillOutputs, CONF_TOKEN_FILL } from "../src/core/cairnx.js";
 import { MIN_FEE_ATTEST } from "../src/vendor/cairnx-spv.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { withWalletMutant } from "./helpers/mutant.mjs";
+import { generate } from "../src/core/account.js";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -67,7 +68,7 @@ function mkStub(offerFor) {
 }
 async function freshWallet(pw, WalletCtor = Wallet) {
   const w = new WalletCtor(memoryStore());
-  const { addr } = await w.create(pw);
+  const { addr } = await w.importKey(generate().privkey, pw);
   const me = addr.toLowerCase();
   w.provenPaytoForTest = (offerId) => String(offerId).toLowerCase() === TOID.toLowerCase() ? tokProven(me) : csdProven(me);
   const s = mkStub((id) => String(id).toLowerCase() === TOID.toLowerCase() ? tokOffer(me) : csdOffer(me));

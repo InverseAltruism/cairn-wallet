@@ -75,7 +75,8 @@ try {
     console.log(`SKIP: no Chromium binary for playwright-core (set PLAYWRIGHT_CHROMIUM): ${String(e.message).split("\n")[0]}`);
     process.exit(0);
   }
-  await w.call("create", "correct horse battery staple");
+  // An account with an old key, which signs below H (Create makes a new-form account, which does not: test/born-pq).
+  await w.call("import", "0x" + "4b".repeat(32), "correct horse battery staple");
   const U = `https://node.example.test:${P(user)}`;
   const found = (await w.call("checkServer", U))?.result;
   const saved = await w.call("setServer", { origin: found?.origin, layout: found?.layout, provides: found?.provides });

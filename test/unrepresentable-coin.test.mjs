@@ -32,6 +32,7 @@ import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -80,7 +81,7 @@ function mkStub({ coins, served, poisons = [], overrides = {} }) {
   };
   return stats;
 }
-const freshWallet = async (pw) => { const w = new Wallet(memoryStore()); const { addr } = await w.create(pw); return { w, addr }; };
+const freshWallet = async (pw) => { const w = new Wallet(memoryStore()); const { addr } = await w.importKey(generate().privkey, pw); return { w, addr }; };
 
 console.log("W6 (ND-1) - one dust coin from a stranger must not brick consolidate():\n");
 

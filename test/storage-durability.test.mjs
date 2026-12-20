@@ -21,6 +21,8 @@ import { memoryStore } from "../src/core/storage.js";
 import { cairnPayloadHash } from "../src/core/csdtx.js";
 import { checker } from "./_check.ts";
 import { mkCoin, txReply } from "./_coin.js";
+// Accounts with an old key by number, which sign below H: a wallet made by Create has new-form accounts, which do not.
+const OLD_WORDS = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 
 const { check, done } = checker("P75-6 storage durability (write chains + guarded post-broadcast writes):");
 const PW = "super-secret-pw";
@@ -122,7 +124,7 @@ await runCase("A", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   sc.failSet("txHistory:");
   let r = null, threw = false;
   try { r = await w.send(TO("22"), 5e8, FEE); } catch { threw = true; }
@@ -137,7 +139,7 @@ await runCase("A2", async () => {
   globalThis.fetch = fetch;
   const store = memoryStore();
   const w = new Wallet(store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   const r = await w.send(TO("33"), 6e8, 1_000_000);
   check("A2 happy: healthy send returns ok", r.ok === true);
   check("A2 happy: the entry LANDS in the store with type:send", ((await store.get(hk(addr))) || []).some((x) => x.type === "send" && x.txid === r.txid));
@@ -157,7 +159,7 @@ await runCase("C", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   // 1) park an entry: fail the first history write (send #1 still broadcasts ok)
   sc.failSet("txHistory:");
   let r1 = null; try { r1 = await w.send(TO("22"), 5e8, FEE); } catch { r1 = null; }
@@ -185,7 +187,7 @@ await runCase("D", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   await sc.store.set(hk(addr), [{ txid: seed.coin.txid, ts: Date.now(), type: "consolidate", merged: 2, amount: 42e8, fee: FEE, maybe: true }]);
   sc.failSet("txHistory:"); // pendingMerge's reconcile write-back will throw
   try { await w.pendingMerge([{ txid: seed.coin.txid }]); } catch { /* unfixed pendingMerge rejects on write-back throw; the chain-poison assertion is the send below */ }
@@ -203,7 +205,7 @@ await runCase("E", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   const gate = sc.gatePrefix("sealedClaims:", 0);
   const pA = w.sealClaim({ domain: "csd:sealed", claim: "seal-A prediction" });
   await gate.hit;
@@ -225,7 +227,7 @@ await runCase("F", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   sc.failSet("sealedClaims:");
   let r = null, threw = false;
   try { r = await w.sealClaim({ domain: "csd:sealed", claim: "case-F secret preimage" }); } catch { threw = true; }
@@ -254,7 +256,7 @@ await runCase("G", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   const gate = sc.gatePrefix("txHistory:", 0);
   const pSend = w.send(TO("22"), 4e8, FEE);
   await gate.hit;
@@ -274,7 +276,7 @@ await runCase("G2", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   const gate = sc.gatePrefix("sealedClaims:", 0);
   const pSeal = w.sealClaim({ domain: "csd:sealed", claim: "G2 secret" });
   await gate.hit;
@@ -296,7 +298,7 @@ await runCase("H", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   const pSend = w.send(TO("22"), 5e8, FEE); // parks at the submit network call
   await tick(20);
   await w.reset();       // completes fully (nothing storage-parked)
@@ -326,7 +328,7 @@ await runCase("I", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   sc.failSet("txHistory:");
   let rFail = null; try { rFail = await w.send(TO("22"), 5e8, FEE); } catch { rFail = null; }
   if (!check("I setup: the failed-write send resolved ok (park mechanism present)", !!rFail && rFail.ok === true)) return;
@@ -349,7 +351,7 @@ await runCase("J", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   await sc.store.set(hk(addr), [{ txid: seed.coin.txid, ts: Date.now(), type: "consolidate", merged: 2, amount: 42e8, fee: FEE, maybe: true }]);
   const ug = armUtxoGate();
   const pmP = w.pendingMerge();       // no utxos -> fetches balance -> first /utxos gated (parked)
@@ -376,7 +378,7 @@ await runCase("K", async () => {
       let clock = 1_700_000_000_000;
       Date.now = () => clock;
       const w = new Wallet(memoryStore(), memoryStore());
-      await w.create(PW);               // touch at t0 (lastActive = clock)
+      await w.restore(OLD_WORDS, PW);               // touch at t0 (lastActive = clock)
       clock -= 60 * 60 * 1000;          // wall clock jumps BACK 1h
       await w.autoLock(15 * 60 * 1000); // fixed: clamp lastActive to now; does NOT lock instantly
       check("K: a backward jump does not instantly lock (idle window restarts, no UX regression)", (await w.status()).unlocked === true);
@@ -388,7 +390,7 @@ await runCase("K", async () => {
       let clock = 1_800_000_000_000;
       Date.now = () => clock;
       const w = new Wallet(memoryStore(), memoryStore());
-      await w.create(PW);
+      await w.restore(OLD_WORDS, PW);
       clock += 10 * 60 * 1000;          // within the 15-min window
       await w.autoLock(15 * 60 * 1000);
       check("K happy: within-window forward idle stays UNLOCKED", (await w.status()).unlocked === true);
@@ -408,7 +410,7 @@ await runCase("L", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   const oldestUnrevealed = "0x" + "e0".repeat(32);
   const recs = [];
   for (let i = 0; i < 499; i++) recs.push({ txid: "0x" + String(i).padStart(64, "0"), domain: "csd:sealed", committedTs: 1000 - i, revealed: true });
@@ -421,7 +423,7 @@ await runCase("L", async () => {
   // happy: 500 UNREVEALED + 1 new (also unrevealed) -> all 501 kept whole (nothing droppable).
   const sc2 = scriptedStore();
   const w2 = new Wallet(sc2.store);
-  const { addr: addr2 } = await w2.create(PW);
+  const { addr: addr2 } = await w2.restore(OLD_WORDS, PW);
   const un = [];
   for (let i = 0; i < 500; i++) un.push({ txid: "0x" + ("f" + String(i).padStart(63, "0")), domain: "csd:sealed", committedTs: i, revealed: false });
   await sc2.store.set(sk(addr2), un);
@@ -437,7 +439,7 @@ await runCase("M", async () => {
   const { fetch, stats } = mkStub({ coins, served: coins });
   globalThis.fetch = fetch;
   const w = new Wallet(memoryStore());
-  await w.create(PW);
+  await w.restore(OLD_WORDS, PW);
   const before = stats.submits.length;
   let threwObj = false, threwNum = false;
   try { await w.sealClaim({ claim: { evil: 1 } }); } catch { threwObj = true; }
@@ -459,7 +461,7 @@ await runCase("O", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  await w.create(PW);
+  await w.restore(OLD_WORDS, PW);
   const { addr: addrB } = await w.addAccount("B");
   const { addr: addrA } = { addr: (await w.accounts())[0].addr };
   await w.switchAccount(addrB);
@@ -477,7 +479,7 @@ await runCase("O", async () => {
   // (b, M10) a PARKED retry for B must be purged, so a later drain cannot re-create txHistory:B.
   const sc2 = scriptedStore();
   const w2 = new Wallet(sc2.store);
-  await w2.create(PW);
+  await w2.restore(OLD_WORDS, PW);
   const { addr: b2 } = await w2.addAccount("B");
   const a2 = (await w2.accounts())[0].addr;
   await w2.switchAccount(b2);
@@ -500,7 +502,7 @@ await runCase("F5", async () => {
   globalThis.fetch = fetch;
   const sc = scriptedStore();
   const w = new Wallet(sc.store);
-  const { addr } = await w.create(PW);
+  const { addr } = await w.restore(OLD_WORDS, PW);
   sc.failSet("pendingContent");
   let r = null, threw = false;
   try { r = await w.cairnPost({ domain: "csd:apps", title: "t", body: "b", fee: 25_000_000 }); } catch { threw = true; }
