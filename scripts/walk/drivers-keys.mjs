@@ -505,11 +505,22 @@ export async function keyWhileWaiting(s, t) {
     t.check("entered while its record waits: a wallet opens, and its line says the network has not confirmed the key yet", r.at === "main" && r.said.text === onboardLine("FIRST_NEW_KEY") && r.said.detail === entryLine("KEY_NOT_YET"), tr.entered);
     const name = `kw${i}`;
     tr.shots = await s.shot(r.page, `key-while-waiting-${i}`);
+    // The payment is reviewed and confirmed only where Confirm can be clicked; a review whose Confirm is held is
+    // recorded as it stands, with its picture.
     const b0 = await named(s, w), refusal = await (async () => {
       const { page: kw } = await popupOn(s, name, w);
-      const r1 = await s.send(kw, s.world.miner, SMALL);
+      await s.openSend(kw, s.world.miner);
+      await kw.fill("#s-amt", SMALL);
+      const rv = await s.review(kw);
+      if (!rv.review) { await kw.close(); return rv.line; }
+      tr.review = { shots: await s.shot(kw, `key-while-waiting-review-${i}`), text: (await kw.textContent("#send-confirm")).replace(/\s+/g, " ").trim().slice(0, 600) };
+      tr.review.confirm = await kw.evaluate(() => { const c = document.getElementById("btn-send-confirm"), r = c.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { disabled: c.disabled, shown: r.width > 0 && r.height > 0, covered: top !== c && !c.contains(top) ? (top?.id || top?.className || top?.tagName) : null, text: c.textContent.trim() }; });
+      const c = tr.review.confirm;
+      if (c.disabled || !c.shown || c.covered) { await kw.close(); return `review shown, Confirm ${c.disabled ? "disabled" : !c.shown ? "not shown" : `covered by ${c.covered}`}`; }
+      await kw.click("#btn-send-confirm");
+      const line = await s.msgText(kw);
       await kw.close();
-      return r1.line;
+      return line;
     })(), b1 = await named(s, w);
     tr.refusal = { namedBefore: b0, namedAfter: b1, line: refusal };
     if (!b0 && !b1) {
