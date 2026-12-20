@@ -26,6 +26,8 @@ export const NUMBERS_MAX = 1_000;
 const NEAR = 10;
 /** The newest verified header made longer ago than this, by the computer's clock, is a chain not seen to its end. */
 export const STALE_MS = 3 * 3_600_000;
+/** How long the search waits for the chain's height (a header sync) before it judges without it: "behind". */
+export const TIP_WAIT_MS = 60_000;
 
 /** An account the words open: `index` the number its old key has under them, null when only its new key comes from them;
  *  `key`: the new key the network holds for it and the words make, null for an account that was not upgraded and for one
@@ -53,6 +55,8 @@ export interface SearchIo {
   /** The chain's height: the wallet's verified tip once its headers are synced to the server's, or the higher tip the
    *  server answers; null when neither is known. Asked when the search starts, awaited when it judges. */
   tip(): Promise<number | null>;
+  /** How long the search waits for `tip`; TIP_WAIT_MS when absent. */
+  tipWait?: number;
   /** How long ago the newest verified header was made, by the computer's clock, in milliseconds; null: not known. */
   age?(): number | null;
   /** The key the network names for an address now, and whether two machines (or a node on this computer) name it. */
@@ -113,6 +117,15 @@ const usedOf = (addr: string) => (body: unknown): { used: boolean } | null => {
   return typeof b?.address === "string" && b.address.toLowerCase() === addr && typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? { used: n > 0 } : null;
 };
 const byPlace = (a: ListedRecord, b: ListedRecord) => a.height - b.height || a.pos - b.pos;
+/** `p`'s value, or null once it failed, `ms` have passed or `signal` ended. */
+function bounded<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise<T | null> {
+  return new Promise((done) => {
+    const end = (v: T | null) => { clearTimeout(timer); signal.removeEventListener("abort", stop); done(v); };
+    const stop = () => end(null), timer = setTimeout(stop, ms);
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(end, stop);
+  });
+}
 
 export async function findAccounts(words: string, io: SearchIo): Promise<SearchResult> {
   const found = new Map<string, Found>(), again = new Set<string>(), unchecked = new Set<string>(), waits: number[] = [];
@@ -121,11 +134,13 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   const worse = (w: Incomplete) => { why ??= w; };
   const result = (): SearchResult => ({ found: [...found.values()], again: [...again], unchecked: [...unchecked], why: io.signal.aborted ? "stopped" : why, reached }); // MUTATE_STOPPED_DONE
   const keep = async (f: Found) => { found.set(f.addr, f); await io.hit(f); };
-  // The chain's height is asked now, since its headers may take a while to sync, and awaited when the search judges.
-  const height = io.tip().catch(() => null);
+  // The chain's height is asked once the lists are read, since its headers may take a while to sync, and awaited, for
+  // a bounded time, when the search judges.
+  const wait = io.tipWait ?? TIP_WAIT_MS, chain = () => bounded(io.tip(), wait, io.signal); // MUTATE_TIP_UNBOUNDED
+  let height: Promise<number | null> = Promise.resolve(null);
   // Two machines that stand still together look like an empty wallet: the chain's height says where it is.
   const done = async (): Promise<SearchResult> => {
-    const at = (await height) ?? (await io.tip().catch(() => null));
+    const at = (await height) ?? (await chain());
     if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at - NEAR) || (io.age?.() ?? 0) > STALE_MS)) worse("behind"); // MUTATE_STANDING_STILL
     // A record of these words that two machines name no key for can still enter a block until its latest expiry.
     if (waits.length && (at === null || waits.some((x) => epochOf(at + 1) <= x))) worse("waiting"); // MUTATE_WAIT_EXPIRY
@@ -135,6 +150,7 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   // Both lists first: they also say how far each machine has read.
   const { records, ends, split } = await readLists(io, io.signal);
   if (io.signal.aborted) return result();
+  height = chain();
   if (ends.some((e) => e === null) || split) worse("servers"); // MUTATE_LIST_ENDS
   const listed = new Set(records.map((r) => r.addr));
 

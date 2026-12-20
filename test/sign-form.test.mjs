@@ -69,6 +69,9 @@ async function walletAt({ h, coins, tipHeight = null, held = null, bound = () =>
   if (spv) w.nameSpvForTest = { heldTip: () => held };
   w.keyBinding = bound;
   const { addr } = await w.restore(PHRASE, "super-secret-pw");
+  // A restore starts the search for the words' accounts, which builds the light client to judge by once its lists are
+  // read: it is stopped before that, so the light client is the spend's alone to build or not.
+  w.searches.stop(); await w.searches.settled(); s.log.length = 0;
   return { w, s, addr };
 }
 const two = () => [mkCoin(3e8, 7), mkCoin(3e8, 8)];

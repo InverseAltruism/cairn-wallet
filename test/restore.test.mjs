@@ -21,7 +21,8 @@
 //       search open, whichever answers last; another key or no key named by one machine alone adds the account as not
 //       checked and leaves the search open, and the wallet's own headers check it; two machines that name no key for a
 //       record of these words: not added, the search open until the record can no longer be mined.
-//   (9) "complete" against the chain's height: a newest verified header hours old is "behind"; through the real Wallet,
+//   (9) "complete" against the chain's height: a newest verified header hours old is "behind", and so is a height
+//       that never comes (the wait is bounded); through the real Wallet,
 //       both machines standing still while the held headers are the release's checkpoint: the headers are synced first,
 //       and the search is "behind".
 //  (10) the address alone, with no list: the words' key for it found among their generations, checked or not; another
@@ -35,7 +36,7 @@
 //       search and the next wallet sees nothing of it.
 // Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND -> 3;
 // MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_OLD_KEY_BY_NUMBER -> 7; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY -> 8;
-// MUTATE_TIP_UNSYNCED (wallet.ts) -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED, MUTATE_PLACE_HELD -> 11; MUTATE_RESTORE_NO_SEARCH
+// MUTATE_TIP_UNSYNCED (wallet.ts), MUTATE_TIP_UNBOUNDED -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED, MUTATE_PLACE_HELD -> 11; MUTATE_RESTORE_NO_SEARCH
 // (wallet.ts), MUTATE_LIST_ENDS, MUTATE_STOPPED_DONE -> 12.
 // Run: npx tsx test/restore.test.mjs   (offline)
 // routes the second host itself
@@ -172,6 +173,8 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   const used = [num(P12, 0)], full = m([], used);
   const old = await search(P12, full, full, { age: () => STALE_MS + 60_000 }), fresh = await search(P12, full, full, { age: () => 600_000 });
   check(`(9) the newest verified header hours old: behind (${old.why}); minutes old: complete (${fresh.why})`, old.why === "behind" && fresh.why === null);
+  const never = await Promise.race([search(P12, full, full, { tip: () => new Promise(() => undefined), tipWait: 50 }), new Promise((r) => setTimeout(() => r({ why: "still waiting" }), 3_000))]);
+  check(`(9) headers that never sync: the search ends, behind (${never.why})`, never.why === "behind");
 }
 // (10)
 {
