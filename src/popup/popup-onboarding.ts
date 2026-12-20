@@ -1,7 +1,7 @@
 // Create, restore and import a wallet, the backup screen, and unlock; after a restore the search for the accounts of the
 // words; and the earlier wallet whose new keys this browser still holds (design sections 3, 6 and 7).
 import type { SearchState } from "../core/restore.js";
-import { goesFurther } from "./popup-accounts.js";
+import { furtherLine, goesFurther } from "./popup-accounts.js";
 import { call } from "./popup-bridge.js";
 import { short } from "./clearsign.js";
 import { $, copyText, msg, show, val } from "./popup-dom.js";
@@ -173,6 +173,8 @@ async function showFound(title: string, back: readonly string[], words: "own" | 
 function searchLine(s: SearchState): string {
   const n = page.found.size, p = s.progress;
   if (s.running) return p?.step === "records" ? line("FIND_RECORDS", { done: p.done, of: p.of ?? p.done, n }) : line("FIND_NUMBERS", { n });
+  const more = furtherLine(s);
+  if (more !== null) return more;
   if (n === 0) return page.why === null ? line("FOUND_NONE", { start: s.from + 1, end: s.reached }) : ""; // MUTATE_NONE_UNFINISHED
   return n === 1 ? line("FOUND_ONE") : line("FOUND_MANY", { n });
 }

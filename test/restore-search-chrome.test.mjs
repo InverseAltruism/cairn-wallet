@@ -7,7 +7,8 @@
 //       every account the page counts is in the list, in the same unlock, also when the explorer stops answering once
 //       the search has ended.
 //   (3) only account 21 used, after 20 never used: the found page says which accounts were checked and offers
-//       [Look further], which goes on from 21 and finds it. (4) the same from Accounts, [Find accounts].
+//       [Look further], which goes on from 21, finds it and says the numbers it went through; after a find, a [Look
+//       further] that finds nothing more says that, not the earlier count. (4) the same from Accounts, [Find accounts].
 //   (6) an account found by a record without the words' marker, the first search behind, then [Try again] once the
 //       lists caught up: the page still counts it.
 //   (7) both lists one block behind when the numbers are asked, caught up within the wait; account 2 first paid in that
@@ -17,7 +18,8 @@
 //       popup.
 // Mutations (each red): vault.ts MUTATE_SEARCH_ASKS_FIRST (a search's end asks nothing again) -> 1; MUTATE_HIT_USED (a
 // search's hit on the first account not noted as used) -> 2 (the explorer silent after it); MUTATE_FURTHER_HIDDEN (no [Look further] on the found page) -> 3,
-// MUTATE_SHEET_FURTHER_HIDDEN (none in Accounts) -> 4; restore.ts MUTATE_RETRY_FORGETS (a retry starts its count at
+// MUTATE_SHEET_FURTHER_HIDDEN (none in Accounts) -> 4; popup-accounts.ts MUTATE_FURTHER_COUNTS_ALL (no line of the leg's
+// own) -> 3, 4; restore.ts MUTATE_RETRY_FORGETS (a retry starts its count at
 // nothing) -> 6; foundaccounts.ts MUTATE_OLD0_NOT_OPENED (only an account not there opens) -> 5; restore.ts
 // MUTATE_NUMBERS_ONCE (the numbers not asked again after the lists moved on) -> 7; popup-onboarding.ts
 // MUTATE_FOUND_FIELD_KEPT -> 8; popup-elsewhere.ts MUTATE_SEARCH_END_UNPAINTED -> 9.
@@ -172,9 +174,9 @@ const cases = {
     const none = await textOf(t.page, "found-line"), further = await textOf(t.page, "btn-found-further");
     check(`(3) the found page says what was looked at ("${none}") and offers [${further}]`, none === onboardLine("FOUND_NONE", { start: 1, end: 20 }) && further === lineOf("FIND_FURTHER"));
     await t.page.click("#btn-found-further"); await ended(t);
-    const line = await textOf(t.page, "found-line");
+    const line = await textOf(t.page, "found-line"), leg = (await t.via("searchState")).now;
     await toMain(t.page);
-    check(`(3) [${further}] goes on from 21 and finds it ("${line}")`, line === onboardLine("FOUND_ONE") && listed(await t.via("status")).includes(p12(20)));
+    check(`(3) [${further}] goes on from 21 and finds it, and says what it went through ("${line}")`, leg.from === 20 && line === lineOf("FIND_MORE_ONE", { start: 21, end: leg.reached }) && listed(await t.via("status")).includes(p12(20)));
     await t.ctx.close();
   },
   async gapSheet() {
@@ -187,8 +189,20 @@ const cases = {
     const none = await textOf(t.page, "find-accts-line");
     check(`(4) in Accounts, [Find accounts] says what was looked at ("${none}") and offers [${lineOf("FIND_FURTHER")}]`, none === `${lineOf("FIND_NONE", { start: 1, end: 20 })} ${lineOf("FIND_NOT_FROM_WORDS")}` && (await textOf(t.page, "btn-find-further")) === lineOf("FIND_FURTHER"));
     await t.page.click("#btn-find-further"); await ended(t);
-    const line = await textOf(t.page, "find-accts-line");
-    check(`(4) [${lineOf("FIND_FURTHER")}] finds account 21 ("${line}")`, line === `${lineOf("FIND_ONE")} ${lineOf("FIND_NOT_FROM_WORDS")}` && listed(await t.via("status")).includes(p12(20)));
+    const line = await textOf(t.page, "find-accts-line"), leg = (await t.via("searchState")).now;
+    check(`(4) [${lineOf("FIND_FURTHER")}] finds account 21 ("${line}")`, line === `${lineOf("FIND_MORE_ONE", { start: 21, end: leg.reached })} ${lineOf("FIND_NOT_FROM_WORDS")}` && listed(await t.via("status")).includes(p12(20)));
+    await t.ctx.close();
+  },
+  async furtherNone() {
+    // Account 2 used: found; [Look further] finds no more.
+    reset({ used: (_o, a) => a === p12(1) });
+    const t = await opened();
+    await restore(t.page, P12); await ended(t);
+    const first = await textOf(t.page, "found-line"), reached = (await t.via("searchState")).now.reached;
+    await t.page.click("#btn-found-further"); await ended(t);
+    const line = await textOf(t.page, "found-line"), leg = (await t.via("searchState")).now;
+    check(`(3) after a find, [Look further] that finds nothing more says so with its own numbers ("${first}", then "${line}")`,
+      first === onboardLine("FOUND_ONE") && leg.from === reached && line === lineOf("FIND_MORE_NONE", { start: reached + 1, end: leg.reached }));
     await t.ctx.close();
   },
 };

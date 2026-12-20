@@ -389,7 +389,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   following the one the restore started or starting it when none runs, through `searchState` until [Continue]
   (test/onboarding-chrome.test.mjs). A search that ended complete, or at its most numbers, gets [Look further] there
   and in the Accounts sheet, which starts the same words' search at its `reached`; "no account" names the accounts
-  it checked by number (test/restore-search-chrome.test.mjs (3), (4)).
+  it checked by number, and the line after [Look further] gives that search's own finds (`found` past `before`) and
+  numbers (`furtherLine`; test/restore-search-chrome.test.mjs (3), (4)). A search carries over the finds of the last
+  search of the same words that the wallet still holds (test/search-enter-worker.test.mjs (k), (l)).
 - `keyforms.ts`: what a user enters to open an account (an old key of 64 characters, a new one of 96 with or without
   `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
   it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).

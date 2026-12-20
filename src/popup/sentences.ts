@@ -360,6 +360,9 @@ export const UPGRADE = {
   FIND_NONE: "No other accounts of your words were found. Checked: accounts {start} to {end}, and every upgrade.",
   FIND_ONE: "1 account found.",
   FIND_MANY: "{n} accounts found.",
+  FIND_MORE_NONE: "No more accounts found. Checked: accounts {start} to {end}.",
+  FIND_MORE_ONE: "Found 1 more account. Checked: accounts {start} to {end}.",
+  FIND_MORE_MANY: "Found {n} more accounts. Checked: accounts {start} to {end}.",
   FIND_UNFINISHED: "Could not check everything. Some accounts may be missing.",
   FIND_AGAIN: "Try again",
   // the search by number goes on from where the last one stopped (restore.ts `reached`)

@@ -24,12 +24,15 @@
 //   (j) the address field: one server one block higher naming no key: "unread"; both naming none: "none"; a dispute in
 //       which one names the words' key: added, not checked.
 //   (k) other words entered after a search that found an account: their search counts only what it finds itself.
+//   (l) an account found by a record without the words' marker, removed by the user, then [Find accounts]: not counted
+//       as found unless the wallet lists it.
 //   Honest: one candidate both servers list and both nodes name: taken without a question; `<96>@<address>` with that
 //   address's key named: taken; one 128-character key on one line: still one account's backup.
 // Mutations (each red): MUTATE_CANDIDATE_ONE_MACHINE (enterkey.ts) -> d3; MUTATE_TYPO_ONE_MACHINE (enterkey.ts) -> e;
 // MUTATE_UNREAD_FOUND (restore.ts, the dispute refused as before) -> g; MUTATE_NONE_NEVER_BACKED (wallet.ts) -> h, j;
 // MUTATE_NO_TAIL with the height check at 10 below (restore.ts, as before) -> i; MUTATE_NO_CATCH_UP (restore.ts) -> i2;
-// MUTATE_DISPUTE_FIELD -> j; restore.ts MUTATE_RETRY_FORGETS turned to keep any words' finds -> k; MUTATE_TIP_UNKNOWN (wallet.ts, a held tip taken as the height) -> c2.
+// MUTATE_DISPUTE_FIELD -> j; restore.ts MUTATE_RETRY_FORGETS turned to keep any words' finds -> k;
+// MUTATE_REMOVED_COUNTED (the `holds` filter dropped) -> l; MUTATE_TIP_UNKNOWN (wallet.ts, a held tip taken as the height) -> c2.
 // The worker's table holds no `enter`, `findAccounts` or `searchState` at this commit: those are asked of the worker's
 // own Wallet; restore, create, import and status go through its popup channel.
 // Run: npx tsx test/search-enter-worker.test.mjs   (offline)
@@ -191,6 +194,18 @@ try {
     const other = t.wallet.searchState().now;
     check(`(k) other words searched after a search that found ${first.found.length}: their search counts only its own finds (${other.digest === digestOf(P12) ? other.found.length : "not theirs"})`,
       first.found.includes(IMP) && other.digest === digestOf(P12) && other.found.length === 0);
+  }
+  // (l)
+  {
+    // The chain 300 blocks on, so that the search's place lies more than its margin above the record.
+    const far = H + 300, untagged = { rows: [rowOf({ fee: 100_000 })], key: named({ commitment: C, txid: TX, height: H + 5 }), at: far, tip: far };
+    const t = await searched({ a1: untagged, a2: { ...untagged } }, { heldTip: () => far, prepare: async () => ({ verifiedTip: far, nodeTip: far, servedTip: far, tipKnown: true }) });
+    const first = t.wallet.searchState().now;
+    await t.wallet.removeAccount(IMP, PW);
+    t.wallet.findAccounts(); await t.wallet.searches.settled();
+    const again = t.wallet.searchState().now, listedNow = (await t.accounts()).includes(IMP);
+    check(`(l) an account found by a record without the words' marker, removed, then [Find accounts]: counted only where listed (found ${again.found.includes(IMP)}, listed ${listedNow})`,
+      first.found.includes(IMP) && first.why === null && again.why === null && again.found.includes(IMP) === listedNow);
   }
 } finally { globalThis.fetch = origFetch; }
 done("search-enter-worker");

@@ -44,7 +44,8 @@
 - A restore opens a page that looks for the accounts of the words, says what it found, offers [Try again] when it
   could not check everything, and names what words cannot find, with a field for older words or a private key; the
   wallet then opens on a used account. When it finds no account it says which it checked, and [Look further], there and
-  in Accounts after [Find accounts], goes on past 20 unused in a row. The first run takes a private key in any form the wallet shows (64 characters,
+  in Accounts after [Find accounts], goes on past 20 unused in a row and says what it found itself and which numbers it
+  went through. The first run takes a private key in any form the wallet shows (64 characters,
   96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then, and keeps
   that address through a second question. A 128-character backup at the first run makes the wallet with both keys in
   one step: a refused write leaves no wallet and the next try makes it whole, where before it could leave the wallet
