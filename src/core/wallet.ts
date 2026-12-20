@@ -294,7 +294,10 @@ export class Wallet {
       },
     });
     this.forkRules = new ForkRules(store);
-    this.keyStates = new KeyStates(store, { changed: (a, commitment, since) => { void this.hist.keyChanged(histKey(a.toLowerCase()), commitment, since); } }, session);
+    this.keyStates = new KeyStates(store, {
+      // Another key for an account: the payments since are read again, and whose each listed key is, is settled anew.
+      changed: (a, commitment, since) => { void this.hist.keyChanged(histKey(a.toLowerCase()), commitment, since); this.keyRecords.unsettle(); }, // MUTATE_CHANGED_SETTLED
+    }, session);
     this.keyRecords = new KeyRecordWatch(store, {
       keyNow: (a, signal) => this.keyNamed(a, signal),
       holds: (a, commitment, signal) => this.newKeys.holds(a, commitment, signal),
