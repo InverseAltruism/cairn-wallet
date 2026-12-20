@@ -115,7 +115,7 @@ export async function setupProfileN(s, t) {
 // ---- section 4: send ----
 
 /** A payment from the open account, reviewed, confirmed (twice quickly with `twice`), its row and its block. */
-async function reviewAndPay(s, t, page, from, to, amount, what, { twice = false } = {}) {
+export async function reviewAndPay(s, t, page, from, to, amount, what, { twice = false } = {}) {
   const before = await txidsNow(s, page);
   await s.openSend(page, to);
   await page.fill("#s-amt", amount);

@@ -11,9 +11,10 @@ import { join } from "node:path";
 import { ROOT } from "../netprofile.mjs";
 import { entryLine, lineOf, onboardLine, sentenceOf } from "../../src/popup/sentences.ts";
 import {
-  CAIRN_RPC, SMALL, accountsOf, chooseRpc, createWallet, flip, fund, importUnderAccounts, lc, namedOnBoth, password, payAndMine, plain,
+  CAIRN_RPC, SMALL, accountsOf, chooseRpc, createWallet, flip, fund, importUnderAccounts, lc, namedOnBoth, password, plain,
   popupOn, reach, removeAccount, reveal, sameAddr, upgradeAgain, worker,
 } from "./drivers.mjs";
+import { baseOf, reviewAndPay } from "./drivers-pay.mjs";
 import { legacyBuild } from "./legacy-build.mjs";
 import { until } from "./session.mjs";
 
@@ -117,11 +118,16 @@ async function refusedSend(s, t, name, addr, key, what) {
   t.check(`${what}: nothing left the account (Activity and the node's balance)`, seenAfter === seen && after.confirmed >= before.confirmed, { before, after, seen, seenAfter });
   return { refusal: r.line, before, after, shots: await s.shot(page, `refused-${name}`) };
 }
-/** A payment from `addr` in profile `name` to the miner, mined on both machines, with the key the node names for it. */
+/** A payment from `addr` in profile `name` to the miner, mined on both machines (drivers-pay.mjs reviewAndPay: the fee
+ *  paid is the fee the review showed), with the key the node names for it; the node's balance of `addr` falls by the
+ *  amount and that fee. */
 async function sendsFrom(s, t, name, addr, what) {
   const { page } = await popupOn(s, name, addr);
-  const r = await payAndMine(s, t, page, s.world.miner, SMALL, what);
-  return { ...r, nodeKey: (await s.keyAnswer(addr)).key, shots: await s.shot(page, `sent-${name}`) };
+  const before = await s.nodeBalance(addr);
+  const { tx: _tx, ...r } = await reviewAndPay(s, t, page, addr, s.world.miner, SMALL, what);
+  const after = await s.nodeBalance(addr);
+  t.check(`${what}: the node's balance fell by the amount and the fee paid`, before.confirmed - after.confirmed === baseOf(SMALL) + r.fee, { before, after, fee: r.fee });
+  return { ...r, before, after, nodeKey: (await s.keyAnswer(addr)).key, shots: await s.shot(page, `sent-${name}`) };
 }
 /** The node tool's own new key (`csd wallet new-key` of the network's build): the line `<96>@<its own address>`. */
 function nodeNewKey(s) {
