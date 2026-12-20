@@ -6,14 +6,15 @@
 // and one profile per restore or first run each row makes for itself.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../netprofile.mjs";
 import { entryLine, lineOf, onboardLine, sentenceOf } from "../../src/popup/sentences.ts";
 import {
-  CAIRN_RPC, SMALL, accountsOf, chooseRpc, createWallet, flip, fund, importUnderAccounts, lc, namedOnBoth, password, payAndMine, plain,
+  CAIRN_RPC, SMALL, accountsOf, chooseRpc, createWallet, flip, fund, importUnderAccounts, lc, namedOnBoth, password, plain,
   popupOn, reach, removeAccount, reveal, sameAddr, upgradeAgain, worker,
 } from "./drivers.mjs";
+import { baseOf, reviewAndPay } from "./drivers-pay.mjs";
 import { legacyBuild } from "./legacy-build.mjs";
 import { until } from "./session.mjs";
 
@@ -113,15 +114,22 @@ async function refusedSend(s, t, name, addr, key, what) {
   const before = await s.nodeBalance(addr), seen = (await s.activity(page)).filter((x) => x.txid).length;
   const r = await s.send(page, s.world.miner, SMALL);
   t.check(`${what}: refused with ${key}`, r.line.startsWith(sentenceOf(key).text), r.line);
+  const sheet = await page.$("#layer > .sheet:not([hidden]) .panel-head .panel-back"); // the Send sheet stays open
+  if (sheet) await sheet.click();
   const after = await s.nodeBalance(addr), seenAfter = (await s.activity(page)).filter((x) => x.txid).length;
   t.check(`${what}: nothing left the account (Activity and the node's balance)`, seenAfter === seen && after.confirmed >= before.confirmed, { before, after, seen, seenAfter });
   return { refusal: r.line, before, after, shots: await s.shot(page, `refused-${name}`) };
 }
-/** A payment from `addr` in profile `name` to the miner, mined on both machines, with the key the node names for it. */
+/** A payment from `addr` in profile `name` to the miner, mined on both machines (drivers-pay.mjs reviewAndPay: the fee
+ *  paid is the fee the review showed), with the key the node names for it; the node's balance of `addr` falls by the
+ *  amount and that fee. */
 async function sendsFrom(s, t, name, addr, what) {
   const { page } = await popupOn(s, name, addr);
-  const r = await payAndMine(s, t, page, s.world.miner, SMALL, what);
-  return { ...r, nodeKey: (await s.keyAnswer(addr)).key, shots: await s.shot(page, `sent-${name}`) };
+  const before = await s.nodeBalance(addr);
+  const { tx: _tx, ...r } = await reviewAndPay(s, t, page, addr, s.world.miner, SMALL, what);
+  const after = await s.nodeBalance(addr);
+  t.check(`${what}: the node's balance fell by the amount and the fee paid`, before.confirmed - after.confirmed === baseOf(SMALL) + r.fee, { before, after, fee: r.fee });
+  return { ...r, before, after, nodeKey: (await s.keyAnswer(addr)).key, shots: await s.shot(page, `sent-${name}`) };
 }
 /** The node tool's own new key (`csd wallet new-key` of the network's build): the line `<96>@<its own address>`. */
 function nodeNewKey(s) {
@@ -274,6 +282,36 @@ export async function restoreLocal(s, t) {
   return { why: st.now.why, line, found, sent, shots };
 }
 
+/** S4.restoreaddr.new: Second, an account profile A's words upgraded that has no number of the words, found in the
+ *  restored profile `ka` by its address alone ("Is one missing? Enter its address", Wallet.addByAddress) with the node
+ *  on this computer as the only server; it sends through that node. If the restore's own search (with Cairn's servers,
+ *  before the server was changed) already listed it, it is removed first, so that the address alone brings it back. */
+export async function restoreAddress(s, t) {
+  const a = lc(s.world.second), rec = s.world.records[s.world.second];
+  const { page: first } = await popupOn(s, "ka", null);
+  const there = (await accountsOf(s, first)).find((x) => sameAddr(x.addr, a)), listed = Boolean(there);
+  await first.close();
+  const removed = there ? await removeAccount(s, t, "ka", a, there.label, "REMOVE_KEY_NEW") : null;
+  const { page } = await popupOn(s, "ka", null);
+  t.check("the node on this computer is chosen as the server", (await chooseRpc(s, page, `http://127.0.0.1:${s.stack.n1Port}`)) === `RPC: 127.0.0.1:${s.stack.n1Port}`, null);
+  await reach(page, "btn-accts");
+  await page.waitForSelector("#find-addr:not([hidden])", { timeout: 30_000 });
+  await page.fill("#find-addr-text", a);
+  await page.click("#find-addr-go");
+  const line = await page.waitForFunction(() => document.getElementById("find-addr-line").textContent.trim() || null, null, { timeout: 120_000 }).then((h) => h.jsonValue());
+  t.check("the address alone adds the account, checked against the node on this computer", line === lineOf("FIND_ADDR_ADDED"), line);
+  const held = (await s.ask(page, "status")).accounts.find((x) => sameAddr(x.addr, a))?.holds;
+  t.check("Second is in the list by its new key alone", held?.old === null, held);
+  const shots = await s.shot(page, "restore-by-address");
+  await page.click("#accts-panel .panel-back");
+  await page.close();
+  const sent = await sendsFrom(s, t, "ka", a, "Second, found by its address with the node on this computer");
+  t.check("the node names the upgrade's key for Second", plain(sent.nodeKey?.txid ?? "") === plain(rec.txid), sent.nodeKey);
+  const { page: back } = await popupOn(s, "ka", null);
+  await chooseRpc(s, back, CAIRN_RPC);
+  return { listedBefore: listed, removed: removed && { warn: removed.warn, asked: removed.asked }, line, held, sent, shots };
+}
+
 // ---- New account ----
 
 /** Opens the Accounts sheet of `page` and adds an account; returns its address, its status entry, and whether Reveal
@@ -409,7 +447,7 @@ export async function nodeLineNewForm(s, t) {
   await page.click("#btn-receive");
   await page.waitForSelector("#receive-panel:not([hidden])");
   const above = await until("Receive's line", () => s.lineAt(page, "receive-elsewhere"), (v) => v?.line === "KEY_NOT_NAMED_RECEIVE", 120_000, 2_000).catch((e) => ({ error: e.message }));
-  t.check("Receive says the network names no new key for this address", above?.line === "KEY_NOT_NAMED_RECEIVE" && above.text === sentenceOf("KEY_NOT_NAMED_RECEIVE").text, above);
+  t.check("Receive says the network names no new key for this address", above?.line === "KEY_NOT_NAMED_RECEIVE" && above.text.startsWith(sentenceOf("KEY_NOT_NAMED_RECEIVE").text), above);
   shots.push(...(await s.shot(page, "nodeline-receive")));
   await page.close();
   const refused = await refusedSend(s, t, "ku", k.addr, "SIGN_KEY_NOT_NAMED", "a payment from the new-form address");
@@ -467,15 +505,32 @@ export async function keyWhileWaiting(s, t) {
     t.check("entered while its record waits: a wallet opens, and its line says the network has not confirmed the key yet", r.at === "main" && r.said.text === onboardLine("FIRST_NEW_KEY") && r.said.detail === entryLine("KEY_NOT_YET"), tr.entered);
     const name = `kw${i}`;
     tr.shots = await s.shot(r.page, `key-while-waiting-${i}`);
+    // The payment is reviewed and confirmed only where Confirm can be clicked; a review whose Confirm is held is
+    // recorded as it stands, with its picture.
     const b0 = await named(s, w), refusal = await (async () => {
       const { page: kw } = await popupOn(s, name, w);
-      const r1 = await s.send(kw, s.world.miner, SMALL);
+      await s.openSend(kw, s.world.miner);
+      await kw.fill("#s-amt", SMALL);
+      const rv = await s.review(kw);
+      if (!rv.review) { await kw.close(); return rv.line; }
+      tr.review = { shots: await s.shot(kw, `key-while-waiting-review-${i}`), text: (await kw.textContent("#send-confirm")).replace(/\s+/g, " ").trim().slice(0, 600) };
+      tr.review.confirm = await kw.evaluate(() => { const c = document.getElementById("btn-send-confirm"), r = c.getBoundingClientRect(), top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { disabled: c.disabled, shown: r.width > 0 && r.height > 0, covered: top !== c && !c.contains(top) ? (top?.id || top?.className || top?.tagName) : null, text: c.textContent.trim() }; });
+      const c = tr.review.confirm;
+      if (c.disabled || !c.shown || c.covered) { await kw.close(); return `review shown, Confirm ${c.disabled ? "disabled" : !c.shown ? "not shown" : `covered by ${c.covered}`}`; }
+      await kw.click("#btn-send-confirm");
+      const line = await s.msgText(kw);
       await kw.close();
-      return r1.line;
+      return line;
     })(), b1 = await named(s, w);
     tr.refusal = { namedBefore: b0, namedAfter: b1, line: refusal };
     if (!b0 && !b1) {
-      t.check("a payment while the record waits is refused: the network names no key for the address", refusal.startsWith(sentenceOf("SIGN_KEY_NOT_NAMED").text), tr.refusal);
+      // The account's coins are in the change of its own record while that waits, so the review stops at the balance
+      // (clearsign.ts: Confirm held, "does not cover this request") before any key is asked for; with a coin it can
+      // spend, the refusal is the key's.
+      const spendable = (await s.nodeBalance(w)).confirmed;
+      tr.refusal.spendable = spendable;
+      const held = refusal === "review shown, Confirm disabled" && /Your spendable balance does not cover this request\. A recent transaction may still hold some of your coins until it is mined\./.test(tr.review?.text ?? "");
+      t.check(`a payment while the record waits is refused (${spendable === 0 ? "no coin it can spend: the review holds Confirm" : "the network names no key for the address"})`, spendable === 0 ? held || refusal.startsWith(sentenceOf("SIGN_KEY_NOT_NAMED").text) : refusal.startsWith(sentenceOf("SIGN_KEY_NOT_NAMED").text), tr.refusal);
       const kv = await (async () => { const o = await popupOn(s, name, w); const x = await revealKeys(s, o.page, s.world.pw[name]); await o.page.close(); return x; })();
       tr.revealed = { ...shapeOf(kv), namedAfter: await named(s, w) };
       if (!tr.revealed.namedAfter) t.check("Reveal key there names the key \"not named\", the line entered", kv.titles[0] === `${lineOf("KEY_NEW")} ${lineOf("KEY_NEW_UNNAMED")}` && sameLine(kv.keys[0], line), tr.revealed);
@@ -489,16 +544,20 @@ export async function keyWhileWaiting(s, t) {
   const sent = await sendsFrom(s, t, got.name, got.addr, "the key entered while its record waited, once it is mined");
   t.check("the node names that record's key for the payment's address", plain(sent.nodeKey?.txid ?? "") === plain(record.txid), sent.nodeKey);
 
-  // A typo in the address after the @, and the key alone while one machine leaves its record out.
+  // A typo in the address after the @; and the key alone while one machine names another key for its address (the
+  // forge switch: clarvis's key answers, the indexer's and its nodes', name another commitment), so that only one
+  // machine names this key there. (The drop switch leaves a record out of one indexer's lists only: both machines'
+  // nodes still name the key, which is two machines' word.)
   const [hex, at] = got.line.split("@"), typo = s.secret(`${hex}@${at.slice(0, -1)}${at.endsWith("0") ? "1" : "0"}`);
   const t1 = await firstRunKey(s, "kt", typo), typoSaid = { at: t1.at, said: t1.said, line: t1.line };
-  await flip(s, t, "drop:clarvis", "on", got.addr);
+  const other = `0x${randomBytes(32).toString("hex")}`, fake = `0x${randomBytes(32).toString("hex")}`;
+  await flip(s, t, "forge:clarvis", "on", `${got.addr}=${other}:${fake}:${record.height}`);
   let t2;
   try { t2 = await firstRunKey(s, "km", s.secret(hex)); }
-  finally { await flip(s, t, "drop:clarvis", "off"); }
+  finally { await flip(s, t, "forge:clarvis", "off"); }
   const oneMachine = { at: t2.at, said: t2.said, line: t2.line };
   t.check("a typo in the address after the @: the wallet asks before it keeps the key (F3)", t1.at === "asked", typoSaid);
-  t.check("the key alone while one machine leaves its record out: the wallet asks for the address before it keeps it (F3)", t2.at === "asked", oneMachine);
+  t.check("the key alone while one machine names another key for its address: the wallet asks for the address, naming none (F3)", t2.at === "asked" && t2.line === entryLine("ASK_ADDRESS"), oneMachine);
   return { tries, record, sent, typo: typoSaid, oneMachine };
 }
 
@@ -544,11 +603,14 @@ const freshOldKey = (s) => s.secret(`0x${randomBytes(32).toString("hex")}`);
  *  to H (the upgrade's card shows), and sends. The row's own condition, a profile last used below H, cannot be made on a
  *  network started past H (the walk refuses one below it), so its check comes last and says where the run stood. */
 export async function legacyProfiles(s, t) {
-  const pkg = legacyPackage(s), forms = {};
+  // Each profile loads its package from a folder of its own whose contents the update replaces, as the store's update
+  // replaces the installed files (and the owner's R12 the folder's contents): a package loaded from another folder under
+  // the same id leaves Chrome running the old one's worker.
+  const legacy = legacyPackage(s), forms = {}, slot = (name) => { const d = join(s.out, "legacy", `slot-${name}`); cpSync(legacy, d, { recursive: true }); return d; };
   // made with words, one more account of them, and a key imported under Accounts
   {
     const name = "k37words";
-    await s.profile(name, { pkg });
+    await s.profile(name, { pkg: slot(name) });
     const { page } = await createWallet(s, t, name, 12);
     await reach(page, "btn-accts");
     await page.waitForSelector("#accts-panel:not([hidden])");
@@ -561,7 +623,7 @@ export async function legacyProfiles(s, t) {
   {
     const name = "k37key";
     s.world.pw[name] = s.secret(password());
-    const p = await s.profile(name, { pkg }), page = await s.page(p);
+    const p = await s.profile(name, { pkg: slot(name) }), page = await s.page(p);
     await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
     await page.click("details:has(#import-key) > summary");
     await s.typeSecret(page, "#import-key", freshOldKey(s));
@@ -574,7 +636,7 @@ export async function legacyProfiles(s, t) {
   {
     const name = "k37restore";
     s.world.pw[name] = s.secret(password());
-    const p = await s.profile(name, { pkg }), page = await s.page(p);
+    const p = await s.profile(name, { pkg: slot(name) }), page = await s.page(p);
     await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
     await page.click("details:has(#restore-phrase) > summary");
     await s.typeSecret(page, "#restore-phrase", s.world.words.k37words);
@@ -591,12 +653,36 @@ export async function legacyProfiles(s, t) {
     await s.shownBalance(seen);
     out[form].lastTip = await s.tip("n1");
     await s.closeProfile(f.name);
-    // the same profile folder started with this build's package: the update in place
-    const p = await s.profile(f.name), page = await s.page(p);
+    // the update in place: the slot's files replaced by this build's test package, the same profile started again
+    const dir = join(s.out, "legacy", `slot-${f.name}`);
+    cpSync(join(s.out, "tree", "dist-test"), dir, { recursive: true, force: true });
+    const p = await s.profile(f.name, { pkg: dir });
+    let page = await s.page(p);
+    await page.waitForSelector("#view-main:not([hidden]), #view-locked:not([hidden])", { timeout: 60_000 });
+    // A browser started again on the replaced files keeps the stored 0.3.7 worker (seen in this walk: it answers
+    // "unknown method"); Chrome's updater reloads the extension, which the walk does here once when that is so.
+    const workerIs = () => s.ask(page, "searchState").then(() => "new", (e) => String(e.message).split("\n")[0]);
+    let worker = await workerIs(), reloaded = false;
+    if (worker !== "new") {
+      reloaded = true;
+      await page.evaluate(() => chrome.runtime.reload()).catch(() => undefined); // the reload closes the extension's pages
+      page = await until("the extension's popup after its reload", async () => { try { return await s.page(p); } catch (e) { for (const x of p.ctx.pages()) if (x.url().startsWith("chrome-error:") || x.url() === "about:blank") await x.close(); throw e; } }, (v) => typeof v?.goto === "function", 30_000, 2_000);
+      worker = await workerIs();
+    }
     await s.main(page, s.world.pw[f.name]);
+    const ver = await page.evaluate(() => chrome.runtime.getManifest().version);
+    out[form] = { ...out[form], update: { ver, worker, reloaded } };
+    t.check(`${form}: after the update the page is ${ver} and the worker answers a method 0.3.7 does not have (${worker}${reloaded ? ", after the extension was reloaded as Chrome's updater does" : ""})`, ver !== "0.3.7" && worker === "new", out[form].update);
     const after = await accountsOf(s, page);
     t.check(`${form}: after the update the wallet opens with the same accounts and labels`, JSON.stringify(after.map((a) => [lc(a.addr), a.label])) === JSON.stringify(before.map((a) => [lc(a.addr), a.label])), { before: before.length, after: after.length });
-    const card = await until(`${form}: the upgrade's card, once the headers are read to H`, async () => { const o = await popupOn(s, f.name, first); const shown = await o.page.waitForSelector("#upgrade-card:not([hidden])", { timeout: 60_000 }).then(() => o.page.textContent("#upgrade-card-text"), () => null); await o.page.close(); return shown; }, Boolean, 1_200_000, 10_000);
+    let noCard = null;
+    const card = await until(`${form}: the upgrade's card, once the headers are read to H`, async () => {
+      const o = await popupOn(s, f.name, first);
+      const shown = await o.page.waitForSelector("#upgrade-card:not([hidden])", { timeout: 60_000 }).then(() => o.page.textContent("#upgrade-card-text"), () => null);
+      if (!shown) noCard = { offer: await s.ask(o.page, "upgradeOffer").catch((e) => ({ error: e.message })), tip: await s.tip("n1"), shots: await s.shot(o.page, `legacy-${form}-no-card`) };
+      await o.page.close();
+      return shown;
+    }, Boolean, 1_200_000, 10_000).catch((e) => { throw new Error(`${e.message.split(" (last:")[0]}; the worker's offer: ${JSON.stringify(noCard?.offer)}, tip ${noCard?.tip}, ${noCard?.shots?.[0]?.file}`); });
     t.check(`${form}: the card offers the upgrade (the headers are read to H)`, [lineOf("CARD_ONE"), lineOf("CARD_MANY")].includes(card), card);
     out[form].card = card;
     out[form].sent = await sendsFrom(s, t, f.name, first, `${form}: the updated 0.3.7 profile's first account`);

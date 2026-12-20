@@ -72,9 +72,9 @@ export async function createWallet(s, t, name, count = 24) {
 }
 /** Imports `key` under the Accounts sheet with `label`; returns the account's address. The sheet's field for words or a
  *  key (enterfield.ts, `#imp-acct-text`), or 0.3.7's field for a key alone.
- *  The sheet gives the account its label once the wallet has it, so the wait is for the label too. With `anyway`, the
- *  field's question for an address never used (a key that no coin has reached yet) is answered "Add it anyway". */
-export async function importUnderAccounts(s, t, page, key, label, { anyway = false } = {}) {
+ *  The sheet gives the account its label once the wallet has it, so the wait is for the label too. The field's question
+ *  for an address never used (a key that no coin has reached yet) is checked and answered "Add it anyway". */
+export async function importUnderAccounts(s, t, page, key, label) {
   await reach(page, "btn-accts");
   await page.waitForSelector("#accts-panel:not([hidden])");
   const before = await accountsOf(s, page);
@@ -82,12 +82,15 @@ export async function importUnderAccounts(s, t, page, key, label, { anyway = fal
   await s.typeSecret(page, field[0], key);
   await page.fill("#imp-acct-label", label);
   await page.click(field[1]);
-  if (anyway && field[0] === "#imp-acct-text") {
-    const at = await until(`the import of ${label} or its question`, async () => ((await page.textContent("#imp-acct-line"))?.trim() === entryLine("ASK_NEVER_USED") ? "asked" : (await accountsOf(s, page)).length > before.length ? "added" : null), Boolean, 60_000, 300);
-    if (at === "asked") await page.click("#imp-acct-anyway");
+  // The field asks first when the key's address was never paid or spent from (ASK_NEVER_USED), as the second miner's
+  // is: n2 mines only while the machines are apart. The walk answers as the user who checked the key: "Add it anyway".
+  const asked = () => page.evaluate(() => { const b = document.getElementById("imp-acct-anyway"); return b && !b.hidden ? document.getElementById("imp-acct-line").textContent.trim() : null; });
+  const first = await until(`the import of ${label}, or the field's question`, async () => ({ l: await accountsOf(s, page), ask: await asked() }), (v) => Boolean(v.ask) || (Array.isArray(v.l) && v.l.length === before.length + 1 && v.l.some((a) => a.label === label)), 60_000, 500);
+  if (first.ask) {
+    t.check(`${label}: the field asks whether the key of an address never used is complete`, first.ask === entryLine("ASK_NEVER_USED"), first.ask);
+    await page.click("#imp-acct-anyway");
   }
-  const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label), 60_000, 500)
-    .catch(async (e) => { throw new Error(`${e.message.split(" (last:")[0]}; the field says: ${JSON.stringify((await page.textContent("#imp-acct-line").catch(() => null)) ?? "")}; accounts ${before.length} before, ${(await accountsOf(s, page)).map((a) => a.label).join(", ")} now`); });
+  const after = await until(`the import of ${label}`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === before.length + 1 && l.some((a) => a.label === label), 60_000, 500);
   const added = after.find((a) => !before.some((b) => b.addr === a.addr));
   t.check(`${label} is in the account list under its label`, added?.label === label, added?.label);
   return added.addr;
@@ -188,7 +191,7 @@ export async function setupProfileA(s, t) {
   const n1 = minerKey(s, "n1"), n2 = minerKey(s, "n2");
   const miner = await importUnderAccounts(s, t, page, n1.privkey, "Miner");
   // The second miner's address has no coin yet: n2 mines only while the machines are apart.
-  const second = await importUnderAccounts(s, t, page, n2.privkey, "Second", { anyway: true });
+  const second = await importUnderAccounts(s, t, page, n2.privkey, "Second");
   t.check("the imported accounts are the miners' addresses", sameAddr(miner, n1.addr) && sameAddr(second, n2.addr), { miner, second });
   Object.assign(s.world, { acct1: derived[0].addr, acct2: derived[1].addr, acct3: derived[2].addr, acct4: derived[3].addr, miner, second, records: {} });
   const bal = await s.nodeBalance(miner);

@@ -211,6 +211,7 @@ const DRIVEN = Object.freeze({
   "S4.restore.up": { driver: "restoreUp", needs: ["keysRestored"] },
   "S4.restore.new": { driver: "restoreNew", needs: ["keysRestored"] },
   "S4.restoreaddr.up": { driver: "restoreLocal", needs: ["S4.upgrade.old"] },
+  "S4.restoreaddr.new": { driver: "restoreAddress", needs: ["S4.restoreaddr.up"] },
   "P4.machines.search": { driver: "searchOneLying", needs: ["S4.upgrade.old"] },
   "S4.newaccount.old": { driver: "newAccountWords", needs: ["profileA"] },
   "S4.newaccount.up": { driver: "newAccountRestored", needs: ["keysRestored"] },
@@ -265,7 +266,6 @@ const S4_DEFAULT = Object.freeze({
 });
 const S4_OVERRIDE = Object.freeze({
   "S4.payment.name.old": WHY.names, "S4.payment.name.up": WHY.names, "S4.payment.name.new": WHY.names, "S4.payment.name.away": WHY.names, "S4.payment.name.unnamed": WHY.names,
-  "S4.restoreaddr.new": ["F", "an account the words upgraded that has no number is found with a node on this computer alone only through the field for an address (F6), which this build does not have"],
 });
 
 const P4_WAITS = Object.freeze({

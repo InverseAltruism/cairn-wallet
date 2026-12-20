@@ -52,10 +52,11 @@ async function feeOf(s, tx) {
 const signedNew = (tx) => tx.inputs.every((i, k) => (k === 0 ? i.script_sig.length === 2 + NEW_SIG_HEX && i.script_sig.startsWith("0x01") : i.script_sig === "0x02"));
 const signedOld = (tx) => tx.inputs.every((i) => i.script_sig.length === 2 + OLD_SIG_HEX && i.script_sig.startsWith("0x40"));
 const coinsOf = async (s, addr) => (await s.node("n1", `/utxos/${lc(addr)}?available=true`))?.utxos ?? [];
-/** The full txid of the Activity row whose txid starts with `prefix`, the rows read before excluded. */
+/** The full txid of the Activity row whose txid starts with `prefix`, the rows read before excluded; read again until
+ *  that row is there (60 s), since Activity of an account with none yet shows its empty line until the list is read. */
 async function rowOf(s, page, prefix, before) {
-  const fresh = (await s.activity(page)).filter((x) => x.txid && !before.has(x.txid));
-  return { fresh, row: fresh.find((x) => x.txid.startsWith(prefix)) ?? null };
+  const read = async () => { const fresh = (await s.activity(page)).filter((x) => x.txid && !before.has(x.txid)); return { fresh, row: fresh.find((x) => x.txid.startsWith(prefix)) ?? null }; };
+  return until(`the Activity row of ${prefix}`, read, (v) => Boolean(v?.row), 60_000, 3_000).catch(read);
 }
 const txidsNow = async (s, page) => new Set((await s.activity(page)).map((r) => r.txid));
 /** The review card's numbers: amount, fee and balance after, as shown. */
@@ -104,7 +105,7 @@ export async function setupProfileN(s, t) {
   const first = await accountsOf(s, page);
   t.check("the first run with the new key alone opens a wallet on Account 1's address", first.length === 1 && sameAddr(first[0].addr, w.acct1), first);
   const unnamed = `0x${randomBytes(20).toString("hex")}`;
-  const added = await importUnderAccounts(s, t, page, s.secret(`${randomBytes(48).toString("hex")}@${unnamed}`), "Unnamed", { anyway: true });
+  const added = await importUnderAccounts(s, t, page, s.secret(`${randomBytes(48).toString("hex")}@${unnamed}`), "Unnamed");
   t.check("the new key is kept for the address the network names no key for", sameAddr(added, unnamed), added);
   t.check("the network names no key for it", (await s.keyAnswer(unnamed)).key === null, await s.keyAnswer(unnamed));
   await s.switchTo(a, w.miner);
@@ -117,7 +118,7 @@ export async function setupProfileN(s, t) {
 // ---- section 4: send ----
 
 /** A payment from the open account, reviewed, confirmed (twice quickly with `twice`), its row and its block. */
-async function reviewAndPay(s, t, page, from, to, amount, what, { twice = false } = {}) {
+export async function reviewAndPay(s, t, page, from, to, amount, what, { twice = false } = {}) {
   const before = await txidsNow(s, page);
   await s.openSend(page, to);
   await page.fill("#s-amt", amount);

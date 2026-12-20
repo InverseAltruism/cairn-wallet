@@ -239,15 +239,20 @@ export async function endWorker(ctx, id, page) {
     const before = await mine();
     if (!before.length) throw new Error("the extension has no worker running");
     // Each running instance is marked first: Chrome may start the worker again at once for the open pages, under the same
-    // target id, and only a worker without the mark is a new one.
+    // target id, and only a worker without the mark is a new one. A worker busy with a request can outlive one close, so
+    // what is still there and still marked is closed again.
     const live = () => ctx.serviceWorkers().filter((w) => w.url().startsWith(`chrome-extension://${id}/`)), mark = `walk-${randomUUID()}`;
     for (const w of live()) await w.evaluate((m) => { globalThis.__walkMark = m; }, mark);
-    for (const t of before) await cdp.send("Target.closeTarget", { targetId: t.targetId });
+    const close = async (l) => { for (const t of l) await cdp.send("Target.closeTarget", { targetId: t.targetId }).catch(() => undefined); };
+    await close(before);
     await until("the worker to end", async () => {
-      if (!(await mine()).some((t) => before.some((b) => b.targetId === t.targetId))) return true;
+      const still = (await mine()).filter((t) => before.some((b) => b.targetId === t.targetId));
+      if (still.length === 0) return true;
       const marks = await Promise.all(live().map((w) => w.evaluate(() => globalThis.__walkMark ?? null).catch(() => "ended")));
-      return marks.length > 0 && marks.every((m) => m !== mark);
-    }, Boolean, 15_000, 200);
+      if (marks.length > 0 && marks.every((m) => m !== mark)) return true;
+      await close(still);
+      return false;
+    }, Boolean, 30_000, 500);
     return before.length;
   } finally { await cdp.detach(); }
 }

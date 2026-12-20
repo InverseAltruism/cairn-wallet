@@ -358,10 +358,10 @@ export async function twoComputersSameWords(s, t) {
 export async function twoComputersOtherWords(s, t) {
   const key = freshKey(s);
   const { page: pa } = await createWallet(s, t, "up-17a");
-  const shared = await importUnderAccounts(s, t, pa, key, "Shared", { anyway: true });
+  const shared = await importUnderAccounts(s, t, pa, key, "Shared");
   await pa.close();
   const { page: pb } = await createWallet(s, t, "up-17b");
-  t.check("both computers hold the same old key", sameAddr(await importUnderAccounts(s, t, pb, key, "Shared", { anyway: true }), shared), shared);
+  t.check("both computers hold the same old key", sameAddr(await importUnderAccounts(s, t, pb, key, "Shared"), shared), shared);
   await pb.close();
   // two coins, so that each computer's record may spend another one
   const funded = [await fund(s, t, shared, AMOUNT, "Miner to Shared (1)"), await fund(s, t, shared, AMOUNT, "Miner to Shared (2)")];
@@ -456,7 +456,7 @@ async function removeOne(s, name, addr) {
 
 export async function removedUnderWay(s, t) {
   const key = freshKey(s), { page } = await createWallet(s, t, "up-c3");
-  const kept = await importUnderAccounts(s, t, page, key, "Kept", { anyway: true });
+  const kept = await importUnderAccounts(s, t, page, key, "Kept");
   await page.close();
   const funded = await fund(s, t, kept, AMOUNT, "Miner to Kept");
   const out = { kept, funded };
@@ -668,7 +668,7 @@ export async function oldKeyKept(s, t) {
 
 export async function typedWords(s, t) {
   const r = await restoreFirst(s, t, "up-tw", s.world.words.a);
-  const key = freshKey(s), funded = await importUnderAccounts(s, t, r.page, key, "Funded", { anyway: true });
+  const key = freshKey(s), funded = await importUnderAccounts(s, t, r.page, key, "Funded");
   await r.page.close();
   const pay = await fund(s, t, funded, AMOUNT, "Miner to Funded");
   const o = await openTicked(s, t, "up-tw", [funded], "typed-in words");
