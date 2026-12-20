@@ -19,7 +19,8 @@
   the fee."), so a payment could pay up to 0.0011 CSD more than shown. The figure is worked out on the coins the balance
   read lists. If at Confirm or Approve the fee comes to more than the one shown, nothing is signed: the
   popup says "The fee for this payment is now {fee}. Nothing was sent." with "Review with this fee", and the approval
-  window shows the request again with that fee (`FEE_CHANGED`). A payment with ordinary change shows and signs as
+  window shows the request again with that fee (`FEE_CHANGED`). The fee shown is the most the payment pays: one that
+  comes to less at signing is signed without a second showing. A payment with ordinary change shows and signs as
   before, without the line.
 - A payment seen mined is watched until a reading finds it 10 blocks deep (the popup reads it when it is next opened,
   however many blocks later). If a reorganisation takes it out of the chain and it
