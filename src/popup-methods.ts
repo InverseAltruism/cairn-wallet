@@ -1,10 +1,10 @@
-// The popup's methods: one table the worker (background.ts) and the dev shim (popup/devshim.ts) run, and whose names and
-// arguments the pages' calls are typed by (popup/popup-bridge.ts, popup/worker-call.ts). An entry forwards to the Wallet,
-// or to what its host does itself beside the Wallet (PopupHost), with the arguments the method takes and no more. The
-// dApp channel's allowlist is not here: it is background.ts DAPP_METHODS.
+// The popup's methods: one table the worker's broker (worker/broker.ts) and the dev shim (popup/devshim.ts) run, and whose
+// names and arguments the pages' calls are typed by (popup/popup-bridge.ts, popup/worker-call.ts). An entry forwards to
+// the Wallet, or to what its host does itself beside the Wallet (PopupHost), with the arguments the method takes and no
+// more. The dApp channel's allowlist is not here: it is worker/broker.ts DAPP_METHODS.
 import type { Wallet } from "./core/wallet.js";
 
-/** What the host of the table does itself: the worker its connected sites, approvals and notices; the dev shim answers
+/** What the host of the table does itself: the broker its connected sites, approvals and notices; the dev shim answers
  *  for none of them. */
 export interface PopupHost {
   lock(): Promise<void>;
@@ -123,8 +123,8 @@ export const POPUP_METHODS = {
 type Table = typeof POPUP_METHODS;
 /** The entries that only read: a call of one is not the user's activity, so a page that asks again and again (the
  *  approval window's poll, the upgrade's page, the search's progress) does not keep the wallet unlocked. Every other
- *  entry is a use of the wallet and moves the idle lock. The worker's idle lock reads its own list (background.ts
- *  READ_ONLY_METHODS) until it takes this one; test/popup-methods.test.mjs holds this to that list and the added reads. */
+ *  entry is a use of the wallet and moves the idle lock (worker/broker.ts READ_ONLY_METHODS is this list);
+ *  test/popup-methods.test.mjs holds it to the reads of f134a0a and those added since. */
 export const POPUP_READS: ReadonlySet<string> = new Set<keyof Table>(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere", "searchState", "earlierWallet", "signInForm"]);
 /** The spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other method is
  *  refused that way. */
