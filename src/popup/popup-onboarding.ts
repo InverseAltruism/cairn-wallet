@@ -190,4 +190,8 @@ $("btn-found-further").addEventListener("click", async () => {
   try { $("btn-found-further").hidden = true; await call("findAccounts", shown, reached); await follow(); } catch (e: any) { msg(e.message, "err"); }
 });
 $("btn-found-enter").addEventListener("click", () => { $("found-enter").hidden = false; $("btn-found-enter").hidden = true; });
-$("btn-found-done").addEventListener("click", () => { clearTimeout(polling); setupParts(true); render(); });
+$("btn-found-done").addEventListener("click", () => {
+  clearTimeout(polling);
+  for (const id of ["found-entry-text", "found-entry-addr"]) input(id).value = ""; // MUTATE_FOUND_FIELD_KEPT
+  setupParts(true); render();
+});
