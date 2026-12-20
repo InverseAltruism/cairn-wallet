@@ -16,7 +16,8 @@
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip } from "./helpers/walletpage.mjs";
 import { network, opened as openedOn, shownText as textOf } from "./helpers/popupworld.mjs";
-import { deriveAccount } from "../src/core/account.ts";
+import { deriveAccount, seedOf } from "../src/core/account.ts";
+import { newAccountOf } from "../src/core/newkeys.ts";
 import { A2 } from "../src/core/sources.ts";
 import { lineOf, onboardLine } from "../src/popup/sentences.ts";
 
@@ -25,6 +26,8 @@ if (!browser) process.exit(0);
 const { check, done } = checker("a restore's search in the popup, through the real worker:");
 const H = 168_000, K = 165_000, TIP = H + 200, PW = "pw-restore-search-1";
 const P12 = "legal winner thank year wave sausage worth useful legal winner thank yellow", p12 = (i) => deriveAccount(P12, i).addr.toLowerCase();
+const W24 = "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless";
+const w24Old = (i) => deriveAccount(W24, i).addr.toLowerCase(), w24New = (i) => { const s = seedOf(W24); try { return newAccountOf(s, i).addr.toLowerCase(); } finally { s.fill(0); } };
 const listed = (st) => st.accounts.map((a) => a.addr.toLowerCase());
 const net = network({ TIP, K, H }), reset = net.reset, opened = () => openedOn(browser, { TIP, K, H });
 async function restore(page, words) {
@@ -76,6 +79,26 @@ const cases = {
         line === onboardLine("FOUND_MANY", { n: 2 }) && listed(st).includes(p12(0)) && listed(st).includes(p12(1)));
       await t.ctx.close();
     }
+  },
+  async old0() {
+    // 24 words whose only used account is their old-key number 0 (restored from 0.3.7, or paid after a rollback).
+    reset({ used: (_o, a) => a === w24Old(0) });
+    const t = await opened();
+    await restore(t.page, W24); await ended(t);
+    const line = await textOf(t.page, "found-line");
+    await toMain(t.page);
+    const st = await t.via("status");
+    check(`(5) 24 words, only their old-key number 0 used ("${line}"): [Continue] opens it (${st.addr === null ? null : st.addr.toLowerCase() === w24Old(0) ? "the used account" : st.addr.toLowerCase() === w24New(0) ? "the new-form number 0, unused" : st.addr})`,
+      line === onboardLine("FOUND_ONE") && st.addr?.toLowerCase() === w24Old(0) && listed(st).includes(w24New(0)));
+    await t.ctx.close();
+  },
+  async new0() {
+    reset({ used: (_o, a) => a === w24Old(0) || a === w24New(1) });
+    const t = await opened();
+    await restore(t.page, W24); await ended(t); await toMain(t.page);
+    const st = await t.via("status");
+    check(`(5) honest: with a used new-form account found after it, that one is open as before (${st.addr?.toLowerCase() === w24New(1)})`, st.addr?.toLowerCase() === w24New(1) && listed(st).includes(w24Old(0)));
+    await t.ctx.close();
   },
   async gap() {
     // Only account 21 was used, after 20 never used: the search by number ends complete at 20, by the design's rule.

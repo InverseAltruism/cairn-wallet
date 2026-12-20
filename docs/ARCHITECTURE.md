@@ -186,7 +186,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   0), its secret in `walletKeys` `secrets` and its `source` (the words' digest and the number); the vault holds the
   words' first account with an old key, marked `hidden`, and the second document is written before the vault to every
   copy that answers (a failure leaves no wallet) (`bornFresh`). A restore of 24 words makes the same wallet, the first
-  account with an old key off the list once it is known unused (`listedOf`). "New account" makes the words' next
+  account with an old key off the list once it is known unused (`listedOf`); while its first search runs and the
+  new-form number 0 is open, a used first account with an old key opens when the search finds it (`foundaccounts.ts`
+  `addFound`, test/restore-search-chrome.test.mjs (5)). "New account" makes the words' next
   new-form address in a wallet of 24 words (`words.ts` `newFormNext`; 24 words come only from 0.4.1 on), else as before
   (test/born-pq.test.mjs). An entered key whose address is its own new-form address is kept with `source`
   "secrets" (`addNewKey`, `importNewKey`).
