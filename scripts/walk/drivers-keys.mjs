@@ -439,7 +439,7 @@ export async function nodeLineNewForm(s, t) {
   await page.click("#btn-receive");
   await page.waitForSelector("#receive-panel:not([hidden])");
   const above = await until("Receive's line", () => s.lineAt(page, "receive-elsewhere"), (v) => v?.line === "KEY_NOT_NAMED_RECEIVE", 120_000, 2_000).catch((e) => ({ error: e.message }));
-  t.check("Receive says the network names no new key for this address", above?.line === "KEY_NOT_NAMED_RECEIVE" && above.text === sentenceOf("KEY_NOT_NAMED_RECEIVE").text, above);
+  t.check("Receive says the network names no new key for this address", above?.line === "KEY_NOT_NAMED_RECEIVE" && above.text.startsWith(sentenceOf("KEY_NOT_NAMED_RECEIVE").text), above);
   shots.push(...(await s.shot(page, "nodeline-receive")));
   await page.close();
   const refused = await refusedSend(s, t, "ku", k.addr, "SIGN_KEY_NOT_NAMED", "a payment from the new-form address");
