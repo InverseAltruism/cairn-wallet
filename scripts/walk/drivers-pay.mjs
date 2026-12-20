@@ -467,24 +467,29 @@ export async function minFeeServers(s, t) {
   raisedFee(s, t, ["n1", "n1b", "n2", "n2b"]);
   const { page } = await popupOn(s, "a", w.miner);
   const send = await payAtAskedFee(s, t, page, w.acct1, "Send through Cairn's servers");
-  const second = await payAndMine(s, t, page, w.acct1, SMALL, "a second payment from the same popup, at the fee it asked");
+  // A second coin of 1 CSD, so the merge of the two covers the raised fee.
+  const second = await payAndMine(s, t, page, w.acct1, AMOUNT, "a second payment from the same popup, at the fee it asked");
   // Merge coins in a new popup, at the wallet's own fee: its refusal offers a review at the asked fee, as Send's does.
   const { page: fresh } = await popupOn(s, "a", w.acct1);
   const before = await txidsNow(s, fresh), balance = await s.nodeBalance(w.acct1);
   const m = await mergeOnce(s, fresh);
-  t.check("Merge coins: refused for the price, the line names the asked fee and says nothing was sent", /The network asks [\d.]+ CSD for this payment now\. Nothing was sent\./.test(m.line ?? ""), m);
-  await nothingLeft(s, t, fresh, w.acct1, before, balance, "the refused merge");
-  const action = await fresh.$("#msg button.mini");
-  t.check("Merge coins: the line offers \"Review with this fee\"", (await action?.textContent()) === "Review with this fee", await action?.textContent());
-  const asked = /The network asks ([\d.]+) CSD/.exec(m.line)[1];
+  // The line's action is read before anything else on the popup: closing a sheet clears the line.
+  const action = await fresh.$("#msg button.mini"), label = (await action?.textContent()) ?? null;
   const refusedShots = await s.shot(fresh, "minfee-merge-refused");
+  t.check("Merge coins: refused for the price, the line names the asked fee and says nothing was sent", /The network asks [\d.]+ CSD for this payment now\. Nothing was sent\./.test(m.line ?? ""), m);
+  const still = await s.nodeBalance(w.acct1);
+  t.check("the refused merge: the node's balance did not fall", still.confirmed >= balance.confirmed, { before: balance, after: still });
+  t.check("Merge coins: the line offers \"Review with this fee\"", label === "Review with this fee", label);
+  const asked = /The network asks ([\d.]+) CSD/.exec(m.line)[1];
   await action.click();
-  await fresh.waitForFunction(() => document.getElementById("cs-note").textContent.trim() !== "" && !document.getElementById("btn-consolidate-confirm").disabled, null, { timeout: 120_000 });
-  const sheet = await fresh.evaluate(() => Object.fromEntries(["cs-merge", "cs-fee", "cs-out"].map((id) => [id, document.getElementById(id).textContent.trim()])));
-  t.check("Merge coins: the sheet opens again at the asked fee", baseOf(sheet["cs-fee"]) === baseOf(asked), { sheet, asked });
+  await fresh.waitForFunction((was) => document.getElementById("cs-fee").textContent.trim() !== was && document.getElementById("cs-note").textContent.trim() !== "", m.sheet["cs-fee"], { timeout: 120_000 });
+  await fresh.waitForTimeout(1_000);
+  const sheet = await fresh.evaluate(() => ({ ...Object.fromEntries(["cs-merge", "cs-fee", "cs-out", "cs-note"].map((id) => [id, document.getElementById(id).textContent.trim()])), armed: !document.getElementById("btn-consolidate-confirm").disabled }));
+  t.check("Merge coins: the sheet opens again at the asked fee, Confirm armed", baseOf(sheet["cs-fee"]) === baseOf(asked) && sheet.armed, { sheet, asked });
   const line = await s.after(fresh, () => fresh.click("#btn-consolidate-confirm")), sent = MERGE_SENT.exec(line);
   t.check("Merge coins at the asked fee: sent", Boolean(sent), line);
-  const { row } = await rowOf(s, fresh, sent[1], before);
+  const { fresh: rows, row } = await rowOf(s, fresh, sent[1], before);
+  t.check("Merge coins at the asked fee: one new Activity row since the refusal, the merge", rows.length === 1 && Boolean(row), rows.map((x) => x.txid));
   const merged = await mergeMined(s, t, { what: "the merge at the asked fee", addr: w.acct1, txid: row.txid, sheet, line }, signedOld);
   return { send, second, merge: { refused: m.line, asked, ...merged }, shots: [...refusedShots, ...(await s.shot(fresh, "minfee-merge"))] };
 }
