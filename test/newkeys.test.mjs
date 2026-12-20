@@ -15,7 +15,8 @@
 //   (8) a kept miss (walletkeys.ts `missed`) is skipped by name: a phrase added since is tried.
 //   (5) "upgraded elsewhere" goes once the words that make the key are known, at the next reading, with the same key.
 // Mutations (each red): MUTATE_FIND_STOPS -> 1; MUTATE_NEVER_OLD_FORM -> 2; MUTATE_SIGN_AFTER_LOCK -> 4; MUTATE_OLD_VERDICT -> 5;
-// MUTATE_HOLDS_UNSHARED (no shared search) -> 7; MUTATE_MISSED_BY_NAME (a kept miss skips every phrase) -> 8.
+// MUTATE_HOLDS_UNSHARED (no shared search) -> 7; MUTATE_MISSED_BY_NAME (a kept miss skips every phrase), MUTATE_MISSED_NOT_READ
+// (vault.ts heldFor), MUTATE_MISSED_NOT_KEPT (wallet.ts, the finder's `lost` not given) -> 8.
 // Run: npx tsx test/newkeys.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
@@ -87,6 +88,17 @@ const secret32 = bytesToHex(deriveSecret(seedOf(OTHER), { kind: KIND_ADDRESS, ad
   const h = new NewKeyFinder(() => ({ phrases: [PHRASE], secrets: [secret48], made: {} }), () => undefined, keyOfPhrase, (...x) => lost.push(x));
   await h.find(A, want);
   check(`(8) a miss is handed out by name: the phrase's digest and the secret's sha256 (${lost[0]?.[2]?.length})`, lost.length === 1 && lost[0][0] === A && lost[0][1] === want && lost[0][2].includes(digestOf(PHRASE)) && lost[0][2].length === 2);
+  // Through the Wallet: the vault keeps the miss (vault.ts keepMissed) and gives it back after a restart (heldFor).
+  const store = memoryStore(), w = new Wallet(store); await w.restore(PHRASE, "pw-missed-1"); await w.searches.settled();
+  const first = await w.newKeys.find(A, want);
+  for (let i = 0; i < 100 && !w.vault.keys.missed?.[A]?.[want]; i++) await new Promise((r) => setTimeout(r, 10));
+  check(`(8) the wallet's finder misses (${first}): the vault keeps the phrase's name (${JSON.stringify(w.vault.keys.missed?.[A]?.[want])})`, first === "missing" && w.vault.keys.missed?.[A]?.[want]?.join() === digestOf(PHRASE));
+  await w.lock(); const w2 = new Wallet(store); await w2.init(); await w2.unlock("pw-missed-1"); made = 0; w2.newKeys.keyOf = count;
+  const after = await w2.newKeys.find(A, want);
+  check(`(8) after a restart the kept miss is not tried again (${after}, ${made} tries)`, after === "missing" && made === 0);
+  const secret4 = bytesToHex(signingSeed(deriveSecret(seedOf(OTHER), { kind: KIND_ADDRESS, address: hexToBytes(A.slice(2)), generation: 4 })));
+  await w2.vault.addNewKey(A, secret4); made = 0; const later = wipe(await w2.newKeys.find(A, want));
+  check(`(8) honest path: a private key saved since is tried and makes it (${later}, ${made} phrase tries)`, later === "found" && made === 0);
 }
 
 // (2) to (5)
@@ -117,10 +129,11 @@ try {
     // "try again" for good.
     binding = null; const unnamed = await w.send(RCPT, 5e8, 1e6);
     check(`(2) no key named: nothing is signed, KEY_NOT_NAMED (${unnamed.code}, ${unnamed.reason})`, unnamed.ok === false && unnamed.code === "KEY_NOT_NAMED" && unnamed.reason === undefined && s.submits.length === 1);
-    for (const backed of [true, false]) {
-      binding = { commitment: of(PHRASE), backed }; const x = await w.send(RCPT, 5e8, 1e6);
-      check(`(2) another key named, ${backed ? "by two machines" : "by one"}: nothing is signed (${x.code})`, x.ok === false && x.code === "KEY_NOT_FOUND" && s.submits.length === 1);
-    }
+    binding = { commitment: of(PHRASE), backed: true }; const x = await w.send(RCPT, 5e8, 1e6);
+    check(`(2) another key named by two machines: nothing is signed (${x.code})`, x.ok === false && x.code === "KEY_NOT_FOUND" && s.submits.length === 1);
+    // One machine alone does not stop it: its own key signs and the node decides (signer.ts SpenderHost.ownKey).
+    binding = { commitment: of(PHRASE), backed: false }; const y = await w.send(RCPT, 5e8, 1e6);
+    check(`(2) another key named by one: signed with its own private key (${y.ok ? "ok" : y.code})`, y.ok === true && s.submits.length === 2 && keyIn(s.submits[1]) === cold);
     const early = await walletAt({ bound: () => ({ commitment: cold }), owner: COLD, tip: H - 10 }); await early.w.vault.addNewKey(COLD, secret48, "Cold");
     const e = await early.w.send(RCPT, 5e8, 1e6);
     check(`(2) below H: nothing is signed (${e.code})`, e.ok === false && e.code === "VERIFY_UNAVAILABLE" && early.s.submits.length === 0);

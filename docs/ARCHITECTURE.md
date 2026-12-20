@@ -349,8 +349,10 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `newkeys.ts`: an account's new key found among everything the wallet holds (`NewKeyFinder`, over `AccountVault.heldFor`):
   what made it before (`walletKeys` `made`), the private keys saved for the address, then the first 20 generations of
   every phrase the wallet has known, its own first. Each try takes about 0.25 s in a turn of its own; a phrase that did
-  not make a key is not tried for it again while the worker lives. Questions asked at once about one key of one address
-  (`holds`) share one search. Every key made and not returned is zeroed (test/newkeys.test.mjs).
+  not make a key is not tried for it again while the worker lives, and what was tried and did not make it is kept by
+  name (`walletKeys` `missed`, `AccountVault.keepMissed`), so it is not tried again after a restart either, while a
+  phrase or a private key added since is. Questions asked at once about one key of one address (`holds`) share one
+  search. Every key made and not returned is zeroed (test/newkeys.test.mjs).
 - `upgrade.ts`: the upgrade of an account, the wallet's own key record (`Upgrades`, through `Wallet.upgradeState` and
   `Wallet.upgradeAccount`; its page comes with a later change). From H, and for any account that has an old key, whichever
   is open: the new key is the kind-2 key of its address, generation 0, from the wallet's 24 words. The account's kind
@@ -698,7 +700,8 @@ Beside it:
   kept state gone stale) the node refuses the old key (`old_key`, a `SUBMIT_REJECTED` with the node's text) with
   nothing moved, and the next send signs with the key the read gave (test/sign-keystate.test.mjs). A bound address signs with the key `newkeys.ts` finds for the commitment (when nothing the wallet holds makes it: `KEY_NOT_FOUND` if answers from two machines name the commitment, or
   a node on this computer set as the RPC does, the only host its payment goes to (keystate.ts `readKeyState`), else
-  the curve key, which the node refuses with nothing moved for a bound address), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
+  the curve key, which the node refuses with nothing moved for a bound address, or for an account with a new key only
+  the key the wallet holds as its own, `accountkind.ts` `mine`), one hedged csd-slh signature on input 0 and the 1-byte same form on every later
   input. The seed and the secret are
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every

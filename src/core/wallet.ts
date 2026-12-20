@@ -172,6 +172,8 @@ export class Wallet {
   /** Finds an account's new key among what the vault holds, and keeps what made it. */
   private readonly newKeys = new NewKeyFinder((a) => this.vault.heldFor(a), (commitment, from) => {
     void this.vault.keepMade(commitment, from).catch((e: unknown) => console.warn("[wallet] where a new key comes from was not kept:", e)); // the next search tries again
+  }, undefined, (a, commitment, names) => { // MUTATE_MISSED_NOT_KEPT
+    void this.vault.keepMissed(a, commitment, names).catch((e: unknown) => console.warn("[wallet] what does not make a new key was not kept:", e)); // the next search tries it again
   });
   /** Which accounts were given a new key this wallet cannot make, from the network's list of key records. */
   readonly keyRecords: KeyRecordWatch;
