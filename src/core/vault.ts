@@ -470,7 +470,9 @@ export class AccountVault {
    *  (bornOf); beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
    *  keys, its accounts with a new key only, those its words upgraded, and the accounts of its older words with their old
    *  keys. The words' first account is left off the list unless the copy names it. The copy itself is left as it is. */
-  async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack }> {
+  /** `made`: the account this bring-back made (the words' new-form number 0 of a wallet made as "Create" makes one), not
+   *  one the copies held; null when it made none. */
+  async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack; made: string | null }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists");
     await this.authGuardCheck();
     // Every copy the password opens, joined: a wallet brought back is sealed under the same password, so after one
@@ -517,7 +519,7 @@ export class AccountVault {
     const zero = Object.entries(doc.accounts).find(([, x]) => typeof x.source === "object" && x.source.phrase === d && x.source.index === 0)?.[0];
     const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: born?.born.addr ?? zero ?? first.addr }, keys); // MUTATE_EARLIER_OPEN_ZERO
     await this.storeFresh(password, openListed(next, this.used), "every");
-    return { addr: this.must().addr, brought };
+    return { addr: this.must().addr, brought, made: born?.born.addr ?? null };
   }
 
   // Brute-force throttle for the password-gated paths (unlock / exportKey / exportMnemonic). PBKDF2-600k

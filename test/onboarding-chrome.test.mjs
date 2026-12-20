@@ -21,7 +21,7 @@
 //       (96 characters, @, the address), the tick box for the words, and who asks
 //       for words; [Continue] takes the words and the key off the page. (4) also: an imported key leaves its fields.
 //   (7) the lock: a refused unlock and an honest one each leave the password field empty; the honest one unlocks.
-// Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
+// Mutations (each red): MUTATE_BACK_COUNTS_MADE (the account the bring-back made counted as back) -> 5; MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
 // searchState -> 1; MUTATE_NONE_UNFINISHED (an unfinished search that found nothing says none was used) -> 2;
 // MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; MUTATE_NO_UNFINISHED (no search without confirmed
 // words) -> 5; vault.ts MUTATE_EARLIER_SEARCHED -> 5; MUTATE_EARLIER_NEW_OLD -> 5; MUTATE_PAGE_ONE_SET (the page searches one set only) -> 5; MUTATE_CANNOT_WITH_NAMES (the general sentence only without names) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
@@ -192,6 +192,7 @@ try {
     await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
     const back = await textOf(page, "found-back"), s = (await via("searchState")).now;
     check("(5) a copy written before any upgrade: what it cannot bring back is said in general", back.includes(onboardLine("EARLIER_NEW_WORDS")) && back.includes(onboardLine("EARLIER_CANNOT")));
+    check(`(5) the same: the account it brought back is counted, not the new words' account it made (${back.match(/\d+ accounts? (is|are) back\./)?.[0]})`, back.includes(onboardLine("BACK_ONE")));
     const found = await lineUntil(page, onboardLine("FOUND_ONE"));
     check(`(5) and the search of the words it held starts and finds their account (${found})`, s?.digest === digestOf(P12) && found === onboardLine("FOUND_ONE") && (await via("status")).accounts.some((a) => a.addr.toLowerCase() === num(0)));
     await ctx.close();
@@ -204,7 +205,8 @@ try {
     await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
     await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");
     await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
-    const found = await lineUntil(page, onboardLine("FOUND_MANY", { n: 2 }));
+    const atOnce = await textOf(page, "found-back"), found = await lineUntil(page, onboardLine("FOUND_MANY", { n: 2 }));
+    check(`(5) only the new words' account there at first: no line counts accounts back (${!/ back\./.test(atOnce)})`, !atOnce.includes(onboardLine("BACK_ONE")) && !/accounts are back/.test(atOnce));
     await page.click("#btn-found-done");
     await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
     const st = await via("status"), listed = st.accounts.map((a) => a.addr.toLowerCase()), open = st.accounts.find((a) => a.addr === st.addr);
