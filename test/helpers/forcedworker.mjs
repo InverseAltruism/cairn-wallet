@@ -1,6 +1,7 @@
 // The real worker (helpers/workercase.mjs workerOn) over the fake IndexedDB of helpers/fakeidb.mjs, installed before the
 // worker starts, whose reads or writes a case refuses or stops; for the files that drive the second document's copies
 // through the worker (keycopies-worker, keycopies-first128-worker, keycopies-save-worker).
+import "./backup-host.mjs";
 import { workerOn } from "./workercase.mjs";
 import { fakeIdbFactory } from "./fakeidb.mjs";
 
