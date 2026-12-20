@@ -58,7 +58,9 @@
   upgrade's words never entered back, make a wallet as "Create" makes one, and its page looks through every other set of words it held before [Continue]; its count of accounts back leaves
   out the account it made, and says nothing when none came back. Where accounts came back beside the made one, the
   first of them opens, and no name is given twice. A copy that held no recovery phrase (a wallet of a private key, or one of
-  0.3.7 not upgraded whose copy a change wrote) says so, and that the earlier phrase restores its accounts. The backup after "Create" says what its private key opens,
+  0.3.7 not upgraded whose copy a change wrote) says so, and that the earlier phrase restores its accounts. The
+  first run's buttons (Create, Restore, a private key's [Continue], [Bring it back]) take no second press while their
+  call runs, so a double click makes one wallet and no "wallet already exists" line is drawn over it. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another

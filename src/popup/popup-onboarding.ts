@@ -4,7 +4,7 @@ import type { SearchState } from "../core/restore.js";
 import { furtherLine, goesFurther } from "./popup-accounts.js";
 import { call } from "./popup-bridge.js";
 import { short } from "./clearsign.js";
-import { $, copyText, msg, show, val } from "./popup-dom.js";
+import { $, copyText, msg, oneAtATime, show, val } from "./popup-dom.js";
 import { enterFieldHtml, enterSaid, wireEnterField } from "./enterfield.js";
 import { render } from "./popup-render.js";
 import { seedGridHtml } from "./seedgrid.js";
@@ -33,7 +33,9 @@ function showBackup(mnemonic: string, privkey: string) {
   ($("btn-backup-done") as HTMLButtonElement).disabled = true;
   show("backup");
 }
-$("btn-create").addEventListener("click", async () => { try { const pw = val("setup-pw"); if (!pw) return msg("Enter a password.", "err"); const r = await call("create", pw); ($("setup-pw") as HTMLInputElement).value = ""; const h0 = document.getElementById("setup-pw-hint"); if (h0) h0.textContent = ""; showBackup(r.mnemonic, r.privkey); } catch (e: any) { msg(e.message, "err"); } });
+// The first run's buttons send one call at a time: a second press while one runs would be refused over the first's answer.
+const firstRun = oneAtATime(["btn-create", "btn-restore", "btn-import", "btn-import-anyway", "btn-earlier"]); // MUTATE_PRESS_TWICE
+$("btn-create").addEventListener("click", firstRun(async () => { try { const pw = val("setup-pw"); if (!pw) return msg("Enter a password.", "err"); const r = await call("create", pw); ($("setup-pw") as HTMLInputElement).value = ""; const h0 = document.getElementById("setup-pw-hint"); if (h0) h0.textContent = ""; showBackup(r.mnemonic, r.privkey); } catch (e: any) { msg(e.message, "err"); } }));
 // CUST-1-1 nudge: a no-dependency password-strength HINT on the new-wallet field. NON-blocking (the keystore
 // still enforces the 8-char minimum); it just steers users toward a long passphrase, which is the real defense
 // against an offline brute of an exfiltrated at-rest vault. Length-dominant with a small variety bonus; no dep.
@@ -49,7 +51,7 @@ $("setup-pw").addEventListener("input", () => {
   const v = ($("setup-pw") as HTMLInputElement).value; const h = document.getElementById("setup-pw-hint");
   if (h) h.textContent = v ? `Password strength: ${pwStrength(v)}` : "";
 });
-$("btn-restore").addEventListener("click", async () => {
+$("btn-restore").addEventListener("click", firstRun(async () => {
   try {
     const ph = val("restore-phrase").trim(), pw = val("restore-pw");
     if (!ph) return msg("Enter your recovery phrase.", "err");
@@ -59,7 +61,7 @@ $("btn-restore").addEventListener("click", async () => {
     msg(line("RESTORED"), "ok");
     await showFound(line("FIND_TITLE"), [], "own");
   } catch (e: any) { msg(e.message, "err"); }
-});
+}));
 $("btn-copy-seed").addEventListener("click", () => copyText("btn-copy-seed", backupPhrase));
 $("btn-copy-priv").addEventListener("click", () => copyText("btn-copy-priv", backupPriv));
 ($("ack-backup") as HTMLInputElement).addEventListener("change", (e) => { ($("btn-backup-done") as HTMLButtonElement).disabled = !(e.target as HTMLInputElement).checked; });
@@ -107,7 +109,7 @@ async function importKey(anyway: boolean): Promise<void> {
 }
 input("import-key").addEventListener("input", () => { input("import-addr").value = ""; }); // MUTATE_KEY_EDIT_KEEPS_ADDR
 for (const [id, anyway] of [["btn-import", false], ["btn-import-anyway", true]] as const)
-  $(id).addEventListener("click", () => importKey(anyway).catch((e: any) => msg(e.message, "err")));
+  $(id).addEventListener("click", firstRun(() => importKey(anyway).catch((e: any) => msg(e.message, "err"))));
 // The password leaves the field once it was sent, whatever the answer: a lock only hides the view.
 $("btn-unlock").addEventListener("click", async () => {
   const pw = val("unlock-pw");
@@ -124,7 +126,7 @@ async function paintEarlier(): Promise<void> {
 }
 void paintEarlier().catch((e: unknown) => console.warn("[popup] whether an earlier wallet is here was not read:", e));
 const listOf = (addrs: readonly string[]): string => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(addrs.map(short));
-$("btn-earlier").addEventListener("click", async () => {
+$("btn-earlier").addEventListener("click", firstRun(async () => {
   try {
     const pw = val("earlier-pw");
     if (!pw) return msg("Enter a password.", "err");
@@ -143,7 +145,7 @@ $("btn-earlier").addEventListener("click", async () => {
     msg(line("RESTORED"), "ok");
     await showFound(line("EARLIER_TITLE"), back, brought.words !== null ? "own" : "unfinished");
   } catch (e: any) { msg(e.message, "err"); }
-});
+}));
 
 // The page after a restore: the setup's other parts give way to it until [Continue]. A search that runs is followed (a
 // restore that started its own as it is); else one starts: `own`, for the wallet's words; `unfinished`, for the first
