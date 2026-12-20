@@ -14,7 +14,7 @@ import { redact } from "./report.mjs";
 /** The fields a secret is shown or typed in, on the popup and on the upgrade's page: masked in every screenshot. */
 export const SECRET_SELECTORS = Object.freeze([
   "#seed-words", ".seed-word", ".u-words", "#backup-priv", "#reveal-out", ".secret", "#phrase-out", "#import-key",
-  "#imp-acct-key", "#restore-phrase", "#u-copy", "input[type=password]",
+  "#imp-acct-key", "#restore-phrase", "#u-copy", "input[type=password]", ".enter-field textarea",
 ]);
 export const THEMES = Object.freeze(["light", "dark"]);
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -34,29 +34,37 @@ export async function until(what, read, ok, ms, every = 5_000) {
 
 /**
  * One walk's session. `testnet(cmd, ...args)` runs the network's CLI; `stack` is the parsed endpoints.json (launch.mjs
- * readStack) and `endpoints` its whole JSON; `out` the run's folder.
+ * readStack) and `endpoints` its whole JSON; `out` the run's folder; `testnetConfig` the network's configuration file.
  */
-export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endpoints, out, headed, testnet, log = () => undefined }) {
+export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endpoints, out, headed, testnet, testnetConfig = null, log = () => undefined }) {
   const secrets = new Set();
   const profiles = new Map();
   const shotsDir = join(out, "shots");
   mkdirSync(shotsDir, { recursive: true });
 
   const s = {
-    secrets, stack, endpoints, out, world: {},
+    secrets, stack, endpoints, out, profileFile, testnetConfig, world: {},
     /** Keeps `v` as a secret of the run (taken out of everything written) and returns it. */
     secret(v) { secrets.add(String(v)); return String(v); },
 
-    /** The browser profile `name`, started once through the launcher under the network's data root. */
-    async profile(name) {
+    /** The browser profile `name`, started once through the launcher under the network's data root; with `pkg` another
+     *  test package of the profile (the 0.3.7 leg's). */
+    async profile(name, { pkg: use = pkg } = {}) {
       if (profiles.has(name)) return profiles.get(name);
-      const r = await launch({ chromium, stackFile, profileFile, pkg, userData: join(stack.dataDir, "chrome", name), headed });
+      const r = await launch({ chromium, stackFile, profileFile, pkg: use, userData: join(stack.dataDir, "chrome", name), headed });
       const p = { name, ctx: r.ctx, id: await extensionIdOf(TEST_KEY), errors: [], preflight: r.seen };
       profiles.set(name, p);
       return p;
     },
     /** The page errors each profile's pages raised so far, by profile. */
     pageErrors: () => Object.fromEntries([...profiles.values()].map((p) => [p.name, [...p.errors]])),
+    /** Closes profile `name`'s browser; its user data stays, so `profile(name)` starts it again (an update in place). */
+    async closeProfile(name) {
+      const p = profiles.get(name);
+      if (!p) return;
+      profiles.delete(name);
+      await p.ctx.close();
+    },
     async closeAll() {
       for (const p of profiles.values()) await p.ctx.close().catch((e) => log(`walk: profile ${p.name} did not close: ${String(e?.message ?? e).split("\n")[0]}`));
       profiles.clear();

@@ -128,7 +128,7 @@ export async function main(argv) {
     const chromium = await (await import("../playwright-core.mjs")).loadChromium();
     const drivers = await import("./drivers.mjs");
     const { makeSession } = await import("./session.mjs");
-    session = makeSession({ chromium, stackFile, profileFile: built.profileFile, pkg: built.pkg, stack, endpoints: JSON.parse(readFileSync(stackFile, "utf8")), out, headed: config.headed, testnet: net, log });
+    session = makeSession({ chromium, stackFile, profileFile: built.profileFile, pkg: built.pkg, stack, endpoints: JSON.parse(readFileSync(stackFile, "utf8")), out, headed: config.headed, testnet: net, testnetConfig: config.testnet, log });
     result = await runRows({ selection, drivers, ctx: session, log });
   } catch (e) {
     if (!e?.refused) log(`walk: stopped: ${String(e?.stack ?? e)}`);

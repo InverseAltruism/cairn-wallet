@@ -189,12 +189,34 @@ const DRIVEN = Object.freeze({
   "S4.remove.up": { driver: "removeUp", needs: ["S4.upgrade.old", "profileB"], last: true },
   "S4.remove.away": { driver: "removeAway", needs: ["profileB"], last: true },
   "S4.remove.old": { driver: "removeOld", needs: ["S4.showkey.import.old"], last: true },
+  // Round 2, keys and restores (drivers-keys.mjs).
+  "S4.restore.old": { driver: "restoreOld", needs: ["keysRestored"] },
+  "S4.restore.up": { driver: "restoreUp", needs: ["keysRestored"] },
+  "S4.restore.new": { driver: "restoreNew", needs: ["keysRestored"] },
+  "S4.restoreaddr.up": { driver: "restoreLocal", needs: ["S4.upgrade.old"] },
+  "P4.machines.search": { driver: "searchOneLying", needs: ["S4.upgrade.old"] },
+  "S4.newaccount.old": { driver: "newAccountWords", needs: ["profileA"] },
+  "S4.newaccount.up": { driver: "newAccountRestored", needs: ["keysRestored"] },
+  "S4.newaccount.new": { driver: "newAccountNoWords", needs: ["S4.showkey.import.up"] },
+  "S4.showkey.import.up": { driver: "importUp", needs: ["S4.upgrade.old"] },
+  "S4.showkey.reveal.new": { driver: "revealNew", needs: ["S4.showkey.import.up"] },
+  "S4.showkey.import.new": { driver: "importNew", needs: ["S4.showkey.import.up"] },
+  "W5.c": { driver: "nodeLineNewForm", needs: ["profileA"] },
+  "S4.showkey.reveal.unnamed": { driver: "revealUnnamed", needs: ["W5.c"] },
+  "S4.showkey.import.unnamed": { driver: "importUnnamed", needs: ["W5.c"] },
+  "W5.a": { driver: "keyWhileWaiting", needs: ["S4.upgrade.old"] },
+  "S4.worker.new": { driver: "workerNew", needs: ["S4.showkey.import.up"] },
+  "S4.worker.unnamed": { driver: "workerUnnamed", needs: ["W5.c", "S4.upgrade.old"] },
+  "W4.T1": { driver: "legacyProfiles", needs: ["profileA"] },
+  "S4.remove.new": { driver: "removeNew", needs: ["S4.newaccount.new"], last: true },
+  "S4.remove.unnamed": { driver: "removeUnnamed", needs: ["W5.c"], last: true },
 });
 
 /** The steps a row may need that are not rows: the walk's profiles, set up through the screens. */
 export const STEPS = Object.freeze({
   profileA: { driver: "setupProfileA", needs: [], what: "profile A: a new wallet of its own words, three more accounts of them, the miners' two keys imported under Accounts" },
   profileB: { driver: "setupProfileB", needs: ["S4.upgrade.old"], what: "profile B: a new wallet with the second miner's key imported, after profile A upgraded that address" },
+  keysRestored: { driver: "setupKeysRestored", needs: ["S4.upgrade.old", "S4.newaccount.old"], what: "profile kr: profile A's words restored with Cairn's servers, every account they open found and nothing else" },
 });
 
 // Section 4's defaults by action; for New and Unnamed the kind's reason wins, except on a row a test holds.
@@ -207,7 +229,7 @@ const S4_DEFAULT = Object.freeze({
 const S4_OVERRIDE = Object.freeze({
   "S4.payment.name.old": WHY.names, "S4.payment.name.up": WHY.names, "S4.payment.name.away": WHY.names,
   "S4.upgrade.away": ["S1", "the field for words or a key on an account upgraded elsewhere is S1's screen"],
-  "S4.showkey.import.up": ["S1", "importing a new key's line on the first-run screen is S1's screen"],
+  "S4.restoreaddr.new": ["F", "an account the words upgraded that has no number is found with a node on this computer alone only through the field for an address (F6), which this build does not have"],
 });
 
 const P4_WAITS = Object.freeze({
@@ -223,7 +245,7 @@ const P4_WAITS = Object.freeze({
 });
 const W_WAITS = Object.freeze({
   W1: WHY.noScreen, W1b: WHY.noScreen, W2: P4_WAITS["P4.minfee"], W3: WHY.names, "W4.T1": WHY.legacy, "W4.T2": WHY.legacy, "W4.T3": WHY.mainnet,
-  "W4.T4": WHY.mainnet, "W4.T5": P4_WAITS["P4.list2500"], "W4.T6": WHY.test, "W5.a": WHY.unnamed, "W5.b": WHY.unnamed, "W5.c": WHY.unnamed,
+  "W4.T4": WHY.mainnet, "W4.T5": P4_WAITS["P4.list2500"], "W4.T6": WHY.test, "W5.b": ["10.2", "a record taken back for good needs the losing side of a reorganisation to hold it alone; the wallet sends it to both machines and the switches cannot choose the side that wins (P4.reorg.upgrade)"],
 });
 const I_WAITS = Object.freeze({
   "I.01": WHY.power, "I.02": WHY.round2, "I.03": WHY.power, "I.04": WHY.power, "I.05": WHY.power, "I.06": WHY.round2, "I.08": P4_WAITS["P4.minfee"],
