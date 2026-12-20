@@ -36,7 +36,7 @@
 //       search and the next wallet sees nothing of it.
 // Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND -> 3;
 // MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_OLD_KEY_BY_NUMBER -> 7; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY, MUTATE_UNCHECKED_NOT_MADE -> 8;
-// MUTATE_TIP_UNSYNCED (wallet.ts), MUTATE_TIP_UNBOUNDED -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED, MUTATE_PLACE_HELD -> 11; MUTATE_RESTORE_NO_SEARCH
+// MUTATE_TIP_UNSYNCED, MUTATE_NO_AGE (wallet.ts), MUTATE_TIP_UNBOUNDED -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED, MUTATE_PLACE_HELD -> 11; MUTATE_RESTORE_NO_SEARCH
 // (wallet.ts), MUTATE_LIST_ENDS, MUTATE_STOPPED_DONE -> 12.
 // Run: npx tsx test/restore.test.mjs   (offline)
 // routes the second host itself
@@ -294,6 +294,10 @@ try {
     check(`(9) both machines stand still, the held headers at the release's checkpoint (${SPV_NEWEST_HEIGHT}): synced first, behind (${w.searchState().now.why})`, w.searchState().now.why === "behind" && w.searchState().unfinished.join() === digestOf(W24));
     const honest = walletOn({ a: m([], [num(W24, 0)]), spv: still.spv }); await honest.w.restore(W24, PW); await honest.w.searches.settled();
     check(`(9) honest path: the machines at the synced tip: complete (${honest.w.searchState().now.why})`, honest.w.searchState().now.why === null);
+    // The clock rule as the wallet gives it: the time in its verified tip's header (namespv.ts tipTime).
+    const aged = async (secs) => { const a = walletOn({ a: m([], [num(W24, 0)]), spv: { ...still.spv, tipTime: () => Math.floor(Date.now() / 1000) - secs } }); await a.w.restore(W24, PW); await a.w.searches.settled(); return a.w.searchState().now.why; };
+    const hoursOld = await aged(4 * 3600), minutesOld = await aged(120);
+    check(`(9) through the Wallet, its tip's header hours old: behind (${hoursOld}); minutes old: complete (${minutesOld})`, hoursOld === "behind" && minutesOld === null);
   }
   {
     let go; const gate = new Promise((r) => { go = r; }), st = { a: m([], [num(W24, 0)]), wait: (u) => (u.includes("/address/") ? gate : undefined) };

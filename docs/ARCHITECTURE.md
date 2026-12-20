@@ -331,12 +331,13 @@ test/provider-discovery.test.mjs pins the discovery part.
   keeps the search open until the record's latest expiry. What is found is added at once (`AccountVault.addFound`);
   "nothing there" counts only while both of Cairn's machines answered near the chain's height, the wallet's headers
   synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers, and a newest header
-  hours old is "behind" (`SearchIo.age`, which the wallet does not give yet). `findByAddress` (`Wallet.addByAddress`)
-  finds an account by its address alone: the key any node names, against the words' 20 generations for it. A restore
-  starts the search; `Searches` runs one at a time; an unfinished one is kept in the second document (`search`) and a
-  lock, a reset or a change of server ends it (test/restore.test.mjs, test/promise.test.mjs). After a restore the popup
-  shows the search on a page of its own (`popup-onboarding.ts`), following the one the restore started or starting it
-  when none runs, through `searchState` until [Continue] (test/onboarding-chrome.test.mjs).
+  hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`).
+  `findByAddress` (`Wallet.addByAddress`) finds an account by its address alone: the key any node names, against the
+  words' 20 generations for it. A restore starts the search; `Searches` runs one at a time; an unfinished one is kept
+  in the second document (`search`) and a lock, a reset or a change of server ends it (test/restore.test.mjs,
+  test/promise.test.mjs). After a restore the popup shows the search on a page of its own (`popup-onboarding.ts`),
+  following the one the restore started or starting it when none runs, through `searchState` until [Continue]
+  (test/onboarding-chrome.test.mjs).
 - `keyforms.ts`: what a user enters to open an account (an old key of 64 characters, a new one of 96 with or without
   `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
   it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).

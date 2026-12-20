@@ -187,6 +187,7 @@ export class Wallet {
         // checkpoint on a new computer, is no measure of where the chain is.
         tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED
         proven: (txid, height) => this.provenMined(txid, height),
+        age: () => { const t = this.spvBuilt()?.tipTime?.(); return t === undefined ? null : Date.now() - t * 1000; }, // MUTATE_NO_AGE
         paid: async (a) => (await node.balance(rpc, a).catch(() => null))?.utxos.some((u) => u?.txid != null) || typeof (await this.keyNamed(a)).commitment === "string",
       };
     },
