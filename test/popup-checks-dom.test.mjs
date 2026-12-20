@@ -136,7 +136,7 @@ check("1f a balance that does not cover the send is a danger row and keeps Confi
 await review(PAID);
 check("1g honest: a paid address with no name shows no row and arms Confirm", byId("c-warn").hidden === true && byId("btn-send-confirm").disabled === false);
 await byId("btn-send-confirm").click(); await flush();
-check("1g honest: Confirm signs the reviewed send with the production call shape", JSON.stringify(sent.at(-1)) === JSON.stringify([PAID, 1e8, 1e6, ME]));
+check("1g honest: Confirm signs the reviewed send with the production call shape", JSON.stringify(sent.at(-1)) === JSON.stringify([PAID, 1e8, 1e6, ME, undefined, 1e6]));
 
 console.log("2. the pending poll");
 {

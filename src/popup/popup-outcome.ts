@@ -35,7 +35,8 @@ export function signInFormHtml(f: unknown): string {
   return c ? checkRow({ tier: c.tier, html: sentenceHtml(sentenceOf(c.key, c.code)) }) : "";
 }
 const clause = (s: unknown): string => String(s).replace(/[.\s]+$/, "");
-const varsOf = (r: any): Vars => ({ ...(Number.isSafeInteger(r?.feeCap) ? { cap: fmtCsd(r.feeCap) } : {}), ...(Number.isSafeInteger(r?.askedFee) ? { fee: fmtCsd(r.askedFee) } : {}) });
+// {fee}: what the servers ask (R4_ASKED), or what the payment would pay now (FEE_NOW, the result's `fee`).
+const varsOf = (r: any): Vars => ({ ...(Number.isSafeInteger(r?.feeCap) ? { cap: fmtCsd(r.feeCap) } : {}), ...(Number.isSafeInteger(r?.askedFee) ? { fee: fmtCsd(r.askedFee) } : r?.code === "FEE_CHANGED" && Number.isSafeInteger(r?.fee) ? { fee: fmtCsd(r.fee) } : {}) });
 // A result whose code the sentence module words shows its line (sentences.ts). In a send every refusal is worded (R1
 // with the engine's text under Details); in any other flow an unworded code keeps the engine's own text until its slice.
 export function refusedCopy(r: any, what: string, flow: Flow = "other"): Outcome {

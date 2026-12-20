@@ -258,6 +258,13 @@ function heldAckFor(id: string, ack: unknown): boolean {
   const a = ack as { requestId?: unknown; heldHeight?: unknown } | null;
   return !!a && typeof a === "object" && a.requestId === id && a.heldHeight === true;
 }
+// The fee the approval window showed for a send (its cost rows): honoured only for this request id, and only as the
+// most the settled fee may come to (node.ts assembleValueTx, FEE_CHANGED). Like the others it arrives only as a `resolve`
+// argument.
+function shownFeeFor(id: string, ack: unknown): number | undefined {
+  const a = ack as { requestId?: unknown; shownFee?: unknown } | null;
+  return !!a && typeof a === "object" && a.requestId === id && Number.isSafeInteger(a.shownFee) && Number(a.shownFee) > 0 ? Number(a.shownFee) : undefined;
+}
 // Put a request back at the head of the queue, where it was when the window approved it. It does not re-check the
 // queue caps: requests that arrived while it was in flight stay queued, so a site can sit one above its cap per
 // request in the confirm step, each of which took a user's approval (test/fill-reservation-confirm.test.mjs, 10).
@@ -272,7 +279,8 @@ function requeueFront(id: string, p: Pending): void {
 function showQueueBadge(): void {
   try { chrome.action?.setBadgeText?.({ text: pending.size ? String(pending.size) : "" }); } catch { /* no badge API */ }
 }
-type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; reason?: string; feeCap?: number; askedFee?: number; status?: number; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed" };
+// `fee`: after FEE_CHANGED, the fee the send would pay now.
+type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; reason?: string; feeCap?: number; askedFee?: number; status?: number; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed"; fee?: number };
 async function resolvePending(id: string, approve: boolean, displayedSigner?: string, displayedTokenQuote?: { ticker?: string; amount?: string; fee?: string; total?: string }, ack?: unknown): Promise<ResolveOutcome> {
   const p = pending.get(id);
   if (!p) return { done: false };
@@ -363,10 +371,10 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       // not only at the pre-dispatch M5 guard above (fillOffer awaits between the two). Set from
       // displayedSigner LAST so a dApp-supplied expectSigner in params can never substitute it.
       const exp = typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined;
-      const one = s.outputs[0];
+      const one = s.outputs[0], shown = shownFeeFor(id, ack);
       result = await spend(() => (s.many || !one
-        ? wallet.sendMany({ outputs: s.outputs, fee: s.fee, expectSigner: exp })
-        : wallet.send(one.to, one.value, s.fee, exp)));
+        ? wallet.sendMany({ outputs: s.outputs, fee: s.fee, expectSigner: exp, shown })
+        : wallet.send(one.to, one.value, s.fee, exp, undefined, shown)));
     }
     // Offer fill (Attest + payment in one tx; CairnX applies the delivery). Same posture as send:
     // the user clear-signed the recipient(s)/amount/fee; inputs are selected internally
@@ -382,11 +390,12 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       }
     }
     else throw new Error("unsupported dApp method: " + p.method);
-    // Nothing was signed: the request goes back to the window for its "Send anyway", unless the window has closed.
-    if (result?.code === "HEIGHT_UNCONFIRMED") {
+    // Nothing was signed: the request goes back to the window for its "Send anyway", or with the fee it would pay now
+    // (FEE_CHANGED), unless the window has closed.
+    if (result?.code === "HEIGHT_UNCONFIRMED" || result?.code === "FEE_CHANGED") {
       if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
       requeueFront(id, p);
-      return { done: false, ok: false, code: result.code, error: result.error };
+      return { done: false, ok: false, code: result.code, error: result.error, ...(Number.isSafeInteger(result.fee) ? { fee: result.fee } : {}) }; // MUTATE_FEE_NOW_DROPPED
     }
     return finish({ ok: true, result: pageResult(result) }, result);
   } catch (e: any) { return finish({ ok: false, code: thrownCode(e), error: e?.message ?? String(e) }); }

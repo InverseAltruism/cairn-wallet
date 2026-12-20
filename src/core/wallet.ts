@@ -118,6 +118,15 @@ const SET_PRIMARY_EXPIRY_EPOCHS = 100000; // set-primary nset; a long-lived iden
 // So many accounts are read at once for the upgrade's page: each takes a key read of two machines and its coins.
 const ROWS_AT_ONCE = 3;
 /** The price an upgrade is asked to pay: one the network named above the default, else the default. */
+/** A payment's quote request for Wallet.balance: `{ outputs, fee }` with `need` its whole debit; null otherwise. */
+function quoteOf(quote: unknown, need: number | undefined): { sumOut: number; outputs: number; fee: number } | null {
+  const q = quote as { outputs?: unknown; fee?: unknown } | null;
+  if (need === undefined || !q || typeof q !== "object") return null;
+  const outputs = Number(q.outputs), fee = Number(q.fee);
+  return Number.isSafeInteger(outputs) && outputs > 0 && Number.isSafeInteger(fee) && fee > 0 && fee <= need ? { sumOut: need - fee, outputs, fee } : null;
+}
+/** The fee a review showed, as a send takes it: a positive safe integer, else no bound. */
+const shownFee = (v: unknown): { shown?: number } => (Number.isSafeInteger(v) && Number(v) > 0 ? { shown: Number(v) } : {});
 const askedFee = (fee: unknown): number => (typeof fee === "number" && Number.isSafeInteger(fee) && fee > UPGRADE_FEE ? fee : UPGRADE_FEE);
 /** chrome.storage.session key of the upgrade's clicks: each sum the page showed (Wallet.upgradeFees), by its name, where
  *  a worker that Chrome stopped and started again finds it. */
@@ -839,9 +848,11 @@ export class Wallet {
   }
 
   // `need`: the amount a gate compares the balance with (node.ts balance); anything but a non-negative safe integer reads
-  // as none, the plain read.
-  balance(need?: unknown) {
-    const addr = this.addr(), answer = node.balance(this.rpc, addr, Number.isSafeInteger(need) && Number(need) >= 0 ? Number(need) : undefined);
+  // as none, the plain read. `quote`: a payment's `{ outputs, fee }` whose debit is `need` (Review, the approval window):
+  // the answer then carries the fee it pays once settled (node.ts sendQuote, `settledFee`).
+  balance(need?: unknown, quote?: unknown) {
+    const addr = this.addr(), n = Number.isSafeInteger(need) && Number(need) >= 0 ? Number(need) : undefined, q = quoteOf(quote, n);
+    const answer: Promise<node.BalanceAnswer & { settledFee?: number | null }> = q ? node.sendQuote(this.rpc, addr, q, node.spendAtOf(this.rpc, this.spendHeight)) : node.balance(this.rpc, addr, n);
     answer.then((b) => { this.releaseHeaders(); if (Array.isArray(b?.utxos)) this.coinsSeen = { addr: addr.toLowerCase(), free: freeOf(b.utxos) }; }, () => this.releaseHeaders());
     return answer;
   }
@@ -1041,12 +1052,13 @@ export class Wallet {
 
   // Plain CSD transfer to any address. fee default 0.01 CSD. `name`: the .csd name the popup resolved `to` from; it is
   // kept on the history row only (namedRow), so the next review of that name can see where it pointed when paid.
-  async send(to: string, amount: number, fee?: number, expectSigner?: string, name?: unknown) {
+  // `shown`: the fee the review showed (Wallet.balance's `settledFee`); a settled fee above it signs nothing (FEE_CHANGED).
+  async send(to: string, amount: number, fee?: number, expectSigner?: string, name?: unknown, shown?: unknown) {
     const f = fee ?? defaultFeeFor("send"); // B9: the table, not a local literal (was a param default)
     const ctx = this.captureSigner();
     const early = this.expectSignerRefusal(expectSigner, ctx.addr);
     if (early) return early;
-    const r = await node.send(this.rpc, { to, amount, fee: f }, ctx.spender);
+    const r = await node.send(this.rpc, { to, amount, fee: f, ...shownFee(shown) }, ctx.spender);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount, fee: f, ...namedRow(name) });
     return r;
   }
@@ -1109,12 +1121,12 @@ export class Wallet {
   // Multi-output transfer (1→many). fee default 0.01 CSD. Inputs are chosen internally
   // by node.sendMany; callers never supply UTXOs. History records the total + primary
   // recipient (single-output sends record identically to send()).
-  async sendMany(p: { outputs: { to: string; value: number }[]; fee?: number; expectSigner?: string }) {
+  async sendMany(p: { outputs: { to: string; value: number }[]; fee?: number; expectSigner?: string; shown?: unknown }) {
     const fee = p.fee ?? defaultFeeFor("send");
     const ctx = this.captureSigner();
     const early = this.expectSignerRefusal(p.expectSigner, ctx.addr);
     if (early) return early;
-    const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender);
+    const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee, ...shownFee(p.shown) }, ctx.spender);
     const { total, to } = this.summarizeOutputs(p.outputs);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee });
     return r;

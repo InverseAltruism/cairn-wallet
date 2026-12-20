@@ -37,7 +37,7 @@ export const POPUP_METHODS = {
   switchAccount: (c: PopupContext, addr: H<"switchAccount", 0>) => c.host.switchAccount(addr),
   renameAccount: (c: PopupContext, addr: P<"renameAccount", 0>, label: P<"renameAccount", 1>) => c.w.renameAccount(addr, label),
   removeAccount: (c: PopupContext, addr: P<"removeAccount", 0>, password?: P<"removeAccount", 1>) => c.w.removeAccount(addr, password),
-  balance: (c: PopupContext, need?: P<"balance", 0>) => c.w.balance(need),
+  balance: (c: PopupContext, need?: P<"balance", 0>, quote?: P<"balance", 1>) => c.w.balance(need, quote),
   csdMarket: (c: PopupContext) => c.w.csdMarket(),
   // Starts the header sync off the click path; nothing is waited for.
   prewarmSpv: (c: PopupContext) => { c.w.syncSpv(); return { ok: true as const }; },
@@ -47,7 +47,7 @@ export const POPUP_METHODS = {
   tipVia: (c: PopupContext) => c.w.tipVia(),
   defaultsNotice: (c: PopupContext) => c.host.defaultsNotice(),
   tipFloor: (c: PopupContext) => c.w.tipFloor(),
-  send: (c: PopupContext, to: P<"send", 0>, amount: P<"send", 1>, fee?: P<"send", 2>, expectSigner?: P<"send", 3>, name?: P<"send", 4>) => c.w.send(to, amount, fee, expectSigner, name),
+  send: (c: PopupContext, to: P<"send", 0>, amount: P<"send", 1>, fee?: P<"send", 2>, expectSigner?: P<"send", 3>, name?: P<"send", 4>, shown?: P<"send", 5>) => c.w.send(to, amount, fee, expectSigner, name, shown),
   consolidate: (c: PopupContext, fee?: P<"consolidate", 0>) => c.w.consolidate(fee),
   keysElsewhere: (c: PopupContext, fresh: P<"keysElsewhere", 0>) => c.w.keysElsewhere(fresh),
   upgradeRows: (c: PopupContext, fee?: P<"upgradeRows", 0>) => c.w.upgradeRows(fee),

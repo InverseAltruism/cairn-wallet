@@ -54,7 +54,10 @@ wallet picks the inputs from coins it verified against the chain and returns cha
 name outputs, never inputs or a change address. From the fork height H, once one is named, the network's rules from H
 apply at signing, which the request alone cannot show: change under 110,000 base units is added to the fee, a CSD
 output under 10,000 base units is refused (nested `BAD_OUTPUTS`), and a fee under the network's least fee for the
-signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
+signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`). For a `send` the approval window shows the fee
+with that change added, worked out on the coins the wallet will spend; if those coins change before the user approves
+so that the fee would be higher, nothing is signed and the window shows the request again with the new fee, and the
+page gets its answer only after that second approval. The answer itself does not carry the fee.
 
 ## Methods
 

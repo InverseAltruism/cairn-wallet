@@ -113,6 +113,12 @@ export const SENTENCES = {
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
+  // The same for this payment, once its fee is worked out on the coins it uses (core/node.ts sendQuote): under the fee in
+  // the send's Review and the approval window. A draft for the owner.
+  FEE_FOLDED: { text: "Includes {amount} of change too small to keep.", tone: "grey", details: "From the upgrade the network refuses very small outputs, so change under {least} is added to the fee instead of coming back to you." },
+  // The coins a payment uses changed between its review and its signing, and the fee with them (FEE_CHANGED): the
+  // popup's status line with ASKED_BUTTON, the approval window's line above the request. A draft for the owner.
+  FEE_NOW: { text: "The fee for this payment is now {fee}. Nothing was sent.", tone: "amber", details: "FEE_CHANGED: the coins this payment uses changed since the review, and the change too small to keep, added to the fee, makes it more than the fee shown." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
   M13: { text: "Cairn's servers are unreachable. Using {host}.", tone: "grey", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, the last one included; your server answered the balance." },
   M13_DOWN: { text: "Cairn's servers and {host} are unreachable.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, and your server did not answer the balance either." },
@@ -173,7 +179,7 @@ const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", SITE_NOT_UPGRADED: "SIGNIN_NOT_UPGRADED",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
   SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
-  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED", KEY_TOO_EARLY: "SIGN_TOO_EARLY",
+  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED", KEY_TOO_EARLY: "SIGN_TOO_EARLY", FEE_CHANGED: "FEE_NOW",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
