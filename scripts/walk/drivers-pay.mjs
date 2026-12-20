@@ -52,10 +52,11 @@ async function feeOf(s, tx) {
 const signedNew = (tx) => tx.inputs.every((i, k) => (k === 0 ? i.script_sig.length === 2 + NEW_SIG_HEX && i.script_sig.startsWith("0x01") : i.script_sig === "0x02"));
 const signedOld = (tx) => tx.inputs.every((i) => i.script_sig.length === 2 + OLD_SIG_HEX && i.script_sig.startsWith("0x40"));
 const coinsOf = async (s, addr) => (await s.node("n1", `/utxos/${lc(addr)}?available=true`))?.utxos ?? [];
-/** The full txid of the Activity row whose txid starts with `prefix`, the rows read before excluded. */
+/** The full txid of the Activity row whose txid starts with `prefix`, the rows read before excluded; read again until
+ *  that row is there (60 s), since Activity of an account with none yet shows its empty line until the list is read. */
 async function rowOf(s, page, prefix, before) {
-  const fresh = (await s.activity(page)).filter((x) => x.txid && !before.has(x.txid));
-  return { fresh, row: fresh.find((x) => x.txid.startsWith(prefix)) ?? null };
+  const read = async () => { const fresh = (await s.activity(page)).filter((x) => x.txid && !before.has(x.txid)); return { fresh, row: fresh.find((x) => x.txid.startsWith(prefix)) ?? null }; };
+  return until(`the Activity row of ${prefix}`, read, (v) => Boolean(v?.row), 60_000, 3_000).catch(read);
 }
 const txidsNow = async (s, page) => new Set((await s.activity(page)).map((r) => r.txid));
 /** The review card's numbers: amount, fee and balance after, as shown. */

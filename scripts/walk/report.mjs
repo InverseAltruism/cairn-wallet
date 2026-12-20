@@ -36,7 +36,9 @@ export async function verdictOf(run, t, timeoutMs) {
     if (!t.checks.every((c) => c.ok === true)) return { result: "FAIL", reason: "a check did not hold", checks: t.checks };
     return { result: "PASS", evidence: evidence ?? null, checks: t.checks };
   } catch (e) {
-    return { result: "FAIL", reason: String(e?.message ?? e).split("\n")[0], checks: t.checks };
+    // The first line, and Playwright's line that names what a step waited for (which click, which selector).
+    const lines = String(e?.message ?? e).split("\n"), waited = lines.find((l) => /waiting for /.test(l))?.trim();
+    return { result: "FAIL", reason: waited ? `${lines[0]} (${waited})` : lines[0], checks: t.checks };
   } finally { clearTimeout(timer); }
 }
 

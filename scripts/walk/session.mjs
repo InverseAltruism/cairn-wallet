@@ -229,8 +229,11 @@ export async function endWorker(ctx, id, page) {
     const mine = async () => (await cdp.send("Target.getTargets")).targetInfos.filter((t) => t.type === "service_worker" && t.url.startsWith(`chrome-extension://${id}/`));
     const before = await mine();
     if (!before.length) throw new Error("the extension has no worker running");
-    for (const t of before) await cdp.send("Target.closeTarget", { targetId: t.targetId });
-    await until("the worker to end", mine, (l) => Array.isArray(l) && !l.some((t) => before.some((b) => b.targetId === t.targetId)), 15_000, 200);
+    // A worker busy with a request can outlive one close: each read closes again what is still there.
+    const close = async (l) => { for (const t of l) await cdp.send("Target.closeTarget", { targetId: t.targetId }).catch(() => undefined); };
+    await close(before);
+    const left = async () => { const l = (await mine()).filter((t) => before.some((b) => b.targetId === t.targetId)); await close(l); return l; };
+    await until("the worker to end", left, (l) => Array.isArray(l) && l.length === 0, 30_000, 500);
     return before.length;
   } finally { await cdp.detach(); }
 }
