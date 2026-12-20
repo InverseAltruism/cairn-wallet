@@ -4,7 +4,9 @@
 // of the extension's worker. A secret (a key, a password, the words) is typed into the field it belongs in and kept in
 // `secrets`: the report and every log are written with each one taken out (test/walk-report.test.mjs), and every
 // screenshot masks the fields that show or take one (test/walk-launch-chrome.test.mjs).
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
+import { get as httpGet } from "node:http";
 import { request } from "node:https";
 import { join } from "node:path";
 import { TEST_KEY, extensionIdOf } from "../netprofile.mjs";
@@ -150,6 +152,9 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
     },
     /** The full txids of the open account's Activity, newest first, read from each row's link. */
     async activity(page) {
+      // An open sheet (a Send draft kept after a lock) covers the tabs, as for a user: it is closed first.
+      const sheet = await page.$("#layer > .sheet:not([hidden]) .panel-head .panel-back");
+      if (sheet) await sheet.click();
       await page.click("#btn-activity-t");
       await page.waitForSelector("#activity:not([hidden])", { timeout: 10_000 });
       await page.waitForFunction(() => document.getElementById("history-list")?.children.length > 0, null, { timeout: 30_000 });
@@ -167,9 +172,13 @@ export function makeSession({ chromium, stackFile, profileFile, pkg, stack, endp
 
     // ---- the network ----
     /** GET `path` from node `n` (n1, n1b, n2, n2b) as JSON. */
-    async node(n, path) {
-      const r = await fetch(`${endpoints[`${n}Rpc`]}${path}`, { signal: AbortSignal.timeout(10_000) });
-      return r.json();
+    // Each read on its own connection, closed after it (no keep-alive): a connection the walk left open to a node is
+    // one the network's end check counts as not its own.
+    node(n, path) {
+      return new Promise((ok, no) => {
+        const q = httpGet(`${endpoints[`${n}Rpc`]}${path}`, { agent: false, timeout: 10_000 }, (r) => { let b = ""; r.on("data", (d) => { b += d; }); r.on("end", () => { try { ok(JSON.parse(b)); } catch (e) { no(e); } }); });
+        q.on("timeout", () => q.destroy(new Error("timeout"))); q.on("error", no);
+      });
     },
     /** Waits until both machines' nodes hold `txid` in a block; returns the height each names. */
     async mined(txid, ms = 1_200_000) {
@@ -229,8 +238,16 @@ export async function endWorker(ctx, id, page) {
     const mine = async () => (await cdp.send("Target.getTargets")).targetInfos.filter((t) => t.type === "service_worker" && t.url.startsWith(`chrome-extension://${id}/`));
     const before = await mine();
     if (!before.length) throw new Error("the extension has no worker running");
+    // Each running instance is marked first: Chrome may start the worker again at once for the open pages, under the same
+    // target id, and only a worker without the mark is a new one.
+    const live = () => ctx.serviceWorkers().filter((w) => w.url().startsWith(`chrome-extension://${id}/`)), mark = `walk-${randomUUID()}`;
+    for (const w of live()) await w.evaluate((m) => { globalThis.__walkMark = m; }, mark);
     for (const t of before) await cdp.send("Target.closeTarget", { targetId: t.targetId });
-    await until("the worker to end", mine, (l) => Array.isArray(l) && !l.some((t) => before.some((b) => b.targetId === t.targetId)), 15_000, 200);
+    await until("the worker to end", async () => {
+      if (!(await mine()).some((t) => before.some((b) => b.targetId === t.targetId))) return true;
+      const marks = await Promise.all(live().map((w) => w.evaluate(() => globalThis.__walkMark ?? null).catch(() => "ended")));
+      return marks.length > 0 && marks.every((m) => m !== mark);
+    }, Boolean, 15_000, 200);
     return before.length;
   } finally { await cdp.detach(); }
 }
