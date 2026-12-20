@@ -144,7 +144,9 @@ what it pins.
 
 The in-Chrome tests (`test/*-chrome.test.mjs`) need playwright-core (`PLAYWRIGHT_CORE`, a package directory) and a
 Chromium (`PLAYWRIGHT_CHROMIUM`, a full Chromium: `popup-font-chrome` loads an unpacked extension, which the headless
-shell cannot); without them they print SKIP, and `CAIRN_E2E_REQUIRED=1` turns a SKIP into a failure. The page
+shell cannot); without them they print SKIP, and `CAIRN_E2E_REQUIRED=1` turns a SKIP into a failure.
+`approve-cover-chrome` also needs Xvfb: it runs a headed Chromium on a virtual display it starts itself
+(`test/helpers/xdisplay.mjs`), because headless Chromium gives pages no blur or focus. The page
 measurements the approval window's layout tests share (`measure`, `settle`, the line's words) are in
 `test/helpers/approve-measure.mjs`. The layout checks run in two files over the sections of
 `test/helpers/approve-layout.mjs`, so that each stays well under the per-file cap: `approve-layout-chrome` (the light

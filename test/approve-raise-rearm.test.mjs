@@ -22,6 +22,11 @@
 //   fails; the visibilitychange listener and 14 fails.
 //   PAIRED HONEST PATHS: a window that did not move takes the click at once (4, after its timed looks); a click after
 //   the floor approves (13, 14).
+// A window another window covered and uncovered changes neither place nor size: it re-arms when it gets the focus back
+// after losing it (blur, then focus).
+//   RED-FIRST (src/ at 52695c6): a click at once after the focus came back approved the request (15). Drop the focus
+//   listener and 15 fails.
+//   PAIRED HONEST PATHS: a focus with no blur before it re-arms nothing (4); a click after the floor approves (15).
 // test/approve-raise-chrome.test.mjs runs the same raise in Chromium with the built extension loaded.
 // Run: npx tsx test/approve-raise-rearm.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -347,6 +352,25 @@ const s12 = (await popup("pending")).result[0];
   check("14. honest path: both arm 700 ms after it was shown", await afterFloor(at));
   const sentIds = await clickApprove();
   check(`14. honest path: a click after the floor approves the send once (${JSON.stringify(sentIds)})`, JSON.stringify(sentIds) === JSON.stringify([q.r.id]));
+  await Promise.race([q.pageP, sleep(5000)]);
+}
+// 15. Covered and uncovered: the window loses the focus and gets it back.
+{
+  const q = await request("send", { to: TO, amount: 12_00000000, fee: 1_000_000 });
+  await painted("12 CSD");
+  await sleep(760); await flush();
+  check("15. setup: the next send is on screen with both buttons live", live() && !!q.r);
+  emit("window", "blur");
+  check("15. losing the focus leaves both buttons as they are", live());
+  emit("window", "focus");
+  const at = performance.now();
+  check("15. the focus coming back turns both buttons off at once", off());
+  check("15. a click on Approve at once is ignored: no approval sent, the send still queued", (await clickApprove()).length === 0 && await queued(q.r.id));
+  check("15. honest path: both arm 700 ms after the focus came back", await afterFloor(at));
+  giveFocus();
+  check("15. honest path: a second focus with no blur before it re-arms nothing", live());
+  const sentIds = await clickApprove();
+  check(`15. honest path: a click after the floor approves the send once (${JSON.stringify(sentIds)})`, JSON.stringify(sentIds) === JSON.stringify([q.r.id]));
   await Promise.race([q.pageP, sleep(5000)]);
 }
 done();
