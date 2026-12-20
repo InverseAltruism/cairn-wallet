@@ -544,16 +544,20 @@ export async function keyWhileWaiting(s, t) {
   const sent = await sendsFrom(s, t, got.name, got.addr, "the key entered while its record waited, once it is mined");
   t.check("the node names that record's key for the payment's address", plain(sent.nodeKey?.txid ?? "") === plain(record.txid), sent.nodeKey);
 
-  // A typo in the address after the @, and the key alone while one machine leaves its record out.
+  // A typo in the address after the @; and the key alone while one machine names another key for its address (the
+  // forge switch: clarvis's key answers, the indexer's and its nodes', name another commitment), so that only one
+  // machine names this key there. (The drop switch leaves a record out of one indexer's lists only: both machines'
+  // nodes still name the key, which is two machines' word.)
   const [hex, at] = got.line.split("@"), typo = s.secret(`${hex}@${at.slice(0, -1)}${at.endsWith("0") ? "1" : "0"}`);
   const t1 = await firstRunKey(s, "kt", typo), typoSaid = { at: t1.at, said: t1.said, line: t1.line };
-  await flip(s, t, "drop:clarvis", "on", got.addr);
+  const other = `0x${randomBytes(32).toString("hex")}`, fake = `0x${randomBytes(32).toString("hex")}`;
+  await flip(s, t, "forge:clarvis", "on", `${got.addr}=${other}:${fake}:${record.height}`);
   let t2;
   try { t2 = await firstRunKey(s, "km", s.secret(hex)); }
-  finally { await flip(s, t, "drop:clarvis", "off"); }
+  finally { await flip(s, t, "forge:clarvis", "off"); }
   const oneMachine = { at: t2.at, said: t2.said, line: t2.line };
   t.check("a typo in the address after the @: the wallet asks before it keeps the key (F3)", t1.at === "asked", typoSaid);
-  t.check("the key alone while one machine leaves its record out: the wallet asks for the address before it keeps it (F3)", t2.at === "asked", oneMachine);
+  t.check("the key alone while one machine names another key for its address: the wallet asks for the address, naming none (F3)", t2.at === "asked" && t2.line === entryLine("ASK_ADDRESS"), oneMachine);
   return { tries, record, sent, typo: typoSaid, oneMachine };
 }
 
