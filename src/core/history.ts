@@ -99,10 +99,11 @@ export class TxHistory {
     this.otherChain = run.then(() => undefined, () => undefined);
     return run;
   }
-  /** Sets one account's entry to `entry` (or keeps its current one), less the rows of `rows` that are not open now;
-   *  an empty entry goes, and nothing is written when nothing changes. */
+  /** Sets one account's entry to `entry` (or keeps its current one), less the rows of `rows` that are not open now or are
+   *  seen mined (a watched payment: the clocks are an unmined row's); an empty entry goes, and nothing is written when
+   *  nothing changes. */
   private otherKeepOnly(gen: number, addr: string, rows: any[], entry?: Record<string, OtherClocks>): Promise<void> {
-    const openIds = new Set(rows.filter(isOpenRow).map((e) => String(e.txid).toLowerCase()));
+    const openIds = new Set(rows.filter((e) => isOpenRow(e) && !isWatchedPayment(e)).map((e) => String(e.txid).toLowerCase())); // MUTATE_CLOCKS_KEPT_WATCHED
     return this.otherWrite(gen, (all) => {
       const cur = all[addr] ?? {};
       const next = Object.fromEntries(Object.entries(entry ?? cur).filter(([id]) => openIds.has(id)));
