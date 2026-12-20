@@ -1,6 +1,6 @@
 // The walk's rows: every row of Plan 97 section 4's table (each action by each kind of account), of section 7 part 4,
-// of the rows added to the walk since (W1 to W5) and of the upgrade handbook's interruptions, one registry. Each row has
-// an id, its source line, and either a driver (a function of scripts/walk/drivers.mjs, by name) or `waits` (the slice
+// of the rows added to the walk since (W1 to W6) and of the upgrade handbook's interruptions, one registry. Each row has
+// an id, its source line, and either a driver (a function of scripts/walk/drivers-all.mjs, by name) or `waits` (the slice
 // or place that has to come first) with the reason. A row with no driver is reported NOT DRIVEN by every run that
 // selects it. docs/TESTING.md, "The walk"; test/walk-rows.test.mjs holds the registry to its sources.
 
@@ -73,7 +73,8 @@ export const PART4 = Object.freeze([
   ["P4.twocomputers", "two computers"],
 ].map(([id, text]) => Object.freeze({ id, text })));
 
-/** The rows added to the walk since the plan (track W's list W1 to W5; W4 and W5 by their parts). */
+/** The rows added to the walk since the plan (track W's list W1 to W5, W4 and W5 by their parts; W6 from the walk's
+ *  round 2; W7, a wallet born post-quantum, from 0.4.1's Create, by its parts). */
 export const ADDED = Object.freeze([
   ["W1", "from H, a second record signed by the old key of an address whose first record is mined is refused in the pool and in a block"],
   ["W1b", "a second record sent below H and mined void; from H the wallet holding the first record's key reads Confirmed, the one holding the second's reads \"elsewhere\" or the fifth state; the search does not take the void record as a hit"],
@@ -88,6 +89,15 @@ export const ADDED = Object.freeze([
   ["W5.a", "a new key only that the network names no key for: 96@address entered while its record still waits"],
   ["W5.b", "a new key only that the network names no key for: a wallet restored from the 24 words whose record a reorganisation took back"],
   ["W5.c", "a new key only that the network names no key for: the node's own new-key line for its new-form address entered"],
+  ["W6", "both machines name the wallet's new key for an address at the txid of another mined transaction: the account is not confirmed and Reveal key keeps its old key; on the record itself it is"],
+  ["W7.a", "a wallet born post-quantum, below H: Create on an empty profile makes a new-form account; with the tip at H - 2 a send is refused with the too-early sentence and nothing is broadcast, with the tip at H - 1 it is taken and mined from H"],
+  ["W7.b", "a wallet born post-quantum, from H: paid by the miner, it sends to an old-key account and to another born account, both mined, the fee paid the fee shown, the node's key answer for its address before and after the spend"],
+  ["W7.c", "a wallet born post-quantum restored from its 24 words on an empty profile: the account is found and sends"],
+  ["W7.d", "\"New account\" in a wallet born post-quantum: a second new-form account that receives and sends"],
+  ["W7.e", "a wallet born post-quantum receives a payment from an upgraded account"],
+  ["W7.f", "three coins of one born address in one send: mined, input 0 in the new form and the others the byte 2, no key named before or after"],
+  ["W7.g", "the born account's key line given to the node's own tool, with and without its @address, spends the address; a key of the node's tool entered at its own address sends from the wallet"],
+  ["W7.h", "a key record on an old address that commits to the born account's key: the born address still spends by itself and no key is named for it"],
 ].map(([id, text]) => Object.freeze({ id, text })));
 
 /** The upgrade handbook's interruptions: the table "What can interrupt it" (I.01 to I.28), the situations added after
@@ -185,16 +195,82 @@ const DRIVEN = Object.freeze({
   "P4.machines.drop": { driver: "machinesDrop", needs: ["S4.upgrade.old"] },
   "P4.machines.still": { driver: "machinesStill", needs: ["S4.upgrade.old"] },
   "P4.reorg.upgrade": { driver: "reorgUpgrade", needs: ["I.07"] },
+  // Round 2, the upgrade and its edges (drivers-upgrade.mjs): each row makes its own profiles and is funded by the miner.
+  "S4.upgrade.new": { driver: "upgradeNew", needs: ["profileN"] },
+  "S4.upgrade.away": { driver: "upgradeAwayEnter", needs: ["S4.upgrade.old"] },
+  "S4.upgrade.unnamed": { driver: "upgradeUnnamed", needs: ["profileN"] },
+  "S4.typedwords.old": { driver: "typedWords", needs: ["profileA"] },
+  "I.18": { driver: "twoInOneClick", needs: ["profileA"] },
+  "I.16": { driver: "twoComputersSameWords", needs: ["profileA"] },
+  "I.17": { driver: "twoComputersOtherWords", needs: ["profileA"] },
+  "I.06": { driver: "closedInFlight", needs: ["profileA"] },
+  "I.C3": { driver: "removedUnderWay", needs: ["profileA"] },
+  "I.24": { driver: "removedAfter", needs: ["profileA"] },
+  "P4.reorg.resend": { driver: "reorgResend", needs: ["profileA"] },
+  "P4.reorg.unnamed": { driver: "reorgUnnamed", needs: ["profileA"] },
+  "W6": { driver: "forgedTxid", needs: ["S4.payment.send.old"] },
+  "I.C4": { driver: "oldKeyKept", needs: ["W6"] },
+  // A wallet born post-quantum (drivers-born.mjs): Create's wallet in profile bn, paid by profile A's miner.
+  "W7.b": { driver: "bornSends", needs: ["profileA"] },
+  "W7.c": { driver: "bornRestored", needs: ["W7.d"] },
+  "W7.d": { driver: "bornNewAccount", needs: ["W7.b"] },
+  "W7.e": { driver: "bornReceives", needs: ["W7.b", "S4.upgrade.old"] },
+  "W7.f": { driver: "bornThreeCoins", needs: ["W7.b"] },
+  "W7.g": { driver: "bornNodeTool", needs: ["W7.b"] },
+  "W7.h": { driver: "bornKeyElsewhere", needs: ["W7.b"] },
   // Removals run after every other row of the run, since they take accounts the others use.
   "S4.remove.up": { driver: "removeUp", needs: ["S4.upgrade.old", "profileB"], last: true },
   "S4.remove.away": { driver: "removeAway", needs: ["profileB"], last: true },
   "S4.remove.old": { driver: "removeOld", needs: ["S4.showkey.import.old"], last: true },
+  // Round 2, keys and restores (drivers-keys.mjs).
+  "S4.restore.old": { driver: "restoreOld", needs: ["keysRestored"] },
+  "S4.restore.up": { driver: "restoreUp", needs: ["keysRestored"] },
+  "S4.restore.new": { driver: "restoreNew", needs: ["keysRestored"] },
+  "S4.restoreaddr.up": { driver: "restoreLocal", needs: ["S4.upgrade.old"] },
+  "S4.restoreaddr.new": { driver: "restoreAddress", needs: ["S4.restoreaddr.up"] },
+  "P4.machines.search": { driver: "searchOneLying", needs: ["S4.upgrade.old"] },
+  "S4.newaccount.old": { driver: "newAccountWords", needs: ["profileA"] },
+  "S4.newaccount.up": { driver: "newAccountRestored", needs: ["keysRestored"] },
+  "S4.newaccount.new": { driver: "newAccountNoWords", needs: ["S4.showkey.import.up"] },
+  "S4.showkey.import.up": { driver: "importUp", needs: ["S4.upgrade.old"] },
+  "S4.showkey.reveal.new": { driver: "revealNew", needs: ["S4.showkey.import.up"] },
+  "S4.showkey.import.new": { driver: "importNew", needs: ["S4.showkey.import.up"] },
+  "W5.c": { driver: "nodeLineNewForm", needs: ["profileA"] },
+  "S4.showkey.reveal.unnamed": { driver: "revealUnnamed", needs: ["W5.c"] },
+  "S4.showkey.import.unnamed": { driver: "importUnnamed", needs: ["W5.c"] },
+  "W5.a": { driver: "keyWhileWaiting", needs: ["S4.upgrade.old"] },
+  "S4.worker.new": { driver: "workerNew", needs: ["S4.showkey.import.up"] },
+  "S4.worker.unnamed": { driver: "workerUnnamed", needs: ["W5.c", "S4.upgrade.old"] },
+  "W4.T1": { driver: "legacyProfiles", needs: ["profileA"] },
+  "S4.remove.new": { driver: "removeNew", needs: ["S4.newaccount.new"], last: true },
+  "S4.remove.unnamed": { driver: "removeUnnamed", needs: ["W5.c"], last: true },
+  // Payments, all coins and merges (drivers-pay.mjs). Account 1 is spent by the up and new rows in turn; each starts
+  // once no payment of it waits and pays it from the miner when it holds less than half a CSD. P4.minfee and W2 need a
+  // run whose nodes ask more than 0.01 CSD (node.minFee raised in its configuration).
+  "S4.payment.send.new": { driver: "paymentNew", needs: ["profileN"] },
+  "S4.payment.send.unnamed": { driver: "paymentUnnamed", needs: ["profileN"] },
+  "S4.payment.max.old": { driver: "maxOld", needs: ["payAccounts"] },
+  "S4.payment.max.up": { driver: "maxUp", needs: ["profileN"] },
+  "S4.payment.max.new": { driver: "maxNew", needs: ["profileN"] },
+  "S4.payment.max.away": { driver: "maxAway", needs: ["profileB"] },
+  "S4.payment.max.unnamed": { driver: "maxUnnamed", needs: ["profileN"] },
+  "S4.payment.merge.old": { driver: "mergeOld", needs: ["payAccounts"] },
+  "S4.payment.merge.up": { driver: "mergeUp", needs: ["profileN"] },
+  "S4.payment.merge.new": { driver: "mergeNew", needs: ["profileN"] },
+  "S4.payment.merge.away": { driver: "mergeAway", needs: ["profileB"] },
+  "S4.payment.merge.unnamed": { driver: "mergeUnnamed", needs: ["profileN"] },
+  "P4.minfee": { driver: "minFeeServers", needs: ["profileA"] },
+  W2: { driver: "minFeeLocal", needs: ["profileA"] },
+  "I.08": { driver: "notMinedLong", needs: ["payAccounts"] },
 });
 
 /** The steps a row may need that are not rows: the walk's profiles, set up through the screens. */
 export const STEPS = Object.freeze({
-  profileA: { driver: "setupProfileA", needs: [], what: "profile A: a new wallet of its own words, three more accounts of them, the miners' two keys imported under Accounts" },
+  profileA: { driver: "setupProfileA", needs: [], what: "profile A: a wallet of 12 words restored (as 0.3.7 made them), three more accounts of their old keys, the miners' two keys imported under Accounts" },
   profileB: { driver: "setupProfileB", needs: ["S4.upgrade.old"], what: "profile B: a new wallet with the second miner's key imported, after profile A upgraded that address" },
+  keysRestored: { driver: "setupKeysRestored", needs: ["S4.upgrade.old", "S4.newaccount.old"], what: "profile kr: profile A's words restored with Cairn's servers, every account they open found and nothing else" },
+  payAccounts: { driver: "setupPayAccounts", needs: ["profileA"], what: "profile A: Account 5 and Account 6 of its words, never upgraded, Account 5 paid twice" },
+  profileN: { driver: "setupProfileN", needs: ["S4.upgrade.old"], what: "profile N: a first run with Account 1's new key alone (New), and a new key the network names no key for (Unnamed), paid twice" },
 });
 
 // Section 4's defaults by action; for New and Unnamed the kind's reason wins, except on a row a test holds.
@@ -205,15 +281,12 @@ const S4_DEFAULT = Object.freeze({
   worker: WHY.round2, beforeh: ["10.2", "needs a profile saved while its chain was below H: a profile kept from an archive below H, round 2"], syncing: WHY.test,
 });
 const S4_OVERRIDE = Object.freeze({
-  "S4.payment.name.old": WHY.names, "S4.payment.name.up": WHY.names, "S4.payment.name.away": WHY.names,
-  "S4.upgrade.away": ["S1", "the field for words or a key on an account upgraded elsewhere is S1's screen"],
-  "S4.showkey.import.up": ["S1", "importing a new key's line on the first-run screen is S1's screen"],
+  "S4.payment.name.old": WHY.names, "S4.payment.name.up": WHY.names, "S4.payment.name.new": WHY.names, "S4.payment.name.away": WHY.names, "S4.payment.name.unnamed": WHY.names,
 });
 
 const P4_WAITS = Object.freeze({
   "P4.machines.stillboth": WHY.round2, "P4.machines.search": ["F", "the search's rules for two machines are F1 and F2, its screens S1's"],
-  "P4.reorg.pages": ["10.2", "needs a list of key records over several pages, made in round 2"], "P4.reorg.unnamed": WHY.unnamed,
-  "P4.reorg.resend": ["F", "sending the kept bytes of a record again is F7"], "P4.belowh.profile": S4_DEFAULT.beforeh, "P4.belowh.kh": WHY.noScreen,
+  "P4.reorg.pages": ["10.2", "needs a list of key records over several pages, made in round 2"], "P4.reorg.resend": ["F", "sending the kept bytes of a record again is F7"], "P4.belowh.profile": S4_DEFAULT.beforeh, "P4.belowh.kh": WHY.noScreen,
   "P4.legacy.backforward": WHY.legacy, "P4.notwalked.syncing": WHY.test, "P4.secondrecord": WHY.noScreen, "P4.minfee": ["10.2", "needs a run with one node's --min-fee raised in its configuration, round 2"],
   "P4.legacy.profiles": WHY.legacy, "P4.openssl": ["10.2", "a mined signature taken from the node and checked by OpenSSL, round 2"],
   "P4.list2500": ["10.2", "2,500 key records need as many funded addresses, made in round 2"], "P4.line96": ["10.2", "the line typed into the test node's own tool, round 2"],
@@ -223,14 +296,16 @@ const P4_WAITS = Object.freeze({
 });
 const W_WAITS = Object.freeze({
   W1: WHY.noScreen, W1b: WHY.noScreen, W2: P4_WAITS["P4.minfee"], W3: WHY.names, "W4.T1": WHY.legacy, "W4.T2": WHY.legacy, "W4.T3": WHY.mainnet,
-  "W4.T4": WHY.mainnet, "W4.T5": P4_WAITS["P4.list2500"], "W4.T6": WHY.test, "W5.a": WHY.unnamed, "W5.b": WHY.unnamed, "W5.c": WHY.unnamed,
+  "W4.T4": WHY.mainnet, "W4.T5": P4_WAITS["P4.list2500"], "W4.T6": WHY.test,
+  "W5.b": ["10.2", "a record taken back for good needs the losing side of a reorganisation to hold it alone; the wallet sends it to both machines and the switches cannot choose the side that wins (P4.reorg.upgrade)"],
+  "W7.a": ["test", "the walk's network is past H (the walk refuses one below it), and a born account's coins below H need a block below H that pays it; test/born-pq.test.mjs (4) holds the refusal below H on the real worker"],
 });
 const I_WAITS = Object.freeze({
-  "I.01": WHY.power, "I.02": WHY.round2, "I.03": WHY.power, "I.04": WHY.power, "I.05": WHY.power, "I.06": WHY.round2, "I.08": P4_WAITS["P4.minfee"],
+  "I.01": WHY.power, "I.02": WHY.round2, "I.03": WHY.power, "I.04": WHY.power, "I.05": WHY.power, "I.08": P4_WAITS["P4.minfee"],
   "I.09": P4_WAITS["P4.reorg.resend"], "I.10": WHY.power, "I.11": WHY.search, "I.12": WHY.round2, "I.13": WHY.round2, "I.14": WHY.round2, "I.15": WHY.round2,
-  "I.16": P4_WAITS["P4.twocomputers"], "I.17": P4_WAITS["P4.twocomputers"], "I.18": WHY.round2, "I.19": WHY.market, "I.20": WHY.market, "I.21": WHY.names,
-  "I.22": WHY.round2, "I.23": WHY.round2, "I.24": WHY.round2, "I.25": WHY.round2, "I.26": WHY.round2, "I.27": WHY.search, "I.28": WHY.legacy,
-  "I.C1": WHY.round2, "I.C2": ["S1", "words entered for one account are S1's screen"], "I.C3": WHY.round2, "I.C4": P4_WAITS["P4.reorg.resend"],
+  "I.19": WHY.market, "I.20": WHY.market, "I.21": WHY.names,
+  "I.22": WHY.round2, "I.23": WHY.round2, "I.25": WHY.round2, "I.26": WHY.round2, "I.27": WHY.search, "I.28": WHY.legacy,
+  "I.C1": WHY.round2, "I.C2": ["S1", "words entered for one account are S1's screen"],
   "I.C5": ["S1", "a second new key entered for one address is S1's screen"], "I.C6": WHY.search, "I.C7": ["S1", "accounts born with a new key"],
   "I.C8": ["10.2", "another program's letters are outside the wallet; what the wallet keeps is checked in round 2"], "I.N1": WHY.market,
   "I.N2": WHY.round2, "I.N3": P4_WAITS["P4.twocomputers"],
