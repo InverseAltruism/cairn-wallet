@@ -174,7 +174,7 @@ try {
     check(`(5) and the account it cannot bring back is named (${back.slice(back.indexOf("Not"))})`, back.includes(onboardLine("LOST_ONE", { list: short(own) })));
     check("(5) a key imported after the upgrade, which the copy does not name: the general sentence stands beside the names", !back.includes(short(LATER)) && back.includes(onboardLine("EARLIER_CANNOT")));
     const s = (await via("searchState")).now;
-    check(`(5) the search for its words starts (${s?.digest === digestOf(FIXED_WORDS)})`, s?.digest === digestOf(FIXED_WORDS) && (await lineUntil(page, onboardLine("FOUND_NONE"))) === onboardLine("FOUND_NONE"));
+    check(`(5) the search for its words starts (${s?.digest === digestOf(FIXED_WORDS)})`, s?.digest === digestOf(FIXED_WORDS) && (await lineUntil(page, onboardLine("FOUND_NONE", { start: 1, end: 20 }))) === onboardLine("FOUND_NONE", { start: 1, end: 20 }));
     await page.click("#btn-found-done");
     await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
     await ctx.close();

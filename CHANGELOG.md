@@ -43,7 +43,8 @@
 
 - A restore opens a page that looks for the accounts of the words, says what it found, offers [Try again] when it
   could not check everything, and names what words cannot find, with a field for older words or a private key; the
-  wallet then opens on a used account. The first run takes a private key in any form the wallet shows (64 characters,
+  wallet then opens on a used account. When it finds no account it says which it checked, and [Look further], there and
+  in Accounts after [Find accounts], goes on past 20 unused in a row. The first run takes a private key in any form the wallet shows (64 characters,
   96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then, and keeps
   that address through a second question. A key kept against the network's answer ([Keep it anyway], [Add it anyway])
   is saved, and the bar says what the network said, not that the key opens the account. A browser

@@ -216,7 +216,7 @@ const fillParts = (t: string, vars: Readonly<Record<string, string | undefined>>
 // screen and the row in Settings, the upgrade's page (upgrade-view.ts), the account list and Reveal key. Drafts for the
 // owner's signature, held to the copy rule (test/sentences-copy.test.mjs). The caller fills the parts: `{n}`, `{i}` and
 // `{count}` numbers, `{fee}`, `{total}`, `{least}` and `{has}` amounts as "0.001 CSD", `{list}` places as "5 and 6",
-// `{first}` and `{last}` words, `{name}` an account's label, `{day}` noticeDay's.
+// `{first}` and `{last}` words, `{name}` an account's label, `{day}` noticeDay's, `{start}` and `{end}` account numbers.
 export const UPGRADE = {
   CARD_ONE: "Upgrade this account to a post-quantum key. Address, coins, tokens and names stay the same.",
   CARD_MANY: "Upgrade your accounts to post-quantum keys. Addresses, coins, tokens and names stay the same.",
@@ -354,11 +354,13 @@ export const UPGRADE = {
   UNSAVED_DONE: "I saved it",
   FIND_GO: "Find accounts",
   FIND_RUNNING: "Looking for the accounts of your words: {n} found so far.",
-  FIND_NONE: "No other accounts of your words were found.",
+  FIND_NONE: "No other accounts of your words were found. Checked: accounts {start} to {end}, and every upgrade.",
   FIND_ONE: "1 account found.",
   FIND_MANY: "{n} accounts found.",
   FIND_UNFINISHED: "Could not check everything. Some accounts may be missing.",
   FIND_AGAIN: "Try again",
+  // the search by number goes on from where the last one stopped (restore.ts `reached`)
+  FIND_FURTHER: "Look further",
   FIND_NOT_FROM_WORDS: "Accounts imported by private key and not upgraded, and accounts of older words, are not found from your words.",
   FIND_ADDR_ASK: "Is one missing? Enter its address.",
   FIND_ADDR_GO: "Find",
@@ -430,7 +432,7 @@ export const entryLine = (key: EntryLine, vars: Readonly<Record<string, string |
 
 // The first run, the backup after "Create", the search a restore starts, and the earlier wallet whose new keys this
 // browser still holds (popup-onboarding.ts; design sections 3, 5, 6 and 7). Drafts for the owner's signature, held to the
-// copy rule (test/sentences-copy.test.mjs). `{n}`, `{done}`, `{of}`: numbers; `{addr}`: an address, shortened; `{list}`:
+// copy rule (test/sentences-copy.test.mjs). `{n}`, `{done}`, `{of}`, `{start}`, `{end}`: numbers; `{addr}`: an address, shortened; `{list}`:
 // addresses, shortened, as "0x12...ab and 0x34...cd".
 export const ONBOARD = {
   IMPORT_SUMMARY: "Import a private key",
@@ -446,7 +448,7 @@ export const ONBOARD = {
   FIND_TITLE: "Finding your accounts",
   FIND_NUMBERS: "Looking for the accounts of these words. Found so far: {n}.",
   FIND_RECORDS: "Looking through the upgrades: {done} of {of}. Found so far: {n}.",
-  FOUND_NONE: "No account of these words was used yet.",
+  FOUND_NONE: "No account of these words was used yet. Checked: accounts {start} to {end}, and every upgrade.",
   FOUND_ONE: "Found 1 account.",
   FOUND_MANY: "Found {n} accounts.",
   UNFINISHED: "Could not check everything. Some accounts may be missing.",

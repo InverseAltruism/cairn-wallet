@@ -1,13 +1,14 @@
 // Create, restore and import a wallet, the backup screen, and unlock; after a restore the search for the accounts of the
 // words; and the earlier wallet whose new keys this browser still holds (design sections 3, 6 and 7).
 import type { SearchState } from "../core/restore.js";
+import { goesFurther } from "./popup-accounts.js";
 import { call } from "./popup-bridge.js";
 import { short } from "./clearsign.js";
 import { $, copyText, msg, show, val } from "./popup-dom.js";
 import { enterFieldHtml, enterSaid, wireEnterField } from "./enterfield.js";
 import { render } from "./popup-render.js";
 import { seedGridHtml } from "./seedgrid.js";
-import { ENTRY, entryLine, onboardLine as line } from "./sentences.js";
+import { ENTRY, entryLine, lineOf, onboardLine as line } from "./sentences.js";
 
 const text = (id: string, t: string): void => { $(id).textContent = t; };
 const input = (id: string): HTMLInputElement => $(id) as HTMLInputElement;
@@ -17,7 +18,7 @@ input("import-key").placeholder = line("IMPORT_FIELD"); input("import-addr").set
 text("backup-key-head", line("KEY_HEAD")); text("backup-key-note", line("KEY_NOTE")); text("backup-after", line("AFTER_CREATE")); text("ack-backup-text", line("ACK"));
 text("earlier-line", line("EARLIER_LINE")); input("earlier-pw").placeholder = line("EARLIER_FIELD"); text("btn-earlier", line("EARLIER_GO"));
 text("found-unfinished-line", line("UNFINISHED")); text("btn-found-again", line("TRY_AGAIN")); text("found-not-from", line("NOT_FROM"));
-text("btn-found-enter", line("ENTER_MORE")); text("btn-found-done", line("CONTINUE"));
+text("btn-found-enter", line("ENTER_MORE")); text("btn-found-done", line("CONTINUE")); text("btn-found-further", lineOf("FIND_FURTHER"));
 $("found-enter").innerHTML = enterFieldHtml("found-entry");
 wireEnterField("found-entry", call, { done: () => void follow() });
 
@@ -143,7 +144,7 @@ $("btn-earlier").addEventListener("click", async () => {
 // The page after a restore: the setup's other parts give way to it until [Continue]. A search that runs is followed (a
 // restore that started its own as it is); else one starts: `own`, for the wallet's words; `unfinished`, for the first
 // words whose search is not finished, and none when there are none.
-let polling: ReturnType<typeof setTimeout> | undefined, shown: string | null = null;
+let polling: ReturnType<typeof setTimeout> | undefined, shown: string | null = null, reached = 0;
 /** The setup's parts, or the page after a restore; the mark stays over both. */
 function setupParts(on: boolean): void {
   for (const c of $("view-setup").children) if (c instanceof HTMLElement) c.hidden = c.id === "found" ? on : !on || (c.id === "earlier" && !earlierThere);
@@ -152,7 +153,7 @@ async function showFound(title: string, back: readonly string[], words: "own" | 
   setupParts(false);
   text("found-title", title);
   $("found-back").replaceChildren(...back.map((t) => Object.assign(document.createElement("p"), { textContent: t })));
-  $("found-again").replaceChildren(); $("found-unfinished").hidden = true; $("found-enter").hidden = true;
+  $("found-again").replaceChildren(); $("found-unfinished").hidden = true; $("found-enter").hidden = true; $("btn-found-further").hidden = true;
   const st = await call("searchState"), digest: string | undefined = words === "own" ? undefined : st.unfinished[0];
   const search = st.now !== null || words === "own" || digest !== undefined; // MUTATE_NO_UNFINISHED
   for (const id of ["found-line", "found-not-from", "btn-found-enter"]) $(id).hidden = !search;
@@ -166,7 +167,7 @@ async function showFound(title: string, back: readonly string[], words: "own" | 
 function searchLine(s: SearchState): string {
   const n = s.found.length, p = s.progress;
   if (s.running) return p?.step === "records" ? line("FIND_RECORDS", { done: p.done, of: p.of ?? p.done, n }) : line("FIND_NUMBERS", { n });
-  if (n === 0) return s.why === null ? line("FOUND_NONE") : ""; // MUTATE_NONE_UNFINISHED
+  if (n === 0) return s.why === null ? line("FOUND_NONE", { start: s.from + 1, end: s.reached }) : ""; // MUTATE_NONE_UNFINISHED
   return n === 1 ? line("FOUND_ONE") : line("FOUND_MANY", { n });
 }
 /** Paints the search as the worker has it, and asks again while it runs and the page shows. */
@@ -174,14 +175,19 @@ async function follow(): Promise<void> {
   clearTimeout(polling);
   const s: SearchState | null = (await call("searchState")).now;
   if (!s) return;
-  shown = s.digest;
+  shown = s.digest; reached = s.reached;
   text("found-line", searchLine(s));
+  // A search by number ends at 20 unused in a row or at its most numbers; [Look further] goes on from there.
+  $("btn-found-further").hidden = !goesFurther(s); // MUTATE_FURTHER_HIDDEN
   $("found-again").replaceChildren(...s.again.map((a) => Object.assign(document.createElement("p"), { textContent: line("AGAIN", { addr: short(a) }) })));
   $("found-unfinished").hidden = s.running || s.why === null;
   if (s.running && !$("found").hidden) polling = setTimeout(() => void follow().catch((e: unknown) => text("found-line", String((e as Error)?.message ?? e))), 1_000);
 }
 $("btn-found-again").addEventListener("click", async () => {
   try { $("found-unfinished").hidden = true; await call("findAccounts", shown); await follow(); } catch (e: any) { msg(e.message, "err"); }
+});
+$("btn-found-further").addEventListener("click", async () => {
+  try { $("btn-found-further").hidden = true; await call("findAccounts", shown, reached); await follow(); } catch (e: any) { msg(e.message, "err"); }
 });
 $("btn-found-enter").addEventListener("click", () => { $("found-enter").hidden = false; $("btn-found-enter").hidden = true; });
 $("btn-found-done").addEventListener("click", () => { clearTimeout(polling); setupParts(true); render(); });

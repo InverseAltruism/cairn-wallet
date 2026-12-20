@@ -109,8 +109,8 @@ const coins = { ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch yo
 check("(8) honest: VERIFY_UNAVAILABLE without the height's reason is [S9] in a send and elsewhere, the engine's text in a fill", refusedCopy(coins, "transaction", "send").key === "S9" && refusedCopy(coins, "merge").key === "S9" && refusedCopy(coins, "transaction", "fill").key === undefined);
 // (9) The upgrade's lines (UPGRADE) under the same rule, filled with short and long parts; no line says "add keys", and
 // the design's own sentences stand as it words them.
-const UP_EXAMPLES = [{ day: "12 March 2027", n: 2, i: 1, count: 12, fee: "0.001 CSD", total: "0.002 CSD", least: "0.00114095 CSD", has: "0.0002 CSD", list: "5 and 6", first: "abandon", last: "about", name: "Main" },
-  { day: "30 September 2027", n: 120, i: 119, count: 24, fee: "100 CSD", total: "92,233,720,368.54775807 CSD", least: "100.00114095 CSD", has: "92,233,720,368.54775807 CSD", list: "1, 2, 3, 4, 5 and 6", first: "abandon", last: "zoo", name: "a".repeat(40) }];
+const UP_EXAMPLES = [{ day: "12 March 2027", n: 2, i: 1, count: 12, fee: "0.001 CSD", total: "0.002 CSD", least: "0.00114095 CSD", has: "0.0002 CSD", list: "5 and 6", first: "abandon", last: "about", name: "Main", start: 1, end: 20 },
+  { day: "30 September 2027", n: 120, i: 119, count: 24, fee: "100 CSD", total: "92,233,720,368.54775807 CSD", least: "100.00114095 CSD", has: "92,233,720,368.54775807 CSD", list: "1, 2, 3, 4, 5 and 6", first: "abandon", last: "zoo", name: "a".repeat(40), start: 9981, end: 10000 }];
 for (const k of Object.keys(UPGRADE)) {
   const bad = [];
   for (const v of UP_EXAMPLES) {
@@ -134,8 +134,8 @@ check("(9) a part a caller does not give reads ?, and a part is filled wherever 
 // (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts), and (11) those of the first run, the
 // restore's search and the earlier wallet (ONBOARD, popup-onboarding.ts), under the same rule, filled with short and long
 // parts.
-const ONBOARD_LONG = { n: 1000, done: 1338, of: 1338, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e, 0x5e6f7a8b…1c2d and 0x9a8b7c6d…3e4f" };
-for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e" }, ONBOARD_LONG]]]) for (const k of Object.keys(table)) {
+const ONBOARD_LONG = { n: 1000, done: 1338, of: 1338, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e, 0x5e6f7a8b…1c2d and 0x9a8b7c6d…3e4f", start: 9981, end: 10000 };
+for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e", start: 1, end: 20 }, ONBOARD_LONG]]]) for (const k of Object.keys(table)) {
   const bad = [];
   for (const v of parts) {
     const t = fill(k, v);

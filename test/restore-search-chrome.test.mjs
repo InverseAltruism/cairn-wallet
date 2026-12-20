@@ -6,8 +6,11 @@
 //   (2) account 2 used; one list silent at the restore, the first account read unused; then it is paid and [Try again]:
 //       every account the page counts is in the list, in the same unlock, also when the explorer stops answering once
 //       the search has ended.
+//   (3) only account 21 used, after 20 never used: the found page says which accounts were checked and offers
+//       [Look further], which goes on from 21 and finds it. (4) the same from Accounts, [Find accounts].
 // Mutations (each red): vault.ts MUTATE_SEARCH_ASKS_FIRST (a search's end asks nothing again) -> 1; MUTATE_HIT_USED (a
-// search's hit on the first account not noted as used) -> 2 (the explorer silent after it).
+// search's hit on the first account not noted as used) -> 2 (the explorer silent after it); MUTATE_FURTHER_HIDDEN (no [Look further] on the found page) -> 3,
+// MUTATE_SHEET_FURTHER_HIDDEN (none in Accounts) -> 4.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. One case:
 // npx tsx test/restore-search-chrome.test.mjs <name>
 import { checker } from "./helpers/check.mjs";
@@ -15,7 +18,7 @@ import { launchOrSkip } from "./helpers/walletpage.mjs";
 import { network, opened as openedOn, shownText as textOf } from "./helpers/popupworld.mjs";
 import { deriveAccount } from "../src/core/account.ts";
 import { A2 } from "../src/core/sources.ts";
-import { onboardLine } from "../src/popup/sentences.ts";
+import { lineOf, onboardLine } from "../src/popup/sentences.ts";
 
 const browser = await launchOrSkip();
 if (!browser) process.exit(0);
@@ -74,10 +77,40 @@ const cases = {
       await t.ctx.close();
     }
   },
+  async gap() {
+    // Only account 21 was used, after 20 never used: the search by number ends complete at 20, by the design's rule.
+    reset({ used: (_o, a) => a === p12(20) });
+    const t = await opened();
+    await restore(t.page, P12); await ended(t);
+    const none = await textOf(t.page, "found-line"), further = await textOf(t.page, "btn-found-further");
+    check(`(3) the found page says what was looked at ("${none}") and offers [${further}]`, none === onboardLine("FOUND_NONE", { start: 1, end: 20 }) && further === lineOf("FIND_FURTHER"));
+    await t.page.click("#btn-found-further"); await ended(t);
+    const line = await textOf(t.page, "found-line");
+    await toMain(t.page);
+    check(`(3) [${further}] goes on from 21 and finds it ("${line}")`, line === onboardLine("FOUND_ONE") && listed(await t.via("status")).includes(p12(20)));
+    await t.ctx.close();
+  },
+  async gapSheet() {
+    reset({ used: (_o, a) => a === p12(20) });
+    const t = await opened();
+    await restore(t.page, P12); await ended(t); await toMain(t.page);
+    await t.page.evaluate(() => document.getElementById("btn-accts").click());
+    await t.page.waitForSelector("#btn-find-accts:not([hidden])", { timeout: 10_000 });
+    await t.page.click("#btn-find-accts"); await ended(t);
+    const none = await textOf(t.page, "find-accts-line");
+    check(`(4) in Accounts, [Find accounts] says what was looked at ("${none}") and offers [${lineOf("FIND_FURTHER")}]`, none === `${lineOf("FIND_NONE", { start: 1, end: 20 })} ${lineOf("FIND_NOT_FROM_WORDS")}` && (await textOf(t.page, "btn-find-further")) === lineOf("FIND_FURTHER"));
+    await t.page.click("#btn-find-further"); await ended(t);
+    const line = await textOf(t.page, "find-accts-line");
+    check(`(4) [${lineOf("FIND_FURTHER")}] finds account 21 ("${line}")`, line === `${lineOf("FIND_ONE")} ${lineOf("FIND_NOT_FROM_WORDS")}` && listed(await t.via("status")).includes(p12(20)));
+    await t.ctx.close();
+  },
 };
 
 const want = process.argv.slice(2);
 try {
-  for (const [name, run] of Object.entries(cases)) if (!want.length || want.includes(name)) await run();
+  for (const [name, run] of Object.entries(cases)) {
+    if (want.length && !want.includes(name)) continue;
+    try { await run(); } catch (e) { check(`${name}: the case ran to its end (${String(e?.message ?? e).split("\n")[0]})`, false); }
+  }
 } finally { await browser.close(); }
 done("restore-search-chrome");

@@ -93,6 +93,9 @@ const cases = {
 
 const want = process.argv.slice(2);
 try {
-  for (const [name, run] of Object.entries(cases)) if (!want.length || want.includes(name)) await run();
+  for (const [name, run] of Object.entries(cases)) {
+    if (want.length && !want.includes(name)) continue;
+    try { await run(); } catch (e) { check(`${name}: the case ran to its end (${String(e?.message ?? e).split("\n")[0]})`, false); }
+  }
 } finally { await browser.close(); }
 done("first-run-key-chrome");
