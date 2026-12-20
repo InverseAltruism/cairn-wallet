@@ -83,7 +83,8 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   wallet's sign-in parameter rules; `signInWithCsd` signs through the same `siwcMessageFor`): one the wallet would
   refuse is answered `BAD_REQUEST` with no window (test/siwc-prequeue.test.mjs); one the open account cannot give the
   page (a new key only, a page without `newKey`) is answered `SITE_NOT_UPGRADED` (`Wallet.signInRefusalNow`, by
-  `siwcparams.ts` `signInForm`; test/signin-new-key.test.mjs (3)). A `propose` is checked by
+  `siwcparams.ts` `signInForm`) when the site is connected (in the consent map); a site that is not connected is not
+  told what the open account is: its request queues and the sign refuses it (test/signin-new-key.test.mjs (3)). A `propose` is checked by
   `txvalidate.ts` `proposeRefusal`, the function `node.propose` refuses with (payload hash, expiry, the domain and uri
   types, their consensus byte caps and surrogates, the fee checks that need no coins and the proposal minimum, the
   outputs and the zero address), and a `sealClaim` by `signfields.ts` `sealFields`, which `wallet.sealClaim` signs

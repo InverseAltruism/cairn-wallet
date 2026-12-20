@@ -147,8 +147,11 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
     upgraded account, or one made by Create), and the old form `{ account, message, chainId, pub33, sig64 }` from an
     account whose key is still the old one;
   - a site that does not pass it gets the old form from any account that has its old key (an upgraded one included,
-    with the line "This site has not been updated for upgraded accounts. Signing in still works." in the window); an
-    account with a new key only is refused `SITE_NOT_UPGRADED`, before any window opens when it is the open account;
+    with the line "This site has not been updated for upgraded accounts. It may not accept this sign-in." in the
+    window: from the upgrade height a server that checks key records refuses the old key of an upgraded account
+    (csd-siwc `old-key-after-fork`), so such a site's page must pass `newKey`); an account with a new key only is
+    refused `SITE_NOT_UPGRADED`, before any window opens when it is the open account and the site is connected, else
+    at the sign after the window, as any request of a site that is not connected goes;
   - the pair of the other form is absent from the answer (never `null`, never `""`);
   - a refusal by the account's kind (`KEY_NOT_FOUND`, with `reason` `"NO_PHRASE"` for a wallet with nothing a new key
     is made from; `VERIFY_UNAVAILABLE` with `reason` `"KEY_STATE"`; `KEY_NOT_NAMED`; `WALLET_LOCKED`; `SIGN_FAILED`) or
@@ -197,7 +200,7 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   nothing else. An opaque origin (`"null"`) is not recorded. The user sees and removes connected sites in Settings.
 - The signing methods (`signInWithCsd`, `propose`, `attest`, `send`, `fillOffer`, `sealClaim`,
   `revealClaim`) open the approval window every time, whether or not the site is connected, and approving one records
-  no connection; a request answered before the window (`BAD_REQUEST`, `SITE_NOT_UPGRADED`, `UNSUPPORTED_METHOD`,
+  no connection; a request answered before the window (`BAD_REQUEST`, `SITE_NOT_UPGRADED` to a connected site, `UNSUPPORTED_METHOD`,
   `FILL_IN_PROGRESS`, `RATE_LIMITED`) signs nothing. The window does not say
   whether the site is connected. A signature still shows the site the signing address: `signInWithCsd` returns it as
   `account`, and a transaction spends that account's coins on chain.

@@ -10,7 +10,9 @@
 //       or "". A page that does not pass newKey gets it from the old and the upgraded account; the window's line for the
 //       upgraded one is SIGNIN_SITE_OLD.
 //   (3) a refusal reaches the page as { ok: false, error, code, reason? }, `reason` a string on that object: the made
-//       account to a page without newKey is refused SITE_NOT_UPGRADED before the queue (no window); the same refusal
+//       account to a page without newKey is refused SITE_NOT_UPGRADED: before the queue (no window) when the site is
+//       connected; from a site that is not connected the request queues as any does, the window's read names the
+//       refusal and the sign answers it, so such a page learns nothing of the open account first; the same refusal
 //       at the sign, after a switch to that account; an account upgraded elsewhere, in a wallet that makes no new key,
 //       to a newKey page: KEY_NOT_FOUND with reason NO_PHRASE. Beside each, the honest path signs.
 //   (4) the new form verifies with the published csd-siwc verifySiwcWithKeyRecord (csd-slh verifySignInDigest): against
@@ -19,9 +21,12 @@
 //       the made account's real send from H and its real sign-in, each checked under the other's context.
 //   (6) below H and from H the answers are the same: the kind decides, not the height.
 //   (7) the window's read (signInForm) names the form the sign then signs, in every case.
+//   (8) a connected site: the old, upgraded and made accounts' answers are the ones an unconnected site gets, the made
+//       account's refusal to a page without newKey alone coming before the queue.
 // Mutations (each red, run by hand; the report records the lines): MUTATE_SIGNIN_NEW_BY_KIND (siwcparams.ts: a newKey
 // page gets the old form whatever the kind) -> 1, 4; MUTATE_SIGNIN_OLD_PAGE (siwcparams.ts: an account with no old key
-// on a page without newKey signs the new form) -> 3; the absent pair written as null (wallet.ts) -> 1, 2; the throw for
+// on a page without newKey signs the new form) -> 3; MUTATE_SITE_UNCONNECTED (background.ts: the early answer to any
+// site) -> 3; the absent pair written as null (wallet.ts) -> 1, 2; the throw for
 // an account with no old key back in wallet.ts -> 1, 3.
 // Run: npx tsx test/signin-new-key.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
@@ -69,6 +74,15 @@ async function pageOn(chrome, origin) {
   return win.cairn;
 }
 
+/** The page connects, approved as the window approves: the site is then in the consent map. */
+async function connectFrom(cairn, via) {
+  const answer = cairn.connect();
+  let queued = null;
+  for (let i = 0; i < 200 && !queued; i++) { await new Promise((r) => setTimeout(r, 5)); queued = (await via("pending")).find((p) => p.method === "connect") ?? null; }
+  await via("resolve", queued.id, true, (await via("status")).addr);
+  return (await answer)?.ok === true;
+}
+
 /** A sign-in from the page with `params`: the page's answer, whether it was queued, and the window's read of its form. */
 async function signInFrom(cairn, via, params, { switchTo } = {}) {
   const answer = cairn.signInWithCsd(params);
@@ -107,12 +121,13 @@ async function walletOf(who, at, binding) {
 
 const cases = {
   /** `who` at `at` to a page with or without newKey ("new" or "old"); `binding` "unknown": the key state not yet read. */
-  async one(who, page, at, binding) {
+  async one(who, page, at, binding, conn) {
     const { via, w, addr, commitment } = await walletOf(who, at, binding === "unknown" ? "unknown" : undefined);
     const cairn = await pageOn(globalThis.chrome, ORIGIN);
+    const connected = conn === "connected" ? await connectFrom(cairn, via) : false;
     const r = await signInFrom(cairn, via, { nonce: NONCE, ...(page === "new" ? { newKey: true } : {}) });
     void w;
-    return { ...r, addr, commitment };
+    return { ...r, addr, commitment, connected };
   },
   /** The made account and an old one in one wallet: a page without newKey asks while the old one is open, the user
    *  switches to the made one, and the approval signs for it. */
@@ -144,6 +159,7 @@ const RUNS = [
   ["upgraded", "new", "from"], ["upgraded", "new", "below"], ["upgraded", "old", "from"], ["upgraded", "old", "below"],
   ["born", "new", "from"], ["born", "new", "below"], ["born", "new", "from", "unknown"], ["born", "old", "from"], ["born", "old", "below"],
   ["elsewhere", "new", "from"], ["elsewhere", "old", "from"],
+  ["born", "old", "from", "-", "connected"], ["born", "new", "from", "-", "connected"], ["old", "old", "from", "-", "connected"], ["upgraded", "old", "from", "-", "connected"],
 ];
 const got = new Map(RUNS.map((args) => [args.join(" "), inChild(import.meta.url, "one", args)]));
 const [sw, cr] = eachCaseOf(import.meta.url, ["switched", "cross"]);
@@ -192,13 +208,22 @@ for (const a of ["from", "below"]) {
 // (3) refusals, each beside its honest path
 for (const a of ["from", "below"]) {
   const x = run("born", "old", a);
-  check(`(3) made by Create, no newKey, ${a} H: refused before the queue, ${JSON.stringify(x.answer)}`, isRefusal(x, "SITE_NOT_UPGRADED") && x.queued === false);
+  check(`(3) made by Create, no newKey, a site not connected, ${a} H: queued (${x.queued}), the window read the refusal (${x.form?.code}), refused at the sign ${JSON.stringify(x.answer)}`, isRefusal(x, "SITE_NOT_UPGRADED") && x.queued === true && x.form?.code === "SITE_NOT_UPGRADED");
 }
 check(`(3) ... at the sign after a switch to it: ${JSON.stringify(sw.answer)}, the window read the same (${sw.form?.code})`, isRefusal(sw, "SITE_NOT_UPGRADED") && sw.queued === true && sw.form?.code === "SITE_NOT_UPGRADED");
 {
   const e = run("elsewhere", "new", "from"), o = run("elsewhere", "old", "from");
   check(`(3) upgraded elsewhere, no words here, newKey: ${JSON.stringify(e.answer)}`, isRefusal(e, "KEY_NOT_FOUND") && e.answer.reason === "NO_PHRASE" && e.form?.code === "KEY_NOT_FOUND");
   check(`(3) honest: the same account to a page without newKey signs the old form with its key (${keysOf(o.answer)})`, isOld(o) && o.answer.result.account === fromPriv(OLD_PRIV).addr.toLowerCase());
+}
+// (8) a connected site
+{
+  const b = run("born", "old", "from", "-", "connected"), n = run("born", "new", "from", "-", "connected"), o = run("old", "old", "from", "-", "connected"), u = run("upgraded", "old", "from", "-", "connected");
+  check(`(8) setup: each page connected first (${[b, n, o, u].map((x) => x.connected).join(", ")})`, [b, n, o, u].every((x) => x.connected === true));
+  check(`(8) made by Create, no newKey, a connected site: refused before the queue, ${JSON.stringify(b.answer)}`, isRefusal(b, "SITE_NOT_UPGRADED") && b.queued === false);
+  check(`(8) honest: the same account and site with newKey: queued and the new form (${keysOf(n.answer)})`, n.queued === true && isNew(n) && keyed(n, null, "from").ok === true);
+  check(`(8) honest: an old account, no newKey, a connected site: queued and the old form (${keysOf(o.answer)})`, o.queued === true && isOld(o) && JSON.stringify(o.form) === '{"form":"old","notUpdated":false}');
+  check(`(8) honest: an upgraded account, no newKey, a connected site: queued and the old form with the site's line (${JSON.stringify(u.form)})`, u.queued === true && isOld(u) && JSON.stringify(u.form) === '{"form":"old","notUpdated":true}');
 }
 // (5) the two contexts, on the made account's real outputs
 {

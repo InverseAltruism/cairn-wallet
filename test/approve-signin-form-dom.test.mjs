@@ -40,7 +40,7 @@ check(`the lead sentence says what is signed and for which site (${html().match(
 check(`(1) the read is asked with the request's params (${JSON.stringify(asked)})`, asked.length === 1 && asked[0].newKey === true && asked[0].nonce === "Nonce1234abcd");
 check("(1) the new form: the positive row with SIGNIN_NEW_KEY", mount()?.hidden === false && mount().innerHTML.includes('class="check ok"') && mount().innerHTML.includes(escapeHtml(SENTENCES.SIGNIN_NEW_KEY.text)));
 await paint("s-note");
-check("(2) the old form on a site that takes only it, for an upgraded account: the caution row with the draft's line", mount()?.hidden === false && mount().innerHTML.includes('class="check caution"') && mount().innerHTML.includes("This site has not been updated for upgraded accounts. Signing in still works."));
+check("(2) the old form on a site that takes only it, for an upgraded account: the caution row with SIGNIN_SITE_OLD", mount()?.hidden === false && mount().innerHTML.includes('class="check caution"') && mount().innerHTML.includes(escapeHtml(SENTENCES.SIGNIN_SITE_OLD.text)));
 await paint("s-refused");
 check("(3) a refusal: the danger row with its line, the code under Details", mount()?.hidden === false && mount().innerHTML.includes('class="check danger"') && mount().innerHTML.includes(escapeHtml(SENTENCES.SIGNIN_NOT_UPGRADED.text)) && mount().innerHTML.includes("(SITE_NOT_UPGRADED)"));
 await paint("s-old");

@@ -6,9 +6,10 @@
   `{ account, message, chainId, pub32, sig }` from an upgraded account or one made by Create (an SLH-DSA signature
   under the sign-in context, which is no transaction signature), and the old form from an account whose key is still
   the old one; the other pair is absent from the answer. A site that does not pass it gets the old form from any
-  account with its old key, the window saying "This site has not been updated for upgraded accounts. Signing in still
-  works." for an upgraded one; an account with a new key only is refused `SITE_NOT_UPGRADED` (before the window when it
-  is the open account). The account's kind decides, at any height. `getCapabilities()` adds `siwcNewKey: true` and
+  account with its old key, the window saying "This site has not been updated for upgraded accounts. It may not accept
+  this sign-in." for an upgraded one (from the upgrade height a site that checks key records refuses its old key); an
+  account with a new key only is refused `SITE_NOT_UPGRADED` (before the window when it is the open account and the
+  site is connected, else at the sign). The account's kind decides, at any height. `getCapabilities()` adds `siwcNewKey: true` and
   keeps `siwc: "1"`. Until now an account with a new key only could not sign in at all. The approval window leads with
   "Sign a sign-in message for {site} as {account}." and names the key that signs.
 - The legacy `signIn()` (the wallet's own API's nonce and session) is removed: `window.cairn.signIn` is gone and a

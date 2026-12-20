@@ -132,10 +132,10 @@ export const SENTENCES = {
   // Receive for an account with a new key only that the network names no key for (accountkind.ts "unnamed").
   KEY_NOT_NAMED_RECEIVE: { text: "The network names no new key for this address. This wallet cannot move its coins until it does.", tone: "red", details: "This account has a new key only, and the network names no key for its address yet. What arrives here stays until it does." },
   // A page's sign-in in the approval window (core/siwcparams.ts signInForm): the key that signs it, the line for a site
-  // that takes only the old form from an upgraded account (the draft's words), and the refusal of an account with no old
-  // key there. Drafts for the owner.
+  // that takes only the old form from an upgraded account, and the refusal of an account with no old key there. Drafts
+  // for the owner.
   SIGNIN_NEW_KEY: { text: "Signed with this account's post-quantum key.", tone: "grey", details: "This site takes sign-ins from upgraded accounts, so the account's new key signs the message." },
-  SIGNIN_SITE_OLD: { text: "This site has not been updated for upgraded accounts. Signing in still works.", tone: "grey", details: "The site takes only the old form of sign-in, so this account's old key signs the message. Once the site is updated, the account's post-quantum key signs instead." },
+  SIGNIN_SITE_OLD: { text: "This site has not been updated for upgraded accounts. It may not accept this sign-in.", tone: "grey", details: "The site's page takes only the old form of sign-in, so this account's old key signs the message. A site that checks key records refuses the old key from the upgrade height." },
   SIGNIN_NOT_UPGRADED: { text: "This site has not been updated for accounts with a post-quantum key only. Nothing was signed.", tone: "red", details: "SITE_NOT_UPGRADED: the site takes only the old form of sign-in, and this account has no old key to sign it." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;

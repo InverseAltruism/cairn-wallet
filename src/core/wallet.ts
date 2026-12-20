@@ -1019,7 +1019,8 @@ export class Wallet {
     return { form: "old", notUpdated: plan.notUpdated };
   }
   /** SITE_NOT_UPGRADED for a sign-in of the open account whose page takes only the old form and which has no old key,
-   *  before it is queued; null otherwise and while locked. The same rule refuses it at the sign. */
+   *  before it is queued (background.ts asks it for a connected site only); null otherwise and while locked. The same
+   *  rule refuses it at the sign. */
   signInRefusalNow(params: unknown): SignInRefusal | null {
     const a = this.vault.accts ? this.must() : null;
     if (!a) return null;

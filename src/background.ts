@@ -481,14 +481,16 @@ const fillHolds = new Map<string, string>(); // fill target -> id of the request
 const REFUSED_RAISE_GAP_MS = 5_000;
 let refusedRaiseAt = Number.NEGATIVE_INFINITY;
 const FILL_IN_PROGRESS_TEXT = "A payment request for this offer is already in your wallet, waiting for your answer or being sent. Answer that one in the wallet's approval window, or let it finish, instead of sending another: a second payment for the same offer could lose some or all of what it pays. Nothing was signed.";
-function queueDappRequest(origin: string, method: string, params: any): Promise<any> {
+// `connected`: the origin is a connected site (in the consent map, as emitConnected and getPermissions read it).
+function queueDappRequest(origin: string, method: string, params: any, connected = false): Promise<any> {
   if (!DAPP_METHODS.has(method)) return Promise.resolve({ ok: false, code: "UNSUPPORTED_METHOD", error: "unsupported dApp method: " + String(method).slice(0, 32) });
   // A request the wallet would refuse after the user approved it is refused now, before anyone is asked, by the
   // function the signer refuses it with (core/prequeue.ts).
   const bad = prequeueRefusal(method, params, origin, wallet.forkRules.view(wallet.rpc).h);
   if (bad) return Promise.resolve({ ok: false, code: bad.code, error: bad.error });
-  // A sign-in the open account cannot give this page (SITE_NOT_UPGRADED); the sign refuses it again by the same rule.
-  const site = method === "signinWithCsd" ? wallet.signInRefusalNow(params) : null;
+  // A sign-in the open account cannot give this page (SITE_NOT_UPGRADED), answered now only to a connected site: what
+  // the open account is stays unsaid to any other page, whose request queues as any does and is refused at the sign.
+  const site = method === "signinWithCsd" && connected ? wallet.signInRefusalNow(params) : null; // MUTATE_SITE_UNCONNECTED
   if (site) return Promise.resolve(site);
   const fillTarget = fillTargetOf(method, params);
   const holder = fillTarget ? fillHolds.get(fillTarget) : undefined;
@@ -611,7 +613,8 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (v: a
             return;
           }
         }
-        const res = await queueDappRequest(origin, msg.method, msg.params);
+        const connected = msg.method === "signinWithCsd" && !!(await getConsents())[origin];
+        const res = await queueDappRequest(origin, msg.method, msg.params, connected);
         sendResponse(res); return;
       }
       sendResponse({ ok: false, code: "UNKNOWN_KIND", error: "unknown message kind" });
