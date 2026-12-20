@@ -10,6 +10,10 @@
   `MIN_OUTPUT_VALUE`), with "A payment must be at least 0.0001 CSD. Enter a larger amount."; it used to pass Review and
   fail at Confirm with the general line. Below the upgrade, and when the height cannot be read, Review asks nothing of
   the amount; an amount exactly at the floor reaches Review.
+- Merge coins on an account upgraded somewhere else says what Send's Max says ("... was upgraded somewhere else. This
+  wallet can't spend it.") when its sheet opens, and keeps Confirm down; it used to offer Confirm and then say "This
+  wallet could not find this address's new key". An account whose new key the network does not name gets Max's line
+  for it the same way.
 - The approval window leads with one plain sentence of what the site asks ("Send 1.5 CSD to 0x313131…3131.", "Sign in
   to cairn-substrate.com as Main.", "Renew quay.csd."), built from the fields the wallet signs; the amount, the fee and
   the total follow, then the warnings. The request's kind as the protocol names it, and its ids, hashes, domains and

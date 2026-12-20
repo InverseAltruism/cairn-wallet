@@ -16,11 +16,13 @@
 //   (7) the approval window's unlock: the password leaves its field when the worker refuses it and when it unlocks.
 //   (8) Send from H: an amount under the output floor (csd-codec MIN_OUTPUT_VALUE) is refused at Review with the floor
 //       named; honest: exactly the floor reaches Review.
+//   (9) Merge coins on "From the desktop": Send's line that this wallet can't spend it, Confirm down; honest: Shop's
+//       merge as before.
 // Mutations (each red): MUTATE_MAX_AWAY -> 1; MUTATE_APPROVE_AWAY (no line, Approve as before) -> 2; MUTATE_AWAY_BEFORE_H
 // (`e.now` not asked) -> none here (the unit test test/unspendable-key.test.mjs holds it); MUTATE_UPGRADED_EARLY -> 3;
 // MUTATE_NAME_SHORT -> 4; MUTATE_NAME_UNWORDED -> 4;
 // MUTATE_ASKED_DROPPED (background.ts: the window's outcome without askedFee) -> 6; MUTATE_NAME_NO_DETAILS -> 6;
-// MUTATE_PW_KEPT -> 7; MUTATE_FLOOR_REVIEW (no floor check at Review) -> 8; the worker's keysElsewhere entry routed to accountMarks -> 1, 2.
+// MUTATE_PW_KEPT -> 7; MUTATE_FLOOR_REVIEW (no floor check at Review) -> 8; MUTATE_MERGE_AWAY -> 9; the worker's keysElsewhere entry routed to accountMarks -> 1, 2.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each screen in each theme.
 // routes the second host itself
@@ -104,6 +106,21 @@ try {
     check(`${t}: (8) honest: exactly the floor reaches Review (${JSON.stringify(atFloor)})`, atFloor.open && !atFloor.said.includes(floorLine));
     await page.click("#btn-send-back");
     await ctx.close();
+    // (9)
+    w.addCoins(w.away, [1e8, 2e8]); w.addCoins(w.shop, [6e8, 1e8]);
+    const merge = async (addr) => {
+      await via("switchAccount", addr);
+      const o = await open(); await loaded(o.page);
+      await o.page.click("#btn-settings"); await o.page.waitForFunction(() => !document.getElementById("btn-consolidate").hidden, null, { timeout: 20_000 });
+      await o.page.click("#btn-consolidate"); await o.page.waitForFunction(() => document.getElementById("cs-note").textContent !== "", null, { timeout: 20_000 });
+      return { ...o, seen: { note: await o.page.textContent("#cs-note"), confirmDown: await o.page.$eval("#btn-consolidate-confirm", (b) => b.disabled) } };
+    };
+    let m = await merge(w.away);
+    check(`${t}: (9) Merge coins on the account upgraded elsewhere: Send's line, Confirm down (${JSON.stringify(m.seen)})`, m.seen.note === awayLine && m.seen.confirmDown);
+    lows.merge = lowest(await m.page.evaluate(contrasts, "#cs-note")); await shot(m.page, `${t}-9-merge-away`); await m.ctx.close();
+    m = await merge(w.shop);
+    check(`${t}: (9) honest: Merge coins on Shop: no such line, Confirm up (${JSON.stringify(m.seen)})`, !m.seen.note.includes(awayLine) && !m.seen.confirmDown);
+    await m.ctx.close();
     // (2)
     const view = { width: APPROVE_WINDOW.width, height: APPROVE_WINDOW.height - APPROVE_FRAME_PX };
     const request = async (addr, name) => {

@@ -59,7 +59,7 @@ const origFetch = globalThis.fetch;
   installBridge({
     status: () => ({ hasVault: true, unlocked: true, addr: ME, accounts: [{ label: "A1", addr: ME }], active: 0, rpc: "https://x", api: "https://x", tradeApi: "https://x/trade/api", explorer: "cairn", hasMnemonic: true, pqHeight: 50_000 }),
     balance: () => ({ confirmed: 100e8, utxos: [] }), pendingMerge: () => ({ pending: false, amount: 0, maybe: false }), prewarmSpv: () => ({ ok: true }), pending: () => [], history: () => [], sealedClaims: () => [], defaultsNotice: () => null, hostsOff: () => false,
-    cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }), cairnxTokens: () => ({ ok: true, tokens: [] }), keysElsewhere: () => ({ accounts: [], h: null, now: false }),
+    cairnxAssets: () => ({ ok: true, balances: {}, names: [], nameDetails: [], primaryName: null, tipHeight: 1 }), cairnxTokens: () => ({ ok: true, tokens: [] }), keysElsewhere: () => ({ accounts: [], unnamed: [], claimed: [], h: null, now: false }),
     consolidatePreview: () => ({ ok: true, coins: 5, merge: 5, total: 5e8, out: 5e8 - 1e6 }), consolidate: (...a) => { merged.push(a); return mergeAnswer(a[0]); },
     send: (...a) => { sent.push(a); return a[2] < price ? { ok: false, code: "SUBMIT_REJECTED", reason: "NODE_PRICE", askedFee: price, sighashMatch: true } : { ok: true, txid: "0x" + "77".repeat(32), sighashMatch: true }; },
   });

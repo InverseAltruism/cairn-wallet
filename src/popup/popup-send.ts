@@ -52,8 +52,8 @@ $("s-max").addEventListener("click", async () => {
 });
 
 /** Why this wallet cannot spend `addr` now (sentences.ts unspendableKey), from what it last read; null when it can or
- *  that was not read. */
-async function awayNote(addr: string): Promise<string | null> {
+ *  that was not read. Max and Merge coins (popup-coins.ts) say it alike. */
+export async function awayNote(addr: string): Promise<string | null> {
   const e = await call("keysElsewhere", false).catch((x: unknown) => { console.warn("[popup] the accounts' new keys were not read:", x); return null; });
   const key = unspendableKey(e, addr), label = e?.accounts.find((a: { addr: string }) => a.addr.toLowerCase() === addr.toLowerCase())?.label ?? "";
   return key ? sentenceOf(key, undefined, { name: label }).text : null;
