@@ -13,12 +13,14 @@
 //   (7) both lists one block behind when the numbers are asked, caught up within the wait; account 2 first paid in that
 //       block: the numbers are asked again and it is found.
 //   (8) a key typed into the page's field and not sent: [Continue] takes it off the page.
+//   (9) [Continue] while the search runs, which then ends unfinished: the main screen shows its line without a new
+//       popup.
 // Mutations (each red): vault.ts MUTATE_SEARCH_ASKS_FIRST (a search's end asks nothing again) -> 1; MUTATE_HIT_USED (a
 // search's hit on the first account not noted as used) -> 2 (the explorer silent after it); MUTATE_FURTHER_HIDDEN (no [Look further] on the found page) -> 3,
 // MUTATE_SHEET_FURTHER_HIDDEN (none in Accounts) -> 4; restore.ts MUTATE_RETRY_FORGETS (a retry starts its count at
 // nothing) -> 6; foundaccounts.ts MUTATE_OLD0_NOT_OPENED (only an account not there opens) -> 5; restore.ts
 // MUTATE_NUMBERS_ONCE (the numbers not asked again after the lists moved on) -> 7; popup-onboarding.ts
-// MUTATE_FOUND_FIELD_KEPT -> 8.
+// MUTATE_FOUND_FIELD_KEPT -> 8; popup-elsewhere.ts MUTATE_SEARCH_END_UNPAINTED -> 9.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. One case:
 // npx tsx test/restore-search-chrome.test.mjs <name>
 import { checker } from "./helpers/check.mjs";
@@ -145,6 +147,21 @@ const cases = {
     await toMain(t.page);
     const left = await t.page.evaluate(() => document.getElementById("found-entry-text").value);
     check(`(8) [Continue] takes a key typed into the page's field and not sent off the page (${left.length} characters left)`, left === "");
+    await t.ctx.close();
+  },
+  async continueEarly() {
+    // [Continue] while the restore's search runs; then the second machine stops answering and the search ends unfinished.
+    let gone = false;
+    reset({ used: (_o, a) => a === p12(1), refuse: (u) => gone && u.origin === A2.origin && u.pathname.includes("/explorer/"), extra: () => new Promise((r) => setTimeout(() => r(undefined), 700)) });
+    const t = await opened();
+    await restore(t.page, P12);
+    for (let i = 0; i < 100 && ((await t.via("searchState")).now?.found.length ?? 0) < 1; i++) await new Promise((r) => setTimeout(r, 100));
+    await toMain(t.page);
+    gone = true;
+    await ended(t);
+    await t.page.waitForSelector("#search-unfinished:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+    const s = (await t.via("searchState")).now, shown = await textOf(t.page, "search-unfinished-text");
+    check(`(9) a search that ends unfinished while the main screen shows puts its line there (${s.why}; "${shown}")`, s.why !== null && shown === lineOf("FIND_UNFINISHED"));
     await t.ctx.close();
   },
   async gap() {

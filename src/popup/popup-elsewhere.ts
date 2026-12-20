@@ -69,11 +69,15 @@ export function searchToGoOn(s: { now: SearchState | null; unfinished: string[] 
   if (s.now?.running) return null;
   return s.now && s.now.why !== null ? s.now.digest : s.unfinished[0] ?? null; // MUTATE_SEARCH_LINE_GONE
 }
+let watching: ReturnType<typeof setTimeout> | undefined;
 async function paintSearch(): Promise<void> {
+  clearTimeout(watching);
   let s: { now: SearchState | null; unfinished: string[] };
   try { s = await call("searchState"); } catch (e) { console.warn("[popup] the search for accounts was not read:", e); return; }
   again = searchToGoOn(s);
   ($("search-unfinished") as HTMLElement).hidden = again === null;
+  // A search that runs has no line yet: its end is painted when it comes, while this popup is open.
+  if (s.now?.running) watching = setTimeout(() => void paintSearch(), 1_000); // MUTATE_SEARCH_END_UNPAINTED
 }
 
 let seq = 0;
