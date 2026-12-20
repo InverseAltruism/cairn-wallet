@@ -635,10 +635,24 @@ export async function legacyProfiles(s, t) {
     // the update in place: the slot's files replaced by this build's test package, the same profile started again
     const dir = join(s.out, "legacy", `slot-${f.name}`);
     cpSync(join(s.out, "tree", "dist-test"), dir, { recursive: true, force: true });
-    const p = await s.profile(f.name, { pkg: dir }), page = await s.page(p);
+    const p = await s.profile(f.name, { pkg: dir });
+    let page = await s.page(p);
+    await page.waitForSelector("#view-main:not([hidden]), #view-locked:not([hidden])", { timeout: 60_000 });
+    // A browser started again on the replaced files keeps the stored 0.3.7 worker (seen in this walk: it answers
+    // "unknown method"); Chrome's updater reloads the extension, which the walk does here once when that is so.
+    const workerIs = () => s.ask(page, "searchState").then(() => "new", (e) => String(e.message).split("\n")[0]);
+    let worker = await workerIs(), reloaded = false;
+    if (worker !== "new") {
+      reloaded = true;
+      await page.evaluate(() => chrome.runtime.reload()).catch(() => undefined);
+      await page.waitForTimeout(3_000);
+      page = await s.page(p);
+      worker = await workerIs();
+    }
     await s.main(page, s.world.pw[f.name]);
-    const ver = await page.evaluate(() => chrome.runtime.getManifest().version), worker = await s.ask(page, "searchState").then(() => "answers", (e) => String(e.message).split("\n")[0]);
-    t.check(`${form}: after the update the page is ${ver} and the worker answers a method 0.3.7 does not have (${worker})`, ver !== "0.3.7" && worker === "answers", { ver, worker });
+    const ver = await page.evaluate(() => chrome.runtime.getManifest().version);
+    out[form] = { ...out[form], update: { ver, worker, reloaded } };
+    t.check(`${form}: after the update the page is ${ver} and the worker answers a method 0.3.7 does not have (${worker}${reloaded ? ", after the extension was reloaded as Chrome's updater does" : ""})`, ver !== "0.3.7" && worker === "new", out[form].update);
     const after = await accountsOf(s, page);
     t.check(`${form}: after the update the wallet opens with the same accounts and labels`, JSON.stringify(after.map((a) => [lc(a.addr), a.label])) === JSON.stringify(before.map((a) => [lc(a.addr), a.label])), { before: before.length, after: after.length });
     let noCard = null;
