@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { sentenceOf } from "../../src/popup/sentences.ts";
 import {
-  AMOUNT, CAIRN_RPC, SENT, SMALL, accountsOf, chooseRpc, importOnFirstRun, importUnderAccounts, lc, payAndMine,
+  AMOUNT, CAIRN_RPC, SENT, SMALL, accountsOf, chooseRpc, flip, importOnFirstRun, importUnderAccounts, lc, payAndMine,
   plain, popupOn, reach, refusalTexts, reveal, sameAddr,
 } from "./drivers.mjs";
 import { until } from "./session.mjs";
@@ -463,8 +463,7 @@ export async function minFeeLocal(s, t) {
 export async function notMinedLong(s, t) {
   const w = s.world, out = { switches: [] };
   for (const m of ["primary", "clarvis"]) {
-    const on = await s.testnet("switch", `still:${m}`, "on");
-    t.check(`still:${m} on`, on.code === 0, on.file);
+    const on = await flip(s, t, `still:${m}`, "on");
     out.switches.push(on.file);
   }
   const tip0 = [await s.tip("n1"), await s.tip("n2")];
@@ -487,8 +486,7 @@ export async function notMinedLong(s, t) {
   out.waitingShots = await s.shot(page, "i08-waiting");
   // Both machines started again: whatever the nodes kept of their pools is mined or gone.
   for (const m of ["clarvis", "primary"]) {
-    const off = await s.testnet("switch", `still:${m}`, "off");
-    t.check(`still:${m} off`, off.code === 0, off.file);
+    await flip(s, t, `still:${m}`, "off");
   }
   await until("six blocks after the restart", () => s.tip("n1"), (tip) => tip >= tip0[0] + 6, 1_800_000, 15_000);
   for (const x of sent) x.mined = await txOf(s, x.txid);

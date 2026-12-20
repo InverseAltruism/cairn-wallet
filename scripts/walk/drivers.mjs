@@ -508,8 +508,7 @@ async function honestPayment(s, t, name, addr, to, what) {
 export async function machinesDrop(s, t) {
   const w = s.world, out = {};
   for (const m of ["primary", "clarvis"]) {
-    const on = await s.testnet("switch", `drop:${m}`, "on", w.acct1);
-    t.check(`drop:${m} on: the network's switch took`, on.code === 0, on.file);
+    const on = await flip(s, t, `drop:${m}`, "on", w.acct1);
     const host = s.stack.fronts.find((f) => f.machine === m).hosts[0], other = s.stack.fronts.find((f) => f.machine !== m);
     const [mine, theirs] = [await s.front(m, host, `/explorer/api/key/${lc(w.acct1)}`), await s.front(other.machine, other.hosts[0], `/explorer/api/key/${lc(w.acct1)}`)];
     t.check(`drop:${m} on: ${m}'s front names no key for Account 1, ${other.machine}'s names its record`, mine?.key === null && plain(theirs?.key?.txid ?? "") === plain(w.records[w.acct1].txid), { [m]: mine?.key ?? null, [other.machine]: theirs?.key ?? null });
@@ -517,8 +516,7 @@ export async function machinesDrop(s, t) {
     t.check(`drop:${m} on: no screen offers Account 1 a second record`, seen.offered === false, seen.row);
     t.check(`drop:${m} on: no line says Account 1 was upgraded somewhere else`, seen.line === null, seen.line);
     const pay = await honestPayment(s, t, "a", w.acct1, w.miner, `drop:${m} on: a payment from Account 1`);
-    const off = await s.testnet("switch", `drop:${m}`, "off");
-    t.check(`drop:${m} off: the switch took`, off.code === 0, off.file);
+    const off = await flip(s, t, `drop:${m}`, "off");
     if (pay.txid) pay.mined = await s.mined(pay.txid);
     const back = await confirmedMark(s, "a", w.acct1);
     out[m] = { fronts: { [m]: mine?.key ?? null, [other.machine]: theirs?.key ?? null }, screens: seen, payment: pay, after: back };
@@ -529,13 +527,12 @@ export async function machinesDrop(s, t) {
 export async function machinesStill(s, t) {
   const w = s.world, out = {};
   for (const m of ["clarvis", "primary"]) {
-    const on = await s.testnet("switch", `still:${m}`, "on");
-    t.check(`still:${m} on: the switch took`, on.code === 0, on.file);
+    const on = await flip(s, t, `still:${m}`, "on");
     const seen = await screensOf(s, "a", w.acct1, `still-${m}`);
     t.check(`still:${m} on: Account 1 stays Confirmed with the ring and is offered nothing`, seen.mark.mark?.includes(lineOf("STATE_CONFIRMED")) && seen.mark.ring === true && seen.offered === false, seen.mark);
     const pay = await honestPayment(s, t, "a", w.acct1, w.miner, `still:${m} on: a payment from Account 1`);
-    const off = await s.testnet("switch", `still:${m}`, "off");
-    t.check(`still:${m} off: the machines join on one chain`, off.code === 0, off.file);
+    const off = await flip(s, t, `still:${m}`, "off");
+    t.check(`still:${m} off: the machines join on one chain`, /^(one chain|last rejoin)/m.test(off.text), off.file);
     if (pay.txid) {
       const h = await s.mined(pay.txid);
       t.check(`still:${m} off: the payment is in both machines' chains`, h.n1 === h.n2, h);
@@ -550,13 +547,12 @@ export async function reorgUpgrade(s, t) {
   const w = s.world;
   const { p, page } = await popupOn(s, "a", w.miner);
   const funded = await payAndMine(s, t, page, w.acct4, AMOUNT, "Miner to Account 4");
-  const on = await s.testnet("switch", "partition", "on");
-  t.check("partition on: the machines are apart, each mining", on.code === 0 && /machines apart/.test(on.text), on.file);
+  const on = await flip(s, t, "partition", "on");
+  t.check("partition on: the machines are apart, each mining", /machines apart/.test(on.text), on.file);
   await upgradeAgain(s, p, page, w.acct4, "Account 4");
   const sideA = await until("the record named or waiting on primary's node", () => s.keyAnswer(w.acct4, "n1"), (k) => k?.key !== null || k?.pending !== null, 1_200_000, 15_000);
   const fork = await until("two blocks on each side of the partition", async () => [await s.tip("n1"), await s.tip("n2")], (v) => Array.isArray(v) && v.every((x) => x >= (sideA.tip ?? 0) + 2), 2_400_000, 30_000);
-  const off = await s.testnet("switch", "partition", "off");
-  t.check("partition off: the machines rejoin on one chain", off.code === 0, off.file);
+  const off = await flip(s, t, "partition", "off");
   const won = /won: (\w+)|no fork, the side behind caught up/.exec(off.text)?.[0] ?? null;
   // From here the wallet may say Confirmed for Account 4 only while both nodes name its key at the wallet's depth.
   const depth = upgradeDepth(), seen = [];
