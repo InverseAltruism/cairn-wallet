@@ -644,8 +644,8 @@ export async function legacyProfiles(s, t) {
     let worker = await workerIs(), reloaded = false;
     if (worker !== "new") {
       reloaded = true;
-      await page.evaluate(() => chrome.runtime.reload()).catch(() => undefined);
-      await page.waitForTimeout(3_000);
+      await page.evaluate(() => chrome.runtime.reload()).catch(() => undefined); // the reload closes the extension's pages
+      await new Promise((ok) => setTimeout(ok, 3_000));
       page = await s.page(p);
       worker = await workerIs();
     }
