@@ -477,6 +477,7 @@ export class Wallet {
    *  to its account. What has to be answered first comes back in `entered`, nothing made. */
   async importKey(priv: string, password: string, more: { addr?: string; anyway?: boolean } = {}): Promise<{ addr: string; entered?: Entered } | { addr: null; entered: Entered }> {
     const f = readForm(String(priv));
+    if (f.kind === "old") return this.vault.importKey(f.privkey, password); // MUTATE_KEY_AS_TYPED: read as the wallet's own field reads it
     if (f.kind !== "new" && f.kind !== "both") return this.vault.importKey(priv, password); // MUTATE_FIRST_RUN_NEW, MUTATE_FIRST_RUN_BOTH
     const net = this.searches.netNow();
     const entered = await enterKey(f, { addr: more?.addr, anyway: more?.anyway === true }, {

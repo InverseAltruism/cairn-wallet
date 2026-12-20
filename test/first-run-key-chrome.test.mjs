@@ -7,9 +7,10 @@
 //   (3) honest: `96@address` with the address's key named by both machines: the bar says the key opens the account.
 //   (4) 96 characters alone: the address is asked; with it, two machines name another key; [Keep it anyway] keeps the key
 //       with the address given before, and makes the wallet.
+//   (5) a 64-character key with a blank inside: read as the wallet's own field reads it, and the wallet made.
 // Mutations (each red): enterkey.ts MUTATE_OTHER_NOTE (a key kept against two machines noted "unchecked") -> 1;
 // popup-onboarding.ts MUTATE_BAR_OPENS (the first sentence for every kept key) -> 1, 2; MUTATE_ADDR_KEPT (the address
-// sent only while it is the question) -> 4.
+// sent only while it is the question) -> 4; wallet.ts MUTATE_KEY_AS_TYPED (the text as typed to the vault) -> 5.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. One case:
 // npx tsx test/first-run-key-chrome.test.mjs <name>
 import { checker } from "./helpers/check.mjs";
@@ -87,6 +88,15 @@ const cases = {
     const st = await t.via("status"), b = await bar(t.page);
     check(`(4) 96 alone: the address asked ("${q1}"), then another key named ("${q2}"); [Keep it anyway] keeps it with that address (${st.addr}; "${b}")`,
       q1 === entryLine("ASK_ADDRESS") && q2 === entryLine("ASK_OTHER_KEY") && st.hasVault === true && st.addr?.toLowerCase() === A && b === entryLine("KEY_OTHER"));
+    await t.ctx.close();
+  },
+  async blank64() {
+    net.reset();
+    const t = await opened(), OLD = "0x" + "48".repeat(32);
+    await importForm(t.page, OLD.slice(0, 34) + " " + OLD.slice(34));
+    await t.page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 }).catch(() => undefined);
+    const st = await t.via("status"), b = await bar(t.page);
+    check(`(5) a 64-character key with a blank inside makes the wallet, as the wallet's own field takes it (${st.hasVault}, "${b}")`, st.addr?.toLowerCase() === fromPriv(OLD).addr.toLowerCase() && b === onboardLine("IMPORTED"));
     await t.ctx.close();
   },
 };
