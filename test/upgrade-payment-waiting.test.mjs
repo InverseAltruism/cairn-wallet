@@ -46,7 +46,7 @@ try {
     return stub(coins, TIP).fetch(url, init);
   };
   const store = memoryStore(), w = new Wallet(store);
-  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = async () => true;
+  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = w.provenRecord = async () => true;
   await w.restore(PHRASE, PW);
   const tx = (i) => "0x" + String(i).padStart(2, "0").repeat(32);
   const rows = async (list) => { await store.set(histKey(me), list); asked.length = 0; const r = await w.upgradeRows(); return r.rows.find((x) => x.addr.toLowerCase() === me).why; };

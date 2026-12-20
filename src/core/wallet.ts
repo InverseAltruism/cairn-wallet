@@ -23,7 +23,8 @@ import { patchRuleH, type RuleHSlot, type SpvRuleH } from "./hostcheck.js";
 import { sealKeyGetter } from "./spvseal.js";
 import { openHeaderStore } from "./headerstore.js";
 import { liveFillSpvSource, provenOfferPayto } from "./fillspv.js";
-import { txidInBlock } from "./spvbind.js";
+import { keyRecordInBlock, txidInBlock } from "./spvbind.js";
+import type { OwnKeyRecord } from "./keyrecord.js";
 import { refuse } from "./refuse.js";
 import { attestFields, fillFields, proposeFields, sealFields } from "./signfields.js";
 import { readNameRecordChecked, otherDefaultTrade, nameActSignVerdict, CONFIRM_OTHER_OWNER, NAME_READ_TIMEOUT_MS } from "./namegate.js";
@@ -287,7 +288,7 @@ export class Wallet {
       fork: () => ({ view: this.forkRules.view(this.rpc), offerK: this.forkRules.offerK(this.rpc) }),
       verifiedTip: () => this.spvSource().then((src) => src.heldTip?.() ?? null, () => null),
       heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, settled: () => this.forkRulesRun, stop: () => this.syncStop.signal,
-      keyState: (a, fresh) => this.keyStateOf(a, fresh), holds: (a, commitment) => this.newKeys.holds(a, commitment), provenMined: (txid, height) => this.provenMined(txid, height),
+      keyState: (a, fresh) => this.keyStateOf(a, fresh), holds: (a, commitment) => this.newKeys.holds(a, commitment), provenRecord: (txid, height, a, own) => this.provenRecord(txid, height, a, own),
       held: (a) => this.heldOf(a),
       words: (digest, a) => this.vault.wordsForRecord(digest, a), digest: () => this.vault.digest, record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
     });
@@ -1019,6 +1020,11 @@ export class Wallet {
   // cannot be built proves nothing.
   private provenMined(txid: string, height: number): Promise<boolean> {
     return this.spvSource().then((s) => txidInBlock(s, txid, height), () => false);
+  }
+  // The light client's proof that the transaction `txid` in the verified block at `height` is `addr`'s key record `own`
+  // (spvbind.ts keyRecordInBlock); a source that cannot be built proves nothing.
+  private provenRecord(txid: string, height: number, addr: string, own: OwnKeyRecord): Promise<boolean> {
+    return this.spvSource().then((s) => keyRecordInBlock(s, txid, height, addr, own), () => false);
   }
 
   // Multi-output transfer (1→many). fee default 0.01 CSD. Inputs are chosen internally

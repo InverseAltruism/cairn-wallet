@@ -61,7 +61,7 @@ async function reveal(page) {
 }
 try {
   await via("reset");
-  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = async () => true;
+  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = w.provenRecord = async () => true;
   await via("restore", WORDS, PW);
   const priv = deriveAccount(WORDS, 0).privkey;
   const { page, ctx } = await openWalletPage(browser, "popup", {}, { viewport: { width: 360, height: 600 }, worker: ask });

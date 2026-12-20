@@ -2,6 +2,9 @@
 
 ## 0.4.1 (unreleased)
 
+- An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
+  under the txid the servers name is the account's key record for the named key, signed by the account. Another
+  transaction under that txid leaves the account "Upgrading", and Reveal key keeps showing its old key.
 - A test build for a private test network: `node build.mjs --profile <file>` builds a package marked "TEST" with its own
   extension id, into dist-test/; the store packer refuses it. Tools only: the store package is built as before.
 - The upgrade has its page, in a tab of its own that only the wallet opens: a card under the balance, once an account

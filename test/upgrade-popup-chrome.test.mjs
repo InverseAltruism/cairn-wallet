@@ -57,7 +57,7 @@ async function world() {
     return stub(Object.values(st.coins).flat(), { get height() { return st.tip; } }).fetch(url, init);
   };
   await via("reset");
-  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = async () => true;
+  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => st.tip }; w.provenMined = w.provenRecord = async () => true;
   await via("restore", words, PW); await via("renameAccount", me, "Main");
   const second = (await via("addAccount", "Savings")).addr.toLowerCase();
   await via("switchAccount", me);

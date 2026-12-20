@@ -46,7 +46,7 @@ for (const [tipName, tip] of Object.entries(TIPS)) for (const lag of [0, 100]) f
   let reached = 0;
   const u = new Upgrades({
     store, rpc: () => "http://127.0.0.1:9", settled: async () => undefined, stop: () => new AbortController().signal, fork: () => ({ view: { h: H, k: K, kPaused: false, status: { kind: "agreed" } }, offerK: K }),
-    verifiedTip: async () => tip, heldTip: () => tip, keyState: async () => s, holds: async (_a, c) => c === MINE, held: () => ({ old: true, sources: true }), provenMined: async () => true,
+    verifiedTip: async () => tip, heldTip: () => tip, keyState: async () => s, holds: async (_a, c) => c === MINE, held: () => ({ old: true, sources: true }), provenRecord: async () => true,
     words: async () => { reached++; return null; }, digest: () => "d", record: async () => undefined,
   });
   await u.load();

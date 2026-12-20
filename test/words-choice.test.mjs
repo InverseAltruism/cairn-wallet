@@ -104,7 +104,7 @@ try {
   /** A new wallet in the worker on the test's heights, made by `start` through the popup's methods. */
   const fresh = async (start) => {
     await via("reset");
-    bw.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); bw.nameSpvForTest = { heldTip: () => TIP }; bw.provenMined = async () => true; useMadeKeys(bw);
+    bw.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); bw.nameSpvForTest = { heldTip: () => TIP }; bw.provenMined = bw.provenRecord = async () => true; useMadeKeys(bw);
     await start();
   };
   // (3)

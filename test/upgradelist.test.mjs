@@ -69,7 +69,7 @@ try {
     if (u.pathname.includes("/utxos/")) return json({ confirmed_balance: 0, utxos: (coins[a] ?? []).map((c) => c.coin) });
     return stub(Object.values(coins).flat(), TIP).fetch(url, init);
   };
-  const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = async () => true;
+  const w = new Wallet(memoryStore()); w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => TIP }; w.provenMined = w.provenRecord = async () => true;
   await w.restore(PHRASE, PW); for (const p of imps) await w.importAccount(p); await w.vault.addNewKey("0x" + "d4".repeat(20), "ab".repeat(48), "Cold");
   key[addr[4]] = "0x" + "0c".repeat(32);
   const { digest, words } = await w.upgradeWords(), before = await w.opensWhat(), list = await w.upgradeRows(), why = Object.fromEntries(list.rows.map((r) => [r.addr.toLowerCase(), r.why]));

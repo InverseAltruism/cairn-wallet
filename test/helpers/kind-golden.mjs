@@ -116,7 +116,7 @@ async function upgrades(r) {
   const io = {
     store, rpc: () => DEFAULT_RPC, fork: () => ({ view: { h: H, k: K }, offerK: K }), verifiedTip: async () => tip, heldTip: () => tip,
     settled: async () => undefined, stop: () => new AbortController().signal, keyState: async () => s, holds: async (_a, cm) => makes(r, cm),
-    provenMined: async () => proven(r), words: async () => null, digest: () => "d", record: async () => undefined,
+    provenRecord: async () => proven(r), words: async () => null, digest: () => "d", record: async () => undefined,
     held: () => ({ old: r.old, sources: true }),
   };
   const u = new Upgrades(io);
@@ -150,7 +150,7 @@ async function wallet(w, r) {
   const addr = r.old ? OLD.addr : NEW_ONLY, kept = keptOf(r), tip = tipOf(r), s = keyStateOf(r), cm = namedC(r);
   w.nameSpvForTest = { heldTip: () => tip };
   w.addr = () => addr; // the row's account is the open one: the soft line of Wallet.keysElsewhere is the open account's
-  w.provenMined = async () => proven(r);
+  w.provenMined = w.provenRecord = async () => proven(r);
   w.keyBinding = () => bindingOf(r);
   w.keyStates.noneBy = () => (r.named === "unbound" ? "two" : r.named === "unbound-one" ? "one" : null);
   w.keyStateNow.clear(); w.keyStateNow.set(addr.toLowerCase(), s);

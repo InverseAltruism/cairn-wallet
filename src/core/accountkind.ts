@@ -1,7 +1,9 @@
 // The kind of an account: one answer, from what the wallet holds for the address and what the network names for it, to
 // every place that asks (the signer, the upgrade's run and list, the accounts upgraded elsewhere, Reveal key, the
-// account list). Pure: no I/O and nothing kept. The callers read the inputs (wallet.ts, keystate.ts, upgrade.ts) and
-// store no answer: whether an account is upgraded is never stored as a fact. Design: cairn
+// account list). Pure: no I/O and nothing kept. The callers read the inputs (wallet.ts, keystate.ts, upgrade.ts). One
+// answer is stored: once an account reads "confirmed", its record proven UPGRADE_DEPTH deep by the wallet's own headers,
+// upgrade.ts keeps the height (OwnRecord `mined`), and for the same key that answer stands without the headers being
+// asked again; only a reorg deeper than UPGRADE_DEPTH could undo it. Design: cairn
 // docs/Plans/97-evidence/upgrade-design.md, sections 2, 5 and 7.
 import type { Binding } from "./signer.js";
 import type { KeyState } from "./keystate.js";
@@ -90,7 +92,7 @@ export interface KindAnswer {
   readonly upgraded: boolean;
   /** The headers' proof was not asked of the record the answer rests on (the named key this wallet's and deep enough, or
    *  one machine alone naming another key): ask it of this record and call again with `proven`. */
-  readonly prove: { readonly txid: string; readonly height: number } | null;
+  readonly prove: { readonly txid: string; readonly height: number; readonly commitment: string } | null;
 }
 
 const OLD: SignWith = { by: "old" };
@@ -117,18 +119,20 @@ export function kindOf(i: KindInput): KindAnswer {
       // ("disputed" beside this wallet's own record).
       const unread: AccountKind = { state: "unread", why: since ? "disputed" : "no-answer" };
       if (txid === null || height === null || tip === null || tip < height) return answer(unread, sign); // MUTATE_CLAIM_REACHED
-      if (i.proven === undefined) return answer({ state: "claimed" }, sign, { txid, height });
+      if (i.proven === undefined) return answer({ state: "claimed" }, sign, { txid, height, commitment });
       if (!i.proven) return answer(unread, sign); // MUTATE_CLAIM_PROVEN
       return answer({ state: "claimed" }, sign); // MUTATE_KIND_CLAIMED
     }
     const sign: SignWith = { by: "new", commitment, from: has }, under: AccountKind = { state: i.old ? "upgrading" : "newOnly" };
     if (own?.commitment === commitment && own.mined !== undefined) return answer({ state: "confirmed", height: own.mined }, sign); // MUTATE_KEPT_BY_KEY
     const tip = i.headers?.tip ?? null;
-    // The headers prove that a transaction of this txid was mined, not that it is the record: it is when this wallet sent
-    // it for this key, or when two machines (or a node on this computer) name it.
+    // The headers prove the record itself: the transaction of this txid is the address's key record of K for this
+    // commitment (spvbind.ts keyRecordInBlock). Which of an address's mined records counts stays the network's word: below
+    // H its first counts and a later one binds nothing. So one machine alone confirms only the record this wallet sent for
+    // this key; another wants two machines or a node on this computer.
     if (txid === null || height === null || tip === null || tip - height + 1 < UPGRADE_DEPTH) return answer(under, sign); // MUTATE_DEPTH
     if ((txid !== own?.txid || commitment !== own.commitment) && keyed.by === "one") return answer(under, sign); // MUTATE_ONE_SAYS_DONE
-    if (i.proven === undefined) return answer(under, sign, { txid, height });
+    if (i.proven === undefined) return answer(under, sign, { txid, height, commitment });
     return answer(i.proven ? { state: "confirmed", height } : under, sign); // MUTATE_PROVEN
   }
   // One machine alone says no key is named: what signs is as for any "no key", what is shown is as for no answer.
