@@ -236,7 +236,13 @@ export class AccountVault {
       const was = this.state!, due = wordsToTakeOver(was), now = due ? takenOver(was, due) : was; // MUTATE_NOT_TAKEN_OVER
       const { next, out } = await op(now);
       if (!live()) throw new Error("locked");
-      if (next === null && now === was) return out;
+      if (next === null && now === was) {
+        // Nothing to change, but a copy read late may have held what memory and the other copy did not: that copy is
+        // written, and a holding that grew by it opens the list's verdicts again.
+        if (this.copies.behind) await this.repairCopies(docsOf(now).keys, seal); // MUTATE_LATE_NOT_WRITTEN
+        if (holdingOf(this.state!) !== holding) this.io.holdingChanged(); // MUTATE_LATE_HOLDING
+        return out;
+      }
       try { await this.write(openListed({ ...now, ...next }, this.used), seal, was.keys, how.every === true, (o) => { if (live()) this.state = o; }); }
       catch (e) {
         if (!how.keep || !live()) throw e;
@@ -271,9 +277,13 @@ export class AccountVault {
     if (changed) {
       await this.copies.save(keys, seal, every);
       if (this.state) taken({ ...this.state, keys }); // MUTATE_KEYS_NOT_TAKEN
-    } else if (this.copies.behind) try { await this.copies.save(keys, seal); } catch (e) { console.warn("[wallet] a copy of the new keys is still behind:", e); } // MUTATE_BEHIND
+    } else if (this.copies.behind) await this.repairCopies(keys, seal); // MUTATE_BEHIND
     await vault();
     taken(full);
+  }
+  /** Writes `keys` to a copy that lacks some of it; a failure leaves it behind, for the next change. */
+  private async repairCopies(keys: WalletKeys, seal: VaultSeal): Promise<void> {
+    try { await this.copies.save(keys, seal); } catch (e) { console.warn("[wallet] a copy of the new keys is still behind:", e); }
   }
   private async writeVault(vault: Vault, o: Open): Promise<void> {
     await this.store.set("vault", vault);

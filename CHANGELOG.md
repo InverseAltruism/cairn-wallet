@@ -74,6 +74,8 @@
   the raw vault key the header seal reads, and the password, plaintext and raw key bytes of the vault's encryption.
 - What the wallet kept of the network's list of key records counts only for the vault it was read under: after a
   rollback to 0.3.7, a reset there and a new wallet of the same address, the account's key is asked again.
+- A copy of what the wallet knows about new keys that could not be read at the unlock and is read later repairs the
+  other copy at once, and words or keys it brings make the wallet check the accounts upgraded elsewhere again.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
