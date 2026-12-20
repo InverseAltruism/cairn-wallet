@@ -22,6 +22,10 @@
 //       account of its own there. Rolled forward, this release opens the same profile with both new-form accounts back,
 //       0.3.7's account beside them, and the first old account still off the list. Prints SKIP for this case without
 //       the v0.3.7 tag (a shallow clone; CI fetches it).
+//   (8) an earlier wallet of a private key and its new secret (128 characters), its storage lost, brought back from its forced copy with new words on
+//       the entropy Create is given (the first 32 random bytes, armed): the words, the open address, the vault document,
+//       every part of the second document Create stores, the open account's row and flags, Reveal key and a send are
+//       Create's.
 //   (7) [Look further] after a restore of 24 words whose old accounts lie past the new-form gap (old numbers 0, 15 and 30,
 //       new-form 0 and 25 used): the first search finds old 0, 15, 30 and new-form 0 and reaches 21, the lower of the two
 //       passes, not 51; [Look further] from 21 finds new-form 25 and lists it.
@@ -38,12 +42,17 @@
 // (foundaccounts.ts) -> 5; MUTATE_NEW_FORM_ROW (upgradelist.ts: offered) -> 1; MUTATE_OFFER_NEW_FORM (wallet.ts: the
 // row in Settings for any wallet) -> 1; MUTATE_OWN_ADDRESS (newkeys.ts: no key at its own address) -> 3;
 // MUTATE_MADE_CACHE (restore.ts: a wrong address
-// kept) -> 5; the old pass's number taken as where the search reached (restore.ts, `reached = oldNext`) -> 7.
+// kept) -> 5; the old pass's number taken as where the search reached (restore.ts, `reached = oldNext`) -> 7;
+// vault.ts restoreEarlier with the born account's secret left out (`secrets: { ...doc.secrets }`) -> 8.
 // Run: npx tsx test/born-pq.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
-import { eachCaseOf, thisCase, result, workerOn, profileOf } from "./helpers/workercase.mjs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { caseArgs, eachCaseOf, inChild, thisCase, result, workerOn, profileOf } from "./helpers/workercase.mjs";
+import { storesOf, workerWith } from "./helpers/forcedworker.mjs";
 import { release037 } from "./helpers/release037.mjs";
 import { stub, txOf } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
@@ -89,6 +98,28 @@ const cases = {
   async unread() { return spend(H + 3, "unknown"); },
   restore: () => restoreOf([0, 1, 23]),
   empty: () => restoreOf([]),
+  /** Create with the words' entropy `E`: what it stores and shows, and a send from its account. */
+  async createAt() {
+    globalThis.fetch = async () => new Response("{}", { status: 503 });
+    const t = await workerOn();
+    arm(E);
+    const made = await t.via("create", PW);
+    return { given: random.given, ...(await madeOf(t, made.addr, made.mnemonic, t.local)), sent: await sendFrom(t, made.addr, bornOf(made.mnemonic, 0), H + 3) };
+  },
+  /** An earlier wallet of a private key and its new secret: its forced copy, then (`back`, another process) the copy brought back on
+   *  an empty chrome.storage.local, its new words from `E`. */
+  async earlierKey() {
+    const [file] = caseArgs(), t = await workerWith({ down: false, refuse: 0 });
+    await t.via("import", "4c".repeat(32) + "6b".repeat(32), PW); // its old key and its new secret: a second document
+    writeFileSync(file, JSON.stringify({ ...(await storesOf(t.idb, t)), local: {}, session: {} }));
+    return { stored: true };
+  },
+  async back() {
+    const [file] = caseArgs(), t = await workerWith({ down: false, refuse: 0 }, JSON.parse(readFileSync(file, "utf8")));
+    arm(E);
+    const r = await t.via("restoreEarlier", PW), words = await t.via("exportMnemonic", PW);
+    return { given: random.given, brought: r.brought.words, ...(await madeOf(t, r.addr, words, t.local)), sent: await sendFrom(t, r.addr, bornOf(words, 0), H + 3) };
+  },
   async further() {
     const old = [0, 15, 30].map((i) => deriveAccount(W24, i).addr.toLowerCase()), born = [0, 25].map((i) => bornOf(W24, i).addr);
     const { via, w } = await restored([...old, ...born]), first = (await via("searchState")).now;
@@ -97,6 +128,29 @@ const cases = {
     return { old, born, reached: first.reached, first: first.found, from: look.from, found: look.found, listed: lower((await via("status")).accounts) };
   },
 };
+
+/** The words' entropy for the comparison of Create and an earlier wallet brought back with new words. */
+const E = "5d".repeat(32);
+/** The first 32 random bytes asked once armed are `E`'s (the entropy of 24 new words); `given` counts them. */
+const random = { armed: null, given: 0 };
+const realRandom = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+globalThis.crypto.getRandomValues = (a) => {
+  if (random.armed && a.byteLength === 32 && random.given === 0) { random.given++; a.set(hexToBytes(random.armed)); return a; }
+  return realRandom(a);
+};
+const arm = (hex) => { random.armed = hex; random.given = 0; };
+/** What a wallet made on `words` with `addr` open holds: the vault document and the second document as stored (the time
+ *  a phrase was noted left out), the list and its flags, Reveal key of the account. */
+async function madeOf(t, addr, words, local) {
+  // Reveal key waits on the header sync, about 25 s of retries against servers answering 503: a stand-in that knows no
+  // tip answers at once, set after the step that made the wallet.
+  t.w.nameSpvForTest = { heldTip: () => null, prepare: async () => ({ verifiedTip: 0, nodeTip: 0, tipKnown: false }) };
+  const p = await profileOf(local), vault = JSON.parse(await open(p.vault, PW)), keys = JSON.parse(await open(p.walletKeys, PW));
+  for (const ph of Object.values(keys.phrases ?? {})) delete ph.at;
+  const st = await t.via("status"), shown = await t.via("showKeys", PW, addr);
+  const row = st.accounts.find((a) => a.addr.toLowerCase() === addr.toLowerCase()), mark = (await t.via("accountMarks")).find((m) => m.addr.toLowerCase() === addr.toLowerCase());
+  return { addr: addr.toLowerCase(), words, vault, keys, row: row && { label: row.label, holds: row.holds }, open: st.addr?.toLowerCase(), mark, shown: { state: shown.state, now: shown.now, old: shown.old } };
+}
 
 /** The worker with W24 restored in an empty profile, the addresses `used` used on both servers, its search settled. */
 async function restored(used) {
@@ -155,8 +209,12 @@ cases.rollback = async () => {
  *  it `binding`. */
 async function spend(tip, binding = null) {
   globalThis.fetch = async () => new Response("{}", { status: 503 });
-  const { via, ask, w } = await workerOn();
-  const made = await via("create", PW), first = bornOf(made.mnemonic, 0), coins = [mkCoin(2e8, 1, {}, made.addr), mkCoin(2e8, 2, {}, made.addr)];
+  const t = await workerOn(), made = await t.via("create", PW);
+  return sendFrom(t, made.addr, bornOf(made.mnemonic, 0), tip, binding);
+}
+/** A send of most of two coins of the account `addr`, the words' new-form address `first`, from the worker `t`. */
+async function sendFrom({ ask, w }, addr, first, tip, binding = null) {
+  const made = { addr }, coins = [mkCoin(2e8, 1, {}, made.addr), mkCoin(2e8, 2, {}, made.addr)];
   const s = stub(coins, tip);
   globalThis.fetch = s.fetch;
   w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => null }; w.keyBinding = () => binding;
@@ -203,5 +261,24 @@ if (b.skip) console.log("SKIP (6): no v0.3.7 tag in this clone (fetch the tags t
 else {
   check(`(6) 0.3.7 opens the vault on the words' first old account (${b.opened?.slice(0, 10)}), and shows it alone (${b.shown?.map((a) => `${a.label} ${a.addr.slice(0, 8)}`)})`, b.opened === b.first && b.shown?.length === 1 && b.shown[0].addr === b.first);
   check(`(6) rolled forward: both new-form accounts back, 0.3.7's own account beside them, the first old one off the list (${b.listed?.map((a) => a.slice(0, 8))})`, b.listed?.length === 3 && b.listed.includes(b.born[0]) && b.listed.includes(b.born[1]) && b.listed.includes(b.added) && !b.listed.includes(b.first));
+}
+// (8)
+{
+  const dir = mkdtempSync(join(tmpdir(), "wallet-born-back-"));
+  try {
+    const file = join(dir, "earlier.json"), made = inChild(import.meta.url, "createAt"), kept = inChild(import.meta.url, "earlierKey", [file]), back = kept.failed ? kept : inChild(import.meta.url, "back", [file]);
+    if (made.failed || back.failed) check(`(8) cases ran (${made.failed ?? back.failed})`, false);
+    // The earlier wallet's own note on its private key stays beside what Create makes; every part Create stores is the same.
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), born = made.keys ?? {}, got = back.keys ?? {};
+    const parts = ["phrases", "secrets", "accounts", "hidden", "search", "made", "open"].filter((k) => !same(born[k] ?? null, k === "phrases" || k === "secrets" || k === "accounts" || k === "hidden" ? Object.fromEntries(Object.entries(got[k] ?? {}).filter(([n]) => n in (born[k] ?? {}))) : got[k] ?? null));
+    check(`(8) an earlier wallet of a private key brought back with new words is Create's on the same entropy: the words and the open address (${back.given}, ${made.given} armed; ${back.brought === null ? "new words" : "the copy's"})`,
+      made.given === 1 && back.given === 1 && back.brought === null && back.words === made.words && back.addr === made.addr && back.open === made.addr);
+    check(`(8) the vault document is Create's (${same(back.vault, made.vault)}), and the second document holds what Create's holds, each the same (${parts.join(", ") || "all"})`,
+      same(back.vault, made.vault) && parts.length === 0 && Object.keys(born.secrets ?? {}).length > 0);
+    check(`(8) the open account's row, flags and Reveal key are Create's (${JSON.stringify(back.row?.holds)}, ${back.shown?.state})`,
+      back.row !== undefined && same(back.row, made.row) && same(back.mark, made.mark) && same(back.shown, made.shown));
+    check(`(8) a send from it signs as from Create's: input 0 in the new form under the account's own key (${back.sent?.first}, ${back.sent?.own}), csd-slh verifyTx takes it (${back.sent?.verdict})`,
+      back.sent?.r?.ok === true && back.sent.own === true && back.sent.verdict === "ok" && made.sent?.verdict === "ok");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 done("born-pq");
