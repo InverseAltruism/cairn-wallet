@@ -4,14 +4,14 @@
 //     (recordConsent) and the user's Disconnect of another site (revokeConsent) each read the map, change
 //     one key and write the whole map back. Interleaved, the later write restores the key the earlier one
 //     removed: the disconnected site is connected again without the user approving it.
-//     RED-FIRST: drop the inConsentChain wrapper from recordConsent and revokeConsent in background.ts and
+//     RED-FIRST: drop the inConsentChain wrapper from recordConsent and revokeConsent in worker/sites.ts and
 //     case (A1) fails (the disconnected origin is still in connectedSites).
 //     PAIRED HONEST PATH: (A2) the approved connect that raced the Disconnect is itself recorded, and (A3) a
 //     plain connect then Disconnect, one after the other, behave as before.
 //
 // (B) resolvePending's finish() returns the outcome to the approval window. It dropped `code`, so the
 //     window could never show which refusal fired.
-//     RED-FIRST: remove `code` from finish()'s return in background.ts and (B1) and (B2) fail.
+//     RED-FIRST: remove `code` from finish()'s return in worker/broker.ts and (B1) and (B2) fail.
 //     PAIRED HONEST PATH: (B3) an approved connect returns ok with no code.
 //
 // (C) The approve-time signer check in resolvePending (displayed signer vs active account).

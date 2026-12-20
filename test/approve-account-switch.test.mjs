@@ -1,4 +1,4 @@
-// An account switch while the approval's Approve is being resolved (src/background.ts resolvePending): the window
+// An account switch while the approval's Approve is being resolved (src/worker/broker.ts resolvePending): the window
 // sends the account it showed (displayedSigner); resolvePending reads wallet.status() and refuses ACCOUNT_CHANGED when
 // the active account differs. propose, a plain attest, sealClaim and signInWithCsd read the active key when called,
 // before their first await, so status()'s address must be the active one when it returns. Drives the real background

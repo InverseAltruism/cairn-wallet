@@ -7,7 +7,7 @@
 // The refusal brings forward the window that holds the first request: it focuses the open window, or opens the
 // window again while the first is queued and has none (10); while the first is in flight it creates none (5).
 //
-// RED-FIRST: drop the hold check in background.ts queueDappRequest and sections 1, 2, 3, 5 and 8 fail: the second
+// RED-FIRST: drop the hold check in worker/broker.ts queueDappRequest and sections 1, 2, 3, 5 and 8 fail: the second
 // request queues and raises the approval window, and approving both signs two fills of one reservation. Drop the
 // window call at the refusal and sections 1, 2, 5 and 10 fail; create a window for an in-flight holder and 5 fails.
 // PAIRED HONEST PATHS: one fill queues and signs as before (1, 5); a fill of another offer, a claim attest of the same
@@ -28,7 +28,7 @@ const WIN = 77;
 const mem = new Map();
 let onRemoved = null;
 const windowCalls = []; // every create and focus of the approval window, in order
-// A refused request raises the window at most once per 5 s (background.ts REFUSED_RAISE_GAP_MS; the bound has its own
+// A refused request raises the window at most once per 5 s (worker/broker.ts REFUSED_RAISE_GAP_MS; the bound has its own
 // test, test/approve-raise-refused-bound.test.mjs). Sections that check a refusal's raise step this clock past the gap.
 const realNow = performance.now.bind(performance);
 let clockOffset = 0;

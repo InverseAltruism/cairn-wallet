@@ -245,7 +245,7 @@ try {
 } finally { globalThis.fetch = origFetch; }
 
 // Max is popup-only and signs nothing
-const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+const bg = readFileSync(new URL("../src/worker/broker.ts", import.meta.url), "utf8");
 const dapp = /const DAPP_METHODS = new Set\(\[([^\]]*)\]\)/.exec(bg)?.[1] ?? "";
 check("maxSendable is not a dApp method, and a popup method", dapp.length > 0 && !dapp.includes('"maxSendable"') && Object.hasOwn((await import("../src/popup-methods.ts")).POPUP_METHODS, "maxSendable"));
 

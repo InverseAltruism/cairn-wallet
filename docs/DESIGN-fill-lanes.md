@@ -26,7 +26,7 @@ Every lane returns a refusal or null and signs nothing. An unprovable or transie
 
 ## One request per fill target
 
-Before any lane, the background (`queueDappRequest` in `src/background.ts`) holds one fill request per target at a
+Before any lane, the background (`queueDappRequest` in `src/worker/broker.ts`) holds one fill request per target at a
 time. `fillTargetOf` (fillpreflight.ts) reads the target as the preflight does: `proposalId` in lower case, for a
 `fillOffer` in any lane and for an `attest` at the token-fill confidence. While a request holds a target (queued, back
 in the queue for its reservation confirm step, or approved and still signing or sending), another fill request naming

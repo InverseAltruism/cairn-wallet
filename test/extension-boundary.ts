@@ -428,7 +428,7 @@ async function main() {
   // the PORT-based sibling of onMessageExternal (B8w): both are external-message entrypoints and either
   // one re-opens the surface, so both must be covered here as well as in build.mjs's FORBIDDEN tripwire.
   const SCAN = [
-    "../src/background.ts", "../src/content.ts", "../src/inpage.ts", "../src/provider.ts",
+    "../src/background.ts", "../src/worker/broker.ts", "../src/worker/sites.ts", "../src/content.ts", "../src/inpage.ts", "../src/provider.ts",
     "../src/popup/approve.ts", "../src/popup/clearsign.ts",
     "../src/core/wallet.ts", "../src/core/node.ts", "../public/manifest.json",
   ].map((p) => readFileSync(new URL(p, import.meta.url), "utf8")).concat(scriptSource("popup.ts")).join("\n");
@@ -439,8 +439,8 @@ async function main() {
   console.log("\n=== CQ-4: every dApp-allowlisted method has a handler (no allowlist↔dispatch drift) ===");
   // The dApp surface is defined by FOUR hand-synced lists (DAPP_METHODS, the resolvePending if-chain, the
   // dapp message-branch fast-paths, READ_ONLY_METHODS). A method added to the allowlist but with no executor
-  // (or vice-versa) is a real drift bug. Assert every DAPP_METHOD is handled somewhere in background.ts.
-  const bgSrc = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+  // (or vice-versa) is a real drift bug. Assert every DAPP_METHOD is handled somewhere in the broker (src/worker/broker.ts).
+  const bgSrc = readFileSync(new URL("../src/worker/broker.ts", import.meta.url), "utf8");
   const dappSet = bgSrc.match(/DAPP_METHODS\s*=\s*new Set\(\[([^\]]*)\]/);
   const dappMethods = dappSet ? [...(dappSet[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? "") : [];
   check("CQ-4: DAPP_METHODS allowlist parses + is non-trivial", dappMethods.length >= 10);

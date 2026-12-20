@@ -4,7 +4,7 @@
 //   (1) a page's request for each, through the content script, is no dApp method: refused, never queued;
 //   (2) a content script posing as the popup is refused by its sender;
 //   (3) honest: the popup's own call of each answers, as the screens send it.
-// Mutation (red): one of them added to background.ts DAPP_METHODS -> 1.
+// Mutation (red): one of them added to worker/broker.ts DAPP_METHODS -> 1.
 // Run: npx tsx test/s1-methods-boundary.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";

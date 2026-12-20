@@ -259,7 +259,7 @@ console.log("6. every wallet request in src/core and the worker goes through the
   // value passed on (a default fetch, a client's via), and a node client built on either. NetFetch, the type, is not one.
   // RED-FIRST: a direct netFetchUntil(stop)(url, init) call in src/core passed the scan that counted netFetch( and
   // csdClient( alone; netFetch passed as a value (`const via: NetFetch = netFetch`) passed the scan that counted calls.
-  const files = ["src/background.ts", ...readdirSync(new URL("../src/core/", import.meta.url)).filter((f) => f.endsWith(".ts") && f !== "net.ts").map((f) => `src/core/${f}`)];
+  const files = ["src/background.ts", ...readdirSync(new URL("../src/worker/", import.meta.url)).filter((f) => f.endsWith(".ts")).map((f) => `src/worker/${f}`), ...readdirSync(new URL("../src/core/", import.meta.url)).filter((f) => f.endsWith(".ts") && f !== "net.ts").map((f) => `src/core/${f}`)];
   const bare = [];
   for (const f of files) {
     const code = strip(readFileSync(new URL(`../${f}`, import.meta.url), "utf8")).replace(/^\s*import\b[^;]*;/gm, "");

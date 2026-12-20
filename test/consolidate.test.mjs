@@ -266,7 +266,7 @@ try {
 
   // ── 11. source guards: popup routing + dApp boundary ──
   {
-    const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+    const bg = readFileSync(new URL("../src/worker/broker.ts", import.meta.url), "utf8");
     const dappLine = bg.split("\n").find((l) => l.includes("const DAPP_METHODS"));
     check("consolidate is NOT a dApp method", !!dappLine && !dappLine.includes("consolidate"));
     const popup = scriptSource("popup.ts");
@@ -348,7 +348,7 @@ try {
 
   // ── 15. source + manifest guards for the 0.2.55 follow-ups (Plans/66 B1-B5) ──
   {
-    const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+    const bg = readFileSync(new URL("../src/worker/broker.ts", import.meta.url), "utf8");
     const dappLine = bg.split("\n").find((l) => l.includes("const DAPP_METHODS"));
     check("pendingMerge is NOT a dApp method", !!dappLine && !dappLine.includes("pendingMerge"));
     const { POPUP_READS } = await import("../src/popup-methods.ts");

@@ -157,7 +157,7 @@ try {
 
   // A second origin queues a fill of its own target behind the site's request on screen, then repeats it every 300 ms
   // (W1a's Chromium PoC). Each repeat is refused FILL_IN_PROGRESS; a refusal raises the window at most once per 5 s
-  // (background.ts REFUSED_RAISE_GAP_MS), so the buttons stay live and the user's click lands.
+  // (worker/broker.ts REFUSED_RAISE_GAP_MS), so the buttons stay live and the user's click lands.
   //   RED-FIRST (src/ at v0.3.2): 13 or more raises in 4 s, both buttons live in at most 8 of about 80 samples, and 8
   //   clicks on Approve and 8 on Reject did nothing.
   await approval.waitForTimeout(Math.max(0, refusedAt + 5_200 - Date.now()));   // past the gap the double click opened

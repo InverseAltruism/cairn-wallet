@@ -10,7 +10,7 @@
 //   3. A good proposal's submitted transaction is byte-identical to the one 3350dff submitted for the same request
 //      (digest taken there), so the check changes no signed byte.
 //   RED-FIRST: on 3350dff every bad row of section 1 queues and opens the window (and a domain or uri of the wrong type
-//   throws in the signer, INTERNAL to the page); let background.ts queue a propose without proposeRefusal and section 1
+//   throws in the signer, INTERNAL to the page); let worker/broker.ts queue a propose without proposeRefusal and section 1
 //   fails on every bad proposal row; give the pre-queue check its own copy of the domain cap at 129 and the 129-byte
 //   rows disagree. Before the fee, zero-address and unpaired-surrogate checks joined proposeRefusal, those rows queued and
 //   were refused only at signing (or, below the proposal minimum and for a surrogate, signed for the node to reject).

@@ -291,8 +291,10 @@ detail and the runtime footprint (timeouts, fan-out, storage, consensus caps, th
 
 - `build.mjs`, `scripts/`: the build and its tripwires; vendor build and checks, packaging, the anchor table
   renderer and its chain check, icons.
-- `src/background.ts`: the MV3 service worker (the unlocked key, the dApp approval queue, per-origin consent, the
-  method allowlist, auto-lock). `src/provider.ts`: the frozen `window.cairn` provider, over a transport its shell gives;
+- `src/background.ts`: the MV3 service worker and the extension's shell (the unlocked key, the approval window, the
+  badge, the event ports, the alarms). `src/worker/`: what runs beside the Wallet in any shell, `broker.ts` (the dApp
+  approval queue, the method allowlist, `resolvePending`, the popup method table's host) and `sites.ts` (per-origin
+  consent, the approved sites). `src/provider.ts`: the frozen `window.cairn` provider, over a transport its shell gives;
   `src/inpage.ts`, `src/content.ts`: the extension's transport and relay.
 - `src/core/`: keys (`keystore.ts`, `account.ts`), the vault and its accounts (`vault.ts`), the second sealed document for new keys
   in its two places (`walletkeys.ts`, `keycopies.ts`, `strictstore.ts`), the tx codec twin (`csdtx.ts`), the send engine (`node.ts`, with

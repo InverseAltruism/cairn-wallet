@@ -2,7 +2,7 @@
 // crypto.randomUUID(), say) opened the approval window, the user approved, and only then the page got INTERNAL. The
 // real background worker through its onMessage listener with a mock chrome; the check is src/core/siwcparams.ts
 // siwcParamsRefusal, the same function signInWithCsd signs through (siwcMessageFor).
-//   RED-FIRST: drop the signinWithCsd check in background.ts queueDappRequest and section 1 fails: each request queues
+//   RED-FIRST: drop the signinWithCsd check in worker/broker.ts queueDappRequest and section 1 fails: each request queues
 //   and opens the window.
 //   PAIRED HONEST PATHS: an honest sign-in (a server nonce of 8+ alphanumerics, a statement, the site's own uri) queues,
 //   opens the window and, approved, returns a message the canonical checks accept (2); the error text is the one the

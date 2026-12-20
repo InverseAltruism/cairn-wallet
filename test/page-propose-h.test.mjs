@@ -1,10 +1,10 @@
 // A page's Propose or seal in a third party's topic at a node's default price, through the real background
-// (queueDappRequest, prequeueRefusal with H as background.ts names it, the window, resolve, node.propose):
+// (queueDappRequest, prequeueRefusal with H as worker/broker.ts names it, the window, resolve, node.propose):
 //   (1) H named, the next block from H: queued, and signed after the approval (the honest path on the page's call
 //       shape); the same for a seal.
 //   (2) H named, the next block below H: queued, and refused FEE_TOO_LOW at the signing after the approval.
 //   (3) H unnamed: refused BAD_REQUEST before the queue, a Propose and a seal.
-// Mutation (red, run by hand): background.ts not passing H to prequeueRefusal (1). From RF21's PoC.
+// Mutation (red, run by hand): worker/broker.ts not passing H to prequeueRefusal (1). From RF21's PoC.
 // Run: npx tsx test/page-propose-h.test.mjs   (offline)
 // routes the second host itself (only the main host answers)
 import { checker } from "./helpers/check.mjs";

@@ -48,19 +48,31 @@ The build, plus the tripwires that abort it:
 The release version lives only in `package.json`; the build stamps it into `dist/manifest.json` and the inpage provider
 (esbuild define `__WALLET_VERSION__`).
 
-## Background (`src/background.ts`)
+## The worker: the broker (`src/worker/`) and the extension's shell (`src/background.ts`)
 
-The MV3 service worker. It owns the unlocked key, the dApp approval queue, per-origin consent, the `DAPP_METHODS`
-allowlist (enforced twice: before a request is queued and in `resolvePending`;
-test/resolve-allowlist-second-line.test.mjs drives the second line), the popup sender-origin gate, provider events and
-alarm-driven auto-lock, which a read on the popup channel does not extend (`READ_ONLY_METHODS`;
-test/readonly-no-touch.test.mjs).
+The code that runs beside the `Wallet` in any shell's worker is `src/worker/`, which names no host object (the same
+biome override as `src/core`; test/core-host-globals.test.mjs) and imports no shell. `broker.ts` (`startBroker`) holds
+the dApp approval queue, the `DAPP_METHODS` allowlist (enforced twice: before a request is queued and in
+`resolvePending`; test/resolve-allowlist-second-line.test.mjs drives the second line), a page's requests
+(`fromPage`: the permission reads, the connected sites' silent `connect`, the queue), the wallet pages' calls
+(`fromWallet`: the method table, and the idle lock, which a read does not extend, `READ_ONLY_METHODS`;
+test/readonly-no-touch.test.mjs), provider events to connected sites and the idle lock's notice to them. `sites.ts`
+(`siteRecords`) holds per-origin consent and the approved-origins list. What only a shell can do comes in as
+`BrokerShell`: show the approval (open it or raise it), raise it after it re-arms, say whether one is open, show the
+queue size, send an event to an origin's pages, name the wallet pages' origin; with it the shell hands the broker the
+`Wallet`, the store the sites are kept in, the wallet's `ready` and the notice of silent servers.
+
+`background.ts` is the MV3 service worker and the extension's shell: it owns the `Wallet` (the unlocked key), checks
+the popup channel's sender origin, names a page's origin from Chrome's sender, and implements `BrokerShell` with the
+approval window (`chrome.windows`), the toolbar badge, the event ports (`PortRegistry`) and `chrome.runtime.getURL`; its
+alarms drive the flush and the auto-lock.
 
 The popup's methods are one table, `src/popup-methods.ts` (`POPUP_METHODS`, `runPopupMethod`): each entry forwards to the
 Wallet or to what the worker does itself (`PopupHost`: the sites told of a lock and a switch, the consents, the
-approvals, the notice of silent servers), with the arguments the method takes and no more. The worker and the dev shim
-(`popup/devshim.ts`, with a host that answers for none of those) run the same table, and the pages' calls are typed by its
-names (test/popup-methods.test.mjs). A new popup method is one entry there; `DAPP_METHODS` stays in the worker. Each
+approvals, the notice of silent servers), with the arguments the method takes and no more. The broker (`PopupHost` is
+its own) and the dev shim (`popup/devshim.ts`, with a host that answers for none of those) run the same table, each
+host typed by `PopupHost`, and the pages' calls are typed by its names (test/popup-methods.test.mjs). A new popup method
+is one entry there; `DAPP_METHODS` stays in the broker. Each
 entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of the wallet.
 
 - Queue caps: `MAX_PENDING_GLOBAL` = 32, `MAX_PENDING_PER_ORIGIN` = 5. A request returned to its reservation confirm
@@ -69,14 +81,14 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   token-fill confidence, `fillOf` in `signfields.ts`) across sites and reloads: another is refused `FILL_IN_PROGRESS`
   before it is queued, until the first request's answer goes to its page (test/fill-one-request-per-offer.test.mjs;
   `docs/DESIGN-fill-lanes.md`, "One request per fill target").
-- An open approval window is brought forward only by `focusApprovalWindow` (the one `chrome.windows.update` in
-  `src/`), which first asks the window to re-arm (`approve.ts` `armButtons`, the 700 ms floor) and raises it on the
+- An open approval window is brought forward only by `background.ts` `focusApprovalWindow` (the one
+  `chrome.windows.update` in `src/`; the broker's `raiseApproval`), which first asks the window to re-arm (`approve.ts` `armButtons`, the 700 ms floor) and raises it on the
   answer, at once when no window listens, or after 250 ms when none comes (test/approve-raise-rearm.test.mjs,
   test/approve-raise-chrome.test.mjs).
 - A `FILL_IN_PROGRESS` refusal raises the window at most once per `REFUSED_RAISE_GAP_MS` (5 s) across all origins; a
   refusal inside the gap re-arms nothing, so repeated refusals cannot hold the painted request's buttons off
   (test/approve-raise-refused-bound.test.mjs). Newly queued requests still raise each time; the queue caps bound them.
-- At start it sets both `chrome.storage.local` and `chrome.storage.session` to `TRUSTED_CONTEXTS` (content scripts
+- At start `background.ts` sets both `chrome.storage.local` and `chrome.storage.session` to `TRUSTED_CONTEXTS` (content scripts
   cannot read or write the vault or the header snapshot; test/storage-access-level.test.mjs).
 - A keyed method that throws "locked" maps to `WALLET_LOCKED`, anything else to `INTERNAL` (`thrownCode`).
 - A `signinWithCsd` request is checked before it is queued by `siwcParamsRefusal` (`src/core/siwcparams.ts`, the
@@ -92,7 +104,7 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   slot (test/propose-prequeue.test.mjs). The proposal minimum is by topic and height: the convention's topics
   (cairnx-core `DOMAIN`, Uplink's `uplink:v1`) keep 0.25 CSD at every height; any other keeps it below H and while H
   is unnamed and from H takes the rules' floor of the signed bytes. Before the queue only whether H is named is known
-  (`prequeueRefusal`'s `h`, from background.ts), so with H named another topic's minimum is checked at the signing,
+  (`prequeueRefusal`'s `h`, from worker/broker.ts), so with H named another topic's minimum is checked at the signing,
   where `node.propose` checks it on the spend's context (`AssembleOpts.atRefusal`, test/propose-fee-topic.test.mjs). A proposal or a seal in the key-record domain `csd.key` is the one pre-queue
   refusal with its own code, `KEY_RECORD_REFUSED` (no parameter fixes it), from `txvalidate.ts` `keyRecordRefusal`,
   which the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields`
@@ -526,7 +538,7 @@ test/provider-discovery.test.mjs pins the discovery part.
 - `signfields.ts`: the fields the wallet signs for each dApp request type, from its params (fee defaults, the u32
   clamps, the token-fill confidence that turns an attest into a fill at score 100, a fill's score refusal, the trimmed
   seal domain): `attestFields`, `fillFields`, `proposeFields`, `sendFields`, `sealFields`, `revealFields`, `fillOf`
-  (the fill a fillOffer or a token-fill attest signs) and `isTokenFill`. The sign path (`wallet.ts`, `background.ts`,
+  (the fill a fillOffer or a token-fill attest signs) and `isTokenFill`. The sign path (`wallet.ts`, `worker/broker.ts`,
   `fillpreflight.ts` `fillTargetOf`) builds from them, and the approval window reads every request field it shows or
   uses from them (`clearsign.ts` `describe`, `debitOf`, `costBlock`, `signedFee`, `signedOutputs`,
   `requestRecipients`; `approve.ts`'s reads before and after the paint; `approve-density.ts`); the sign-in's are

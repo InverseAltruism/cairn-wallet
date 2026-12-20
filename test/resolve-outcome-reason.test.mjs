@@ -1,5 +1,5 @@
 // The approval window's outcome line for a page's send and reveal, read from the real background: a page asks, the window
-// approves through resolvePending (background.ts), the real Wallet signs and submits, and the window's own reading of
+// approves through resolvePending (worker/broker.ts), the real Wallet signs and submits, and the window's own reading of
 // the answer (popup-outcome.ts refusedCopy with the "send" flow, as approve.ts refusalOutcome calls it) picks the line.
 // test/approve-outcome-dom.test.mjs stubs that answer; this file drives the path that builds it.
 //   (1) a refused submit is read by its reason: FEE [R4], BUSY [R5], NODE_PRICE [R4_PRICE];

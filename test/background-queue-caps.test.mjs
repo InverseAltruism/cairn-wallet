@@ -2,7 +2,7 @@
 // onMessage listener with a mock chrome: the 6th pending request from one site and the 33rd overall are refused
 // RATE_LIMITED without queueing, and closing the approval window settles every queued request APPROVAL_CLOSED.
 //
-// RED-FIRST: raise MAX_PENDING_PER_ORIGIN or MAX_PENDING_GLOBAL in src/background.ts by one and the matching
+// RED-FIRST: raise MAX_PENDING_PER_ORIGIN or MAX_PENDING_GLOBAL in src/worker/broker.ts by one and the matching
 // refusal check fails; remove the onRemoved settlement loop and the APPROVAL_CLOSED checks fail. The window opens at
 // APPROVE_WINDOW, the size test/approve-layout-chrome.test.mjs measures its page at: put a literal size back in
 // background.ts and the window-size check fails.

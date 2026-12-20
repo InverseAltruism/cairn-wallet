@@ -58,5 +58,5 @@ re-reads the rows before writing.
 
 ## Callers
 
-`pendingMerge` is popup-only: it is not in `DAPP_METHODS` (`src/background.ts`). The popup calls it from its balance
+`pendingMerge` is popup-only: it is not in `DAPP_METHODS` (`src/worker/broker.ts`). The popup calls it from its balance
 refresh (`src/popup/popup.ts`).

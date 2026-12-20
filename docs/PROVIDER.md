@@ -334,8 +334,8 @@ the defaults and the limits are not part of the contract; a change to a default 
   `proposeFeeRefusal` (cairnx-core `CONVENTION_MIN_FEE_PROPOSE`) and `fillChecks` (`CONVENTION_MIN_FEE_ATTEST`).
 - Score 100, confidence 1,000,000: the vendored `SCORE_FILL` and `CONF_TOKEN_FILL`, used by `src/core/signfields.ts`.
 - 512 inputs: the vendored `MAX_TX_INPUTS`.
-- 5 per site, 32 in all: `src/background.ts` `MAX_PENDING_PER_ORIGIN`, `MAX_PENDING_GLOBAL`. The 500 origins the
-  wallet remembers approving: `APPROVED_CAP` there.
+- 5 per site, 32 in all: `src/worker/broker.ts` `MAX_PENDING_PER_ORIGIN`, `MAX_PENDING_GLOBAL`. The 500 origins the
+  wallet remembers approving: `src/worker/sites.ts` `APPROVED_CAP`.
 - The 5 CSD fee mark: `src/popup/clearsign.ts` `FEE_WARN`. The 700 ms floor: `src/popup/approve.ts` `armButtons`.
 - The 15-minute auto-lock and the 720-epoch seal expiry: `src/core/wallet.ts` `AUTO_LOCK_MS`, `PROPOSE_EXPIRY_EPOCHS`.
 - The sign-in limits: `src/core/siwcparams.ts`.

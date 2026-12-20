@@ -25,7 +25,7 @@
 //       account's refusal to a page without newKey alone coming before the queue.
 // Mutations (each red, run by hand; the report records the lines): MUTATE_SIGNIN_NEW_BY_KIND (siwcparams.ts: a newKey
 // page gets the old form whatever the kind) -> 1, 4; MUTATE_SIGNIN_OLD_PAGE (siwcparams.ts: an account with no old key
-// on a page without newKey signs the new form) -> 3; MUTATE_SITE_UNCONNECTED (background.ts: the early answer to any
+// on a page without newKey signs the new form) -> 3; MUTATE_SITE_UNCONNECTED (worker/broker.ts: the early answer to any
 // site) -> 3; the absent pair written as null (wallet.ts) -> 1, 2; the throw for
 // an account with no old key back in wallet.ts -> 1, 3.
 // Run: npx tsx test/signin-new-key.test.mjs   (offline)

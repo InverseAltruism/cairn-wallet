@@ -1,20 +1,15 @@
-// Service worker: owns the Wallet (unlocked key lives here, never in the page).
-// Handles popup messages (full control) and dApp messages relayed by the content
-// script. dApp WRITE/identity requests require the wallet to be unlocked AND an
-// explicit user approval via the popup (pending-request queue).
-import { Wallet, AUTO_LOCK_MS } from "./core/wallet.js";
-import { POPUP_READS, runPopupMethod, type PopupContext, type PopupHost } from "./popup-methods.js";
+// Service worker: owns the Wallet (unlocked key lives here, never in the page). The extension's shell of the broker
+// (worker/broker.ts): it checks who sent each message, names a page's origin, and does what only Chrome can (the
+// approval window, the badge, the event ports, the alarms); the broker decides the rest.
+import { Wallet } from "./core/wallet.js";
 import { chromeStore, chromeSessionStore } from "./core/storage.js";
 import { strictStore } from "./core/strictstore.js";
 import { PortRegistry } from "./core/events.js";
 import { APPROVE_REARM, APPROVE_WINDOW } from "./approve-window.js";
-import { fillTargetOf } from "./core/fillpreflight.js";
-import { prequeueRefusal } from "./core/prequeue.js";
-import { sendFields, revealFields } from "./core/signfields.js";
 import { opaqueOrigin } from "./core/origin.js";
 import { setDefaultsRecorder } from "./core/hosts.js";
 import { silenceRecorder } from "./core/silence.js";
-import { CodedError } from "./core/coded.js";
+import { startBroker, thrownCode, type BrokerShell } from "./worker/broker.js";
 
 const chrome: any = (globalThis as any).chrome;
 // session store (chrome.storage.session, in-RAM) lets an unlocked wallet survive MV3 SW idle-kills.
@@ -33,158 +28,9 @@ const ready = wallet.init();
 const silence = silenceRecorder(chromeStore());
 setDefaultsRecorder(silence.note);
 
-// pending dApp approvals: id -> {origin, method, params, resolve}
-type Pending = { origin: string; method: string; params: any; resolve: (v: any) => void; first: boolean };
-const pending = new Map<string, Pending>();
-let reqSeq = 0;
-
-// Per-origin "connected sites" (MetaMask model): once the user approves a `connect`
-// for an origin, that origin may READ the address (connect/getAddress) without a fresh
-// prompt. This grants ADDRESS VISIBILITY ONLY; every signing / fund-moving method
-// (signinWithCsd/send/propose/attest/fillOffer/sealClaim/revealClaim) and
-// requestPermissions ALWAYS go through the clear-signing approval window, every time,
-// regardless of connection state. Consent
-// is wiped on `reset` and revocable from the popup. Stored separately from the vault.
-const consentStore = chromeStore();
-const CONSENT_KEY = "connectedOrigins";
-type ConsentMap = Record<string, { addr: string; ts: number }>;
-async function getConsents(): Promise<ConsentMap> { return (await consentStore.get(CONSENT_KEY)) || {}; }
-// Every write of the consent map runs through this one queue, so a connect's read-modify-write cannot
-// interleave with a Disconnect's and write back an origin the user just removed.
-function serialQueue(): <T>(work: () => Promise<T>) => Promise<T> {
-  let chain: Promise<void> = Promise.resolve();
-  return (work) => {
-    const run = chain.then(work, work);
-    chain = run.then(() => undefined, () => undefined);
-    return run;
-  };
-}
-const inConsentChain = serialQueue();
-function recordConsent(origin: string, addr: string): Promise<void> {
-  // L2: an opaque origin (a sandboxed / data: / some file: page) sends sender.origin === "null"; a SHARED,
-  // non-identifying string, not a site. Never store consent under it: every opaque page would collide on the
-  // one "null" bucket, so the silent fast-path (and getPermissions) would return the consented address to ANY
-  // opaque-origin page; a silent cross-site disclosure. Reject it alongside "unknown"; the fast-path + get-
-  // Permissions then fall through to a fresh prompt for every opaque page (an opaque origin has no identity to
-  // remember). Deliberately NOT a per-frame ephemeral bucket; more machinery for no legitimate use.
-  if (opaqueOrigin(origin)) return Promise.resolve();
-  return inConsentChain(async () => {
-    const c = await getConsents();
-    c[origin] = { addr, ts: Date.now() };
-    await consentStore.set(CONSENT_KEY, c);
-    consentChanged((now) => now.add(origin));
-  });
-}
-function revokeConsent(origin: string): Promise<{ removed: boolean }> {
-  return inConsentChain(async () => {
-    const c = await getConsents();
-    if (!c[origin]) return { removed: false };
-    delete c[origin];
-    await consentStore.set(CONSENT_KEY, c);
-    consentChanged((now) => now.delete(origin));
-    return { removed: true };
-  });
-}
-async function listConsents(): Promise<{ origin: string; addr: string; ts: number }[]> {
-  const c = await getConsents();
-  return Object.entries(c).map(([origin, v]) => ({ origin, addr: v.addr, ts: v.ts })).sort((a, b) => b.ts - a.ts);
-}
-
-// The origins the user has approved a request from, kept on this device only so the window can say when a site the user
-// has approved nothing from asks; a connected site counts too, so a site connected before this list existed is not new.
-// Stored as { vault, origins: { [origin]: ms of the last approval } }: a list belongs to the vault it was recorded under
-// (Wallet.vaultId) and is read as empty under any other vault, with no vault id, or in the old plain shape, so a list
-// from before a reset is never the new wallet's, whatever happened to its deletion. The newest APPROVED_CAP by time stay;
-// an origin dropped past the cap reads as new again. It is display metadata, kept apart from everything a user waits
-// for: each queued request carries its flag (`first`), decided from memory (approvedNow, connectedNow) when it is queued
-// and refreshed whenever either changes or finishes loading. `pending` reads only the flag, and no request, approval,
-// consent change or reset awaits these lists or their storage.
-const APPROVED_KEY = "approvedOrigins";
-const APPROVED_CAP = 500;
-type ApprovedMap = Record<string, number>;
-// The stored list's origins when it belongs to `vault`, else none.
-async function getApproved(vault: string): Promise<ApprovedMap> {
-  const v = await consentStore.get(APPROVED_KEY);
-  return v && typeof v === "object" && v.vault === vault && v.origins && typeof v.origins === "object" ? { ...v.origins } : {};
-}
-const capApproved = (approved: ApprovedMap): ApprovedMap => Object.fromEntries(Object.entries(approved).sort((a, b) => b[1] - a[1]).slice(0, APPROVED_CAP));
-const inApprovedChain = serialQueue();
-// approvedNow is the current vault's list in memory: loaded only under the vault it was stored under, and emptied by reset.
-let approvedNow: ApprovedMap = {};
-let connectedNow = new Set<string>();
-// consentGen is bumped by every consent change: a load of the map that read before one is read again.
-let consentGen = 0;
-let approvedLoaded = false, connectedLoaded = false, approvedLoading = false, connectedLoading = false;
-const isNewOrigin = (origin: string): boolean => !opaqueOrigin(origin) && !Object.hasOwn(approvedNow, origin) && !connectedNow.has(origin);
-function refreshNew(): void { for (const p of pending.values()) p.first = isNewOrigin(p.origin); }
-const noted = (what: string) => (e: unknown) => console.warn(`[background] ${what}:`, e);
-// Reads what is stored into memory in the background, one read of each at a time; a read that fails is tried again
-// when the next request is queued. Until a list has loaded, an origin it would name reads as new. The approved list is
-// taken only if the vault it was read for is still the current one when the read answers.
-function loadKnown(): void {
-  const vault = wallet.vaultId();
-  if (!approvedLoaded && !approvedLoading && vault) {
-    approvedLoading = true;
-    getApproved(vault).then((stored) => {
-      if (approvedLoaded || wallet.vaultId() !== vault) return;
-      for (const [o, at] of Object.entries(stored)) if (!((approvedNow[o] ?? 0) >= at)) approvedNow[o] = at;
-      approvedNow = capApproved(approvedNow);
-      approvedLoaded = true;
-      refreshNew();
-    }, noted("the approved sites could not be read")).finally(() => { approvedLoading = false; });
-  }
-  if (!connectedLoaded && !connectedLoading) {
-    connectedLoading = true;
-    const gen = consentGen;
-    getConsents().then((c) => {
-      connectedLoading = false;
-      if (gen !== consentGen) { loadKnown(); return; }
-      connectedNow = new Set(Object.keys(c));
-      connectedLoaded = true;
-      refreshNew();
-    }, (e) => { connectedLoading = false; noted("the connected sites could not be read")(e); });
-  }
-}
-ready.then(loadKnown, () => { /* a wallet whose init failed answers every message WALLET_UNAVAILABLE */ });
-// Called by the consent writers once their write has landed.
-function consentChanged(change: (now: Set<string>) => void): void {
-  consentGen++;
-  change(connectedNow);
-  refreshNew();
-}
-// `vault` is Wallet.vaultId when the user approved. The origin is recorded only under that vault and only if it is still
-// the current one when the approval finishes; with no vault nothing is recorded. The stored write carries that vault,
-// so one that runs after a reset lands as a list bound to the erased vault, which every reader takes as empty: it is
-// queued only while its vault is current, so it runs before any write for the next vault, which then replaces it. Not
-// awaited by the approval: a write that fails leaves the origin new after a worker restart, and nothing else.
-function recordApproved(origin: string, vault: string | null): void {
-  if (opaqueOrigin(origin) || !vault || wallet.vaultId() !== vault) return;
-  const at = Date.now();
-  approvedNow[origin] = at;
-  if (Object.keys(approvedNow).length > APPROVED_CAP) approvedNow = capApproved(approvedNow);
-  refreshNew();
-  inApprovedChain(async () => {
-    const stored = await getApproved(vault);
-    stored[origin] = Math.max(stored[origin] ?? 0, at);
-    await consentStore.set(APPROVED_KEY, { vault, origins: capApproved(stored) });
-  }).catch(noted("the approved site was not recorded"));
-}
-// reset: the list is emptied in memory at once. Its stored copy is deleted after, on the list's own queue, as hygiene
-// only: neither step is awaited, and a deletion that fails leaves a list bound to a vault that no longer exists.
-function clearApproved(): void {
-  approvedNow = {};
-  approvedLoaded = false;
-  refreshNew();
-  inApprovedChain(() => consentStore.del(APPROVED_KEY)).catch(noted("the approved sites were not deleted; they belong to the erased vault"));
-}
-// This wallet's own pages' origin: what a seal made in the popup records as the site that asked.
-const ownOrigin = (): string => String(chrome.runtime.getURL("")).replace(/\/$/, "");
-
 // --- Provider events (doc 28 Phase 2): push accountsChanged/disconnect to connected dApp pages. ---
 // The CONTENT SCRIPT opens a long-lived port (it initiates, so no extra permission is needed); we track
 // ports by their browser-set, UNFORGEABLE sender origin. We push events ONLY to the relevant origins.
-// F11-safe: we NEVER push a new address; the sole account signal is `[]` ("you lost access / reconnect")
-// emitted on lock, account-switch, or consent-revoke. A page must call connect() again to (re)share.
 const eventRegistry = new PortRegistry();
 chrome.runtime?.onConnect?.addListener((port: any) => {
   if (port?.name !== "cairn-events") return;
@@ -196,231 +42,11 @@ chrome.runtime?.onConnect?.addListener((port: any) => {
   eventRegistry.add(origin, port);
   port.onDisconnect?.addListener(() => eventRegistry.remove(origin, port));
 });
-function emitToOrigin(origin: string, event: string, data: unknown): void { eventRegistry.emitToOrigin(origin, event, data); }
-// Emit ONLY to origins the user has connected (consented), never to every visited page; a random site
-// the user happens to have open must not learn the wallet's lock/account-switch timing.
-async function emitConnected(event: string, data: unknown): Promise<void> {
-  const c = await getConsents();
-  for (const origin of Object.keys(c)) emitToOrigin(origin, event, data);
-}
-
-// What the worker does itself among the popup's methods (popup-methods.ts): a lock and an account switch are told to the
-// connected sites, and the sites, the approvals and the notice of silent servers are the worker's own.
-const popupHost: PopupHost = {
-  lock: async () => { await wallet.lock(); await emitConnected("accountsChanged", []); await emitConnected("disconnect", { reason: "locked" }); },
-  switchAccount: async (addr) => { const r = await wallet.switchAccount(addr); await emitConnected("accountsChanged", []); return r; },
-  // wallet.reset() drops the vault id before its first await and clearApproved() then empties the list with no vault
-  // current, so nothing can refill it; a consent write that throws leaves the wallet and its list untouched.
-  reset: async () => { await inConsentChain(async () => { await consentStore.set(CONSENT_KEY, {}); consentChanged((now) => now.clear()); }); const erased = wallet.reset(); clearApproved(); return erased; },
-  defaultsNotice: () => silence.notice(), // [M13], [M14]: memory and storage only (READ_ONLY)
-  connectedSites: () => listConsents(),
-  disconnectSite: async (origin) => { const r = await revokeConsent(origin); emitToOrigin(origin, "accountsChanged", []); emitToOrigin(origin, "disconnect", { reason: "disconnected" }); return r; }, // tell the page it lost access (audit DISC-MISSING + EIP disconnect)
-  pending: () => [...pending.entries()].map(([id, p]) => ({ id, origin: p.origin, method: p.method, params: p.params, first: p.first })),
-  openApproval: () => openApprovalWindow(), // raise the clear-signing window (toolbar-popup "Review")
-  resolve: (id, approve, displayedSigner, displayedTokenQuote, ack) => resolvePending(id, approve, displayedSigner, displayedTokenQuote, ack),
-  ownOrigin,
-};
-const popupContext: PopupContext = { w: wallet, host: popupHost };
-
-// Wallet methods that need the key throw Error("locked") while the vault is locked; that is
-// WALLET_LOCKED, not an internal fault. A refusal thrown with its code (core/coded.ts) answers that code. Anything else
-// thrown stays INTERNAL.
-const thrownCode = (e: unknown): string => (e instanceof CodedError ? e.code : (e as { message?: unknown })?.message === "locked" ? "WALLET_LOCKED" : "INTERNAL");
-
-// RT-W2: `displayedTokenQuote` is the debit quote the approve window actually showed (threaded from
-// approve.ts); the token-fill preflight refuses unless it equals the chain-proven want.
-// spentTxids, inputs, mainHolds, key, askedFee and fee are the wallet's history bookkeeping and hosts its log of each host's submit
-// answer (node.ts SubmitResult), and secondSource is the approval window's notice for a fill (fillpreflight.ts FillNotes): kept off
-// what a page receives.
-function pageResult(r: any): any {
-  if (!r || typeof r !== "object" || Array.isArray(r)) return r;
-  const out = { ...r };
-  delete out.spentTxids; delete out.inputs; delete out.secondSource; delete out.hosts; delete out.mainHolds; delete out.fee; delete out.key; delete out.askedFee;
-  return out;
-}
-// The approval window's "Sign anyway" acknowledgement after RESERVATION_UNCONFIRMED: honoured only for this
-// request id, and passed on as the fclaim txid it names (the wallet signs only if that is the fill's fclaim).
-// It arrives only as a `resolve` argument on the popup channel; a dApp's params do not carry it (see fillOffer;
-// test/fill-reservation-confirm.test.mjs section 3).
-function reservationAckFor(id: string, ack: unknown): string | undefined {
-  const a = ack as { requestId?: unknown; fclaimTxid?: unknown } | null;
-  if (!a || typeof a !== "object" || a.requestId !== id || typeof a.fclaimTxid !== "string") return undefined;
-  return /^0x[0-9a-fA-F]{64}$/.test(a.fclaimTxid) ? a.fclaimTxid.toLowerCase() : undefined;
-}
-// The approval window's "Reveal anyway" after SEAL_UNPROVEN: honoured only for this request id and the seal txid it
-// names, which must be the request's own. Like the reservation's, it arrives only as a `resolve` argument.
-function revealAckFor(id: string, ack: unknown, txid: string): boolean {
-  const a = ack as { requestId?: unknown; sealTxid?: unknown } | null;
-  return !!a && typeof a === "object" && a.requestId === id && typeof a.sealTxid === "string" && a.sealTxid === txid;
-}
-// The approval window's "Send anyway" after HEIGHT_UNCONFIRMED: honoured only for this request id. Like the others it
-// arrives only as a `resolve` argument; a dApp's params do not carry it.
-function heldAckFor(id: string, ack: unknown): boolean {
-  const a = ack as { requestId?: unknown; heldHeight?: unknown } | null;
-  return !!a && typeof a === "object" && a.requestId === id && a.heldHeight === true;
-}
-// The fee the approval window showed for a send (its cost rows): honoured only for this request id, and only as the
-// most the settled fee may come to (node.ts assembleValueTx, FEE_CHANGED). Like the others it arrives only as a `resolve`
-// argument.
-function shownFeeFor(id: string, ack: unknown): number | undefined {
-  const a = ack as { requestId?: unknown; shownFee?: unknown } | null;
-  return !!a && typeof a === "object" && a.requestId === id && Number.isSafeInteger(a.shownFee) && Number(a.shownFee) > 0 ? Number(a.shownFee) : undefined;
-}
-// Put a request back at the head of the queue, where it was when the window approved it. It does not re-check the
-// queue caps: requests that arrived while it was in flight stay queued, so a site can sit one above its cap per
-// request in the confirm step, each of which took a user's approval (test/fill-reservation-confirm.test.mjs, 10).
-function requeueFront(id: string, p: Pending): void {
-  const rest = [...pending];
-  pending.clear();
-  pending.set(id, p);
-  for (const [k, v] of rest) pending.set(k, v);
-  showQueueBadge();
-}
-// The toolbar badge shows the queue size, empty when nothing is queued; setting it is best-effort.
-function showQueueBadge(): void {
-  try { chrome.action?.setBadgeText?.({ text: pending.size ? String(pending.size) : "" }); } catch { /* no badge API */ }
-}
-// `fee`: after FEE_CHANGED, the fee the send would pay now.
-type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; reason?: string; feeCap?: number; askedFee?: number; status?: number; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed"; fee?: number };
-async function resolvePending(id: string, approve: boolean, displayedSigner?: string, displayedTokenQuote?: { ticker?: string; amount?: string; fee?: string; total?: string }, ack?: unknown): Promise<ResolveOutcome> {
-  const p = pending.get(id);
-  if (!p) return { done: false };
-  pending.delete(id);
-  showQueueBadge();
-  const approvedUnder = wallet.vaultId();   // an approval that completes under another vault, or none, records nothing
-  // MACHINE ERROR CODES (Plan 57 B9, additive): every {ok:false} a dApp can see now also carries a
-  // stable `code` (USER_REJECTED / WALLET_LOCKED / ACCOUNT_CHANGED /
-  // UNSUPPORTED_METHOD / RATE_LIMITED / APPROVAL_CLOSED / FORBIDDEN / UNKNOWN_KIND / INTERNAL) so
-  // SDKs stop matching on human error STRINGS (which are UX copy and may change). The strings stay
-  // exactly as they were: nothing existing breaks, and pre-0.2.46 consumers keep working.
-  // POPUP-OUTCOME-1: resolve the dApp promise (UNCHANGED) AND report the TRUE action outcome back to the
-  // approval popup, so it shows "sent ✓" / "failed: …" instead of a blanket "approved" when the signed action
-  // actually failed (locked, account-switch, a network/guard reject, or a soft {ok:false} builder result).
-  // `secondSource` is read from the wallet's result before pageResult strips it, and goes to the window only. A refusal's
-  // `reason`, `feeCap` and `askedFee` go to the window as its code does: its outcome line is chosen by them, and filled
-  // with them (sentences.ts sentenceKeyOf, popup-outcome.ts varsOf);
-  // `status`, a content server's HTTP status, goes under a refused reveal's Details.
-  // A spend started with the window's "Send anyway" when this click carries it (heldAckFor), else as it is.
-  const held = approve && heldAckFor(id, ack);
-  const spend = <T,>(run: () => Promise<T>): Promise<T> => (held ? wallet.spendByHeldHeight(run) : run());
-  // `kept`: what pageResult took off the page's answer that the window reads (secondSource, askedFee).
-  const finish = (out: { ok: boolean; result?: any; error?: string; code?: string; reason?: string }, kept?: { secondSource?: unknown; askedFee?: unknown }): ResolveOutcome => {
-    const secondSource = kept?.secondSource;
-    p.resolve(out);
-    if (approve) recordApproved(p.origin, approvedUnder);   // after the page's answer; never awaited
-    const actionOk = out.ok && (out.result?.ok !== false);
-    const soft = out.result?.ok === false;
-    const notice: Pick<ResolveOutcome, "secondSource"> = actionOk && (secondSource === "pending" || secondSource === "failed") ? { secondSource } : {};
-    const why: Pick<ResolveOutcome, "reason" | "feeCap" | "askedFee" | "status"> = soft ? { reason: out.result?.reason, feeCap: out.result?.feeCap, askedFee: Number.isSafeInteger(kept?.askedFee) ? (kept?.askedFee as number) : undefined, status: out.result?.status } : out.reason !== undefined ? { reason: out.reason } : {}; // MUTATE_ASKED_DROPPED
-    return { done: true, ok: actionOk, error: out.error ?? (soft ? out.result?.error : undefined), code: out.code ?? (soft ? out.result?.code : undefined), ...why, txid: out.result?.txid, ...notice };
-  };
-  if (!approve) return finish({ ok: false, code: "USER_REJECTED", error: "rejected by user" });
-  try {
-    const st = await wallet.status();
-    // unlocked implies a loaded key/address; the explicit addr check makes the invariant
-    // visible to the type system (st.addr is string|null before unlock)
-    if (!st.unlocked || !st.addr) return finish({ ok: false, code: "WALLET_LOCKED", error: "wallet locked" });
-    // M5 (account-switch mid-approval; WYSIWYS on the SIGNER): the approval window passes the account it
-    // DISPLAYED ("signing as …"). If the active account changed between review and approve (e.g. the user
-    // switched accounts in the toolbar popup after the window rendered), refuse rather than silently sign/
-    // disclose with the now-active account the user did NOT review. Fail-closed → reopen + re-review.
-    if (typeof displayedSigner === "string" && displayedSigner && displayedSigner.toLowerCase() !== String(st.addr).toLowerCase()) {
-      return finish({ ok: false, code: "ACCOUNT_CHANGED", error: "the active account changed since you reviewed this request: reopen it and review again before approving" });
-    }
-    let result: any;
-    if (p.method === "connect" || p.method === "getAddress") {
-      // The user explicitly approved address disclosure to this origin → remember it
-      // (connected sites). This ONLY enables silent connect/getAddress later; it never
-      // pre-approves any signing method.
-      result = { addr: st.addr };
-      await recordConsent(p.origin, st.addr);
-    }
-    // EIP-2255-style explicit permission request (prompts like connect; records per-origin consent).
-    else if (p.method === "requestPermissions") {
-      await recordConsent(p.origin, st.addr);
-      result = [{ invoker: p.origin, accounts: [st.addr], grantedAt: Date.now() }];
-    }
-    // Audience-bound SIWC: the wallet builds the message from the attested origin (p.origin) and signs it; it mints no
-    // session. A refusal is the page's answer as it stands: { ok: false, code, error, reason? }.
-    else if (p.method === "signinWithCsd") {
-      const r = await wallet.signInWithCsd(p.params, p.origin);
-      if ("code" in r) return finish(r);
-      result = r;
-    }
-    else if (p.method === "propose") result = await spend(() => wallet.propose(p.params));
-    else if (p.method === "attest") result = await spend(() => wallet.attest({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote })); // W4 (B5d): thread the reviewed signer so a token-fill-confidence attest gets the fill path's ACCOUNT_CHANGED cross-check; RT-W2: + the reviewed quote
-    else if (p.method === "sealClaim") result = await spend(() => wallet.sealClaim(p.params, p.origin));
-    else if (p.method === "revealClaim") {
-      const txid = revealFields(p.params).txid;
-      result = await wallet.revealClaim(txid, revealAckFor(id, ack, txid));
-      // Nothing was revealed: the request goes back to the window for its second click, unless the window has closed.
-      if (result?.code === "SEAL_UNPROVEN") {
-        if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
-        requeueFront(id, p);
-        return { done: false, ok: false, code: result.code, error: result.error };
-      }
-    }
-    // Plain transfer. Reachable from a dApp ONLY through this approval path (the user
-    // saw the recipient/amount/fee in the approve window). We read ONLY to/amount/fee
-    // or outputs[]; never any caller-supplied inputs/UTXOs/change address; node.send*
-    // selects inputs itself and returns change to the wallet's own address. Privileged
-    // methods (export/restore/import/reset/settings/account mgmt) stay out of this list
-    // and fall through to the throw below, so a dApp can never reach them.
-    else if (p.method === "send") {
-      const s = sendFields(p.params);
-      // A1: thread the DISPLAYED signer into the method so the check fires at the sign tick,
-      // not only at the pre-dispatch M5 guard above (fillOffer awaits between the two). Set from
-      // displayedSigner LAST so a dApp-supplied expectSigner in params can never substitute it.
-      const exp = typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined;
-      const one = s.outputs[0], shown = shownFeeFor(id, ack);
-      result = await spend(() => (s.many || !one
-        ? wallet.sendMany({ outputs: s.outputs, fee: s.fee, expectSigner: exp, shown })
-        : wallet.send(one.to, one.value, s.fee, exp, undefined, shown)));
-    }
-    // Offer fill (Attest + payment in one tx; CairnX applies the delivery). Same posture as send:
-    // the user clear-signed the recipient(s)/amount/fee; inputs are selected internally
-    // and change only ever returns to the wallet's own address.
-    else if (p.method === "fillOffer") {
-      // reservationAck is set last so a dApp's params cannot supply it (test/fill-reservation-confirm.test.mjs, 3).
-      result = await spend(() => wallet.fillOffer({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote, reservationAck: reservationAckFor(id, ack) })); // MUTATE_ACK_CHANNEL
-      // Nothing was signed: the request goes back to the window for its confirm step, unless the window has closed.
-      if (result?.code === "RESERVATION_UNCONFIRMED") {
-        if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
-        requeueFront(id, p);
-        return { done: false, ok: false, code: result.code, error: result.error, unconfirmed: result.unconfirmed };
-      }
-    }
-    else throw new Error("unsupported dApp method: " + p.method);
-    // Nothing was signed: the request goes back to the window for its "Send anyway", or with the fee it would pay now
-    // (FEE_CHANGED), unless the window has closed.
-    if (result?.code === "HEIGHT_UNCONFIRMED" || result?.code === "FEE_CHANGED") {
-      if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
-      requeueFront(id, p);
-      return { done: false, ok: false, code: result.code, error: result.error, ...(Number.isSafeInteger(result.fee) ? { fee: result.fee } : {}) }; // MUTATE_FEE_NOW_DROPPED
-    }
-    return finish({ ok: true, result: pageResult(result) }, result);
-  } catch (e: any) { return finish({ ok: false, code: thrownCode(e), error: e?.message ?? String(e) }); }
-}
-
-// The ONLY methods a website may invoke (must match the allowlist in resolvePending).
-// Anything else is rejected before it can enter the pending queue or reach the popup UI
-//; so an arbitrary attacker-chosen `method` string can never be rendered or queued.
-const DAPP_METHODS = new Set(["connect", "getAddress", "signinWithCsd", "getPermissions", "requestPermissions", "revokePermissions", "propose", "attest", "sealClaim", "revealClaim", "send", "fillOffer"]);
-
-// Pure READ / poll methods that must NOT reset the idle auto-lock. The approval window
-// polls status+pending every ~1.2s (approve.ts), so if these refreshed lastActive a
-// connected site could keep ≥1 request queued and hold the wallet unlocked forever,
-// defeating the 15-min idle lock (WL-1/R19). Genuine user actions (unlock/send/propose/…)
-// still touch(). The DENY-list is intentionally conservative; anything NOT listed here
-// (i.e. any write/sign/settings method) keeps extending the unlock as before.
-const READ_ONLY_METHODS = POPUP_READS;
 
 // dApp request → queue for approval and pop a MetaMask-style approval window.
 let approveWinId: number | null = null; // track the approval popup so we can raise it for queued requests
 
-// Open (or focus) the dedicated clear-signing approval window. Used both when a request
-// first arrives and when the user clicks "Review" in the toolbar popup; so EVERY approval
-// goes through the full recipient/amount/fee/warnings disclosure, never a blind approve.
+// Open (or focus) the dedicated clear-signing approval window; the broker asks only while a request is queued.
 let openingApproval: Promise<{ opened: boolean }> | null = null;
 // Raise the open approval window, if any; never creates one. The window is asked to re-arm the request it shows first
 // (approve.ts: the 700 ms floor before Approve or Reject takes a click) and is raised only once it answers, so a raise
@@ -442,7 +68,6 @@ function focusApprovalWindow(): void {
   try { chrome.runtime.sendMessage({ kind: APPROVE_REARM }).then(raise, raise); } catch { raise(); }
 }
 function openApprovalWindow(): Promise<{ opened: boolean }> {
-  if (!pending.size) return Promise.resolve({ opened: false });
   if (openingApproval) return openingApproval; // 0.2.70: same-turn arrivals share one create/focus
   // Coalesce on a microtask, then drop the latch; do NOT wait for chrome's create callback.
   // Waiting wedged every later open when the callback was delayed or (in tests) never invoked.
@@ -471,84 +96,27 @@ function openApprovalWindow(): Promise<{ opened: boolean }> {
   });
   return openingApproval;
 }
-// Bound the approval queue (audit NSPV-DAPP-QUEUE): a malicious page could otherwise flood the SW with
-// approval requests, growing `pending` without limit, burying the user's real request and DoS-ing the
-// approval UI. A legitimate dApp never has many outstanding prompts at once, so cap per-origin and global
-// and reject the excess with a clear {ok:false} (never queue it); the page is told to clear its backlog.
-const MAX_PENDING_GLOBAL = 32;
-const MAX_PENDING_PER_ORIGIN = 5;
-// One fill request per fill target (fillTargetOf) at a time, across sites and page reloads: another is refused while
-// the first is queued, back in the queue for its reservation confirm step, or approved and still signing or sending.
-// The hold ends when the first request's answer goes to its page. Two approved fills of one offer pay twice, and the
-// resolver can keep the second payment. A refused request brings forward the window that holds the first: while the
-// first is queued, that window is opened or focused; once it is in flight, an open window is focused (normally the one
-// that approved it, showing its outcome) and none is created, since a new window could only show other requests.
-const fillHolds = new Map<string, string>(); // fill target -> id of the request holding it
-// Each raise re-arms the request on screen (focusApprovalWindow: both buttons off for 700 ms), so a page repeating a
-// refused fill could hold another site's painted request off and keep pulling the window forward. A refusal raises at
-// most once per REFUSED_RAISE_GAP_MS, whichever site sends it (a per-origin key would let several tabs multiply the
-// rate); one inside the gap only answers, re-arms nothing, and the window was raised less than the gap ago.
-const REFUSED_RAISE_GAP_MS = 5_000;
-let refusedRaiseAt = Number.NEGATIVE_INFINITY;
-const FILL_IN_PROGRESS_TEXT = "A payment request for this offer is already in your wallet, waiting for your answer or being sent. Answer that one in the wallet's approval window, or let it finish, instead of sending another: a second payment for the same offer could lose some or all of what it pays. Nothing was signed.";
-// `connected`: the origin is a connected site (in the consent map, as emitConnected and getPermissions read it).
-function queueDappRequest(origin: string, method: string, params: any, connected = false): Promise<any> {
-  if (!DAPP_METHODS.has(method)) return Promise.resolve({ ok: false, code: "UNSUPPORTED_METHOD", error: "unsupported dApp method: " + String(method).slice(0, 32) });
-  // A request the wallet would refuse after the user approved it is refused now, before anyone is asked, by the
-  // function the signer refuses it with (core/prequeue.ts).
-  const bad = prequeueRefusal(method, params, origin, wallet.forkRules.view(wallet.rpc).h);
-  if (bad) return Promise.resolve({ ok: false, code: bad.code, error: bad.error });
-  // A sign-in the open account cannot give this page (SITE_NOT_UPGRADED), answered now only to a connected site: what
-  // the open account is stays unsaid to any other page, whose request queues as any does and is refused at the sign.
-  const site = method === "signinWithCsd" && connected ? wallet.signInRefusalNow(params) : null; // MUTATE_SITE_UNCONNECTED
-  if (site) return Promise.resolve(site);
-  const fillTarget = fillTargetOf(method, params);
-  const holder = fillTarget ? fillHolds.get(fillTarget) : undefined;
-  if (holder) {
-    const now = performance.now();
-    if (now - refusedRaiseAt >= REFUSED_RAISE_GAP_MS) {
-      refusedRaiseAt = now;
-      if (pending.has(holder)) openApprovalWindow().catch(() => { /* best-effort; badge still shows the count */ });
-      else focusApprovalWindow();
-    }
-    return Promise.resolve({ ok: false, code: "FILL_IN_PROGRESS", error: FILL_IN_PROGRESS_TEXT });
-  }
-  if (pending.size >= MAX_PENDING_GLOBAL) return Promise.resolve({ ok: false, code: "RATE_LIMITED", error: "too many pending wallet requests; approve or reject the queued ones first" });
-  let perOrigin = 0; for (const p of pending.values()) if (p.origin === origin) perOrigin++;
-  if (perOrigin >= MAX_PENDING_PER_ORIGIN) return Promise.resolve({ ok: false, code: "RATE_LIMITED", error: "too many pending requests from this site; approve or reject the queued ones first" });
-  return new Promise((resolve) => {
-    const id = `${Date.now()}-${reqSeq++}`;
-    let answer: (v: any) => void = resolve;
-    if (fillTarget) {
-      fillHolds.set(fillTarget, id);
-      answer = (v) => { if (fillHolds.get(fillTarget) === id) fillHolds.delete(fillTarget); resolve(v); };
-    }
-    pending.set(id, { origin, method, params, resolve: answer, first: isNewOrigin(origin) });
-    loadKnown();   // a load that failed is tried again; never awaited
-    showQueueBadge();
-    // Raise the clear-signing window. If it can't open (rare), the request still sits in the
-    // queue + badge; the user opens the toolbar popup and clicks "Review", which calls
-    // openApprovalWindow again; approval ALWAYS routes through the disclosure window, never
-    // a blind toolbar approve.
-    openApprovalWindow().catch(() => { /* best-effort; badge still shows the count */ });
-  });
-}
 
-// forget the approval window once it closes, so the next request (or "Review") reopens it
+// What the broker asks of Chrome.
+const shell: BrokerShell = {
+  showApproval: () => openApprovalWindow(),
+  raiseApproval: () => focusApprovalWindow(),
+  approvalOpen: () => approveWinId != null,
+  // The toolbar badge shows the queue size, empty when nothing is queued; setting it is best-effort.
+  showQueued: (n) => { try { chrome.action?.setBadgeText?.({ text: n ? String(n) : "" }); } catch { /* no badge API */ } },
+  emit: (origin, event, data) => eventRegistry.emitToOrigin(origin, event, data),
+  // This wallet's own pages' origin: what a seal made in the popup records as the site that asked.
+  ownOrigin: () => String(chrome.runtime.getURL("")).replace(/\/$/, ""),
+};
+// Started before the startup flush is chained on `ready`: the sites are read into memory first.
+const broker = startBroker({ wallet, store: chromeStore(), ready, shell, defaultsNotice: () => silence.notice() });
+
+// forget the approval window once it closes, so the next request (or "Review") reopens it; the requests still queued
+// are refused (broker.ts approvalClosed)
 try { chrome.windows?.onRemoved?.addListener((wid: number) => {
   if (wid !== approveWinId) return;
   approveWinId = null;
-  // POPUP-DISMISS-REJECT: the user closed the approval window with requests still queued. Settle those dApp
-  // promises as REJECTED (MetaMask parity) instead of leaving them queued, with the page waiting until a worker
-  // restart empties the queue (which stranded the page on an optimistic "waiting…" state; e.g. the phantom
-  // "commitment placed" card). An APPROVED request is
-  // already removed from `pending` by resolvePending before the window closes, and approve.ts only auto-closes
-  // the window once the queue is EMPTY, so this rejects exactly the genuinely un-actioned requests.
-  if (pending.size) {
-    for (const [, p] of pending) { try { p.resolve({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" }); } catch { /* no-op */ } }
-    pending.clear();
-    showQueueBadge();
-  }
+  broker.approvalClosed();
 }); } catch { /* no-op */ }
 
 chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (v: any) => void) => {
@@ -556,10 +124,8 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (v: a
     try {
       try { await ready; }
       catch (e: any) { sendResponse({ ok: false, code: "WALLET_UNAVAILABLE", error: e?.message ?? "wallet failed to initialize" }); return; }
-      // Reset the idle auto-lock ONLY on genuine user activity (the extension's own popup
-      // UI). dApp/page-relayed messages must NOT extend the unlock; otherwise a malicious
-      // allowed-origin page could ping every minute (even with a rejected method) to keep
-      // the wallet unlocked forever, defeating the 15-min auto-lock.
+      // Only a message of the extension's own popup UI may extend the idle auto-lock (broker.ts fromWallet); a
+      // dApp/page-relayed message never does.
       if (msg?.kind === "popup") {
         // Defense-in-depth sender check: popup-kind messages run privileged methods (unlock / export /
         // settings / account mgmt). Today isolation rests SOLELY on the manifest having no external
@@ -576,56 +142,11 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (v: a
         const fromExtensionPage = sender?.id === chrome.runtime.id &&
           typeof sender?.url === "string" && sender.url.startsWith(chrome.runtime.getURL(""));
         if (!fromExtensionPage) { sendResponse({ ok: false, code: "FORBIDDEN", error: "forbidden" }); return; }
-        // Reset the idle auto-lock ONLY on genuine USER ACTIVITY; never on a pure read/poll. The
-        // approval window status/pending-polls every ~1.2s; if those kept the wallet alive, a site
-        // that always keeps ≥1 request queued would never let the 15-min idle lock fire (WL-1/R19).
-        if (!READ_ONLY_METHODS.has(msg.method)) wallet.touch();
-        sendResponse({ ok: true, result: await runPopupMethod(popupContext, msg.method, msg.args ?? []) }); return;
+        sendResponse({ ok: true, result: await broker.fromWallet(msg) }); return;
       }
       if (msg?.kind === "dapp") {
-        const origin = sender?.origin || sender?.url || "unknown";
-        // Per-origin permission queries (EIP-2255-style), origin-scoped + silent: getPermissions reads
-        // THIS origin's own grant; revokePermissions drops THIS origin's own consent. Both are keyed on
-        // the unforgeable sender origin, so a page can neither see nor revoke another origin's grant; no
-        // prompt needed (a read of / a self-revoke of one's own access). requestPermissions DOES prompt
-        // (it grants address visibility) → it falls through to the approval queue below.
-        if (msg.method === "getPermissions") {
-          // F-PERM-LOCKED (Plans/68 A3): the silent getAddress path requires UNLOCKED before it
-          // discloses the address; this read disclosed the consented addr even while LOCKED. Same
-          // posture now: a locked wallet answers "no permissions" (not an error; a page polling
-          // permissions must not learn the address, or that one exists, from a locked wallet).
-          const stp = await wallet.status();
-          if (!stp.unlocked) { sendResponse({ ok: true, result: [] }); return; }
-          const c = (await getConsents())[origin];
-          sendResponse({ ok: true, result: c ? [{ invoker: origin, accounts: [c.addr], grantedAt: c.ts }] : [] });
-          return;
-        }
-        if (msg.method === "revokePermissions") {
-          const r = await revokeConsent(origin);
-          emitToOrigin(origin, "accountsChanged", []); // tell a connected page it lost access (P2.3 events)
-          emitToOrigin(origin, "disconnect", { reason: "revoked" }); // make the advertised `disconnect` capability real (EIP footgun)
-          sendResponse({ ok: true, result: { revoked: r.removed } });
-          return;
-        }
-        // Fast-path for ALREADY-CONNECTED origins: connect/getAddress may resolve the
-        // address WITHOUT a fresh prompt; but ONLY when (a) the method is exactly
-        // connect/getAddress (address visibility), (b) the wallet is UNLOCKED, (c) the
-        // origin was previously consented, AND (d) the currently-active address is the
-        // SAME one the user consented to share. If the user has since switched accounts
-        // (F11), the active addr differs from the stored consent addr; so we fall through
-        // to a fresh approval prompt rather than silently leak the NEW (unconsented) address.
-        // This is the sole "silent" path; every signing method always queues + prompts.
-        if (msg.method === "connect" || msg.method === "getAddress") {
-          const st = await wallet.status();
-          const consentAddr = (await getConsents())[origin]?.addr;
-          if (st.unlocked && consentAddr && st.addr && consentAddr.toLowerCase() === String(st.addr).toLowerCase()) {
-            sendResponse({ ok: true, result: { addr: st.addr } });
-            return;
-          }
-        }
-        const connected = msg.method === "signinWithCsd" && !!(await getConsents())[origin];
-        const res = await queueDappRequest(origin, msg.method, msg.params, connected);
-        sendResponse(res); return;
+        await broker.fromPage(sender?.origin || sender?.url || "unknown", msg, sendResponse);
+        return;
       }
       sendResponse({ ok: false, code: "UNKNOWN_KIND", error: "unknown message kind" });
     } catch (e: any) { sendResponse({ ok: false, code: thrownCode(e), error: e?.message ?? String(e) }); }
@@ -644,18 +165,14 @@ ready.then(() => wallet.flushPending().catch(() => { /* offline; retry on next a
 // An install or update builds the SPV source now, so the one-time header store migration runs here and not on
 // the first fill or name verify after the update. The popup's prewarm does the same if it comes first.
 chrome.runtime?.onInstalled?.addListener(() => { ready.then(() => wallet.prewarmSpv()).catch(initFailed("install prewarm")); });
-// Idle auto-lock: the alarm wipes the in-memory + session key after AUTO_LOCK_MS without activity.
-// Both alarm chains end in a logged catch like the two above; an auto-lock that throws is logged as an error,
-// since the key then stays in memory until an auto-lock succeeds.
+// Idle auto-lock: the alarm wipes the in-memory + session key after AUTO_LOCK_MS without activity (broker.ts autoLock,
+// which tells the connected pages). Both alarm chains end in a logged catch like the two above; an auto-lock that throws
+// is logged as an error, since the key then stays in memory until an auto-lock succeeds.
 try {
   chrome.alarms?.create("cairn-flush", { periodInMinutes: 1 });
   chrome.alarms?.create("cairn-autolock", { periodInMinutes: 1 });
   chrome.alarms?.onAlarm.addListener((a: any) => {
     if (a.name === "cairn-flush") ready.then(() => wallet.flushPending().catch(() => { /* offline; retry on next alarm */ }), initFailed("flush alarm"));
-    if (a.name === "cairn-autolock") ready.then(async () => {
-      const wasUnlocked = (await wallet.status()).unlocked;
-      await wallet.autoLock(AUTO_LOCK_MS);
-      if (wasUnlocked && !(await wallet.status()).unlocked) { await emitConnected("accountsChanged", []); await emitConnected("disconnect", { reason: "idle-lock" }); } // idle-lock → tell pages
-    }, initFailed("auto-lock alarm")).catch((e) => console.error("[background] auto-lock failed:", e));
+    if (a.name === "cairn-autolock") ready.then(() => broker.autoLock(), initFailed("auto-lock alarm")).catch((e) => console.error("[background] auto-lock failed:", e));
   });
 } catch { /* alarms permission unavailable; startup flush still runs */ }

@@ -1,7 +1,7 @@
 // A request the window could not paint, which comes back to the head of the queue after another request's paint, is
 // disabled and shown as one the wallet could not show again: the other request's card, labels and live buttons never
 // stand for it. The REAL src/popup/approve.ts on helpers/approve-dom.mjs, its queue served directly, in the production
-// order of a reservation fill (background.ts requeueFront): the fill is approved and leaves the queue while its
+// order of a reservation fill (worker/broker.ts requeueFront): the fill is approved and leaves the queue while its
 // preflight runs, the request behind it (an attest whose proposalId the window cannot read; the background refuses it
 // before the queue, test/request-shape-fuzz.test.mjs, so this is the window's own second line) is at the head and is
 // shown as unpaintable, the fill comes back at the front for its confirm step and is answered "Sign anyway".

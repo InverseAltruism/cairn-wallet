@@ -2,7 +2,7 @@
 // raise the window, and each raise re-arms the request on screen (both buttons off for 700 ms): a page repeating a fill
 // of a held target every 300 ms kept Approve and Reject off for as long as it ran and pulled the window forward three
 // times a second, and a second origin holding its own target jammed another site's painted request the same way.
-// A refusal now raises the window at most once per 5 s, whichever site sends it (background.ts REFUSED_RAISE_GAP_MS).
+// A refusal now raises the window at most once per 5 s, whichever site sends it (worker/broker.ts REFUSED_RAISE_GAP_MS).
 // The REAL background worker and the REAL approve.ts on helpers/approve-dom.mjs, wired as in
 // test/approve-raise-rearm.test.mjs (this file reuses its harness).
 //   RED-FIRST (src/ at v0.3.2, or REFUSED_RAISE_GAP_MS set to 0): sections 1 and 2 fail: 13 or more raises in 4.2 s and

@@ -1,4 +1,4 @@
-// A page's payment through the real background from the fork height (src/background.ts pageResult): the fee the wallet
+// A page's payment through the real background from the fork height (src/worker/broker.ts pageResult): the fee the wallet
 // signed, with change of 5,000 added to it, stays off what the page receives, while the history row records it.
 // RED-FIRST: the delete of `fee` in pageResult removed.
 // routes the second host itself

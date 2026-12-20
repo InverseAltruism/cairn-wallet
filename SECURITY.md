@@ -655,7 +655,7 @@ accounts, the silent path falls through to a fresh approval prompt rather than d
 unconsented address. **Every signing / fund-moving action (signinWithCsd, send, fillOffer,
 propose, attest, sealClaim, revealClaim) ALWAYS opens the clear-signing approval window, every time,
 regardless of connection state.** Being connected never pre-approves a signature (enforced by
-the fast-path guard in `background.ts` + the positive whitelist in `resolvePending`; proven by
+the fast-path guard in `src/worker/broker.ts` + the positive whitelist in `resolvePending`; proven by
 `test/extension-boundary.ts` and the source-scan tripwires in `test/pentest.ts` §15). A sign-in request whose
 parameters the wallet would refuse at signing (a nonce that is not 8 or more letters and digits, a domain or URI of
 another site, an over-long or multi-line field) is answered `BAD_REQUEST` before it is queued, so no window asks the

@@ -24,7 +24,7 @@ ok("await ready still sendResponse on init reject",
   /await ready/.test(bg) && /WALLET_UNAVAILABLE/.test(bg) && /failed to initialize/.test(bg));
 ok("openApprovalWindow is single-flight latched", /openingApproval/.test(bg) && /if \(openingApproval\) return openingApproval/.test(bg));
 ok("confirmName is popup-bridged and READ_ONLY", /\bconfirmName: \(c: PopupContext, name/.test(src("src/popup-methods.ts"))
-  && POPUP_READS.has("confirmName") && /\bREAD_ONLY_METHODS = POPUP_READS;/.test(bg));
+  && POPUP_READS.has("confirmName") && /\bREAD_ONLY_METHODS = POPUP_READS;/.test(src("src/worker/broker.ts")));
 
 const popup = scriptSource("popup.ts");
 ok("popup has no Wallet value import", !/import\s*\{[^}]*\bWallet\b/.test(popup));

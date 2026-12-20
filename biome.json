@@ -14,7 +14,7 @@
   },
   "overrides": [
     {
-      "includes": ["src/core/**", "!src/core/storage.ts"],
+      "includes": ["src/core/**", "!src/core/storage.ts", "src/worker/**"],
       "linter": {
         "rules": {
           "style": {
@@ -22,15 +22,15 @@
               "level": "error",
               "options": {
                 "deniedGlobals": {
-                  "chrome": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "indexedDB": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "localStorage": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "sessionStorage": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "document": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "window": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "navigator": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "globalThis": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
-                  "self": "src/core runs in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)"
+                  "chrome": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "indexedDB": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "localStorage": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "sessionStorage": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "document": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "window": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "navigator": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "globalThis": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)",
+                  "self": "src/core and src/worker run in any shell: a host interface comes in by constructor (W-COMMON-core-seam point 3)"
                 }
               }
             }

@@ -21,7 +21,7 @@
 // Mutations (each red): MUTATE_MAX_AWAY -> 1; MUTATE_APPROVE_AWAY (no line, Approve as before) -> 2; MUTATE_AWAY_BEFORE_H
 // (`e.now` not asked) -> none here (the unit test test/unspendable-key.test.mjs holds it); MUTATE_UPGRADED_EARLY -> 3;
 // MUTATE_NAME_SHORT -> 4; MUTATE_NAME_UNWORDED -> 4;
-// MUTATE_ASKED_DROPPED (background.ts: the window's outcome without askedFee) -> 6; MUTATE_NAME_NO_DETAILS -> 6;
+// MUTATE_ASKED_DROPPED (worker/broker.ts: the window's outcome without askedFee) -> 6; MUTATE_NAME_NO_DETAILS -> 6;
 // MUTATE_PW_KEPT -> 7; MUTATE_FLOOR_REVIEW (no floor check at Review) -> 8; MUTATE_MERGE_AWAY -> 9; the worker's keysElsewhere entry routed to accountMarks -> 1, 2.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each screen in each theme.

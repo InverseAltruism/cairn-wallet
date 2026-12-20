@@ -1,5 +1,5 @@
 // biome.json enables exactly four rules everywhere: unused imports, focused tests, ts-ignore directives and empty blocks
-// are errors, so `npm run lint` fails on them. Every other rule and the formatter are off; src/core alone has a fifth
+// are errors, so `npm run lint` fails on them. Every other rule and the formatter are off; src/core and src/worker have a fifth
 // (test/core-host-globals.test.mjs). Runs the real Biome binary on a throwaway git sandbox holding one
 // violation of each rule plus code that the recommended preset would flag.
 // Run: npx tsx test/lint-config.test.mjs   (offline)

@@ -1,4 +1,4 @@
-// A page's send is held to the fee the approval window showed, through the real worker (background.ts resolvePending,
+// A page's send is held to the fee the approval window showed, through the real worker (worker/broker.ts resolvePending,
 // shownFeeFor): to one address (Wallet.send) and to two (Wallet.sendMany). The coins change after the window's paint so
 // that the fee, with change too small to keep added, rises: nothing is signed, the request stays queued for the window
 // with the fee it would pay (FEE_CHANGED); the window's next Approve, carrying that fee, signs it.

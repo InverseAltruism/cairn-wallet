@@ -74,7 +74,7 @@ const importers = srcFiles.filter((f) => /from\s+["'][^"']*\bmarket(\.js|\.ts)?[
 check(`market.ts is imported only by ${ALLOWED.join(" and ")}, of ${srcFiles.length} files under src/ (${importers.join(", ")})`, srcFiles.length > 50 && importers.join() === ALLOWED.join());
 const wallet = read("src/core/wallet.ts");
 check("wallet.ts uses it only in its csdMarket read", (wallet.match(/\bcsdMarket\b/g) || []).length === 3 && wallet.includes("  csdMarket() { return csdMarket(this.api); }"));
-const bg = read("src/background.ts");
+const bg = read("src/worker/broker.ts");
 const dapp = /const DAPP_METHODS = new Set\(\[([^\]]*)\]\)/.exec(bg)?.[1] ?? "";
 check("csdMarket is not a dApp method", dapp.length > 0 && !dapp.includes('"csdMarket"'));
 check("csdMarket is a read-only popup method (it does not extend the idle lock)", POPUP_READS.has("csdMarket") && /\bREAD_ONLY_METHODS = POPUP_READS;/.test(bg) && /\bcsdMarket: \(c: PopupContext\) => c\.w\.csdMarket\(\)/.test(readFileSync(new URL("../src/popup-methods.ts", import.meta.url), "utf8")));

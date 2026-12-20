@@ -158,7 +158,7 @@ async function main() {
     check("adding an account re-seals with a FRESH IV (same key, new nonce)", iv1 !== iv2);
 
     console.log("\n== dApp boundary: privileged methods are NOT reachable from a site ==");
-    const bg = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+    const bg = readFileSync(new URL("../src/worker/broker.ts", import.meta.url), "utf8");
     const dappBranch = bg.slice(bg.indexOf("async function resolvePending"), bg.indexOf("queueDappRequest"));
     // send IS an approval-gated dApp method now (so wallet.send/sendMany may appear), but
     // key export, account management, reset, import, and settings must NEVER be reachable.

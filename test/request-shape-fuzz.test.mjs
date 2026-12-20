@@ -1,6 +1,6 @@
 // The approval window paints every request a page can queue. A page's params are JSON, and a field the window reads as
 // text or as a number can be an object whose `toString` is not a function (Number() and String() throw on it) or a
-// list (read as its elements' text). Every request that passes the checks background.ts runs before the queue
+// list (read as its elements' text). Every request that passes the checks worker/broker.ts runs before the queue
 // (src/core/prequeue.ts, the function it calls) is painted here without a throw, for every method on its allowlist.
 //   1. A grid: each method's honest params with each field, each output field, the params themselves and pairs of
 //      fields set to odd JSON values, plus cairnx:v1 records: shapes under a fixed payloadHash (the raw card) and, each
@@ -49,7 +49,7 @@ const WINDOW_SAMPLE = 400;
 const RECORD_SAMPLE = 100;
 
 // The methods the background lets a page call, read from its allowlist so a new method cannot skip this file.
-const bgSrc = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+const bgSrc = readFileSync(new URL("../src/worker/broker.ts", import.meta.url), "utf8");
 const allow = JSON.parse(`[${bgSrc.match(/const DAPP_METHODS = new Set\(\[([^\]]*)\]\)/)?.[1] ?? ""}]`);
 const BASE = {
   connect: {}, getAddress: {}, getPermissions: {}, requestPermissions: {}, revokePermissions: {},
@@ -61,7 +61,7 @@ const BASE = {
   sealClaim: { claim: "c", domain: "csd:sealed", fee: 25e6 },
   revealClaim: ID,
 };
-check(`the allowlist read from background.ts has a base shape here for each of its ${allow.length} methods`, allow.length === 12 && allow.every((m) => m in BASE));
+check(`the allowlist read from the broker has a base shape here for each of its ${allow.length} methods`, allow.length === 12 && allow.every((m) => m in BASE));
 const METHODS = Object.keys(BASE);
 
 // The shapes docs/PROVIDER.md documents, each method's at least once (optional fields present and absent).

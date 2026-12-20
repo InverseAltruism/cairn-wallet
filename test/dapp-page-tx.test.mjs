@@ -1,7 +1,7 @@
 // No method a page can call signs a transaction the page supplies. The real background worker through its onMessage
 // listener with a mock chrome; the signer is the real Wallet behind it on a fetch stub that serves one coin and records
 // every submitted transaction.
-//   (1) the page's methods are exactly the ones listed below (background.ts DAPP_METHODS), each with what it signs: a
+//   (1) the page's methods are exactly the ones listed below (worker/broker.ts DAPP_METHODS), each with what it signs: a
 //       method added to the allowlist fails here until it is listed with its case.
 //   (2) each method that signs a transaction from the page's fields (send, its many-output form, propose, attest,
 //       sealClaim), asked with a whole transaction, a locktime, inputs, a change address and a sighash among its params
@@ -40,7 +40,7 @@ const SIGNS = {
   propose: "its own transaction", attest: "its own transaction", send: "its own transaction", sealClaim: "its own transaction",
   revealClaim: "its own transaction, from its sealed record", fillOffer: "its own transaction, from the offer's terms",
 };
-const bgSrc = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+const bgSrc = readFileSync(new URL("../src/worker/broker.ts", import.meta.url), "utf8");
 const allow = JSON.parse(`[${bgSrc.match(/const DAPP_METHODS = new Set\(\[([^\]]*)\]\)/)?.[1] ?? ""}]`);
 check(`(1) the page's methods are the listed ones (${allow.join(", ")})`, allow.length === Object.keys(SIGNS).length && allow.every((m) => Object.hasOwn(SIGNS, m)));
 

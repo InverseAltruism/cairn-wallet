@@ -80,7 +80,7 @@ console.log("A2: concurrent double-remove cannot splice a stale index (fresh-eye
 
 console.log("A2: removeAccount stays off the dApp surface:");
 {
-  const src = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
+  const src = readFileSync(new URL("../src/worker/broker.ts", import.meta.url), "utf8");
   const dappList = src.match(/const DAPP_METHODS = new Set\(\[([^\]]*)\]\)/)?.[1] ?? "";
   check("DAPP_METHODS does not contain removeAccount", !/removeAccount/.test(dappList));
 }
