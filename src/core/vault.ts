@@ -352,8 +352,9 @@ export class AccountVault {
   // seal (password check included) and the store write have succeeded, so a refused password or a failed write leaves
   // the wallet exactly as it was. `phrase`: the words, and whether they were made here: an upgrade asks
   // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). That note is
-  // in the second document, written before the vault; a write of it that fails is warned of and the wallet is made all
-  // the same: memory keeps the note, and a change before the lock writes it (the copies are behind).
+  // in the second document, written before the vault; for a restore of 12 words, whose account is the vault's own, a
+  // write of it that fails is warned of and the wallet is made all the same: the copy after a refusing one still takes
+  // the note, memory keeps it, and the next change writes the copies behind.
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
     const d = phrase && digestOf(phrase.words);
     const keys: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
