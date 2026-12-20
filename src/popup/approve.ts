@@ -861,15 +861,38 @@ $("btn-unlock").addEventListener("click", async () => {
   const pw = $("unlock-pw") as HTMLInputElement;
   try { await call("unlock", pw.value); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } finally { pw.value = ""; } // MUTATE_PW_KEPT
 });
-$("btn-approve").addEventListener("click", () => { if (!($("btn-approve") as HTMLButtonElement).disabled) resolve(true); });
+// The painted request arms again (armButtons: both buttons off for the floor) whenever the window may have come back
+// under a click aimed at something else: the wallet's own raise, the document shown again, and the window resized or
+// moved, which any other extension can do with no permission through the browser's windows API. A request still being painted
+// arms when its paint ends. A focus the user gives a window that has not moved re-arms nothing, so their click lands at once.
+function rearmPainted(): void {
+  if (current && renderedId === current.id && armedPaintGen === paintGen) armButtons();
+}
+// The window's place and size at the last look, read on a short timer and again in Approve's click handler, so a move
+// between two looks re-arms before that click is taken.
+const PLACE_LOOK_MS = 100;
+const placeNow = (): string => `${window.screenX},${window.screenY},${window.outerWidth},${window.outerHeight}`;
+let placeSeen = placeNow();
+function placeMoved(): boolean {
+  const now = placeNow();
+  if (now === placeSeen) return false;
+  placeSeen = now;
+  return true;
+}
+setInterval(() => { if (placeMoved()) rearmPainted(); }, PLACE_LOOK_MS);
+window.addEventListener("resize", () => { placeMoved(); rearmPainted(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") rearmPainted(); });
+$("btn-approve").addEventListener("click", () => {
+  if (placeMoved()) rearmPainted();   // turns Approve off, so the check below drops this click
+  if (!($("btn-approve") as HTMLButtonElement).disabled) resolve(true);
+});
 $("btn-reject").addEventListener("click", () => { if (!($("btn-reject") as HTMLButtonElement).disabled) resolve(false); });
 // The background raises this window only after this answer (background.ts focusApprovalWindow), so the painted request
-// re-arms before the raise can put Approve under a click meant for another window. A request still being painted arms
-// when its paint ends. A focus the user gives the window is not a raise and re-arms nothing. Only the extension's own
-// tabless contexts are heard; a content script's sender carries its tab.
+// re-arms before the raise can put Approve under a click meant for another window. Only the extension's own tabless
+// contexts are heard; a content script's sender carries its tab.
 chrome.runtime.onMessage.addListener((m: any, sender: any, reply: (v: unknown) => void) => {
   if (m?.kind !== APPROVE_REARM || sender?.id !== chrome.runtime.id || sender?.tab) return;
-  if (current && renderedId === current.id && armedPaintGen === paintGen) armButtons();
+  rearmPainted();
   reply({ ok: true });
 });
 // Follow a theme chosen in the popup's Settings while this window is open (theme.js, loaded by approve.html).

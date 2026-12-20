@@ -607,8 +607,14 @@ double click cannot approve a request the user has not seen. The same floor foll
 request queued while the window is open, a refused second fill of an offer, the toolbar popup's Review): the worker
 asks the window to re-arm and raises it once the window has answered, so a site cannot have the user double-click on
 its page, raise the window with the first click and land the second on Approve. A window that has not answered within
-250 ms (a hung page) is raised anyway. A focus the user gives the window re-arms nothing, so their own click lands at
-once (test/approve-raise-rearm.test.mjs, test/approve-raise-chrome.test.mjs). A refused second fill raises the window
+250 ms (a hung page) is raised anyway. The floor also follows a window that comes back by other means: shown again
+after it was hidden or minimised, resized, or moved (the window looks at its place and size every 100 ms and again when
+Approve is clicked). Another extension can do each of these with no permission at all, and a click right after signs
+nothing (test/approve-raise-rearm.test.mjs, test/approve-return-chrome.test.mjs). A focus the user gives a window that
+has not moved re-arms nothing, so their own click lands at once (test/approve-raise-rearm.test.mjs,
+test/approve-raise-chrome.test.mjs). The floor does not follow a window that another window covered and then uncovered
+without moving it: a site's own popup window opened over the approval window and closed between the two clicks of a
+double click leaves Approve live, and the second click is taken. A refused second fill raises the window
 at most once per 5 seconds, whichever site sends it, so a page that repeats one cannot keep Approve and Reject off or
 keep pulling the window forward; what remains is one raise and its 700 ms floor per 5 seconds while it repeats
 (test/approve-raise-refused-bound.test.mjs).

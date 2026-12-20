@@ -76,7 +76,7 @@ export function installFakeDom({ autoCreate = false } = {}) {
   class Unobserved { observe() { /* never fires */ } disconnect() { /* nothing to stop */ } }
   globalThis.MutationObserver = Unobserved;
   globalThis.ResizeObserver = Unobserved;
-  globalThis.window = { close: () => undefined };
+  globalThis.window = { close: () => undefined, addEventListener: () => undefined };
   globalThis.matchMedia = () => ({ matches: true });
   // no tokens: motion reads none (tokenMs is null), so no tween or delay runs
   globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
