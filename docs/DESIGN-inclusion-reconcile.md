@@ -6,12 +6,14 @@ account of the markers is in `SECURITY.md`, "What the wallet trusts the RPC for"
 
 ## What it settles
 
-Every open history row is settled from chain state, not the clock. An open row is a merge not yet confirmed or a
+Every open history row is settled from chain state, not the clock. An open row is a merge not yet confirmed, a
+payment whose submit was answered and that is not yet seen mined (its row keeps its inputs from that answer on), or a
 `maybe: true` row (a submit whose outcome was ambiguous). The reconcile submits nothing and writes only its own
 bookkeeping fields on the row.
 
 - Included: the txid is in the caller's utxo set, the node reports it mined, or it is in the mined utxo set. The row
-  drops `maybe`, `stuck` and `gone`; a merge also latches `confirmed`, because the next step spends its output. A
+  drops `maybe`, `stuck` and `gone`; a merge also latches `confirmed`, because the next step spends its output, and a
+  payment latches it too, which closes the row. A
   `maybe` row is included only on the main host's word: a utxo set or a "mined" from the second host leaves it open,
   unless the light client proves the txid in the verified block at the height that host names
   (test/history-host-marks.test.mjs).
@@ -27,7 +29,12 @@ bookkeeping fields on the row.
   the tip at which a host last reported the row included and the wallet could not prove it (stored on the row, so a
   refresh that reads nothing new or a failed read keeps it; test/history-host-marks.test.mjs section 4). `subTip` is the tip at the
   row's first reconcile, not at submit: a popup send is first reconciled at the popup's balance refresh after the
-  send, a dApp send when the popup next opens.
+  send, a dApp send when the popup next opens. An answered payment gets the same notice, and shows it in Activity: one
+  the servers accepted and later dropped is otherwise a plain "Sent" (test/inclusion-chain.test.mjs (9)).
+
+An answered payment's status is read only from `INCLUSION_NOTICE_BLOCKS` past its `subTip`: before that a reading
+could raise nothing. Its change in the caller's coin set settles a mined one with no status read; a payment with no
+change costs one status read at the tenth block.
 
 ## Cost per refresh
 

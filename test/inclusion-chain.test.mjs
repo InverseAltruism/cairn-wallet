@@ -11,7 +11,10 @@
 //   gone on one reading, and (6a)-(6c) fail; drop the two-tip rule and (6e) fails at its first tip; treat
 //   an unknown that could not look (no `definite`) as "not mined" and (6h) fails; let a read that could
 //   not look clear gone and (6i) fails; read a cut (`truncated`) mined list as complete and (6t) fails.
-//   PAIRED HONEST PATH: (5) a mined txid clears the row; (6e) an input spent by a different mined tx,
+//   RED-FIRST (answered payment): MUTATE_PAYMENT_INPUTS (no inputs on an answered send's row) or
+//   MUTATE_ANSWERED_NOTICE (inclusionMark null for every answered row) and (9) fails; MUTATE_PAYMENT_YOUNG (read it
+//   from its first tip) and (9)'s read counts fail.
+//   PAIRED HONEST PATH: (9) an answered payment mined in the window shows no notice; (5) a mined txid clears the row; (6e) an input spent by a different mined tx,
 //   with our txid unknown at two tips, shows gone. Calls use the popup's shape: pendingMerge(<the utxos the
 //   balance fetch got>, via, <the host that answered it>), the main host here.
 // Run: node --import tsx test/inclusion-chain.test.mjs   (offline)
@@ -376,6 +379,59 @@ try {
     await seed(ids.map((txid) => ({ txid, ts: Date.now(), type: "send", to: TO, amount: 1e8, fee: FEE, maybe: true })));
     await refresh();
     check("(8) ten open rows cost at most 8 status reads in one refresh", chain.statusReads === 8);
+  }
+
+  // ── (9) an answered payment the servers later dropped gets the notice; one mined in the window does not ───
+  {
+    const coins = [mkCoin(501e8), mkCoin(502e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    check("(9) setup: the payment was answered", r.ok === true && (await row(r.txid)).maybe === undefined);
+    chain.pending(r.inputs);
+    await refresh();
+    for (const o of r.inputs) chain.held.delete(o);       // dropped from every pool: its inputs unspent again
+    chain.status.set(r.txid, { state: "unknown", definite: true });
+    await at(chain, 1_009, refresh);
+    check("(9) nine blocks past submit: no notice yet", inclusionMark(await row(r.txid)) === null);
+    await at(chain, 1_010, refresh);
+    const e = await row(r.txid);
+    check(`(9) ten blocks past submit, not mined, its inputs unspent: the notice (stuck ${e.stuck}, gone ${e.gone})`, e.stuck === true && !e.gone && inclusionMark(e) === "stuck");
+    check("(9) ...and nothing was sent again", chain.submits === 1);
+  }
+  {
+    // paired: mined within the window, with change: settled by the coin set, no status read
+    const coins = [mkCoin(511e8), mkCoin(512e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 1e8, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_003;
+    chain.mine(r.txid, r.inputs, [1e8, 512e8 - 1e8 - FEE]);
+    await refresh();
+    await at(chain, 1_012, refresh);
+    const e = await row(r.txid);
+    check(`(9) paired: a payment mined in the window shows no notice (stuck ${e.stuck}, confirmed ${e.confirmed})`, !e.stuck && e.confirmed === true && inclusionMark(e) === null);
+    check(`(9) paired: ...and cost no status read (${chain.statusReads})`, chain.statusReads === 0);
+  }
+  {
+    // paired: a change-less payment mined in the window: one status read at the tenth block settles it
+    const coins = [mkCoin(521e8)];
+    const chain = mkChain(coins);
+    chain.submit = "ok";
+    const { w, row, refresh } = await mkWallet(chain);
+    const r = await w.send(TO, 521e8 - FEE, FEE);
+    chain.pending(r.inputs);
+    await refresh();
+    chain.tip = 1_002;
+    chain.mine(r.txid, r.inputs, []);
+    for (let t = 1_003; t <= 1_012; t++) await at(chain, t, refresh);
+    const e = await row(r.txid);
+    check(`(9) paired: a change-less payment mined in the window shows no notice (stuck ${e.stuck}, confirmed ${e.confirmed})`, !e.stuck && e.confirmed === true && inclusionMark(e) === null);
+    check(`(9) paired: ...after one status read (${chain.statusReads})`, chain.statusReads === 1);
   }
 } finally { globalThis.fetch = origFetch; }
 

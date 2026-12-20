@@ -40,7 +40,10 @@ const isMergeCandidate = (x: any): boolean => x?.type === "consolidate" && !x.co
 // A row pendingMerge still evaluates; `gone` stays here so a later reading can undo it.
 // Neither maybe, noticed nor gone: the row another default's word may settle.
 const isPlainRow = (x: any): boolean => !x.maybe && !x.stuck && !x.gone;
-const isOpenRow = (x: any): boolean => !!x && (x.maybe || x.recheck || isMergeCandidate(x) || x.gone || x.goneTip !== undefined);
+// A payment whose submit was answered, not yet seen mined: it keeps its inputs from that answer on (maybeRecord), so
+// rows recorded before that are not reopened.
+const isPaymentCandidate = (x: any): boolean => x?.type === "send" && !x.confirmed && Array.isArray(x.inputs) && x.inputs.length > 0;
+const isOpenRow = (x: any): boolean => !!x && (x.maybe || x.recheck || isMergeCandidate(x) || isPaymentCandidate(x) || x.gone || x.goneTip !== undefined);
 
 // The wallet state a record store reads when it acts: whether the wallet is unlocked (a write waits for an
 // unlock), whether reset() wiped it (nothing of the old wallet may land again), the active account and the node RPC.
@@ -196,7 +199,7 @@ export class TxHistory {
       await this.recordTx(k, { txid, ts: Date.now(), ...meta, ...inputs, maybe: true });
       if (later) void later.then((f) => (f === "mainHolds" ? this.clearMaybe(k, txid, false) : undefined));
     }
-    else if (r && r.ok && r.txid) await this.recordTx(k, { txid: r.txid, ts: Date.now(), ...meta, ...(meta.type === "consolidate" ? inputs : {}) });
+    else if (r && r.ok && r.txid) await this.recordTx(k, { txid: r.txid, ts: Date.now(), ...meta, ...(meta.type === "consolidate" || meta.type === "send" ? inputs : {}) }); // MUTATE_PAYMENT_INPUTS
     // Ambiguous outcome (0.2.56, review F1): the tx MAY be in the mempool; a timeout / gateway
     // 5xx / unreadable answer AFTER signing. Record it maybe:true under the LOCALLY computed txid
     // so the failure copy's "check history before resending" is actionable: this entry is what
@@ -451,7 +454,7 @@ export class TxHistory {
         const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
         if (verdict === "included") {
           delete e.maybe; delete e.recheck; delete e.stuck; delete e.stuckFrom; delete e.gone; delete e.goneTip; delete e.claimTip;
-          if (e.type === "consolidate") e.confirmed = true;
+          if (e.type === "consolidate" || e.type === "send") e.confirmed = true;
           delete other[id];
           dirty = true;
           continue;
@@ -536,7 +539,14 @@ export class TxHistory {
     };
     // A notice resting on another default's clock is read again at the main host's next reading, whatever the clock. The
     // rows read longest ago come first, so that no row waits behind eight that never settle.
-    const due = open.filter((x) => (byMain && x.stuckFrom === "default") || (!(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL)))
+    // An answered payment is read only from INCLUSION_NOTICE_BLOCKS past its first tip: before that a reading could
+    // raise nothing, and its change in the coin set settles a mined one with no read.
+    const subOf = (x: any): number => {
+      const s = Number(x.subTip) || 0;
+      return Math.max(byMain && s > t ? 0 : s, Number(other[String(x.txid).toLowerCase()]?.sub) || 0);
+    };
+    const young = (x: any): boolean => isPaymentCandidate(x) && isPlainRow(x) && !x.recheck && !(subOf(x) > 0 && t - subOf(x) >= INCLUSION_NOTICE_BLOCKS); // MUTATE_PAYMENT_YOUNG
+    const due = open.filter((x) => !young(x) && ((byMain && x.stuckFrom === "default") || (!(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL))))
       .sort((a, b) => chkOf(a) - chkOf(b)).slice(0, INCLUSION_READS_MAX); // MUTATE_READ_IN_TURN
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));
     due.forEach((x, i) => { const st = got[i]; if (st) states.set(String(x.txid).toLowerCase(), st); });
