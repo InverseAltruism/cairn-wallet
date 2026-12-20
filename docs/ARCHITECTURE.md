@@ -209,7 +209,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   names, `strictstore.ts` `keys`, IndexedDB's `getAllKeys`; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
   brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
-  made here (a wallet that made its own and was not upgraded), else from new words as "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  made here (a wallet that made its own and was not upgraded), else from new words, the wallet made of them as
+  "Create" makes one (`bornOf`: their new-form address number 0 open, their first account with an old key off the
+  list; test/earlier-copy.test.mjs (3)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
   holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the

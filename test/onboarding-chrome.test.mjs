@@ -13,7 +13,8 @@
 //       general sentence beside the names for a key imported after the upgrade, which the copy does not name, and the
 //       search for its words starts. A copy written before any upgrade (no confirmed words, no account named): what it
 //       cannot bring back is said in general, and the search of the words it held starts, also where the earlier wallet's
-//       search had finished: both of its used accounts come back. Honest: a profile with no such copy shows no line.
+//       search had finished: both of its used accounts come back, and the new words' own account, open, has a new key
+//       from the start as after "Create". Honest: a profile with no such copy shows no line.
 //   (6) after "Create": the sentence on a post-quantum key from the start, the key's own note and its new private key
 //       (96 characters, @, the address), the tick box for the words, and who asks
 //       for words; [Continue] takes the words and the key off the page. (4) also: an imported key leaves its fields.
@@ -21,7 +22,7 @@
 // Mutations (each red): MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
 // searchState -> 1; MUTATE_NONE_UNFINISHED (an unfinished search that found nothing says none was used) -> 2;
 // MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; MUTATE_NO_UNFINISHED (no search without confirmed
-// words) -> 5; vault.ts MUTATE_EARLIER_SEARCHED -> 5; MUTATE_CANNOT_WITH_NAMES (the general sentence only without names) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
+// words) -> 5; vault.ts MUTATE_EARLIER_SEARCHED -> 5; MUTATE_EARLIER_NEW_OLD -> 5; MUTATE_CANNOT_WITH_NAMES (the general sentence only without names) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
 // words and key) -> 6; MUTATE_UNLOCK_KEPT (the password left in the field) -> 7.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 // routes the second host itself
@@ -204,8 +205,9 @@ try {
     const found = await lineUntil(page, onboardLine("FOUND_MANY", { n: 2 }));
     await page.click("#btn-found-done");
     await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
-    const listed = (await via("status")).accounts.map((a) => a.addr.toLowerCase());
+    const st = await via("status"), listed = st.accounts.map((a) => a.addr.toLowerCase()), open = st.accounts.find((a) => a.addr === st.addr);
     check(`(5) its search had finished: the words it held are searched again and both used accounts are back (${found}; ${listed.length} listed)`, found === onboardLine("FOUND_MANY", { n: 2 }) && listed.includes(num(0)) && listed.includes(num(1)));
+    check(`(5) the new words make the wallet as "Create" does: the open account has a new key from the start (${JSON.stringify(open?.holds)}), and the main screen shows it`, open?.holds?.old === null && listed.length === 3 && (await textOf(page, "acct-select")).includes(open.label));
     await ctx.close();
   }
   // (6)

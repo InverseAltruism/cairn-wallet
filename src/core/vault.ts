@@ -400,17 +400,23 @@ export class AccountVault {
    *  user has not seen yet; one typed in is made all the same, with a warning, as a restore of 12 (storeFresh "note"):
    *  the user holds the words that make its account again. */
   private async bornFresh(password: string, words: string, made: boolean): Promise<{ addr: string; secret: string }> {
+    const { first, born, keys } = this.bornOf(words, made);
+    await this.storeFresh(password, { ...none, mnemonic: words, nextIndex: 1, accts: [first, born], open: born.addr, keys }, made ? "answering" : "note"); // MUTATE_CREATE_OLD
+    return { addr: born.addr, secret: keys.secrets[born.addr]![0]! };
+  }
+  /** The first accounts of a wallet of 24 words as it is born (bornFresh): number 0 with an old key, and the new-form
+   *  address number 0 with its secret, in a second document of its own. */
+  private bornOf(words: string, made: boolean): { first: OwnAcct; born: Acct; keys: WalletKeys } {
     const d = digestOf(words), first = this.hdAcct(words, 0, "Account 1"), seed = seedOf(words);
-    let born: { addr: string; secret: string };
-    try { born = newAccountOf(seed, 0); } finally { seed.fill(0); }
-    const a: Acct = { addr: born.addr, label: "Account 1", privkey: null }, k = born.addr;
+    let zero: { addr: string; secret: string };
+    try { zero = newAccountOf(seed, 0); } finally { seed.fill(0); }
+    const born: Acct = { addr: zero.addr, label: "Account 1", privkey: null }, k = zero.addr;
     const keys: WalletKeys = {
       ...emptyKeys(), phrases: { [d]: { words, made, at: Date.now(), mark: "unchecked", next: 1 } },
-      secrets: { [k]: [born.secret] }, accounts: { [k]: { label: a.label, source: { phrase: d, index: 0 } } },
+      secrets: { [k]: [zero.secret] }, accounts: { [k]: { label: born.label, source: { phrase: d, index: 0 } } },
       ...(made ? { hidden: { [first.addr.toLowerCase()]: true } } : { search: { [d]: false } }),
     };
-    await this.storeFresh(password, { ...none, mnemonic: words, nextIndex: 1, accts: [first, a], open: k, keys }, made ? "answering" : "note"); // MUTATE_CREATE_OLD
-    return born;
+    return { first, born, keys };
   }
   /** Restore a wallet from its words: one of 24 as Create makes it (bornFresh), one of 12 with its first account by
    *  number. The restore's search (restore.ts) finds the other accounts. */
@@ -449,7 +455,7 @@ export class AccountVault {
   async earlierCopies(): Promise<number> { return (await this.copies.earlier(this.vaultIdNow)).length; }
   /** Makes the wallet again from the forced copy of an earlier wallet whose vault is gone: the first copy `password` opens,
    *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from the words it made
-   *  itself, else from new words as "Create" does; beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
+   *  itself, else from new words made as "Create" makes a wallet (bornOf); beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
    *  keys, its accounts with a new key only, those its words upgraded, and the accounts of its older words with their old
    *  keys. The words' first account is left off the list unless the copy names it. The copy itself is left as it is. */
   async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack }> {
@@ -464,7 +470,10 @@ export class AccountVault {
     }
     await this.authGuardRecord(doc !== null);
     if (!doc) throw new Error("bad password");
-    const brought = broughtBack(doc), words = brought.words ?? newMnemonic(), d = digestOf(words), first = this.hdAcct(words, 0, "Account 1"), f = first.addr.toLowerCase();
+    const brought = broughtBack(doc), words = brought.words ?? newMnemonic(), d = digestOf(words);
+    // New words are made as "Create" makes them: their new-form address number 0 opens, their first old-key account is off the list.
+    const born = brought.words === null ? this.bornOf(words, true) : null; // MUTATE_EARLIER_NEW_OLD
+    const first = born?.first ?? this.hdAcct(words, 0, "Account 1"), f = first.addr.toLowerCase();
     const phrases = d in doc.phrases ? doc.phrases : { ...doc.phrases, [d]: { words, made: true, at: Date.now(), mark: "unchecked" as const, next: 1 } };
     const own: OwnAcct[] = [first];
     for (const a of brought.fromWords) {
@@ -479,9 +488,12 @@ export class AccountVault {
     // A finished search meant that the vault now gone held the accounts of those words; only an old phrase's accounts all
     // carry an origin (words.ts checkedWords), so every other phrase but the wallet's own is looked for again.
     const search = { ...doc.search, ...Object.fromEntries(Object.entries(doc.phrases).filter(([k, p]) => k !== d && p.mark !== "old").map(([k]) => [k, searchMarked(doc!.search[k], false)])) }; // MUTATE_EARLIER_SEARCHED
-    const keys: WalletKeys = { ...doc, phrases, accounts: { ...doc.accounts, ...upgraded }, search, open: null, ...(named ? {} : { hidden: { ...doc.hidden, [f]: true } }) };
+    const keys: WalletKeys = {
+      ...doc, phrases, accounts: { ...doc.accounts, ...upgraded, ...born?.keys.accounts }, secrets: { ...doc.secrets, ...born?.keys.secrets }, search, open: null,
+      ...(named && !born ? {} : { hidden: { ...doc.hidden, [f]: true } }),
+    };
     const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
-    const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: first.addr }, keys);
+    const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: born?.born.addr ?? first.addr }, keys);
     await this.storeFresh(password, openListed(next, this.used), "every");
     return { addr: this.must().addr, brought };
   }
