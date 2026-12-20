@@ -93,7 +93,7 @@ name makes a stale local file self-evident.
    package-lock.json records) and requires all four to be byte-identical to the committed files, and it checks the
    sha256, package and `@noble` pins in `PROVENANCE.json` for every package the rebuild's metafiles show in the
    bundles (for csd-slh, by lockfile path). No csd-sdk checkout is needed. CI runs the same gate in
-   the `test` job of `ci.yml` and the `build` job of `release.yml`.
+   the `test` job of `ci.yml` and the `build` job of `release.yml` (the job that packs the zips, which runs no test).
 4. **Green gate:** `npm run typecheck && npm test` (full suite) must pass; CI must be green on the tag. Before the
    tag is pushed, check that the commit it names is on `master`'s first-parent line (`release.yml` builds whatever
    commit a pushed `v*` tag names); the command prints `on-master` or nothing:

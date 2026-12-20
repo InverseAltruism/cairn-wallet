@@ -977,7 +977,8 @@ post-quantum rules, imported by `src/core/signer.ts` in the background worker al
 approval window), is built and gated the same way; it carries
 `@noble/post-quantum` 0.7.1 and the `@noble` 2.x line, installed nested beside the wallet's `@noble` 1.x, so
 `PROVENANCE.json` pins every package directory it holds by its `package-lock.json` path, version and integrity. The gate is `scripts/check-vendor-fresh.mjs` (`npm run verify:vendor`), run by the
-`test` job in `ci.yml` and the `build` job in `release.yml`, which the release job depends on:
+`test` job in `ci.yml` and the `build` job in `release.yml`, which the release job depends on (that job runs
+only the install, the gate and the packer; the suite runs in a `test` job it needs):
 
 * **Rebuild byte-diff:** both files are rebuilt from the installed packages into a temporary directory and
   must be byte-identical to the committed ones. No csd-sdk checkout is involved, so it runs wherever
