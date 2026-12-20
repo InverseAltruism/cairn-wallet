@@ -173,8 +173,9 @@
   seen its words yet. A restore is made with a warning while one copy took the note, and the next change writes the
   other; a restore of 24 words that no copy takes makes no wallet, as Create.
 - The worker's `status` says, once unlocked, when no copy of what the wallet knows about new keys opens (`keysProblem`:
-  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. Core only: the
-  screen's line comes later.
+  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. The unlocked main
+  screen then says "Some of this wallet's keys could not be read on this device, so accounts may be missing from the
+  list. Your backup still opens them.", with what was not read in its Details.
 - An earlier wallet's copy whose wallet made its own words and was not upgraded brings those words back, and their
   first account, where it brought new words and none of its accounts.
 - The worker's account list marks an account whose old key is its own, made by no words the wallet knows (`own`, for

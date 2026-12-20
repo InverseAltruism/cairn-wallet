@@ -222,7 +222,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
   the words it brought back, or of the first unfinished words (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
   whatever needs both (new words, the removal of an account with a new key); `AccountVault.keysProblem` says which of
-  three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`. A database that gives no
+  three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`; the unlocked main screen
+  says so in one line (`popup-elsewhere.ts` `paintKeysProblem`, test/keys-unread-chrome.test.mjs). A database that gives no
   answer counts as unread after 4 s, so it never keeps
   the wallet shut. A document this release could not read back is refused before a copy is touched. A change that adds to
   the document writes it before the vault, one that takes something out writes it after: a stop in between loses no key,
