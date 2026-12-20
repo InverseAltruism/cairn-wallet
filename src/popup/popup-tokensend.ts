@@ -1,6 +1,6 @@
 // Sending a CairnX token: recipient and amount, the review, the signature.
 import { formatUnits, parseUnits, CAIRNX_PROPOSE_FEE } from "../core/cairnx.js";
-import { nameCheck, fmtCsd, fmtBalance, tokenAmountBothScales, groupedAddr } from "./clearsign.js";
+import { nameCheck, fmtCsd, fmtBalance, tokenAmountBothScales, groupedAddr, sayText, transferSay } from "./clearsign.js";
 import { call } from "./popup-bridge.js";
 import { $, msg, val } from "./popup-dom.js";
 import { beginReview, curAddr, reviewCurrent, reviewState, type ViewBind, bindView, viewCurrent } from "./popup-state.js";
@@ -70,6 +70,7 @@ async function reviewTokenSend(check: NameCheck | null) {
   // integer IS the value that gets signed; rendering it beside the scaled number makes any rescale visible
   // at review time (F12: both scales, never either alone).
   $("tc-amt").textContent = tokenAmountBothScales(base, sheet.decimals, sheet.ticker);
+  $("tc-say").textContent = sayText(transferSay(base, sheet.ticker, to));
   $("tc-fee").textContent = fmtCsd(CAIRNX_FEE);
   // A .csd token send ALWAYS carries the name-service-trust caution (XREPO-1), same as a CSD send.
   const paintWarn = (r: Recipient) => setWarn($("tc-warn") as HTMLElement, composeSendWarning(lookalike, firstTime, nameCheck(r), TOKEN_FLOW.noun, redirectName));

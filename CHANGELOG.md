@@ -18,6 +18,14 @@
   to cairn-substrate.com as Main.", "Renew quay.csd."), built from the fields the wallet signs; the amount, the fee and
   the total follow, then the warnings. The request's kind as the protocol names it, and its ids, hashes, domains and
   epochs, are behind a Details button, closed on every request; a warning is never behind it.
+- At a phone's width (360 to 430 px) every control answers a 44 px tap: buttons are 44 px high, and a smaller pill,
+  icon, tab, link or the sheets' close button keeps its look with a tap area that reaches 44 px. The field for words
+  or a private key (Accounts, the upgrade's page, the restore) spaces its label, field and button and writes its answer
+  at the notes' size; the Accounts sheet's address field likewise. The text under an outcome's Details is no longer
+  under 11 px. The popup's own reviews (a send, a token send, a name's renewal, Merge coins) lead with the approval
+  window's sentence for what Confirm signs over a large figure ("Send 0.5 CSD to 0x313131…3131.", "Merge 3 coins into
+  one."); Merge coins puts what comes back first. A list tab, a picker and the approval window's Details come in with a
+  short motion, still under reduced motion. The approval window's buttons are 44 px and stand where they stood.
 - "Create" makes a post-quantum wallet: its first account, and every "New account", is a new-form address of its 24
   words, whose own new key moves its coins from the upgrade height on with no key record, so it is never offered an
   upgrade and wears the ring and "Post-quantum". The backup screen shows that account's new private key (`96@address`),

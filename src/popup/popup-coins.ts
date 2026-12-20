@@ -7,7 +7,7 @@ import { mergePendingNow, refreshBalance } from "./popup-balance.js";
 import { renderConnectedSites } from "./popup-settings.js";
 import { awayNote, sendFeeNow } from "./popup-send.js";
 import { curAddr } from "./popup-state.js";
-import { ASKED_BUTTON } from "./sentences.js";
+import { ASKED_BUTTON, reviewLine } from "./sentences.js";
 
 // ── coins / consolidate (popup-only; see node.consolidate for the trust posture) ─────────────
 // Settings shows a live coin count; "merge coins…" appears only when a merge would actually help
@@ -50,6 +50,7 @@ export async function openConsolidatePanel(force = false, asked = 0) {
   const note = $("cs-note") as HTMLElement;
   ($("btn-consolidate-confirm") as HTMLButtonElement).disabled = true;
   note.textContent = "";
+  $("cs-say").textContent = "";
   try {
     mergeFee = Math.max(sendFeeNow(), asked);
     const [p, away] = await Promise.all([call("consolidatePreview", mergeFee, true), awayNote(curAddr)]);   // a merge the user asked for (node.ts consolidatePreview)
@@ -60,6 +61,7 @@ export async function openConsolidatePanel(force = false, asked = 0) {
     $("cs-total").textContent = fmtBalance(p.total) + " CSD";
     $("cs-fee").textContent = fmtCsd(mergeFee);
     $("cs-out").textContent = fmtBalance(p.out) + " CSD";
+    $("cs-say").textContent = reviewLine("MERGE", { n: p.merge });
     // Round plan: merging 512 coins into 1 retires 511 per pass, and intermediate outputs get
     // swept into a later pass once confirmed; so ceil((coins-1)/511) covers the whole plan.
     const rounds = Math.ceil((p.coins - 1) / 511);
