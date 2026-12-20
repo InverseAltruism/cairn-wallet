@@ -19,8 +19,10 @@ const COIN = "0.001";
 const COINS = 40;
 // The network's output floor from H (csd-codec MIN_OUTPUT_VALUE, 0.0001 CSD); one base unit under it.
 const UNDER_FLOOR = "0.00009999";
-// A new key's signature area: tag 1, the 32-byte public key, the 7,856-byte SLH-DSA signature.
-const NEW_SIG_HEX = 2 * (1 + 32 + 7856);
+// The signature areas from H (node params SCRIPTSIG_*): the old form, 99 bytes whose first is 64; the new form, tag 1,
+// the 32-byte public key and the 7,856-byte SLH-DSA signature, on an address's first input in a transaction; and on
+// every later input of that address the single byte 2.
+const OLD_SIG_HEX = 2 * 99, NEW_SIG_HEX = 2 * (1 + 32 + 7856);
 
 /** Base units of a decimal CSD text ("0.01", "0.01 CSD", "1,234.5"). */
 export function baseOf(text) {
@@ -46,8 +48,9 @@ async function feeOf(s, tx) {
   }
   return into - tx.outputs.reduce((n, o) => n + Number(o.value), 0);
 }
-const signedNew = (tx) => tx.inputs.every((i) => i.script_sig.length === 2 + NEW_SIG_HEX && i.script_sig.startsWith("0x01"));
-const signedOld = (tx) => tx.inputs.every((i) => i.script_sig.length < 2 + 2 * 100);
+/** Signed by one address's new key: the first input in the new form, every later one the single byte 2. */
+const signedNew = (tx) => tx.inputs.every((i, k) => (k === 0 ? i.script_sig.length === 2 + NEW_SIG_HEX && i.script_sig.startsWith("0x01") : i.script_sig === "0x02"));
+const signedOld = (tx) => tx.inputs.every((i) => i.script_sig.length === 2 + OLD_SIG_HEX && i.script_sig.startsWith("0x40"));
 const coinsOf = async (s, addr) => (await s.node("n1", `/utxos/${lc(addr)}?available=true`))?.utxos ?? [];
 /** The full txid of the Activity row whose txid starts with `prefix`, the rows read before excluded. */
 async function rowOf(s, page, prefix, before) {
@@ -136,7 +139,7 @@ export async function paymentNew(s, t) {
   const out = {};
   out.pay = await reviewAndPay(s, t, page, w.newAcct, w.miner, SMALL, "Account 1 (new key only) to Miner");
   const k = await s.keyAnswer(w.newAcct);
-  t.check("signed by the new key the network names: every input carries the new key's signature", signedNew(out.pay.tx) && plain(k.key?.txid ?? "") === plain(w.records[w.acct1].txid), { key: k.key, sigs: out.pay.tx.inputs.map((i) => (i.script_sig.length - 2) / 2) });
+  t.check("signed by the new key the network names: its first input in the new form, every later one the single byte 2", signedNew(out.pay.tx) && plain(k.key?.txid ?? "") === plain(w.records[w.acct1].txid), { key: k.key, sigs: out.pay.tx.inputs.map((i) => (i.script_sig.length - 2) / 2) });
   // One base unit under the output floor: refused before anything is signed.
   const b0 = await s.nodeBalance(w.newAcct), seen0 = await txidsNow(s, page);
   const under = await s.send(page, w.miner, UNDER_FLOOR);
@@ -381,14 +384,14 @@ export async function mergeUp(s, t) {
   const w = s.world;
   const paid = await fanIn(s, t, w.acct1, COINS, COIN);
   const { page } = await popupOn(s, "a", w.acct1);
-  // From H a new key's input carries 7,889 bytes of signature: the row records what the sheet offers and what the node
-  // does with it.
+  // 40 coins of one address: one full new-form signature and 39 single bytes; the chain says whether the node takes it.
   return { paid: paid.length, merge: await mergeAndMine(s, t, page, w.acct1, `a merge of the coins of Account 1 (upgraded)`, signedNew), shots: await s.shot(page, "merge-up") };
 }
 
 export async function mergeNew(s, t) {
   const w = s.world;
-  const paid = await fanIn(s, t, w.newAcct, 15, COIN);
+  // 13 coins: one more than twelve full new-form signatures would fit in the node's 100,000 bytes.
+  const paid = await fanIn(s, t, w.newAcct, 13, COIN);
   const { page } = await popupOn(s, "n", w.newAcct);
   return { paid: paid.length, merge: await mergeAndMine(s, t, page, w.newAcct, "a merge of the coins of Account 1 (new key only)", signedNew), shots: await s.shot(page, "merge-new") };
 }
