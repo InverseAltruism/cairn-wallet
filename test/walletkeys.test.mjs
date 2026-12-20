@@ -176,8 +176,8 @@ const vaultDoc = async (store, v) => JSON.parse(await openWith(await store.get("
   await w.create(PW); await w.vault.addNewKey(NEW, SECRET, "Cold");
   const st = await w.status(), kept = await store.get(WALLET_KEYS_KEY);
   check(`(4) the wallet's status names it, open and marked (${st.accounts.map((a) => a.label).join(", ")})`, st.addr === NEW && st.active === 1 && st.accounts[1].holds.old === null && kept !== null);
-  const no = await w.signInWithCsd({ nonce: "abc123def456" }, "https://app.test").then(() => "signed", (e) => e.message);
-  check(`(4) it signs in to no site with an old key (${no})`, /new key only/.test(no));
+  const no = await w.signInWithCsd({ nonce: "abc123def456" }, "https://app.test");
+  check(`(4) it signs in with no old key: a site that takes only the old form is refused SITE_NOT_UPGRADED (${JSON.stringify(no).slice(0, 80)})`, "code" in no && no.code === "SITE_NOT_UPGRADED" && !("pub33" in no) && !("sig64" in no));
   await w.reset();
   check("(4) a reset deletes the document", (await store.get(WALLET_KEYS_KEY)) === null && (await store.get("vault")) === null);
 }

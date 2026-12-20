@@ -315,7 +315,7 @@ for (const [label, params] of [["7. a sign-in with a statement, uri omitted", { 
 //   resolve() await the read and the held-open click signs nothing.
 {
   const FIRST = "https://cairn-substrate.com";
-  check(`8. setup: ${FIRST} is the wallet's first-party origin`, wallet.isFirstPartyOrigin(FIRST) === true && !wallet.isFirstPartyOrigin(ORIGIN));
+  check(`8. setup: ${FIRST} is the wallet's own site (its API's origin), and ${ORIGIN} is not`, new URL(wallet.api).origin === FIRST && ORIGIN !== FIRST);
   const tradeApi = String((await popup("status")).result.tradeApi);
   const rec = (profile) => ({ ok: true, status: 200, json: async () => ({ name: "alice", owner: me, profile, tipHeight: 116_520 }) });
   const b = buildNameProfile({ name: "alice", profile: { avatar: "https://b.example/y.png" } });

@@ -64,8 +64,7 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
 | `requestPermissions()` | none | `[{ invoker, accounts: [addr], grantedAt }]` | always |
 | `getPermissions()` | none | that array for this site; `[]` when not connected and while locked | no |
 | `revokePermissions()` | none | `{ revoked }` (boolean): ends this site's connection | no |
-| `signInWithCsd(p)` | below | `{ account, pub33, sig64, message, chainId }` | always |
-| `signIn()` | none | the legacy session; first-party only | always |
+| `signInWithCsd(p)` | below | `{ account, message, chainId }` with `{ pub33, sig64 }` or `{ pub32, sig }` (below) | always |
 | `propose(p)` | `{ domain, payloadHash, uri, expiresEpoch, fee?, outputs? }` | SubmitResult | always |
 | `attest(p)` | `{ proposalId, score, confidence, fee? }` | SubmitResult | always |
 | `send(p)` | `{ to, amount, fee? }` or `{ outputs, fee? }` | SubmitResult | always |
@@ -139,11 +138,24 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   `expirationSecs` (default 600, held to 60 to 3,600), `notBeforeSecs` (positive), `requestId` (one line, at most 256
   characters), `resources` (at most 10 entries of one line and at most 256 characters each). A request the wallet
   would refuse is answered `BAD_REQUEST` before any window opens. The wallet builds the message from the origin the
-  browser reports, signs it, and mints no session; the site's own server verifies it.
-- `signIn()`: legacy, not advertised. It works only from the wallet's configured Cairn API origin (default
-  `https://cairn-substrate.com`), or from a localhost page when that API is on localhost; elsewhere `FIRST_PARTY_ONLY`.
-- `getCapabilities()` resolves directly, with no envelope: `{ version, siwc: "1", discovery: "csd", events:
-  ["accountsChanged", "disconnect"], methods }`, where `methods` lists every method of the table except `signIn`.
+  browser reports, signs it, and mints no session; the site's own server verifies it (csd-siwc
+  `verifySiwcWithKeyRecord` takes either form below).
+- `newKey: true` in `signInWithCsd`'s parameters says the site takes the new form. Which key signs is the account's
+  kind (`src/core/siwcparams.ts` `signInForm`, of `src/core/signer.ts` `signInKey`), at any height:
+  - a site that passes `newKey: true` gets the new form `{ account, message, chainId, pub32, sig }` (an SLH-DSA
+    signature under the sign-in context of csd-slh `signSignInDigest`) from an account whose key is its new one (an
+    upgraded account, or one made by Create), and the old form `{ account, message, chainId, pub33, sig64 }` from an
+    account whose key is still the old one;
+  - a site that does not pass it gets the old form from any account that has its old key (an upgraded one included,
+    with the line "This site has not been updated for upgraded accounts. Signing in still works." in the window); an
+    account with a new key only is refused `SITE_NOT_UPGRADED`, before any window opens when it is the open account;
+  - the pair of the other form is absent from the answer (never `null`, never `""`);
+  - a refusal by the account's kind (`KEY_NOT_FOUND`, with `reason` `"NO_PHRASE"` for a wallet with nothing a new key
+    is made from; `VERIFY_UNAVAILABLE` with `reason` `"KEY_STATE"`; `KEY_NOT_NAMED`; `WALLET_LOCKED`; `SIGN_FAILED`) or
+    `SITE_NOT_UPGRADED` is the envelope `{ ok: false, code, error, reason? }`, and nothing is signed.
+- `getCapabilities()` resolves directly, with no envelope: `{ version, siwc: "1", siwcNewKey: true, discovery: "csd",
+  events: ["accountsChanged", "disconnect"], methods }`, where `methods` lists every method of the table.
+  `siwcNewKey` says `signInWithCsd` takes `newKey`.
 - `on(event, handler)` adds a handler and `removeListener(event, handler)` removes the same one; both return nothing.
 
 ## Limits
@@ -183,9 +195,9 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
 - Approving `connect`, `getAddress` or `requestPermissions` records the site's origin with the address shown. That lets
   the site read the address again without a prompt while that account is active and the wallet is unlocked; it grants
   nothing else. An opaque origin (`"null"`) is not recorded. The user sees and removes connected sites in Settings.
-- The signing methods (`signInWithCsd`, `signIn`, `propose`, `attest`, `send`, `fillOffer`, `sealClaim`,
+- The signing methods (`signInWithCsd`, `propose`, `attest`, `send`, `fillOffer`, `sealClaim`,
   `revealClaim`) open the approval window every time, whether or not the site is connected, and approving one records
-  no connection; a request answered before the window (`BAD_REQUEST`, `FIRST_PARTY_ONLY`, `UNSUPPORTED_METHOD`,
+  no connection; a request answered before the window (`BAD_REQUEST`, `SITE_NOT_UPGRADED`, `UNSUPPORTED_METHOD`,
   `FILL_IN_PROGRESS`, `RATE_LIMITED`) signs nothing. The window does not say
   whether the site is connected. A signature still shows the site the signing address: `signInWithCsd` returns it as
   `account`, and a transaction spends that account's coins on chain.
@@ -193,7 +205,8 @@ signed bytes is refused before anything is sent (nested `FEE_TOO_LOW`).
   user has approved nothing from asks (below); a connected site counts as approved. The list stays on the device,
   keeps the 500 origins approved last (an older one reads as new again) and never holds an opaque origin. It grants
   nothing, and removing the extension deletes it (as does the wallet's internal reset).
-- There is no permission per method or per site and no allowance. The only origin rule is the legacy `signIn()`.
+- There is no permission per method or per site and no allowance. The legacy `signIn()` is gone from 0.4.1: a page
+  that sends `signin` is answered `UNSUPPORTED_METHOD`.
   Any site may propose any `cairnx:v1` record (a token transfer, an offer, a name transfer, a profile write) and gets
   the same approval window the wallet's own site gets (`test/sign-display-parity.test.mjs` sections 8 and 9).
 
@@ -208,8 +221,9 @@ from an opaque origin never carries it. The line changes no button and adds no w
 shown in full, and one the wallet has not paid before, or one that resembles an address it has seen, is flagged.
 
 - Connect: "Connect", with what approving grants.
-- Sign in: "Sign in to" the site's host, with the audience, nonce, expiry, URI, resources and request id; the statement
-  is labelled as the site's text.
+- Sign in: "Sign a sign-in message for" the site's host, the key that signs it (or the line for a site that takes only
+  the old form from an upgraded account, or the refusal), with the audience, nonce, expiry, URI, resources and request
+  id under Details; the statement is labelled as the site's text.
 - Send: "Send CSD", the amount and every recipient with its amount. Approve stays off when the balance after is short.
 - Fill: "Fill offer", the total, every recipient, what the listing gives as the offer service lists it, the offer's
   expiry, the offer id and that a refused fill keeps the payment. A token-priced fill shows a warning and the offer

@@ -54,7 +54,7 @@ async function requests(walk) {
   await one(walk, "03-request-permissions", "requestPermissions()", D, "requestPermissions", {});
   await one(walk, "04-signin-csd", "signInWithCsd() from the Cairn site", O, "signinWithCsd", { nonce: "n0nce7f3a9c21e5b84d10", statement: "Sign in to Cairn", expirationSecs: 600, uri: `${O}/trade` }, { details: true });
   await one(walk, "05-signin-csd-mismatch", "signInWithCsd() naming another domain than the page's", D, "signinWithCsd", { nonce: "abc123def456", domain: "cairn-substrate.com" });
-  await one(walk, "06-signin-first-party", "signIn(), the first-party sign-in, from the Cairn site", O, "signin", {});
+  await one(walk, "06-signin-csd-new-key", "signInWithCsd() from the Cairn site, which takes the new form (newKey)", O, "signinWithCsd", { nonce: "n0nce7f3a9c21e5b84d10", newKey: true });
   await one(walk, "07-send-first-time", "send() to an address never paid", D, "send", { to: RCPT, amount: 150_000_000, fee: 1_000_000 });
   await one(walk, "08-send-three", "send() to three recipients", D, "send", { outputs: [{ to: RCPT, value: 100_000_000 }, { to: R2, value: 200_000_000 }, { to: R3, value: 300_000_000 }], fee: 1_000_000 });
   await one(walk, "09-send-large-fee", "send() with a fee past the warning line", D, "send", { to: RCPT, amount: 10_000_000, fee: 60_000_000 });

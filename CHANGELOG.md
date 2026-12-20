@@ -2,6 +2,17 @@
 
 ## 0.4.1 (unreleased)
 
+- Sign in with CSD by the account's key. A site that passes `newKey: true` to `signInWithCsd` gets the new form
+  `{ account, message, chainId, pub32, sig }` from an upgraded account or one made by Create (an SLH-DSA signature
+  under the sign-in context, which is no transaction signature), and the old form from an account whose key is still
+  the old one; the other pair is absent from the answer. A site that does not pass it gets the old form from any
+  account with its old key, the window saying "This site has not been updated for upgraded accounts. Signing in still
+  works." for an upgraded one; an account with a new key only is refused `SITE_NOT_UPGRADED` (before the window when it
+  is the open account). The account's kind decides, at any height. `getCapabilities()` adds `siwcNewKey: true` and
+  keeps `siwc: "1"`. Until now an account with a new key only could not sign in at all. The approval window leads with
+  "Sign a sign-in message for {site} as {account}." and names the key that signs.
+- The legacy `signIn()` (the wallet's own API's nonce and session) is removed: `window.cairn.signIn` is gone and a
+  page that sends `signin` is answered `UNSUPPORTED_METHOD`. `FIRST_PARTY_ONLY` is no longer emitted.
 - A payment the servers accepted and later dropped no longer stays a plain "Sent" in Activity: ten blocks after its
   send, not mined, it shows "still not included after 10 blocks; check the explorer before sending again", as a payment
   whose send was unclear does. It is a notice: nothing is sent again, and its coins stay spendable. A payment mined in

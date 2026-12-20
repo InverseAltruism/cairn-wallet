@@ -6,7 +6,7 @@
 // the network names no key for signs with its own key from H, and nothing below.
 import { hexToBytes } from "@noble/hashes/utils";
 import { addrFromPriv, buildScriptSig, signSighash, sighash as codecSighash, type Tx } from "./csdtx.js";
-import { parseSigArea, slhTxSigner, verifyTxDigest } from "../vendor/csd-slh.js";
+import { parseSigArea, slhTxSigner, verifyTxDigest, type SlhKeyPair } from "../vendor/csd-slh.js";
 import type { TxSigner } from "../vendor/cairnx-spv.js";
 import { NO_H, fromH, type SpendAt } from "./coinverify.js";
 import { nextHeightOf } from "./chainbound.js";
@@ -138,61 +138,84 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
     context: spendContext(host, opts),
     keyRefused: () => host?.keyRefused?.(addr),
     async signing(at, record = false) {
-      const acct = now();
-      if (acct === null) return LOCKED;
-      // From H a spend overtaken by a change of RPC signs nothing: its key state is that of the RPC it was built with.
-      const overtaken = () => !!host && newFormAt(at) && host.current?.() === false;
-      if (overtaken()) return SIGN_FAILED;
-      const { privkey } = acct;
-      // The network's key is asked from H only, and never for the wallet's own record, which the old key signs.
-      const asked = !record && !!host && newFormAt(at), bound = asked ? host.binding(addr) : "unknown";
-      const named = typeof bound === "object" && bound !== null ? bound.commitment : null;
-      const key = named !== null ? await host!.findKey(addr, named) : null;
-      // A new-form address the network names no key for is spent by its own key, found as a named one is.
-      const newForm = privkey === null && !!host?.newForm?.(addr), atOwn = asked && newForm && named === null ? await host.atOwnAddress?.(addr) ?? null : null;
-      const atOwnKey = atOwn !== null ? await host!.findKey(addr, atOwn) : null;
-      // The search takes time: everything is asked again after it, whatever it gave.
-      if ((key !== null || atOwnKey !== null) && (now() === null || overtaken())) { zero(key); zero(atOwnKey); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
-      // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
-      // the curve key with nothing moved (test/sign-keystate.test.mjs (1), (3)).
-      const madeOf = (k: FoundKey | null) => (k === null || k === "stopped" ? undefined : typeof k === "string" ? false : "held" as const);
-      const input: KindInput = {
-        old: privkey !== null, sources: key !== "none" && atOwnKey !== "none", record, net: asked ? netOfBinding(bound, host.noneBy?.(addr) ?? null) : NOT_ASKED,
-        makes: (c) => (atOwn !== null && c === atOwn ? madeOf(atOwnKey) : madeOf(key)), newForm, ...(atOwn !== null ? { mine: atOwn } : {}),
-      };
-      const first = kindOf(input);
-      let { signWith } = first, own: { commitment: string; key: FoundKey } | null = atOwn !== null && atOwnKey !== null ? { commitment: atOwn, key: atOwnKey } : null;
-      // One machine alone names another key or none for an account with a new key only: the key the wallet holds as the
-      // account's own signs where it makes it, and the node decides. With the old key here, or with no answer naming a
-      // key, only a key whose record the wallet keeps proven mined.
-      const unread = asked && input.net.key === "unread";
-      const ownAsked = signWith.by === "none" && signWith.refusal !== "LOCKED" && first.backing === "one"; // MUTATE_NO_OWN_KEY
-      const minedAsked = asked && (signWith.by === "old" ? first.backing === "one" || unread : signWith.by === "none" && signWith.refusal === "KEY_UNREAD" && unread); // MUTATE_NO_MINED_KEY
-      const mine = own ? null : ownAsked && host?.ownKey ? await host.ownKey(addr) : minedAsked ? host?.minedKey?.(addr) ?? null : null;
-      if (mine && mine !== named) {
-        own = { commitment: mine, key: await host!.findKey(addr, mine) };
-        if (now() === null || overtaken()) { zero(key); zero(own.key); return now() === null ? LOCKED : SIGN_FAILED; }
-        const ownKey = own.key;
-        ({ signWith } = kindOf({ ...input, mine, makes: (c) => (c === mine ? (ownKey === "stopped" ? undefined : typeof ownKey === "string" ? false : "held") : input.makes(c)) }));
-      }
-      const signs = signWith.by === "new" && own?.commitment === signWith.commitment ? own.key : key;
-      if (signs !== key) zero(key);
-      if (own && signs !== own.key) zero(own.key);
-      switch (signWith.by) {
-        case "old": zero(signs); return privkey === null ? SIGN_FAILED : { signer: curveSigner(privkey), commitment: null }; // MUTATE_NEVER_OLD_FORM
-        case "new": {
-          if (signs === null || typeof signs === "string") return SIGN_FAILED;
-          const slh = slhTxSigner(signs, addr), secret = signs.secretKey;
-          const signer: TxSigner = { addr, signInputs: (digest, inputs) => { try { return slh.signInputs(digest, inputs); } finally { secret.fill(0); } } };
-          return { signer, commitment: signWith.commitment.toLowerCase() };
-        }
-        case "none":
-          zero(signs);
-          return REFUSED[signWith.refusal];
-        default: return noSuchCase(signWith);
-      }
+      const c = await keyChoice(addr, now, host, newFormAt(at), record);
+      if ("code" in c) return c;
+      if (c.by === "old") return { signer: curveSigner(c.privkey), commitment: null };
+      const slh = slhTxSigner(c.key, addr), secret = c.key.secretKey;
+      const signer: TxSigner = { addr, signInputs: (digest, inputs) => { try { return slh.signInputs(digest, inputs); } finally { secret.fill(0); } } };
+      return { signer, commitment: c.commitment };
     },
   };
+}
+
+/** The secret that signs for an account by its kind (accountkind.ts `signWith`): its old key, or the new key the network
+ *  names with its commitment (lower case; the caller zeroes its secret), or why none does. */
+export type KeyChoice = { by: "old"; privkey: string } | { by: "new"; commitment: string; key: SlhKeyPair } | SignRefusal;
+
+/** The key a sign-in of the account `addr` signs with, by its kind, and its old key (null for none), both read in the
+ *  session `now` gives as `accountSpender` reads them. The network's key is asked whatever the height: a sign-in is
+ *  judged by the site, which takes the key the account's record names before H as well (csd-siwc
+ *  verifySiwcWithKeyRecord), so the kind decides and the height does not. The caller zeroes a new key's secret. */
+export async function signInKey(addr: string, now: () => { readonly privkey: string | null } | null, host?: SpenderHost): Promise<{ old: string | null; choice: KeyChoice }> {
+  const choice = await keyChoice(addr, now, host, true, false), acct = now();
+  if (acct !== null) return { old: acct.privkey, choice };
+  if (!("code" in choice) && choice.by === "new") choice.key.secretKey.fill(0);
+  return { old: null, choice: LOCKED };
+}
+
+/** The one choice of the key that signs (`signing` and `signInKey`). `fromH`: the network's key counts, so it is asked
+ *  (never for the wallet's own record, which the old key signs) and a change of RPC since the spend began refuses. */
+async function keyChoice(addr: string, now: () => { readonly privkey: string | null } | null, host: SpenderHost | undefined, fromH: boolean, record: boolean): Promise<KeyChoice> {
+  const acct = now();
+  if (acct === null) return LOCKED;
+  // From H a spend overtaken by a change of RPC signs nothing: its key state is that of the RPC it was built with.
+  const overtaken = () => !!host && fromH && host.current?.() === false;
+  if (overtaken()) return SIGN_FAILED;
+  const { privkey } = acct;
+  // The network's key is asked from H only, and never for the wallet's own record, which the old key signs.
+  const asked = !record && !!host && fromH, bound = asked ? host.binding(addr) : "unknown";
+  const named = typeof bound === "object" && bound !== null ? bound.commitment : null;
+  const key = named !== null ? await host!.findKey(addr, named) : null;
+  // A new-form address the network names no key for is spent by its own key, found as a named one is.
+  const newForm = privkey === null && !!host?.newForm?.(addr), atOwn = asked && newForm && named === null ? await host.atOwnAddress?.(addr) ?? null : null;
+  const atOwnKey = atOwn !== null ? await host!.findKey(addr, atOwn) : null;
+  // The search takes time: everything is asked again after it, whatever it gave.
+  if ((key !== null || atOwnKey !== null) && (now() === null || overtaken())) { zero(key); zero(atOwnKey); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
+  // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
+  // the curve key with nothing moved (test/sign-keystate.test.mjs (1), (3)).
+  const madeOf = (k: FoundKey | null) => (k === null || k === "stopped" ? undefined : typeof k === "string" ? false : "held" as const);
+  const input: KindInput = {
+    old: privkey !== null, sources: key !== "none" && atOwnKey !== "none", record, net: asked ? netOfBinding(bound, host.noneBy?.(addr) ?? null) : NOT_ASKED,
+    makes: (c) => (atOwn !== null && c === atOwn ? madeOf(atOwnKey) : madeOf(key)), newForm, ...(atOwn !== null ? { mine: atOwn } : {}),
+  };
+  const first = kindOf(input);
+  let { signWith } = first, own: { commitment: string; key: FoundKey } | null = atOwn !== null && atOwnKey !== null ? { commitment: atOwn, key: atOwnKey } : null;
+  // One machine alone names another key or none for an account with a new key only: the key the wallet holds as the
+  // account's own signs where it makes it, and the node decides. With the old key here, or with no answer naming a
+  // key, only a key whose record the wallet keeps proven mined.
+  const unread = asked && input.net.key === "unread";
+  const ownAsked = signWith.by === "none" && signWith.refusal !== "LOCKED" && first.backing === "one"; // MUTATE_NO_OWN_KEY
+  const minedAsked = asked && (signWith.by === "old" ? first.backing === "one" || unread : signWith.by === "none" && signWith.refusal === "KEY_UNREAD" && unread); // MUTATE_NO_MINED_KEY
+  const mine = own ? null : ownAsked && host?.ownKey ? await host.ownKey(addr) : minedAsked ? host?.minedKey?.(addr) ?? null : null;
+  if (mine && mine !== named) {
+    own = { commitment: mine, key: await host!.findKey(addr, mine) };
+    if (now() === null || overtaken()) { zero(key); zero(own.key); return now() === null ? LOCKED : SIGN_FAILED; }
+    const ownKey = own.key;
+    ({ signWith } = kindOf({ ...input, mine, makes: (c) => (c === mine ? (ownKey === "stopped" ? undefined : typeof ownKey === "string" ? false : "held") : input.makes(c)) }));
+  }
+  const signs = signWith.by === "new" && own?.commitment === signWith.commitment ? own.key : key;
+  if (signs !== key) zero(key);
+  if (own && signs !== own.key) zero(own.key);
+  switch (signWith.by) {
+    case "old": zero(signs); return privkey === null ? SIGN_FAILED : { by: "old", privkey }; // MUTATE_NEVER_OLD_FORM
+    case "new":
+      if (signs === null || typeof signs === "string") return SIGN_FAILED;
+      return { by: "new", commitment: signWith.commitment.toLowerCase(), key: signs };
+    case "none":
+      zero(signs);
+      return REFUSED[signWith.refusal];
+    default: return noSuchCase(signWith);
+  }
 }
 const NOT_ASKED: NetView = { key: "unread", why: "not-asked" };
 const zero = (k: FoundKey | null): void => { if (k !== null && typeof k !== "string") k.secretKey.fill(0); };

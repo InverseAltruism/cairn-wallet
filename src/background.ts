@@ -40,7 +40,7 @@ let reqSeq = 0;
 // Per-origin "connected sites" (MetaMask model): once the user approves a `connect`
 // for an origin, that origin may READ the address (connect/getAddress) without a fresh
 // prompt. This grants ADDRESS VISIBILITY ONLY; every signing / fund-moving method
-// (signin/signinWithCsd/send/propose/attest/fillOffer/sealClaim/revealClaim) and
+// (signinWithCsd/send/propose/attest/fillOffer/sealClaim/revealClaim) and
 // requestPermissions ALWAYS go through the clear-signing approval window, every time,
 // regardless of connection state. Consent
 // is wiped on `reset` and revocable from the popup. Stored separately from the vault.
@@ -280,7 +280,7 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
   showQueueBadge();
   const approvedUnder = wallet.vaultId();   // an approval that completes under another vault, or none, records nothing
   // MACHINE ERROR CODES (Plan 57 B9, additive): every {ok:false} a dApp can see now also carries a
-  // stable `code` (USER_REJECTED / WALLET_LOCKED / ACCOUNT_CHANGED / FIRST_PARTY_ONLY /
+  // stable `code` (USER_REJECTED / WALLET_LOCKED / ACCOUNT_CHANGED /
   // UNSUPPORTED_METHOD / RATE_LIMITED / APPROVAL_CLOSED / FORBIDDEN / UNKNOWN_KIND / INTERNAL) so
   // SDKs stop matching on human error STRINGS (which are UX copy and may change). The strings stay
   // exactly as they were: nothing existing breaks, and pre-0.2.46 consumers keep working.
@@ -295,14 +295,14 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
   const held = approve && heldAckFor(id, ack);
   const spend = <T,>(run: () => Promise<T>): Promise<T> => (held ? wallet.spendByHeldHeight(run) : run());
   // `kept`: what pageResult took off the page's answer that the window reads (secondSource, askedFee).
-  const finish = (out: { ok: boolean; result?: any; error?: string; code?: string }, kept?: { secondSource?: unknown; askedFee?: unknown }): ResolveOutcome => {
+  const finish = (out: { ok: boolean; result?: any; error?: string; code?: string; reason?: string }, kept?: { secondSource?: unknown; askedFee?: unknown }): ResolveOutcome => {
     const secondSource = kept?.secondSource;
     p.resolve(out);
     if (approve) recordApproved(p.origin, approvedUnder);   // after the page's answer; never awaited
     const actionOk = out.ok && (out.result?.ok !== false);
     const soft = out.result?.ok === false;
     const notice: Pick<ResolveOutcome, "secondSource"> = actionOk && (secondSource === "pending" || secondSource === "failed") ? { secondSource } : {};
-    const why: Pick<ResolveOutcome, "reason" | "feeCap" | "askedFee" | "status"> = soft ? { reason: out.result?.reason, feeCap: out.result?.feeCap, askedFee: Number.isSafeInteger(kept?.askedFee) ? (kept?.askedFee as number) : undefined, status: out.result?.status } : {}; // MUTATE_ASKED_DROPPED
+    const why: Pick<ResolveOutcome, "reason" | "feeCap" | "askedFee" | "status"> = soft ? { reason: out.result?.reason, feeCap: out.result?.feeCap, askedFee: Number.isSafeInteger(kept?.askedFee) ? (kept?.askedFee as number) : undefined, status: out.result?.status } : out.reason !== undefined ? { reason: out.reason } : {}; // MUTATE_ASKED_DROPPED
     return { done: true, ok: actionOk, error: out.error ?? (soft ? out.result?.error : undefined), code: out.code ?? (soft ? out.result?.code : undefined), ...why, txid: out.result?.txid, ...notice };
   };
   if (!approve) return finish({ ok: false, code: "USER_REJECTED", error: "rejected by user" });
@@ -331,15 +331,13 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       await recordConsent(p.origin, st.addr);
       result = [{ invoker: p.origin, accounts: [st.addr], grantedAt: Date.now() }];
     }
-    else if (p.method === "signin") {
-      // defense-in-depth: the queue gate (AUTH-LEGACY-1) already blocks third-party signin, but
-      // never run the session-minting legacy path for a non-first-party origin even if queued.
-      if (!wallet.isFirstPartyOrigin(p.origin)) return finish({ ok: false, code: "FIRST_PARTY_ONLY", error: "signIn() is first-party only; use signInWithCsd()." });
-      result = await wallet.signIn();
+    // Audience-bound SIWC: the wallet builds the message from the attested origin (p.origin) and signs it; it mints no
+    // session. A refusal is the page's answer as it stands: { ok: false, code, error, reason? }.
+    else if (p.method === "signinWithCsd") {
+      const r = await wallet.signInWithCsd(p.params, p.origin);
+      if ("code" in r) return finish(r);
+      result = r;
     }
-    // Audience-bound SIWC for third parties: the wallet builds the message from the ATTESTED origin
-    // (p.origin) and signs it; it never mints a session, so it is safe for any origin.
-    else if (p.method === "signinWithCsd") result = await wallet.signInWithCsd(p.params, p.origin);
     else if (p.method === "propose") result = await spend(() => wallet.propose(p.params));
     else if (p.method === "attest") result = await spend(() => wallet.attest({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote })); // W4 (B5d): thread the reviewed signer so a token-fill-confidence attest gets the fill path's ACCOUNT_CHANGED cross-check; RT-W2: + the reviewed quote
     else if (p.method === "sealClaim") result = await spend(() => wallet.sealClaim(p.params, p.origin));
@@ -397,7 +395,7 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
 // The ONLY methods a website may invoke (must match the allowlist in resolvePending).
 // Anything else is rejected before it can enter the pending queue or reach the popup UI
 //; so an arbitrary attacker-chosen `method` string can never be rendered or queued.
-const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd", "getPermissions", "requestPermissions", "revokePermissions", "propose", "attest", "sealClaim", "revealClaim", "send", "fillOffer"]);
+const DAPP_METHODS = new Set(["connect", "getAddress", "signinWithCsd", "getPermissions", "requestPermissions", "revokePermissions", "propose", "attest", "sealClaim", "revealClaim", "send", "fillOffer"]);
 
 // Pure READ / poll methods that must NOT reset the idle auto-lock. The approval window
 // polls status+pending every ~1.2s (approve.ts), so if these refreshed lastActive a
@@ -489,6 +487,9 @@ function queueDappRequest(origin: string, method: string, params: any): Promise<
   // function the signer refuses it with (core/prequeue.ts).
   const bad = prequeueRefusal(method, params, origin, wallet.forkRules.view(wallet.rpc).h);
   if (bad) return Promise.resolve({ ok: false, code: bad.code, error: bad.error });
+  // A sign-in the open account cannot give this page (SITE_NOT_UPGRADED); the sign refuses it again by the same rule.
+  const site = method === "signinWithCsd" ? wallet.signInRefusalNow(params) : null;
+  if (site) return Promise.resolve(site);
   const fillTarget = fillTargetOf(method, params);
   const holder = fillTarget ? fillHolds.get(fillTarget) : undefined;
   if (holder) {
@@ -571,14 +572,6 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (v: a
       }
       if (msg?.kind === "dapp") {
         const origin = sender?.origin || sender?.url || "unknown";
-        // AUTH-LEGACY-1 gate: the legacy no-arg signIn() authenticates against the wallet's OWN
-        // configured api (this.api) and returns that server's SESSION TOKEN; safe only for the
-        // first-party site. Reject it from any third-party origin BEFORE it can prompt, pointing
-        // devs to the audience-bound signInWithCsd() (which never mints a first-party session).
-        if (msg.method === "signin" && !wallet.isFirstPartyOrigin(origin)) {
-          sendResponse({ ok: false, code: "FIRST_PARTY_ONLY", error: "signIn() is reserved for the wallet's first-party site; third-party sites must use the audience-bound signInWithCsd()." });
-          return;
-        }
         // Per-origin permission queries (EIP-2255-style), origin-scoped + silent: getPermissions reads
         // THIS origin's own grant; revokePermissions drops THIS origin's own consent. Both are keyed on
         // the unforgeable sender origin, so a page can neither see nor revoke another origin's grant; no

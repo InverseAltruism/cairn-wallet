@@ -32,7 +32,6 @@ const CASES = [
   ["connect", rq("connect", {}), line("CONNECT", { site: "dapp.example" })],
   ["getAddress", rq("getAddress", {}), line("CONNECT", { site: "dapp.example" })],
   ["requestPermissions", rq("requestPermissions", {}), line("CONNECT", { site: "dapp.example" })],
-  ["signin, the first-party sign-in", rq("signin", {}, { origin: O }), line("SIGN_IN", { site: "cairn-substrate.com", account: "Main" })],
   ["signinWithCsd", rq("signinWithCsd", { nonce: "n0nce7f3a9c21e5b84d10", statement: "Sign in", expirationSecs: 600 }, { origin: O }), line("SIGN_IN", { site: "cairn-substrate.com", account: "Main" })],
   ["signinWithCsd naming another domain (refused)", rq("signinWithCsd", { nonce: "abc123def456", domain: "cairn-substrate.com" }), line("SIGN_IN", { site: "dapp.example", account: "Main" })],
   ["signinWithCsd with no account label", rq("signinWithCsd", { nonce: "n0nce7f3a9c21e5b84d10" }, { account: { addr: ME, label: "" } }), line("SIGN_IN_ANY", { site: "dapp.example" })],
@@ -98,9 +97,8 @@ function detailsOf(html) {
 }
 const labelsIn = (h) => [...String(h).matchAll(/<dt>([^<]*)<\/dt>/g)].map((m) => m[1]);
 
-// A request with no technical field draws no Details and no kind label (its sentence says it): a connection, the
-// first-party sign-in and a send.
-const NO_DETAILS = new Set(["connect", "getAddress", "requestPermissions", "signin", "send"]);
+// A request with no technical field draws no Details and no kind label (its sentence says it): a connection and a send.
+const NO_DETAILS = new Set(["connect", "getAddress", "requestPermissions", "send"]);
 const without = [];
 for (const [name, r, want] of CASES) {
   const html = describe(r);

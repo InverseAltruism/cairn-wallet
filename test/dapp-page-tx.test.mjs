@@ -8,8 +8,8 @@
 //       and approved, submits the wallet's own transaction: locktime 0, the wallet's coin as its one input, the change
 //       to the wallet's address. A key record's transaction carries K in its locktime; the wallet signs only
 //       locktime 0.
-// The rest, by their own tests: signin and signinWithCsd sign a digest the wallet derives (test/poc-signin-oracle.ts,
-// test/siwc.ts); revealClaim builds from the wallet's own sealed record and fillOffer from the offer's served terms,
+// The rest, by their own tests: signinWithCsd signs a digest the wallet derives (test/siwc.ts, test/pentest.ts 7,
+// test/signin-new-key.test.mjs); revealClaim builds from the wallet's own sealed record and fillOffer from the offer's served terms,
 // both through node.ts signSubmit, the one place a transaction is made, as (2)'s methods are.
 // RED-FIRST, run by hand: node.ts signSubmit writing locktime 700, or its change sent to another address, fails (2).
 // Run: npx tsx test/dapp-page-tx.test.mjs   (offline)
@@ -36,7 +36,7 @@ globalThis.__CAIRN_TEST__ = true;
 // (1) the allowlist, each method with what it signs
 const SIGNS = {
   connect: "nothing", getAddress: "nothing", getPermissions: "nothing", requestPermissions: "nothing", revokePermissions: "nothing",
-  signin: "a digest the wallet derives", signinWithCsd: "a digest the wallet derives",
+  signinWithCsd: "a digest the wallet derives",
   propose: "its own transaction", attest: "its own transaction", send: "its own transaction", sealClaim: "its own transaction",
   revealClaim: "its own transaction, from its sealed record", fillOffer: "its own transaction, from the offer's terms",
 };

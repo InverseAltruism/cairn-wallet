@@ -81,7 +81,9 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
 - A keyed method that throws "locked" maps to `WALLET_LOCKED`, anything else to `INTERNAL` (`thrownCode`).
 - A `signinWithCsd` request is checked before it is queued by `siwcParamsRefusal` (`src/core/siwcparams.ts`, the
   wallet's sign-in parameter rules; `signInWithCsd` signs through the same `siwcMessageFor`): one the wallet would
-  refuse is answered `BAD_REQUEST` with no window (test/siwc-prequeue.test.mjs). A `propose` is checked by
+  refuse is answered `BAD_REQUEST` with no window (test/siwc-prequeue.test.mjs); one the open account cannot give the
+  page (a new key only, a page without `newKey`) is answered `SITE_NOT_UPGRADED` (`Wallet.signInRefusalNow`, by
+  `siwcparams.ts` `signInForm`; test/signin-new-key.test.mjs (3)). A `propose` is checked by
   `txvalidate.ts` `proposeRefusal`, the function `node.propose` refuses with (payload hash, expiry, the domain and uri
   types, their consensus byte caps and surrogates, the fee checks that need no coins and the proposal minimum, the
   outputs and the zero address), and a `sealClaim` by `signfields.ts` `sealFields`, which `wallet.sealClaim` signs
@@ -147,7 +149,7 @@ They inject the frozen `window.cairn` provider and relay it over same-origin `wi
 origin checked; replies are not authenticated, a script on the page can read and forge them), with
 `csd:announceProvider` discovery. The two replies `content.ts` writes itself carry codes: `WALLET_RELOADED` (an
 orphaned content script after an update) and `WALLET_UNAVAILABLE` (a closed channel). `getCapabilities().methods`
-lists every `DAPP_METHODS` entry but the legacy `signIn`, which against the Cairn API can succeed from no origin
+lists every `DAPP_METHODS` entry, and `siwcNewKey: true` announces the sign-in's new form
 (test/extension-boundary.ts CQ-4, test/inpage-relay.test.mjs). The contract this surface offers applications
 (discovery, methods, limits, events, consent, the approval cards, stability) is `docs/PROVIDER.md`;
 test/provider-discovery.test.mjs pins the discovery part.
@@ -734,7 +736,12 @@ Beside it:
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every
   later area is the same form (`SIGN_FAILED` otherwise), the rule of csd-slh `verifyTx`
-  (test/sign-check-parity.test.mjs). Sign-in stays on the curve key. Measured on the build host (2026-12-08, load
+  (test/sign-check-parity.test.mjs). A sign-in takes its key from the same choice (`signer.ts` `signInKey`, the
+  `keyChoice` `signing` runs), with the network's key asked at any height, since the site judges it and not the
+  node; which form it signs is `siwcparams.ts` `signInForm` (the new form, an SLH-DSA signature under the sign-in
+  context of csd-slh `signSignInDigest`, for a page that passes `newKey: true` and an account whose key is the new
+  one; the old form for an account with its old key otherwise; `SITE_NOT_UPGRADED` for an account with a new key only
+  to a page without `newKey`), test/signin-new-key.test.mjs. Measured on the build host (2026-12-08, load
   average 8, under nice 10): the seed 16 ms, one key 282 ms, one signature 2.1 s for one input and 2.0 s for ten
   (csd-slh's own verify included), the wallet's check 2.9 ms and 2.5 ms; a binding no key of the first 20 generations
   makes costs 20 keys, about 6 s, before `KEY_NOT_FOUND` or the curve key. The key itself is read at the signing from

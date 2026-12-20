@@ -63,12 +63,12 @@ try { win.cairn = {}; } catch { /* non-writable: throws in strict code */ }
 check("assigning window.cairn leaves the provider in place", win.cairn === cairn);
 
 // the provider's members: the method names are part of the contract
-const MEMBERS = ["attest", "connect", "fillOffer", "getAddress", "getCapabilities", "getPermissions", "isCairn", "on", "propose", "removeListener", "requestPermissions", "revealClaim", "revokePermissions", "sealClaim", "send", "signIn", "signInWithCsd", "version"];
+const MEMBERS = ["attest", "connect", "fillOffer", "getAddress", "getCapabilities", "getPermissions", "isCairn", "on", "propose", "removeListener", "requestPermissions", "revealClaim", "revokePermissions", "sealClaim", "send", "signInWithCsd", "version"];
 check(`the provider's members are the documented ones (${Object.keys(cairn).length})`, JSON.stringify(Object.keys(cairn).sort()) === JSON.stringify(MEMBERS));
 const caps = await cairn.getCapabilities();
 check(`getCapabilities() resolves without an envelope: ${JSON.stringify({ ...caps, methods: caps.methods.length })}`,
   caps.version === "0.0.0-test" && caps.siwc === "1" && caps.discovery === "csd" && JSON.stringify(caps.events) === JSON.stringify(["accountsChanged", "disconnect"]) && !("ok" in caps));
-check("getCapabilities().methods is every provider method that reaches the wallet except signIn", JSON.stringify([...caps.methods].sort()) === JSON.stringify(MEMBERS.filter((m) => !["getCapabilities", "isCairn", "on", "removeListener", "signIn", "version"].includes(m))));
+check("getCapabilities().methods is every provider method that reaches the wallet", JSON.stringify([...caps.methods].sort()) === JSON.stringify(MEMBERS.filter((m) => !["getCapabilities", "isCairn", "on", "removeListener", "version"].includes(m))));
 
 // a new page load announces a new uuid
 const next = await pageLoad(2);

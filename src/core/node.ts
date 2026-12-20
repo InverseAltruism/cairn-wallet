@@ -3,7 +3,7 @@
 // utxos, assemble the whole tx and compute OUR OWN codec sighash locally, sign it, then POST /tx/submit.
 // We never sign a signing_hash the node handed us, so a malicious/MITM'd RPC cannot steer a signature
 // onto a different transaction. The private key only ever lives in the wallet; nothing here sends it away.
-import { serialize, signSighash, txid as codecTxid, loginDigest, type App, type Tx } from "./csdtx.js";
+import { serialize, txid as codecTxid, type App, type Tx } from "./csdtx.js";
 import { fmtCsd } from "./cairnx.js";
 import type { TxInclusion } from "./inclusion.js";
 import { feeCap, txToNodeJson, settleChange, soleOutputFloor, rulesFeeFloor, MAX_TX_INPUTS, MIN_OUTPUT_VALUE, COINBASE_MATURITY, KEY_RECORD_DOMAIN, KEY_RECORD_URI } from "../vendor/cairnx-spv.js";
@@ -28,7 +28,7 @@ async function get(rpc: string, path: string, timeoutMs = GET_TIMEOUT_MS, stop?:
   if (!r.ok) throw new StatusError(path, r); return r.json();
 }
 // One POST, never a throw: a request that failed or timed out is `thrown`, any answer is its status and parsed body
-// (`undefined` when it is not JSON). submitverdict.ts reads a submit's answer; post() below reads sign-in's.
+// (`undefined` when it is not JSON). submitverdict.ts reads a submit's answer.
 async function postRaw(base: string, path: string, body: unknown): Promise<SubmitAnswer> {
   let r: Response;
   try { r = await foregroundFetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); }
@@ -36,16 +36,6 @@ async function postRaw(base: string, path: string, body: unknown): Promise<Submi
   let j: unknown;
   try { j = await r.json(); } catch { j = undefined; }
   return { status: r.status, body: j };
-}
-// Sign-in's POST: a 2xx JSON object is returned as it is, anything else as {ok:false, err}.
-async function post(base: string, path: string, body: unknown): Promise<any> {
-  const a = await postRaw(base, path, body);
-  if ("thrown" in a) return { ok: false, err: `${path} -> network error` };
-  const j: any = a.body;
-  if (a.status < 200 || a.status > 299) return { ok: false, err: (j && (j.err ?? j.error)) || `${path} -> ${a.status}` };
-  if (j === undefined) return { ok: false, err: `${path} -> non-JSON response` };
-  if (j === null || typeof j !== "object" || Array.isArray(j)) return { ok: false, err: `${path} -> unreadable response` };
-  return j;
 }
 
 // Reads take `rpc`, the wallet's RPC, and go to its hosts through firstAnswer (hosts.ts); a function named `...At` or
@@ -681,18 +671,3 @@ export function contentRefusedForGood(r: { status?: unknown } | null | undefined
   return s === 400 || s === 413 || s === 422;
 }
 
-// Sign in with CSD against the Cairn API: fetch nonce, sign its digest locally, verify.
-export async function signIn(apiBase: string, priv: string): Promise<{ ok: boolean; addr?: string; session?: string; error?: string }> {
-  const n = await post(apiBase, "/auth/nonce", {});
-  if (!n?.ok || !n.nonce) return { ok: false, error: "could not get nonce" };
-  // Derive the digest LOCALLY from the nonce; never sign the server's `digest`
-  // field. Otherwise a malicious/MITM'd API could return a tx sighash and harvest a
-  // valid spend signature from the login flow (see test/poc-signin-oracle.ts).
-  const { sig64, pub33 } = signSighash(loginDigest(String(n.nonce)), priv);
-  const v = await post(apiBase, "/auth/verify", { nonce: n.nonce, pub33, sig64 });
-  // The failure's `error` is the wallet's words: the approval window shows the result, and the server's own text
-  // (post() returns it as `err` on a non-2xx body) goes to the worker's console only.
-  if (v?.ok === true) return { ok: true, ...(typeof v.addr === "string" ? { addr: v.addr } : {}), ...(typeof v.session === "string" ? { session: v.session } : {}) };
-  if (v?.error !== undefined || v?.err !== undefined) console.info("[sign-in] the server's answer", String(v.error ?? v.err));
-  return { ok: false, error: "sign-in failed" };
-}

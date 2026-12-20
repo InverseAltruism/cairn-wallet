@@ -1,7 +1,7 @@
 // MetaMask-style approval window: opened by the background when a site calls
 // window.cairn.*. Unlock if needed, review the request, approve/reject. Closes
 // itself when the queue is empty. The pure "what am I signing?" formatters live in ./clearsign (unit-tested).
-import { describe, debitOf, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE, DETAILS_ID } from "./clearsign.js";
+import { describe, debitOf, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE, DETAILS_ID, SIGNIN_FORM_ID } from "./clearsign.js";
 import { nameActApproveGate, nameRecordCaution, otherDefaultTrade, readNameRecord, readNameRecordChecked, NAME_READ_TIMEOUT_MS, type NameFetchResult } from "../core/namegate.js";
 import { decodeCairnxRecord, CAIRNX_DOMAIN, SCORE_CANCEL } from "../core/cairnx.js";
 import { heightOf, lowestChainHeight } from "../core/chainbound.js";
@@ -9,7 +9,7 @@ import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFie
 import type { CairnThemeApi } from "../vendor/cairn-ui/theme.js";
 import { chooseDensity, reservesFor } from "./approve-density.js";
 import { tokenMs } from "./motion.js";
-import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceHtml, sentenceOutcome, thrownCopy } from "./popup-outcome.js";
+import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceHtml, sentenceOutcome, signInFormHtml, thrownCopy } from "./popup-outcome.js";
 import { APPROVE_REARM } from "../approve-window.js";
 import { balanceNoteKey, sentenceOf, unspendableKey, viaText, HELD_BUTTONS, REVEAL_ANYWAY, type Unspendable } from "./sentences.js";
 /** The background's tipVia (wallet.ts). */
@@ -39,12 +39,11 @@ function msg(t: string, cls = "info", details?: string) {
   m.className = "msg " + cls;
 }
 const msgOutcome = (o: Outcome): void => msg(o.text, o.cls, o.details);
-// A refusal of a request: a page's send is worded in full (R1 for a code without its own line); a sign-in the check
-// refused is R11 and a reveal the content server did not take is Q3 (neither carries a code); any other request keeps
+// A refusal of a request: a page's send is worded in full (R1 for a code without its own line); a reveal the content
+// server did not take is Q3 (it carries no code); any other request keeps
 // "Failed: <engine text> (<code>)" for a code its slice has not worded yet, a fill also for VERIFY_UNAVAILABLE.
 function refusalOutcome(method: string, r: any, isFill: boolean): Outcome | null {
   if (method === "send") return refusedCopy(r, "transaction", "send");
-  if (!r.code && method === "signin") return sentenceOutcome("R11");
   if (!r.code && method === "revealClaim") return sentenceOutcome("Q3", undefined, Number.isSafeInteger(r.status) ? `(HTTP ${r.status})` : undefined);
   const o = refusedCopy(r, "transaction", isFill ? "fill" : "other");
   return o.key ? o : null;
@@ -54,7 +53,7 @@ const NEW_SITE_TITLE = "You have not approved a request from this site with this
 // What each request type asks for, under the requesting origin in the header.
 function asks(r: any): string {
   if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions") return "asks to connect to your wallet";
-  if (r.method === "signin" || r.method === "signinWithCsd") return "asks you to sign in";
+  if (r.method === "signinWithCsd") return "asks you to sign in";
   return "asks you to sign a transaction";
 }
 
@@ -194,7 +193,7 @@ async function render() {
     // address-poisoning and first-time-recipient warnings silently ABSENT and the token debit quote an
     // empty box. Reset them exactly HERE, where the rebuild happens, and nowhere else: resetting on the
     // 1.2s tick would refetch balance and history twice a second per open approval window.
-    balForId = warnForId = tokenSimForId = revealForId = fillViewForId = profileForId = awayForId = null;
+    balForId = warnForId = tokenSimForId = revealForId = fillViewForId = profileForId = awayForId = signInFormForId = null;
     rs(current.id).balShort = false;   // re-derived by the fillBalance below, which this rebuild re-runs
     rs(current.id).away = false;       // and by fillAway
     // the lead sentence names the account this paint signs with (a sign-in, a name pointed at it)
@@ -218,6 +217,7 @@ async function render() {
     armButtons();         // briefly disable Approve/Reject so a stale click can't land on a freshly-swapped request
     fillBalance(current);
     fillAway(current, String(st.addr || ""), String(acct?.label ?? ""));
+    fillSignInForm(current);    // a sign-in: the key that signs it, or the site's line, or the refusal
     fillRevealPreview(current); // M14: which secret a revealClaim makes public (local sealedClaims read)
     fillFillView(current);      // a CSD-paid fill: the listing and the asset it gives (display only)
     fillProfileDrop(current, String(st.tradeApi || ""));   // an nprofile: the current keys it removes (display only)
@@ -575,6 +575,20 @@ async function fillAway(r: any, addr: string, label: string) {
   rs(r.id).away = true;
   ($("btn-approve") as HTMLButtonElement).disabled = true;
   $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "danger", html: sentenceHtml(sentenceOf(key, undefined, { name: label })) }));
+}
+// A sign-in's form, read from the worker by the function the sign runs (Wallet.signInFormNow), painted into the card's
+// mount. Display only: Approve waits for nothing here, and the sign decides again (a refusal there is the same one).
+let signInFormForId: string | null = null;
+async function fillSignInForm(r: any) {
+  if (r.method !== "signinWithCsd" || signInFormForId === r.id) return; signInFormForId = r.id;
+  const gen = paintGen;
+  const f = await bounded(call("signInForm", r.params));
+  const el = document.getElementById(SIGNIN_FORM_ID);
+  if (gen !== paintGen || renderedId !== r.id || !el) return;
+  const html = signInFormHtml(f);
+  if (!html) return;
+  el.innerHTML = html;
+  el.hidden = false;
 }
 // What a fill card measures the offer's expiry against: the served tip (null when the read gave no height) and
 // chainbound.ts lowestChainHeight of the stored floor, the height the preflight never goes below. clearsign.ts

@@ -119,8 +119,9 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `request-shape-prequeue.test.mjs` | attests, reveals and ids, addresses and scores of the wrong JSON type through the pre-queue check and the signer, and every documented shape queues |
 | `request-shape-fuzz.test.mjs` | a grid (with hash-committed `cairnx:v1` records the window decodes) and a seeded, time-bounded fuzz of every allowlisted method: no request that passes the pre-queue check makes the window's paint throw, in the pure formatters and the real window |
 | `provider-discovery.test.mjs` | `cairn#initialized`, `csd:announceProvider` and its detail, the frozen provider and its members |
+| `signin-new-key.test.mjs` | `window.cairn.signInWithCsd` through the real inpage provider, content script and worker, a fresh worker per case, for an old, an upgraded and a Create-made account, below and from H: the new form exactly `{ account, message, chainId, pub32, sig }` and the old form exactly `{ account, message, chainId, pub33, sig64 }`, the other pair absent; csd-siwc `verifySiwcWithKeyRecord` takes the new form against the record and against none; `SITE_NOT_UPGRADED` before the queue and at the sign, `KEY_NOT_FOUND` with `NO_PHRASE`, each beside its honest path; a sign-in signature is no transaction signature and the other way round; the window's read names the form the sign signs |
 
-Also: `poc-signin-oracle.ts`, `multiwallet.ts`, `bruteforce.test.mjs`, `csdtx-boundary.test.mjs`, `clearsign.ts`,
+Also: `multiwallet.ts`, `bruteforce.test.mjs`, `csdtx-boundary.test.mjs`, `clearsign.ts`,
 `siwc.ts`, `events.test.ts`, `qr.test.ts`, `asset-tiles.test.mjs`. `ls test` is the full list; each file's header says
 what it pins.
 

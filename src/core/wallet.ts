@@ -10,10 +10,10 @@ import type { KeysProblem } from "./keycopies.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
-import { accountSpender, spendContext, type Binding, type Spender, type SpenderHost } from "./signer.js";
+import { accountSpender, signInKey, spendContext, LOCKED, SIGN_FAILED, type Binding, type SignRefusal, type Spender, type SpenderHost } from "./signer.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
-import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
+import { siwcMessageFor, signInForm, takesNewKey, SITE_NOT_UPGRADED, type SiwcParams } from "./siwcparams.js";
 import { buildTransfer, buildNameRenew, buildNameSet, nameRegFee, buildFeeHeight, feePricingTip, formatUnits, CAIRNX_DOMAIN, CAIRNX_PROPOSE_FEE, TREASURY_ADDR, defaultFeeFor, isPlainName } from "./cairnx.js";
 import { EPOCH_LEN } from "../vendor/cairnx-spv.js";
 import { heightOf, lowestChainHeight } from "./chainbound.js";
@@ -55,6 +55,7 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
 };
 import type { HintSetEntry } from "./namecache.js";
 import { NewKeyFinder } from "./newkeys.js";
+import { signSignInDigest, type SlhKeyPair } from "../vendor/csd-slh.js";
 import { Searches, findByAddress, wasUsed, wholeList, type ByAddress, type Found, type SearchState } from "./restore.js";
 import { enterKey, type Entered, type Named } from "./enterkey.js";
 import { keyLine, readForm, seedOfSaved } from "./keyforms.js";
@@ -67,7 +68,7 @@ import { csdMarket } from "./market.js";
 import { opaqueOrigin } from "./origin.js";
 export { EXPLORER_PRESETS, DEFAULT_EXPLORER, explorerLink } from "./explorer.js";
 
-import { randomBytes, bytesToHex } from "@noble/hashes/utils";
+import { randomBytes, bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import { foregroundFetch } from "./netgate.js";
 
 export type { PubAcct } from "./vault.js";
@@ -84,6 +85,11 @@ export const RULES_GAP_MS = 10 * 60_000;
 // The frozen signing context captured before a flow's first await: the account slot, its address, its spender and the
 // history key entries must file under. A later switchAccount cannot change what was captured.
 interface SignerCtx { addr: string; spender: Spender; histKey: string; rpc: string }
+/** A signed sign-in as the page receives it: the old form (`pub33`, `sig64`) or the new (`pub32`, `sig`), the other pair
+ *  absent (csd-siwc verifySiwcWithKeyRecord takes either). */
+export type SiwcSigned = { account: string; message: string; chainId: string } & ({ pub33: string; sig64: string } | { pub32: string; sig: string });
+/** A sign-in refused with nothing signed: `{ ok: false, code, error, reason? }`, the page's answer as it stands. */
+export type SignInRefusal = { ok: false } & SignRefusal;
 // Shared refusal for a signer mismatch detected at the sign tick (mirrors the background's
 // pre-dispatch M5 guard copy; same machine code, WALLET-ERROR-CODES.md).
 // The name a popup send resolved its recipient from, for its history row: a plain .csd name, lower-cased, else nothing.
@@ -332,27 +338,6 @@ export class Wallet {
     });
   }
 
-  // Is `origin` the wallet's OWN first-party site (or a localhost dev origin)? Used to gate the
-  // legacy no-arg signIn(), which authenticates against the wallet's CONFIGURED api (`this.api`,
-  // default cairn-substrate.com) and returns that server's SESSION TOKEN. If any third-party page
-  // could invoke it, an approved "prove your address" prompt would mint+leak a first-party session
-  // to that page (confused-deputy → account takeover, finding AUTH-LEGACY-1). Third parties MUST use
-  // the audience-bound signInWithCsd() instead, which never touches `this.api` and never mints a
-  // session. `origin` is the browser-set, unforgeable sender.origin.
-  isFirstPartyOrigin(origin: string): boolean {
-    if (!origin || origin === "unknown") return false;
-    try {
-      const o = new URL(origin), apiO = new URL(this.api);
-      if (o.origin === apiO.origin) return true; // exact first-party match (the configured api's origin)
-      // Dev convenience: treat localhost as first-party ONLY when the wallet's OWN api is itself localhost
-      // (audit NSPV-DAPP-LOCALHOST). In production api=cairn-substrate.com, so ANY localhost app is NOT
-      // first-party; it must use the audience-bound signInWithCsd(), closing the broad confused-deputy
-      // surface where any local app on any port could invoke the session-minting legacy signIn().
-      const isLocal = (h: string) => h === "localhost" || h === "127.0.0.1" || h === "[::1]";
-      return isLocal(o.hostname) && isLocal(apiO.hostname);
-    } catch { return false; }
-  }
-
   async init(): Promise<void> {
     const savedRpc: string = (await this.store.get("rpc")) || DEFAULT_RPC;
     this.rpc = rpcAllowed(savedRpc) ? savedRpc : DEFAULT_RPC;
@@ -530,12 +515,6 @@ export class Wallet {
   get idleMs(): number { return this.vault.idleMs; }
   set idleMs(ms: number) { this.vault.idleMs = ms; }
   private must(): Acct { return this.vault.must(); }
-  // The old key that signs in to a site; an account with a new key only has none.
-  private signInKey(): Acct & { privkey: string } {
-    const a = this.must(), { privkey } = a;
-    if (privkey === null) throw new Error("this account has a new key only, which this site's sign-in does not take yet");
-    return { ...a, privkey };
-  }
   private addr(): string { return this.vault.addr(); }
 
   /** chrome.storage.session `spvRuleH` (hostcheck.ts); a source writes it only while `mine` (its vault is current). */
@@ -553,9 +532,13 @@ export class Wallet {
   // The key itself is read at the signing, from the session the spend began in: a lock or a reset since (sessionGen),
   // an unlock after it included, leaves the spend no key (test/sign-lock.test.mjs).
   private captureSigner(a: Pick<Acct, "addr"> = this.must()): SignerCtx {
-    const rpc = this.rpc, gen = this.vault.sessionGen, addr = a.addr;
-    const now = () => (gen === this.vault.sessionGen ? this.vault.listedAcct(addr) : null);
-    return { addr, spender: accountSpender(addr, now, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
+    const rpc = this.rpc, addr = a.addr;
+    return { addr, spender: accountSpender(addr, this.sessionNow(addr), this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
+  }
+  /** The account `addr` as the unlocked session of now holds it, null once that session ended (signer.ts accountSpender). */
+  private sessionNow(addr: string): () => Acct | null {
+    const gen = this.vault.sessionGen;
+    return () => (gen === this.vault.sessionGen ? this.vault.listedAcct(addr) : null);
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     return !!this.vault.accts && this.addr().toLowerCase() === ctx.addr.toLowerCase();
@@ -1009,23 +992,51 @@ export class Wallet {
     });
   }
 
-  signIn() { return node.signIn(this.api, this.signInKey().privkey); }
-
-  // Audience-bound "Sign in with CSD" (SIWC) for THIRD-PARTY sites; the secure replacement for the
-  // legacy first-party-only signIn(). The wallet builds a CAIP-122-style message binding the
-  // requesting site's domain (derived from the UNFORGEABLE sender.origin, NEVER a dApp-asserted
-  // string), the RP's single-use nonce, the chain id, and an issued-at/expiration window; signs the
-  // domain-separated SIWC digest; and returns ONLY the signed artifact. It NEVER talks to cairn's
-  // /auth and NEVER mints a session; the dApp's own server verifies (verifySiwc) and issues its own
-  // session. `origin` is supplied by the background from sender.origin (browser-set, unforgeable).
-  async signInWithCsd(
-    params: SiwcParams,
-    origin: string,
-  ): Promise<{ account: string; pub33: string; sig64: string; message: string; chainId: string }> {
-    const a = this.signInKey();
-    const message = siwcMessageFor(params, origin, a.addr, Date.now());
-    const { sig64, pub33 } = signSighash(siwcDigest(message), a.privkey);
-    return { account: a.addr, pub33, sig64, message, chainId: CSD_CHAIN_MAINNET };
+  // "Sign in with CSD" (SIWC): the wallet builds a CAIP-122-style message binding the requesting site's domain (from the
+  // browser-set sender.origin, never a page's string), the site's single-use nonce, the chain id and an issued-at and
+  // expiry window, signs its digest (siwc.ts) and returns only the signed message. It mints no session: the site's own
+  // server verifies it (csd-siwc verifySiwcWithKeyRecord) and issues its own. Which form is signed is siwcparams.ts
+  // signInForm, of the key the account's kind signs with (signer.ts signInKey). A refusal is the kind's or
+  // SITE_NOT_UPGRADED, and nothing is signed.
+  async signInWithCsd(params: SiwcParams, origin: string): Promise<SiwcSigned | SignInRefusal> {
+    const addr = this.must().addr;
+    const message = siwcMessageFor(params, origin, addr, Date.now());
+    const plan = await this.signInPlan(addr, params);
+    if ("code" in plan) return plan;
+    const digest = siwcDigest(message), base = { account: addr, message, chainId: CSD_CHAIN_MAINNET };
+    if (plan.form === "old") { const { sig64, pub33 } = signSighash(digest, plan.privkey); return { ...base, pub33, sig64 }; }
+    const { key } = plan;
+    try { return { ...base, pub32: "0x" + bytesToHex(key.publicKey), sig: "0x" + bytesToHex(signSignInDigest(hexToBytes(digest.slice(2)), key.secretKey)) }; }
+    finally { key.secretKey.fill(0); }
+  }
+  /** The form a sign-in of the open account would sign for these params, for the approval window: the new form, the old
+   *  form (`notUpdated`: the site takes only the old form of an account whose kind signs with the new key), or the
+   *  refusal. Read by the function the sign runs; nothing is signed and a key found is zeroed. */
+  async signInFormNow(params: unknown): Promise<{ form: "new" } | { form: "old"; notUpdated: boolean } | SignInRefusal> {
+    const plan = await this.signInPlan(this.must().addr, params);
+    if ("code" in plan) return plan;
+    if (plan.form === "new") { plan.key.secretKey.fill(0); return { form: "new" }; }
+    return { form: "old", notUpdated: plan.notUpdated };
+  }
+  /** SITE_NOT_UPGRADED for a sign-in of the open account whose page takes only the old form and which has no old key,
+   *  before it is queued; null otherwise and while locked. The same rule refuses it at the sign. */
+  signInRefusalNow(params: unknown): SignInRefusal | null {
+    const a = this.vault.accts ? this.must() : null;
+    if (!a) return null;
+    const f = signInForm(takesNewKey(params), "none", a.privkey !== null);
+    return "refused" in f && f.refused === SITE_NOT_UPGRADED.code ? { ok: false, ...SITE_NOT_UPGRADED } : null;
+  }
+  /** The key and form of a sign-in of `addr` (siwcparams.ts signInForm), or the refusal. A new key's secret not taken
+   *  is zeroed; one taken is the caller's to zero. */
+  private async signInPlan(addr: string, params: unknown): Promise<{ form: "old"; privkey: string; notUpdated: boolean } | { form: "new"; key: SlhKeyPair } | SignInRefusal> {
+    const rpc = this.rpc, { old, choice } = await signInKey(addr, this.sessionNow(addr), this.hostFor(() => rpc));
+    if ("code" in choice && choice.code === LOCKED.code) return { ok: false, ...choice };
+    const f = signInForm(takesNewKey(params), "code" in choice ? "none" : choice.by, old !== null);
+    const newKey = !("code" in choice) && choice.by === "new" ? choice.key : null;
+    if ("form" in f && f.form === "new" && newKey) return { form: "new", key: newKey };
+    newKey?.secretKey.fill(0);
+    if ("refused" in f) return { ok: false, ...(f.refused === SITE_NOT_UPGRADED.code ? SITE_NOT_UPGRADED : "code" in choice ? choice : SIGN_FAILED) };
+    return f.form === "old" && old !== null ? { form: "old", privkey: old, notUpdated: f.notUpdated } : { ok: false, ...SIGN_FAILED };
   }
 
   // Plain CSD transfer to any address. fee default 0.01 CSD. `name`: the .csd name the popup resolved `to` from; it is

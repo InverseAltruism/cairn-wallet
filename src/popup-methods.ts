@@ -85,6 +85,8 @@ export const POPUP_METHODS = {
   tokenDisplayMeta: (c: PopupContext, tickers: P<"tokenDisplayMeta", 0>) => c.w.tokenDisplayMeta(tickers),
   fillOfferView: (c: PopupContext, proposalId: P<"fillOfferView", 0>) => c.w.fillOfferView(proposalId),
   attestTarget: (c: PopupContext, proposalId: P<"attestTarget", 0>) => c.w.attestTarget(proposalId),
+  // The approval window's sign-in card: the form a sign-in would sign for these params, or its refusal.
+  signInForm: (c: PopupContext, params: P<"signInFormNow", 0>) => c.w.signInFormNow(params),
   cairnxNameRenew: (c: PopupContext, name: P<"cairnxNameRenew", 0>, reviewedFee?: P<"cairnxNameRenew", 1>, expectSigner?: P<"cairnxNameRenew", 2>, ackOtherOwner?: unknown) => c.w.cairnxNameRenew(name, reviewedFee, expectSigner, ackOtherOwner === true),
   cairnxNameRenewQuote: (c: PopupContext, name: P<"cairnxNameRenewQuote", 0>) => c.w.cairnxNameRenewQuote(name),
   cairnxSetPrimary: (c: PopupContext, name: P<"cairnxSetPrimary", 0>, expectSigner?: P<"cairnxSetPrimary", 1>) => c.w.cairnxSetPrimary(name, expectSigner),
@@ -123,7 +125,7 @@ type Table = typeof POPUP_METHODS;
  *  approval window's poll, the upgrade's page, the search's progress) does not keep the wallet unlocked. Every other
  *  entry is a use of the wallet and moves the idle lock. The worker's idle lock reads its own list (background.ts
  *  READ_ONLY_METHODS) until it takes this one; test/popup-methods.test.mjs holds this to that list and the added reads. */
-export const POPUP_READS: ReadonlySet<string> = new Set<keyof Table>(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere", "searchState", "earlierWallet"]);
+export const POPUP_READS: ReadonlySet<string> = new Set<keyof Table>(["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere", "searchState", "earlierWallet", "signInForm"]);
 /** The spend methods "Send anyway" may start after HEIGHT_UNCONFIRMED (Wallet.spendByHeldHeight); every other method is
  *  refused that way. */
 export const HELD_SPENDS: ReadonlySet<string> = new Set<keyof Table>(["send", "consolidate", "cairnPost", "cairnxTransfer", "cairnxNameRenew", "cairnxSetPrimary", "sealClaim"]);

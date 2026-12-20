@@ -8,7 +8,7 @@ import type { NameFetchResult } from "../core/namegate.js";
 import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFields, sealFields, sendFields } from "../core/signfields.js";
 import { siwcFieldsFor, ANY_ACCOUNT } from "../core/siwcparams.js";
 import { opaqueOrigin } from "../core/origin.js";
-import { APPROVE, approveLine, nameKeyOf, sentenceOf, viaText, type ApproveLine } from "./sentences.js";
+import { APPROVE, approveLine, nameKeyOf, sentenceKeyOf, sentenceOf, viaText, type ApproveLine, type SentenceKey } from "./sentences.js";
 // the v2.5 registration-window constants are vendored but not re-exported by core/cairnx.ts; take
 // them straight from the bundle (same reviewed bytes the resolver replays; typed in cairnx-spv.d.ts)
 
@@ -504,9 +504,9 @@ export function sayOf(r: any): Say {
   const site = hostOfOrigin(r?.origin);
   const label = typeof r?.account?.label === "string" && r.account.label ? r.account.label : "";
   if (m === "connect" || m === "getAddress" || m === "requestPermissions") return { key: "CONNECT", vars: { site } };
-  if (m === "signin" || m === "signinWithCsd") {
+  if (m === "signinWithCsd") {
     let aud = site;
-    if (m === "signinWithCsd") { try { aud = siwcFieldsFor(p, String(r.origin), ANY_ACCOUNT, Date.now()).fields.domain; } catch { /* refused: the card names the refusal; the site is the origin's host */ } }
+    try { aud = siwcFieldsFor(p, String(r.origin), ANY_ACCOUNT, Date.now()).fields.domain; } catch { /* refused: the card names the refusal; the site is the origin's host */ }
     return label ? { key: "SIGN_IN", vars: { site: aud, account: label } } : { key: "SIGN_IN_ANY", vars: { site: aud } };
   }
   if (m === "send") {
@@ -556,13 +556,26 @@ function details(list: Row[], kind = ""): string {
   return rows(loud) + more;
 }
 
+// The sign-in card's mount, filled once the worker says which form the sign-in signs (Wallet.signInFormNow): the key
+// that signs it, the line for a site that takes only the old form from an upgraded account, or the refusal.
+export const SIGNIN_FORM_ID = "signin-form";
+/** The mount's row for the worker's answer (approve.ts paints it): its tier and sentence, with the refusal's code; null
+ *  for none (a read that did not answer, or the old form of an account whose key is the old one). */
+export function signInFormCheck(f: unknown): { tier: Tier; key: SentenceKey; code?: string } | null {
+  const a = f as { form?: unknown; notUpdated?: unknown; code?: unknown; reason?: unknown } | null;
+  if (!a || typeof a !== "object") return null;
+  if (a.form === "new") return { tier: "ok", key: "SIGNIN_NEW_KEY" };
+  if (a.form === "old") return a.notUpdated === true ? { tier: "caution", key: "SIGNIN_SITE_OLD" } : null;
+  const key = typeof a.code === "string" ? sentenceKeyOf(a) : null;
+  return key ? { tier: "danger", key, code: a.code as string } : null;
+}
+
 // `h`: the fork height the wallet names (status pqHeight), for the cost block's line on change.
 export function describe(r: any, h: number | null = null): string {
   const p = r.params || {};
   const cost = costBlock(r, h);
   const say = sayHtml(r);
   if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions") return say + lede("Grant this site permission to see your address. No transaction, no funds move.") + cost;
-  if (r.method === "signin") return say + lede("Prove your address. No transaction, no funds move.") + cost;
   // Audience-bound SIWC. The audience is the real requesting site (origin), bound into the signed message; shown
   // prominently so the user sees which site they authenticate to. A page that declared a different domain than its
   // origin gets a warning: the wallet will refuse it.
@@ -589,7 +602,7 @@ export function describe(r: any, h: number | null = null): string {
       ...(f.requestId !== undefined ? [["Request id", escapeHtml(f.requestId)] as Row] : []),
       ...(sf!.notBeforeSecs !== undefined ? [["Not valid before", `~${sf!.notBeforeSecs}s from now`] as Row] : []),
     ] : [];
-    return say + lede("Prove your address to this site. <b>No transaction, no funds move.</b>") + mism + refused + cost + stmt
+    return say + lede("<b>No transaction, no funds move.</b>") + `<div id="${SIGNIN_FORM_ID}" hidden></div>` + mism + refused + cost + stmt
       + details([["Audience", escapeHtml(aud)], ["Nonce", `<code>${escapeHtml(nshort)}</code>`], ...(sf ? [["Expires", `in ~${sf.expSecs}s`] as Row] : []), ...extra], title(`Sign in to <code>${escapeHtml(aud)}</code>`));
   }
   // Clear-signing: show everything the site controls and the chain will commit, not just the domain and the fee.
@@ -891,7 +904,7 @@ export function balanceShortNote(back: "Reject this" | "Go back"): string {
 
 // Base units that will LEAVE the wallet if this request is approved (for balance-after).
 export function debitOf(r: any): number {
-  if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions" || r.method === "signin" || r.method === "signinWithCsd") return 0;
+  if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions" || r.method === "signinWithCsd") return 0;
   // a propose may carry protocol-fee outputs (CairnX deploy / name registration): they count like a send's
   return signedOutputs(r).reduce((a: number, o: any) => a + baseVal(o.value), 0) + baseVal(signedFee(r));
 }
@@ -1163,7 +1176,7 @@ export function nfinalizeApproveGate(fetched: NameFetchResult, me: string, tip: 
 
 // The cost rows from the request's own params (no network): what leaves the wallet, the network fee and the total,
 // with a note for what the rows cannot show. approve.ts fills #bal-after from the balance read.
-const NO_FUNDS = new Set(["connect", "getAddress", "requestPermissions", "signin", "signinWithCsd"]);
+const NO_FUNDS = new Set(["connect", "getAddress", "requestPermissions", "signinWithCsd"]);
 function costNote(r: any): string {
   const tokenFill = isTokenFill(r.method, r.params);
   if (r.method === "fillOffer") return tokenFill ? "Plus tokens debited from your CairnX balance per the offer's terms." : "";

@@ -35,8 +35,6 @@ export const SENTENCES = {
   R7: { text: "Rejected. Nothing was signed.", tone: "grey", details: "USER_REJECTED." },
   R8: { text: "The wallet locked before anything was signed, so nothing was sent. Unlock and try again.", tone: "red", details: "WALLET_LOCKED." },
   R9: { text: "You switched accounts after reviewing this. Nothing was sent; open it again and review it.", tone: "red", details: "ACCOUNT_CHANGED." },
-  R10: { text: "This site can't use this kind of sign-in. Nothing was signed.", tone: "red", details: "FIRST_PARTY_ONLY: third-party sites must use signInWithCsd()." },
-  R11: { text: "Could not sign you in. Try again.", tone: "grey", details: "The first-party sign-in verify answered not ok, or no nonce." },
   S2: { text: "This is the zero address: anything sent there is lost. Enter another address.", tone: "red", details: "Recipient is the zero address (popup check; the token builder refuses it too)." },
   S4: { text: "Your confirmed balance doesn't cover this payment and its fee. Nothing was sent.", tone: "red", details: "INSUFFICIENT: verified coins do not cover amount plus fee." },
   // [S4] for a name's renewal or set-primary (popup-nameaction.ts), where the fees are the payment. A draft for the owner.
@@ -133,6 +131,12 @@ export const SENTENCES = {
   KEY_CLAIMED: { text: "One server says another key holds this address. Checking.", tone: "amber", details: "One server names a key record for this account whose key nothing in this wallet makes, and no second server agrees yet. The wallet does not take one server's word: payments are signed as before and the network decides. The line goes when a second server or the wallet's own block headers disagree, and says the account was upgraded somewhere else when two servers agree." },
   // Receive for an account with a new key only that the network names no key for (accountkind.ts "unnamed").
   KEY_NOT_NAMED_RECEIVE: { text: "The network names no new key for this address. This wallet cannot move its coins until it does.", tone: "red", details: "This account has a new key only, and the network names no key for its address yet. What arrives here stays until it does." },
+  // A page's sign-in in the approval window (core/siwcparams.ts signInForm): the key that signs it, the line for a site
+  // that takes only the old form from an upgraded account (the draft's words), and the refusal of an account with no old
+  // key there. Drafts for the owner.
+  SIGNIN_NEW_KEY: { text: "Signed with this account's post-quantum key.", tone: "grey", details: "This site takes sign-ins from upgraded accounts, so the account's new key signs the message." },
+  SIGNIN_SITE_OLD: { text: "This site has not been updated for upgraded accounts. Signing in still works.", tone: "grey", details: "The site takes only the old form of sign-in, so this account's old key signs the message. Once the site is updated, the account's post-quantum key signs instead." },
+  SIGNIN_NOT_UPGRADED: { text: "This site has not been updated for accounts with a post-quantum key only. Nothing was signed.", tone: "red", details: "SITE_NOT_UPGRADED: the site takes only the old form of sign-in, and this account has no old key to sign it." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;
 /** [A19]'s two buttons in a send review: the review's Confirm and Back, relabelled while the line is shown. */
@@ -166,7 +170,7 @@ export const TONE_CLASS = { grey: "callout", amber: "callout caution", red: "cal
 // The codes worded wherever they appear; any other code keeps the engine's own text in a flow whose lines are not built
 // yet (names, merges, posts, seals, fills).
 const BY_CODE: Record<string, SentenceKey> = {
-  SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
+  SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", SITE_NOT_UPGRADED: "SIGNIN_NOT_UPGRADED",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
   SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
   KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED", KEY_TOO_EARLY: "SIGN_TOO_EARLY",
@@ -473,8 +477,8 @@ export const onboardLine = (key: OnboardLine, vars: Readonly<Record<string, stri
 // name, `{ticker}` a token, `{give}` and `{want}` an amount or a name, `{score}` a number.
 export const APPROVE = {
   CONNECT: "Let {site} see your address.",
-  SIGN_IN: "Sign in to {site} as {account}.",
-  SIGN_IN_ANY: "Sign in to {site}.",
+  SIGN_IN: "Sign a sign-in message for {site} as {account}.",
+  SIGN_IN_ANY: "Sign a sign-in message for {site}.",
   SEND: "Send {amount} to {to}.",
   SEND_MANY: "Send {amount} in total to {n} addresses.",
   TOKEN_SEND_UNSCALED: "Send {ticker} tokens to {to}.",
