@@ -154,8 +154,8 @@ console.log("4. renew and set-primary results through the SUBMIT_* reading");
     assert.match(ok, /^Renewed: alice\.csd/); assert.match(ok, /takes effect once it is mined/);
   });
   const refused = await nameAct("[data-nrenew]", "cairnxNameRenew", () => ({ ok: false, code: "INSUFFICIENT", error: "insufficient confirmed balance" }));
-  t("4e a refused renew says 'Nothing was sent'", () => {
-    assert.match(refused, /insufficient confirmed balance\. Nothing was sent\./);
+  t("4e a renew refused for the balance reads [S4_NAME], which says 'Nothing was sent', not the engine's text", () => {
+    assert.ok(refused.includes(SENTENCES.S4_NAME.text), refused); assert.match(refused, /Nothing was sent\./); assert.doesNotMatch(refused, /insufficient confirmed balance/);
   });
   // SUBMIT_REJECTED: a node, or the proxy's own 400, 413 or 429, refused the submit; the wallet recorded nothing. Through
   // a proxy with two backends an earlier try may have reached the other one, so it does not claim that nothing was sent,
