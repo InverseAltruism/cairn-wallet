@@ -1,8 +1,25 @@
-// Create, restore and import a wallet, the backup screen, and unlock.
+// Create, restore and import a wallet, the backup screen, and unlock; after a restore the search for the accounts of the
+// words; and the earlier wallet whose new keys this browser still holds (design sections 3, 6 and 7).
+import type { SearchState } from "../core/restore.js";
 import { call } from "./popup-bridge.js";
+import { short } from "./clearsign.js";
 import { $, copyText, msg, show, val } from "./popup-dom.js";
+import { enterFieldHtml, enterSaid, wireEnterField, type EnterAsk } from "./enterfield.js";
 import { render } from "./popup-render.js";
 import { seedGridHtml } from "./seedgrid.js";
+import { ENTRY, entryLine, onboardLine as line } from "./sentences.js";
+
+const text = (id: string, t: string): void => { $(id).textContent = t; };
+const input = (id: string): HTMLInputElement => $(id) as HTMLInputElement;
+for (const id of ["restore-who", "backup-who"]) text(id, ENTRY.WHO_ASKS);
+text("import-summary", line("IMPORT_SUMMARY")); text("import-hint", line("IMPORT_HINT"));
+input("import-key").placeholder = line("IMPORT_FIELD"); input("import-addr").setAttribute("aria-label", entryLine("FIELD_ADDR"));
+text("backup-key-head", line("KEY_HEAD")); text("backup-key-note", line("KEY_NOTE")); text("backup-after", line("AFTER_CREATE")); text("ack-backup-text", line("ACK"));
+text("earlier-line", line("EARLIER_LINE")); input("earlier-pw").placeholder = line("EARLIER_FIELD"); text("btn-earlier", line("EARLIER_GO"));
+text("found-unfinished-line", line("UNFINISHED")); text("btn-found-again", line("TRY_AGAIN")); text("found-not-from", line("NOT_FROM"));
+text("btn-found-enter", line("ENTER_MORE")); text("btn-found-done", line("CONTINUE"));
+$("found-enter").innerHTML = enterFieldHtml("found-entry");
+wireEnterField("found-entry", call, { done: () => void follow() });
 
 // Post-create backup screen: shows BOTH the recovery phrase and this account's
 // (portable) private key, each with its own info note.
@@ -31,17 +48,136 @@ $("setup-pw").addEventListener("input", () => {
   const v = ($("setup-pw") as HTMLInputElement).value; const h = document.getElementById("setup-pw-hint");
   if (h) h.textContent = v ? `Password strength: ${pwStrength(v)}` : "";
 });
-$("btn-restore").addEventListener("click", async () => { try { const ph = val("restore-phrase").trim(); const pw = val("restore-pw"); if (!ph) return msg("Enter your recovery phrase.", "err"); if (!pw) return msg("Enter a password to encrypt it.", "err"); await call("restore", ph, pw); ($("restore-phrase") as HTMLTextAreaElement).value = ""; ($("restore-pw") as HTMLInputElement).value = ""; msg("Wallet restored.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } });
+$("btn-restore").addEventListener("click", async () => {
+  try {
+    const ph = val("restore-phrase").trim(), pw = val("restore-pw");
+    if (!ph) return msg("Enter your recovery phrase.", "err");
+    if (!pw) return msg("Enter a password to encrypt it.", "err");
+    await call("restore", ph, pw);
+    input("restore-phrase").value = ""; input("restore-pw").value = "";
+    msg(line("RESTORED"), "ok");
+    await showFound(line("FIND_TITLE"), [], "own");
+  } catch (e: any) { msg(e.message, "err"); }
+});
 $("btn-copy-seed").addEventListener("click", () => copyText("btn-copy-seed", backupPhrase));
 $("btn-copy-priv").addEventListener("click", () => copyText("btn-copy-priv", backupPriv));
 ($("ack-backup") as HTMLInputElement).addEventListener("change", (e) => { ($("btn-backup-done") as HTMLButtonElement).disabled = !(e.target as HTMLInputElement).checked; });
+/** Takes every secret this module's screens hold off the page and out of its memory: the backup's words and key, and
+ *  what was typed for a key, a restore, an earlier wallet or an unlock. On "Continue" after the backup, and at a lock. */
+export function resetBackupView(): void {
+  backupPhrase = ""; backupPriv = ""; $("seed-words").innerHTML = ""; $("backup-priv").textContent = ""; // MUTATE_BACKUP_KEPT
+  for (const id of ["import-key", "import-addr", "import-pw", "unlock-pw", "restore-phrase", "restore-pw", "earlier-pw", "setup-pw"]) input(id).value = "";
+  input("found-entry-text").value = "";
+  importAsk = null; $("import-addr").hidden = true; $("btn-import-anyway").hidden = true; text("import-line", "");
+}
 $("btn-backup-done").addEventListener("click", () => {
-  backupPhrase = ""; backupPriv = ""; $("seed-words").innerHTML = ""; $("backup-priv").textContent = "";
+  resetBackupView();
   msg("Wallet ready.", "ok"); render();
   // wallet-ready moment: one-shot ring pulse over the balance hero (CSS-only; killed by reduced-motion)
   const vm = $("view-main");
   vm.classList.add("born");
   setTimeout(() => vm.classList.remove("born"), 1600);
 });
-$("btn-import").addEventListener("click", async () => { try { if (!val("import-pw")) return msg("Enter a password to encrypt the key.", "err"); await call("import", val("import-key").trim(), val("import-pw")); msg("Key imported.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } });
-$("btn-unlock").addEventListener("click", async () => { try { await call("unlock", val("unlock-pw")); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); } });
+// A first run with a private key in any form (Wallet.importKey). A new key may come back with a question and nothing made
+// (`addr` null): its address, or whether to keep it anyway; the answer goes with the same key again.
+let importAsk: EnterAsk = null;
+async function importKey(anyway: boolean): Promise<void> {
+  const pw = val("import-pw");
+  if (!pw) return msg("Enter a password to encrypt the key.", "err");
+  const addr = importAsk === "address" ? val("import-addr").trim() : "";
+  const r = await call("import", val("import-key").trim(), pw, { ...(addr ? { addr } : {}), ...(anyway ? { anyway: true } : {}) });
+  if (r.addr === null) { // MUTATE_IMPORT_ASK
+    const said = enterSaid({ form: "key", entered: r.entered });
+    importAsk = said.ask;
+    text("import-line", said.text);
+    $("import-addr").hidden = said.ask !== "address";
+    $("btn-import-anyway").hidden = said.ask !== "otherKey" && said.ask !== "neverUsed";
+    text("btn-import-anyway", entryLine(said.ask === "otherKey" ? "KEEP_ANYWAY" : "ADD_ANYWAY"));
+    return;
+  }
+  importAsk = null;
+  for (const id of ["import-key", "import-addr", "import-pw"]) input(id).value = "";
+  $("import-addr").hidden = true; $("btn-import-anyway").hidden = true; text("import-line", "");
+  const note = r.entered ? enterSaid({ form: "key", entered: r.entered }).text : "";
+  if (r.entered) msg(line("FIRST_NEW_KEY"), "ok", r.entered.ok && r.entered.note !== "inUse" ? note : undefined);
+  else msg(line("IMPORTED"), "ok");
+  render();
+}
+for (const [id, anyway] of [["btn-import", false], ["btn-import-anyway", true]] as const)
+  $(id).addEventListener("click", () => importKey(anyway).catch((e: any) => msg(e.message, "err")));
+// The password leaves the field once it was sent, whatever the answer: a lock only hides the view.
+$("btn-unlock").addEventListener("click", async () => {
+  const pw = val("unlock-pw");
+  input("unlock-pw").value = ""; // MUTATE_UNLOCK_KEPT
+  try { await call("unlock", pw); msg("Unlocked.", "ok"); render(); } catch (e: any) { msg(e.message, "err"); }
+});
+
+// The earlier wallet: its line on the setup screen while this profile has no wallet and holds its new keys (read from
+// this computer only), and what its password brings back and what it cannot.
+let earlierThere = false;
+async function paintEarlier(): Promise<void> {
+  earlierThere = (await call("earlierWallet")) === true;
+  $("earlier").hidden = !earlierThere;
+}
+void paintEarlier().catch((e: unknown) => console.warn("[popup] whether an earlier wallet is here was not read:", e));
+const listOf = (addrs: readonly string[]): string => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(addrs.map(short));
+$("btn-earlier").addEventListener("click", async () => {
+  try {
+    const pw = val("earlier-pw");
+    if (!pw) return msg("Enter a password.", "err");
+    const { brought } = await call("restoreEarlier", pw);
+    input("earlier-pw").value = ""; earlierThere = false;
+    const n = ((await call("status")).accounts ?? []).length, lost: string[] = brought.lost;
+    const back = [line(brought.words !== null ? "EARLIER_WORDS" : "EARLIER_NEW_WORDS"), n === 1 ? line("BACK_ONE") : line("BACK_MANY", { n })];
+    // The copy names the accounts it cannot bring back once an upgrade recorded where each came from; before that, none.
+    back.push(lost.length ? line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }) : line("EARLIER_CANNOT"));
+    msg(line("RESTORED"), "ok");
+    await showFound(line("EARLIER_TITLE"), back, brought.words !== null ? "own" : "unfinished");
+  } catch (e: any) { msg(e.message, "err"); }
+});
+
+// The page after a restore: the setup's other parts give way to it until [Continue]. A search that runs is followed (a
+// restore that started its own as it is); else one starts: `own`, for the wallet's words; `unfinished`, for the first
+// words whose search is not finished, and none when there are none.
+let polling: ReturnType<typeof setTimeout> | undefined, shown: string | null = null;
+/** The setup's parts, or the page after a restore; the mark stays over both. */
+function setupParts(on: boolean): void {
+  for (const c of $("view-setup").children) if (c instanceof HTMLElement) c.hidden = c.id === "found" ? on : !on || (c.id === "earlier" && !earlierThere);
+}
+async function showFound(title: string, back: readonly string[], words: "own" | "unfinished"): Promise<void> {
+  setupParts(false);
+  text("found-title", title);
+  $("found-back").replaceChildren(...back.map((t) => Object.assign(document.createElement("p"), { textContent: t })));
+  $("found-again").replaceChildren(); $("found-unfinished").hidden = true; $("found-enter").hidden = true;
+  const st = await call("searchState"), digest: string | undefined = words === "own" ? undefined : st.unfinished[0];
+  const search = st.now !== null || words === "own" || digest !== undefined; // MUTATE_NO_UNFINISHED
+  for (const id of ["found-line", "found-not-from", "btn-found-enter"]) $(id).hidden = !search;
+  if (!search) return;
+  // No argument for the wallet's own words: the extension's messages carry JSON values, where an undefined argument may
+  // arrive as null, which is no digest.
+  if (!st.now) await (digest === undefined ? call("findAccounts") : call("findAccounts", digest)); // MUTATE_NO_SEARCH
+  await follow();
+}
+/** What the search has found, while it runs and at its end; nothing is said to be unused while it could not check all. */
+function searchLine(s: SearchState): string {
+  const n = s.found.length, p = s.progress;
+  if (s.running) return p?.step === "records" ? line("FIND_RECORDS", { done: p.done, of: p.of ?? p.done, n }) : line("FIND_NUMBERS", { n });
+  if (n === 0) return s.why === null ? line("FOUND_NONE") : ""; // MUTATE_NONE_UNFINISHED
+  return n === 1 ? line("FOUND_ONE") : line("FOUND_MANY", { n });
+}
+/** Paints the search as the worker has it, and asks again while it runs and the page shows. */
+async function follow(): Promise<void> {
+  clearTimeout(polling);
+  const s: SearchState | null = (await call("searchState")).now;
+  if (!s) return;
+  shown = s.digest;
+  text("found-line", searchLine(s));
+  $("found-again").replaceChildren(...s.again.map((a) => Object.assign(document.createElement("p"), { textContent: line("AGAIN", { addr: short(a) }) })));
+  $("found-unfinished").hidden = s.running || s.why === null;
+  if (s.running && !$("found").hidden) polling = setTimeout(() => void follow().catch((e: unknown) => text("found-line", String((e as Error)?.message ?? e))), 1_000);
+}
+$("btn-found-again").addEventListener("click", async () => {
+  try { $("found-unfinished").hidden = true; await call("findAccounts", shown); await follow(); } catch (e: any) { msg(e.message, "err"); }
+});
+$("btn-found-enter").addEventListener("click", () => { $("found-enter").hidden = false; $("btn-found-enter").hidden = true; });
+$("btn-found-done").addEventListener("click", () => { clearTimeout(polling); setupParts(true); render(); });

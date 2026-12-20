@@ -1,7 +1,9 @@
 // src/core/strictstore.ts against real IndexedDB in Chrome: what is written is there for a new connection, every write
 // is asked for with strict durability, writes at once all land, "nothing there" is null and everything else that goes
-// wrong rejects, and a database a later release raised is neither read as empty nor deleted.
-// RED-FIRST: MUTATE_RELAXED (the durability option left out) -> the second; a failed open answered with null -> the last.
+// wrong rejects, a database a later release raised is neither read as empty nor deleted, and the names it holds are
+// listed (the copies of wallets that are gone are found by them, keycopies.ts earlier).
+// RED-FIRST: MUTATE_RELAXED (the durability option left out) -> the second; a failed open answered with null -> the last;
+// MUTATE_NO_KEYS (keys answering none) -> the listing.
 // Needs playwright-core and a Chromium, as the other *-chrome tests; without them it prints SKIP.
 // Run: node --import tsx test/strictstore-chrome.test.mjs   (offline)
 import { fileURLToPath } from "node:url";
@@ -38,6 +40,16 @@ const rw = await inPage(async () => {
 });
 t.check(`written, read by a new connection, deleted (${JSON.stringify(rw.back)}); nothing there is null`, rw.empty === null && rw.back?.n === 1 && rw.other === null && rw.gone === null);
 t.check(`every write asks for strict durability (${JSON.stringify(rw.asked?.filter(([m]) => m === "readwrite"))})`, rw.asked?.filter(([m, d]) => m === "readwrite" && d === "strict").length === 2 && rw.asked.every(([m, d]) => m !== "readwrite" || d === "strict"));
+
+const listed = await inPage(async () => {
+  const s = SS.strictStore();
+  for (const k of ["walletKeys:b", "walletKeys:a", "other"]) await s.set(k, 1);
+  await s.del("walletKeys:b");
+  const names = await SS.strictStore().keys();
+  await s.clear();
+  return { names, cleared: await s.keys() };
+});
+t.check(`the names it holds are listed for a new connection (${JSON.stringify(listed.names)}), none once cleared`, JSON.stringify(listed.names) === '["other","walletKeys:a"]' && listed.cleared?.length === 0);
 
 const many = await inPage(async () => {
   const s = SS.strictStore();

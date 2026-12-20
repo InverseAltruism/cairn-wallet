@@ -190,14 +190,17 @@ test/provider-discovery.test.mjs pins the discovery part.
   has written), under a name that holds the vault's salt, then in `chrome.storage.local`. The forced copy of another
   wallet is never written over: when `chrome.storage.local` is lost whole it is all that is left of it; a reset deletes
   every one. With no vault on the profile, `Wallet.earlierWallet` says such a copy is there (the forced store lists its
-  names; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
+  names, `strictstore.ts` `keys`, IndexedDB's `getAllKeys`; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
   brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from new words as
   "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
-  the vault held; those the copy names are listed in `lost`. The copy is left as it is. A copy that cannot be read is not written over and stops whatever needs both (new words, the removal of an
-  account with a new key); `AccountVault.keysProblem` says which of three it is: `unread` (a restart may help), `newer`
-  (a later release wrote it), `damaged`. A database that gives no answer counts as unread after 4 s, so it never keeps
+  the vault held; those the copy names are listed in `lost`. The copy is left as it is. The setup screen shows the line
+  and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
+  the words it brought back (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
+  whatever needs both (new words, the removal of an account with a new key); `AccountVault.keysProblem` says which of
+  three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`. A database that gives no
+  answer counts as unread after 4 s, so it never keeps
   the wallet shut. A document this release could not read back is refused before a copy is touched. A change that adds to
   the document writes it before the vault, one that takes something out writes it after: a stop in between loses no key,
   and a private key whose account neither document names is listed. A copy that fell behind is written by the next change
@@ -315,7 +318,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   network's whole list of key records, the ones whose fee carries the words' marker first. What is found is added at once
   (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the height of the
   wallet's own headers. `Searches` runs one at a time; an unfinished one is kept in the second document (`search`) and a
-  lock, a reset or a change of server ends it (test/restore.test.mjs).
+  lock, a reset or a change of server ends it (test/restore.test.mjs). After a restore the popup shows the search on a
+  page of its own (`popup-onboarding.ts`), starting it when none runs, and follows it through `searchState` until
+  [Continue] (test/onboarding-chrome.test.mjs).
 - `keyforms.ts`: what a user enters to open an account (an old key of 64 characters, a new one of 96 with or without
   `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
   it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).

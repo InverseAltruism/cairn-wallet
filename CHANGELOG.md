@@ -2,6 +2,13 @@
 
 ## 0.4.1 (unreleased)
 
+- A restore opens a page that looks for the accounts of the words, says what it found, offers [Try again] when it
+  could not check everything, and names what words cannot find, with a field for older words or a private key; the
+  wallet then opens on a used account. The first run takes a private key in any form the wallet shows (64 characters,
+  96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then. A browser
+  that still holds the new keys of an earlier wallet says so on the setup screen, and that wallet's password brings it
+  back, with the accounts it cannot bring back named. The backup after "Create" says how long its private key works,
+  and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - A test build for a private test network: `node build.mjs --profile <file>` builds a package marked "TEST" with its own
   extension id, into dist-test/; the store packer refuses it. Tools only: the store package is built as before.
 - The upgrade has its page, in a tab of its own that only the wallet opens: a card under the balance, once an account

@@ -374,6 +374,50 @@ export type EntryLine = keyof typeof ENTRY;
 export const entryLine = (key: EntryLine, vars: Readonly<Record<string, string | number>> = {}): string =>
   fillParts(ENTRY[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
 
+// The first run, the backup after "Create", the search a restore starts, and the earlier wallet whose new keys this
+// browser still holds (popup-onboarding.ts; design sections 3, 5, 6 and 7). Drafts for the owner's signature, held to the
+// copy rule (test/sentences-copy.test.mjs). `{n}`, `{done}`, `{of}`: numbers; `{addr}`: an address, shortened; `{list}`:
+// addresses, shortened, as "0x12...ab and 0x34...cd".
+export const ONBOARD = {
+  IMPORT_SUMMARY: "Import a private key",
+  IMPORT_FIELD: "Private key",
+  IMPORT_HINT: "Any form of a private key: 64 characters, or 96 with or without the @ and the address.",
+  IMPORTED: "Key imported.",
+  FIRST_NEW_KEY: "This account is opened by the private key you entered. The wallet also made 24 words for new accounts: Recovery phrase.",
+  KEY_HEAD: "Private key: this account only",
+  KEY_NOTE: "This key works until the account is upgraded. After that only the 24 words or the new private key open it.",
+  AFTER_CREATE: "This account uses today's kind of key. When its first coins arrive the wallet offers the upgrade (about 0.001 CSD).",
+  ACK: "I saved the 24 words",
+  RESTORED: "Wallet restored.",
+  FIND_TITLE: "Finding your accounts",
+  FIND_NUMBERS: "Looking for the accounts of these words. Found so far: {n}.",
+  FIND_RECORDS: "Looking through the upgrades: {done} of {of}. Found so far: {n}.",
+  FOUND_NONE: "No account of these words was used yet.",
+  FOUND_ONE: "Found 1 account.",
+  FOUND_MANY: "Found {n} accounts.",
+  UNFINISHED: "Could not check everything. Some accounts may be missing.",
+  TRY_AGAIN: "Try again",
+  AGAIN: "{addr} was upgraded with another set of 24 words. Enter those.",
+  NOT_FROM: "Accounts you imported by private key and did not upgrade, and accounts of older words, are not found from these words.",
+  ENTER_MORE: "Enter older words or a private key",
+  CONTINUE: "Continue",
+  EARLIER_LINE: "This browser still holds the new keys of an earlier wallet. Enter that wallet's password.",
+  EARLIER_FIELD: "Password of the earlier wallet",
+  EARLIER_GO: "Bring it back",
+  EARLIER_TITLE: "Your earlier wallet",
+  EARLIER_WORDS: "Its words are back. The wallet looks for the accounts they open.",
+  EARLIER_NEW_WORDS: "It held no words you had confirmed, so the wallet made new ones: Recovery phrase shows them.",
+  BACK_ONE: "1 account is back.",
+  BACK_MANY: "{n} accounts are back.",
+  EARLIER_CANNOT: "Private keys you imported and did not upgrade were only in the wallet that is gone. Import them again from your copy.",
+  LOST_ONE: "Not brought back: {list}. It was not upgraded, so only its own private key or old words open it.",
+  LOST_MANY: "Not brought back: {list}. They were not upgraded, so only their own private keys or old words open them.",
+} as const satisfies Record<string, string>;
+export type OnboardLine = keyof typeof ONBOARD;
+/** An onboarding line with its parts filled. */
+export const onboardLine = (key: OnboardLine, vars: Readonly<Record<string, string | number>> = {}): string =>
+  fillParts(ONBOARD[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
+
 /** The send sheet's note when Max is refused: the height refusal's own line ([SIGN_HEIGHT]), else the engine's words
  *  after "Max is not available: ". */
 export function maxRefusedText(r: { code?: unknown; reason?: unknown; error?: unknown } | null | undefined): string {
