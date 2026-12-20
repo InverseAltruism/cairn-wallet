@@ -7,7 +7,7 @@ import { firstAnswer, mainBase } from "./hosts.js";
 import { TIP_HIGH_KEY, DIP_START_KEY, dipStartOf, tipHighClass, beforeOf, tipHighTransition, type Allowed, type Before, type DipStart, type StoredHigh } from "./tiphigh.js";
 import { DEFAULT_RPC } from "./sources.js";
 import { KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
-import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, isDeep, minedStep, notMined, unminedStep, type TxInclusion } from "./inclusion.js";
+import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, minedStep, notMined, unminedStep, type TxInclusion } from "./inclusion.js";
 
 // Per-account storage namespaces; keep each account's activity + secrets separate.
 export const histKey = (addr: string) => "txHistory:" + addr;
@@ -99,10 +99,11 @@ export class TxHistory {
     this.otherChain = run.then(() => undefined, () => undefined);
     return run;
   }
-  /** Sets one account's entry to `entry` (or keeps its current one), less the rows of `rows` that are not open now;
-   *  an empty entry goes, and nothing is written when nothing changes. */
+  /** Sets one account's entry to `entry` (or keeps its current one), less the rows of `rows` that are not open now or are
+   *  seen mined (a watched payment: the clocks are an unmined row's); an empty entry goes, and nothing is written when
+   *  nothing changes. */
   private otherKeepOnly(gen: number, addr: string, rows: any[], entry?: Record<string, OtherClocks>): Promise<void> {
-    const openIds = new Set(rows.filter(isOpenRow).map((e) => String(e.txid).toLowerCase()));
+    const openIds = new Set(rows.filter((e) => isOpenRow(e) && !isWatchedPayment(e)).map((e) => String(e.txid).toLowerCase())); // MUTATE_CLOCKS_KEPT_WATCHED
     return this.otherWrite(gen, (all) => {
       const cur = all[addr] ?? {};
       const next = Object.fromEntries(Object.entries(entry ?? cur).filter(([id]) => openIds.has(id)));
@@ -447,10 +448,9 @@ export class TxHistory {
         // A stored clock is believed only up to the main host's own tip: one above it (another host's, written by an
         // older wallet) counts as never set; one rule for every stored height.
         if (heights && mainTip != null) for (const c of ["chkTip", "subTip", "claimTip", "goneTip", "unminedTip"]) if (Number(e[c]) > mainTip) { delete e[c]; dirty = true; }
-        // A watched payment's moves are the main host's (heights allowed): its first depth, its depth's end, and a
-        // not-mined reading.
+        // A watched payment's moves are the main host's (heights allowed): its first depth, the end of its watch (on a
+        // reading that it is mined, minedStep, never on the tip's advance alone), and a not-mined reading.
         const mainOk = heights && mainTip != null;
-        if (isWatchedPayment(e) && mainOk && !(Number(e.unminedTip) > 0) && isDeep(e, mainTip)) { delete e.minedAt; dirty = true; continue; }
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
         // A coin set says a row is still open only when it is the main host's, or another default's while the main host
         // gave no reading this pass (its tip read failed); a user's server's never does (its pass writes nothing below).
@@ -464,6 +464,8 @@ export class TxHistory {
           const before = JSON.stringify(e);
           // A payment first seen mined is watched from here (minedStep); one watched already moves its depth.
           if (e.type === "send" && (!e.confirmed || isWatchedPayment(e))) minedStep(e, mainOk && st?.state === "mined" ? st.height : undefined, mainOk ? mainTip : null); // MUTATE_LATCH_AT_SIGHT
+          // a watched payment read at this main tip is read again at the next one, not at every refresh (chkOf)
+          if (isWatchedPayment(e) && st && mainOk) e.chkTip = mainTip; // MUTATE_WATCH_READ_EVERY_REFRESH
           delete e.maybe; delete e.recheck; delete e.stuck; delete e.stuckFrom; delete e.gone; delete e.goneTip; delete e.claimTip;
           if (e.type === "consolidate" || e.type === "send") e.confirmed = true;
           delete other[id];
@@ -564,9 +566,7 @@ export class TxHistory {
       return Math.max(byMain && s > t ? 0 : s, Number(other[String(x.txid).toLowerCase()]?.sub) || 0);
     };
     const young = (x: any): boolean => isPaymentCandidate(x) && isPlainRow(x) && !x.recheck && !(subOf(x) > 0 && t - subOf(x) >= INCLUSION_NOTICE_BLOCKS); // MUTATE_PAYMENT_YOUNG
-    // A watched payment deep by this tip with no not-mined reading pending ends its watch without a read.
-    const quiet = (x: any): boolean => inSet(x) || (isWatchedPayment(x) && !(Number(x.unminedTip) > 0) && isDeep(x, t));
-    const due = open.filter((x) => !young(x) && !quiet(x) && ((byMain && x.stuckFrom === "default") || (!(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL))))
+    const due = open.filter((x) => !young(x) && !inSet(x) && ((byMain && x.stuckFrom === "default") || (!(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL))))
       .sort((a, b) => chkOf(a) - chkOf(b)).slice(0, INCLUSION_READS_MAX); // MUTATE_READ_IN_TURN
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));
     due.forEach((x, i) => { const st = got[i]; if (st) states.set(String(x.txid).toLowerCase(), st); });

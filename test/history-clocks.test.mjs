@@ -27,6 +27,8 @@
 //   (11) without a session store the in-memory record behaves as the session store; a row with nothing to remember
 //       adds no entry; the proofs' per-tip memory is per account, pruned to open rows and cleared with the record; a
 //       gone plain merge is not proven on a user's server's word.
+//   (12) a payment seen mined loses `confirmed` on the main host's readings only (history.ts, the not-mined step without
+//       `mainPass` fails it); paired, the main host's two readings at two tips take it off.
 // Run: npx tsx test/history-clocks.test.mjs   (offline)
 import { TxHistory, histKey, OTHER_CLOCKS_KEY } from "../src/core/history.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -504,6 +506,24 @@ const HIGH = 999_999_999;
   const g = ((await p.st.get(histKey(ADDR))) || [])[0];
   check(`(11) a gone merge a user's server names is not proven (${p.proofs.length} proofs; confirmed ${g.confirmed})`, p.proofs.length === 0 && !g.confirmed);
   setUserHost(null);
+}
+
+// (12) a payment seen mined (watched, history.ts isWatchedPayment) loses `confirmed` on the main host's readings only:
+// with the main host down, the second default reading it as not mined at two tips changes nothing; paired, the main host's
+// two readings at two tips take it off
+{
+  const watched = { type: "send", txid: TX, ts: Date.now(), inputs: ["0x" + "11".repeat(32) + ":0"], confirmed: true, minedAt: 5_999, subTip: 5_998 };
+  const notMined = { [TX]: { state: "unknown", definite: true } };
+  const w = world();
+  await w.store.set(histKey(ADDR), [{ ...watched }]);
+  const seen = [];
+  for (const t of [6_002, 6_003, 6_004]) { const n = await w.pass({ main: host({ up: false }), backup: host({ tip: t, status: notMined }) }); const r = await w.row(); seen.push(`${t}:${r.confirmed ? "confirmed" : "not"}/${n.backup ?? 0}`); }
+  check(`(12) the main host down, the second default reading the mined payment as not mined at three tips: still confirmed (${seen.join(" ")})`, seen.every((x) => x.includes(":confirmed/")) && seen.some((x) => x.endsWith("/1")));
+  const m = world();
+  await m.store.set(histKey(ADDR), [{ ...watched }]);
+  const main = [];
+  for (const t of [6_002, 6_003]) { await m.pass({ main: host({ tip: t, status: notMined }), backup: host() }); main.push((await m.row()).confirmed === true); }
+  check(`(12) paired: the main host's two readings at two tips take it off (${main.join(" ")})`, main[0] === true && main[1] === false);
 }
 
 done("history-clocks");

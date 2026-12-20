@@ -390,7 +390,7 @@ async function assembleValueTx(
   if (!settled)
     return { ok: false, error: `the change of ${fmtCsd(sv.total - pay)} is under the network's least output, and added to the fee it passes ${fmtCsd(foldCap)}; nothing was signed`, sighashMatch: false, code: "FEE_CAP", feeCap: foldCap };
   if (opts.shown !== undefined && settled.fee > opts.shown) // MUTATE_SHOWN_UNBOUND
-    return { ok: false, error: `the coins this payment uses changed since it was shown, and its fee is now ${fmtCsd(settled.fee)}; nothing was signed`, sighashMatch: false, code: "FEE_CHANGED", fee: settled.fee };
+    return { ok: false, error: `with the change too small to keep added, the fee is now ${fmtCsd(settled.fee)}, more than the fee shown; nothing was signed`, sighashMatch: false, code: "FEE_CHANGED", fee: settled.fee };
   const outs = [...outputs];
   if (settled.change > 0) outs.push({ value: settled.change, scriptPubkey: addr }); // change back to self
   if (outs.length === 0) return { ok: false, error: opts.emptyError ?? "tx would have no outputs", sighashMatch: false, code: "NO_OUTPUTS" };
