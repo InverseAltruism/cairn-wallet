@@ -12,8 +12,9 @@
 //       password with the design's sentence. Honest: the other account is removed with a yes, as before.
 //   (4) Reveal key while it is under way: the new line (96 characters, @, the address) with what to copy, and the old
 //       key below it, named as old.
-//   (5) confirmed: the ring round the picture, "Post-quantum" and "Confirmed" in the list; Reveal key shows the new
-//       line alone; removal is a yes again.
+//   (5) confirmed: the ring round the picture, "Post-quantum" and "Confirmed" in the list; removal is a yes again;
+//       Reveal key shows the old key below the new line, with the line to keep it, until the upgrade lies a day deep
+//       (720 blocks), and the new line alone after that.
 //   (6) both themes: the new texts at 4.5 to 1 or more against what is behind them, popup and page; every new control
 //       44 px high or more; no error.
 // Mutations (each red): MUTATE_CARD_EMPTY -> 1; MUTATE_LATER_RETURNS -> 2; MUTATE_OLD_AFTER_CONFIRMED -> 5.
@@ -168,8 +169,13 @@ try {
     await p.click(`[data-open="${me}"]`); await p.click(`[data-remove="${me}"]`);
     check(`${t} (5) honest: confirmed, removal is a yes again`, (await p.$(`.acct-remove-pw[data-addr="${me}"]`)) === null);
     await p.keyboard.press("Escape"); await p.click(".act-more"); await p.click("#btn-export"); await p.fill("#reveal-pw", PW); await p.click("#btn-reveal-go"); await p.waitForSelector("#reveal-out.reveal-keys", { timeout: 10_000 });
+    const young = await p.evaluate(() => ({ secrets: [...document.querySelectorAll("#reveal-out .secret")].map((x) => x.textContent), text: document.getElementById("reveal-out").innerText }));
+    check(`${t} (5) Reveal key confirmed 10 deep: the new line, and the old key below with the line to keep it`, young.secrets.length === 2 && young.secrets[0].endsWith(me) && young.secrets[1] === oldKey && young.text.includes(lineOf("KEY_OLD_UNTIL")));
+    st.tip = H + 3 + 719;
+    p = await open(); await unlocked(p); await p.waitForSelector("#avatar.pq", { timeout: 20_000 }); await settled(p);
+    await p.click(".act-more"); await p.click("#btn-export"); await p.fill("#reveal-pw", PW); await p.click("#btn-reveal-go"); await p.waitForSelector("#reveal-out.reveal-keys", { timeout: 10_000 });
     const after = await p.$$eval("#reveal-out .secret", (l) => l.map((x) => x.textContent));
-    check(`${t} (5) Reveal key once confirmed: the new line alone`, after.length === 1 && after[0].endsWith(me) && !after.includes(oldKey));
+    check(`${t} (5) Reveal key once the upgrade lies 720 deep: the new line alone`, after.length === 1 && after[0].endsWith(me) && !after.includes(oldKey));
     // (6)
     const lows = { card: low1, settings: low2, words: low3, copy: low4, opens: low5, list: low6, reveal: low7 };
     check(`${t} (6) every new text 4.5 to 1 or more (${Object.entries(lows).map(([k, v]) => `${k} ${v.ratio} "${v.text}"`).join("; ")})`, Object.values(lows).every((v) => v.ratio >= 4.5));

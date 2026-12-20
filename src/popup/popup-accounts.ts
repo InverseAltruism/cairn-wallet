@@ -1,5 +1,7 @@
-// The account switcher in the header and the Accounts sheet (rename, remove, add, import).
+// The account switcher in the header and the Accounts sheet (rename, remove, add, find, import).
+import type { SearchState } from "../core/restore.js";
 import { checkRow, escapeHtml, groupedAddr, short } from "./clearsign.js";
+import { enterFieldHtml, wireEnterField, type EnterAnswer } from "./enterfield.js";
 import { call } from "./popup-bridge.js";
 import { $, msg, val } from "./popup-dom.js";
 import { clearSendDrafts, closeAllPanels, openPanel, syncNav } from "./popup-panels.js";
@@ -7,7 +9,7 @@ import { invalidateAccountViews } from "./popup-assets.js";
 import { render } from "./popup-render.js";
 import { rowAvatarHtml } from "./popup-balance.js";
 import { markFor, markHtml, markLine } from "./popup-upgrade.js";
-import { lineOf } from "./sentences.js";
+import { ENTRY, lineOf } from "./sentences.js";
 
 // Custom account switcher (same visual system as the Explorer/RPC dropdowns; the native
 // <select> popup can't be styled and clashed with them). Each row carries the account's avatar as the header would
@@ -45,6 +47,7 @@ const reauth = new Set<string>();
 export async function renderAccts() {
   const st = await call("status");
   const el = $("accts-list");
+  ($("btn-find-accts") as HTMLElement).hidden = !st.hasMnemonic;
   const many = (st.accounts || []).length > 1;
   // The remove step names the account's unrevealed sealed claims; a failed read says what is known instead.
   const removing = acctEdit?.mode === "remove" ? acctEdit.addr : null;
@@ -80,22 +83,27 @@ export async function renderAccts() {
           <button class="mini" data-rename="${escapeHtml(addr)}">Rename</button>
           ${many ? `<button class="mini" data-remove="${escapeHtml(addr)}">Remove</button>` : ""}</span>`;
     }
-    // An HD account is not lost with its row, but New account never derives it again (the index only moves forward).
+    // What brings the account back once it is removed, by what the wallet holds of it and its upgrade: its new key (or
+    // the words that made it) once it has one, else its own private key; an HD account is not lost with its row, but New
+    // account never derives it again (the index only moves forward).
     const removeWarn = !(editing && acctEdit!.mode === "remove") ? ""
       : upgrading
         ? checkRow({ tier: "danger", html: escapeHtml(lineOf("UPGRADING_REMOVE")) })
-      : a.holds?.guarded && a.holds.old !== "key"
-        ? checkRow({ tier: "danger", html: "This account's new private key may be <b>nowhere else</b>: removing it without a saved copy loses its funds forever. Save it first, then enter your password to remove it." })
+      : hasNewKey(a)
+        ? checkRow({ tier: "danger", html: escapeHtml(lineOf("REMOVE_KEY_NEW")) })
         : a.holds?.old === "key"
-        ? checkRow({ tier: "danger", html: "This imported key is <b>not</b> in your recovery phrase: removing it without a saved backup loses its funds forever. Export it first (switch to this account; More › Reveal key then shows its key), then enter your password to confirm." })
+        ? checkRow({ tier: "danger", html: escapeHtml(lineOf("REMOVE_KEY_OLD")) })
         : checkRow({ tier: "caution", html: "New account will not bring this address back. Its coins stay on chain; to reach them again, restore your recovery phrase and add accounts until this one reappears (export any imported keys first)." });
+    // A random key that exists nowhere else (a wallet without words): its line stays until the user says he saved it.
+    const unsaved = a.unsaved !== true ? "" : `<div class="callout caution acct-unsaved">${escapeHtml(lineOf("UNSAVED_LINE"))}
+          <span class="row"><button class="mini" type="button" data-show-key="${escapeHtml(addr)}">${escapeHtml(lineOf("UNSAVED_SHOW"))}</button><button class="mini" type="button" data-saved-key="${escapeHtml(addr)}">${escapeHtml(lineOf("UNSAVED_DONE"))}</button></span></div>`; // MUTATE_NO_UNSAVED_LINE
     const sealWarn = !(editing && acctEdit!.mode === "remove") ? "" : sealWarnRow(sealsLeft);
     return `<div class="tx acct-row${open ? " open" : ""}">
       <button class="acct-hit" type="button" data-open="${escapeHtml(addr)}" aria-expanded="${open}">
         <span class="tx-top"><span class="tx-kind">${escapeHtml(a.label)}${tag}</span><svg class="i acct-chev" aria-hidden="true"><use href="icons.svg#i-chevron-down"/></svg></span>
         <span class="tx-sub"><code class="addr dim">${groupedAddr(addr)}</code></span>
         <span data-mark-line="${escapeHtml(addr)}">${markLine(addr)}</span>
-      </button>${actions}${removeWarn}${sealWarn}
+      </button>${unsaved}${actions}${removeWarn}${sealWarn}
     </div>`;
   }).join("");
   const edit = (addr: string | undefined, mode: "rename" | "remove") => { if (addr) { acctEdit = { addr, mode }; renderAccts(); } };
@@ -108,6 +116,10 @@ export async function renderAccts() {
   el.querySelectorAll<HTMLElement>("[data-rename]").forEach((b) => b.onclick = () => edit(b.dataset.rename, "rename"));
   el.querySelectorAll<HTMLElement>("[data-remove]").forEach((b) => b.onclick = () => edit(b.dataset.remove, "remove"));
   el.querySelectorAll<HTMLElement>("[data-cancel]").forEach((b) => b.onclick = () => { acctEdit = null; renderAccts(); });
+  el.querySelectorAll<HTMLElement>("[data-show-key]").forEach((b) => b.onclick = () => showKeyOf(String(b.dataset.showKey)));
+  el.querySelectorAll<HTMLElement>("[data-saved-key]").forEach((b) => b.onclick = async () => {
+    try { await call("savedKey", b.dataset.savedKey); renderAccts(); } catch (e: any) { msg(e.message, "err"); }
+  });
   el.querySelectorAll<HTMLElement>("[data-save]").forEach((b) => b.onclick = async () => {
     const inp = el.querySelector(`.acct-rename-input[data-addr="${b.dataset.save}"]`) as HTMLInputElement | null;
     const label = inp?.value.trim(); if (!label) return msg("Enter a label.", "err");
@@ -138,15 +150,83 @@ export function sealWarnRow(n: number): string {
   return checkRow({ tier: "caution", html: `This account has <b>${n} sealed claim${one ? "" : "s"} not yet revealed</b>. A claim can be revealed only while its account is in this wallet: reveal ${one ? "it" : "them"} first, or keep the account. If you remove it, ${one ? "it stays" : "they stay"} stored here and ${one ? "returns" : "return"} when you import this account's key again (switch to this account first; More › Reveal key then shows its key); a reset loses ${one ? "it" : "them"}.` });
 }
 $("acct-select").addEventListener("click", () => { const m = $("acct-menu") as HTMLElement; m.hidden = !m.hidden; });
-$("btn-accts").addEventListener("click", () => { acctOpen = null; acctEdit = null; if (openPanel("accts-panel")) renderAccts(); });
+$("btn-accts").addEventListener("click", () => { acctOpen = null; acctEdit = null; if (openPanel("accts-panel")) { renderAccts(); void followSearch(); } });
 $("btn-add-acct").addEventListener("click", async () => {
-  try { const r = await call("addAccount"); msg("Added " + (r.addr ? r.addr.slice(0, 10) + "…" : "an account") + ".", "ok"); render(); }
+  try {
+    const r = await call("addAccount"); msg("Added " + (r.addr ? r.addr.slice(0, 10) + "…" : "an account") + ".", "ok");
+    // In a wallet without words the new account's key exists nowhere else: Reveal key opens for it at once (the account
+    // is the open one now), and its line in the list stays until the user says he saved it.
+    const st = await call("status");
+    if ((st.accounts || []).some((a: any) => a.unsaved === true && String(a.addr).toLowerCase() === String(r.addr).toLowerCase())) { await render(); openPanel("reveal-panel"); return; } // MUTATE_ADDED_NOT_SHOWN
+    render();
+  }
   catch (e: any) { msg(e.message, "err"); }
 });
-$("btn-imp-acct").addEventListener("click", async () => {
-  const key = val("imp-acct-key").trim(); if (!key) return msg("Paste a private key.", "err");
-  // A2 defense-in-depth: state the misconception up front; an imported key is NOT covered by the
-  // recovery phrase, so the user learns it at import time, not at (password-gated) removal time.
-  try { await call("importAccount", key, val("imp-acct-label").trim()); ($("imp-acct-key") as HTMLInputElement).value = ""; msg("Account imported. Imported keys are not in your recovery phrase: keep their own backup.", "ok"); render(); }
-  catch (e: any) { msg(e.message, "err"); }
+
+/** Whether the account has a new key in this wallet's view: one alone, a saved one, or a confirmed upgrade. */
+const hasNewKey = (a: any): boolean => a.holds?.old === null || (a.holds?.guarded === true && a.holds.old === "words") || markFor(String(a.addr))?.word === "confirmed";
+/** Reveal key for `addr`, opened as the open account. */
+async function showKeyOf(addr: string): Promise<void> {
+  if (addr.toLowerCase() !== String((await call("status")).addr ?? "").toLowerCase()) {
+    clearSendDrafts(); closeAllPanels(); syncNav(); invalidateAccountViews();
+    try { await call("switchAccount", addr); } catch (e: any) { msg(e.message, "err"); return; }
+  }
+  await render();
+  openPanel("reveal-panel");
+}
+
+// [Find accounts]: the search for the accounts of the wallet's words (Wallet.findAccounts), followed while it runs, and
+// its end: what was found, or that it could not check everything (an unfinished search also stands on the main screen,
+// popup-elsewhere.ts).
+const findLine = $("find-accts-line") as HTMLElement;
+$("btn-find-accts").textContent = lineOf("FIND_GO");
+/** The sheet's line for the search as the worker reports it (Wallet.searchState). */
+export function findLineOf(s: { now: SearchState | null; unfinished: string[] }): string | null {
+  const n = s.now;
+  if (n?.running) return lineOf("FIND_RUNNING", { n: n.found.length });
+  if (n && n.why === null) return `${n.found.length === 0 ? lineOf("FIND_NONE") : n.found.length === 1 ? lineOf("FIND_ONE") : lineOf("FIND_MANY", { n: n.found.length })} ${lineOf("FIND_NOT_FROM_WORDS")}`;
+  return n || s.unfinished.length ? lineOf("FIND_UNFINISHED") : null; // MUTATE_UNFINISHED_SILENT
+}
+let following: Promise<void> | null = null, startedNow = false;
+/** Paints the sheet's line and follows a running search until it ends; then, if it ran while followed or was started
+ *  here (`started`), repaints the accounts it may have added. */
+export function followSearch(started = false): Promise<void> {
+  startedNow ||= started;
+  following ??= (async () => {
+    let ran = false;
+    try {
+      for (;;) {
+        let s: { now: SearchState | null; unfinished: string[] };
+        try { s = await call("searchState"); } catch (e) { console.warn("[popup] the search for accounts was not read:", e); return; }
+        const line = findLineOf(s);
+        findLine.textContent = line ?? ""; findLine.hidden = line === null;
+        if (!s.now?.running) { if (ran || startedNow) await render(); return; }
+        ran = true;
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    } finally { following = null; startedNow = false; }
+  })();
+  return following;
+}
+$("btn-find-accts").addEventListener("click", async () => {
+  try { await call("findAccounts"); } catch (e: any) { return msg(e.message, "err"); }
+  void followSearch(true);
 });
+
+// Import: every form of a private key, or words, through the one field (enterfield.ts; Wallet.enter), and the label for
+// the account a key adds. Words start the search for their accounts.
+$("imp-acct-field").innerHTML = enterFieldHtml("imp-acct");
+/** Wipes a key or words typed into the import field and not yet taken (the lock). */
+export function clearImportField(): void { for (const id of ["imp-acct-text", "imp-acct-addr"]) ($(id) as HTMLInputElement).value = ""; }
+$("imp-acct-who").textContent = ENTRY.WHO_ASKS;
+wireEnterField("imp-acct", call, { done: (r: EnterAnswer) => void imported(r) });
+async function imported(r: EnterAnswer): Promise<void> {
+  if (r.form === "words") { void followSearch(true); return; }
+  if (r.form !== "key" || !r.entered.ok) return;
+  const label = val("imp-acct-label").trim();
+  if (label) try { await call("renameAccount", r.entered.addr, label); ($("imp-acct-label") as HTMLInputElement).value = ""; } catch (e: any) { msg(e.message, "err"); }
+  // A2 defense-in-depth: an old private key is not covered by the recovery phrase; the user learns it at import time,
+  // not at (password-gated) removal time.
+  if (r.entered.note === "old") msg("Account imported. Imported keys are not in your recovery phrase: keep their own backup.", "ok");
+  await render(); renderAccts();
+}

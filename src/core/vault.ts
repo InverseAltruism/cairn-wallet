@@ -370,16 +370,16 @@ export class AccountVault {
     return { addr: a.addr };
   }
 
-  /** A first run with the new private key of an upgraded account (design section 7): a wallet as "Create" makes it, 24 new
-   *  words whose first account is kept in the vault and left off the list, and beside it the account of the key, with a
-   *  new key only, open. The key is in the second document before any vault names the wallet. Whoever calls has checked
-   *  the key against the network (enterkey.ts). */
+  /** A first run with the new private key of an upgraded account (design section 7): a wallet without words, as a first
+   *  run with an old private key makes one, whose one account is that of the key, with a new key only, open. The user
+   *  saw no words at this first run, so the wallet makes none: its "New account" is a random key, marked until the user
+   *  says he saved it (addAccount), and an upgrade of its accounts makes and shows its words. No vault account stands
+   *  for an older release to open. The key is in the second document before any vault names the wallet. Whoever calls
+   *  has checked the key against the network (enterkey.ts). */
   async importNewKey(password: string, addr: string, secret: string): Promise<{ addr: string }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists");
-    const words = newMnemonic(), first = this.hdAcct(words, 0, "Account 2"), k = addr.toLowerCase(), f = first.addr.toLowerCase();
-    const keys: WalletKeys = { ...emptyKeys(), phrases: { [digestOf(words)]: { words, made: true, at: Date.now(), mark: "unchecked", next: 1 } }, secrets: { [k]: [secret] }, accounts: { [k]: { label: "Account 1" } }, hidden: { [f]: true } };
-    await this.storeFresh(password, { mnemonic: words, nextIndex: 1, accts: [first, { addr: k, label: "Account 1", privkey: null }], open: k, keys }, true);
-    this.used.set(f, false); // words made this moment: nothing was ever sent to their first account
+    const k = addr.toLowerCase(), keys: WalletKeys = { ...emptyKeys(), secrets: { [k]: [secret] }, accounts: { [k]: { label: "Account 1" } } };
+    await this.storeFresh(password, { ...none, accts: [{ addr: k, label: "Account 1", privkey: null }], open: k, keys }, true); // MUTATE_UNSEEN_WORDS
     return { addr: k };
   }
 

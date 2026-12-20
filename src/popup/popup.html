@@ -135,8 +135,12 @@
         <div id="hosts-note" class="callout caution hosts-note" role="status" hidden></div>
         <!-- accounts given a new key this wallet cannot make, the open one or another (popup-elsewhere.ts) -->
         <div id="key-elsewhere" class="callout" role="status" hidden></div>
+        <!-- the words or the private key an account upgraded elsewhere was upgraded with, entered here (popup-elsewhere.ts) -->
+        <div id="elsewhere-enter-box" hidden><button id="elsewhere-enter-open" class="mini" type="button"></button><div id="elsewhere-enter-field" hidden></div></div>
         <!-- one server alone names another key for the open account (popup-elsewhere.ts) -->
         <div id="key-claimed" class="callout" role="status" hidden></div>
+        <!-- a search for the accounts of the wallet's words that could not check everything (popup-elsewhere.ts) -->
+        <div id="search-unfinished" class="callout caution" role="status" hidden><span id="search-unfinished-text"></span> <button id="search-unfinished-again" class="mini" type="button"></button></div>
         <!-- the upgrade, once an account can pay for it, in a tab of its own that no site opens (popup-upgrade.ts) -->
         <div id="upgrade-card" class="up-card" hidden>
           <div class="up-card-in">
@@ -201,10 +205,14 @@
         <div class="panel-head"><span class="panel-title" id="accts-panel-title">Accounts</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
         <div id="accts-list" class="history"></div>
         <button id="btn-add-acct"><svg class="i" aria-hidden="true"><use href="icons.svg#i-plus"/></svg>New account</button>
+        <!-- the search for the accounts of the wallet's words, and how it stands (popup-accounts.ts) -->
+        <button id="btn-find-accts" type="button" hidden></button>
+        <p id="find-accts-line" class="note" role="status" hidden></p>
         <div class="or">or import an existing key</div>
-        <input id="imp-acct-key" type="password" placeholder="Private key (0x…64 hex)" />
+        <!-- every form of a private key, or words (enterfield.ts), and the label of the account it adds -->
+        <div id="imp-acct-field"></div>
         <input id="imp-acct-label" placeholder="Label (optional)" maxlength="40" />
-        <button id="btn-imp-acct">Import account</button>
+        <p id="imp-acct-who" class="note"></p>
       </div>
 
       <div id="name-detail" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="name-detail-title" hidden>
@@ -344,12 +352,13 @@
         <label>Re-enter your password to reveal your private key<input id="reveal-pw" type="password" placeholder="Password" autocomplete="current-password" /></label>
         <button id="btn-reveal-go" class="primary">Reveal</button>
         <div id="reveal-out" class="secret" hidden></div>
+        <p id="reveal-note" class="note" hidden></p>
         <div id="reveal-actions" class="row" hidden>
           <button id="btn-reveal-show" class="mini">Show / hide</button>
           <button id="btn-reveal-copy" class="mini">Copy</button>
           <button id="btn-reveal-close" class="mini">Done</button>
         </div>
-        <div class="callout caution">Anyone with this key controls this account. Never share or paste it into a website. This key is portable: it restores this one account in the <code>csd</code> CLI or any CSD wallet. (Your recovery phrase backs up the accounts created from it. An imported key is not in it: keep its own backup.)</div>
+        <div class="callout caution">Anyone with this key controls this account. Never share or paste it into a website.</div>
       </div>
 
       <div id="phrase-panel" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="phrase-panel-title" hidden>
@@ -363,6 +372,7 @@
           <button id="btn-phrase-close" class="mini">Done</button>
         </div>
         <div class="callout caution">Anyone with this phrase controls every account created from it, and it restores them in Cairn Wallet or any CSD wallet on the same path. Imported keys are not in it. Never share it or type it into a website.</div>
+        <p id="phrase-who" class="note"></p>
       </div>
 
       <div id="settings" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>

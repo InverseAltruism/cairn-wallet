@@ -1,8 +1,8 @@
 // A first run with the new private key of an upgraded account (wallet.ts importKey, vault.ts importNewKey; design
 // section 7). Through the real Wallet, on an empty profile, the network as a stub.
 //   (1) `96@address`: a wallet of its own: the account of the key, listed alone and open, shown back as the same line;
-//       beside it 24 new words whose first account the vault keeps (an older release opens that vault) and the list
-//       leaves off; the words are the wallet's recovery phrase; nothing is asked about that first account.
+//       a wallet without words, since the user saw none (its "New account": first-run-new-key-new-account), whose vault
+//       holds no account; nothing is asked of any other account.
 //   (2) 96 alone: the address comes from the list of key records; with no list the address is asked, and no wallet made.
 //   (3) the network names another key, two machines: asked, nothing made; on the user's word, made.
 //   (4) the key is in the second document before any vault names the wallet: that write failing leaves no wallet.
@@ -56,15 +56,13 @@ try {
   {
     const { w, store, asked } = profile({ key: { [A]: C } }), r = await w.importKey(LINE, PW);
     await w.firstUsedRun;
-    const listed = w.accounts().map((a) => a.addr.toLowerCase()), first = w.vault.accts.find((a) => a.privkey !== null);
+    const listed = w.accounts().map((a) => a.addr.toLowerCase());
     check(`(1) 96@address: the account of the key, alone on the list and open (${r.entered?.note}; ${listed})`, r.addr === A && r.entered.ok && r.entered.note === "inUse" && listed.join() === A && w.vault.addr().toLowerCase() === A && (await w.status()).addr.toLowerCase() === A);
     const shown = await w.showKeys(PW, A);
     check(`(1) shown back as the line that was entered (${shown.state})`, shown.now === LINE && shown.state === "inUse" && shown.old === null);
-    const words = await w.exportMnemonic(PW);
-    check("(1) beside it 24 new words, the wallet's recovery phrase, their first account kept in the vault and off the list", words.split(" ").length === 24 && w.vault.mnemonic === words && !!first && first.index === 0 && !listed.includes(first.addr.toLowerCase()));
     const doc = JSON.parse(await openWith(await store.get("vault"), w.vault.vaultKey));
-    check("(1) the vault holds that first account with its old key, so an older release opens it", doc.accounts.length === 1 && doc.accounts[0].index === 0 && fromPriv(doc.accounts[0].priv).addr === first.addr && doc.mnemonic === words);
-    check(`(1) nobody is asked about that first account (${asked.length})`, asked.length === 0);
+    check("(1) a wallet without words: no recovery phrase, and no account in the vault", w.vault.mnemonic === null && !doc.mnemonic && doc.accounts.length === 0 && w.vault.accts.length === 1);
+    check(`(1) nothing is asked of any other account (${asked.length})`, asked.length === 0);
     const again = new Wallet(store); await again.init(); await again.unlock(PW);
     check("(1) after a restart: the same account open, the same list", again.accounts().map((a) => a.addr.toLowerCase()).join() === A && again.vault.addr().toLowerCase() === A);
   }

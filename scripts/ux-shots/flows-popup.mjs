@@ -157,6 +157,10 @@ async function home(walk) {
   await walk.strip(page, "home", "02-later", "[Later] on the card: it folds away", () => page.click("#upgrade-later"));
   await page.waitForSelector("#upgrade-card", { state: "hidden", timeout: 5000 });
   await walk.shot(page, "home", "02-later", "[Later] on the card: the main screen without it");
+  if (await page.waitForSelector("#elsewhere-enter-box:not([hidden]) #elsewhere-enter-open", { timeout: 15_000 }).then(() => true, () => false)) {
+    await page.click("#elsewhere-enter-open");
+    await walk.shot(page, "home", "02b-elsewhere-field", "under the red line for an account upgraded elsewhere: [Enter its words or private key], the field", { end: true });
+  } else walk.record.skip("home", "02b-elsewhere-field", "no button under the red line");
   await page.click("#acct-select");
   await walk.shot(page, "home", "03-account-menu", "the account name clicked: the switcher");
   await page.click("#acct-select");
@@ -307,7 +311,7 @@ async function receive(walk) {
 
 async function accounts(walk) {
   const w = await freshWorld();
-  const { page } = await walk.open("popup");
+  let { page } = await walk.open("popup");
   await loaded(page);
   await walk.strip(page, "accounts", "01-list", "More, Accounts: the sheet comes up", () => press(page, "btn-accts"));
   await page.waitForSelector("#accts-list .acct-hit", { timeout: 15_000 });
@@ -330,11 +334,24 @@ async function accounts(walk) {
   await walk.shot(page, "accounts", "06-remove-wrong-password", said(await withMsg(page, () => page.click(`[data-confirm-remove="${w.bought}"]`)), "a wrong password: nothing removed, the message bar"));
   await page.click("[data-cancel]").catch(() => undefined);
   await walk.shot(page, "accounts", "07-added", said(await withMsg(page, () => page.click("#btn-add-acct")), "[New account]: added, the message bar"));
-  await page.fill("#imp-acct-key", "0x12");
-  await walk.shot(page, "accounts", "08-import-bad-key", said(await withMsg(page, () => page.click("#btn-imp-acct")), "a key of the wrong length imported: the error"));
-  await page.fill("#imp-acct-key", "0x" + "48".repeat(32));
+  await page.fill("#imp-acct-text", "0x12");
+  await page.click("#imp-acct-go"); await page.waitForFunction(() => document.getElementById("imp-acct-line").textContent !== "", null, { timeout: 10_000 });
+  await walk.shot(page, "accounts", "08-import-bad-key", "a key of the wrong length entered: the field's line", { end: true });
+  await page.fill("#imp-acct-text", "0x" + "48".repeat(32));
   await page.fill("#imp-acct-label", "Paper key");
-  await walk.shot(page, "accounts", "09-imported", said(await withMsg(page, () => page.click("#btn-imp-acct")), "a private key imported under Accounts"));
+  await page.click("#imp-acct-go"); await page.waitForFunction(() => document.getElementById("imp-acct-text").value === "", null, { timeout: 15_000 }).catch(() => undefined);
+  await walk.shot(page, "accounts", "09-imported", "a private key imported under Accounts: the field's line", { end: true });
+  await page.click("#btn-find-accts");
+  await page.waitForFunction(() => { const l = document.getElementById("find-accts-line"); return !l.hidden && !l.textContent.startsWith("Looking"); }, null, { timeout: 60_000 }).catch(() => undefined);
+  await walk.shot(page, "accounts", "10-find-accounts", "[Find accounts]: what the search found, or that it could not check everything", { end: true });
+  // a wallet without words: "New account" shows its key, and the row's line until [I saved it]
+  await via("reset"); await via("import", "0x" + "49".repeat(32), PW);
+  ({ page } = await walk.open("popup")); await loaded(page);
+  await press(page, "btn-accts"); await page.waitForSelector("#accts-list .acct-hit", { timeout: 15_000 });
+  await page.click("#btn-add-acct"); await page.waitForSelector("#reveal-panel:not([hidden])", { timeout: 10_000 });
+  await walk.shot(page, "accounts", "11-new-key-reveal", "a wallet without words, [New account]: Reveal key opens for the new account");
+  await page.click("#reveal-panel .panel-back"); await press(page, "btn-accts"); await page.waitForSelector("[data-saved-key]", { timeout: 15_000 });
+  await walk.shot(page, "accounts", "12-unsaved-line", "its row: keep this key, until [I saved it]");
 }
 
 async function settings(walk) {
