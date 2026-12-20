@@ -227,9 +227,9 @@ const DRIVEN = Object.freeze({
   "W4.T1": { driver: "legacyProfiles", needs: ["profileA"] },
   "S4.remove.new": { driver: "removeNew", needs: ["S4.newaccount.new"], last: true },
   "S4.remove.unnamed": { driver: "removeUnnamed", needs: ["W5.c"], last: true },
-  // Payments, all coins and merges (drivers-pay.mjs). Account 1 is spent by the up and new rows in turn and each leaves
-  // it paid; its merges run after its all-coins rows (their need), since a merge leaves its coins as one or, refused,
-  // many. P4.minfee and W2 need a run whose nodes ask more than 0.01 CSD (node.minFee raised in its configuration).
+  // Payments, all coins and merges (drivers-pay.mjs). Account 1 is spent by the up and new rows in turn; each starts
+  // once no payment of it waits and pays it from the miner when it holds less than half a CSD. P4.minfee and W2 need a
+  // run whose nodes ask more than 0.01 CSD (node.minFee raised in its configuration).
   "S4.payment.send.new": { driver: "paymentNew", needs: ["profileN"] },
   "S4.payment.send.unnamed": { driver: "paymentUnnamed", needs: ["profileN"] },
   "S4.payment.max.old": { driver: "maxOld", needs: ["payAccounts"] },
@@ -238,8 +238,8 @@ const DRIVEN = Object.freeze({
   "S4.payment.max.away": { driver: "maxAway", needs: ["profileB"] },
   "S4.payment.max.unnamed": { driver: "maxUnnamed", needs: ["profileN"] },
   "S4.payment.merge.old": { driver: "mergeOld", needs: ["payAccounts"] },
-  "S4.payment.merge.up": { driver: "mergeUp", needs: ["S4.payment.max.new"] },
-  "S4.payment.merge.new": { driver: "mergeNew", needs: ["S4.payment.max.new"] },
+  "S4.payment.merge.up": { driver: "mergeUp", needs: ["profileN"] },
+  "S4.payment.merge.new": { driver: "mergeNew", needs: ["profileN"] },
   "S4.payment.merge.away": { driver: "mergeAway", needs: ["profileB"] },
   "S4.payment.merge.unnamed": { driver: "mergeUnnamed", needs: ["profileN"] },
   "P4.minfee": { driver: "minFeeServers", needs: ["profileA"] },

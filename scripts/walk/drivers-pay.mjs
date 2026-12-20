@@ -137,7 +137,9 @@ async function reviewAndPay(s, t, page, from, to, amount, what, { twice = false 
 }
 
 export async function paymentNew(s, t) {
-  const w = s.world, { page } = await popupOn(s, "n", w.newAcct);
+  const w = s.world;
+  await ready(s, t, w.newAcct);
+  const { page } = await popupOn(s, "n", w.newAcct);
   const out = {};
   out.pay = await reviewAndPay(s, t, page, w.newAcct, w.miner, SMALL, "Account 1 (new key only) to Miner");
   const k = await s.keyAnswer(w.newAcct);
@@ -170,7 +172,9 @@ async function refusedSpend(s, t, name, addr, texts, what, act) {
   await nothingLeft(s, t, page, addr, before, balance, what);
   return { said, nodeKey: await s.keyAnswer(addr), shots: await s.shot(page, `refused-${what.replace(/\W+/g, "-")}`) };
 }
-const UNNAMED = [sentenceOf("SIGN_KEY_NOT_NAMED").text];
+// An account the network names no key for: the signer's refusal, or Max's note, the account's own line (Max signs
+// nothing, so it says only that the coins cannot move).
+const UNNAMED = [sentenceOf("SIGN_KEY_NOT_NAMED").text, sentenceOf("KEY_NOT_NAMED_RECEIVE").text];
 // An account upgraded elsewhere is refused with the table's refusals or with its own line, which names it.
 const AWAY = [...refusalTexts(), sentenceOf("KEY_ELSEWHERE_NOW", undefined, { name: "Away" }).text];
 export const paymentUnnamed = (s, t) => refusedSpend(s, t, "n", s.world.unnamed, UNNAMED, "a payment from Unnamed", async (page) => (await s.send(page, s.world.miner, SMALL)).line);
@@ -224,9 +228,19 @@ export async function maxOld(s, t) {
 
 /** Refills `addr` from the miner in profile A, so the rows after this one find coins there. */
 const refill = async (s, t, addr) => { const { page } = await popupOn(s, "a", s.world.miner); return payAndMine(s, t, page, addr, AMOUNT, `refill ${addr}`); };
+/** Account 1 is spent by the up and new rows in turn: each starts once no payment of it waits (the node's spendable
+ *  balance is its whole balance) and it holds at least half a CSD, paid from the miner when it does not. */
+async function ready(s, t, addr) {
+  const settled = () => until(`${addr} with no payment waiting`, async () => [await s.nodeBalance(addr), (await s.node("n1", `/utxos/${lc(addr)}`))?.confirmed_balance], (v) => Array.isArray(v) && v[0].confirmed === Number(v[1]), 1_200_000, 10_000);
+  let [bal] = await settled();
+  if (bal.confirmed < 0.5e8) { await refill(s, t, addr); [bal] = await settled(); }
+  return bal;
+}
 
 export async function maxUp(s, t) {
-  const w = s.world, { p, page } = await popupOn(s, "a", w.acct1);
+  const w = s.world;
+  await ready(s, t, w.acct1);
+  const { p, page } = await popupOn(s, "a", w.acct1);
   // The worker ended between the review and Confirm: one outcome, and it is true.
   const before = await txidsNow(s, page), b0 = await s.nodeBalance(w.acct1);
   await s.openSend(page, w.miner);
@@ -236,10 +250,12 @@ export async function maxUp(s, t) {
   await page.click("#btn-send-confirm");
   const line = await s.msgText(page), m = SENT.exec(line);
   if (m) {
-    const { fresh, row } = await rowOf(s, page, m[1], before);
-    t.check("the worker ended before Confirm: on its way, one new row", fresh.length === 1 && Boolean(row), fresh);
-    const h = await s.mined(row.txid);
-    t.check("the worker ended before Confirm: mined on both machines", h.n1 === h.n2, h);
+    // The payment is found on the chain by its change, which returns to the account; then Activity must list it.
+    const change = await until("the payment's change in a block", async () => ((await s.node("n1", `/utxos/${lc(w.acct1)}`))?.utxos ?? []).find((u) => plain(u.txid).startsWith(m[1]) && Number(u.confirmations) >= 1) ?? null, Boolean, 1_200_000, 15_000);
+    const h = await s.mined(plain(change.txid));
+    t.check("the worker ended before Confirm: mined on both machines", h.n1 === h.n2, { txid: change.txid, ...h });
+    const rows = await until("its Activity row", async () => (await s.activity(page)).filter((x) => x.txid && !before.has(x.txid)), (l) => Array.isArray(l) && l.length > 0, 120_000, 10_000).catch(() => []);
+    t.check("the worker ended before Confirm: Activity lists the payment the line said was sent", rows.length === 1 && plain(rows[0].txid) === plain(change.txid), { rows: rows.map((x) => x.txid), mined: change.txid, line });
   } else {
     t.check("the worker ended before Confirm: refused with a sentence that says nothing was sent", /[Nn]othing was (sent|signed)/.test(line), line);
     await nothingLeft(s, t, page, w.acct1, before, b0, "the worker ended before Confirm");
@@ -251,7 +267,9 @@ export async function maxUp(s, t) {
 }
 
 export async function maxNew(s, t) {
-  const w = s.world, { page } = await popupOn(s, "n", w.newAcct);
+  const w = s.world;
+  await ready(s, t, w.newAcct);
+  const { page } = await popupOn(s, "n", w.newAcct);
   const sent = await maxAndPay(s, t, page, w.newAcct, w.miner, "all coins of Account 1 (new key only)");
   t.check("signed by the new key", signedNew(sent.tx), sent.tx.inputs.length);
   const shots = await s.shot(page, "max-new");
@@ -391,6 +409,7 @@ export async function mergeOld(s, t) {
 
 export async function mergeUp(s, t) {
   const w = s.world;
+  await ready(s, t, w.acct1);
   const paid = await fanIn(s, t, w.acct1, COINS, COIN);
   const { page } = await popupOn(s, "a", w.acct1);
   // 40 coins of one address: one full new-form signature and 39 single bytes; the chain says whether the node takes it.
@@ -399,6 +418,7 @@ export async function mergeUp(s, t) {
 
 export async function mergeNew(s, t) {
   const w = s.world;
+  await ready(s, t, w.newAcct);
   // 13 coins: one more than twelve full new-form signatures would fit in the node's 100,000 bytes.
   const paid = await fanIn(s, t, w.newAcct, 13, COIN);
   const { page } = await popupOn(s, "n", w.newAcct);
@@ -519,18 +539,22 @@ export async function notMinedLong(s, t) {
   t.check("no coin is spent by two mined payments", new Set(spent).size === spent.length, spent.length);
   // A payment now, the same as A: when A was dropped the wallet may build the very same transaction again (the same
   // coin, the same output), so its row may be A's. It is mined, and spends no coin a mined payment spent.
-  const r = await s.send(page, w.acct5, SMALL), m = SENT.exec(r.line);
+  // A popup opened again, as a user comes back to it after the wait.
+  out.beforeShots = await s.shot(page, "i08-restarted");
+  await page.close();
+  const { page: back } = await popupOn(s, "a", w.miner);
+  const r = await s.send(back, w.acct5, SMALL), m = SENT.exec(r.line);
   t.check("a payment after the restart: on its way", Boolean(m), r.line);
-  const c = (await s.activity(page)).find((x) => x.txid?.startsWith(m[1]));
+  const c = (await s.activity(back)).find((x) => x.txid?.startsWith(m[1]));
   t.check("a payment after the restart: Activity has its row", Boolean(c), m[1]);
   const ch = await s.mined(c.txid), ctx = await txOf(s, c.txid);
   t.check("a payment after the restart: mined on both machines", ch.n1 === ch.n2, ch);
   t.check("the payment after the restart spends no coin a mined payment spent", !ctx.inputs.some((i) => spent.includes(`${i.prev_txid}:${i.vout}`)), "inputs compared");
-  const n0 = await s.nodeBalance(w.miner), shown = await s.shownBalance(page), n1 = await s.nodeBalance(w.miner);
+  const n0 = await s.nodeBalance(w.miner), shown = await s.shownBalance(back), n1 = await s.nodeBalance(w.miner);
   t.check("the balance shown is the node's (rounded to 4 places)", shown.amount >= Math.min(n0.confirmed, n1.confirmed) / 1e8 - 0.00005 && shown.amount <= Math.max(n0.confirmed, n1.confirmed) / 1e8 + 0.00005, { shown, node: [n0, n1] });
   for (const x of sent) x.mined = await txOf(s, x.txid);
   out.after = { txid: c.txid, height: ch.n1, sameAsA: c.txid === sent[0].txid };
-  out.shots = await s.shot(page, "i08-after");
+  out.shots = await s.shot(back, "i08-after");
   // Ten blocks past the submit (INCLUSION_NOTICE_BLOCKS), and two more for the popup's reconcile: a payment that is
   // still in no block says so on its row; a mined one carries no mark.
   await until("twelve blocks past the payments", () => s.tip("n1"), (tip) => tip >= tip0[0] + 12, 2_400_000, 15_000);
