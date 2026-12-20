@@ -52,7 +52,7 @@ const RECORD_SAMPLE = 100;
 const bgSrc = readFileSync(new URL("../src/background.ts", import.meta.url), "utf8");
 const allow = JSON.parse(`[${bgSrc.match(/const DAPP_METHODS = new Set\(\[([^\]]*)\]\)/)?.[1] ?? ""}]`);
 const BASE = {
-  connect: {}, getAddress: {}, getPermissions: {}, requestPermissions: {}, revokePermissions: {}, signin: {},
+  connect: {}, getAddress: {}, getPermissions: {}, requestPermissions: {}, revokePermissions: {},
   signinWithCsd: { nonce: "abcdef123456", statement: "hi", uri: ORIGIN + "/x", domain: "app.example", expirationSecs: 600, notBeforeSecs: 1, requestId: "r", resources: ["https://a.example/r"] },
   propose: { domain: "example:v1", payloadHash: HASH, uri: "data:,hi", expiresEpoch: 9000, fee: 25e6, outputs: [{ to: TO, value: 1e6 }] },
   attest: { proposalId: ID, score: 100, confidence: 100, fee: 5e6 },
@@ -61,7 +61,7 @@ const BASE = {
   sealClaim: { claim: "c", domain: "csd:sealed", fee: 25e6 },
   revealClaim: ID,
 };
-check(`the allowlist read from background.ts has a base shape here for each of its ${allow.length} methods`, allow.length === 13 && allow.every((m) => m in BASE));
+check(`the allowlist read from background.ts has a base shape here for each of its ${allow.length} methods`, allow.length === 12 && allow.every((m) => m in BASE));
 const METHODS = Object.keys(BASE);
 
 // The shapes docs/PROVIDER.md documents, each method's at least once (optional fields present and absent).

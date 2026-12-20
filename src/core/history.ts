@@ -7,7 +7,7 @@ import { firstAnswer, mainBase } from "./hosts.js";
 import { TIP_HIGH_KEY, DIP_START_KEY, dipStartOf, tipHighClass, beforeOf, tipHighTransition, type Allowed, type Before, type DipStart, type StoredHigh } from "./tiphigh.js";
 import { DEFAULT_RPC } from "./sources.js";
 import { KEY_RECORD_DOMAIN } from "../vendor/cairnx-spv.js";
-import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, type TxInclusion } from "./inclusion.js";
+import { INCLUSION_NOTICE_BLOCKS, INCLUSION_INPUTS_KEPT, INCLUSION_READS_MAX, INCLUSION_GONE_READ_INTERVAL, inclusionVerdict, goneStep, isDeep, minedStep, notMined, unminedStep, type TxInclusion } from "./inclusion.js";
 
 // Per-account storage namespaces; keep each account's activity + secrets separate.
 export const histKey = (addr: string) => "txHistory:" + addr;
@@ -43,7 +43,10 @@ const isPlainRow = (x: any): boolean => !x.maybe && !x.stuck && !x.gone;
 // A payment whose submit was answered, not yet seen mined: it keeps its inputs from that answer on (maybeRecord), so
 // rows recorded before that are not reopened.
 const isPaymentCandidate = (x: any): boolean => x?.type === "send" && !x.confirmed && Array.isArray(x.inputs) && x.inputs.length > 0;
-const isOpenRow = (x: any): boolean => !!x && (x.maybe || x.recheck || isMergeCandidate(x) || isPaymentCandidate(x) || x.gone || x.goneTip !== undefined);
+// A payment seen mined and not yet INCLUSION_NOTICE_BLOCKS deep (`minedAt`, inclusion.ts minedStep): a reorganisation
+// may still take it out, so it is read on until then.
+const isWatchedPayment = (x: any): boolean => x?.type === "send" && x.confirmed === true && x.minedAt !== undefined;
+const isOpenRow = (x: any): boolean => !!x && (x.maybe || x.recheck || isMergeCandidate(x) || isPaymentCandidate(x) || isWatchedPayment(x) || x.gone || x.goneTip !== undefined);
 
 // The wallet state a record store reads when it acts: whether the wallet is unlocked (a write waits for an
 // unlock), whether reset() wiped it (nothing of the old wallet may land again), the active account and the node RPC.
@@ -421,8 +424,9 @@ export class TxHistory {
     // A row that is maybe, carries the notice or is gone is settled only by the main host's set (or reading, or a proof
     // below); another default's set settles a plain row; a set that is no evidence settles nothing.
     const settledBySet = (x: any): boolean => present.has(String(x.txid).toLowerCase()) && (setFrom === "main" || (setFrom === "default" && isPlainRow(x)));
-    const open = peek.filter((x) => isOpenRow(x) && !settledBySet(x));
-    const reads = open.length ? await this.inclusionReads(open, addr) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, from: "none" as From, proven: new Set<string>(), before: { kind: "read" } as Before, origin: "" };
+    // A payment the set settles still needs the tip, for the depth it is watched to; it gets no status read.
+    const open = peek.filter((x) => isOpenRow(x) && (!settledBySet(x) || isPaymentCandidate(x) || isWatchedPayment(x)));
+    const reads = open.length ? await this.inclusionReads(open, addr, settledBySet) : { tip: null, states: new Map<string, TxInclusion>(), mined: null, from: "none" as From, proven: new Set<string>(), before: { kind: "read" } as Before, origin: "" };
     return this.inHistChain(async () => {
       if (!this.w.unlocked()) return quiet;
       // RE-READ inside the chain: the pre-network read above is stale across the reads, and writing it
@@ -442,7 +446,11 @@ export class TxHistory {
         const st = reads.states.get(id) ?? null;
         // A stored clock is believed only up to the main host's own tip: one above it (another host's, written by an
         // older wallet) counts as never set; one rule for every stored height.
-        if (heights && mainTip != null) for (const c of ["chkTip", "subTip", "claimTip", "goneTip"]) if (Number(e[c]) > mainTip) { delete e[c]; dirty = true; }
+        if (heights && mainTip != null) for (const c of ["chkTip", "subTip", "claimTip", "goneTip", "unminedTip"]) if (Number(e[c]) > mainTip) { delete e[c]; dirty = true; }
+        // A watched payment's moves are the main host's (heights allowed): its first depth, its depth's end, and a
+        // not-mined reading.
+        const mainOk = heights && mainTip != null;
+        if (isWatchedPayment(e) && mainOk && !(Number(e.unminedTip) > 0) && isDeep(e, mainTip)) { delete e.minedAt; dirty = true; continue; }
         const minedByReads = !!reads.mined?.txids.has(id) || st?.state === "mined";
         // A coin set says a row is still open only when it is the main host's, or another default's while the main host
         // gave no reading this pass (its tip read failed); a user's server's never does (its pass writes nothing below).
@@ -453,16 +461,25 @@ export class TxHistory {
         // "mined" is always a claim here, so inclusionVerdict's "included" never settles a row the rules above did not)
         const verdict = settled ? "included" : claimed ? "open" : inclusionVerdict(st, e.inputs, reads.mined?.complete ? reads.mined.ops : null);
         if (verdict === "included") {
+          const before = JSON.stringify(e);
+          // A payment first seen mined is watched from here (minedStep); one watched already moves its depth.
+          if (e.type === "send" && (!e.confirmed || isWatchedPayment(e))) minedStep(e, mainOk && st?.state === "mined" ? st.height : undefined, mainOk ? mainTip : null); // MUTATE_LATCH_AT_SIGHT
           delete e.maybe; delete e.recheck; delete e.stuck; delete e.stuckFrom; delete e.gone; delete e.goneTip; delete e.claimTip;
           if (e.type === "consolidate" || e.type === "send") e.confirmed = true;
           delete other[id];
-          dirty = true;
+          if (JSON.stringify(e) !== before) dirty = true;
           continue;
         }
         // A main pass moves heights, notices and gone marks only as tiphigh.ts tipHighTransition allows: not in a dip (the
         // main host under its own high), where a replaying node's coin set lacks the send's inputs and would read "spent".
         if (reads.tip == null || from === "none" || (mainPass && !heights)) continue;
         const t = reads.tip;
+        // A watched payment the main host now reads as not mined at two tips is an unmined payment again (unminedStep),
+        // and the steps below give it the notice or the gone mark; until then nothing below applies to it.
+        if (isWatchedPayment(e)) {
+          if (mainPass && notMined(st) && unminedStep(e, t)) dirty = true; // MUTATE_NEVER_UNMINED
+          if (isWatchedPayment(e)) continue;
+        }
         // Looked at again after a change of the account's key and not mined: its answer is open from here on.
         if (e.recheck && (verdict !== "noreading" || st?.definite === true)) { delete e.recheck; e.maybe = true; dirty = true; } // MUTATE_RECHECK_OPENS
         // `gone` is set from the main host's reads only: a row another host calls spent stays open, so it keeps counting
@@ -515,7 +532,8 @@ export class TxHistory {
   // The pass stays on the host that answered the tip (hosts.ts firstAnswer), so its tip, statuses and mined set are one
   // host's view. `byMain`: that host is the main host. From another host, a maybe row it reports mined is checked with
   // the light client (`proven`); a proof costs a header sync to that height and one block read, never on the main host.
-  private async inclusionReads(open: any[], addr: string): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; from: From; proven: Set<string>; before: Before; origin: string }> {
+  // `inSet`: a row the caller's coin set settles, which gets the tip and no status read.
+  private async inclusionReads(open: any[], addr: string, inSet: (x: any) => boolean): Promise<{ tip: number | null; states: Map<string, TxInclusion>; mined: { ops: Set<string>; txids: Set<string>; complete: boolean } | null; from: From; proven: Set<string>; before: Before; origin: string }> {
     const states = new Map<string, TxInclusion>(), proven = new Set<string>();
     // The reconcile keeps the default order whatever the account order: its marks are the main host's (MD4, MD2).
     const got0 = await firstAnswer(this.w.rpc(), node.tipAt, "defaults").catch(() => null);
@@ -546,7 +564,9 @@ export class TxHistory {
       return Math.max(byMain && s > t ? 0 : s, Number(other[String(x.txid).toLowerCase()]?.sub) || 0);
     };
     const young = (x: any): boolean => isPaymentCandidate(x) && isPlainRow(x) && !x.recheck && !(subOf(x) > 0 && t - subOf(x) >= INCLUSION_NOTICE_BLOCKS); // MUTATE_PAYMENT_YOUNG
-    const due = open.filter((x) => !young(x) && ((byMain && x.stuckFrom === "default") || (!(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL))))
+    // A watched payment deep by this tip with no not-mined reading pending ends its watch without a read.
+    const quiet = (x: any): boolean => inSet(x) || (isWatchedPayment(x) && !(Number(x.unminedTip) > 0) && isDeep(x, t));
+    const due = open.filter((x) => !young(x) && !quiet(x) && ((byMain && x.stuckFrom === "default") || (!(chkOf(x) >= t) && !(x.gone && t - chkOf(x) < INCLUSION_GONE_READ_INTERVAL))))
       .sort((a, b) => chkOf(a) - chkOf(b)).slice(0, INCLUSION_READS_MAX); // MUTATE_READ_IN_TURN
     const got = await Promise.all(due.map((x) => node.txInclusion(host, String(x.txid))));
     due.forEach((x, i) => { const st = got[i]; if (st) states.set(String(x.txid).toLowerCase(), st); });

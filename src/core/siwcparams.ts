@@ -69,3 +69,24 @@ export function siwcParamsRefusal(params: unknown, origin: string): string | nul
   try { siwcMessageFor(params as SiwcParams, origin, ANY_ACCOUNT, Date.now()); return null; }
   catch (e) { return e instanceof Error ? e.message : String(e); }
 }
+
+/** Whether the page takes the new form of a sign-in: it passed `newKey: true`. Any other value, or none, is today's
+ *  form. */
+export function takesNewKey(params: unknown): boolean {
+  return typeof params === "object" && params !== null && (params as { newKey?: unknown }).newKey === true;
+}
+
+/** A sign-in a page that takes only the old form asks of an account with no old key: it cannot work, so nothing is
+ *  signed. */
+export const SITE_NOT_UPGRADED = { code: "SITE_NOT_UPGRADED", error: "this account has a new key only, and this site's sign-in takes only the old form; nothing was signed" } as const;
+
+/** Which form a sign-in signs. `newKey`: the page takes the new form (takesNewKey). `signsWith`: the key the account's
+ *  kind signs with (signer.ts signInKey), "none" when the kind refuses. `old`: the account's old key is here.
+ *  A page that takes the new form gets the form of the key the kind signs with, and the kind's refusal ("kind") when it
+ *  signs with none. A page that takes only the old form gets the old form from an account with its old key, `notUpdated`
+ *  when the kind signs with the new key (the window's line), and SITE_NOT_UPGRADED from an account with none. */
+export type SignInForm = { form: "new" } | { form: "old"; notUpdated: boolean } | { refused: "kind" | typeof SITE_NOT_UPGRADED.code };
+export function signInForm(newKey: boolean, signsWith: "old" | "new" | "none", old: boolean): SignInForm {
+  if (newKey) return signsWith === "none" ? { refused: "kind" } : signsWith === "new" ? { form: "new" } : { form: "old", notUpdated: false }; // MUTATE_SIGNIN_NEW_BY_KIND
+  return old ? { form: "old", notUpdated: signsWith === "new" } : { refused: SITE_NOT_UPGRADED.code }; // MUTATE_SIGNIN_OLD_PAGE
+}

@@ -274,13 +274,12 @@ txid, and a source transaction off the answering host's branch reads as not foun
 A server's own text no longer reaches the screen or a page through a send's result: the result's `error` is the
 wallet's sentence and the popup and approval window show the sentence module's line for the code and reason
 (`src/popup/sentences.ts`; test/submit-answers.test.mjs H6, test/popup-outcome-dom.test.mjs 4f). Nor through the
-other refusals that carried it: the content server's refusal of a reveal, the first-party sign-in check's refusal,
+other refusals that carried it: the content server's refusal of a reveal,
 the second server's note on a denied reservation and the offer service's status string (mapped onto a fixed list of
-words, `src/core/servedtext.ts`); the name service's "via" field is off the send review. The content server's and
-the sign-in check's texts and the second server's note go to the worker's console; the offer status and the "via"
-field are dropped (test/served-text-off-screen.test.mjs). No field of the content server's or the sign-in check's
-answer is copied into the result: a refusal carries the wallet's label and the HTTP status, an accepted sign-in only
-its address and session. What a server serves as data under review (tickers, amounts,
+words, `src/core/servedtext.ts`); the name service's "via" field is off the send review. The content server's
+texts and the second server's note go to the worker's console; the offer status and the "via"
+field are dropped (test/served-text-off-screen.test.mjs). No field of the content server's
+answer is copied into the result: a refusal carries the wallet's label and the HTTP status. What a server serves as data under review (tickers, amounts,
 profile keys) stays on screen, escaped, and the cards say where it comes from.
 
 ### A server the user adds
@@ -653,7 +652,7 @@ may read the address without a fresh prompt. This is the **only** silent path, a
 the wallet is unlocked **and the currently-active address is the SAME one the user consented to
 share** (F11): consent is recorded against a specific address, so if the user has since switched
 accounts, the silent path falls through to a fresh approval prompt rather than disclose the new,
-unconsented address. **Every signing / fund-moving action (signin, signinWithCsd, send, fillOffer,
+unconsented address. **Every signing / fund-moving action (signinWithCsd, send, fillOffer,
 propose, attest, sealClaim, revealClaim) ALWAYS opens the clear-signing approval window, every time,
 regardless of connection state.** Being connected never pre-approves a signature (enforced by
 the fast-path guard in `background.ts` + the positive whitelist in `resolvePending`; proven by
@@ -684,8 +683,8 @@ hid every request behind it; a seeded fuzz now finds no request that passes thes
 before it paints, is shown as one it could not show, with Approve off and Reject live after the 700 ms floor, also
 when it comes back to the head of the queue after another request's paint (test/approve-paint-throw-dom.test.mjs,
 test/approve-paint-throw-preread-dom.test.mjs, test/approve-paint-throw-requeue-dom.test.mjs). What stays after
-approval, beside the lock and account-change refusals: on every request that spends, the 10% fee cap and the
-balance, which need the coins the wallet selects; on a proposal, the node's own rules that csd-sdk does not carry (an empty domain
+approval, beside the lock and account-change refusals: on every request that spends, the fee cap (the larger of 1 CSD
+and 10% of the coins it spends, at most 100 CSD) and the balance, which need the coins the wallet selects; on a proposal, the node's own rules that csd-sdk does not carry (an empty domain
 or URI, an all-zero payload hash), refused by the node at submit with nothing spent, because the wallet does not
 re-declare consensus; on a fill, and on an attest at the token-fill confidence, which the wallet signs as a fill, the
 fill preflight, which reads the offer, its proofs and this account's history (`fillpreflight.ts`), and a score other
@@ -694,10 +693,12 @@ signs nothing (test/sign-display-parity.test.mjs). A `revealClaim` for a txid th
 opens the window as any reveal does, from every site, and approving it answers `SEAL_UNKNOWN`: nothing a page gets
 before the window depends on which seals the wallet holds, since such an answer would let a page test the public seal
 commits against the wallet and learn which address the visitor holds. In the sign-in window, the site's
-statement is labelled as text from that site, not from the wallet. The legacy `signIn()` is not listed in
-`getCapabilities()`: against the Cairn API it succeeds from no origin (that API no longer serves the `/auth/nonce` it
-uses; a self-hosted API that still serves it would work), and it
-stays refused off the first-party site.
+statement is labelled as text from that site, not from the wallet. The legacy session sign-in (`signIn()`, which
+asked the wallet's API for a nonce and minted that API's session) is gone from 0.4.1: a page that sends it is answered
+`UNSUPPORTED_METHOD` before the queue (test/extension-boundary.ts). `signInWithCsd` asks no server for what it signs: it
+signs the digest of the message it builds from the page's parameters and the browser-reported origin, with the key the
+account's kind names (`siwcparams.ts` `signInForm`), and its SLH-DSA signature is made under the sign-in context, so it
+is no transaction signature and a transaction signature is no sign-in (test/signin-new-key.test.mjs (5), test/pentest.ts 7).
 
 **What the wallet keeps about sites.** Two lists of origins, in `chrome.storage.local` on the user's device, written
 and read only by the background worker, which sends neither in any request: the connected sites above (each with the address it was shown),

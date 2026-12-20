@@ -40,7 +40,7 @@ let reqSeq = 0;
 // Per-origin "connected sites" (MetaMask model): once the user approves a `connect`
 // for an origin, that origin may READ the address (connect/getAddress) without a fresh
 // prompt. This grants ADDRESS VISIBILITY ONLY; every signing / fund-moving method
-// (signin/signinWithCsd/send/propose/attest/fillOffer/sealClaim/revealClaim) and
+// (signinWithCsd/send/propose/attest/fillOffer/sealClaim/revealClaim) and
 // requestPermissions ALWAYS go through the clear-signing approval window, every time,
 // regardless of connection state. Consent
 // is wiped on `reset` and revocable from the popup. Stored separately from the vault.
@@ -258,6 +258,13 @@ function heldAckFor(id: string, ack: unknown): boolean {
   const a = ack as { requestId?: unknown; heldHeight?: unknown } | null;
   return !!a && typeof a === "object" && a.requestId === id && a.heldHeight === true;
 }
+// The fee the approval window showed for a send (its cost rows): honoured only for this request id, and only as the
+// most the settled fee may come to (node.ts assembleValueTx, FEE_CHANGED). Like the others it arrives only as a `resolve`
+// argument.
+function shownFeeFor(id: string, ack: unknown): number | undefined {
+  const a = ack as { requestId?: unknown; shownFee?: unknown } | null;
+  return !!a && typeof a === "object" && a.requestId === id && Number.isSafeInteger(a.shownFee) && Number(a.shownFee) > 0 ? Number(a.shownFee) : undefined;
+}
 // Put a request back at the head of the queue, where it was when the window approved it. It does not re-check the
 // queue caps: requests that arrived while it was in flight stay queued, so a site can sit one above its cap per
 // request in the confirm step, each of which took a user's approval (test/fill-reservation-confirm.test.mjs, 10).
@@ -272,7 +279,8 @@ function requeueFront(id: string, p: Pending): void {
 function showQueueBadge(): void {
   try { chrome.action?.setBadgeText?.({ text: pending.size ? String(pending.size) : "" }); } catch { /* no badge API */ }
 }
-type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; reason?: string; feeCap?: number; askedFee?: number; status?: number; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed" };
+// `fee`: after FEE_CHANGED, the fee the send would pay now.
+type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; reason?: string; feeCap?: number; askedFee?: number; status?: number; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed"; fee?: number };
 async function resolvePending(id: string, approve: boolean, displayedSigner?: string, displayedTokenQuote?: { ticker?: string; amount?: string; fee?: string; total?: string }, ack?: unknown): Promise<ResolveOutcome> {
   const p = pending.get(id);
   if (!p) return { done: false };
@@ -280,7 +288,7 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
   showQueueBadge();
   const approvedUnder = wallet.vaultId();   // an approval that completes under another vault, or none, records nothing
   // MACHINE ERROR CODES (Plan 57 B9, additive): every {ok:false} a dApp can see now also carries a
-  // stable `code` (USER_REJECTED / WALLET_LOCKED / ACCOUNT_CHANGED / FIRST_PARTY_ONLY /
+  // stable `code` (USER_REJECTED / WALLET_LOCKED / ACCOUNT_CHANGED /
   // UNSUPPORTED_METHOD / RATE_LIMITED / APPROVAL_CLOSED / FORBIDDEN / UNKNOWN_KIND / INTERNAL) so
   // SDKs stop matching on human error STRINGS (which are UX copy and may change). The strings stay
   // exactly as they were: nothing existing breaks, and pre-0.2.46 consumers keep working.
@@ -295,14 +303,14 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
   const held = approve && heldAckFor(id, ack);
   const spend = <T,>(run: () => Promise<T>): Promise<T> => (held ? wallet.spendByHeldHeight(run) : run());
   // `kept`: what pageResult took off the page's answer that the window reads (secondSource, askedFee).
-  const finish = (out: { ok: boolean; result?: any; error?: string; code?: string }, kept?: { secondSource?: unknown; askedFee?: unknown }): ResolveOutcome => {
+  const finish = (out: { ok: boolean; result?: any; error?: string; code?: string; reason?: string }, kept?: { secondSource?: unknown; askedFee?: unknown }): ResolveOutcome => {
     const secondSource = kept?.secondSource;
     p.resolve(out);
     if (approve) recordApproved(p.origin, approvedUnder);   // after the page's answer; never awaited
     const actionOk = out.ok && (out.result?.ok !== false);
     const soft = out.result?.ok === false;
     const notice: Pick<ResolveOutcome, "secondSource"> = actionOk && (secondSource === "pending" || secondSource === "failed") ? { secondSource } : {};
-    const why: Pick<ResolveOutcome, "reason" | "feeCap" | "askedFee" | "status"> = soft ? { reason: out.result?.reason, feeCap: out.result?.feeCap, askedFee: Number.isSafeInteger(kept?.askedFee) ? (kept?.askedFee as number) : undefined, status: out.result?.status } : {}; // MUTATE_ASKED_DROPPED
+    const why: Pick<ResolveOutcome, "reason" | "feeCap" | "askedFee" | "status"> = soft ? { reason: out.result?.reason, feeCap: out.result?.feeCap, askedFee: Number.isSafeInteger(kept?.askedFee) ? (kept?.askedFee as number) : undefined, status: out.result?.status } : out.reason !== undefined ? { reason: out.reason } : {}; // MUTATE_ASKED_DROPPED
     return { done: true, ok: actionOk, error: out.error ?? (soft ? out.result?.error : undefined), code: out.code ?? (soft ? out.result?.code : undefined), ...why, txid: out.result?.txid, ...notice };
   };
   if (!approve) return finish({ ok: false, code: "USER_REJECTED", error: "rejected by user" });
@@ -331,15 +339,13 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       await recordConsent(p.origin, st.addr);
       result = [{ invoker: p.origin, accounts: [st.addr], grantedAt: Date.now() }];
     }
-    else if (p.method === "signin") {
-      // defense-in-depth: the queue gate (AUTH-LEGACY-1) already blocks third-party signin, but
-      // never run the session-minting legacy path for a non-first-party origin even if queued.
-      if (!wallet.isFirstPartyOrigin(p.origin)) return finish({ ok: false, code: "FIRST_PARTY_ONLY", error: "signIn() is first-party only; use signInWithCsd()." });
-      result = await wallet.signIn();
+    // Audience-bound SIWC: the wallet builds the message from the attested origin (p.origin) and signs it; it mints no
+    // session. A refusal is the page's answer as it stands: { ok: false, code, error, reason? }.
+    else if (p.method === "signinWithCsd") {
+      const r = await wallet.signInWithCsd(p.params, p.origin);
+      if ("code" in r) return finish(r);
+      result = r;
     }
-    // Audience-bound SIWC for third parties: the wallet builds the message from the ATTESTED origin
-    // (p.origin) and signs it; it never mints a session, so it is safe for any origin.
-    else if (p.method === "signinWithCsd") result = await wallet.signInWithCsd(p.params, p.origin);
     else if (p.method === "propose") result = await spend(() => wallet.propose(p.params));
     else if (p.method === "attest") result = await spend(() => wallet.attest({ ...(p.params || {}), expectSigner: typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined, tokenQuote: displayedTokenQuote })); // W4 (B5d): thread the reviewed signer so a token-fill-confidence attest gets the fill path's ACCOUNT_CHANGED cross-check; RT-W2: + the reviewed quote
     else if (p.method === "sealClaim") result = await spend(() => wallet.sealClaim(p.params, p.origin));
@@ -365,10 +371,10 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       // not only at the pre-dispatch M5 guard above (fillOffer awaits between the two). Set from
       // displayedSigner LAST so a dApp-supplied expectSigner in params can never substitute it.
       const exp = typeof displayedSigner === "string" && displayedSigner ? displayedSigner : undefined;
-      const one = s.outputs[0];
+      const one = s.outputs[0], shown = shownFeeFor(id, ack);
       result = await spend(() => (s.many || !one
-        ? wallet.sendMany({ outputs: s.outputs, fee: s.fee, expectSigner: exp })
-        : wallet.send(one.to, one.value, s.fee, exp)));
+        ? wallet.sendMany({ outputs: s.outputs, fee: s.fee, expectSigner: exp, shown })
+        : wallet.send(one.to, one.value, s.fee, exp, undefined, shown)));
     }
     // Offer fill (Attest + payment in one tx; CairnX applies the delivery). Same posture as send:
     // the user clear-signed the recipient(s)/amount/fee; inputs are selected internally
@@ -384,11 +390,12 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       }
     }
     else throw new Error("unsupported dApp method: " + p.method);
-    // Nothing was signed: the request goes back to the window for its "Send anyway", unless the window has closed.
-    if (result?.code === "HEIGHT_UNCONFIRMED") {
+    // Nothing was signed: the request goes back to the window for its "Send anyway", or with the fee it would pay now
+    // (FEE_CHANGED), unless the window has closed.
+    if (result?.code === "HEIGHT_UNCONFIRMED" || result?.code === "FEE_CHANGED") {
       if (approveWinId == null) return finish({ ok: false, code: "APPROVAL_CLOSED", error: "rejected (approval window closed)" });
       requeueFront(id, p);
-      return { done: false, ok: false, code: result.code, error: result.error };
+      return { done: false, ok: false, code: result.code, error: result.error, ...(Number.isSafeInteger(result.fee) ? { fee: result.fee } : {}) }; // MUTATE_FEE_NOW_DROPPED
     }
     return finish({ ok: true, result: pageResult(result) }, result);
   } catch (e: any) { return finish({ ok: false, code: thrownCode(e), error: e?.message ?? String(e) }); }
@@ -397,7 +404,7 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
 // The ONLY methods a website may invoke (must match the allowlist in resolvePending).
 // Anything else is rejected before it can enter the pending queue or reach the popup UI
 //; so an arbitrary attacker-chosen `method` string can never be rendered or queued.
-const DAPP_METHODS = new Set(["connect", "getAddress", "signin", "signinWithCsd", "getPermissions", "requestPermissions", "revokePermissions", "propose", "attest", "sealClaim", "revealClaim", "send", "fillOffer"]);
+const DAPP_METHODS = new Set(["connect", "getAddress", "signinWithCsd", "getPermissions", "requestPermissions", "revokePermissions", "propose", "attest", "sealClaim", "revealClaim", "send", "fillOffer"]);
 
 // Pure READ / poll methods that must NOT reset the idle auto-lock. The approval window
 // polls status+pending every ~1.2s (approve.ts), so if these refreshed lastActive a
@@ -483,12 +490,17 @@ const fillHolds = new Map<string, string>(); // fill target -> id of the request
 const REFUSED_RAISE_GAP_MS = 5_000;
 let refusedRaiseAt = Number.NEGATIVE_INFINITY;
 const FILL_IN_PROGRESS_TEXT = "A payment request for this offer is already in your wallet, waiting for your answer or being sent. Answer that one in the wallet's approval window, or let it finish, instead of sending another: a second payment for the same offer could lose some or all of what it pays. Nothing was signed.";
-function queueDappRequest(origin: string, method: string, params: any): Promise<any> {
+// `connected`: the origin is a connected site (in the consent map, as emitConnected and getPermissions read it).
+function queueDappRequest(origin: string, method: string, params: any, connected = false): Promise<any> {
   if (!DAPP_METHODS.has(method)) return Promise.resolve({ ok: false, code: "UNSUPPORTED_METHOD", error: "unsupported dApp method: " + String(method).slice(0, 32) });
   // A request the wallet would refuse after the user approved it is refused now, before anyone is asked, by the
   // function the signer refuses it with (core/prequeue.ts).
   const bad = prequeueRefusal(method, params, origin, wallet.forkRules.view(wallet.rpc).h);
   if (bad) return Promise.resolve({ ok: false, code: bad.code, error: bad.error });
+  // A sign-in the open account cannot give this page (SITE_NOT_UPGRADED), answered now only to a connected site: what
+  // the open account is stays unsaid to any other page, whose request queues as any does and is refused at the sign.
+  const site = method === "signinWithCsd" && connected ? wallet.signInRefusalNow(params) : null; // MUTATE_SITE_UNCONNECTED
+  if (site) return Promise.resolve(site);
   const fillTarget = fillTargetOf(method, params);
   const holder = fillTarget ? fillHolds.get(fillTarget) : undefined;
   if (holder) {
@@ -571,14 +583,6 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (v: a
       }
       if (msg?.kind === "dapp") {
         const origin = sender?.origin || sender?.url || "unknown";
-        // AUTH-LEGACY-1 gate: the legacy no-arg signIn() authenticates against the wallet's OWN
-        // configured api (this.api) and returns that server's SESSION TOKEN; safe only for the
-        // first-party site. Reject it from any third-party origin BEFORE it can prompt, pointing
-        // devs to the audience-bound signInWithCsd() (which never mints a first-party session).
-        if (msg.method === "signin" && !wallet.isFirstPartyOrigin(origin)) {
-          sendResponse({ ok: false, code: "FIRST_PARTY_ONLY", error: "signIn() is reserved for the wallet's first-party site; third-party sites must use the audience-bound signInWithCsd()." });
-          return;
-        }
         // Per-origin permission queries (EIP-2255-style), origin-scoped + silent: getPermissions reads
         // THIS origin's own grant; revokePermissions drops THIS origin's own consent. Both are keyed on
         // the unforgeable sender origin, so a page can neither see nor revoke another origin's grant; no
@@ -618,7 +622,8 @@ chrome.runtime.onMessage.addListener((msg: any, sender: any, sendResponse: (v: a
             return;
           }
         }
-        const res = await queueDappRequest(origin, msg.method, msg.params);
+        const connected = msg.method === "signinWithCsd" && !!(await getConsents())[origin];
+        const res = await queueDappRequest(origin, msg.method, msg.params, connected);
         sendResponse(res); return;
       }
       sendResponse({ ok: false, code: "UNKNOWN_KIND", error: "unknown message kind" });

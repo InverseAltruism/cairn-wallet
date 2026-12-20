@@ -1,7 +1,7 @@
 // MetaMask-style approval window: opened by the background when a site calls
 // window.cairn.*. Unlock if needed, review the request, approve/reject. Closes
 // itself when the queue is empty. The pure "what am I signing?" formatters live in ./clearsign (unit-tested).
-import { describe, debitOf, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE, DETAILS_ID } from "./clearsign.js";
+import { describe, debitOf, costBlock, fmtCsd, sendQuoteOf, shownFeeOf, checkRow, escapeHtml, groupedAddr, paidRecipients, requestRecipients, recipientFlags, warningChecks, marksRows, rowFlagHtml, recipientKey, fmtBalance, moreBelowText, nfinalizeApproveGate, tokenQuoteHtml, revealPreviewHtml, fillViewHtml, cairnxTokenTickers, reservationUnconfirmedHtml, secondSourceNote, balanceShortBox, nfinNoteBox, unpaintableBox, originInitial, profileDropValue, APPROVE_LABELS, ACKNOWLEDGE_LABELS, APPROVE_STATE, DETAILS_ID, SIGNIN_FORM_ID } from "./clearsign.js";
 import { nameActApproveGate, nameRecordCaution, otherDefaultTrade, readNameRecord, readNameRecordChecked, NAME_READ_TIMEOUT_MS, type NameFetchResult } from "../core/namegate.js";
 import { decodeCairnxRecord, CAIRNX_DOMAIN, SCORE_CANCEL } from "../core/cairnx.js";
 import { heightOf, lowestChainHeight } from "../core/chainbound.js";
@@ -9,7 +9,7 @@ import { attestFields, fillFields, fillOf, isTokenFill, proposeFields, revealFie
 import type { CairnThemeApi } from "../vendor/cairn-ui/theme.js";
 import { chooseDensity, reservesFor } from "./approve-density.js";
 import { tokenMs } from "./motion.js";
-import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceHtml, sentenceOutcome, thrownCopy } from "./popup-outcome.js";
+import { detailsHtml, extensionCall, HANDLED_ELSEWHERE, type Outcome, refusedCopy, rejectCopy, sentenceHtml, sentenceOutcome, signInFormHtml, thrownCopy } from "./popup-outcome.js";
 import { APPROVE_REARM } from "../approve-window.js";
 import { balanceNoteKey, sentenceOf, unspendableKey, viaText, HELD_BUTTONS, REVEAL_ANYWAY, type Unspendable } from "./sentences.js";
 /** The background's tipVia (wallet.ts). */
@@ -39,12 +39,11 @@ function msg(t: string, cls = "info", details?: string) {
   m.className = "msg " + cls;
 }
 const msgOutcome = (o: Outcome): void => msg(o.text, o.cls, o.details);
-// A refusal of a request: a page's send is worded in full (R1 for a code without its own line); a sign-in the check
-// refused is R11 and a reveal the content server did not take is Q3 (neither carries a code); any other request keeps
+// A refusal of a request: a page's send is worded in full (R1 for a code without its own line); a reveal the content
+// server did not take is Q3 (it carries no code); any other request keeps
 // "Failed: <engine text> (<code>)" for a code its slice has not worded yet, a fill also for VERIFY_UNAVAILABLE.
 function refusalOutcome(method: string, r: any, isFill: boolean): Outcome | null {
   if (method === "send") return refusedCopy(r, "transaction", "send");
-  if (!r.code && method === "signin") return sentenceOutcome("R11");
   if (!r.code && method === "revealClaim") return sentenceOutcome("Q3", undefined, Number.isSafeInteger(r.status) ? `(HTTP ${r.status})` : undefined);
   const o = refusedCopy(r, "transaction", isFill ? "fill" : "other");
   return o.key ? o : null;
@@ -54,7 +53,7 @@ const NEW_SITE_TITLE = "You have not approved a request from this site with this
 // What each request type asks for, under the requesting origin in the header.
 function asks(r: any): string {
   if (r.method === "connect" || r.method === "getAddress" || r.method === "requestPermissions") return "asks to connect to your wallet";
-  if (r.method === "signin" || r.method === "signinWithCsd") return "asks you to sign in";
+  if (r.method === "signinWithCsd") return "asks you to sign in";
   return "asks you to sign a transaction";
 }
 
@@ -67,8 +66,11 @@ let current: any = null;
 // `nameAck`: the name record's verdict is a caution to acknowledge (namegate.ts `ackable`); Approve reads "Sign anyway".
 // `sealCaution`: the worker returned SEAL_UNPROVEN for this reveal; the window shows [Q5] and "Reveal anyway".
 // `heldCaution`: the worker returned HEIGHT_UNCONFIRMED for this spend; the window shows [SIGN_HELD] and "Send anyway".
+// `feeNow`: the worker returned FEE_CHANGED for this send with the fee it would pay now; the window shows [FEE_NOW], and
+// its cost rows show no less than that fee. `shownFee`: the fee this request's cost rows show now, which Approve passes
+// on as the most the send may pay (background.ts shownFeeFor).
 // `away`: the account on screen is one this wallet cannot sign for now (fillAway).
-const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; away?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true; heldCaution?: true }>();
+const reviewState = new Map<string, { tokenPreview?: "loading" | "ready" | "error"; tokenQuoteDisplayed?: any; balShort?: boolean; away?: boolean; unconfirmed?: { fclaimTxid: string; fclaimHeight: number; tipHeight: number }; nameAck?: true; sealCaution?: true; heldCaution?: true; feeNow?: number; shownFee?: number }>();
 const rs = (id: string) => { let v = reviewState.get(id); if (!v) { v = {}; reviewState.set(id, v); } return v; };
 let renderedId: string | null = null; // only rebuild the request view when the request changes
 // The request whose "could not show" card (render's catch) is the request view now, or null. It describes the screen,
@@ -194,11 +196,14 @@ async function render() {
     // address-poisoning and first-time-recipient warnings silently ABSENT and the token debit quote an
     // empty box. Reset them exactly HERE, where the rebuild happens, and nowhere else: resetting on the
     // 1.2s tick would refetch balance and history twice a second per open approval window.
-    balForId = warnForId = tokenSimForId = revealForId = fillViewForId = profileForId = awayForId = null;
+    balForId = warnForId = tokenSimForId = revealForId = fillViewForId = profileForId = awayForId = signInFormForId = null;
     rs(current.id).balShort = false;   // re-derived by the fillBalance below, which this rebuild re-runs
     rs(current.id).away = false;       // and by fillAway
     // the lead sentence names the account this paint signs with (a sign-in, a name pointed at it)
     current.account = { addr: String(st.addr || ""), label: String(acct?.label ?? "") };
+    // the fee a FEE_CHANGED named, until this paint's balance read works it out again (fillBalance)
+    current.settledFee = rs(current.id).feeNow;
+    rs(current.id).shownFee = shownFeeOf(current);
     $("ap-signer").innerHTML = `<span>Signing as</span>${acct ? `<b title="${escapeHtml(acct.label)}">${escapeHtml(acct.label)}</b>` : ""}<code class="addr">${groupedAddr(String(st.addr || ""))}</code>`;
     $("req").innerHTML = `${prior}${queued}<div class="req">${describe(current, Number.isSafeInteger(st.pqHeight) ? st.pqHeight : null)}</div>${connectNote}`;
     unpaintableShown = null;   // a retry that paints is an ordinary paint: armButtons below arms Approve as usual
@@ -216,8 +221,9 @@ async function render() {
     warnPainted = fillSendWarning(current);
     tokenPainted = fillTokenSim(current);   // 0.2.71: Approve waits for the token preview of THIS request
     armButtons();         // briefly disable Approve/Reject so a stale click can't land on a freshly-swapped request
-    fillBalance(current);
+    fillBalance(current, Number.isSafeInteger(st.pqHeight) ? st.pqHeight : null);
     fillAway(current, String(st.addr || ""), String(acct?.label ?? ""));
+    fillSignInForm(current);    // a sign-in: the key that signs it, or the site's line, or the refusal
     fillRevealPreview(current); // M14: which secret a revealClaim makes public (local sealedClaims read)
     fillFillView(current);      // a CSD-paid fill: the listing and the asset it gives (display only)
     fillProfileDrop(current, String(st.tradeApi || ""));   // an nprofile: the current keys it removes (display only)
@@ -244,9 +250,10 @@ async function render() {
 // Approve/Reject become "Sign anyway"/"Cancel". The warning goes first, above the fold. Part of the rebuild, so an unlock repaint keeps it.
 // A reveal after SEAL_UNPROVEN is painted the same way, with [Q5] and "Reveal anyway"/"Cancel".
 function paintUnconfirmed(id: string) {
-  const u = rs(id).unconfirmed, seal = rs(id).sealCaution === true, held = rs(id).heldCaution === true;
+  const u = rs(id).unconfirmed, seal = rs(id).sealCaution === true, held = rs(id).heldCaution === true, feeNow = rs(id).feeNow;
   warnedFor = u || seal || held ? id : null;
   paintLabels(id);
+  if (feeNow !== undefined) $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "caution", html: sentenceHtml(sentenceOf("FEE_NOW", "FEE_CHANGED", { fee: fmtCsd(feeNow) })) }));
   if (held) $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "caution", html: sentenceHtml(sentenceOf("SIGN_HELD")) }));
   if (u) $("req").insertAdjacentHTML("afterbegin", reservationUnconfirmedHtml(u));
   if (seal) $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "caution", html: escapeHtml(sentenceOf("Q5").text) }));
@@ -530,21 +537,30 @@ async function fillRevealPreview(r: any) {
 
 // Fetch the signer's balance once per request and show the projected balance-after so
 // the user sees the real impact of approving (render no longer rebuilds each tick, so
-// this value persists once filled).
+// this value persists once filled). For a send the same read works out the fee it pays once settled (Wallet.balance
+// `quote`): the cost rows are drawn again with it (`h`: the fork height the paint named), and Approve passes it on.
 let balForId: string | null = null;
-async function fillBalance(r: any) {
+async function fillBalance(r: any, h: number | null) {
   if (balForId === r.id) return; balForId = r.id;
   const gen = paintGen;   // a same-id repaint's read owns #cost and balShort; this one must not override it
   try {
-    const b = await call("balance", debitOf(r));
+    const quote = sendQuoteOf(r);
+    const b = await call("balance", debitOf(r), ...(quote ? [quote] : []));
     if (gen !== paintGen || renderedId !== r.id) return;
+    const cost = document.getElementById("cost");
+    if (quote && Number.isSafeInteger(b.settledFee) && cost) { // MUTATE_WINDOW_ASKED_FEE
+      r.settledFee = Math.max(Number(b.settledFee), Number(rs(r.id).feeNow) || 0);
+      cost.outerHTML = costBlock(r, h);
+      rs(r.id).shownFee = shownFeeOf(r);   // the fee the rows now show, which Approve passes on
+    }
+    const debit = debitOf(r) - Number(quote?.fee ?? 0) + (quote ? shownFeeOf(r) : 0);
     const el = document.getElementById("bal-after");
     // [M12] beside it when the user's server answered the balance; the approval window shows no [M11]
     const via = balanceNoteKey(b) === "M12" ? ` · ${viaText(String(b.host.origin))}` : "";
-    if (el) { el.textContent = `${fmtBalance(b.confirmed)} → ~${fmtBalance(b.confirmed - debitOf(r))} CSD${via}`; el.className = ""; }
+    if (el) { el.textContent = `${fmtBalance(b.confirmed)} → ~${fmtBalance(b.confirmed - debit)} CSD${via}`; el.className = ""; }
     // The engine spends only the coins this balance counts, so a negative balance-after can only end in an
     // INSUFFICIENT refusal: keep Approve down and say why. Reject stays available.
-    rs(r.id).balShort = Number(b.confirmed) - debitOf(r) < 0;
+    rs(r.id).balShort = Number(b.confirmed) - debit < 0;
     if (rs(r.id).balShort) {
       ($("btn-approve") as HTMLButtonElement).disabled = true;
       // under the cost rows it explains, above the buttons (test/approve-layout-chrome.test.mjs)
@@ -575,6 +591,20 @@ async function fillAway(r: any, addr: string, label: string) {
   rs(r.id).away = true;
   ($("btn-approve") as HTMLButtonElement).disabled = true;
   $("req").insertAdjacentHTML("afterbegin", checkRow({ tier: "danger", html: sentenceHtml(sentenceOf(key, undefined, { name: label })) }));
+}
+// A sign-in's form, read from the worker by the function the sign runs (Wallet.signInFormNow), painted into the card's
+// mount. Display only: Approve waits for nothing here, and the sign decides again (a refusal there is the same one).
+let signInFormForId: string | null = null;
+async function fillSignInForm(r: any) {
+  if (r.method !== "signinWithCsd" || signInFormForId === r.id) return; signInFormForId = r.id;
+  const gen = paintGen;
+  const f = await bounded(call("signInForm", r.params));
+  const el = document.getElementById(SIGNIN_FORM_ID);
+  if (gen !== paintGen || renderedId !== r.id || !el) return;
+  const html = signInFormHtml(f);
+  if (!html) return;
+  el.innerHTML = html;
+  el.hidden = false;
 }
 // What a fill card measures the offer's expiry against: the served tip (null when the read gave no height) and
 // chainbound.ts lowestChainHeight of the stored floor, the height the preflight never goes below. clearsign.ts
@@ -716,6 +746,8 @@ async function resolve(approve: boolean) {
   const u = warnedFor === id ? rs(id).unconfirmed : undefined;
   const sealAck = warnedFor === id && rs(id).sealCaution === true ? { requestId: id, sealTxid: revealTxid } : undefined;
   const heldAck = warnedFor === id && rs(id).heldCaution === true;
+  // A send carries the fee its cost rows show, the most it may pay (background.ts shownFeeFor).
+  const shownFee = method === "send" ? rs(id).shownFee : undefined; // MUTATE_SHOWN_NOT_SENT
   // Force the NEXT request (if any) to fully re-render + re-arm before it can be resolved.
   current = null; renderedId = null; renderedSigner = null; warnedFor = null; renderSeq++;
   // Reject reads the answer as the toolbar popup does (popup-outcome.ts); an outcome that may hide a send holds the
@@ -732,7 +764,7 @@ async function resolve(approve: boolean) {
   let r: any;
   let thrown: unknown = null;
   inFlight++;
-  const acks = { ...(u ? { fclaimTxid: u.fclaimTxid } : {}), ...(sealAck ? { sealTxid: sealAck.sealTxid } : {}), ...(heldAck ? { heldHeight: true } : {}) };
+  const acks = { ...(u ? { fclaimTxid: u.fclaimTxid } : {}), ...(sealAck ? { sealTxid: sealAck.sealTxid } : {}), ...(heldAck ? { heldHeight: true } : {}), ...(shownFee !== undefined ? { shownFee } : {}) };
   const ack = Object.keys(acks).length ? { requestId: id, ...acks } : undefined;
   try { r = await call("resolve", id, true, signer, displayedQuote, ...(ack ? [ack] : [])); } catch (e: unknown) { thrown = e; }
   finally { inFlight--; }
@@ -751,6 +783,9 @@ async function resolve(approve: boolean) {
     msg("");
   } else if (r && r.code === "HEIGHT_UNCONFIRMED" && r.done === false) {
     rs(id).heldCaution = true;
+    msg("");
+  } else if (r && r.code === "FEE_CHANGED" && r.done === false && Number.isSafeInteger(r.fee)) {
+    rs(id).feeNow = Math.max(Number(r.fee), Number(rs(id).feeNow) || 0);
     msg("");
   } else if (r && r.ok === false) {
     const o = refusalOutcome(method, r, isFill);

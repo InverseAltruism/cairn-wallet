@@ -46,7 +46,7 @@ for (const reason of REASONS) {
   check(`(2) SUBMIT_REJECTED ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_REJECTED", reason })})`, !!sentenceKeyOf({ code: "SUBMIT_REJECTED", reason }));
   check(`(2) SUBMIT_MAYBE_INFLIGHT with the main server's ${reason} has a key (${sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })})`, String(sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason })).startsWith("MR_"));
 }
-for (const code of ["SUBMIT_MAYBE_INFLIGHT", "SUBMIT_DUPLICATE", "USER_REJECTED", "WALLET_LOCKED", "ACCOUNT_CHANGED", "FIRST_PARTY_ONLY", "VERIFY_UNAVAILABLE", "VERIFY_TAMPER", "VERIFY_HORIZON", "VERIFY_UNREPRESENTABLE", "GHOST_INPUTS_SKIPPED"])
+for (const code of ["SUBMIT_MAYBE_INFLIGHT", "SUBMIT_DUPLICATE", "USER_REJECTED", "WALLET_LOCKED", "ACCOUNT_CHANGED", "SITE_NOT_UPGRADED", "VERIFY_UNAVAILABLE", "VERIFY_TAMPER", "VERIFY_HORIZON", "VERIFY_UNREPRESENTABLE", "GHOST_INPUTS_SKIPPED"])
   check(`(2) ${code} has a key (${sentenceKeyOf({ code })})`, !!sentenceKeyOf({ code }));
 check("(2) the node's old-key refusal reads [KEY_OLD], not [R6], in a send and elsewhere", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "OLD_KEY" }, "send") === "KEY_OLD" && sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "OLD_KEY" }) === "KEY_OLD");
 check("(2) a refusal for the servers' own price reads [R4_PRICE], not the network's refusal [R6]", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: "NODE_PRICE" }, "send") === "R4_PRICE");
@@ -81,7 +81,7 @@ for (const code of HOSTILE) {
 }
 check("(6) a hostile reason takes the default too", sentenceKeyOf({ code: "SUBMIT_REJECTED", reason: throwing }) === "R6" && sentenceKeyOf({ code: "SUBMIT_MAYBE_INFLIGHT", reason: "toString" }) === "MR_OTHER");
 // paired: every real code still gets its line, and its code under Details
-const REAL = { SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10", VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11", SEAL_UNKNOWN: "Q4" };
+const REAL = { SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", SITE_NOT_UPGRADED: "SIGNIN_NOT_UPGRADED", VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11", SEAL_UNKNOWN: "Q4" };
 for (const [code, key] of Object.entries(REAL)) check(`(6) honest: ${code} reads ${key}, with the code under Details`, sentenceKeyOf({ ok: false, code }) === key && sentenceKeyOf({ ok: false, code }, "send") === key && sentenceOf(key, code).details.endsWith(`(${code})`));
 for (const [code, key] of Object.entries({ INSUFFICIENT: "S4", TOO_MANY_INPUTS: "S8", ZERO_ADDR_REFUSED: "S2" })) check(`(6) honest: a send's ${code} reads ${key}`, sentenceKeyOf({ ok: false, code }, "send") === key);
 // (7) A line that stays on screen for the life of a release names no age: [A18] shows for every name registered after
@@ -109,8 +109,8 @@ const coins = { ok: false, code: "VERIFY_UNAVAILABLE", error: "couldn't fetch yo
 check("(8) honest: VERIFY_UNAVAILABLE without the height's reason is [S9] in a send and elsewhere, the engine's text in a fill", refusedCopy(coins, "transaction", "send").key === "S9" && refusedCopy(coins, "merge").key === "S9" && refusedCopy(coins, "transaction", "fill").key === undefined);
 // (9) The upgrade's lines (UPGRADE) under the same rule, filled with short and long parts; no line says "add keys", and
 // the design's own sentences stand as it words them.
-const UP_EXAMPLES = [{ day: "12 March 2027", n: 2, i: 1, count: 12, fee: "0.001 CSD", total: "0.002 CSD", least: "0.00114095 CSD", has: "0.0002 CSD", list: "5 and 6", first: "abandon", last: "about", name: "Main" },
-  { day: "30 September 2027", n: 120, i: 119, count: 24, fee: "100 CSD", total: "92,233,720,368.54775807 CSD", least: "100.00114095 CSD", has: "92,233,720,368.54775807 CSD", list: "1, 2, 3, 4, 5 and 6", first: "abandon", last: "zoo", name: "a".repeat(40) }];
+const UP_EXAMPLES = [{ day: "12 March 2027", n: 2, i: 1, count: 12, fee: "0.001 CSD", total: "0.002 CSD", least: "0.00114095 CSD", has: "0.0002 CSD", list: "5 and 6", first: "abandon", last: "about", name: "Main", start: 1, end: 20 },
+  { day: "30 September 2027", n: 120, i: 119, count: 24, fee: "100 CSD", total: "92,233,720,368.54775807 CSD", least: "100.00114095 CSD", has: "92,233,720,368.54775807 CSD", list: "1, 2, 3, 4, 5 and 6", first: "abandon", last: "zoo", name: "a".repeat(40), start: 9981, end: 10000 }];
 for (const k of Object.keys(UPGRADE)) {
   const bad = [];
   for (const v of UP_EXAMPLES) {
@@ -134,8 +134,8 @@ check("(9) a part a caller does not give reads ?, and a part is filled wherever 
 // (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts), (11) those of the first run, the
 // restore's search and the earlier wallet (ONBOARD, popup-onboarding.ts), and (13) the popup's own reviews' lead sentences
 // (REVIEW: Merge coins, popup-coins.ts), under the same rule, filled with short and long parts.
-const ONBOARD_LONG = { n: 1000, done: 1338, of: 1338, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e, 0x5e6f7a8b…1c2d and 0x9a8b7c6d…3e4f" };
-for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e" }, ONBOARD_LONG]], ["13", REVIEW, reviewLine, [{ n: 2 }, { n: 512 }]]]) for (const k of Object.keys(table)) {
+const ONBOARD_LONG = { n: 1000, done: 1338, of: 1338, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e, 0x5e6f7a8b…1c2d and 0x9a8b7c6d…3e4f", start: 9981, end: 10000 };
+for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e", start: 1, end: 20 }, ONBOARD_LONG]], ["13", REVIEW, reviewLine, [{ n: 2 }, { n: 512 }]]]) for (const k of Object.keys(table)) {
   const bad = [];
   for (const v of parts) {
     const t = fill(k, v);

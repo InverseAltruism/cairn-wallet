@@ -3,7 +3,7 @@
 //
 // A request paints roomy only when all of it fits the window in the roomy scale with every mount that fills after the
 // paint (the recipient warnings, the balance note, a name action's verdict, a fill's listing, the token quote, a
-// reveal's secret, the keys a profile write removes) reserved at the tallest content it can take. approve.ts decides
+// reveal's secret, the keys a profile write removes, a sign-in's key line) reserved at the tallest content it can take. approve.ts decides
 // this synchronously between writing the request and the first frame and never changes it for that paint, so the window
 // never shows one density and then the other, and a mount landing later fits its reserve, so nothing moves after the
 // latch arms. Served text (a listing, a quote) has no length cap; a hostile offer service can outgrow any reserve and
@@ -13,8 +13,9 @@
 import { fillOf, proposeFields } from "../core/signfields.js";
 import {
   balanceShortBox, checkRow, debitOf, fillViewHtml, nfinNoteBox, nfinalizeApproveGate, profileDropValue, requestRecipients,
-  revealPreviewHtml, tokenQuoteHtml, warningCandidates,
+  revealPreviewHtml, tokenQuoteHtml, warningCandidates, SIGNIN_FORM_ID,
 } from "./clearsign.js";
+import { signInFormHtml } from "./popup-outcome.js";
 import { nameActApproveGate, nameRecordCaution } from "../core/namegate.js";
 import { decodeCairnxRecord, CAIRNX_DOMAIN } from "../core/cairnx.js";
 import { PROFILE_MAX_KEYS } from "../vendor/cairnx-spv.js";
@@ -78,6 +79,9 @@ function nameNoteCandidates(t: "nfinalize" | "nrenew" | "nset" | "nxfer" | "npro
   return notes.flatMap((g) => (g.note ? [nfinNoteBox({ block: g.block, note: g.note })] : []));
 }
 
+// Every answer of the sign-in's form read that paints a row: the new key, the old site's line, and each refusal.
+const SIGNIN_FORMS = [{ form: "new" }, { form: "old", notUpdated: true }, ...["SITE_NOT_UPGRADED", "KEY_NOT_FOUND", "KEY_NOT_NAMED", "WALLET_LOCKED", "SIGN_FAILED"].map((code) => ({ code })),
+  { code: "KEY_NOT_FOUND", reason: "NO_PHRASE" }, { code: "VERIFY_UNAVAILABLE", reason: "KEY_STATE" }];
 /** The mounts request `r` fills after its paint, each with every content it can take. `me` is the signing address. */
 export function reservesFor(r: any, me: string): Reserve[] {
   const p = proposeFields(r?.params);
@@ -95,6 +99,7 @@ export function reservesFor(r: any, me: string): Reserve[] {
   if (document.getElementById("token-sim")) out.push({ id: "token-sim", candidates: tokenQuoteCandidates() });
   if (document.getElementById("reveal-preview")) out.push({ id: "reveal-preview", candidates: revealCandidates(r?.origin) });
   if (document.getElementById("profile-drop")) out.push({ id: "profile-drop", candidates: profileDropCandidates() });
+  if (document.getElementById(SIGNIN_FORM_ID)) out.push({ id: SIGNIN_FORM_ID, candidates: SIGNIN_FORMS.map(signInFormHtml) });
   return out;
 }
 

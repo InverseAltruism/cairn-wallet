@@ -10,10 +10,10 @@ import type { KeysProblem } from "./keycopies.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
-import { accountSpender, spendContext, type Binding, type Spender, type SpenderHost } from "./signer.js";
+import { accountSpender, signInKey, spendContext, LOCKED, SIGN_FAILED, type Binding, type SignRefusal, type Spender, type SpenderHost } from "./signer.js";
 import { cairnPayloadHash, signSighash } from "./csdtx.js";
 import { siwcDigest, CSD_CHAIN_MAINNET } from "./siwc.js";
-import { siwcMessageFor, type SiwcParams } from "./siwcparams.js";
+import { siwcMessageFor, signInForm, takesNewKey, SITE_NOT_UPGRADED, type SiwcParams } from "./siwcparams.js";
 import { buildTransfer, buildNameRenew, buildNameSet, nameRegFee, buildFeeHeight, feePricingTip, formatUnits, CAIRNX_DOMAIN, CAIRNX_PROPOSE_FEE, TREASURY_ADDR, defaultFeeFor, isPlainName } from "./cairnx.js";
 import { EPOCH_LEN } from "../vendor/cairnx-spv.js";
 import { heightOf, lowestChainHeight } from "./chainbound.js";
@@ -43,7 +43,7 @@ import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type 
 import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
 import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
-import { seedOf } from "./account.js";
+import { fromPriv, seedOf } from "./account.js";
 import { isNewForm, searchDone, type Origin } from "./walletkeys.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
@@ -55,6 +55,7 @@ const rulesReadOf = (raw: unknown): RulesRead | null => {
 };
 import type { HintSetEntry } from "./namecache.js";
 import { NewKeyFinder } from "./newkeys.js";
+import { signSignInDigest, type SlhKeyPair } from "../vendor/csd-slh.js";
 import { Searches, findByAddress, wasUsed, wholeList, type ByAddress, type Found, type SearchState } from "./restore.js";
 import { enterKey, type Entered, type Named } from "./enterkey.js";
 import { keyLine, readForm, seedOfSaved } from "./keyforms.js";
@@ -67,7 +68,7 @@ import { csdMarket } from "./market.js";
 import { opaqueOrigin } from "./origin.js";
 export { EXPLORER_PRESETS, DEFAULT_EXPLORER, explorerLink } from "./explorer.js";
 
-import { randomBytes, bytesToHex } from "@noble/hashes/utils";
+import { randomBytes, bytesToHex, hexToBytes } from "@noble/hashes/utils";
 import { foregroundFetch } from "./netgate.js";
 
 export type { PubAcct } from "./vault.js";
@@ -84,6 +85,11 @@ export const RULES_GAP_MS = 10 * 60_000;
 // The frozen signing context captured before a flow's first await: the account slot, its address, its spender and the
 // history key entries must file under. A later switchAccount cannot change what was captured.
 interface SignerCtx { addr: string; spender: Spender; histKey: string; rpc: string }
+/** A signed sign-in as the page receives it: the old form (`pub33`, `sig64`) or the new (`pub32`, `sig`), the other pair
+ *  absent (csd-siwc verifySiwcWithKeyRecord takes either). */
+export type SiwcSigned = { account: string; message: string; chainId: string } & ({ pub33: string; sig64: string } | { pub32: string; sig: string });
+/** A sign-in refused with nothing signed: `{ ok: false, code, error, reason? }`, the page's answer as it stands. */
+export type SignInRefusal = { ok: false } & SignRefusal;
 // Shared refusal for a signer mismatch detected at the sign tick (mirrors the background's
 // pre-dispatch M5 guard copy; same machine code, WALLET-ERROR-CODES.md).
 // The name a popup send resolved its recipient from, for its history row: a plain .csd name, lower-cased, else nothing.
@@ -112,6 +118,15 @@ const SET_PRIMARY_EXPIRY_EPOCHS = 100000; // set-primary nset; a long-lived iden
 // So many accounts are read at once for the upgrade's page: each takes a key read of two machines and its coins.
 const ROWS_AT_ONCE = 3;
 /** The price an upgrade is asked to pay: one the network named above the default, else the default. */
+/** A payment's quote request for Wallet.balance: `{ outputs, fee }` with `need` its whole debit; null otherwise. */
+function quoteOf(quote: unknown, need: number | undefined): { sumOut: number; outputs: number; fee: number } | null {
+  const q = quote as { outputs?: unknown; fee?: unknown } | null;
+  if (need === undefined || !q || typeof q !== "object") return null;
+  const outputs = Number(q.outputs), fee = Number(q.fee);
+  return Number.isSafeInteger(outputs) && outputs > 0 && Number.isSafeInteger(fee) && fee > 0 && fee <= need ? { sumOut: need - fee, outputs, fee } : null;
+}
+/** The fee a review showed, as a send takes it: a positive safe integer, else no bound. */
+const shownFee = (v: unknown): { shown?: number } => (Number.isSafeInteger(v) && Number(v) > 0 ? { shown: Number(v) } : {});
 const askedFee = (fee: unknown): number => (typeof fee === "number" && Number.isSafeInteger(fee) && fee > UPGRADE_FEE ? fee : UPGRADE_FEE);
 /** chrome.storage.session key of the upgrade's clicks: each sum the page showed (Wallet.upgradeFees), by its name, where
  *  a worker that Chrome stopped and started again finds it. */
@@ -177,7 +192,7 @@ export class Wallet {
   readonly keyRecords: KeyRecordWatch;
   /** The searches for the accounts words open (restore.ts). */
   readonly searches: Searches = new Searches({
-    words: (digest) => this.vault.wordsOf(digest), finished: (digest) => this.vault.searched(digest),
+    words: (digest) => this.vault.wordsOf(digest), finished: (digest) => this.vault.searched(digest), ended: (digest) => this.vault.searchEnded(digest),
     add: async (digest, f) => {
       const r = await this.vault.addFound(digest, f), k = this.forkRules.view(this.rpc).k;
       // The proof kept as a confirmation is the signer's against one machine's word; without it, that rule holds as before.
@@ -190,8 +205,8 @@ export class Wallet {
       return {
         hosts: local ? [] : INDEXER_HOSTS, k, stop: this.syncStop.signal, keyNow: (a) => this.keyNamed(a),
         // The headers synced to the server's tip first: a tip held from an earlier session, or the release's newest
-        // checkpoint on a new computer, is no measure of where the chain is.
-        tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED
+        // checkpoint on a new computer, is no measure of where the chain is; with no node tip read, nothing was synced.
+        tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return p.tipKnown === false ? null : Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED, MUTATE_TIP_UNKNOWN
         proven: (r) => this.provenRecord(r.txid, r.height, r.addr, { k, commitment: r.commitment }), // MUTATE_SEARCH_TXID_ONLY
         age: () => { const t = this.spvBuilt()?.tipTime?.(); return t === undefined ? null : Date.now() - t * 1000; }, // MUTATE_NO_AGE
         paid: async (a) => (await node.balance(rpc, a).catch(() => null))?.utxos.some((u) => u?.txid != null) || typeof (await this.keyNamed(a)).commitment === "string",
@@ -330,27 +345,6 @@ export class Wallet {
       api: () => this.api, vaultKey: () => this.vault.vaultKey, salt: () => this.vault.salt, iter: () => this.vault.iter,
       provenMined: (txid, height) => this.provenMined(txid, height),
     });
-  }
-
-  // Is `origin` the wallet's OWN first-party site (or a localhost dev origin)? Used to gate the
-  // legacy no-arg signIn(), which authenticates against the wallet's CONFIGURED api (`this.api`,
-  // default cairn-substrate.com) and returns that server's SESSION TOKEN. If any third-party page
-  // could invoke it, an approved "prove your address" prompt would mint+leak a first-party session
-  // to that page (confused-deputy → account takeover, finding AUTH-LEGACY-1). Third parties MUST use
-  // the audience-bound signInWithCsd() instead, which never touches `this.api` and never mints a
-  // session. `origin` is the browser-set, unforgeable sender.origin.
-  isFirstPartyOrigin(origin: string): boolean {
-    if (!origin || origin === "unknown") return false;
-    try {
-      const o = new URL(origin), apiO = new URL(this.api);
-      if (o.origin === apiO.origin) return true; // exact first-party match (the configured api's origin)
-      // Dev convenience: treat localhost as first-party ONLY when the wallet's OWN api is itself localhost
-      // (audit NSPV-DAPP-LOCALHOST). In production api=cairn-substrate.com, so ANY localhost app is NOT
-      // first-party; it must use the audience-bound signInWithCsd(), closing the broad confused-deputy
-      // surface where any local app on any port could invoke the session-minting legacy signIn().
-      const isLocal = (h: string) => h === "localhost" || h === "127.0.0.1" || h === "[::1]";
-      return isLocal(o.hostname) && isLocal(apiO.hostname);
-    } catch { return false; }
   }
 
   async init(): Promise<void> {
@@ -492,12 +486,15 @@ export class Wallet {
    *  to its account. What has to be answered first comes back in `entered`, nothing made. */
   async importKey(priv: string, password: string, more: { addr?: string; anyway?: boolean } = {}): Promise<{ addr: string; entered?: Entered } | { addr: null; entered: Entered }> {
     const f = readForm(String(priv));
+    if (f.kind === "old") return this.vault.importKey(f.privkey, password); // MUTATE_KEY_AS_TYPED: read as the wallet's own field reads it
     if (f.kind !== "new" && f.kind !== "both") return this.vault.importKey(priv, password); // MUTATE_FIRST_RUN_NEW, MUTATE_FIRST_RUN_BOTH
     const net = this.searches.netNow();
     const entered = await enterKey(f, { addr: more?.addr, anyway: more?.anyway === true }, {
       named: (a) => this.keyNamed(a), used: (a) => wasUsed(a, net), records: () => wholeList(net),
-      importOld: (old) => this.vault.importKey(old, password),
-      addNew: (a, secret) => (f.kind === "both" ? this.vault.addNewKey(a, secret) : this.vault.importNewKey(password, a, secret)),
+      // The 128 characters make the wallet in one step, the new key with the old (addNew): no wallet holds one without the
+      // other. An old key alone took the path above.
+      importOld: async (old) => ({ addr: fromPriv(old).addr }),
+      addNew: (a, secret) => (f.kind === "both" ? this.vault.importKey(f.privkey, password, secret) : this.vault.importNewKey(password, a, secret)), // MUTATE_BOTH_TWO_STEPS
     });
     return entered.ok ? { addr: entered.addr, entered } : { addr: null, entered };
   }
@@ -530,12 +527,6 @@ export class Wallet {
   get idleMs(): number { return this.vault.idleMs; }
   set idleMs(ms: number) { this.vault.idleMs = ms; }
   private must(): Acct { return this.vault.must(); }
-  // The old key that signs in to a site; an account with a new key only has none.
-  private signInKey(): Acct & { privkey: string } {
-    const a = this.must(), { privkey } = a;
-    if (privkey === null) throw new Error("this account has a new key only, which this site's sign-in does not take yet");
-    return { ...a, privkey };
-  }
   private addr(): string { return this.vault.addr(); }
 
   /** chrome.storage.session `spvRuleH` (hostcheck.ts); a source writes it only while `mine` (its vault is current). */
@@ -553,9 +544,13 @@ export class Wallet {
   // The key itself is read at the signing, from the session the spend began in: a lock or a reset since (sessionGen),
   // an unlock after it included, leaves the spend no key (test/sign-lock.test.mjs).
   private captureSigner(a: Pick<Acct, "addr"> = this.must()): SignerCtx {
-    const rpc = this.rpc, gen = this.vault.sessionGen, addr = a.addr;
-    const now = () => (gen === this.vault.sessionGen ? this.vault.listedAcct(addr) : null);
-    return { addr, spender: accountSpender(addr, now, this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
+    const rpc = this.rpc, addr = a.addr;
+    return { addr, spender: accountSpender(addr, this.sessionNow(addr), this.hostFor(() => rpc), { acceptHeld: this.heldAck }), histKey: histKey(addr), rpc };
+  }
+  /** The account `addr` as the unlocked session of now holds it, null once that session ended (signer.ts accountSpender). */
+  private sessionNow(addr: string): () => Acct | null {
+    const gen = this.vault.sessionGen;
+    return () => (gen === this.vault.sessionGen ? this.vault.listedAcct(addr) : null);
   }
   private signerUnchanged(ctx: SignerCtx): boolean {
     return !!this.vault.accts && this.addr().toLowerCase() === ctx.addr.toLowerCase();
@@ -856,9 +851,11 @@ export class Wallet {
   }
 
   // `need`: the amount a gate compares the balance with (node.ts balance); anything but a non-negative safe integer reads
-  // as none, the plain read.
-  balance(need?: unknown) {
-    const addr = this.addr(), answer = node.balance(this.rpc, addr, Number.isSafeInteger(need) && Number(need) >= 0 ? Number(need) : undefined);
+  // as none, the plain read. `quote`: a payment's `{ outputs, fee }` whose debit is `need` (Review, the approval window):
+  // the answer then carries the fee it pays once settled (node.ts sendQuote, `settledFee`).
+  balance(need?: unknown, quote?: unknown) {
+    const addr = this.addr(), n = Number.isSafeInteger(need) && Number(need) >= 0 ? Number(need) : undefined, q = quoteOf(quote, n);
+    const answer: Promise<node.BalanceAnswer & { settledFee?: number | null }> = q ? node.sendQuote(this.rpc, addr, q, node.spendAtOf(this.rpc, this.spendHeight)) : node.balance(this.rpc, addr, n);
     answer.then((b) => { this.releaseHeaders(); if (Array.isArray(b?.utxos)) this.coinsSeen = { addr: addr.toLowerCase(), free: freeOf(b.utxos) }; }, () => this.releaseHeaders());
     return answer;
   }
@@ -1009,33 +1006,63 @@ export class Wallet {
     });
   }
 
-  signIn() { return node.signIn(this.api, this.signInKey().privkey); }
-
-  // Audience-bound "Sign in with CSD" (SIWC) for THIRD-PARTY sites; the secure replacement for the
-  // legacy first-party-only signIn(). The wallet builds a CAIP-122-style message binding the
-  // requesting site's domain (derived from the UNFORGEABLE sender.origin, NEVER a dApp-asserted
-  // string), the RP's single-use nonce, the chain id, and an issued-at/expiration window; signs the
-  // domain-separated SIWC digest; and returns ONLY the signed artifact. It NEVER talks to cairn's
-  // /auth and NEVER mints a session; the dApp's own server verifies (verifySiwc) and issues its own
-  // session. `origin` is supplied by the background from sender.origin (browser-set, unforgeable).
-  async signInWithCsd(
-    params: SiwcParams,
-    origin: string,
-  ): Promise<{ account: string; pub33: string; sig64: string; message: string; chainId: string }> {
-    const a = this.signInKey();
-    const message = siwcMessageFor(params, origin, a.addr, Date.now());
-    const { sig64, pub33 } = signSighash(siwcDigest(message), a.privkey);
-    return { account: a.addr, pub33, sig64, message, chainId: CSD_CHAIN_MAINNET };
+  // "Sign in with CSD" (SIWC): the wallet builds a CAIP-122-style message binding the requesting site's domain (from the
+  // browser-set sender.origin, never a page's string), the site's single-use nonce, the chain id and an issued-at and
+  // expiry window, signs its digest (siwc.ts) and returns only the signed message. It mints no session: the site's own
+  // server verifies it (csd-siwc verifySiwcWithKeyRecord) and issues its own. Which form is signed is siwcparams.ts
+  // signInForm, of the key the account's kind signs with (signer.ts signInKey). A refusal is the kind's or
+  // SITE_NOT_UPGRADED, and nothing is signed.
+  async signInWithCsd(params: SiwcParams, origin: string): Promise<SiwcSigned | SignInRefusal> {
+    const addr = this.must().addr;
+    const message = siwcMessageFor(params, origin, addr, Date.now());
+    const plan = await this.signInPlan(addr, params);
+    if ("code" in plan) return plan;
+    const digest = siwcDigest(message), base = { account: addr, message, chainId: CSD_CHAIN_MAINNET };
+    if (plan.form === "old") { const { sig64, pub33 } = signSighash(digest, plan.privkey); return { ...base, pub33, sig64 }; }
+    const { key } = plan;
+    try { return { ...base, pub32: "0x" + bytesToHex(key.publicKey), sig: "0x" + bytesToHex(signSignInDigest(hexToBytes(digest.slice(2)), key.secretKey)) }; }
+    finally { key.secretKey.fill(0); }
+  }
+  /** The form a sign-in of the open account would sign for these params, for the approval window: the new form, the old
+   *  form (`notUpdated`: the site takes only the old form of an account whose kind signs with the new key), or the
+   *  refusal. Read by the function the sign runs; nothing is signed and a key found is zeroed. */
+  async signInFormNow(params: unknown): Promise<{ form: "new" } | { form: "old"; notUpdated: boolean } | SignInRefusal> {
+    const plan = await this.signInPlan(this.must().addr, params);
+    if ("code" in plan) return plan;
+    if (plan.form === "new") { plan.key.secretKey.fill(0); return { form: "new" }; }
+    return { form: "old", notUpdated: plan.notUpdated };
+  }
+  /** SITE_NOT_UPGRADED for a sign-in of the open account whose page takes only the old form and which has no old key,
+   *  before it is queued (background.ts asks it for a connected site only); null otherwise and while locked. The same
+   *  rule refuses it at the sign. */
+  signInRefusalNow(params: unknown): SignInRefusal | null {
+    const a = this.vault.accts ? this.must() : null;
+    if (!a) return null;
+    const f = signInForm(takesNewKey(params), "none", a.privkey !== null);
+    return "refused" in f && f.refused === SITE_NOT_UPGRADED.code ? { ok: false, ...SITE_NOT_UPGRADED } : null;
+  }
+  /** The key and form of a sign-in of `addr` (siwcparams.ts signInForm), or the refusal. A new key's secret not taken
+   *  is zeroed; one taken is the caller's to zero. */
+  private async signInPlan(addr: string, params: unknown): Promise<{ form: "old"; privkey: string; notUpdated: boolean } | { form: "new"; key: SlhKeyPair } | SignInRefusal> {
+    const rpc = this.rpc, { old, choice } = await signInKey(addr, this.sessionNow(addr), this.hostFor(() => rpc));
+    if ("code" in choice && choice.code === LOCKED.code) return { ok: false, ...choice };
+    const f = signInForm(takesNewKey(params), "code" in choice ? "none" : choice.by, old !== null);
+    const newKey = !("code" in choice) && choice.by === "new" ? choice.key : null;
+    if ("form" in f && f.form === "new" && newKey) return { form: "new", key: newKey };
+    newKey?.secretKey.fill(0);
+    if ("refused" in f) return { ok: false, ...(f.refused === SITE_NOT_UPGRADED.code ? SITE_NOT_UPGRADED : "code" in choice ? choice : SIGN_FAILED) };
+    return f.form === "old" && old !== null ? { form: "old", privkey: old, notUpdated: f.notUpdated } : { ok: false, ...SIGN_FAILED };
   }
 
   // Plain CSD transfer to any address. fee default 0.01 CSD. `name`: the .csd name the popup resolved `to` from; it is
   // kept on the history row only (namedRow), so the next review of that name can see where it pointed when paid.
-  async send(to: string, amount: number, fee?: number, expectSigner?: string, name?: unknown) {
+  // `shown`: the fee the review showed (Wallet.balance's `settledFee`); a settled fee above it signs nothing (FEE_CHANGED).
+  async send(to: string, amount: number, fee?: number, expectSigner?: string, name?: unknown, shown?: unknown) {
     const f = fee ?? defaultFeeFor("send"); // B9: the table, not a local literal (was a param default)
     const ctx = this.captureSigner();
     const early = this.expectSignerRefusal(expectSigner, ctx.addr);
     if (early) return early;
-    const r = await node.send(this.rpc, { to, amount, fee: f }, ctx.spender);
+    const r = await node.send(this.rpc, { to, amount, fee: f, ...shownFee(shown) }, ctx.spender);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount, fee: f, ...namedRow(name) });
     return r;
   }
@@ -1098,12 +1125,12 @@ export class Wallet {
   // Multi-output transfer (1→many). fee default 0.01 CSD. Inputs are chosen internally
   // by node.sendMany; callers never supply UTXOs. History records the total + primary
   // recipient (single-output sends record identically to send()).
-  async sendMany(p: { outputs: { to: string; value: number }[]; fee?: number; expectSigner?: string }) {
+  async sendMany(p: { outputs: { to: string; value: number }[]; fee?: number; expectSigner?: string; shown?: unknown }) {
     const fee = p.fee ?? defaultFeeFor("send");
     const ctx = this.captureSigner();
     const early = this.expectSignerRefusal(p.expectSigner, ctx.addr);
     if (early) return early;
-    const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee }, ctx.spender);
+    const r = await node.sendMany(this.rpc, { outputs: p.outputs, fee, ...shownFee(p.shown) }, ctx.spender);
     const { total, to } = this.summarizeOutputs(p.outputs);
     await this.hist.maybeRecord(ctx.histKey, r, { type: "send", to, amount: total, fee });
     return r;

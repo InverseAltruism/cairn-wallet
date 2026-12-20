@@ -41,11 +41,19 @@ export function addFound(t: VaultTurns, digest: string, f: { addr: string; index
     const a: Acct | null = key ? (own ? key : { addr: key.addr, label, privkey: key.privkey, imported: true }) : had ? null : { addr: k, label, privkey: null };
     const accts = a ? t.placed({ ...now, accts: now.accts.filter((x) => x !== had) }, a).accts : now.accts;
     // In a wallet of 24 words the open account is their new-form number 0 until the search finds a used one, which then
-    // opens, as one found by its new-form address does (addNewForm). One of 12 stays on its first account, listed when used.
-    const opens = !had && own && enoughWords(words); // MUTATE_FOUND_NOT_OPENED
+    // opens, as one found by its new-form address does (addNewForm); so does their first account with an old key, which
+    // the vault always holds, while their first search runs. One of 12 stays on its first account, listed when used.
+    const unopened = digest in now.keys.search && !searchDone(now.keys.search[digest]) && isNewFormZero(now, digest);
+    const opens = own && enoughWords(words) && (!had || (f.index === 0 && had.privkey !== null && unopened)); // MUTATE_FOUND_NOT_OPENED, MUTATE_OLD0_NOT_OPENED
     return { next: { accts, keys, nextIndex: own ? Math.max(now.nextIndex, next) : now.nextIndex, ...(opens ? { open: k } : {}) }, out: { added: !had } };
   }, { late: true });
 }
+
+/** Whether the open account is the new-form address number 0 of the words `digest`. */
+const isNewFormZero = (now: Open, digest: string): boolean => {
+  const src = now.keys.accounts[now.open.toLowerCase()]?.source;
+  return typeof src === "object" && src.phrase === digest && src.index === 0;
+};
 
 /** `now` with the words' new-form address number `n`, `k`, kept as such with its secret; one that is there keeps its name
  *  and gets them. */

@@ -81,7 +81,10 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
 - A keyed method that throws "locked" maps to `WALLET_LOCKED`, anything else to `INTERNAL` (`thrownCode`).
 - A `signinWithCsd` request is checked before it is queued by `siwcParamsRefusal` (`src/core/siwcparams.ts`, the
   wallet's sign-in parameter rules; `signInWithCsd` signs through the same `siwcMessageFor`): one the wallet would
-  refuse is answered `BAD_REQUEST` with no window (test/siwc-prequeue.test.mjs). A `propose` is checked by
+  refuse is answered `BAD_REQUEST` with no window (test/siwc-prequeue.test.mjs); one the open account cannot give the
+  page (a new key only, a page without `newKey`) is answered `SITE_NOT_UPGRADED` (`Wallet.signInRefusalNow`, by
+  `siwcparams.ts` `signInForm`) when the site is connected (in the consent map); a site that is not connected is not
+  told what the open account is: its request queues and the sign refuses it (test/signin-new-key.test.mjs (3)). A `propose` is checked by
   `txvalidate.ts` `proposeRefusal`, the function `node.propose` refuses with (payload hash, expiry, the domain and uri
   types, their consensus byte caps and surrogates, the fee checks that need no coins and the proposal minimum, the
   outputs and the zero address), and a `sealClaim` by `signfields.ts` `sealFields`, which `wallet.sealClaim` signs
@@ -95,7 +98,7 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   which the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields`
   gives and `wallet.sealClaim` signs; `wallet.sealClaim` and `wallet.cairnPost` refuse it before any read
   (test/key-record-refused.test.mjs). The fee and zero-address helpers are the ones `assembleValueTx` and
-  `buildSignSubmit` run; the 10% fee cap needs the selected coins and runs only there. A `send` is checked by
+  `buildSignSubmit` run; the proportional fee cap (the larger of 1 CSD and 10% of the coins) needs the selected coins and runs only there. A `send` is checked by
   `txvalidate.ts` `sendRefusal` and a `fillOffer` by `fillpreflight.ts` `fillRefusal`, which run the checks `node.send`,
   `node.sendMany` and `node.fillOffer` run before they select a coin (the outputs and their caps of 500 and 100, an
   element that is not an object, the amount, the fee checks that need no coins, the zero address) and, for a fill, the
@@ -147,7 +150,7 @@ They inject the frozen `window.cairn` provider and relay it over same-origin `wi
 origin checked; replies are not authenticated, a script on the page can read and forge them), with
 `csd:announceProvider` discovery. The two replies `content.ts` writes itself carry codes: `WALLET_RELOADED` (an
 orphaned content script after an update) and `WALLET_UNAVAILABLE` (a closed channel). `getCapabilities().methods`
-lists every `DAPP_METHODS` entry but the legacy `signIn`, which against the Cairn API can succeed from no origin
+lists every `DAPP_METHODS` entry, and `siwcNewKey: true` announces the sign-in's new form
 (test/extension-boundary.ts CQ-4, test/inpage-relay.test.mjs). The contract this surface offers applications
 (discovery, methods, limits, events, consent, the approval cards, stability) is `docs/PROVIDER.md`;
 test/provider-discovery.test.mjs pins the discovery part.
@@ -172,18 +175,24 @@ test/provider-discovery.test.mjs pins the discovery part.
   removal of the last account with an old key puts it back in its place, hidden. The list (`accounts()`, `listedOf`) shows it when it is alone or used, and else leaves
   it off when the user removed it (`walletKeys` `hidden`, which is all "Remove" does to it) or when its words were typed
   in at a restore of this release and the explorer's machines say it was never used. Used or not (its history here, or
-  `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock, only where the answer can hide it, and kept
-  in memory; a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
+  `restore.ts` `wasUsed`, which counts a key record) is asked once an unlock and again when a search of the words ends,
+  only where the answer can hide it, and kept in memory; a search's hit on it counts as used at once
+  (test/restore-search-chrome.test.mjs); a used one is listed again and its removal forgotten, and "Remove" on one read as used is refused. The open
   account is always one the list shows, and a spend under way signs only for a listed account (`listedAcct`). A first
   run with the new private key of an upgraded account (`Wallet.importKey` with `96@address` or 96 alone, checked as an
   entered key is, `enterkey.ts`; `importNewKey`) makes a wallet without words, since the user saw none: the key's account
   alone, open, with no account in the vault, and "New account" a random key marked until [I saved it]; its second
-  document is written, to every copy and read back, before the vault. "Create" (`create`) makes 24 words and, as the
+  document is written, to every copy and read back, before the vault. A first run with 128 characters (an old key and
+  its new secret) is one step too: the old key's account in the vault, the secret in the second document written before
+  it to the copies that answer, so a refused write or a stop leaves no wallet or the whole one
+  (test/keycopies-worker.test.mjs (6)). "Create" (`create`) makes 24 words and, as the
   first account, their new-form address number 0 (`newkeys.ts` `newAccountOf`: csd-slh `KIND_NEW_ADDRESS`, generation
   0), its secret in `walletKeys` `secrets` and its `source` (the words' digest and the number); the vault holds the
   words' first account with an old key, marked `hidden`, and the second document is written before the vault to every
   copy that answers (a failure leaves no wallet) (`bornFresh`). A restore of 24 words makes the same wallet, the first
-  account with an old key off the list once it is known unused (`listedOf`). "New account" makes the words' next
+  account with an old key off the list once it is known unused (`listedOf`); while its first search runs and the
+  new-form number 0 is open, a used first account with an old key opens when the search finds it (`foundaccounts.ts`
+  `addFound`, test/restore-search-chrome.test.mjs (5)). "New account" makes the words' next
   new-form address in a wallet of 24 words (`words.ts` `newFormNext`; 24 words come only from 0.4.1 on), else as before
   (test/born-pq.test.mjs). An entered key whose address is its own new-form address is kept with `source`
   "secrets" (`addNewKey`, `importNewKey`).
@@ -204,18 +213,26 @@ test/provider-discovery.test.mjs pins the discovery part.
   names, `strictstore.ts` `keys`, IndexedDB's `getAllKeys`; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
   brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
-  made here (a wallet that made its own and was not upgraded), else from new words as "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  made here (a wallet that made its own and was not upgraded), else from new words, the wallet made of them as
+  "Create" makes one (`bornOf`: their new-form address number 0 open, their first account with an old key off the
+  list; test/earlier-copy.test.mjs (3)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
-  the vault held; those the copy names are listed in `lost`. The copy is left as it is. The setup screen shows the line
+  the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
+  holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the
+  vault now gone held its accounts (test/earlier-copy.test.mjs (5)). The setup screen shows the line
   and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
-  the words it brought back (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
+  the words it brought back, or of the first unfinished words (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
   whatever needs both (new words, the removal of an account with a new key); `AccountVault.keysProblem` says which of
-  three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`. A database that gives no
+  three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`; the unlocked main screen
+  says so in one line (`popup-elsewhere.ts` `paintKeysProblem`, test/keys-unread-chrome.test.mjs). A database that gives no
   answer counts as unread after 4 s, so it never keeps
   the wallet shut. A document this release could not read back is refused before a copy is touched. A change that adds to
   the document writes it before the vault, one that takes something out writes it after: a stop in between loses no key,
-  and a private key whose account neither document names is listed. A copy that fell behind is written by the next change
-  of any kind. A wallet made from a phrase notes here whether it made the words itself; one of a private key alone has no
+  and a private key whose account neither document names is listed. A copy that refuses a write is passed over and the
+  copies after it are still written; the write then fails for its caller with the copies behind
+  (test/keycopies-worker.test.mjs (2), (4)). A copy that fell behind is written by the next change of any kind. A
+  restore of 24 words is made while one copy took the document, its open account living there alone, and makes no
+  wallet when none did ((5)). A wallet made from a phrase notes here whether it made the words itself; one of a private key alone has no
   such document until it gets words, a new key or a further account (test/walletkeys.test.mjs,
   test/strictstore-chrome.test.mjs).
 - `wallet.ts`: the `Wallet` class, the one object the worker and the popup call: the vault's methods passed on,
@@ -355,8 +372,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   (`AccountVault.addFound`); "nothing there" counts only while both of Cairn's machines answered at the chain's height,
   the wallet's headers synced to its server's tip for the search (`SearchIo.tip`) or the higher tip the server answers
   (lists below it are read once more above their end, and again after `CATCH_UP_MS`, two polls of an indexer; still
-  below it the search is "behind"), and a newest header
-  hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`). A record still
+  below it the search is "behind"; a list that moved on since the numbers were asked gets them asked once more,
+  test/restore-search-chrome.test.mjs (7)). With no node tip read (`tipKnown: false`) there is no height and the search
+  is "behind" (test/search-enter-worker.test.mjs (c2)), and a newest header hours old is "behind" (`SearchIo.age`, from the time in the verified tip's header, `SpvSource.tipTime`). A record still
   waiting in a pool is in no list: the search cannot see it until it is mined.
   `findByAddress` (`Wallet.addByAddress`) finds an account by its address alone: the key any node names, against the
   words' 20 generations for it; where the answers differ, a key of the words that one of them names adds it, not
@@ -364,7 +382,9 @@ test/provider-discovery.test.mjs pins the discovery part.
   in the second document (`search`) and a lock, a reset or a change of server ends it (test/restore.test.mjs,
   test/promise.test.mjs). After a restore the popup shows the search on a page of its own (`popup-onboarding.ts`),
   following the one the restore started or starting it when none runs, through `searchState` until [Continue]
-  (test/onboarding-chrome.test.mjs).
+  (test/onboarding-chrome.test.mjs). A search that ended complete, or at its most numbers, gets [Look further] there
+  and in the Accounts sheet, which starts the same words' search at its `reached`; "no account" names the accounts
+  it checked by number (test/restore-search-chrome.test.mjs (3), (4)).
 - `keyforms.ts`: what a user enters to open an account (an old key of 64 characters, a new one of 96 with or without
   `@address`, both in 128, or words), and the line a new key is shown as, the node program's own form. The address stands in
   it because an upgraded account keeps its address, which its new key does not give (test/keyforms.test.mjs).
@@ -673,8 +693,13 @@ tx, in this order:
 4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only.
    From H (the next block at or above H, `coinverify.ts` `fromH`) the rules from H apply with csd-tx's pieces from the
    bundle: a payment under csd-codec `MIN_OUTPUT_VALUE` refuses `BAD_OUTPUTS`; change under `LEAST_CHANGE` (110,000
-   base units) is added to the fee within both caps, 100 CSD and the proportional one (`settleChange`, its stranded
-   case `FEE_CAP`; test/send-floors-from-h.test.mjs); the merge refuses a
+   base units) is added to the fee within both caps, 100 CSD and the proportional one (`settleOn` over `settleChange`,
+   its stranded case `FEE_CAP`; test/send-floors-from-h.test.mjs). A send's review works that settled fee out with the
+   same `settleOn` on the coins its balance read lists (`sendQuote`, through `Wallet.balance`'s `quote`; the coins the
+   first round of the send's selection takes, by their listed values, so no request is added for them) and shows it;
+   the send then carries it as `shown`, and a settled fee above it signs nothing and answers `FEE_CHANGED` with the fee
+   it would pay, which the popup's Review and the approval window show again before a second click signs it
+   (test/fee-settled.test.mjs, test/fee-settled-chrome.test.mjs); the merge refuses a
    merged coin under `soleOutputFloor`; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the
    signed bytes before anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs).
    At every height a transaction with no asked output selects for the fee plus `soleOutputFloor` (1 below H), its
@@ -734,7 +759,12 @@ Beside it:
   zeroed after the signature. Before any submit the wallet checks a new-form spend itself: input 0 parses as the new
   form, its key commits to the bound commitment and its signature verifies over this transaction's sighash, and every
   later area is the same form (`SIGN_FAILED` otherwise), the rule of csd-slh `verifyTx`
-  (test/sign-check-parity.test.mjs). Sign-in stays on the curve key. Measured on the build host (2026-12-08, load
+  (test/sign-check-parity.test.mjs). A sign-in takes its key from the same choice (`signer.ts` `signInKey`, the
+  `keyChoice` `signing` runs), with the network's key asked at any height, since the site judges it and not the
+  node; which form it signs is `siwcparams.ts` `signInForm` (the new form, an SLH-DSA signature under the sign-in
+  context of csd-slh `signSignInDigest`, for a page that passes `newKey: true` and an account whose key is the new
+  one; the old form for an account with its old key otherwise; `SITE_NOT_UPGRADED` for an account with a new key only
+  to a page without `newKey`), test/signin-new-key.test.mjs. Measured on the build host (2026-12-08, load
   average 8, under nice 10): the seed 16 ms, one key 282 ms, one signature 2.1 s for one input and 2.0 s for ten
   (csd-slh's own verify included), the wallet's check 2.9 ms and 2.5 ms; a binding no key of the first 20 generations
   makes costs 20 keys, about 6 s, before `KEY_NOT_FOUND` or the curve key. The key itself is read at the signing from
@@ -929,8 +959,10 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
 - `enterfield.ts`: the one field for words or a private key that open an account, an account upgraded elsewhere
   included (the main screen's line and a row of the upgrade's page place it): it sends the text to `Wallet.enter`
   through the channel its page passes in, says what became of it (`sentences.ts` `ENTRY`), asks the question the wallet
-  asks first (the address, "Keep it anyway", "Add it anyway") and sends again with the answer, and lets go of the text
-  once the wallet has it (test/enterfield.test.mjs, through the real worker).
+  asks first (the address, "Keep it anyway", "Add it anyway") and sends again with the answer, the address given for the
+  same text included, and lets go of the text once the wallet has it (test/enterfield.test.mjs, through the real
+  worker). The first run's import (`popup-onboarding.ts`) does the same, and says that the key opens the account only
+  where two machines name it or the address is the key's own (test/first-run-key-chrome.test.mjs).
 - `sentences.ts`: the copy. Every line the wallet's results put on screen is an entry of one table keyed by the copy
   sheet's tag (`R1`, `S4`, ...): its text, its level (grey, amber, red) and its Details, the technical sentence one
   tap away under the line. A selector chooses the key from a result's code and refusal reason, not from a text, so
@@ -985,7 +1017,8 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   `Wallet.showKeys`: an upgraded account's new line first, in use where the signer takes it (the key of a record kept
   confirmed given as the signer's `minedKey` is), and its old key below it, named as old, until it is confirmed and
   `keep` is gone; the line to keep it only while `keep` stands (not for an account upgraded elsewhere), and
-  a Copy button of its own only beside a new key. The Accounts sheet (`popup-accounts.ts`): the removal step names
+  a Copy button of its own only beside a new key. The Accounts sheet (`popup-accounts.ts`): "Imported" on a row whose old key is its own
+  (`PubAcct.own`, not the accounts of words taken over; test/account-imported-badge-dom.test.mjs); the removal step names
   what brings the account back (its new key once it has one, else its own private key); [Find accounts]
   (`Wallet.findAccounts`, followed by `searchState` while it runs); import through `enterfield.ts` (`Wallet.enter`:
   every form of a private key, or words); and in a wallet without words, "New account" opens Reveal key for the new

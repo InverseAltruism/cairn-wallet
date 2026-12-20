@@ -54,7 +54,9 @@ async function main() {
   const w = new Wallet(memoryStore());
   await w.importKey(generate().privkey, "correct horse battery staple");
   const addr = (await w.status()).addr!;
-  const r = await w.signInWithCsd({ nonce: "abc123def456", statement: "Sign in to CSD Casino." }, "https://casino.example");
+  const r0 = await w.signInWithCsd({ nonce: "abc123def456", statement: "Sign in to CSD Casino." }, "https://casino.example");
+  if (!("pub33" in r0)) throw new Error("setup: an account with its old key signs the old form: " + JSON.stringify(r0));
+  const r = r0;
   check("returns the active account", r.account === addr);
   check("signature verifies over the returned message digest", verifyDigest(r.sig64, r.pub33, siwcDigest(r.message)));
   check("message binds the requesting site's domain (from origin)", r.message.startsWith("casino.example wants you to sign in with your Compute Substrate account:\n"));
@@ -72,7 +74,7 @@ async function main() {
   console.log("=== clear-sign rendering (the audience is shown, no funds move) ===");
   const req = { method: "signinWithCsd", origin: "https://casino.example", params: { nonce: "abc123def456", statement: "Sign in to CSD Casino.", expirationSecs: 600 } };
   const desc = describe(req);
-  check("describe shows the audience site", desc.includes("Sign in to") && desc.includes("casino.example"));
+  check("describe shows the audience site", desc.includes("Sign a sign-in message for casino.example"));
   check("describe states no funds move", desc.includes("No transaction, no funds move"));
   check("describe surfaces the statement", desc.includes("Sign in to CSD Casino."));
   check("debitOf is 0 for signinWithCsd", debitOf(req) === 0);

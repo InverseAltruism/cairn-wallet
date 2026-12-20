@@ -100,7 +100,7 @@ Signing and funds:
 - What you see is what you sign: frozen review snapshots; confirm-time name re-resolve (another address or a proven
   lapse refuses; a look-up that cannot check again, a verified-regression or a lapse the review did not show asks a
   second click that signs the reviewed address, test/name-recheck-dom.test.mjs); account-switch-mid-approval refusal
-  (ACCOUNT_CHANGED); fee-gate crossing refusal (FEE_CHANGED); bidi- and zero-width-hardened escapeHtml. The approval window reads every request
+  (ACCOUNT_CHANGED); fee-gate crossing refusal, and a send's fee with its small change added above the one its review showed (FEE_CHANGED; test/fee-settled.test.mjs); bidi- and zero-width-hardened escapeHtml. The approval window reads every request
   field it shows or uses from `src/core/signfields.ts`, which the sign path builds from
   (test/sign-display-parity.test.mjs), and it re-fetches the reservation and runs `finalizeWinnerCheck` before
   allowing a fee-burning finalize.
@@ -125,7 +125,8 @@ Signing and funds:
   verification, its walk to the session pin (headers verified earlier in the same browser session), or its walk to a
   seal the unlocked vault's key proves (a seal that does not match is absent, never a refusal): that check is the
   storage-poisoning defence. When the node tip cannot be read, `prepare` syncs nothing and reports
-  `tipKnown: false`, and the fclaim fill lane refuses (test/spv-unknown-tip.test.mjs).
+  `tipKnown: false`, the fclaim fill lane refuses (test/spv-unknown-tip.test.mjs) and a search for accounts is not
+  complete (test/search-enter-worker.test.mjs (c2)).
 - Display-only reads never reach a signature: `src/core/market.ts` (the USD line; test/usd-line.test.mjs scans for
   other importers) and `src/core/cairnxview.ts`.
 - An unrevealed sealed claim is never deleted except by `reset()`: the cap evicts revealed records only, and

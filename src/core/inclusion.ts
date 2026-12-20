@@ -30,6 +30,41 @@ export function inclusionVerdict(st: TxInclusion | null, inputs: unknown, mined:
   return Array.isArray(inputs) && inputs.some((op) => typeof op === "string" && !mined.has(op)) ? "spent" : "open";
 }
 
+/** Whether a payment seen mined at `minedAt` (a height; 0 while no main tip stamped it) lies INCLUSION_NOTICE_BLOCKS deep
+ *  at `tip`, and so is no longer watched. */
+export const isDeep = (row: { minedAt?: number }, tip: number): boolean =>
+  Number(row.minedAt) > 0 && tip - Number(row.minedAt) + 1 >= INCLUSION_NOTICE_BLOCKS; // MUTATE_DEEP_AT_ONCE
+
+/**
+ * A payment's watch on a reading that it is mined: its height (`height`, the main host's "mined" at this pass) or, the
+ * first time or after a not-mined reading without one, the main tip of the pass (`tip`), or 0 while no main tip is read;
+ * a not-mined reading before is undone. Once it lies deep at `tip` the watch ends (`minedAt` dropped, the row stays confirmed). Returns true on a
+ * change.
+ */
+export function minedStep(row: { minedAt?: number; unminedTip?: number }, height: number | undefined, tip: number | null): boolean {
+  const was = JSON.stringify([row.minedAt, row.unminedTip]), again = Number(row.unminedTip) > 0;
+  delete row.unminedTip;
+  if (Number(height) > 0) row.minedAt = Number(height);
+  else if (again || !(Number(row.minedAt) > 0)) row.minedAt = tip ?? 0;
+  if (tip !== null && isDeep(row, tip)) delete row.minedAt;
+  return JSON.stringify([row.minedAt, row.unminedTip]) !== was;
+}
+
+/**
+ * A watched payment on a definite reading at `tip` that it is not mined (pending, or unknown where the host looked
+ * completely): as `gone`, only once it held at two different tips does the row lose `confirmed` (and its watch), so a
+ * wrong or racing read is undone by the next "mined". Returns true on a change.
+ */
+export function unminedStep(row: { confirmed?: boolean; minedAt?: number; unminedTip?: number }, tip: number): boolean {
+  if (!(Number(row.unminedTip) > 0)) { row.unminedTip = tip; return true; }
+  if (tip <= Number(row.unminedTip)) return false;
+  delete row.confirmed; delete row.minedAt; delete row.unminedTip;
+  return true;
+}
+/** A status that says the transaction is not mined, on a host that looked: held in its pool, or unknown after a
+ *  complete look. */
+export const notMined = (st: TxInclusion | null): boolean => st?.state === "pending" || (st?.state === "unknown" && st.definite === true);
+
 /**
  * Applies one fresh reading at `tip` to a row: `gone` only once "spent" held at two different tips, and any
  * other fresh reading clears it, so a wrong or racing read is undone by the next one. Returns true on a change.

@@ -57,8 +57,9 @@ export async function renderAccts() {
     const addr = String(a.addr);
     const open = acctOpen === addr.toLowerCase();
     const editing = open && acctEdit && acctEdit.addr.toLowerCase() === addr.toLowerCase();
-    // The holding half of the account's kind (accountkind.ts Holding): an old key the present words do not make.
-    const tag = (a.holds?.old === "key" ? ` <span class="badge">Imported</span>` : "") + (i === st.active ? ` <span class="badge">Active</span>` : "") + `<span data-mark-for="${escapeHtml(addr)}">${markHtml(addr)}</span>`;
+    // "Imported": an old key of its own, made by no words the wallet knows (vault.ts PubAcct `own`); the accounts of
+    // words the wallet took over hold a private key too, and their words still make it.
+    const tag = (a.own === true ? ` <span class="badge">Imported</span>` : "") + (i === st.active ? ` <span class="badge">Active</span>` : "") + `<span data-mark-for="${escapeHtml(addr)}">${markHtml(addr)}</span>`; // MUTATE_IMPORTED_BY_HOLDING
     // An account being upgraded is removed only against the password, with [UPGRADING_REMOVE] (Wallet.removeAccount).
     const upgrading = markFor(addr)?.word === "upgrading" || reauth.has(addr.toLowerCase());
     let actions = "";
@@ -179,16 +180,18 @@ async function showKeyOf(addr: string): Promise<void> {
 // [Find accounts]: the search for the accounts of the wallet's words (Wallet.findAccounts), followed while it runs, and
 // its end: what was found, or that it could not check everything (an unfinished search also stands on the main screen,
 // popup-elsewhere.ts).
-const findLine = $("find-accts-line") as HTMLElement;
-$("btn-find-accts").textContent = lineOf("FIND_GO");
+const findLine = $("find-accts-line") as HTMLElement, further = $("btn-find-further") as HTMLElement;
+$("btn-find-accts").textContent = lineOf("FIND_GO"); further.textContent = lineOf("FIND_FURTHER");
+/** Whether [Look further] goes on with `s`: a search ended complete, or at its most numbers (restore.ts GAP, NUMBERS_MAX). */
+export const goesFurther = (s: SearchState): boolean => !s.running && (s.why === null || s.why === "numbers");
 /** The sheet's line for the search as the worker reports it (Wallet.searchState). */
 export function findLineOf(s: { now: SearchState | null; unfinished: string[] }): string | null {
   const n = s.now;
   if (n?.running) return lineOf("FIND_RUNNING", { n: n.found.length });
-  if (n && n.why === null) return `${n.found.length === 0 ? lineOf("FIND_NONE") : n.found.length === 1 ? lineOf("FIND_ONE") : lineOf("FIND_MANY", { n: n.found.length })} ${lineOf("FIND_NOT_FROM_WORDS")}`;
+  if (n && n.why === null) return `${n.found.length === 0 ? lineOf("FIND_NONE", { start: n.from + 1, end: n.reached }) : n.found.length === 1 ? lineOf("FIND_ONE") : lineOf("FIND_MANY", { n: n.found.length })} ${lineOf("FIND_NOT_FROM_WORDS")}`;
   return n || s.unfinished.length ? lineOf("FIND_UNFINISHED") : null; // MUTATE_UNFINISHED_SILENT
 }
-let following: Promise<void> | null = null, startedNow = false;
+let following: Promise<void> | null = null, startedNow = false, last: SearchState | null = null;
 /** Paints the sheet's line and follows a running search until it ends; then, if it ran while followed or was started
  *  here (`started`), repaints the accounts it may have added. */
 export function followSearch(started = false): Promise<void> {
@@ -201,6 +204,7 @@ export function followSearch(started = false): Promise<void> {
         try { s = await call("searchState"); } catch (e) { console.warn("[popup] the search for accounts was not read:", e); return; }
         const line = findLineOf(s);
         findLine.textContent = line ?? ""; findLine.hidden = line === null;
+        last = s.now; further.hidden = !last || !goesFurther(last); // MUTATE_SHEET_FURTHER_HIDDEN
         if (!s.now?.running) { if (ran || startedNow) await render(); return; }
         ran = true;
         await new Promise((r) => setTimeout(r, 700));
@@ -211,6 +215,12 @@ export function followSearch(started = false): Promise<void> {
 }
 $("btn-find-accts").addEventListener("click", async () => {
   try { await call("findAccounts"); } catch (e: any) { return msg(e.message, "err"); }
+  void followSearch(true);
+});
+$("btn-find-further").addEventListener("click", async () => {
+  if (!last) return;
+  further.hidden = true;
+  try { await call("findAccounts", last.digest, last.reached); } catch (e: any) { return msg(e.message, "err"); }
   void followSearch(true);
 });
 

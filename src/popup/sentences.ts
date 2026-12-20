@@ -9,7 +9,7 @@ export type Sentence = { text: string; tone: Tone; details: string };
  *  `{least}` are "12.5 CSD" style, `{name}` is "alice.csd", `{pct}` is "" or " 65%", `{blocks}` is "240", `{height}`
  *  a height as "180,000", `{host}` a server's host name in full ("node.example.org"), `{day}` noticeDay's, `{key}` a
  *  new key's commitment shortened ("0x1a2b...9f0e"). */
-export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string };
+export type Vars = { amount?: string; cap?: string; name?: string; pct?: string; blocks?: string; host?: string; day?: string; height?: string; fee?: string; least?: string; key?: string; what?: string };
 
 /** [M11] grey, under the balance: the balance was read from Cairn's second server. */
 export const M11_BACKUP_SERVER = "Using Cairn's backup server.";
@@ -35,8 +35,6 @@ export const SENTENCES = {
   R7: { text: "Rejected. Nothing was signed.", tone: "grey", details: "USER_REJECTED." },
   R8: { text: "The wallet locked before anything was signed, so nothing was sent. Unlock and try again.", tone: "red", details: "WALLET_LOCKED." },
   R9: { text: "You switched accounts after reviewing this. Nothing was sent; open it again and review it.", tone: "red", details: "ACCOUNT_CHANGED." },
-  R10: { text: "This site can't use this kind of sign-in. Nothing was signed.", tone: "red", details: "FIRST_PARTY_ONLY: third-party sites must use signInWithCsd()." },
-  R11: { text: "Could not sign you in. Try again.", tone: "grey", details: "The first-party sign-in verify answered not ok, or no nonce." },
   S2: { text: "This is the zero address: anything sent there is lost. Enter another address.", tone: "red", details: "Recipient is the zero address (popup check; the token builder refuses it too)." },
   S4: { text: "Your confirmed balance doesn't cover this payment and its fee. Nothing was sent.", tone: "red", details: "INSUFFICIENT: verified coins do not cover amount plus fee." },
   // [S4] for a name's renewal or set-primary (popup-nameaction.ts), where the fees are the payment. A draft for the owner.
@@ -115,6 +113,12 @@ export const SENTENCES = {
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
+  // The same for this payment, once its fee is worked out on the coins it uses (core/node.ts sendQuote): under the fee in
+  // the send's Review and the approval window. A draft for the owner.
+  FEE_FOLDED: { text: "Includes {amount} of change too small to keep.", tone: "grey", details: "From the upgrade the network refuses very small outputs, so change under {least} is added to the fee instead of coming back to you." },
+  // The coins a payment uses changed between its review and its signing, and the fee with them (FEE_CHANGED): the
+  // popup's status line with ASKED_BUTTON, the approval window's line above the request. A draft for the owner.
+  FEE_NOW: { text: "The fee for this payment is now {fee}. Nothing was sent.", tone: "amber", details: "FEE_CHANGED: the coins this payment uses changed since the review, and the change too small to keep, added to the fee, makes it more than the fee shown." },
   // The main screen when Cairn's servers stay silent (core/silence.ts); drafts of the sheet, the owner signs them.
   M13: { text: "Cairn's servers are unreachable. Using {host}.", tone: "grey", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, the last one included; your server answered the balance." },
   M13_DOWN: { text: "Cairn's servers and {host} are unreachable.", tone: "amber", details: "Every read of Cairn's servers has failed for 7 days or more while the wallet was in use, and your server did not answer the balance either." },
@@ -131,8 +135,17 @@ export const SENTENCES = {
   KEY_ELSEWHERE_RECEIVE_NOW: { text: "This account was upgraded somewhere else. This wallet can't spend what arrives here.", tone: "red", details: "The address stays the account's. Only its new key, which this wallet does not have, spends what it receives." },
   // One machine alone names a key this wallet does not make (accountkind.ts "claimed"): under the balance and in Reveal key.
   KEY_CLAIMED: { text: "One server says another key holds this address. Checking.", tone: "amber", details: "One server names a key record for this account whose key nothing in this wallet makes, and no second server agrees yet. The wallet does not take one server's word: payments are signed as before and the network decides. The line goes when a second server or the wallet's own block headers disagree, and says the account was upgraded somewhere else when two servers agree." },
+  // The unlocked main screen while a copy of the second document was not read (status `keysProblem`, core/keycopies.ts);
+  // {what} says which of three. A draft for the owner.
+  KEYS_UNREAD: { text: "Some of this wallet's keys could not be read on this device, so accounts may be missing from the list. Your backup still opens them.", tone: "amber", details: "What the wallet keeps beside the vault about its new keys and the accounts that have one: {what}. The accounts named only there come back when it is read; the words or the private key each came from open it in any wallet." },
   // Receive for an account with a new key only that the network names no key for (accountkind.ts "unnamed").
   KEY_NOT_NAMED_RECEIVE: { text: "The network names no new key for this address. This wallet cannot move its coins until it does.", tone: "red", details: "This account has a new key only, and the network names no key for its address yet. What arrives here stays until it does." },
+  // A page's sign-in in the approval window (core/siwcparams.ts signInForm): the key that signs it, the line for a site
+  // that takes only the old form from an upgraded account, and the refusal of an account with no old key there. Drafts
+  // for the owner.
+  SIGNIN_NEW_KEY: { text: "Signed with this account's post-quantum key.", tone: "grey", details: "This site takes sign-ins from upgraded accounts, so the account's new key signs the message." },
+  SIGNIN_SITE_OLD: { text: "This site has not been updated for upgraded accounts. It may not accept this sign-in.", tone: "grey", details: "The site's page takes only the old form of sign-in, so this account's old key signs the message. A site that checks key records refuses the old key from the upgrade height." },
+  SIGNIN_NOT_UPGRADED: { text: "This site has not been updated for accounts with a post-quantum key only. Nothing was signed.", tone: "red", details: "SITE_NOT_UPGRADED: the site takes only the old form of sign-in, and this account has no old key to sign it." },
 } as const satisfies Record<string, Sentence>;
 export type SentenceKey = keyof typeof SENTENCES;
 /** [A19]'s two buttons in a send review: the review's Confirm and Back, relabelled while the line is shown. */
@@ -166,10 +179,10 @@ export const TONE_CLASS = { grey: "callout", amber: "callout caution", red: "cal
 // The codes worded wherever they appear; any other code keeps the engine's own text in a flow whose lines are not built
 // yet (names, merges, posts, seals, fills).
 const BY_CODE: Record<string, SentenceKey> = {
-  SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
+  SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", SITE_NOT_UPGRADED: "SIGNIN_NOT_UPGRADED",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
   SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
-  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED", KEY_TOO_EARLY: "SIGN_TOO_EARLY",
+  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED", KEY_TOO_EARLY: "SIGN_TOO_EARLY", FEE_CHANGED: "FEE_NOW",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
@@ -212,7 +225,7 @@ const fillParts = (t: string, vars: Readonly<Record<string, string | undefined>>
 // screen and the row in Settings, the upgrade's page (upgrade-view.ts), the account list and Reveal key. Drafts for the
 // owner's signature, held to the copy rule (test/sentences-copy.test.mjs). The caller fills the parts: `{n}`, `{i}` and
 // `{count}` numbers, `{fee}`, `{total}`, `{least}` and `{has}` amounts as "0.001 CSD", `{list}` places as "5 and 6",
-// `{first}` and `{last}` words, `{name}` an account's label, `{day}` noticeDay's.
+// `{first}` and `{last}` words, `{name}` an account's label, `{day}` noticeDay's, `{start}` and `{end}` account numbers.
 export const UPGRADE = {
   CARD_ONE: "Upgrade this account to a post-quantum key. Address, coins, tokens and names stay the same.",
   CARD_MANY: "Upgrade your accounts to post-quantum keys. Addresses, coins, tokens and names stay the same.",
@@ -350,11 +363,13 @@ export const UPGRADE = {
   UNSAVED_DONE: "I saved it",
   FIND_GO: "Find accounts",
   FIND_RUNNING: "Looking for the accounts of your words: {n} found so far.",
-  FIND_NONE: "No other accounts of your words were found.",
+  FIND_NONE: "No other accounts of your words were found. Checked: accounts {start} to {end}, and every upgrade.",
   FIND_ONE: "1 account found.",
   FIND_MANY: "{n} accounts found.",
   FIND_UNFINISHED: "Could not check everything. Some accounts may be missing.",
   FIND_AGAIN: "Try again",
+  // the search by number goes on from where the last one stopped (restore.ts `reached`)
+  FIND_FURTHER: "Look further",
   FIND_NOT_FROM_WORDS: "Accounts imported by private key and not upgraded, and accounts of older words, are not found from your words.",
   FIND_ADDR_ASK: "Is one missing? Enter its address.",
   FIND_ADDR_GO: "Find",
@@ -372,7 +387,8 @@ export const UPGRADE = {
   KEY_NEW_WAITING: "From the upgrade on its way. Keep the old key below too.",
   // the wallet's own record while one server alone names another key for the account (KEY_CLAIMED stands above it)
   KEY_NEW_DISPUTED: "From this wallet's upgrade, which may not be the one in use. Keep the old key below too.",
-  KEY_NEW_UNREAD: "The network could not be asked now. This is the new key the wallet found last.",
+  // the key not read now, or answers that differ (Wallet.showKeys state "unread"): one server may have answered
+  KEY_NEW_UNREAD: "The network's answer could not be checked now. This is the new key the wallet found last.",
   KEY_NEW_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
   // a private key entered for its own new-form address (core/enterkey.ts note "newForm")
   ENTER_NEW_FORM: "Added. This address belongs to the key itself, so the key moves its coins.",
@@ -405,6 +421,8 @@ export const ENTRY = {
   KEY_IN_USE: "Added. This key moves the account's coins.",
   KEY_NOT_YET: "Saved. The network has not confirmed this key for the account yet; the wallet checks again by itself.",
   KEY_UNCHECKED: "Saved. It could not be checked now; the wallet checks again by itself.",
+  // kept with [Keep it anyway] while two machines name another key for the account (core/enterkey.ts note "other")
+  KEY_OTHER: "Saved. This account uses another new key, so the one you entered does not move its coins.",
   KEY_OLD: "Added. This account was not upgraded, so this key moves its coins.",
   KEY_UPGRADED: "This account was upgraded, so this private key can't move coins any more. Enter the new private key or the 24 words.",
   ASK_ADDRESS: "Which account is this key for? Enter its address.",
@@ -424,7 +442,7 @@ export const entryLine = (key: EntryLine, vars: Readonly<Record<string, string |
 
 // The first run, the backup after "Create", the search a restore starts, and the earlier wallet whose new keys this
 // browser still holds (popup-onboarding.ts; design sections 3, 5, 6 and 7). Drafts for the owner's signature, held to the
-// copy rule (test/sentences-copy.test.mjs). `{n}`, `{done}`, `{of}`: numbers; `{addr}`: an address, shortened; `{list}`:
+// copy rule (test/sentences-copy.test.mjs). `{n}`, `{done}`, `{of}`, `{start}`, `{end}`: numbers; `{addr}`: an address, shortened; `{list}`:
 // addresses, shortened, as "0x12...ab and 0x34...cd".
 export const ONBOARD = {
   IMPORT_SUMMARY: "Import a private key",
@@ -440,7 +458,7 @@ export const ONBOARD = {
   FIND_TITLE: "Finding your accounts",
   FIND_NUMBERS: "Looking for the accounts of these words. Found so far: {n}.",
   FIND_RECORDS: "Looking through the upgrades: {done} of {of}. Found so far: {n}.",
-  FOUND_NONE: "No account of these words was used yet.",
+  FOUND_NONE: "No account of these words was used yet. Checked: accounts {start} to {end}, and every upgrade.",
   FOUND_ONE: "Found 1 account.",
   FOUND_MANY: "Found {n} accounts.",
   UNFINISHED: "Could not check everything. Some accounts may be missing.",
@@ -473,8 +491,8 @@ export const onboardLine = (key: OnboardLine, vars: Readonly<Record<string, stri
 // name, `{ticker}` a token, `{give}` and `{want}` an amount or a name, `{score}` a number.
 export const APPROVE = {
   CONNECT: "Let {site} see your address.",
-  SIGN_IN: "Sign in to {site} as {account}.",
-  SIGN_IN_ANY: "Sign in to {site}.",
+  SIGN_IN: "Sign a sign-in message for {site} as {account}.",
+  SIGN_IN_ANY: "Sign a sign-in message for {site}.",
   SEND: "Send {amount} to {to}.",
   SEND_MANY: "Send {amount} in total to {n} addresses.",
   TOKEN_SEND_UNSCALED: "Send {ticker} tokens to {to}.",

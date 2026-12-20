@@ -7,7 +7,7 @@
 //   (5) honest paths unchanged: a txid shows "Sent", an answer with neither (a connect or sign-in) shows "Approved.",
 //       and a request other than a send keeps "Failed: ..." for a code or throw its slice has not worded;
 //   (7) a page's send: every refusal is the sheet's line ([S4], [S12], [R1] with the engine's text under Details);
-//   (8) a refused first-party sign-in is [R11]; (9) a reveal the content server refused is [Q3], SEAL_UNKNOWN [Q4];
+//   (8) a sign-in refused SITE_NOT_UPGRADED is its own line, the code under Details; (9) a reveal the content server refused is [Q3], SEAL_UNKNOWN [Q4];
 //   (10) a fill refused VERIFY_UNAVAILABLE (its offer or its proofs could not be read yet) keeps the engine's sentence
 //        and code, not [S9]'s "Could not load your coins"; a page's send refused VERIFY_UNAVAILABLE keeps [S9], and so
 //        does a renew, read as popup-nameaction.ts reads it; (10f) a token fill (an attest signed as a fill) reads as
@@ -56,7 +56,7 @@ async function outcome(ans, opts = {}) {
   const text = d ? html.replace(/<details[\s\S]*?<\/details>/, "").replace(/<[^>]*>/g, "").replace(/&#39;/g, "'") : msgEl().textContent;
   return { text, cls: msgEl().className, details: d ? d[1].replace(/<[^>]*>/g, "") : "" };
 }
-const signin = (id) => ({ id, method: "signin", origin: "https://cairn-substrate.com", params: {} });
+const signin = (id) => ({ id, method: "signinWithCsd", origin: "https://cairn-substrate.com", params: { nonce: "abc123def456" } });
 const reveal = (id) => ({ id, method: "revealClaim", origin: "https://dapp.example", params: { txid: "0x" + "5e".repeat(32) } });
 const attest = (id) => ({ id, method: "attest", origin: "https://dapp.example", params: { proposalId: "0x" + "77".repeat(32), score: 1, confidence: 1, fee: 1_000_000 } });
 // a token-priced fill is an attest the signer signs as a fill (signfields.ts fillOf); it arms once its quote is shown
@@ -87,9 +87,9 @@ o = await outcome({ done: true, ok: false, code: "BAD_OUTPUTS", error: "each amo
 check(`(7) a page's send refused with a code without its own line is [R1], the engine's text under Details (${o.text})`, o.text === SENTENCES.R1.text && o.details.includes("each amount must be a positive safe integer") && o.details.includes("(BAD_OUTPUTS)"));
 o = await outcome({ done: true, ok: false, code: "INSUFFICIENT", error: "insufficient confirmed balance" }, { req: attest });
 check(`(5) honest: any other request keeps Failed for a code its slice has not worded (${o.text})`, o.text === "Failed: insufficient confirmed balance (INSUFFICIENT)" && o.cls === "msg err");
-o = await outcome({ done: true, ok: false, error: "sign-in failed" }, { req: signin });
-check(`(8) a refused first-party sign-in is [R11] (${o.text})`, o.text === SENTENCES.R11.text && !/Failed/.test(o.text));
-o = await outcome({ done: true, ok: true, addr: ME, session: "s" }, { req: signin });
+o = await outcome({ done: true, ok: false, code: "SITE_NOT_UPGRADED", error: "this account has a new key only, and this site's sign-in takes only the old form; nothing was signed" }, { req: signin });
+check(`(8) a sign-in refused SITE_NOT_UPGRADED reads its line, the code under Details (${o.text})`, o.text === SENTENCES.SIGNIN_NOT_UPGRADED.text && o.details.includes("(SITE_NOT_UPGRADED)") && !/Failed/.test(o.text));
+o = await outcome({ done: true, ok: true }, { req: signin });
 check(`(8) honest: an accepted sign-in reads Approved. (${o.text})`, o.text === "Approved.");
 o = await outcome({ done: true, ok: false, error: "/api/content -> 413", status: 413 }, { req: reveal });
 check(`(9) a reveal the content server did not take is [Q3], the status under Details (${o.text})`, o.text === SENTENCES.Q3.text && o.details.includes("HTTP 413"));
@@ -141,7 +141,8 @@ check(`(5) honest: an answered throw on any other request keeps its own text unt
 
 // (12) a spend the worker could not read the network's height for (HEIGHT_UNCONFIRMED, src/core/signer.ts HELD_BELOW_H):
 // the worker keeps the request queued; the window paints [SIGN_HELD] with "Send anyway" and "Cancel", and that click
-// sends the acknowledgement for this request. The first click carries none, and nothing signs without the second.
+// sends the acknowledgement for this request. The first click carries none, and nothing signs without the second. A
+// send's every click carries the fee its cost rows show (`shownFee`, background.ts shownFeeFor).
 {
   const args = [];
   state.pending = [send("h1")];
@@ -150,11 +151,11 @@ check(`(5) honest: an answered throw on any other request keeps its own text unt
   registry.get("btn-approve")._listeners.click(); await flush(20);
   await armed();
   const shown = String(registry.get("req").innerHTML).includes(SENTENCES.SIGN_HELD.text.replace(/'/g, "&#39;"));
-  check(`(12a) HEIGHT_UNCONFIRMED: [SIGN_HELD] on the request, "Send anyway" and "Cancel", and the first click sent no acknowledgement (${registry.get("btn-approve").textContent}, ${registry.get("btn-reject").textContent})`,
-    shown && registry.get("btn-approve").textContent === "Send anyway" && registry.get("btn-reject").textContent === "Cancel" && args[0].length === 4 && args[0][4] === undefined);
+  check(`(12a) HEIGHT_UNCONFIRMED: [SIGN_HELD] on the request, "Send anyway" and "Cancel", and the first click sent no acknowledgement of the height, only the fee shown (${registry.get("btn-approve").textContent}, ${registry.get("btn-reject").textContent})`,
+    shown && registry.get("btn-approve").textContent === "Send anyway" && registry.get("btn-reject").textContent === "Cancel" && JSON.stringify(args[0][4]) === JSON.stringify({ requestId: "h1", shownFee: 1_000_000 }));
   registry.get("btn-approve")._listeners.click(); await flush(20);
   check(`(12b) "Send anyway" sends the acknowledgement for this request (${JSON.stringify(args[1]?.[4])})`,
-    JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "h1", heldHeight: true }) && String(msgEl().textContent).startsWith("Sent "));
+    JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "h1", heldHeight: true, shownFee: 1_000_000 }) && String(msgEl().textContent).startsWith("Sent "));
 }
 
 done("approve-outcome-dom");

@@ -272,8 +272,8 @@ try {
     const popup = scriptSource("popup.ts");
     // both sends run the one Confirm engine (popup-sendflow runConfirm), whose ok:false branch is sendRefused
     const engine = /export async function runConfirm[\s\S]*?\n}/.exec(popup)?.[0] ?? "";
-    check("CSD send ok:false routes through sendRefused (real reason, not 'in flight')", popup.includes("runConfirm(CSD_FLOW,") && /else sendRefused\(f, r, asked\)/.test(engine));
-    check("token send ok:false routes through sendRefused", popup.includes("runConfirm(TOKEN_FLOW,") && /else sendRefused\(f, r, asked\)/.test(engine));
+    check("CSD send ok:false routes through sendRefused (real reason, not 'in flight')", popup.includes("runConfirm(CSD_FLOW,") && /else sendRefused\(f, r, asked, feeNow\)/.test(engine));
+    check("token send ok:false routes through sendRefused", popup.includes("runConfirm(TOKEN_FLOW,") && /else sendRefused\(f, r, asked, feeNow\)/.test(engine));
     check("no bare else sendDidntConfirm remains (in-flight copy reserved for catch/maybe-inflight)", !/else sendDidntConfirm\(/.test(popup));
     check("sendRefused reserves the in-flight copy for SUBMIT_MAYBE_INFLIGHT", /SUBMIT_MAYBE_INFLIGHT/.test(popup));
   }

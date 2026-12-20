@@ -45,9 +45,13 @@ const ADDED = {
   addByAddress: ["w.addByAddress(0,1)", "use"],
   // The send sheet's Review: the least one payment may hold now (K91).
   paymentFloor: ["w.paymentFloor()", "use"],
+  // The approval window's sign-in card: the form the sign-in would sign (KS8).
+  signInForm: ["w.signInFormNow(0)", "read"],
 };
 // Entries whose route changed since: none (the click's choice of typed-in words came and went with N and K90).
-const CHANGED = {};
+// Entries whose arguments grew since: a payment's quote on the balance read and the fee its review showed on the send
+// (core/node.ts sendQuote, the fee shown).
+const CHANGED = { balance: "w.balance(0,1)", send: "w.send(0,1,2,3,4,5)" };
 // The reads at f134a0a: background.ts READ_ONLY_METHODS then.
 const READS_AT_BASE = ["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere"];
 // The cases of devshim.ts dispatch at f134a0a (beside heldHeight); seven of the worker's were missing.
@@ -72,7 +76,7 @@ function expected(spec, sent) {
 const names = Object.keys(POPUP_METHODS);
 const ROUTES = { ...WORKER_AT_BASE, ...CHANGED, ...Object.fromEntries(Object.entries(ADDED).map(([m, [spec]]) => [m, spec])) };
 const missing = [...Object.keys(ROUTES), ...SHIM_AT_BASE].filter((m) => !names.includes(m)), extra = names.filter((m) => !(m in ROUTES));
-check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods, the shim's ${SHIM_AT_BASE.length} and the ${Object.keys(ADDED).length} added are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 87);
+check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods, the shim's ${SHIM_AT_BASE.length} and the ${Object.keys(ADDED).length} added are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 88);
 {
   const reads = [...POPUP_READS], notEntries = reads.filter((m) => !names.includes(m)), want = [...READS_AT_BASE, ...Object.entries(ADDED).filter(([, [, k]]) => k === "read").map(([m]) => m)].sort();
   check(`(1) each entry is a read or a use: the reads are the base's and the added reads (not entries: ${notEntries.join(", ") || "none"})`, notEntries.length === 0 && JSON.stringify(reads.sort()) === JSON.stringify(want));
@@ -91,9 +95,9 @@ check(`(2) each of the ${Object.keys(ROUTES).length} entries routes as the worke
 
 // (3)
 {
-  const r = recorder(), out = runPopupMethod(r.c, "heldHeight", ["send", "to", 5, 1, "signer", "name", "more"]);
+  const r = recorder(), out = runPopupMethod(r.c, "heldHeight", ["send", "to", 5, 1, "signer", "name", 7, "more"]);
   const spends = [...HELD_SPENDS].sort().join();
-  check(`(3) heldHeight starts the spend in spendByHeldHeight with the arguments that follow (${JSON.stringify(r.calls)})`, r.held.length === 1 && out instanceof Promise && JSON.stringify(r.calls) === JSON.stringify([["w.send", ["to", 5, 1, "signer", "name"]]]));
+  check(`(3) heldHeight starts the spend in spendByHeldHeight with the arguments that follow (${JSON.stringify(r.calls)})`, r.held.length === 1 && out instanceof Promise && JSON.stringify(r.calls) === JSON.stringify([["w.send", ["to", 5, 1, "signer", "name", 7]]]));
   check(`(3) the spends it may start are the seven of the base (${spends})`, spends === "cairnPost,cairnxNameRenew,cairnxSetPrimary,cairnxTransfer,consolidate,sealClaim,send");
   const said = (m, a) => { try { runPopupMethod(recorder().c, m, a); return "ran"; } catch (e) { return e.message; } };
   const refused = ["status", "export", "heldHeight", "reset"].map((m) => said("heldHeight", [m]));

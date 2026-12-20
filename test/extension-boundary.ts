@@ -374,7 +374,7 @@ async function main() {
 
   console.log("\n=== while LOCKED, an approved dApp request cannot act ===");
   await popup("lock");
-  const lockedReq = dappAsync("signin", {});
+  const lockedReq = dappAsync("signinWithCsd", { nonce: "abc123def456" });
   await tick();
   p = (await popup("pending")).result;
   await popup("resolve", p[p.length - 1].id, true);
@@ -452,7 +452,7 @@ async function main() {
   // CQ-4 (2.9): the dApp surface is ALSO advertised to pages via inpage.ts getCapabilities().methods; the
   // one hand-synced list no test covered. Parse it as text and assert it matches DAPP_METHODS as a SET,
   // case-insensitively: getCapabilities uses the camelCase JS method names (signIn/signInWithCsd) the dApp
-  // dev calls, while the wire allowlist uses the lowercase wire strings (signin/signinwithcsd). A method
+  // dev calls, while the wire allowlist uses the lowercase wire strings (signinwithcsd). A method
   // advertised-but-not-allowlisted (or vice-versa) is a real drift bug; a page told it can call something
   // the background rejects, or an allowlisted method the page can't discover.
   const inpageSrc = readFileSync(new URL("../src/inpage.ts", import.meta.url), "utf8");
@@ -460,13 +460,22 @@ async function main() {
   const capMethods = capMatch ? [...(capMatch[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? "") : [];
   check("CQ-4: inpage getCapabilities().methods parses + is non-trivial", capMethods.length >= 10);
   const normSet = (xs: string[]) => [...new Set(xs.map((s) => s.toLowerCase()))].sort();
-  // The one allowlisted method not advertised: the legacy signIn posts to the API's /auth/nonce, which the Cairn API no
-  // longer serves (it has /auth/v2/*), so against that API it succeeds from no origin. It stays callable and refused off-site.
-  const NOT_ADVERTISED = ["signin"];
-  const capNorm = normSet(capMethods), dappNorm = normSet(dappMethods).filter((m) => !NOT_ADVERTISED.includes(m));
-  check("CQ-4: getCapabilities().methods matches DAPP_METHODS as a set, less the legacy signIn (no inpage↔background drift)",
+  const capNorm = normSet(capMethods), dappNorm = normSet(dappMethods);
+  check("CQ-4: getCapabilities().methods matches DAPP_METHODS as a set (no inpage↔background drift)",
     capNorm.length === dappNorm.length && capNorm.every((m, i) => m === dappNorm[i]));
-  check("CQ-4: signIn is not advertised, and is still in DAPP_METHODS (callable, refused off the first-party site)", !capNorm.includes("signin") && dappMethods.includes("signin"));
+  // The legacy session sign-in is gone from the page's channel: "signin" from any site, the wallet's own included, is
+  // refused UNSUPPORTED_METHOD before the queue, and no window is asked for. signInWithCsd from the same site queues.
+  await popup("unlock", PW);
+  const queuedAt = (await popup("pending")).result.length;
+  const legacy = dappAsync("signin", {}, "https://cairn-substrate.com");
+  await tick(); await tick();
+  check(`the legacy signin is refused before the queue from the wallet's own site (${legacy.get()?.code})`, legacy.get()?.ok === false && legacy.get()?.code === "UNSUPPORTED_METHOD" && (await popup("pending")).result.length === queuedAt);
+  const siwc = dappAsync("signinWithCsd", { nonce: "abc123def456" }, "https://cairn-substrate.com");
+  await tick(); await tick();
+  const queued = (await popup("pending")).result;
+  check("paired: signInWithCsd from the same site queues for approval", !siwc.done() && queued.length === queuedAt + 1 && queued.at(-1)?.method === "signinWithCsd");
+  await popup("resolve", queued.at(-1).id, false);
+  await tick();
 
   console.log("\n=== WL-1/R19: the approval-poll (status/pending) must NOT defeat the idle auto-lock ===");
   // Simulate a connected site that keeps a request queued and lets the approval window poll forever.

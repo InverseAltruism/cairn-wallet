@@ -2,6 +2,32 @@
 
 ## 0.4.1 (unreleased)
 
+- Sign in with CSD by the account's key. A site that passes `newKey: true` to `signInWithCsd` gets the new form
+  `{ account, message, chainId, pub32, sig }` from an upgraded account or one made by Create (an SLH-DSA signature
+  under the sign-in context, which is no transaction signature), and the old form from an account whose key is still
+  the old one; the other pair is absent from the answer. A site that does not pass it gets the old form from any
+  account with its old key, the window saying "This site has not been updated for upgraded accounts. It may not accept
+  this sign-in." for an upgraded one (from the upgrade height a site that checks key records refuses its old key); an
+  account with a new key only is refused `SITE_NOT_UPGRADED` (before the window when it is the open account and the
+  site is connected, else at the sign). The account's kind decides, at any height. `getCapabilities()` adds `siwcNewKey: true` and
+  keeps `siwc: "1"`. Until now an account with a new key only could not sign in at all. The approval window leads with
+  "Sign a sign-in message for {site} as {account}." and names the key that signs.
+- The legacy `signIn()` (the wallet's own API's nonce and session) is removed: `window.cairn.signIn` is gone and a
+  page that sends `signin` is answered `UNSUPPORTED_METHOD`. `FIRST_PARTY_ONLY` is no longer emitted.
+- From the upgrade, Send's Review and the approval window show the fee a payment pays with its change too small to keep
+  added, the total and the balance after with it, and the line "Includes {amount} of change too small to keep." when
+  some is added; they used to show the asked fee and the rule ("From the upgrade, change under 0.0011 CSD is added to
+  the fee."), so a payment could pay up to 0.0011 CSD more than shown. The figure is worked out on the coins the balance
+  read lists. If the coins change before Confirm or Approve so that the fee would be higher, nothing is signed: the
+  popup says "The fee for this payment is now {fee}. Nothing was sent." with "Review with this fee", and the approval
+  window shows the request again with that fee (`FEE_CHANGED`). A payment with ordinary change shows and signs as
+  before, without the line.
+- A payment seen mined is watched until it lies 10 blocks deep. If a reorganisation takes it out of the chain and it
+  is not included again, two readings of Cairn's main server at two heights saying so turn it back into a payment not yet
+  included, which shows "still not included after 10 blocks; check the explorer before sending again" from ten blocks
+  after its send, or that its coins were spent by another transaction; it used to keep "Sent". Nothing is sent again.
+  A payment mined and never taken out reads as before; while it is under 10 blocks deep each refresh of the popup reads
+  the tip once more, and nothing after.
 - A payment the servers accepted and later dropped no longer stays a plain "Sent" in Activity: ten blocks after its
   send, not mined, it shows "still not included after 10 blocks; check the explorer before sending again", as a payment
   whose send was unclear does. It is a notice: nothing is sent again, and its coins stay spendable. A payment mined in
@@ -40,10 +66,17 @@
 
 - A restore opens a page that looks for the accounts of the words, says what it found, offers [Try again] when it
   could not check everything, and names what words cannot find, with a field for older words or a private key; the
-  wallet then opens on a used account. The first run takes a private key in any form the wallet shows (64 characters,
-  96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then. A browser
+  wallet then opens on a used account. When it finds no account it says which it checked, and [Look further], there and
+  in Accounts after [Find accounts], goes on past 20 unused in a row. The first run takes a private key in any form the wallet shows (64 characters,
+  96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then, and keeps
+  that address through a second question. A 128-character backup at the first run makes the wallet with both keys in
+  one step: a refused write leaves no wallet and the next try makes it whole, where before it could leave the wallet
+  without the new key and answer the second try "wallet already exists". A key kept against the network's answer ([Keep it anyway], [Add it anyway])
+  is saved, and the bar says what the network said, not that the key opens the account. A browser
   that still holds the new keys of an earlier wallet says so on the setup screen, and that wallet's password brings it
-  back, with the accounts it cannot bring back named. The backup after "Create" says what its private key opens,
+  back, with the accounts it cannot bring back named, and looks again for the accounts of every set of words it held
+  and did not give up, whether or not its own search had finished. Where it held no confirmed words, the new words it
+  makes are a wallet as "Create" makes one, opened on their post-quantum account. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another
@@ -157,13 +190,15 @@
   rollback to 0.3.7, a reset there and a new wallet of the same address, the account's key is asked again.
 - A copy of what the wallet knows about new keys that could not be read at the unlock and is read later repairs the
   other copy at once, and words or keys it brings make the wallet check the accounts upgraded elsewhere again.
-- Create and Restore write the note on where the words come from with the wallet, before the vault. A storage write of
-  it that is refused is warned of and the wallet is made all the same; the note stays in memory and the next change
-  writes it, where before it was lost and the wallet later asked the user to choose between its own words and new ones
-  as if they had been typed in.
+- Create and Restore write the note on where the words come from with the wallet, before the vault, where before it was
+  lost and the wallet later asked the user to choose between its own words and new ones as if they had been typed in.
+  Create makes no wallet when that write is refused: its first account lives in that document, and the user has not
+  seen its words yet. A restore is made with a warning while one copy took the note, and the next change writes the
+  other; a restore of 24 words that no copy takes makes no wallet, as Create.
 - The worker's `status` says, once unlocked, when no copy of what the wallet knows about new keys opens (`keysProblem`:
-  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. Core only: the
-  screen's line comes later.
+  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. The unlocked main
+  screen then says "Some of this wallet's keys could not be read on this device, so accounts may be missing from the
+  list. Your backup still opens them.", with what was not read in its Details.
 - An earlier wallet's copy whose wallet made its own words and was not upgraded brings those words back, and their
   first account, where it brought new words and none of its accounts.
 - The worker's account list marks an account whose old key is its own, made by no words the wallet knows (`own`, for
