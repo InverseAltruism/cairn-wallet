@@ -4,6 +4,7 @@
 // of the extension's worker. A secret (a key, a password, the words) is typed into the field it belongs in and kept in
 // `secrets`: the report and every log are written with each one taken out (test/walk-report.test.mjs), and every
 // screenshot masks the fields that show or take one (test/walk-launch-chrome.test.mjs).
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { request } from "node:https";
 import { join } from "node:path";
@@ -229,8 +230,16 @@ export async function endWorker(ctx, id, page) {
     const mine = async () => (await cdp.send("Target.getTargets")).targetInfos.filter((t) => t.type === "service_worker" && t.url.startsWith(`chrome-extension://${id}/`));
     const before = await mine();
     if (!before.length) throw new Error("the extension has no worker running");
+    // Each running instance is marked first: Chrome may start the worker again at once for the open pages, under the same
+    // target id, and only a worker without the mark is a new one.
+    const live = () => ctx.serviceWorkers().filter((w) => w.url().startsWith(`chrome-extension://${id}/`)), mark = `walk-${randomUUID()}`;
+    for (const w of live()) await w.evaluate((m) => { globalThis.__walkMark = m; }, mark);
     for (const t of before) await cdp.send("Target.closeTarget", { targetId: t.targetId });
-    await until("the worker to end", mine, (l) => Array.isArray(l) && !l.some((t) => before.some((b) => b.targetId === t.targetId)), 15_000, 200);
+    await until("the worker to end", async () => {
+      if (!(await mine()).some((t) => before.some((b) => b.targetId === t.targetId))) return true;
+      const marks = await Promise.all(live().map((w) => w.evaluate(() => globalThis.__walkMark ?? null).catch(() => "ended")));
+      return marks.length > 0 && marks.every((m) => m !== mark);
+    }, Boolean, 15_000, 200);
     return before.length;
   } finally { await cdp.detach(); }
 }
