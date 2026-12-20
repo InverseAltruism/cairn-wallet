@@ -188,9 +188,9 @@ const DRIVEN = Object.freeze({
   "P4.machines.still": { driver: "machinesStill", needs: ["S4.upgrade.old"] },
   "P4.reorg.upgrade": { driver: "reorgUpgrade", needs: ["I.07"] },
   // Round 2, the upgrade and its edges (drivers-upgrade.mjs): each row makes its own profiles and is funded by the miner.
-  "S4.upgrade.new": { driver: "upgradeNew", needs: ["S4.upgrade.old"] },
+  "S4.upgrade.new": { driver: "upgradeNew", needs: ["profileN"] },
   "S4.upgrade.away": { driver: "upgradeAwayEnter", needs: ["S4.upgrade.old"] },
-  "S4.upgrade.unnamed": { driver: "upgradeUnnamed", needs: ["profileA"] },
+  "S4.upgrade.unnamed": { driver: "upgradeUnnamed", needs: ["profileN"] },
   "S4.typedwords.old": { driver: "typedWords", needs: ["profileA"] },
   "I.18": { driver: "twoInOneClick", needs: ["profileA"] },
   "I.16": { driver: "twoComputersSameWords", needs: ["profileA"] },

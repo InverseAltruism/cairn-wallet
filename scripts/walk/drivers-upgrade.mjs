@@ -19,10 +19,6 @@ const freshKey = (s) => s.secret(randomBytes(32).toString("hex"));
 
 // ---- the network ----
 
-/** Holds both machines still (nothing is mined; the pools keep what they take) or lets them mine again. */
-async function hold(s, t, on) {
-  for (const m of on ? MACHINES : [...MACHINES].reverse()) await flip(s, t, `still:${m}`, on ? "on" : "off");
-}
 /** Every record the network shows for `addr`: what each node names and holds waiting, and each machine's indexer list. */
 async function recordsOf(s, addr) {
   const a = lc(addr), nodes = { n1: await s.keyAnswer(a, "n1"), n2: await s.keyAnswer(a, "n2") }, indexers = {};
@@ -191,21 +187,21 @@ async function lineBecomes(s, name, addr, id, key, ms = 600_000) {
 
 // ---- section 4: the upgrade, by kind ----
 
-export async function upgradeNew(s, t) {
-  const w = s.world, from = await keysShown(s, "a", w.acct1);
-  t.check("profile A's Reveal key gives Account 1's new key as a line", from.line !== null, from.titles);
-  const { p, page, addr, asked } = await importFirst(s, t, "up-new", from.line);
-  t.check("the line opens a wallet on Account 1's address", sameAddr(addr, w.acct1), addr);
+/** Profile N (drivers-pay.mjs setupProfileN) on the upgrade's page: no card offers an upgrade, and the row of `addr`
+ *  says so (its line, or Post-quantum for a key confirmed), with no tick. */
+async function saysSo(s, t, addr, lines, tag) {
+  const { p, page } = await popupOn(s, "n", addr);
   const card = await page.waitForSelector("#upgrade-card:not([hidden])", { timeout: 30_000 }).then(() => true, () => false);
-  t.check("no card under the balance offers an upgrade", card === false, card);
-  const up = await upgradePage(s, p, page);
-  await h1Is(up, lineOf("ACCOUNTS_TITLE"));
-  const label = await labelOf(s, page, addr);
-  const rows = await until("the account's row read", async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.label === label && r.line !== lineOf("WHY_UNREAD")), 300_000, 15_000);
+  t.check(`${tag}: no card under the balance offers an upgrade`, card === false, card);
+  const label = await labelOf(s, page, addr), up = await upgradePage(s, p, page);
+  const rows = await until(`${tag}'s row read`, async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.label === label && r.line !== lineOf("WHY_UNREAD")), 300_000, 15_000);
   const row = rows.find((r) => r.label === label);
-  t.check("the page says the account has a new key already: no tick, and its line or Post-quantum", row.tick === false && (row.line === lineOf("WHY_NEW_ONLY") || row.tag === lineOf("PQ")), row);
-  return { addr, asked, row, nodeKey: await s.keyAnswer(addr), shots: [...(await s.shot(page, "up-new-popup")), ...(await s.shot(up, "up-new-page"))] };
+  t.check(`${tag}: the page says so, with no tick ("${row.line || row.tag}")`, row.tick === false && (lines.includes(row.line) || (lines.includes("PQ") && row.tag === lineOf("PQ"))), row);
+  const shots = [...(await s.shot(page, `${tag}-popup`)), ...(await s.shot(up, `${tag}-page`))];
+  await up.close(); await page.close();
+  return { addr, row, nodeKey: (await s.keyAnswer(addr)).key, shots };
 }
+export const upgradeNew = (s, t) => saysSo(s, t, s.world.newAcct, [lineOf("WHY_NEW_ONLY"), "PQ"], "up-new");
 
 export async function upgradeAwayEnter(s, t) {
   const w = s.world, from = await keysShown(s, "a", w.second);
@@ -238,42 +234,11 @@ export async function upgradeAwayEnter(s, t) {
 }
 
 export async function upgradeUnnamed(s, t) {
-  const w = s.world, { page: wp } = await createWallet(s, t, "up-src");
-  const src = (await accountsOf(s, wp))[0].addr;
-  await wp.close();
-  const funded = await fund(s, t, src, AMOUNT, "Miner to up-src's account");
-  const out = { src, funded };
-  await hold(s, t, true);
-  try {
-    const run = await toLastClick(s, t, "up-src", [src], "the source's upgrade");
-    await run.click();
-    out.end = await endOf(run.up);
-    t.check("the source's run sent its record", out.end.sent === 1, out.end);
-    out.waiting = await until("the record waiting in a pool", () => s.keyAnswer(src, "n1"), (k) => k?.pending !== null && k?.key === null, 120_000, 3_000);
-    const key = await keysShown(s, "up-src", src);
-    t.check("Reveal key gives the new key of the upgrade on its way", key.line !== null && key.titles.some((x) => x.includes(lineOf("KEY_NEW_WAITING"))), key.titles);
-    const { p, page, addr, asked } = await importFirst(s, t, "up-unnamed", key.line);
-    Object.assign(out, { addr, asked });
-    t.check("the line opens a wallet on the source's address", sameAddr(addr, src), addr);
-    const receive = await lineBecomes(s, "up-unnamed", addr, "receive-elsewhere", "KEY_NOT_NAMED_RECEIVE", 180_000);
-    t.check("Receive says the network names no new key for the address", receive.text.startsWith(sentenceOf("KEY_NOT_NAMED_RECEIVE").text), receive);
-    const up = await upgradePage(s, p, page);
-    const label = await labelOf(s, page, addr);
-    const rows = await until("the account's row read", async () => { await up.reload(); await h1Is(up, lineOf("ACCOUNTS_TITLE")); return upgradeRows(up); }, (l) => Array.isArray(l) && l.some((r) => r.label === label && r.line !== lineOf("WHY_UNREAD")), 300_000, 15_000);
-    out.row = rows.find((r) => r.label === label);
-    t.check("the page says the network names no new key for it, with no tick", out.row.tick === false && out.row.line === lineOf("WHY_UNNAMED"), out.row);
-    out.shots = [...(await s.shot(page, "up-unnamed-popup")), ...(await s.shot(up, "up-unnamed-page"))];
-    const seen = await activityOf(s, page);
-    const r = await s.send(page, w.miner, SMALL);
-    out.refused = r.line;
-    t.check("a payment is refused: the network names no new key, nothing sent", r.line.startsWith(sentenceOf("SIGN_KEY_NOT_NAMED").text), r.line);
-    t.check("Activity has no new row", (await activityOf(s, page)).length === seen.length, seen.length);
-  } finally { await hold(s, t, false); }
-  out.named = (await namedOnBoth(s, src)).key;
-  out.gone = await lineBecomes(s, "up-unnamed", out.addr, "receive-elsewhere", null);
-  const { page } = await popupOn(s, "up-unnamed", out.addr);
-  out.pay = await payAndMine(s, t, page, w.miner, SMALL, "the account, named now, to Miner");
-  return out;
+  const w = s.world, said = await saysSo(s, t, w.unnamed, [lineOf("WHY_UNNAMED")], "up-unnamed");
+  const receive = await lineBecomes(s, "n", w.unnamed, "receive-elsewhere", "KEY_NOT_NAMED_RECEIVE", 180_000);
+  t.check("Receive says the network names no new key for the address", receive.text.startsWith(sentenceOf("KEY_NOT_NAMED_RECEIVE").text), receive);
+  t.check("the network names no key for it, and its coins are where they were", (await s.keyAnswer(w.unnamed)).key === null, await s.keyAnswer(w.unnamed));
+  return { ...said, receive, balance: await s.nodeBalance(w.unnamed) };
 }
 
 // ---- the handbook: two accounts in one click, two computers ----
@@ -285,38 +250,39 @@ export async function twoInOneClick(s, t) {
   const [x, y] = (await accountsUpTo(s, p2, 2)).map((a) => a.addr);
   await p2.close();
   const out = { x, y, funded: [await fund(s, t, x, AMOUNT, "Miner to up-18 account 1"), await fund(s, t, y, AMOUNT, "Miner to up-18 account 2")] };
-  await hold(s, t, true);
-  try {
-    const { page: px } = await popupOn(s, "up-18", x);
-    const before = new Set((await s.activity(px)).map((r) => r.txid));
-    const pay = await s.send(px, w.miner, SMALL), m = SENT.exec(pay.line);
-    t.check("account 1's payment is on its way", Boolean(m), pay.line);
-    out.payment = (await s.activity(px)).find((r) => r.txid && !before.has(r.txid))?.txid ?? null;
-    const labels = { [lc(x)]: await labelOf(s, px, x), [lc(y)]: await labelOf(s, px, y) };
-    await px.close();
-    const run = await toLastClick(s, t, "up-18", [x, y], "one click for both", { partial: true });
-    out.offered = run.want; out.rows = run.rows;
-    await run.click();
-    out.end = await endOf(run.up);
-    await sleep(20_000);
-    out.said = {};
-    for (const a of [x, y]) {
-      const said = run.want.some((v) => sameAddr(v, a)) ? saidOf(out.end, labels[lc(a)]) : run.rows.find((r) => r.label === labels[lc(a)])?.line ?? "";
-      const recs = await recordsOf(s, a);
-      out.said[a] = { said, recs };
-      t.check(`${labels[lc(a)]}: what the page said holds against the pools ("${said}")`, saidHolds(said, recs), recs);
-    }
-    out.shots = await s.shot(run.up, "i18-end");
-  } finally { await hold(s, t, false); }
+  out.before = { x: await s.nodeBalance(x), y: await s.nodeBalance(y) };
+  // The page is brought to its last click first; then account 1 pays, and the click comes while that payment waits for
+  // its block (a switch would restart the miners and empty their pools, so nothing is held).
+  const run = await toLastClick(s, t, "up-18", [x, y], "one click for both");
+  out.offered = run.want; out.rows = run.rows;
+  const { page: px } = await popupOn(s, "up-18", x);
+  const seenTx = new Set((await s.activity(px)).map((r) => r.txid));
+  const pay = await s.send(px, w.miner, SMALL), m = SENT.exec(pay.line);
+  t.check("account 1's payment is on its way", Boolean(m), pay.line);
+  out.payment = (await s.activity(px)).find((r) => r.txid && !seenTx.has(r.txid))?.txid ?? null;
+  const labels = { [lc(x)]: await labelOf(s, px, x), [lc(y)]: await labelOf(s, px, y) };
+  await px.close();
+  out.waitingAtClick = out.payment ? (await s.node("n1", `/tx/${out.payment}`))?.height ?? null : null;
+  await run.click();
+  out.end = await endOf(run.up);
+  await sleep(20_000);
+  out.said = {};
+  for (const a of [x, y]) {
+    const said = saidOf(out.end, labels[lc(a)]), recs = await recordsOf(s, a);
+    out.said[a] = { said, recs };
+    t.check(`${labels[lc(a)]}: what the page said holds against the pools ("${said}")`, saidHolds(said, recs), recs);
+  }
+  out.shots = await s.shot(run.up, "i18-end");
   if (out.payment) out.paymentMined = await s.mined(out.payment);
   for (const a of [x, y]) {
     if (out.said[a].recs.all.length === 0) continue;
     const k = await namedOnBoth(s, a);
     await toDepth(s, k.key.height, upgradeDepth());
     const recs = await recordsOf(s, a);
-    t.check(`${a}: one record mined for the address, none waiting`, recs.mined.length === 1 && recs.pending.length === 0, recs);
+    t.check(`${labels[lc(a)]}: one record mined for the address, none waiting`, recs.mined.length === 1 && recs.pending.length === 0, recs);
     out.said[a].after = recs;
   }
+  out.after = { x: await s.nodeBalance(x), y: await s.nodeBalance(y) };
   return out;
 }
 
@@ -460,16 +426,15 @@ export async function removedUnderWay(s, t) {
   await page.close();
   const funded = await fund(s, t, kept, AMOUNT, "Miner to Kept");
   const out = { kept, funded };
-  await hold(s, t, true);
-  try {
-    const run = await toLastClick(s, t, "up-c3", [kept], "I.C3");
-    await run.click();
-    out.end = await endOf(run.up);
-    t.check("the run sent Kept's record", out.end.sent === 1, out.end);
-    await run.up.close();
-    out.removed = await removeOne(s, "up-c3", kept);
-    t.check("removal while the upgrade is on its way says to wait until it is confirmed", out.removed.warn.includes(lineOf("UPGRADING_REMOVE")), out.removed.warn);
-  } finally { await hold(s, t, false); }
+  // The account reads Upgrading until its record is 6 deep: the removal comes right after the run.
+  const run = await toLastClick(s, t, "up-c3", [kept], "I.C3");
+  await run.click();
+  out.end = await endOf(run.up);
+  t.check("the run sent Kept's record", out.end.sent === 1, out.end);
+  await run.up.close();
+  out.removed = await removeOne(s, "up-c3", kept);
+  out.removedAt = await s.keyAnswer(kept);
+  t.check("removal while the upgrade is on its way says to wait until it is confirmed", out.removed.warn.includes(lineOf("UPGRADING_REMOVE")), { warn: out.removed.warn, node: out.removedAt });
   out.named = (await namedOnBoth(s, kept)).key;
   // What the user kept, the old key, on an empty profile: the account was upgraded somewhere else.
   const e = await importFirst(s, t, "up-c3e", key);
