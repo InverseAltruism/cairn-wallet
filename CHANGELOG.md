@@ -46,7 +46,9 @@
   wallet then opens on a used account. When it finds no account it says which it checked, and [Look further], there and
   in Accounts after [Find accounts], goes on past 20 unused in a row. The first run takes a private key in any form the wallet shows (64 characters,
   96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then, and keeps
-  that address through a second question. A key kept against the network's answer ([Keep it anyway], [Add it anyway])
+  that address through a second question. A 128-character backup at the first run makes the wallet with both keys in
+  one step: a refused write leaves no wallet and the next try makes it whole, where before it could leave the wallet
+  without the new key and answer the second try "wallet already exists". A key kept against the network's answer ([Keep it anyway], [Add it anyway])
   is saved, and the bar says what the network said, not that the key opens the account. A browser
   that still holds the new keys of an earlier wallet says so on the setup screen, and that wallet's password brings it
   back, with the accounts it cannot bring back named, and looks again for the accounts of every set of words it held

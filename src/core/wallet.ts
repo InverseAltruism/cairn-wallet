@@ -43,7 +43,7 @@ import { markOf, opensOf, rowOf, wordsKnown, type AccountMark, type Coins, type 
 import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
 import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
-import { seedOf } from "./account.js";
+import { fromPriv, seedOf } from "./account.js";
 import { isNewForm, searchDone, type Origin } from "./walletkeys.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
@@ -482,8 +482,10 @@ export class Wallet {
     const net = this.searches.netNow();
     const entered = await enterKey(f, { addr: more?.addr, anyway: more?.anyway === true }, {
       named: (a) => this.keyNamed(a), used: (a) => wasUsed(a, net), records: () => wholeList(net),
-      importOld: (old) => this.vault.importKey(old, password),
-      addNew: (a, secret) => (f.kind === "both" ? this.vault.addNewKey(a, secret) : this.vault.importNewKey(password, a, secret)),
+      // The 128 characters make the wallet in one step, the new key with the old (addNew): no wallet holds one without the
+      // other. An old key alone took the path above.
+      importOld: async (old) => ({ addr: fromPriv(old).addr }),
+      addNew: (a, secret) => (f.kind === "both" ? this.vault.importKey(f.privkey, password, secret) : this.vault.importNewKey(password, a, secret)), // MUTATE_BOTH_TWO_STEPS
     });
     return entered.ok ? { addr: entered.addr, entered } : { addr: null, entered };
   }

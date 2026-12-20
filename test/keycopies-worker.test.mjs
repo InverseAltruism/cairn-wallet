@@ -19,6 +19,9 @@
 //       restored account, the note stands, and the typed words key no upgrade.
 //   (5) a restore of 24 words that no copy takes (the forced store refusing, chrome.storage.local refusing the document):
 //       an error and no wallet, as Create; honest: one of 12 the same is made, its account being the vault's own.
+//   (6) the first run with 128 characters (an old key and its new secret): the forced store refusing the step's write
+//       leaves no wallet, and the second try makes it with both keys, which a new worker holds too; a worker stopped at
+//       any write of the step leaves no wallet or the whole one. Honest: every store answering, both keys held.
 //   (3) no copy opens: the forced copy changed in one digit and chrome.storage.local's deleted. The worker's `status`
 //       says "damaged" once unlocked (null while locked), and the account with a new key only is missing from its list.
 //       Honest: both copies as written: null, the account listed.
@@ -37,13 +40,22 @@ import { caseArgs, eachCaseOf, inChild, thisCase, result, workerOn } from "./hel
 import { fakeIdbFactory } from "./helpers/fakeidb.mjs";
 import { PHRASE } from "./helpers/signrig.mjs";
 import { fromPriv, newMnemonic } from "../src/core/account.ts";
-import { keyLine, seedOfWords } from "../src/core/keyforms.ts";
+import { keyLine, seedOfSaved, seedOfWords } from "../src/core/keyforms.ts";
 import { open } from "../src/core/keystore.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
 import { KEY_RECORDS_KEY } from "../src/core/keyrecordlist.ts";
 
 const PW = "pw-keycopies-worker-1", K = 40_000;
-/** The worker with a forced store whose reads throw while `gate.down` and whose next `gate.refuse` writes are refused. */
+/** One account's backup in 128 characters: its old key, then the 32 bytes its new key is made from. */
+const OLD128 = "42".repeat(32), SEC128 = "6b".repeat(32), A128 = fromPriv("0x" + OLD128).addr.toLowerCase();
+/** Whether the wallet holds the account's old key and its new one, as Reveal key gives them. */
+async function heldOf(via) {
+  const k = await via("showKeys", PW, A128), line = keyLine(seedOfSaved(SEC128), A128);
+  return { old: k.old === "0x" + OLD128, newKept: [k.now, ...k.saved].includes(line) };
+}
+/** The worker with a forced store whose reads throw while `gate.down` and whose next `gate.refuse` writes are refused;
+ *  `gate.stopAt`: from that write on (counted over the forced store's and both chrome.storage areas' writes) nothing is
+ *  written and no write answers, as when Chrome stops the worker there. */
 async function workerWith(gate, profile = null) {
   const idb = fakeIdbFactory(), openDb = idb.open.bind(idb);
   if (profile) idb.stores.set("kv", new Map(profile.kv));
@@ -60,7 +72,11 @@ async function workerWith(gate, profile = null) {
           return {
             ...s,
             get: (k) => { if (gate.down) throw new DOMException("unreadable", "UnknownError"); return s.get(k); },
-            put: (v, k) => { if (gate.refuse > 0) { gate.refuse--; throw new DOMException("quota", "QuotaExceededError"); } return s.put(v, k); },
+            put: (v, k) => {
+              if (n === "kv" && stopsHere(gate)) return { result: undefined, error: null, onsuccess: null, onerror: null };
+              if (gate.refuse > 0) { gate.refuse--; throw new DOMException("quota", "QuotaExceededError"); }
+              return s.put(v, k);
+            },
           };
         };
         return t;
@@ -70,8 +86,12 @@ async function workerWith(gate, profile = null) {
   };
   globalThis.indexedDB = idb;
   globalThis.fetch = async () => new Response("{}", { status: 503 });
-  return { idb, ...(await workerOn(profile?.local, profile?.session)) };
+  const t = { idb, ...(await workerOn(profile?.local, profile?.session)) };
+  for (const area of [t.local, t.session]) { const set = area.set.bind(area); area.set = (o) => (stopsHere(gate) ? new Promise(() => undefined) : set(o)); }
+  return t;
 }
+/** Counts a write; true once the count has reached `gate.stopAt`. */
+const stopsHere = (gate) => gate.stopAt !== undefined && ++gate.writes >= gate.stopAt;
 /** What the three stores hold, for the next worker on them (another process): Chrome stopped this one. */
 async function storesOf(idb, w) { return { local: await w.local.get(null), session: await w.session.get(null), kv: [...(idb.stores.get("kv") ?? new Map())] }; }
 
@@ -146,6 +166,32 @@ const cases = {
     const r = await t.ask("restore", [kind === "12" ? PHRASE : newMnemonic(), PW]), st = await t.via("status");
     return { made: r.ok === true, error: r.error ?? null, hasVault: st.hasVault, vault: !!(await t.local.get("vault")).vault };
   },
+  /** (6) the first run with the 128 characters of one account's backup, the forced store refusing its first write (the
+   *  argument: how many), then the user's second try; the stores to the file named, locked, for `reopened128`. */
+  async both128() {
+    const [file, refuse] = caseArgs(), gate = { down: false, refuse: Number(refuse) }, t = await workerWith(gate);
+    const first = await t.ask("import", [OLD128 + SEC128, PW]), between = (await t.via("status")).hasVault;
+    const second = first.ok ? null : await t.ask("import", [OLD128 + SEC128, PW]);
+    const keys = await heldOf(t.via);
+    if ((await t.via("status")).unlocked) await t.via("lock");
+    writeFileSync(file, JSON.stringify(await storesOf(t.idb, t)));
+    return { first: first.ok ? "made" : `error ${first.error}`, between, second: second === null ? null : second.ok ? "made" : `error ${second.error}`, ...keys };
+  },
+  /** (6) the same first run, the worker stopped at its `n`-th write; the stores to the file named. */
+  async cut128() {
+    const [file, n] = caseArgs(), gate = { down: false, refuse: 0, stopAt: Number(n), writes: 0 }, t = await workerWith(gate);
+    const r = await Promise.race([t.ask("import", [OLD128 + SEC128, PW]), new Promise((res) => setTimeout(() => res(null), 3_000))]);
+    writeFileSync(file, JSON.stringify(await storesOf(t.idb, t)));
+    return { ended: r !== null, writes: gate.writes };
+  },
+  /** (6) the next worker on those stores: whether it holds a wallet, and then both keys. */
+  async reopened128() {
+    const [file] = caseArgs(), t = await workerWith({ down: false, refuse: 0 }, JSON.parse(readFileSync(file, "utf8")));
+    const st = await t.via("status");
+    if (!st.hasVault) return { hasVault: false };
+    if (!st.unlocked) await t.via("unlock", PW);
+    return { hasVault: true, ...(await heldOf(t.via)) };
+  },
   /** (3) `broken`: no copy of the second document opens at the unlock. */
   async damaged(broken = true) {
     const { idb, via, local } = await workerWith({ down: false, refuse: 0 });
@@ -195,6 +241,25 @@ try {
       made.refused === true && made.noted === true && next.listed === true && next.open === true && next.noted === true && next.typed === false && next.resumed === (end === "stop"));
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
+// (6)
+{
+  const dir6 = mkdtempSync(join(tmpdir(), "wallet-keycopies-128-"));
+  try {
+    const f = join(dir6, "refused.json"), made = inChild(import.meta.url, "both128", [f, "1"]), next = inChild(import.meta.url, "reopened128", [f]);
+    check(`(6) the 128 characters, the forced store refusing the step's write: ${made.first ?? made.failed}, no wallet then (${made.between === false}); the second try ${made.second}, both keys held (${made.old}, ${made.newKept}); a new worker too (${next.old ?? next.failed}, ${next.newKept})`,
+      /^error/.test(made.first ?? "") && made.between === false && made.second === "made" && made.old === true && made.newKept === true && next.old === true && next.newKept === true);
+    const honest = inChild(import.meta.url, "both128", [join(dir6, "honest.json"), "0"]);
+    check(`(6) honest: every store answering: ${honest.first ?? honest.failed}, both keys held (${honest.old}, ${honest.newKept})`, honest.first === "made" && honest.old === true && honest.newKept === true);
+    // The writes of the whole step counted first, with no stop; then a stop at each of them.
+    const all = inChild(import.meta.url, "cut128", [join(dir6, "count.json"), "Infinity"]), seen = [];
+    for (let n = 1; n <= (all.writes ?? 0); n++) {
+      const g = join(dir6, `cut-${n}.json`), cut = inChild(import.meta.url, "cut128", [g, String(n)]), after = cut.failed ? cut : inChild(import.meta.url, "reopened128", [g]);
+      seen.push(`${n}: ${after.failed ? "failed" : !after.hasVault ? "no wallet" : after.old && after.newKept ? "whole" : `old ${after.old}, new ${after.newKept}`}`);
+    }
+    check(`(6) the worker stopped at each of the step's ${all.writes ?? all.failed} writes, the next worker on what was left: no wallet or the whole one, nothing between (${seen.join("; ")})`,
+      all.ended === true && seen.length === all.writes && seen.every((x) => /: (no wallet|whole)$/.test(x)));
+  } finally { rmSync(dir6, { recursive: true, force: true }); }
+}
 // (5)
 {
   const r24 = inChild(import.meta.url, "restoreNowhere", ["24"]), r12 = inChild(import.meta.url, "restoreNowhere", ["12"]);

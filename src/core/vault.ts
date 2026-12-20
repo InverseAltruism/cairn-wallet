@@ -355,10 +355,13 @@ export class AccountVault {
   // in the second document, written before the vault; for a restore of 12 words, whose account is the vault's own, a
   // write of it that fails is warned of and the wallet is made all the same: the copy after a refusing one still takes
   // the note, memory keeps it, and the next change writes the copies behind.
-  private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
+  // `secret`: the new key that came with the old one (a 128-character backup), in the second document before the vault
+  // names the wallet, to the copies that answer: a refused write leaves no wallet, and the next try makes it whole.
+  private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null, secret?: string) {
     const d = phrase && digestOf(phrase.words);
-    const keys: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
-    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, phrase ? "note" : false); // MUTATE_NOTE_LATER
+    const noted: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
+    const keys: WalletKeys = secret === undefined ? noted : { ...noted, secrets: { [a.addr.toLowerCase()]: [secret] } };
+    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, secret !== undefined ? "answering" : phrase ? "note" : false); // MUTATE_NOTE_LATER
   }
 
   /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document is
@@ -436,11 +439,12 @@ export class AccountVault {
     await this.sealFresh(password, a, { words: m, made: false });
     return { addr: a.addr };
   }
-  // Import a single raw private key (NOT part of any seed phrase → no recovery phrase).
-  async importKey(priv: string, password: string): Promise<{ addr: string }> {
+  // Import a single raw private key (NOT part of any seed phrase → no recovery phrase); `secret`: its account's new key,
+  // kept with it in one step (sealFresh).
+  async importKey(priv: string, password: string, secret?: string): Promise<{ addr: string }> {
     if (await this.store.get("vault")) throw new Error("wallet already exists: reset first to replace the key");
     const a = this.acct(priv, "Account 1", { imported: true }); // fromPriv validates
-    await this.sealFresh(password, a, null);
+    await this.sealFresh(password, a, null, secret);
     return { addr: a.addr };
   }
 
