@@ -1,7 +1,8 @@
 // The sign tests' common parts: one recovery phrase, and a stub of the main host that serves `coins`, their source
 // bodies and, when `tip` is given, `/tip` (a number is served as the height, an object as the whole body), and captures
-// every submitted body and every URL asked. `headers`: the header route answers 503 ("503") or never ("hang"); left
+// every submitted body and every URL asked; `txOf` reads a submitted body's `tx` back into the codec's form. `headers`: the header route answers 503 ("503") or never ("hang"); left
 // out, it is a 404 as every other route.
+import { bytesToHex } from "@noble/hashes/utils";
 import { txReply } from "../_coin.ts";
 
 export const PHRASE = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -22,3 +23,12 @@ export function stub(coins, tip = null, { headers } = {}) {
   };
   return { fetch, log, submits };
 }
+
+const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
+/** A submitted body's `tx` (the node's JSON form) in the codec's form, for csd-slh verifyTx and sighash. */
+export const txOf = (j) => ({
+  version: j.version, locktime: j.locktime,
+  app: j.app === "None" || j.app?.None !== undefined ? { type: "None" } : j.app?.Propose ? { type: "Propose", domain: j.app.Propose.domain, payloadHash: hex(j.app.Propose.payload_hash), uri: j.app.Propose.uri, expiresEpoch: j.app.Propose.expires_epoch } : { type: "None" },
+  inputs: j.inputs.map((i) => ({ prevTxid: hex(i.prevout.txid), vout: i.prevout.vout, scriptSig: hex(i.script_sig) })),
+  outputs: j.outputs.map((o) => ({ value: o.value, scriptPubkey: hex(o.script_pubkey) })),
+});

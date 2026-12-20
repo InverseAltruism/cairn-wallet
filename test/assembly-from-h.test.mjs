@@ -28,7 +28,7 @@
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
 import { checker } from "./helpers/check.mjs";
-import { PHRASE, stub } from "./helpers/signrig.mjs";
+import { PHRASE, stub, txOf } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
@@ -44,12 +44,6 @@ const { check, done } = checker("the wallet's own assembly from H:");
 
 const H = 50_000, K = 40_000, RCPT = "0x" + "11".repeat(20), FEE = 1_000_000, COIN = 300_000_000;
 const hex = (b) => "0x" + bytesToHex(Uint8Array.from(b));
-const txOf = (j) => ({
-  version: j.version, locktime: j.locktime,
-  app: j.app === "None" || j.app?.None !== undefined ? { type: "None" } : j.app?.Propose ? { type: "Propose", domain: j.app.Propose.domain, payloadHash: hex(j.app.Propose.payload_hash), uri: j.app.Propose.uri, expiresEpoch: j.app.Propose.expires_epoch } : { type: "None" },
-  inputs: j.inputs.map((i) => ({ prevTxid: hex(i.prevout.txid), vout: i.prevout.vout, scriptSig: hex(i.script_sig) })),
-  outputs: j.outputs.map((o) => ({ value: o.value, scriptPubkey: hex(o.script_pubkey) })),
-});
 const bodyOf = (s) => (s.submits[0] ? JSON.parse(s.submits[0]).tx : null);
 
 async function walletAt({ h, coins, tipHeight, bound = null }) {

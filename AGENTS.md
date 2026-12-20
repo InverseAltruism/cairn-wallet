@@ -5,8 +5,8 @@ is canonical and `CLAUDE.md` is a symlink to it. Production and operations speci
 intentionally out of scope here and maintained privately by the maintainers.
 
 The first non-custodial browser wallet for Compute Substrate (CSD): a Chrome MV3 extension (Chrome, Brave, Edge) that
-generates a BIP-39 phrase on-device, derives accounts via BIP-32/44 at m/44'/7779'/0'/0/i (7779 is this wallet's own
-coin-type convention), encrypts keys locally, and signs everything on-device. It is the fund-custody endpoint of the
+generates a BIP-39 phrase on-device, derives accounts as new-form addresses of it (csd-slh `KIND_NEW_ADDRESS`, a wallet
+made from 0.4.1) or via BIP-32/44 at m/44'/7779'/0'/0/i (an older wallet; 7779 is this wallet's own coin-type convention), encrypts keys locally, and signs everything on-device. It is the fund-custody endpoint of the
 ecosystem: CSD sends, CairnX token transfers, .csd name operations (renew, set-primary, send-to-name with in-wallet
 SPV), sealed commit-reveal claims, Cairn posts, CairnX offer fills (the payment and the fill record in one
 transaction; CairnX decides delivery, and a refused fill keeps the payment), the `window.cairn` dApp provider used by

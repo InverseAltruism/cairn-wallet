@@ -42,14 +42,15 @@ if (!second) {
   const { ask, wallet: w } = await realWorker();
   const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(`${m}: ${r?.error}`); return r.result; };
   standIns(w);
-  const words = generateMnemonic(wordlist, 256);
+  // A wallet of 12 words: four accounts with old keys by number (24 words make new-form accounts).
+  const words = generateMnemonic(wordlist, 128);
   await via("restore", words, PW);
   for (let i = 1; i < 4; i++) await via("addAccount", `Account ${i + 1}`);
   const all = (await via("status")).accounts.map((x) => x.addr.toLowerCase()), fourth = all[3];
   st.coins[fourth] = [mkCoin(3e8, 10, {}, fourth)];
-  const { digest } = await via("upgradeWords"); await via("checkWords", digest, words);
-  // The words were typed in at a restore: the click carries the choice to keep them (S1-C, UPGRADE_WORDS otherwise).
-  const fees = await via("upgradeFees", digest, [fourth], undefined, true);
+  // A wallet of 12 words upgrades onto 24 new ones, entered again in full.
+  const { digest, words: fresh } = await via("upgradeWords"); await via("checkWords", digest, fresh);
+  const fees = await via("upgradeFees", digest, [fourth]);
   st.submitDown = true;
   const r = await via("upgradeAccount", fourth, fees.click);
   st.submitDown = false;

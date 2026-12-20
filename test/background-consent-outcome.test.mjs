@@ -28,6 +28,7 @@ import "./helpers/backup-host.mjs";
 import assert from "node:assert/strict";
 import { buildNameRenew, CAIRNX_DOMAIN, TREASURY_ADDR } from "../src/core/cairnx.js";
 import { mkCoin, txReply } from "./_coin.ts";
+import { generate } from "../src/core/account.js";
 
 const PW = "correct horse battery staple";
 const CONSENT_KEY = "connectedOrigins";
@@ -86,7 +87,7 @@ async function connect(origin) {
 
 await import("../src/background.js");
 await tick();
-assert.equal((await popup("create", PW)).ok, true, "setup: the popup channel creates a wallet");
+assert.equal((await popup("import", generate().privkey, PW)).ok, true, "setup: the popup channel creates a wallet");
 
 const A = "https://a.example", B = "https://b.example", C = "https://c.example";
 

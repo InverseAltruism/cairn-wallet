@@ -52,8 +52,8 @@ $("s-max").addEventListener("click", async () => {
 });
 
 /** Why this wallet cannot spend `addr` now (sentences.ts unspendableKey), from what it last read; null when it can or
- *  that was not read. */
-async function awayNote(addr: string): Promise<string | null> {
+ *  that was not read. Max and Merge coins (popup-coins.ts) say it alike. */
+export async function awayNote(addr: string): Promise<string | null> {
   const e = await call("keysElsewhere", false).catch((x: unknown) => { console.warn("[popup] the accounts' new keys were not read:", x); return null; });
   const key = unspendableKey(e, addr), label = e?.accounts.find((a: { addr: string }) => a.addr.toLowerCase() === addr.toLowerCase())?.label ?? "";
   return key ? sentenceOf(key, undefined, { name: label }).text : null;
@@ -106,8 +106,11 @@ async function reviewSend(check: NameCheck | null) {
   if (!rr.ok) return msg(rr.error!, "err");
   const to = rr.addr!;
   setNameRow("c-name-row", "c-name", rr.label);
-  const [b, checks] = await Promise.all([call("balance", amt + fee).catch(() => null), recipientChecks(to, rr.name)]);
+  // The floor is read beside the balance; an unread floor refuses nothing here (Confirm's own check stands).
+  const [b, checks, floor] = await Promise.all([call("balance", amt + fee).catch(() => null), recipientChecks(to, rr.name),
+    call("paymentFloor").catch((e: unknown) => { console.warn("[popup] the payment floor was not read:", e); return 0; })]);
   if (!reviewCurrent(gen)) return;          // left, or the account changed: `curAddr` below must be the reviewed signer
+  if (amt < floor) { const s = sentenceOf("S13", "BAD_OUTPUTS", { least: fmtCsd(floor) }); return msg(s.text, "err", undefined, s.details); } // MUTATE_FLOOR_REVIEW
   const { firstTime, lookalike, redirected } = checks;
   const redirectName = redirected && rr.name ? `${rr.name}.csd` : null;
   const after = b ? fmtBalance(b.confirmed - amt - fee) + " CSD" : "";

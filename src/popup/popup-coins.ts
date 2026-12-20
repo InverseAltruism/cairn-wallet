@@ -5,7 +5,8 @@ import { $, busy, msg, msgAction } from "./popup-dom.js";
 import { openPanel } from "./popup-panels.js";
 import { mergePendingNow, refreshBalance } from "./popup-balance.js";
 import { renderConnectedSites } from "./popup-settings.js";
-import { sendFeeNow } from "./popup-send.js";
+import { awayNote, sendFeeNow } from "./popup-send.js";
+import { curAddr } from "./popup-state.js";
 import { ASKED_BUTTON } from "./sentences.js";
 
 // ── coins / consolidate (popup-only; see node.consolidate for the trust posture) ─────────────
@@ -51,7 +52,9 @@ export async function openConsolidatePanel(force = false, asked = 0) {
   note.textContent = "";
   try {
     mergeFee = Math.max(sendFeeNow(), asked);
-    const p = await call("consolidatePreview", mergeFee, true);   // a merge the user asked for (node.ts consolidatePreview)
+    const [p, away] = await Promise.all([call("consolidatePreview", mergeFee, true), awayNote(curAddr)]);   // a merge the user asked for (node.ts consolidatePreview)
+    // An account this wallet cannot spend: the line Send's Max shows, and Confirm stays down.
+    if (away) { note.textContent = away; return; } // MUTATE_MERGE_AWAY
     if (!p?.ok || p.coins < 2) { note.textContent = p?.ok ? "Nothing to merge: fewer than two spendable coins." : "Node unreachable: try again in a moment."; return; }
     $("cs-merge").textContent = String(p.merge) + (p.coins > p.merge ? ` of ${p.truncated ? "at least " : ""}${p.coins}` : "");
     $("cs-total").textContent = fmtBalance(p.total) + " CSD";

@@ -17,6 +17,7 @@ import { memoryStore } from "../src/core/storage.js";
 import { B, DEFAULT_RPC, BACKUP_RPC, RPC_PATH, routeOf } from "../src/core/sources.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("=== the history row of a send only the second host took ===");
 const RCPT = "0x" + "11".repeat(20);
@@ -49,7 +50,7 @@ globalThis.fetch = async (url, init) => {
 async function sendWith(p) {
   plan = p;
   const w = new Wallet(memoryStore());
-  await w.create("super-secret-pw");
+  await w.importKey(generate().privkey, "super-secret-pw");
   const t0 = Date.now();
   const r = await w.send(RCPT, 1e8, 1e6);
   return { r, ms: Date.now() - t0, w, row: async () => (await w.history())[0], rows: async () => (await w.history()).length };

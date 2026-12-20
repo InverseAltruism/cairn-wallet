@@ -10,6 +10,7 @@ import { sha256 } from "@noble/hashes/sha256"; // (force module init parity w/ b
 import { readFileSync } from "node:fs";
 import { scriptSource } from "../scripts/popup-ids.mjs";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 declare const process: { exit(code: number): void };
 declare const setTimeout: (f: () => void, ms: number) => void;
@@ -79,7 +80,7 @@ const spkHex = (a: any) => "0x" + (a as number[]).map((b) => b.toString(16).padS
 
 // popup-channel call (privileged, used only by the extension's own pages). The REAL popup/extension
 // pages share our runtime id and a chrome-extension://<our-id>/ sender.url. The approval window is
-// opened via chrome.windows.create({type:"popup"}) so it ALSO carries a sender.tab; the F12 gate must
+// opened via chrome.windows.importKey(generate().privkey, {type:"popup"}) so it ALSO carries a sender.tab; the F12 gate must
 // key on the extension ORIGIN, not on tab-absence (keying on tab broke the connect/approval flow).
 const popup = (method: string, ...args: any[]) => new Promise<any>((res) => listener({ kind: "popup", method, args }, { id: "cairnwallettestid", url: "chrome-extension://x/approve.html", tab: { id: 1 } }, res));
 // a forged popup message from a content script (web-page sender.url) or a wrong extension id; must be rejected
@@ -98,8 +99,8 @@ async function main() {
   await tick();
 
   console.log("=== set up an UNLOCKED wallet via the privileged popup channel ===");
-  const created = await popup("create", PW);
-  check("popup channel can create a wallet (extension UI is privileged)", created.ok === true && !!created.result.addr);
+  const created = await popup("import", generate().privkey, PW);
+  check("popup channel can make a wallet (extension UI is privileged)", created.ok === true && !!created.result.addr);
   const priv = (await popup("export", PW)).result.replace(/^0x/, "").toLowerCase();
   check("popup channel can export the key with the password (UI-only)", /^[0-9a-f]{64}$/.test(priv));
 

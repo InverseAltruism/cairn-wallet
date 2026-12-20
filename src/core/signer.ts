@@ -2,7 +2,8 @@
 // curve area, as csdtx.ts has always written it; from H an address bound to a key this wallet makes signs in the new form
 // (csd-slh), its key found for each signature (newkeys.ts) and dropped after it, and every area is checked before the
 // transaction leaves the wallet. Which key signs is the account's kind (accountkind.ts) and nothing else: an unbound
-// address keeps its curve key from H; an account with a new key only never signs the old form.
+// address keeps its curve key from H; an account with a new key only never signs the old form; a new-form address that
+// the network names no key for signs with its own key from H, and nothing below.
 import { hexToBytes } from "@noble/hashes/utils";
 import { addrFromPriv, buildScriptSig, signSighash, sighash as codecSighash, type Tx } from "./csdtx.js";
 import { parseSigArea, slhTxSigner, verifyTxDigest } from "../vendor/csd-slh.js";
@@ -66,6 +67,11 @@ export interface SpenderHost {
    *  for none. Asked for an account with its old key where one machine alone names another key or none, and where no
    *  answer names a key (accountkind.ts KindInput `mine`). */
   minedKey?(addr: string): string | null;
+  /** Whether the wallet holds `addr` as the own new-form address of a key of its own (walletkeys.ts isNewForm). */
+  newForm?(addr: string): boolean;
+  /** The commitment of the saved key whose own new-form address `addr` is (newkeys.ts NewKeyFinder.atOwnAddress); null
+   *  for none or while locked. Asked from H for an account the wallet holds so. */
+  atOwnAddress?(addr: string): Promise<string | null>;
 }
 
 export const KEY_NOT_FOUND: SignRefusal = { code: "KEY_NOT_FOUND", error: "this wallet could not find this address's new key; nothing was signed" };
@@ -77,6 +83,8 @@ export const NO_PHRASE: SignRefusal = { code: "KEY_NOT_FOUND", reason: "NO_PHRAS
 export const KEY_UNREAD: SignRefusal = { code: "VERIFY_UNAVAILABLE", reason: "KEY_STATE", error: "couldn't read which key the network holds for this account; nothing was signed, try again in a moment" };
 /** An account with a new key only whose address the network names no key for (accountkind.ts "unnamed"). */
 export const KEY_NOT_NAMED: SignRefusal = { code: "KEY_NOT_NAMED", error: "the network names no new key for this address, and this wallet cannot move its coins until it does; nothing was signed" };
+/** A new-form address (accountkind.ts "newForm") whose spend would go into a block below H, or with H not named. */
+export const KEY_TOO_EARLY: SignRefusal = { code: "KEY_TOO_EARLY", error: "this account's coins can move from the upgrade height on, and the next block is below it; nothing was signed" };
 export const LOCKED: SignRefusal = { code: "WALLET_LOCKED", error: "the wallet locked before this payment was signed; nothing was signed" };
 export const SIGN_FAILED: SignRefusal = { code: "SIGN_FAILED", error: "this payment could not be signed; nothing was sent" };
 
@@ -140,23 +148,27 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
       const asked = !record && !!host && newFormAt(at), bound = asked ? host.binding(addr) : "unknown";
       const named = typeof bound === "object" && bound !== null ? bound.commitment : null;
       const key = named !== null ? await host!.findKey(addr, named) : null;
+      // A new-form address the network names no key for is spent by its own key, found as a named one is.
+      const newForm = privkey === null && !!host?.newForm?.(addr), atOwn = asked && newForm && named === null ? await host.atOwnAddress?.(addr) ?? null : null;
+      const atOwnKey = atOwn !== null ? await host!.findKey(addr, atOwn) : null;
       // The search takes time: everything is asked again after it, whatever it gave.
-      if (key !== null && (now() === null || overtaken())) { zero(key); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
+      if ((key !== null || atOwnKey !== null) && (now() === null || overtaken())) { zero(key); zero(atOwnKey); return now() === null ? LOCKED : SIGN_FAILED; } // MUTATE_SIGN_AFTER_LOCK
       // A key state no read gave signs as unbound: a send never waits on /key, and for a bound address the node refuses
       // the curve key with nothing moved (test/sign-keystate.test.mjs (1), (3)).
+      const madeOf = (k: FoundKey | null) => (k === null || k === "stopped" ? undefined : typeof k === "string" ? false : "held" as const);
       const input: KindInput = {
-        old: privkey !== null, sources: key !== "none", record, net: asked ? netOfBinding(bound, host.noneBy?.(addr) ?? null) : NOT_ASKED,
-        makes: () => (key === null || key === "stopped" ? undefined : typeof key === "string" ? false : "held"),
+        old: privkey !== null, sources: key !== "none" && atOwnKey !== "none", record, net: asked ? netOfBinding(bound, host.noneBy?.(addr) ?? null) : NOT_ASKED,
+        makes: (c) => (atOwn !== null && c === atOwn ? madeOf(atOwnKey) : madeOf(key)), newForm, ...(atOwn !== null ? { mine: atOwn } : {}),
       };
       const first = kindOf(input);
-      let { signWith } = first, own: { commitment: string; key: FoundKey } | null = null;
+      let { signWith } = first, own: { commitment: string; key: FoundKey } | null = atOwn !== null && atOwnKey !== null ? { commitment: atOwn, key: atOwnKey } : null;
       // One machine alone names another key or none for an account with a new key only: the key the wallet holds as the
       // account's own signs where it makes it, and the node decides. With the old key here, or with no answer naming a
       // key, only a key whose record the wallet keeps proven mined.
       const unread = asked && input.net.key === "unread";
       const ownAsked = signWith.by === "none" && signWith.refusal !== "LOCKED" && first.backing === "one"; // MUTATE_NO_OWN_KEY
       const minedAsked = asked && (signWith.by === "old" ? first.backing === "one" || unread : signWith.by === "none" && signWith.refusal === "KEY_UNREAD" && unread); // MUTATE_NO_MINED_KEY
-      const mine = ownAsked && host?.ownKey ? await host.ownKey(addr) : minedAsked ? host?.minedKey?.(addr) ?? null : null;
+      const mine = own ? null : ownAsked && host?.ownKey ? await host.ownKey(addr) : minedAsked ? host?.minedKey?.(addr) ?? null : null;
       if (mine && mine !== named) {
         own = { commitment: mine, key: await host!.findKey(addr, mine) };
         if (now() === null || overtaken()) { zero(key); zero(own.key); return now() === null ? LOCKED : SIGN_FAILED; }
@@ -184,7 +196,7 @@ export function accountSpender(addr: string, now: () => { readonly privkey: stri
 }
 const NOT_ASKED: NetView = { key: "unread", why: "not-asked" };
 const zero = (k: FoundKey | null): void => { if (k !== null && typeof k !== "string") k.secretKey.fill(0); };
-const REFUSED: Record<Refusal, SignRefusal> = { KEY_UNREAD, KEY_NOT_NAMED, KEY_NOT_FOUND, NO_PHRASE, LOCKED, SIGN_FAILED };
+const REFUSED: Record<Refusal, SignRefusal> = { KEY_UNREAD, KEY_NOT_NAMED, KEY_NOT_FOUND, NO_PHRASE, LOCKED, SIGN_FAILED, EARLY: KEY_TOO_EARLY };
 
 /** Whether `areas` are what a new-form spend of `commitment` must carry over `digest`: input 0 in the new form, its key
  *  committing to `commitment` and its signature verifying, every later input in the same form. */

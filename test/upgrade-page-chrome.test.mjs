@@ -14,8 +14,8 @@
 //       that price is what the run pays.
 //   (7) phone width and desktop, light and dark: nothing wider than the page; no error.
 //   (8) the copy names the exact sum the run then pays, and each account left out by name with what to keep for it.
-//   (9) a wallet restored from 24 words of its own asks whose words they are; chosen as his, it shows them against the
-//       password, and asks for their copy.
+//   (9) a wallet made by Create: its own 24 words come at once, with no question; it shows them against the password,
+//       and asks for their copy; Main, a new-form address of them, is not offered.
 //   (10) the list's re-read leaves shown words and a half-typed password where they are, and reads the list again while
 //       neither is shown; leaving the page empties it; [Copy] puts the words in the clipboard and [I saved them] writes
 //       over them; a copy typed and left by a step change is gone; the page follows a change of the system's theme. A
@@ -141,10 +141,7 @@ try {
   }
   // (9)
   {
-    const { generateMnemonic } = await import("@scure/bip39"), { wordlist } = await import("@scure/bip39/wordlists/english"), own = generateMnemonic(wordlist, 256);
-    const b = await world(own), { page, ctx, errors } = await list(b.w); await on(page, "Choose your"); await act(page, "words"); await on(page, lineOf("CHOOSE_TITLE"));
-    check("(9) typed in at the restore: the page asks whose words they are first", (await text(page)).includes(lineOf("CHOOSE_MINE")) && (await text(page)).includes(lineOf("CHOOSE_NEW")));
-    await act(page, "mine"); await on(page, "Your 24 words");
+    const b = await upgradeWorld(null, { pw: PW, create: true }), own = b.words, { page, ctx, errors } = await list(b.w); await on(page, "Choose your"); await act(page, "words"); await on(page, "Your 24 words");
     const before = await text(page);
     check("(9) the wallet's own 24 words: said so, with who asks for words, none on the page before the password", before.includes(lineOf("OWN_LINE")) && before.includes(ENTRY.WHO_ASKS) && (await page.$$(".seed-word")).length === 0 && !own.split(" ").some((x) => new RegExp(`>${x}<`).test(before)));
     await act(page, "reveal-own"); await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
@@ -152,8 +149,8 @@ try {
     await shot(page, "10-own"); await act(page, "saved"); await on(page, "Enter your");
     const after = await page.evaluate(() => document.documentElement.outerHTML);
     check("(9) at [I saved them] they leave the page", !own.split(" ").some((x) => new RegExp(`>${x}<`).test(after)));
-    await page.fill("#u-copy", own); await act(page, "enter"); await on(page, "3 upgrades sent");
-    check(`(9) their copy upgrades with them (${b.sent().length}), no error (${errors})`, b.sent().length === 3 && errors.length === 0); await ctx.close();
+    await page.fill("#u-copy", own); await act(page, "enter"); await on(page, "2 upgrades sent");
+    check(`(9) their copy upgrades with them, Main not among them (${b.sent().length}), no error (${errors})`, b.sent().length === 2 && errors.length === 0); await ctx.close();
   }
   // (10)
   {

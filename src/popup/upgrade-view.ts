@@ -15,6 +15,8 @@ const icon = (id: string): string => `<svg class="i" aria-hidden="true"><use hre
 const button = (act: string, text: string, cls = "", off = false): string => `<button type="button" data-act="${act}" class="${cls}"${off ? " disabled" : ""}>${text}</button>`;
 const who = (r: { label: string; addr: string }, under = ""): string => `<span class="u-who"><b>${escapeHtml(r.label)}</b><small class="addr">${escapeHtml(short(r.addr))}</small>${under}</span>`;
 const tag = (text: string, cls = ""): string => `<span class="u-tag ${cls}">${cls === "ok" ? icon("check") : ""}${text}</span>`;
+/** The line that names the upgrade, above every step; the list of accounts carries it in its band. */
+const KICKER = `<p class="u-kicker">${icon("key-round")}${L("KICKER")}</p>`;
 /** The sentence on who asks for words, on every step that shows or takes them. */
 const whoAsks = (): string => `<p class="dim">${escapeHtml(entryLine("WHO_ASKS"))}</p>`;
 /** A message the page shows, in the user's words where it is the wallet's own short text: a wrong password. */
@@ -67,7 +69,9 @@ const accounts = (s: FlowState): string => {
     ? `<button type="button" class="u-row" role="checkbox" aria-checked="${s.ticked.has(r.addr)}" data-act="tick" data-addr="${escapeHtml(r.addr)}" style="--i:${i}"><span class="u-box">${icon("check")}</span>${who(r, r.why === "payment" ? `<em>${escapeHtml(whySentence(r, s.least))}</em>` : "")}</button>`
     : `<div class="u-row off" style="--i:${i}"><span class="u-box"></span>${who(r, r.why === "done" ? "" : `<em>${escapeHtml(whySentence(r, s.least))}</em>`)}${r.why === "done" ? tag(L("PQ"), "ok") : ""}</div>${r.why === "elsewhere" ? enterField(r) : ""}`; // MUTATE_NO_FIELD
   const sum = !chosen ? L("SUM_NONE") : chosen === 1 ? L("SUM_ONE", { fee }) : L("SUM_MANY", { fee, n: chosen, total: fmtCsd(s.fee * chosen) });
-  return `<h1>${L("ACCOUNTS_TITLE")}</h1>
+  // what the upgrade does for the user, what it costs and what to do next, before the list
+  return `<section class="u-hero">${KICKER}<p class="u-why">${L("INTRO_WHY")}</p>${ready ? `<p class="u-next">${L("INTRO_NEXT", { fee })}</p>` : ""}</section>
+    <h1>${L("ACCOUNTS_TITLE")}</h1>
     <p class="lead">${L("ACCOUNTS_LEAD")}</p>
     <p class="u-line">${L("ACCOUNTS_LINE")}</p>
     <div class="u-list">${s.rows.map(row).join("")}</div>
@@ -144,7 +148,7 @@ function stateTag(s: KindState): string {
     case "old": case "again": return tag(L("STATE_OLD"));
     case "unread": case "claimed": return tag(L("STATE_UNREAD"));
     case "elsewhere": case "other": return tag(L("STATE_AWAY"), "warn");
-    case "newOnly": case "unnamed": return "";
+    case "newOnly": case "newForm": case "unnamed": return "";
     default: return noSuchCase(s);
   }
 }
@@ -167,15 +171,6 @@ const opens = (s: FlowState): string => {
     ${whoAsks()}
     <div class="u-foot">${button("list", L("OPENS_COPY"))}${button("again", L("OPENS_MORE"))}</div>`;
 };
-/** Where the wallet's own 24 words were typed in at a restore: these, or new ones (design section 4, "Whose words"). */
-const choose = (): string => {
-  const choice = (act: string, title: UpgradeLine, sub: UpgradeLine): string => `<button type="button" class="u-row" data-act="${act}"><span class="u-who"><b>${L(title)}</b><small>${L(sub)}</small></span></button>`;
-  return `<h1>${L("CHOOSE_TITLE")}</h1>
-    <p class="lead">${L("CHOOSE_LEAD")}</p>
-    <div class="u-list">${choice("mine", "CHOOSE_MINE", "CHOOSE_MINE_SUB")}${choice("new-words", "CHOOSE_NEW", "CHOOSE_NEW_SUB")}</div>
-    ${whoAsks()}
-    <div class="u-foot">${button("back", L("BACK"))}</div>`;
-};
 /** The list as text, for the user's own notes: names, addresses and what opens them, no word and no key. */
 export function listText(o: NonNullable<FlowState["opens"]>): string {
   const what = (r: OpensRow): string => {
@@ -190,7 +185,8 @@ const STEPS: Record<FlowState["step"], (s: FlowState) => string> = {
   setup: () => `<h1>${L("NO_WALLET_TITLE")}</h1><p class="lead">${L("NO_WALLET")}</p>`,
   // What the unlock answered stands under the password, in the user's words.
   locked: (s) => `<h1>${L("UNLOCK_TITLE")}</h1><form data-act="unlock"><input id="u-pw" type="password" placeholder="${L("PASSWORD")}" autocomplete="current-password" aria-label="${L("PASSWORD")}"${s.error ? ` aria-invalid="true" aria-describedby="u-pw-err"` : ""} /><button class="primary"${s.busy ? " disabled" : ""}>${L("UNLOCK")}</button></form>${s.error ? `<p class="u-err" id="u-pw-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}`,
-  accounts, choose, words, enter, run, end, opens,
+  accounts, words, enter, run, end, opens,
 };
-/** The page for this state; a step's error above its heading, but for the unlock's, which stands under its field. */
-export const viewOf = (s: FlowState): string => `${s.error && s.step !== "locked" ? `<p class="u-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}${STEPS[s.step](s)}`;
+/** The page for this state, under the line that names the upgrade; a step's error above its heading, but for the unlock's,
+ *  which stands under its field. */
+export const viewOf = (s: FlowState): string => `${s.step === "accounts" ? "" : KICKER}${s.error && s.step !== "locked" ? `<p class="u-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}${STEPS[s.step](s)}`;

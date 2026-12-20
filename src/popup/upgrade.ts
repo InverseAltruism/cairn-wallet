@@ -70,8 +70,6 @@ root.addEventListener("click", (e) => {
   switch (b.dataset.act) {
     case "tick": flow.tick(b.dataset.addr ?? ""); break;
     case "again": void flow.again(); break;
-    case "mine": void flow.keepTyped(); break;
-    case "new-words": void flow.makeNew(); break;
     case "asked": void flow.withAsked(); break;
     case "words": void flow.toWords(); break;
     case "copy": if (s.words) void toClipboard(s.words, b); break;

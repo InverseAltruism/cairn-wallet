@@ -25,7 +25,7 @@ if (!browser) process.exit(0);
 const { check, done } = checker("Reveal key for an account whose new key the network does not name:");
 const H = 50_000, K = 40_000, PW = "pw-reveal-1", json = (b, s = 200) => new Response(JSON.stringify(b), { status: s });
 const P12 = "legal winner thank year wave sausage worth useful legal winner thank yellow", A = fromPriv("0x" + "42".repeat(32)).addr.toLowerCase();
-const line = keyLine(seedOfWords(P12, { addr: A, generation: 0 }), A), WORDS = generateMnemonic(wordlist, 256);
+const line = keyLine(seedOfWords(P12, { addr: A, generation: 0 }), A), WORDS = generateMnemonic(wordlist, 128);
 const { ask, wallet: w } = await realWorker();
 const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(`${m}: ${r?.error}`); return r.result; };
 const tip = H + 3;

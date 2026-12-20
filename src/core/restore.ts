@@ -1,5 +1,5 @@
-// Finding the accounts a set of words opens: those the words make by number (the old way), until 20 in a row were never
-// used, and those that were upgraded with them, in the network's whole list of key records. The list is read from both
+// Finding the accounts a set of words opens: those the words make by number (the old way, and for 24 words also their
+// new-form addresses, a new key from the start), until 20 in a row were never used, and those that were upgraded with them, in the network's whole list of key records. The list is read from both
 // of Cairn's machines without naming an address; a record of this wallet carries a marker in its fee (recordtag.ts), so
 // its own are tried first and found at once; every other record is tried behind them, from the place an earlier search
 // of these words reached. A record the words fit is then asked about by its address. What is found is proven by its key;
@@ -13,7 +13,9 @@ import { foregroundFetch } from "./netgate.js";
 import { deriveAccount, seedOf } from "./account.js";
 import { LIST_MARGIN, readRecordList, type ListedRecord } from "./keyrecordlist.js";
 import { readJson } from "./machines.js";
-import { commitmentOf, keyOfPhrase, KEY_GENERATIONS } from "./newkeys.js";
+import { commitmentOf, keyOfPhrase, newAccountOf, KEY_GENERATIONS } from "./newkeys.js";
+import { enoughWords } from "./words.js";
+import { digestOf } from "./walletkeys.js";
 import { carriesTag, tagKeyOf, tagOf } from "./recordtag.js";
 import { EXPLORER_PATH, type Host } from "./sources.js";
 import { epochOf, keyRecordExpiry } from "../vendor/cairnx-spv.js";
@@ -26,14 +28,18 @@ export const NUMBERS_MAX = 1_000;
 export const STALE_MS = 3 * 3_600_000;
 /** How long the search waits for the chain's height (a header sync) before it judges without it: "behind". */
 export const TIP_WAIT_MS = 60_000;
+/** How long the search gives lists still below the chain's height to catch up before it reads above their end once more:
+ *  an indexer follows its node by its poll (5 s on Cairn's first machine), so about two polls. */
+export const CATCH_UP_MS = 10_000;
 
 /** An account the words open: `index` the number its old key has under them, null when only its new key comes from them;
+ *  `newAddress`: the number of the words' new-form address it is (newkeys.ts newAccountOf), a new key from the start;
  *  `key`: the new key the network holds for it and the words make, null for an account that was not upgraded and for one
  *  whose key was not checked; `made`: for one not checked, the words' key a record of the list carries for it, kept as
  *  what makes that key (walletKeys `made`), which the signer takes against one machine's word (signer.ts ownKey);
  *  `proven`: the record of the words' key that the wallet's own headers prove (SearchIo.proven), kept as mined
  *  (upgrade.ts Upgrades.keepProven) so that the signer takes its key against one machine's word, old key or not. */
-export type Found = { addr: string; index: number | null; key: string | null; made?: string; proven?: { commitment: string; txid: string; height: number } };
+export type Found = { addr: string; index: number | null; key: string | null; newAddress?: number; made?: string; proven?: { commitment: string; txid: string; height: number } };
 /** Why a search is not complete: a machine did not answer, the two named a record differently, or one alone answered
  *  for an account the words fit ("servers"); a machine stands behind the chain or the chain was not seen to its end
  *  ("behind"); there is no list with a node on this computer as the server ("local"); it was stopped; it asked its most
@@ -58,6 +64,8 @@ export interface SearchIo {
   tip(): Promise<number | null>;
   /** How long the search waits for `tip`; TIP_WAIT_MS when absent. */
   tipWait?: number;
+  /** How long lists still below the chain's height are given to catch up; CATCH_UP_MS when absent. */
+  catchUpWait?: number;
   /** How long ago the newest verified header was made, by the computer's clock, in milliseconds; null: not known. */
   age?(): number | null;
   /** The key the network names for an address now, and whether two machines (or a node on this computer) name it. */
@@ -113,6 +121,23 @@ export async function wasUsed(address: string, net: ListNet, signal?: AbortSigna
 }
 
 const turn = () => new Promise<void>((r) => setTimeout(r, 0));
+/** The words' new-form addresses by number, by the words' digest, as searches made them for the worker's life: each costs
+ *  the making of a key (about 0.3 s), and the same words are searched again ([Look further], [Try again], a restore's
+ *  page). Addresses only, which the search asks the servers about anyway; at most MADE_KEPT sets of words. */
+const madeAddresses = new Map<string, Map<number, string>>();
+const MADE_KEPT = 4;
+function newFormAddress(digest: string, seed: Uint8Array, i: number): string {
+  let made = madeAddresses.get(digest);
+  if (!made) {
+    if (madeAddresses.size >= MADE_KEPT) madeAddresses.delete(madeAddresses.keys().next().value!);
+    madeAddresses.set(digest, (made = new Map()));
+  }
+  const had = made.get(i);
+  if (had !== undefined) return had; // MUTATE_MADE_CACHE
+  const addr = newAccountOf(seed, i).addr;
+  made.set(i, addr);
+  return addr;
+}
 /** Whether an address was ever paid or spent from, as the explorer's `/address/:a` counts it; null for no such body. */
 const usedOf = (addr: string) => (body: unknown): { used: boolean } | null => {
   const b = body as { address?: unknown; chain_stats?: { tx_count?: unknown } } | null, n = b?.chain_stats?.tx_count;
@@ -142,10 +167,16 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   let height: Promise<number | null> = Promise.resolve(null);
   // Two machines that stand still together look like an empty wallet: the chain's height says where it is. A list that
   // stands below it has not shown the blocks above its end, where a record mined a moment ago lies: they are read once
-  // more, and a list still below the height leaves the search open.
+  // more, and again after a bounded wait for an indexer a poll or two behind its node; a list still below the height
+  // leaves the search open.
   const done = async (): Promise<SearchResult> => {
     const at = (await height) ?? (await chain());
-    if (at !== null && io.hosts.length && ends.some((e) => e !== null && e < at)) await readAbove(at); // MUTATE_NO_TAIL
+    const below = (h: number | null): h is number => h !== null && io.hosts.length > 0 && ends.some((e) => e !== null && e < h);
+    if (below(at)) await readAbove(at); // MUTATE_NO_TAIL
+    if (below(at) && !io.signal.aborted) { // MUTATE_NO_CATCH_UP
+      await bounded(new Promise<never>(() => undefined), io.catchUpWait ?? CATCH_UP_MS, io.signal);
+      if (!io.signal.aborted) await readAbove(at);
+    }
     if (io.signal.aborted) return result();
     if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at) || (io.age?.() ?? 0) > STALE_MS)) worse("behind"); // MUTATE_STANDING_STILL
     // A record of these words that two machines name no key for can still enter a block until its latest expiry.
@@ -165,25 +196,41 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   if (ends.some((e) => e === null) || split) worse("servers"); // MUTATE_LIST_ENDS
   const listed = new Set(records.map((r) => r.addr));
 
-  // By number. One machine's "used" is enough; "never used" takes the word of both.
+  // By number: the accounts the words make with an old key, then, for 24 words, their new-form addresses (a new key from
+  // the start), each until GAP in a row were never used. One machine's "used" is enough; "never used" takes the word of both.
   const ask = async (addr: string): Promise<boolean> => {
     if (listed.has(addr)) return true;
     const used = await wasUsed(addr, io, io.signal);
     if (used === undefined) worse("servers");
     return used === true;
   };
-  let next = from, last = from - 1;
-  while (next - last <= GAP && next < from + NUMBERS_MAX) {
-    const batch = Array.from({ length: Math.min(GAP / 2, last + GAP + 1 - next, from + NUMBERS_MAX - next) }, (_, i) => next + i);
-    const addrs: string[] = [];
-    for (const i of batch) { addrs.push(deriveAccount(words, i).addr.toLowerCase()); await turn(); }
-    const used = await Promise.all(addrs.map(ask));
-    if (io.signal.aborted) return result();
-    for (const [j, i] of batch.entries()) if (used[j]) { last = i; await keep({ addr: addrs[j]!, index: i, key: null }); }
-    next += batch.length; reached = next;
-    io.progress?.({ step: "numbers", done: next - from, of: null, found: found.size });
+  /** The first number not asked, or null once stopped. `done`: numbers asked before, for the progress. */
+  const byNumber = async (addrOf: (i: number) => string, hit: (addr: string, i: number) => Found, done: number): Promise<number | null> => {
+    let next = from, last = from - 1;
+    while (next - last <= GAP && next < from + NUMBERS_MAX) {
+      const batch = Array.from({ length: Math.min(GAP / 2, last + GAP + 1 - next, from + NUMBERS_MAX - next) }, (_, i) => next + i);
+      const addrs: string[] = [];
+      for (const i of batch) { addrs.push(addrOf(i)); await turn(); }
+      const used = await Promise.all(addrs.map(ask));
+      if (io.signal.aborted) return null;
+      for (const [j, i] of batch.entries()) if (used[j]) { last = i; await keep(hit(addrs[j]!, i)); }
+      next += batch.length;
+      io.progress?.({ step: "numbers", done: done + next - from, of: null, found: found.size });
+    }
+    if (next - last <= GAP) worse("numbers"); // MUTATE_NUMBERS_SILENT
+    return next;
+  };
+  const oldNext = await byNumber((i) => deriveAccount(words, i).addr.toLowerCase(), (addr, i) => ({ addr, index: i, key: null }), 0);
+  if (oldNext === null) return result();
+  reached = oldNext;
+  if (enoughWords(words)) { // MUTATE_NO_NEW_FORM_SEARCH
+    const seed = seedOf(words), digest = digestOf(words);
+    let newNext: number | null;
+    try { newNext = await byNumber((i) => newFormAddress(digest, seed, i), (addr, i) => ({ addr, index: null, key: null, newAddress: i }), oldNext - from); }
+    finally { seed.fill(0); }
+    if (newNext === null) return result();
+    reached = Math.min(oldNext, newNext);
   }
-  if (next - last <= GAP) worse("numbers"); // MUTATE_NUMBERS_SILENT
 
   // By the list: the records whose fee carries the words' marker for their address, then every other one above the place.
   const seed = seedOf(words), tagKey = tagKeyOf(seed); seed.fill(0);

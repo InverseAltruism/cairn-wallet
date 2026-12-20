@@ -44,7 +44,7 @@ import { UpgradeSeen, UPGRADE_SEEN_KEY } from "./upgradeseen.js";
 import { tagKeyOf, tagOf, taggedFee } from "./recordtag.js";
 import { originOf } from "./words.js";
 import { seedOf } from "./account.js";
-import { searchDone, type Origin } from "./walletkeys.js";
+import { isNewForm, searchDone, type Origin } from "./walletkeys.js";
 
 /** chrome.storage.session key of the rules read's gate (Wallet.syncSpv): `ran` in this unlock, `at` its last start. */
 const RULES_READ_KEY = "rulesRead";
@@ -124,7 +124,7 @@ type Shown = Click & { at: number };
 const shownOf = (x: unknown): Shown | null => {
   const c = x as Partial<Shown> | null, whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
   if (!c || typeof c !== "object" || typeof c.digest !== "string" || !whole(c.fee) || !whole(c.total) || !whole(c.at) || !Array.isArray(c.addrs) || !c.addrs.every((a) => typeof a === "string")) return null;
-  return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at, ...(c.mine === true ? { mine: true as const } : {}) };
+  return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at };
 };
 
 /** What a list of coins holds, in base units. */
@@ -233,7 +233,13 @@ export class Wallet {
       noneBy: (a) => { const at = rpc(); return this.keyStates.noneBy(a, this.forkRules.view(at).k, at); },
       ownKey: async (a) => this.upgrades.recordOf(a)?.commitment ?? this.lastFound(a) ?? this.newKeys.lastSaved(a),
       minedKey: (a) => { const r = this.upgrades.recordOf(a); return r?.mined !== undefined ? r.commitment : null; },
+      newForm: (a) => this.newFormHeld(a), atOwnAddress: (a) => this.newKeys.atOwnAddress(a),
     };
+  }
+  /** Whether the wallet holds `addr` as the own new-form address of a key of its own (walletkeys.ts isNewForm). */
+  private newFormHeld(addr: string): boolean {
+    const keys = this.vault.keys;
+    return keys !== null && isNewForm(keys, addr);
   }
   /** The key this wallet last found to be the account's, by commitment (walletKeys `made`); null for none. */
   private lastFound(addr: string): string | null {
@@ -315,7 +321,7 @@ export class Wallet {
       heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, settled: () => this.forkRulesRun, stop: () => this.syncStop.signal,
       keyState: (a, fresh) => this.keyStateOf(a, fresh), holds: (a, commitment) => this.newKeys.holds(a, commitment), provenRecord: (txid, height, a, own) => this.provenRecord(txid, height, a, own),
       held: (a) => this.heldOf(a),
-      words: (digest, a, mine) => this.vault.wordsForRecord(digest, a, mine), digest: () => this.vault.digest, record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
+      words: (digest, a) => this.vault.wordsForRecord(digest, a), digest: () => this.vault.digest, record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
     });
     this.hist = new TxHistory(store, { keyOf: (k) => this.countingKey(k), unlocked: () => !!this.vault.accts, wiped: () => this.vault.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.content = new ContentQueue(store, { rpc: () => this.rpc, api: () => this.api, hist: () => this.hist });
@@ -616,7 +622,8 @@ export class Wallet {
    *  `now`: the new key as a line, when the network names it and this wallet makes it (`inUse`), when this wallet's own
    *  record names it and the network names none yet (`waiting`), or, with the key not read now (`unread`) or the network
    *  naming none for an account with a new key only (`unnamed`), the one this wallet last found to be the account's.
-   *  `elsewhere`: the network names a key this wallet does not make. `saved`: every other new key entered for the account.
+   *  `elsewhere`: the network names a key this wallet does not make. An account at its key's own new-form address shows
+   *  that key as in use. `saved`: every other new key entered for the account.
    *  `claimed`: the account's kind as the list reads it (upgradeState) is "claimed", one machine alone naming another key. */
   async showKeys(password: string, addr: string): Promise<{ old: string | null; now: string | null; saved: string[]; state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed"; claimed: boolean }> {
     await this.vault.checkPassword(password);
@@ -624,17 +631,21 @@ export class Wallet {
     if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
     const named = this.keyBinding(a.addr, this.rpc), own = this.upgrades.recordOf(a.addr), bound = typeof named === "object" && named !== null ? named.commitment : null;
     const lineOf = (c: string | null | undefined) => (c ? this.newKeys.lineOf(a.addr, c) : Promise.resolve(null));
-    const last = this.lastFound(a.addr);
-    const [boundLine, sentLine, lastLine] = await Promise.all([lineOf(bound), lineOf(own?.commitment), lineOf(last)]);
+    const last = this.lastFound(a.addr), newForm = a.privkey === null && this.newFormHeld(a.addr), atOwn = newForm ? await this.newKeys.atOwnAddress(a.addr) : null;
+    const [boundLine, sentLine, lastLine, ownLine] = await Promise.all([lineOf(bound), lineOf(own?.commitment), lineOf(last), lineOf(atOwn)]);
+    // The key of a record kept confirmed, as the signer is given it (SpenderHost.minedKey): where it signs, it is shown in
+    // use; so is the key of a new-form address (SpenderHost.atOwnAddress).
+    const mine = atOwn ?? (own?.mined !== undefined ? own.commitment : undefined); // MUTATE_SHOWKEYS_NO_MINE
     const { kind, signWith } = kindOf({
-      old: a.privkey !== null, sources: true, net: this.keptNet(a.addr), own: own && { ...own, expired: false },
-      makes: (c) => (c === bound ? (boundLine ? "held" : false) : undefined),
+      old: a.privkey !== null, sources: true, net: this.keptNet(a.addr), own: own && { ...own, expired: false }, ...(mine ? { mine } : {}), newForm,
+      makes: (c) => (c === bound ? (boundLine ? "held" : false) : c === atOwn ? (ownLine ? "held" : false) : c === mine ? (sentLine ? "held" : false) : undefined),
     });
     const shown = (state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed", now: string | null) => ({ state, now });
     const waitingOr = (state: "old" | "unread") => (sentLine ? shown("waiting", sentLine) : shown(state, state === "unread" ? lastLine : null));
     let s: { state: "old" | "inUse" | "waiting" | "unread" | "elsewhere" | "unnamed"; now: string | null };
     switch (kind.state) {
-      case "confirmed": case "upgrading": case "newOnly": s = signWith.by === "new" ? shown("inUse", boundLine) : waitingOr("unread"); break;
+      case "confirmed": case "upgrading": case "newOnly": s = signWith.by === "new" ? shown("inUse", signWith.commitment === bound ? boundLine : sentLine) : waitingOr("unread"); break;
+      case "newForm": s = shown("inUse", ownLine); break;
       case "again": s = waitingOr("old"); break;
       case "unread": case "claimed": s = waitingOr("unread"); break;
       case "elsewhere": s = shown("elsewhere", null); break;
@@ -653,8 +664,6 @@ export class Wallet {
 
   // ── the upgrade of accounts (upgrade.ts), and its words (vault.ts) ──
   upgradeWords() { return this.vault.upgradeWords(); }
-  /** New words for the upgrade on request, also while the wallet has 24 (upgradewords.ts newUpgradeWords). */
-  newUpgradeWords() { return this.vault.newUpgradeWords(); }
   checkWords(digest: string, typed: string) { return this.vault.checkWords(digest, typed); }
   /** Whether one machine alone names a key of `addr` that this wallet does not make (the kind "claimed", as the list
    *  reads it): the soft line under the balance and in Reveal key. Not known counts as no. */
@@ -668,11 +677,11 @@ export class Wallet {
     if (!a) throw new Error("no such account");
     return this.upgrades.state(a.addr, fresh);
   }
-  /** What the wallet holds of an account for its kind: its old key, and anything a new key is made from; null while
-   *  locked or for an address that is not the wallet's. */
-  private heldOf(addr: string): { old: boolean; sources: boolean } | null {
+  /** What the wallet holds of an account for its kind: its old key, anything a new key is made from, and whether the
+   *  address is its key's own new-form address; null while locked or for an address that is not the wallet's. */
+  private heldOf(addr: string): { old: boolean; sources: boolean; newForm: boolean } | null {
     const a = this.vault.accts?.find((x) => x.addr.toLowerCase() === addr.toLowerCase()), have = this.vault.heldFor(addr);
-    return a && have ? { old: a.privkey !== null, sources: have.phrases.length > 0 || have.secrets.length > 0 } : null;
+    return a && have ? { old: a.privkey !== null, sources: have.phrases.length > 0 || have.secrets.length > 0, newForm: a.privkey === null && this.newFormHeld(addr) } : null;
   }
   /** Every account for the upgrade's page (upgradelist.ts), its key and its coins read now, a few accounts at a time, and
    *  for one that could be upgraded whether a payment of its own may still wait (history.ts paymentWaiting); `least`:
@@ -702,7 +711,7 @@ export class Wallet {
     return keys && full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null;
   }
   /** What the main screen and Settings offer, with no request of its own: `open`, the upgrade can be made now (the row in
-   *  Settings); `payable`, lower-cased, the accounts that could pay for their record when last seen (upgradeseen.ts), as
+   *  Settings), which needs an account with an old key: one at its key's own new-form address is never offered it; `payable`, lower-cased, the accounts that could pay for their record when last seen (upgradeseen.ts), as
    *  the page's list says it (upgradelist.ts rowOf), but for one with a record of this wallet whose kind by the last read
    *  is not "again" (under way or confirmed). The open account is seen now, from its coins as the last balance read gave
    *  them and its key as the last read left it. Nothing is read before the upgrade is open. `records`: an account has a
@@ -712,7 +721,7 @@ export class Wallet {
     const accts = this.vault.accounts(), addrs = accts.map((a) => a.addr);
     const k = this.forkRules.view(this.rpc).k;
     const records = accts.some((a) => a.holds.old === null || this.upgrades.commitmentOf(a.addr) !== null || this.keyRecords.verdict(a.addr, k)?.own === true); // MUTATE_RECORDS_OWN_ONLY
-    if (!(await this.upgrades.open())) return { offer: false, open: false, payable: [], records }; // MUTATE_OFFER_EARLY
+    if (!accts.some((a) => a.holds.old !== null) || !(await this.upgrades.open())) return { offer: false, open: false, payable: [], records }; // MUTATE_OFFER_EARLY MUTATE_OFFER_NEW_FORM
     const seen = this.coinsSeen, a = seen && accts.find((x) => x.addr.toLowerCase() === seen.addr && x.addr.toLowerCase() === this.addr().toLowerCase());
     if (seen && a && a.holds.old !== null) {
       const can = rowOf(a, await this.upgrades.state(a.addr), { free: seen.free, waiting: 0 }, upgradeLeast()).why === null;
@@ -730,9 +739,9 @@ export class Wallet {
   /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum, as the
    *  page shows it before the click; `click` names that sum, the click's words, price and accounts kept in the worker
    *  for the run (upgradeAccount). */
-  async upgradeFees(digest: string, addrs: string[], fee: number = UPGRADE_FEE, mine?: unknown): Promise<{ each: { addr: string; fee: number }[]; total: number; click: string }> {
+  async upgradeFees(digest: string, addrs: string[], fee: number = UPGRADE_FEE): Promise<{ each: { addr: string; fee: number }[]; total: number; click: string }> {
     const sum = this.feesOf(String(digest), addrs, fee), click = bytesToHex(randomBytes(16));
-    const shown: Shown = { digest: String(digest), fee: askedFee(fee), addrs: sum.each.map((x) => String(x.addr).toLowerCase()), total: sum.total, at: Date.now(), ...(mine === true ? { mine: true as const } : {}) };
+    const shown: Shown = { digest: String(digest), fee: askedFee(fee), addrs: sum.each.map((x) => String(x.addr).toLowerCase()), total: sum.total, at: Date.now() };
     await this.inClickTurn(async () => {
       const kept = Object.entries(await this.readClicks()).sort(([, a], [, b]) => b.at - a.at).slice(0, CLICKS_KEPT - 1);
       await this.writeClicks(Object.fromEntries([...kept, [click, shown]]));
@@ -773,7 +782,9 @@ export class Wallet {
     const at = { tip: this.spvBuilt()?.heldTip?.() ?? null, h: this.forkRules.view(this.rpc).h };
     const rows = await Promise.all(this.vault.accounts().map(async (a) => {
       const s = await this.upgradeState(a.addr), named = this.keyBinding(a.addr, this.rpc), c = named !== null && named !== "unknown" ? named.commitment : this.upgrades.commitmentOf(a.addr), full = accts.find((x) => x.addr === a.addr);
-      return opensOf(a, s, full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null, c ? await this.newKeys.makerOf(a.addr, c) : null, at);
+      // A new-form address is opened by the words whose number it is, else by its own private key.
+      const source = keys.accounts[a.addr.toLowerCase()]?.source, maker = s.state === "newForm" ? (typeof source === "object" ? { phrase: source.phrase } : "key" as const) : c ? await this.newKeys.makerOf(a.addr, c) : null;
+      return opensOf(a, s, full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null, maker, at);
     }));
     return { rows, words: wordsKnown(keys, this.vault.digest) };
   }
@@ -807,7 +818,7 @@ export class Wallet {
       if (!shown?.addrs.includes(addr)) return null;
       const no = await this.upgrades.clickRefusal(addr, shown, sum);
       if (no) { const { [name]: _was, ...rest } = await this.readClicks(); await this.writeClicks(rest); return no; } // MUTATE_CLICK_FORGOTTEN
-      return { digest: shown.digest, fee: shown.fee, ...(shown.mine ? { mine: true as const } : {}) };
+      return { digest: shown.digest, fee: shown.fee };
     });
   }
   private inClickTurn<T>(run: () => Promise<T>): Promise<T> {
@@ -1045,6 +1056,8 @@ export class Wallet {
   consolidatePreview(fee = 1_000_000, forMerge = false) { return node.consolidatePreview(this.rpc, this.addr(), fee, forMerge, node.spendAtOf(this.rpc, this.spendHeight)); }
   // The send sheet's Max: the most one send with `fee` accepts now, from the engine's own selection (node.maxSendable).
   maxSendable(fee: number) { return node.maxSendable(this.rpc, this.addr(), Number(fee), node.spendAtOf(this.rpc, this.spendHeight)); }
+  // The send sheet's Review: the least one payment may hold now (node.paymentFloor), at the height a send reads.
+  paymentFloor() { return node.paymentFloor(node.spendAtOf(this.rpc, this.spendHeight)); }
 
   // `via`: the balance answer that carried `utxos` came from the second host (node.ts balance); any other value is ignored.
   // `host`: the host that answered it (node.ts balance, through the popup); only `clearsMarks: true` is the main host,
@@ -1297,7 +1310,7 @@ export class Wallet {
       switch (kind.state) {
         case "elsewhere": accounts.push({ addr: a.addr, label: a.label }); break;
         case "unnamed": unnamed.push(a.addr); break;
-        case "old": case "again": case "upgrading": case "newOnly": case "confirmed": case "other": case "claimed": case "unread": break;
+        case "old": case "again": case "upgrading": case "newOnly": case "newForm": case "confirmed": case "other": case "claimed": case "unread": break;
         default: noSuchCase(kind);
       }
     }
@@ -1310,7 +1323,7 @@ export class Wallet {
   private keptKind(a: PubAcct, k: number | null): AccountKind {
     const v = this.keyRecords.verdict(a.addr, k);
     const net: NetView = v ? { key: { commitment: v.commitment, txid: null, height: null }, by: v.backed ? "two" : "one" } : this.keptNet(a.addr);
-    return kindOf({ old: a.holds.old !== null, sources: true, net, makes: (c) => (v && c === v.commitment ? (v.own ? "held" : false) : undefined) }).kind;
+    return kindOf({ old: a.holds.old !== null, sources: true, net, newForm: a.holds.old === null && this.newFormHeld(a.addr), makes: (c) => (v && c === v.commitment ? (v.own ? "held" : false) : undefined) }).kind;
   }
   /** The reads of whether the words' first account was used (vault.ts listedOf), one after another; a test waits for them. */
   firstUsedRun: Promise<void> = Promise.resolve();

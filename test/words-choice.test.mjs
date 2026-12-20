@@ -1,22 +1,26 @@
-// Whose words an upgrade takes (src/core/words.ts wordsToChoose, setsOf; upgradewords.ts upgradeWords, newUpgradeWords),
-// and the design's bait (test 12): 24 words that somebody else holds never become the words of the user's new keys by
-// themselves.
-//   (1) the answer: a wallet whose own 24 words were typed in at a restore, or that keeps no entry for them (0.3.7), is
-//       asked to choose; one that made its 24 words here, one of 12 words and one without words are not.
-//   (2) new words on request in a wallet that has 24: made and stored before they are given out, the same again until
-//       entered, never the wallet's own; their copy entered, they are the wallet's, the typed ones are old, every
-//       account stays with its key and its origin, the next account is theirs. The sets of 24 the user then keeps.
-//   (3) the bait, (a), through the real worker (background.ts): restored from 24 words with an account upgraded with
-//       them (the restore's search marks them checked), an own private key imported: the upgrade's answer asks to choose;
-//       a click on those words without the user's choice sends nothing; "make new words" makes others, and the record of
-//       the own account is made from those and sent. Honest: restored from his own 24 words, the user's choice of them
-//       on the click sends the record made from them.
+// Whose words an upgrade takes, one rule (src/core/words.ts ownWordsUpgrade, setsOf; upgradewords.ts upgradeWords,
+// wordsForRecord): the wallet's own 24 words only where it made them itself, else 24 new ones, made and checked as any new
+// words, with no question. The design's bait (test 12): 24 words that somebody else may hold never become the words of the
+// user's new keys.
+//   (1) the answer: a wallet whose own 24 words were typed in at a restore, or that keeps no entry for them (0.3.7), gets
+//       24 new words, and the line that two sets are kept; one that made its 24 words here gets its own; one of 12 words
+//       and one without words get new ones. No answer carries a choice.
+//   (2) the new words of a wallet of 24 typed words: made and stored before they are given out, the same again until
+//       entered, after a restart too, never the typed ones; their copy entered, they are the wallet's, the typed ones are
+//       old, every account stays with its key and its origin, the next upgrade takes them, and the next account is their
+//       new-form address number 0.
+//   (3) the bait, through the real worker (background.ts): restored from 24 words with an account upgraded with them (the
+//       restore's search marks them checked), an own private key imported: the upgrade's words are new ones, the typed
+//       ones are not offered; a click on the typed words sends nothing (UPGRADE_WORDS); the record of the own account is
+//       made from the new words and sent. The same for 24 typed words whose copy the user entered: they key nothing.
+//       Honest: a wallet made by Create, an own private key imported: its own words key the record, which is sent.
 //   (4) the bait, (b), through the real worker: a wallet without words, 24 words entered with an upgraded account: the
 //       words stay unchecked and are not the wallet's, a new account is random, the upgrade makes new words and says
 //       that two sets are kept.
-// Mutations (each red): MUTATE_NO_CHOICE (no choice) -> 1, 3; MUTATE_TYPED_TAKEN -> 3; MUTATE_FRESH_OWN (the own phrase taken as unfinished
-// words) -> 2; addFound marking entered words checked (foundaccounts.ts `own &&` taken out) -> 4; entered words kept as
-// made here (foundaccounts.ts addWords `made: true`) -> 4; the worker's newUpgradeWords entry answering upgradeWords -> 3.
+// Mutations (each red): MUTATE_TYPED_UPGRADE (words.ts: any 24 words of the wallet key the upgrade) -> 1, 3;
+// MUTATE_TYPED_TAKEN (upgradewords.ts: the disk's typed words taken for a record) -> 3; MUTATE_FRESH_OWN (the own
+// phrase taken as unfinished words) -> 2; addFound marking entered words checked (foundaccounts.ts `own &&` taken out)
+// -> 4; entered words kept as made here (foundaccounts.ts addWords `made: true`) -> 4.
 // Run: npx tsx test/words-choice.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -28,7 +32,7 @@ import { memoryStore } from "../src/core/storage.ts";
 import { AccountVault } from "../src/core/vault.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
 import { deriveAccount, fromPriv, isValidMnemonic, seedOf } from "../src/core/account.ts";
-import { commitmentOf, keyOfPhrase } from "../src/core/newkeys.ts";
+import { commitmentOf, keyOfPhrase, newAccountOf } from "../src/core/newkeys.ts";
 import { tagKeyOf, tagOf, taggedFee } from "../src/core/recordtag.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { A1, A2 } from "../src/core/sources.ts";
@@ -48,32 +52,31 @@ const keysOf = (v) => v.accts.map((a) => `${a.addr} ${a.privkey}`).sort().join()
 // (1)
 {
   const typed = vaultOn(); await typed.restore(P24, PW); const t = await typed.upgradeWords();
-  check(`(1) restored from 24 typed words: their own, and the choice (${JSON.stringify({ ...t, digest: undefined })})`, t.own && !t.made && t.choose && t.sets === 1 && t.words === null && t.digest === digestOf(P24));
-  await typed.change((now) => { const { [digestOf(P24)]: _gone, ...phrases } = now.keys.phrases; return { next: { keys: { ...now.keys, phrases } }, out: undefined }; });
-  const kept = await typed.upgradeWords();
-  check("(1) no entry for its 24 words, as a wallet of 0.3.7 keeps them: the choice too", kept.own && kept.choose && kept.digest === digestOf(P24));
+  check(`(1) restored from 24 typed words: 24 new ones, two sets kept, no choice (${JSON.stringify({ ...t, digest: undefined, words: t.words?.split(" ").length })})`, !t.own && t.made && t.sets === 2 && t.words?.split(" ").length === 24 && t.words !== P24 && t.digest !== digestOf(P24) && !("choose" in t));
+  const gone = vaultOn(); await gone.restore(P24, PW);
+  await gone.change((now) => { const { [digestOf(P24)]: _gone, ...phrases } = now.keys.phrases; return { next: { keys: { ...now.keys, phrases } }, out: undefined }; });
+  const kept = await gone.upgradeWords();
+  check("(1) no entry for its 24 words, as a wallet of 0.3.7 keeps them: new ones too", !kept.own && kept.made && kept.words !== P24 && kept.digest !== digestOf(P24));
   const made = vaultOn(); await made.create(PW); const m = await made.upgradeWords();
-  check("(1) honest: a wallet that made its 24 words here is not asked", m.own && m.made && !m.choose && m.sets === 1);
+  check("(1) honest: a wallet that made its 24 words here: its own", m.own && m.made && m.sets === 1 && m.words === null && m.digest === made.digest);
   const twelve = vaultOn(); await twelve.restore(P12, PW); const w = await twelve.upgradeWords();
   const bare = vaultOn(); await bare.importKey(OWN, PW); const b = await bare.upgradeWords();
-  check("(1) honest: a wallet of 12 words and one of a private key get new words and no choice", !w.own && !w.choose && w.sets === 1 && w.words.split(" ").length === 24 && !b.own && !b.choose && b.sets === 1);
+  check("(1) a wallet of 12 words and one of a private key: new words", !w.own && w.sets === 1 && w.words.split(" ").length === 24 && !b.own && b.sets === 1);
 }
 
 // (2)
 {
   const local = memoryStore(), strict = memoryStore(), v = vaultOn(local, strict); await v.restore(P24, PW); await v.importAccount(OWN, "Own");
   const before = keysOf(v), open = v.addr();
-  const n = await v.newUpgradeWords(), again = vaultOn(local, strict); await again.unlock(PW);
-  check(`(2) new words on request: 24 others, not yet the wallet's (${n.sets} sets then)`, isValidMnemonic(n.words) && n.words.split(" ").length === 24 && n.words !== P24 && !n.own && n.made && !n.checked && !n.choose && n.sets === 2 && v.mnemonic === P24);
-  check("(2) stored in both copies before they were given out: the same again, after a restart too", again.keys.phrases[n.digest]?.words === n.words && (await again.newUpgradeWords()).words === n.words && (await v.newUpgradeWords()).words === n.words);
-  check("(2) until their copy is entered the wallet's own answer stays the choice", (await v.upgradeWords()).choose === true);
+  const n = await v.upgradeWords(), again = vaultOn(local, strict); await again.unlock(PW);
+  check(`(2) the new words: 24 others, not yet the wallet's (${n.sets} sets then)`, isValidMnemonic(n.words) && n.words.split(" ").length === 24 && n.words !== P24 && !n.own && n.made && !n.checked && n.sets === 2 && v.mnemonic === P24);
+  check("(2) stored in both copies before they were given out: the same again, after a restart too", again.keys.phrases[n.digest]?.words === n.words && (await again.upgradeWords()).words === n.words && (await v.upgradeWords()).words === n.words);
   const yes = await v.checkWords(n.digest, n.words), after = await v.upgradeWords();
-  check(`(2) entered: the wallet's words; the typed ones old; every account there with its key, the same one open`, yes.ok && v.mnemonic === n.words && v.keys.phrases[digestOf(P24)].mark === "old" && keysOf(v) === before && v.addr() === open && v.accts.every((a) => a.imported));
+  check(`(2) entered: the wallet's words; the typed ones old; every account there with its key (an old one as a private key, the typed words' number 0 with its new key), the same one open`, yes.ok && v.mnemonic === n.words && v.keys.phrases[digestOf(P24)].mark === "old" && keysOf(v) === before && v.addr() === open && v.accts.every((a) => a.imported || (a.privkey === null && v.keys.secrets[a.addr]?.length === 1)));
   check("(2) ... the typed words' account keeps its origin, the own key its own", v.keys.origin[deriveAccount(P24, 0).addr.toLowerCase()]?.phrase === digestOf(P24) && v.keys.origin[fromPriv(OWN).addr.toLowerCase()] === "own");
-  check("(2) ... the next upgrade takes them, asks nothing, and counts two sets", after.own && after.made && after.checked && !after.choose && after.sets === 2 && after.digest === n.digest);
-  check("(2) ... the next account is their first", (await v.addAccount("Next")).addr === deriveAccount(n.words, 0).addr);
-  const own = vaultOn(), { mnemonic } = await own.create(PW), o = await own.newUpgradeWords();
-  check("(2) a wallet that made its 24 words, asking for new ones: never its own", o.words !== mnemonic && o.digest !== digestOf(mnemonic) && o.made && !o.own);
+  check("(2) ... the next upgrade takes them and counts two sets", after.own && after.made && after.checked && after.sets === 2 && after.digest === n.digest);
+  const seed = seedOf(n.words), first = newAccountOf(seed, 0).addr; seed.fill(0);
+  check("(2) ... the next account is their new-form address number 0", (await v.addAccount("Next")).addr === first);
   const two = vaultOn(); await two.restore(P12, PW); await two.addWords(P24); const t2 = await two.upgradeWords();
   check(`(2) a wallet of 12 words with 24 entered: new words, and two sets kept (${t2.sets})`, !t2.own && t2.words !== P24 && t2.sets === 2);
 }
@@ -114,25 +117,32 @@ try {
     const s = network();
     await fresh(() => via("restore", BAIT, PW)); bw.findAccounts(); await bw.searches.settled();
     await via("importAccount", OWN, "Mine");
+    check(`(3) setup: the restore found the account upgraded with the words, and marked them checked (${bw.accounts().length} accounts)`, bw.accounts().some((a) => a.addr.toLowerCase() === bait) && bw.vault.keys.phrases[digestOf(BAIT)]?.mark === "checked");
     const w = await via("upgradeWords");
-    check(`(3) setup: the restore found the account upgraded with the words, and marked them checked (${bw.accounts().length} accounts)`, bw.accounts().some((a) => a.addr.toLowerCase() === bait) && w.checked === true);
-    check(`(3) the upgrade's answer: the typed words, and the choice (${w.choose})`, w.own && !w.made && w.choose === true && w.words === null && w.digest === digestOf(BAIT));
-    const bare = await via("upgradeAccount", own, (await via("upgradeFees", w.digest, [own], UPGRADE_FEE)).click);
-    check(`(3) a click on the typed words without the user's choice: refused, nothing sent (${bare.code})`, bare.ok === false && bare.code === "UPGRADE_WORDS" && s.submits.length === 0 && bw.upgrades.recordOf(own) === null);
-    const n = await via("newUpgradeWords");
-    check("(3) make new words: others, not the typed ones", n.words === FIXED_WORDS && n.words !== BAIT && !n.own);
-    await via("checkWords", n.digest, n.words);
+    check(`(3) the upgrade's words: new ones, not the typed ones, no choice (${w.own}, ${w.words === FIXED_WORDS})`, !w.own && w.made && w.words === FIXED_WORDS && w.digest !== digestOf(BAIT) && !("choose" in w));
+    const bare = await via("upgradeAccount", own, (await via("upgradeFees", digestOf(BAIT), [own], UPGRADE_FEE)).click);
+    check(`(3) a click on the typed words: refused, nothing sent (${bare.code})`, bare.ok === false && bare.code === "UPGRADE_WORDS" && s.submits.length === 0 && bw.upgrades.recordOf(own) === null);
+    await via("checkWords", w.digest, w.words);
     const answer = await via("upgradeWords"), click = (await via("upgradeFees", answer.digest, [own], UPGRADE_FEE)).click, r = await via("upgradeAccount", own, click);
     const made = bw.upgrades.recordOf(own)?.commitment;
     check(`(3) the own account's record is made from the new words and sent (${r.code ?? "sent"}, ${new Set(s.submits).size})`, r.ok === true && new Set(s.submits).size === 1 && answer.digest === digestOf(FIXED_WORDS) && made === make(FIXED_WORDS, own).commitment && made !== make(BAIT, own).commitment);
   }
-  // (3), honest
+  // (3), 24 typed words whose copy was entered
   {
     const s = network();
     await fresh(() => via("restore", P24, PW)); await via("importAccount", OWN, "Mine");
-    const w = await via("upgradeWords"); await via("checkWords", w.digest, P24);
-    const r = await via("upgradeAccount", own, (await via("upgradeFees", w.digest, [own], UPGRADE_FEE, true)).click), made = bw.upgrades.recordOf(own)?.commitment;
-    check(`(3) honest: his own typed words, chosen on the click: the record made from them is sent (${r.code ?? "sent"})`, w.choose && r.ok === true && new Set(s.submits).size === 1 && made === make(P24, own).commitment);
+    const typed = await via("checkWords", digestOf(P24), P24), w = await via("upgradeWords");
+    const r = await via("upgradeAccount", own, (await via("upgradeFees", digestOf(P24), [own], UPGRADE_FEE)).click);
+    check(`(3) 24 typed words, their copy entered (${typed.ok}): the upgrade gives new ones (${w.words === FIXED_WORDS}), a click on the typed ones sends nothing (${r.code})`, typed.ok && !w.own && w.words === FIXED_WORDS && r.ok === false && r.code === "UPGRADE_WORDS" && s.submits.length === 0);
+  }
+  // (3), honest
+  {
+    const s = network();
+    let words = "";
+    await fresh(async () => { words = (await via("create", PW)).mnemonic; }); await via("importAccount", OWN, "Mine");
+    const w = await via("upgradeWords"); await via("checkWords", w.digest, words);
+    const r = await via("upgradeAccount", own, (await via("upgradeFees", w.digest, [own], UPGRADE_FEE)).click), made = bw.upgrades.recordOf(own)?.commitment;
+    check(`(3) honest: a wallet made by Create keys the record of an imported key with its own words, sent (${r.code ?? "sent"})`, w.own && w.digest === digestOf(words) && r.ok === true && new Set(s.submits).size === 1 && made === make(words, own).commitment);
   }
   // (4)
   {

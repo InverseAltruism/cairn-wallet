@@ -3,8 +3,8 @@
 // them, not from new words. Through the real worker, a fresh one per stage, the forced store the fake IndexedDB of
 // helpers/fakeidb.mjs, carried from the first stage to the second; chrome.storage.local empty in the second (lost whole).
 //   (1) Create, a second account; then the vault lost: `earlierWallet` sees the copy, `restoreEarlier` gives back the
-//       wallet's own words (its recovery phrase again) and its first account, listed and open. Its second account is
-//       not in the copy: the search of the words finds it (restore.ts), as after a restore.
+//       wallet's own words (its recovery phrase again) and both its accounts, new-form addresses of the words whose
+//       secrets the copy holds, the first open; the words' first account with an old key stays off the list.
 //   (2) honest: a wallet of 12 words that took 24 new ones over: the checked 24 words come back, with the account of
 //       the 12, as before.
 // Stand-ins: the network (every request answered 503); the forced store's list of its names, which this tree's
@@ -19,7 +19,8 @@ import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
 import { caseArgs, inChild, thisCase, result, workerOn } from "./helpers/workercase.mjs";
 import { fakeIdbFactory } from "./helpers/fakeidb.mjs";
-import { deriveAccount } from "../src/core/account.ts";
+import { deriveAccount, seedOf } from "../src/core/account.ts";
+import { newAccountOf } from "../src/core/newkeys.ts";
 import { KeyCopies } from "../src/core/keycopies.ts";
 import { strictStore } from "../src/core/strictstore.ts";
 
@@ -63,8 +64,9 @@ const stages = (kind) => { const f = join(dir, `${kind}.json`); return [inChild(
 const [made, back] = stages("created");
 check(`(1) Create's wallet, its vault gone: the copy is seen (${back.seen ?? back.failed}), its own words come back (${back.phrase === made.words}; brought: ${back.broughtWords === made.words})`,
   back.seen === true && back.broughtWords === made.words && back.phrase === made.words);
-check(`(1) its first account with them, listed and open (${back.open?.slice(0, 8)}); the second is left to the search (${!back.listed?.includes(made.second)})`,
-  back.open === made.first && back.listed?.includes(made.first) && made.first === deriveAccount(made.words, 0).addr.toLowerCase());
+const newForm = (i) => { const seed = seedOf(made.words ?? ""); try { return newAccountOf(seed, i).addr; } finally { seed.fill(0); } };
+check(`(1) both its accounts with them, the first open (${back.open?.slice(0, 8)}; ${back.listed?.length} listed), the words' first old account off the list`,
+  back.open === made.first && back.listed?.length === 2 && back.listed.includes(made.first) && back.listed.includes(made.second) && made.first === newForm(0) && made.second === newForm(1) && !back.listed.includes(deriveAccount(made.words, 0).addr.toLowerCase()));
 const [up, upBack] = stages("upgraded");
 check(`(2) honest: the 24 words checked over 12 come back as before (${upBack.phrase === up.words}), the account of the 12 with them (${upBack.listed?.includes(up.first)})`,
   upBack.seen === true && upBack.broughtWords === up.words && upBack.phrase === up.words && upBack.listed?.includes(up.first));

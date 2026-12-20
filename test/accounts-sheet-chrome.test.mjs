@@ -1,6 +1,6 @@
 // The Accounts sheet, Reveal key and the main screen's lines for accounts, in Chrome, every click answered by the real
 // worker (background.ts, helpers/bgworker.mjs) as in the packed extension, over both servers served in this process.
-// A wallet of 24 words of its own, the network past H:
+// A wallet of 12 words (one of 0.3.7, whose accounts have old keys by number), the network past H:
 //   (1) an old account reads "Not upgraded" in the list; honest: below H it reads nothing.
 //   (2) import under Accounts takes every form of a private key through the one field (Wallet.enter): a 64-character
 //       key with its label, and a new key as 96 characters, @, the address; honest: a cut key adds nothing; the field
@@ -79,7 +79,7 @@ globalThis.fetch = async (url, init) => {
   if (u.pathname.includes("/utxos/")) return json({ confirmed_balance: 0, utxos: (st.coins[a] ?? []).map((c) => c.coin) });
   return stub(Object.values(st.coins).flat(), { get height() { return st.tip; } }).fetch(url, init);
 };
-/** A new wallet on the worker: of 24 words of its own (`words`), or of one private key (`priv`). */
+/** A new wallet on the worker: of words (`words`), or of one private key (`priv`). */
 async function wallet({ words, priv, listDown = false }) {
   await via("reset");
   Object.assign(st, { tip: H + 3, key: {}, a1: {}, coins: {}, used: new Set(), listDown, keyAt: {} });
@@ -103,7 +103,7 @@ try {
     await p.waitForSelector("#reveal-out:not([hidden])", { timeout: 10_000 });
     return p.evaluate(() => ({ text: document.getElementById("reveal-out").innerText, secrets: [...document.querySelectorAll("#reveal-out .secret")].map((x) => x.textContent), copies: [...document.querySelectorAll("#reveal-panel button")].filter((b) => b.getClientRects().length && b.textContent.trim() === "Copy").length, note: document.getElementById("reveal-note").hidden ? "" : document.getElementById("reveal-note").textContent }));
   };
-  const words = generateMnemonic(wordlist, 256);
+  const words = generateMnemonic(wordlist, 128);
 
   // (1)
   let me = await wallet({ words });
@@ -199,9 +199,9 @@ try {
   // (7) and (8): the wallet's own record of the open account, sent through the worker
   me = third; await via("switchAccount", me);
   st.coins[me] = [mkCoin(3e8, 1, {}, me)];
-  const { digest } = await via("upgradeWords"); await via("checkWords", digest, words);
-  // The words were typed in at a restore: the click carries the choice to keep them (S1-C, UPGRADE_WORDS otherwise).
-  const click = (await via("upgradeFees", digest, [me], undefined, true)).click, sent = await via("upgradeAccount", me, click);
+  // A wallet of 12 words upgrades onto 24 new ones, entered again in full.
+  const { digest, words: fresh } = await via("upgradeWords"); await via("checkWords", digest, fresh);
+  const click = (await via("upgradeFees", digest, [me])).click, sent = await via("upgradeAccount", me, click);
   check(`(7) setup: the record of the open account sent (${sent.ok ? "sent" : sent.code})`, sent.ok === true);
   st.a1[me] = OTHER;
   p = await open(); await p.waitForSelector("#key-claimed:not([hidden])", { timeout: 15_000 }).catch(() => undefined);
@@ -211,7 +211,7 @@ try {
   p = await open(); await p.waitForTimeout(1_500);
   k = await reveal(p);
   check("(7) honest: with no other key named, the record is on its way", k.text.includes(lineOf("KEY_NEW_WAITING")) && !k.text.includes(lineOf("KEY_NEW_DISPUTED")));
-  st.key[me] = commitmentOf(keyOfPhrase(words, me, 0).publicKey); st.keyAt = { [me]: H + 3 }; st.tip = H + 12;
+  st.key[me] = commitmentOf(keyOfPhrase(fresh, me, 0).publicKey); st.keyAt = { [me]: H + 3 }; st.tip = H + 12;
   p = await open(); await p.waitForSelector("#avatar.pq", { timeout: 20_000 }).catch(() => undefined); await accounts(p);
   await marked(p, me, lineOf("STATE_CONFIRMED"));
   check("(8) confirmed 10 deep: the line to keep the old words stands", (await p.textContent(`[data-mark-line="${me}"]`)).trim() === lineOf("MARK_UPGRADING_LINE"));

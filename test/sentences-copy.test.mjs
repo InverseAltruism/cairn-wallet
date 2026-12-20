@@ -2,9 +2,10 @@
 // path's codes and refusal reasons. A wording change edits one entry; this file holds it to the rule.
 // RED-FIRST: an entry over 160 characters, with three sentences, a forbidden word, an em dash, an unfilled part or a
 // tone outside the three levels fails (1); a submit code or RefusalReason without a key fails (2); a send's refusal
-// without a line fails (4); a signer refusal without its own line fails (8); a first-run line against the rule fails (11).
+// without a line fails (4); a signer refusal without its own line fails (8); a first-run line against the rule fails (11);
+// an approval window line against the rule fails (12).
 // Run: node --import tsx test/sentences-copy.test.mjs   (offline)
-import { SENTENCES, UPGRADE, ENTRY, ONBOARD, lineOf, entryLine, onboardLine, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
+import { SENTENCES, UPGRADE, ENTRY, ONBOARD, APPROVE, lineOf, entryLine, onboardLine, approveLine, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { KEY_NOT_FOUND, KEY_NOT_NAMED, KEY_UNREAD, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
 import { checker } from "./helpers/check.mjs";
@@ -124,7 +125,7 @@ for (const k of Object.keys(UPGRADE)) {
   }
   check(`(9) ${k}: ${UPGRADE[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
 }
-check("(9) the design's sentences as it words them (section 4, 5, 7); \"Nobody from Cairn will ever ask\" is gone for ENTRY.WHO_ASKS", !Object.values(UPGRADE).some((t) => /nobody from cairn/i.test(t)) && UPGRADE.CHOOSE_MINE === "Continue with my words" && UPGRADE.CHOOSE_MINE_SUB === "Only you have ever seen them." && UPGRADE.CHOOSE_NEW === "Make new words" && UPGRADE.CHOOSE_NEW_SUB === "Someone gave them to you, or someone else has seen them." && UPGRADE.OWN_LINE === "These are already your wallet's words."
+check("(9) the design's sentences as it words them (section 4, 5, 7); \"Nobody from Cairn will ever ask\" is gone for ENTRY.WHO_ASKS", !Object.values(UPGRADE).some((t) => /nobody from cairn/i.test(t)) && !Object.keys(UPGRADE).some((k) => k.startsWith("CHOOSE_")) && UPGRADE.OWN_LINE === "These are already your wallet's words."
   && UPGRADE.ACCOUNTS_UNTICK === "Does a program or another wallet also use one of these keys? Untick that account first." && UPGRADE.UPGRADING_REMOVE === "This account is being upgraded. Wait until it says Confirmed."
   && UPGRADE.KEY_COPY_ALL === "Copy everything, also the part after the @." && UPGRADE.ENTER_LEAD.startsWith("Open the place where you saved them and paste them from there.")
   && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."
@@ -149,4 +150,25 @@ for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", ad
   check(`(${n}) ${k}: ${table[k].length} characters${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
 }
 check("(10) who asks for words, in place of \"Nobody from Cairn will ever ask\": the wallet alone, on a page it opened", ENTRY.WHO_ASKS === "Only this wallet asks for these words, on a page you opened from its button in the browser's toolbar. No website, e-mail or caller ever needs them.");
+// (12) The approval window's lead sentences and its Details button (APPROVE, clearsign.ts sayOf), filled with short
+// parts and with the longest each part takes: a 253-character host, a 40-character label, a 32-character name, a
+// 12-character ticker, a u64 amount.
+const APPROVE_PARTS = [{ site: "dapp.example", account: "Main", amount: "1.5 CSD", to: "0x313131…3131", n: 3, name: "alice.csd", ticker: "CAIRN", give: "quay.csd", want: "5 CSD", score: 80 },
+  { site: "w".repeat(253), account: "a".repeat(40), amount: "184,467,440,737.09551615 CSD", to: "0x313131…3131", n: 500, name: "w".repeat(32) + ".csd", ticker: "CXWWWWWWWWWW", give: "CXWWWWWWWWWW tokens", want: "184,467,440,737.09551615 CSD", score: 4_294_967_295 }];
+// a host past 59 characters takes the sign-in line past 160; the user must see which site, so it is shown whole (as [X19])
+const WHOLE_HOST = new Set(["CONNECT", "SIGN_IN", "SIGN_IN_ANY"]);
+for (const k of Object.keys(APPROVE)) {
+  const bad = [];
+  for (const [i, v] of APPROVE_PARTS.entries()) {
+    const t = approveLine(k, v);
+    if (t.length > 160 && !(i === 1 && WHOLE_HOST.has(k))) bad.push(`${t.length} characters`);
+    if (sentences(t) > 2) bad.push(`${sentences(t)} sentences`);
+    if (FORBIDDEN.test(t)) bad.push(`word "${t.match(FORBIDDEN)[0]}"`);
+    if (/\u2014/.test(t)) bad.push("em dash");
+    if (/[{}?]/.test(t)) bad.push("an unfilled part");
+    if (/\bfail(ed)?\b/i.test(t)) bad.push("says failed");
+  }
+  check(`(12) ${k}: "${approveLine(k, APPROVE_PARTS[0])}"${bad.length ? ": " + [...new Set(bad)].join(", ") : ""}`, bad.length === 0);
+}
+check("(12) a part the caller does not give reads ?, so an unfilled sentence is visible", approveLine("SEND", { amount: "1 CSD" }) === "Send 1 CSD to ?.");
 done("sentences-copy");

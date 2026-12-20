@@ -45,9 +45,9 @@ export function goneStep(row: { goneTip?: number; gone?: boolean }, verdict: "sp
   return false;
 }
 
-/** The history marker for a row: null once included or for a row whose submit was answered. */
+/** The history marker for a row: null once included, and for a row whose submit was answered until it has the notice. */
 export function inclusionMark(row: { maybe?: unknown; stuck?: unknown; gone?: unknown }): "sent" | "stuck" | "gone" | null {
   if (row.gone) return "gone";
-  if (!row.maybe) return null;
+  if (!row.maybe) return row.stuck ? "stuck" : null; // MUTATE_ANSWERED_NOTICE
   return row.stuck ? "stuck" : "sent";
 }

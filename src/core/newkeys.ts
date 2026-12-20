@@ -5,7 +5,7 @@
 // by name (`missed`). Used by the signer and by the line about accounts upgraded elsewhere.
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
-import { deriveKey, signingSeed, slhKeygen, KIND_ADDRESS, SLH_SEED_BYTES, type SlhKeyPair } from "../vendor/csd-slh.js";
+import { deriveKey, deriveSecret, signingSeed, slhKeygen, KIND_ADDRESS, KIND_NEW_ADDRESS, SLH_SEED_BYTES, type SlhKeyPair } from "../vendor/csd-slh.js";
 import { keyCommitment } from "../vendor/cairnx-spv.js";
 import { seedOf } from "./account.js";
 import { digestOf, type MadeFrom } from "./walletkeys.js";
@@ -21,6 +21,17 @@ export const commitmentOf = (pub: Uint8Array): string => keyCommitment(`0x${byte
  *  `hash160_new` makes it (its spec, "Keys and addresses"); from H the key spends from it with no key record
  *  (test/newaddress.test.mjs pins it to the node's own tool). */
 export const newAddressOf = (pub: Uint8Array): string => hash160(concatBytes(Uint8Array.of(1), pub));
+
+/** The new-form address of number `index` of a seed (csd-slh KIND_NEW_ADDRESS), and the 32-byte secret its key is made
+ *  from, as hex: what the wallet keeps for an account its words make with a new key from the start. `seed64`: the BIP-39
+ *  seed of the words, which the caller zeroes. */
+export function newAccountOf(seed64: Uint8Array, index: number): { addr: string; secret: string } {
+  const bytes = deriveSecret(seed64, { kind: KIND_NEW_ADDRESS, index }), secret = bytesToHex(bytes);
+  bytes.fill(0);
+  const key = keyOfSecret(secret);
+  key.secretKey.fill(0);
+  return { addr: newAddressOf(key.publicKey), secret };
+}
 
 /** What a saved private key is called in `ofSecret`: its sha256. */
 const nameOf = (saved: string): string => bytesToHex(sha256(utf8ToBytes(saved)));
@@ -49,6 +60,8 @@ export class NewKeyFinder {
   private readonly misses = new Set<string>();
   // The fingerprint a private key gave, by the key's sha256: the key itself is not kept here past a lock.
   private readonly ofSecret = new Map<string, string>();
+  // The key's own new-form address, by the same name.
+  private readonly ownOf = new Map<string, string>();
   // What made a fingerprint, as `made`; a fact, so it is kept for good.
   private readonly madeBy = new Map<string, MadeFrom>();
   // The search `holds` runs for an address and fingerprint, shared by the callers that ask while it runs.
@@ -81,7 +94,7 @@ export class NewKeyFinder {
       if (i > 0) await new Promise((r) => setTimeout(r, 0));
       if (signal?.aborted || !this.held(a)) return "stopped"; // MUTATE_FIND_STOPS
       const key = t.make(), is = commitmentOf(key.publicKey);
-      if (t.secret) this.ofSecret.set(nameOf(t.secret), is); // MUTATE_SECRET_KEPT
+      if (t.secret) this.know(t.secret, key); // MUTATE_SECRET_KEPT
       if (is !== want) { key.secretKey.fill(0); continue; }
       if (t.from) { this.madeBy.set(want, t.from); if (!known) this.found(want, t.from); }
       return key;
@@ -97,16 +110,35 @@ export class NewKeyFinder {
     const saved = have.secrets.find((x) => this.ofSecret.get(nameOf(x)) === want);
     return saved ? { saved } : null;
   }
+  /** Keeps what a saved key gives: its fingerprint and its own new-form address. */
+  private know(secret: string, key: SlhKeyPair): string {
+    const name = nameOf(secret), is = commitmentOf(key.publicKey);
+    this.ofSecret.set(name, is); this.ownOf.set(name, newAddressOf(key.publicKey));
+    return is;
+  }
+  /** The fingerprint of `secret`, made once per worker. */
+  private fingerprintOf(secret: string): string {
+    const known = this.ofSecret.get(nameOf(secret));
+    if (known && this.ownOf.has(nameOf(secret))) return known;
+    const key = keyOfSecret(secret);
+    try { return this.know(secret, key); } finally { key.secretKey.fill(0); }
+  }
   /** The fingerprint of the private key last saved for `addr`, null for none or while locked. */
   lastSaved(addr: string): string | null {
     const secret = this.held(addr.toLowerCase())?.secrets.at(-1);
-    if (secret === undefined) return null;
-    const name = nameOf(secret), known = this.ofSecret.get(name);
-    if (known) return known;
-    const key = keyOfSecret(secret), is = commitmentOf(key.publicKey);
-    key.secretKey.fill(0);
-    this.ofSecret.set(name, is);
-    return is;
+    return secret === undefined ? null : this.fingerprintOf(secret);
+  }
+  /** The fingerprint of the saved key whose own new-form address `addr` is (newAddressOf), which spends it from H with no
+   *  key record; null for none or while locked. The newest saved key first, each in a turn of its own. */
+  async atOwnAddress(addr: string): Promise<string | null> {
+    const a = addr.toLowerCase(), secrets = [...(this.held(a)?.secrets ?? [])].reverse();
+    for (const [i, secret] of secrets.entries()) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 0));
+      if (!this.held(a)) return null;
+      const is = this.fingerprintOf(secret);
+      if (this.ownOf.get(nameOf(secret)) === a) return is; // MUTATE_OWN_ADDRESS
+    }
+    return null;
   }
   /** The private key with this fingerprint as it is shown (keyforms.ts keyLine), null when the wallet does not make it or
    *  is locked. For the screen that asked for the password, and for nothing else. */

@@ -25,6 +25,7 @@ export function rowOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, coins:
   const row = (why: WhyNot | null): UpgradeRow => ({ addr: a.addr, label: a.label, why, has: coins?.free ?? null, state: s.state, keep });
   switch (s.state) {
     case "newOnly": case "elsewhere": case "other": case "unnamed": return row(s.state);
+    case "newForm": return row("newOnly"); // MUTATE_NEW_FORM_ROW
     case "confirmed": return row("done");
     case "upgrading": return row("waiting");
     case "unread": return row(s.why === "headers" || s.why === "rules" ? "early" : "unread");
@@ -56,7 +57,7 @@ export function opensOf(a: Pick<PubAcct, "addr" | "label">, s: AccountKind, orig
   let opens: Opens;
   switch (s.state) {
     case "elsewhere": opens = { by: "nothing" }; break;
-    case "confirmed": case "upgrading": case "newOnly": case "unnamed": opens = byMaker(); break;
+    case "confirmed": case "upgrading": case "newOnly": case "newForm": case "unnamed": opens = byMaker(); break;
     case "old": case "again": case "other": case "claimed": case "unread": opens = origin === null ? byMaker() : old; break; // MUTATE_OPENS_NO_OLD
     default: return noSuchCase(s);
   }
@@ -74,8 +75,8 @@ export function wordsKnown(keys: WalletKeys, ownDigest: string | null): KnownWor
 
 /** What the account list shows of an account: `word`, its upgrade under way or confirmed, or "old" for an account that
  *  is not upgraded once the network's switch is on (the next block at H or above, by the wallet's own headers), and
- *  `pq`, the ring round its picture and "Post-quantum", for a confirmed upgrade alone: the network's bound key at depth,
- *  proven by the wallet's own headers (accountkind.ts). A key this wallet holds is the address's only once the network
+ *  `pq`, the ring round its picture and "Post-quantum", for a confirmed upgrade (the network's bound key at depth,
+ *  proven by the wallet's own headers, accountkind.ts) and for an account at its key's own new-form address. A key this wallet holds is the address's only once the network
  *  names it there, so a waiting record, a key the list names but not yet confirmed, and an account with a new key only
  *  that the network names no key for get no ring. `keep`: the account's upgrade is under way or lies less than
  *  OLD_WORDS_DEPTH deep, so its old words or old private key are still needed; `depth`, how deep its record lies by the
@@ -93,6 +94,8 @@ export function markOf(addr: string, s: AccountKind, at?: { tip: number | null; 
       return { addr, word: "confirmed", pq: true, keep: depth !== null && depth >= OLD_WORDS_DEPTH ? null : { depth } }; // MUTATE_RING_NOT_CONFIRMED MUTATE_KEEP_DEPTH
     }
     case "old": case "again": return { addr, word: at && at.h !== null && at.tip !== null && at.tip + 1 >= at.h ? "old" : null, pq: false, keep: null }; // MUTATE_OLD_WORD
+    // A new key from the start: the ring and "Post-quantum", no word and nothing old to keep.
+    case "newForm": return { addr, word: null, pq: true, keep: null }; // MUTATE_NEW_FORM_RING
     case "newOnly": case "other": case "elsewhere": case "claimed": case "unnamed": case "unread": return { addr, word: null, pq: false, keep: null };
     default: return noSuchCase(s);
   }

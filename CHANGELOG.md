@@ -2,12 +2,40 @@
 
 ## 0.4.1 (unreleased)
 
+- A payment the servers accepted and later dropped no longer stays a plain "Sent" in Activity: ten blocks after its
+  send, not mined, it shows "still not included after 10 blocks; check the explorer before sending again", as a payment
+  whose send was unclear does. It is a notice: nothing is sent again, and its coins stay spendable. A payment mined in
+  that time shows nothing, and its change in the balance's coin list settles it without a further read.
+- From the upgrade, Send refuses at Review an amount under the network's output floor (0.0001 CSD, csd-codec
+  `MIN_OUTPUT_VALUE`), with "A payment must be at least 0.0001 CSD. Enter a larger amount."; it used to pass Review and
+  fail at Confirm with the general line. Below the upgrade, and when the height cannot be read, Review asks nothing of
+  the amount; an amount exactly at the floor reaches Review.
+- Merge coins on an account upgraded somewhere else says what Send's Max says ("... was upgraded somewhere else. This
+  wallet can't spend it.") when its sheet opens, and keeps Confirm down; it used to offer Confirm and then say "This
+  wallet could not find this address's new key". An account whose new key the network does not name gets Max's line
+  for it the same way.
+- The approval window leads with one plain sentence of what the site asks ("Send 1.5 CSD to 0x313131…3131.", "Sign in
+  to cairn-substrate.com as Main.", "Renew quay.csd."), built from the fields the wallet signs; the amount, the fee and
+  the total follow, then the warnings. The request's kind as the protocol names it, and its ids, hashes, domains and
+  epochs, are behind a Details button, closed on every request; a warning is never behind it.
+- "Create" makes a post-quantum wallet: its first account, and every "New account", is a new-form address of its 24
+  words, whose own new key moves its coins from the upgrade height on with no key record, so it is never offered an
+  upgrade and wears the ring and "Post-quantum". The backup screen shows that account's new private key (`96@address`),
+  and Reveal key shows it in use. Below the upgrade height nothing is signed for such an account (`KEY_TOO_EARLY`). A
+  restore of 24 words makes the same wallet and looks for these accounts by number too, beside the old ones, with the
+  same 20 unused in a row and [Look further]; "New account" in a wallet of 24 words goes on with them. A private key entered at its own new-form address is
+  kept as such and moves its coins. After a rollback, 0.3.7 opens such a wallet on the words' first account with an old
+  key, which it shows empty; the new-form accounts and their coins are back when the wallet rolls forward.
+- An upgrade uses the wallet's own 24 words only where the wallet made them; anywhere else (12 words, 24 typed in at a
+  restore or kept by 0.3.7, no words) it makes 24 new words, shown and entered again in full, with no question. Words
+  typed in never key a record (`UPGRADE_WORDS`).
+
 - A restore opens a page that looks for the accounts of the words, says what it found, offers [Try again] when it
   could not check everything, and names what words cannot find, with a field for older words or a private key; the
   wallet then opens on a used account. The first run takes a private key in any form the wallet shows (64 characters,
   96 with or without `@address`) and asks for the address when it cannot tell, making nothing until then. A browser
   that still holds the new keys of an earlier wallet says so on the setup screen, and that wallet's password brings it
-  back, with the accounts it cannot bring back named. The backup after "Create" says how long its private key works,
+  back, with the accounts it cannot bring back named. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another
@@ -66,9 +94,6 @@
   imported ones among them, in the network's public list. It says when it could not check everything, and goes on later.
 - The private key of an upgraded account is shown, and entered, as one line: the key, `@`, the address, which the node's own
   program takes too. A key that was cut short, or that is not the account's, is pointed out before it is added.
-- Where the wallet's 24 words were typed in at a restore, the upgrade's answer says that the user chooses between those
-  words and new ones, and the wallet makes new words on request also while it has 24: shown, entered again in full,
-  then its own, the typed ones kept as old. Core only: the screen that asks comes later.
 - What the wallet knows about new keys is kept sealed in two places, one of them written through to the disk at once, so a
   power cut takes none of it. Accounts are switched, renamed, shown and removed by their address.
 - The signer signs a transaction whose locktime is not 0 only when it is exactly the wallet's own key record, and a key
@@ -85,17 +110,13 @@
   "not checked" until two machines agree. A wallet restored from its 24 words shows "Confirmed" and the ring on each
   account whose upgrade it saw confirmed, also before that account's key is read again, and the page of what opens what
   says the words open it. Reveal key shows a new private key that was entered for an account while the network names
-  none, and Copy never copies an empty text. A private key entered with its own new-form
-  address is kept and said to be one this version cannot send from. A search by the network's list counts an account
+  none, and Copy never copies an empty text. A search by the network's list counts an account
   found only when the network names that key for it now.
 - One server naming another key of this wallet in the transaction of the wallet's own record confirms nothing.
 - One server's word that another key holds an address shows its soft line only where the wallet's own headers reach the
   block that server names and show the record there; a block above them reads "not checked", with no line.
 - One server alone saying that no key holds an address does not make the upgrade send a record again over a
   confirmation the wallet kept: the account stays "Confirmed". Two servers saying so do.
-- The upgrade's page asks, where the wallet's 24 words were typed in at a restore, whose words they are before any are
-  made: "Continue with my words" or "Make new words", and with new words says how many sets of words the user then
-  keeps. A record from typed-in words is made only on a click that carries that choice (`UPGRADE_WORDS` otherwise).
 - On the upgrade's page an account whose payment may still wait is a warning row the user may tick; the row of an
   account upgraded elsewhere has the field for its words or private key; a wrong password is said in plain words under
   the field; a run stopped part way no longer says that nothing was sent. Every screen that shows or takes words says
@@ -161,10 +182,12 @@
   two servers; one server's "none" reads "Could not check this address now", and two servers naming no key for a
   found record keep the search open while the record can still be mined.
 - The search for accounts is complete only once both lists reach the chain's height: lists below it are read once more
-  above their end, and a record mined there is found.
+  above their end, and a record mined there is found. Lists still below it are given 10 seconds (two polls of an
+  indexer) and read once more before the search says "Could not check everything".
 - An upgraded account whose record the wallet keeps confirmed, or whose record a restore's search proved in the wallet's
   own headers, signs with its new key against one server's other key or "no key" and when no server answers for its
-  key, with its old key here or not; two servers agreeing still decide.
+  key, with its old key here or not; two servers agreeing still decide. Reveal key then says its new key is in use, as
+  the account list says "Confirmed", not that the upgrade is on its way.
 - One machine alone, at whatever tip, no longer stops the payments of an upgraded account: a key two machines named
   stays the one the signer takes while reads that are not backed say otherwise, and the network decides. Where no two
   machines ever named it (an account found or entered while one machine said otherwise, a confirmation kept), an account

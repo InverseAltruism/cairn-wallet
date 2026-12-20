@@ -24,6 +24,7 @@ import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { checker } from "./helpers/check.mjs";
 import { Wallet } from "../src/core/wallet.ts";
 import { mkCoin, txReply } from "./_coin.ts";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("=== the account order and the user's server ===");
 const realNow = Date.now.bind(Date);
@@ -150,7 +151,7 @@ setUserHost(null);
     const coin = mkCoin(5e8);
     coins = [coin];
     const w = new Wallet(memoryStore());
-    await w.create("account-order-pw");
+    await w.importKey(generate().privkey, "account-order-pw");
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (url, init) => {
       const u = String(url);

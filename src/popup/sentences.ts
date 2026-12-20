@@ -44,6 +44,8 @@ export const SENTENCES = {
   S5: { text: "A coin merge of {amount} is still confirming. Try again once it is.", tone: "grey", details: "Added to INSUFFICIENT or TOO_MANY_INPUTS while a consolidation is pending." },
   S8: { text: "This amount needs more coins than one payment can use, so nothing was sent. Send less, or merge coins first.", tone: "red", details: "TOO_MANY_INPUTS: more than the 512-input per-transaction limit." },
   S12: { text: "The fee is above what the wallet allows ({cap} here). Nothing was sent.", tone: "red", details: "FEE_CAP: fee above max(1 CSD, 10% of the inputs)." },
+  // A send's amount under the output floor, at Review (popup-send.ts). A draft for the owner.
+  S13: { text: "A payment must be at least {least}. Enter a larger amount.", tone: "red", details: "BAD_OUTPUTS: from the upgrade the network refuses a payment under {least}." },
   A3: { text: "{name} has expired, so nothing was sent. Send to the owner's 0x address, or ask them to renew it.", tone: "red", details: "The SPV check proves the lease lapsed." },
   A4: { text: "{name} may have expired; the wallet could not check. If it has, this address belongs to its last owner.", tone: "amber", details: "Served lapsed flag; the SPV check did not settle the lapse." },
   A9: { text: "Not verified. Check the address yourself.", tone: "amber", details: "The address came from the name service and could not be verified against the chain right now." },
@@ -106,7 +108,10 @@ export const SENTENCES = {
   SIGN_KEY_STATE: { text: "Could not read this account's new key from the network, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: this account has a new key only, and no server said which key the network holds for it now." },
   // An account with a new key only whose address the network names no key for (core/signer.ts KEY_NOT_NAMED,
   // accountkind.ts "unnamed"). A draft for the owner.
-  SIGN_KEY_NOT_NAMED: { text: "The network names no new key for this address, so nothing was sent. This wallet cannot move its coins until it does.", tone: "red", details: "KEY_NOT_NAMED: this account has a new key only, and the network names no key for its address: its upgrade may still be waiting, or was taken back, or the address is a new key's own, which this version does not send from." },
+  SIGN_KEY_NOT_NAMED: { text: "The network names no new key for this address, so nothing was sent. This wallet cannot move its coins until it does.", tone: "red", details: "KEY_NOT_NAMED: this account has a new key only, and the network names no key for its address: its upgrade may still be waiting, or was taken back." },
+  // An account at its new key's own address, whose spend would go into a block below the upgrade height (core/signer.ts
+  // KEY_TOO_EARLY). A draft for the owner.
+  SIGN_TOO_EARLY: { text: "This account's coins can move from the upgrade height on, so nothing was sent.", tone: "grey", details: "KEY_TOO_EARLY: this account's address belongs to its new key, which the network takes from the upgrade height on; by the height this wallet read or holds, the next block is below it." },
   SIGN_HEIGHT: { text: "Could not read the network's height, so nothing was sent. Try again in a moment.", tone: "grey", details: "VERIFY_UNAVAILABLE: the height of the next block decides how the payment is signed, and neither the server's tip nor the headers the wallet holds gave it." },
   // From the upgrade, change under the least the wallet keeps goes to the fee (core/node.ts assembleValueTx).
   FEE_FOLD: { text: "From the upgrade, change under {amount} is added to the fee.", tone: "grey", details: "From the upgrade the network refuses very small outputs, and change that would cost more to spend than it holds is not kept." },
@@ -164,7 +169,7 @@ const BY_CODE: Record<string, SentenceKey> = {
   SUBMIT_DUPLICATE: "R3", USER_REJECTED: "R7", WALLET_LOCKED: "R8", ACCOUNT_CHANGED: "R9", FIRST_PARTY_ONLY: "R10",
   VERIFY_UNAVAILABLE: "S9", VERIFY_TAMPER: "S10", VERIFY_HORIZON: "S11", VERIFY_UNREPRESENTABLE: "S11", GHOST_INPUTS_SKIPPED: "S11",
   SEAL_UNKNOWN: "Q4", SEAL_UNPROVEN: "Q5", KEY_NOT_FOUND: "SIGN_KEY", SIGN_FAILED: "SIGN_FAILED", HEIGHT_UNCONFIRMED: "SIGN_HELD",
-  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED",
+  KEY_NOT_NAMED: "SIGN_KEY_NOT_NAMED", KEY_TOO_EARLY: "SIGN_TOO_EARLY",
 };
 // A send's refusals (the popup's CSD and token sends, a page's send): its own lines, then R1 for every other refusal.
 // INSUFFICIENT is a send's here only: a merge's INSUFFICIENT means the coins are smaller than the fee.
@@ -216,6 +221,10 @@ export const UPGRADE = {
   SETTINGS_GROUP: "Post-quantum keys",
   SETTINGS_ROW: "Upgrade your accounts",
   SETTINGS_OPENS: "What opens your accounts",
+  // the line above every step of the page, and the band at the top of its list of accounts
+  KICKER: "Post-quantum upgrade",
+  INTRO_WHY: "Quantum computers may one day break today's keys. A post-quantum key keeps your coins out of their reach.",
+  INTRO_NEXT: "It costs about {fee} for each account. Tick the ones to upgrade, then choose Continue.",
   // 1. the accounts
   ACCOUNTS_TITLE: "Choose your accounts",
   ACCOUNTS_LEAD: "Each account gets a new, post-quantum key. Addresses, coins, tokens and names stay the same.",
@@ -238,13 +247,6 @@ export const UPGRADE = {
   WHY_PAYMENT: "A payment from this account may still be waiting. The upgrade can stop it: wait until it arrives, or tick this anyway.",
   CHECK_AGAIN: "Check again",
   CONTINUE: "Continue",
-  // where the wallet's own 24 words were typed in at a restore (design section 4, "Whose words")
-  CHOOSE_TITLE: "Choose your words",
-  CHOOSE_LEAD: "This wallet's 24 words were typed in when it was restored. The accounts you upgrade will open with the words you choose here.",
-  CHOOSE_MINE: "Continue with my words",
-  CHOOSE_MINE_SUB: "Only you have ever seen them.",
-  CHOOSE_NEW: "Make new words",
-  CHOOSE_NEW_SUB: "Someone gave them to you, or someone else has seen them.",
   // 2. the words
   WORDS_TITLE: "Save these 24 words",
   WORDS_LEAD: "After the upgrade, these words open all the accounts you upgrade.",
@@ -373,7 +375,7 @@ export const UPGRADE = {
   KEY_NEW_UNREAD: "The network could not be asked now. This is the new key the wallet found last.",
   KEY_NEW_UNNAMED: "The network names no new key for this address. This wallet cannot move its coins until it does.",
   // a private key entered for its own new-form address (core/enterkey.ts note "newForm")
-  ENTER_NEW_FORM: "This is a new-form address. This version cannot send from it yet.",
+  ENTER_NEW_FORM: "Added. This address belongs to the key itself, so the key moves its coins.",
   KEY_COPY_ALL: "Copy everything, also the part after the @.",
   KEY_OLD: "Old private key",
   KEY_OLD_UNTIL: "Keep it for now. The account list says when you no longer need it.",
@@ -431,8 +433,8 @@ export const ONBOARD = {
   IMPORTED: "Key imported.",
   FIRST_NEW_KEY: "This account is opened by the private key you entered. Each new account gets a key of its own: save it from Reveal key.",
   KEY_HEAD: "Private key: this account only",
-  KEY_NOTE: "This key works until the account is upgraded. After that only the 24 words or the new private key open it.",
-  AFTER_CREATE: "This account uses today's kind of key. When its first coins arrive the wallet offers the upgrade (about 0.001 CSD).",
+  KEY_NOTE: "It opens this account and no other. The 24 words open every account.",
+  AFTER_CREATE: "This account has a post-quantum key from the start. It needs no upgrade.",
   ACK: "I saved the 24 words",
   RESTORED: "Wallet restored.",
   FIND_TITLE: "Finding your accounts",
@@ -463,6 +465,58 @@ export type OnboardLine = keyof typeof ONBOARD;
 /** An onboarding line with its parts filled. */
 export const onboardLine = (key: OnboardLine, vars: Readonly<Record<string, string | number>> = {}): string =>
   fillParts(ONBOARD[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
+
+// The approval window's lead sentence, one per request kind (clearsign.ts sayOf), and its Details button. Drafts for the
+// owner's signature, held to the copy rule (test/sentences-copy.test.mjs). Every part is a field the wallet signs
+// (core/signfields.ts, siwcparams.ts), the asking site's host or the signing account's label: `{site}` a host,
+// `{account}` a label, `{amount}` "1.5 CSD" or "15 CAIRN", `{to}` an address shortened, `{n}` a count, `{name}` a .csd
+// name, `{ticker}` a token, `{give}` and `{want}` an amount or a name, `{score}` a number.
+export const APPROVE = {
+  CONNECT: "Let {site} see your address.",
+  SIGN_IN: "Sign in to {site} as {account}.",
+  SIGN_IN_ANY: "Sign in to {site}.",
+  SEND: "Send {amount} to {to}.",
+  SEND_MANY: "Send {amount} in total to {n} addresses.",
+  TOKEN_SEND_UNSCALED: "Send {ticker} tokens to {to}.",
+  NAME_RENEW: "Renew {name}.",
+  NAME_POINT: "Point {name} at {to}.",
+  NAME_POINT_SELF: "Point {name} at this account.",
+  NAME_UNPOINT: "Clear the address {name} points to.",
+  NAME_GIVE: "Give {name} to {to}.",
+  NAME_PROFILE: "Change the profile of {name}.",
+  NAME_PROFILE_CLEAR: "Clear the profile of {name}.",
+  NAME_COMMIT: "Start registering a name: step 1 of 3.",
+  NAME_RESERVE: "Reserve {name}: step 2 of 3 of its registration.",
+  NAME_CLAIM: "Claim {name}.",
+  NAME_FINISH: "Finish registering {name}: step 3 of 3.",
+  OFFER: "Offer {give} for {want}.",
+  BID: "Bid {give} for {want}.",
+  CANCEL_TICKER: "Cancel your open {ticker} offers.",
+  CANCEL_NAME: "Cancel your open offers for {name}.",
+  CANCEL_ALL: "Cancel all your open offers.",
+  DEPLOY: "Create the token {ticker}.",
+  MINT: "Mint {amount}.",
+  MINT_UNSCALED: "Mint {ticker} tokens.",
+  TOKEN_META: "Set the details of the token {ticker}.",
+  RESERVE_OFFER: "Reserve an offer so only you can buy it.",
+  BUY: "Buy from an offer for {amount}.",
+  BUY_TOKENS: "Buy from an offer, paid with your tokens.",
+  CANCEL_OFFER: "Cancel your offer.",
+  CANCEL_BID: "Cancel your bid.",
+  RATE: "Rate a proposal: score {score}.",
+  SEAL: "Seal a claim now and reveal it later.",
+  REVEAL: "Make a sealed claim public.",
+  POST: "Post a record for another app.",
+  POST_PAY: "Post a record for another app and pay {amount}.",
+  POST_UNREAD: "Post a CairnX record this wallet cannot read.",
+  POST_UNREAD_PAY: "Post a CairnX record this wallet cannot read, and pay {amount}.",
+  OTHER: "Sign a request this wallet cannot describe.",
+  DETAILS: "Details",
+} as const satisfies Record<string, string>;
+export type ApproveLine = keyof typeof APPROVE;
+/** An approval line with its parts filled; a caller showing it as markup passes parts it escaped. */
+export const approveLine = (key: ApproveLine, vars: Readonly<Record<string, string | number>> = {}): string =>
+  fillParts(APPROVE[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
 
 /** The send sheet's note when Max is refused: the height refusal's own line ([SIGN_HEIGHT]), else the engine's words
  *  after "Max is not available: ". */

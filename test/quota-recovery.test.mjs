@@ -13,8 +13,10 @@
 //   * a NEW-account write is not rejected at the cap, or the seed/first key are not preserved when it is.
 // Non-self-fulfilling: the quota is enforced by the store independently of the wallet, and injecting a
 // `store.set(...)` into exportMnemonic makes Case A fail (verified by mutation when this test was added).
+import "./helpers/backup-host.mjs";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
+globalThis.fetch = async () => new Response("{}", { status: 503 }); // offline: a wallet of words asks the explorer of its first account
 
 let pass = 0, fail = 0;
 const check = (n, c) => { c ? (pass++, console.log("  ✓ " + n)) : (fail++, console.error("  ✗ " + n)); };
@@ -44,7 +46,8 @@ const throwOnEverySet = (seed) => { const m = new Map(Object.entries(seed || {})
 // establish a real wallet and its TRUE secrets on a roomy store
 const roomy = quotaStore(10_000_000);
 const w0 = new Wallet(roomy.store, memoryStore());
-const { addr } = await w0.create(PW);
+// A wallet of words whose account has an old key to export: a wallet made by Create has new-form accounts only.
+const { addr } = await w0.restore("legal winner thank year wave sausage worth useful legal winner thank yellow", PW);
 const MNEMONIC = await w0.exportMnemonic(PW);
 const PRIV = await w0.exportKey(PW);
 

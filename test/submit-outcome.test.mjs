@@ -21,12 +21,13 @@ import assert from "node:assert/strict";
 import { Wallet } from "../src/core/wallet.js";
 import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
+import { generate } from "../src/core/account.js";
 
 let pass = 0, fail = 0;
 const t = async (name, fn) => { try { await fn(); pass++; console.log("  ✓ " + name); } catch (e) { fail++; console.error("  ✗ " + name + "\n    " + String(e?.message || e).split("\n")[0]); } };
 const RCPT = "0x" + "11".repeat(20);
 const origFetch = globalThis.fetch;
-const wallet = async () => { const w = new Wallet(memoryStore()); await w.create("super-secret-pw"); return w; };
+const wallet = async () => { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw"); return w; };
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 // One URL-routed node. `utxosBody` overrides the /utxos answer; `horizon` txids answer 503 SCAN_HORIZON.

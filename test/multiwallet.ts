@@ -9,6 +9,8 @@ import { seal, open, sealNew } from "../src/core/keystore.js";
 import { fromPriv } from "../src/core/account.js";
 import { readFileSync } from "node:fs";
 import { mkCoin, txReply } from "./_coin.js";
+// Wallets of accounts with an old key by number: a wallet made by Create has new-form accounts, which sign nothing below H.
+const WORDS = ["legal winner thank year wave sausage worth useful legal winner thank yellow", "letter advice cage absurd amount doctor acoustic avoid letter advice cage above", "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"] as const;
 
 declare const process: { exit(code: number): void };
 let pass = 0, fail = 0;
@@ -37,9 +39,9 @@ async function main() {
   try {
     console.log("== account management ==");
     const w = new Wallet(memoryStore());
-    const a1 = (await w.create(PW)).addr;
+    const a1 = (await w.restore(WORDS[0], PW)).addr;
     let st = await w.status();
-    check("create → 1 account, active 0, default label", st.accounts.length === 1 && st.active === 0 && st.accounts[0]?.label === "Account 1");
+    check("a wallet of words → 1 account, active 0, default label", st.accounts.length === 1 && st.active === 0 && st.accounts[0]?.label === "Account 1");
 
     const add = await w.addAccount();
     const a2 = add.addr;
@@ -91,7 +93,7 @@ async function main() {
 
     console.log("\n== remove account (isolation + safety) ==");
     const rmStore = memoryStore();
-    const w2 = new Wallet(rmStore); const b1 = (await w2.create(PW)).addr;
+    const w2 = new Wallet(rmStore); const b1 = (await w2.restore(WORDS[1], PW)).addr;
     const b2 = (await w2.addAccount()).addr;
     await w2.switchAccount(b2);
     const sealB = await w2.sealClaim({ claim: "b2 secret" });
@@ -149,7 +151,7 @@ async function main() {
 
     console.log("\n== re-seal rolls the IV on every change ==");
     const rs2 = memoryStore();
-    const w3 = new Wallet(rs2); await w3.create(PW);
+    const w3 = new Wallet(rs2); await w3.restore(WORDS[2], PW);
     const iv1 = (await rs2.get("vault")).iv;
     await w3.addAccount();
     const iv2 = (await rs2.get("vault")).iv;

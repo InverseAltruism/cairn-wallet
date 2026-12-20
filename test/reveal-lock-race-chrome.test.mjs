@@ -17,11 +17,12 @@ import { realWorker } from "./helpers/bgworker.mjs";
 import { A1, A2 } from "../src/core/sources.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
+import { deriveAccount } from "../src/core/account.ts";
 
 const browser = await launchOrSkip();
 if (!browser) process.exit(0);
 const { check, done } = checker("a lock while a reveal's password is checked:");
-const PW = "pw-reveal-lock-1", H = 50_000, K = 40_000, TIP = H + 3, json = (b, status = 200) => new Response(JSON.stringify(b), { status }), origFetch = globalThis.fetch;
+const WORDS = "legal winner thank year wave sausage worth useful legal winner thank yellow", PW = "pw-reveal-lock-1", H = 50_000, K = 40_000, TIP = H + 3, json = (b, status = 200) => new Response(JSON.stringify(b), { status }), origFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const u = new URL(String(url));
   if (u.origin !== A1.origin && u.origin !== A2.origin) return json({}, 503);
@@ -41,7 +42,8 @@ const held = async (m, a) => {
   return r;
 };
 try {
-  const made = await via("create", PW), priv = made.privkey;
+  // A wallet of 12 words, whose first account has an old key to reveal (Create makes a new-form account, test/born-pq).
+  await via("restore", WORDS, PW); const priv = deriveAccount(WORDS, 0).privkey;
   const { page, ctx } = await openWalletPage(browser, "popup", {}, { viewport: { width: 360, height: 600 }, worker: held });
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
   const main = async () => page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
@@ -84,7 +86,7 @@ try {
   await page.click(".act-more"); await page.click("#btn-phrase"); await page.fill("#phrase-pw", PW); await page.click("#btn-phrase-go");
   await page.waitForSelector("#phrase-out:not([hidden])", { timeout: 10_000 });
   const words = await page.$$eval("#phrase-out .seed-word", (l) => l.length);
-  check(`(4) honest: Recovery phrase shows the words (${words})`, words === 24 && (await page.textContent("#phrase-out")).includes(made.mnemonic.split(" ")[0]));
+  check(`(4) honest: Recovery phrase shows the words (${words})`, words === 12 && (await page.textContent("#phrase-out")).includes(WORDS.split(" ")[2]));
   await page.click("#btn-phrase-close");
   await page.click(".act-more"); await page.click("#btn-export"); await page.fill("#reveal-pw", PW); await page.click("#btn-reveal-go");
   await page.waitForSelector("#reveal-out:not([hidden])", { timeout: 10_000 });

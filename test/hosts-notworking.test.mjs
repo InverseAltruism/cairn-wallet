@@ -13,6 +13,7 @@ import { BACKUP_FIRST_MS } from "../src/core/hosts.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { checker } from "./helpers/check.mjs";
 import { mkCoin, txReply } from "./_coin.ts";
+import { generate } from "../src/core/account.ts";
 
 const { check, done } = checker("=== a default that answers, but not as the route ===");
 const realNow = Date.now.bind(Date);
@@ -51,7 +52,7 @@ const run = async (f) => { leaveWindows(); log = []; try { return { v: await f()
 
 setUserHost(U, false);
 const w = new Wallet(memoryStore());
-await w.create("notworking-pw");
+await w.importKey(generate().privkey, "notworking-pw");
 const reads = {
   "the tip": async () => { const t = await node.tip(DEFAULT_RPC); return t === 5_001 ? "U's" : `tip ${t}`; },
   "the balance": async () => { const b = await node.balance(DEFAULT_RPC, ADDR); return b.host?.role === "user" ? "U's" : `${b.confirmed} from ${b.host?.origin}`; },

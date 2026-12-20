@@ -6,9 +6,11 @@
 //       opened, and the vault still holds it (its private key is shown against the password).
 //   (2) honest: the same with the first account used (on one machine's word, or by a row of its own history): listed,
 //       open; with no answer: listed.
-//   (3) a wallet created here: its first account stays listed beside another, and nobody is asked.
-//   (4) "Remove" on it: off the list and out of nothing else: the vault keeps it, a worker started since does not list it
-//       (the removal is kept, `hidden`), and once it is read as used it is listed again and the removal forgotten.
+//   (3) a wallet created here: its accounts are new-form addresses of its words; the words' first account with an old
+//       key is off the list from the start (`hidden`), beside two of them, and the vault holds it.
+//   (4) "Remove" on a restored wallet's first account, listed while no answer says it was unused: off the list and out
+//       of nothing else: the vault keeps it, a worker started since does not list it (the removal is kept, `hidden`),
+//       and once it is read as used it is listed again and the removal forgotten.
 //   (5) "Remove" on a first account read as used is refused; another account is removed as before.
 // Mutations (each red): MUTATE_FIRST_LISTED (the first account always listed) -> 1, 4; MUTATE_FIRST_OPEN (the open
 // account left where it is) -> 1, 4; MUTATE_FIRST_KEPT (the first account removed as any other) -> 4, 5; the unlock not
@@ -73,15 +75,16 @@ try {
   {
     unused(); asked = [];
     const w = new Wallet(memoryStore());
-    const { addr } = await w.create(PW);
+    const { addr, mnemonic } = await w.create(PW), old = deriveAccount(mnemonic, 0).addr.toLowerCase();
     await w.addAccount(); await w.switchAccount(addr); await settle(w);
-    check(`(3) honest: a wallet created here keeps its first account listed beside another, nobody asked (${listed(w).length}; ${asked.length})`, addr.toLowerCase() !== F && listed(w).length === 2 && listed(w)[0] === addr.toLowerCase() && asked.length === 0);
+    check(`(3) a wallet created here: two new-form accounts listed, the words' first old account not (${listed(w).length}; asked ${asked.length})`, listed(w).length === 2 && listed(w)[0] === addr.toLowerCase() && !listed(w).includes(old) && w.vault.keys.hidden?.[old] === true);
+    check("(3) ... the vault holds it: its private key against the password", (await w.exportKey(PW, old)) === deriveAccount(mnemonic, 0).privkey);
   }
   // (4)
   {
     counts = { [A1.origin]: {}, [A2.origin]: {} };
     const store = memoryStore(), w = new Wallet(store);
-    const { addr } = await w.create(PW), first = addr.toLowerCase();
+    const { addr } = await w.restore(PHRASE, PW), first = addr.toLowerCase();
     const second = (await w.addAccount()).addr.toLowerCase();
     await w.switchAccount(first);
     await w.removeAccount(first);

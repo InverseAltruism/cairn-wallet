@@ -19,11 +19,13 @@
 //       answer, one machine alone naming another key or none, one at a higher tip against the other: signed in the new
 //       form with its own key, not the old one the node refuses. Two machines naming another key: KEY_NOT_FOUND; two
 //       naming none: the old key signs. Without a record kept confirmed, one machine alone naming another key: the old
-//       key signs, as before.
+//       key signs, as before. Reveal key says what the signer does, its new key in use, where the account list's mark
+//       is "Confirmed": no answer, and the machine alone or one block higher naming no key. Honest: a record sent and
+//       not yet mined, one machine one block higher naming no key, the other silent: "on its way", the mark "Upgrading".
 // Mutation (red): the key a backed read named not taken (MUTATE_ONE_MACHINE_KEY) -> 1, 2; the account's own key not
 // asked (MUTATE_NO_OWN_KEY) or not taken (MUTATE_MINE_IGNORED) -> 4; a find by address one machine named keeps no
 // key (MUTATE_UNCHECKED_NOT_MADE) -> 4 (found by its address), 5; the kept record's key not asked (MUTATE_NO_MINED_KEY) or
-// not taken for the old key (MUTATE_MINED_OLD_IGNORED) -> 6.
+// not taken for the old key (MUTATE_MINED_OLD_IGNORED) -> 6; Reveal key given no kept key (MUTATE_SHOWKEYS_NO_MINE) -> 6.
 // Run: npx tsx test/key-one-machine.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
@@ -33,6 +35,7 @@ import { mkCoin } from "./_coin.ts";
 import { deriveAccount, fromPriv, seedOf } from "../src/core/account.ts";
 import { commitmentOf, keyOfPhrase, keyOfSecret } from "../src/core/newkeys.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
+import { keyLine, seedOfWords } from "../src/core/keyforms.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { ForkRules } from "../src/core/forkrules.ts";
 import { A1, A2 } from "../src/core/sources.ts";
@@ -85,6 +88,11 @@ const worker = async () => {
   return { ask, w, via, pay };
 };
 const both = (a) => bound[a], other = () => OTHER, none = () => null, silent = () => "silent";
+/** The account list's mark, Reveal key's state, and whether its line is the words' key for the address. */
+const revealed = async (via, addr) => {
+  const mark = (await via("accountMarks")).find((x) => x.addr.toLowerCase() === addr), k = await via("showKeys", PW, addr);
+  return `${mark?.word} ${k.state} ${k.now === keyLine(seedOfWords(W24, { addr, generation: 0 }), addr) ? "own" : k.now === null ? "none" : "other"}`;
+};
 try {
   const { w, via, pay } = await worker();
   await via("restore", W24, PW); await w.searches.settled();
@@ -152,9 +160,13 @@ try {
     await globalThis.chrome.storage.local.set({ upgrades: { [W0]: { v: 1, k: K, commitment: bound[W0], txid: "0x" + "b8".repeat(32), expiresEpoch: 0, inputs: [], mined: K + 5 } } });
     await w.upgrades.load();
     check(`(6) setup: its record kept confirmed, no key state (${w.upgrades.recordOf(W0)?.mined}, ${JSON.stringify(w.keyStates.binding(W0, K, w.rpc))})`, w.upgrades.recordOf(W0)?.mined === K + 5 && w.keyStates.binding(W0, K, w.rpc) === "unknown");
-    const silentBoth = await pay(W0, silent, silent);
-    check(`(6) its old key here, no answer: ${silentBoth}`, silentBoth === "new own");
-    for (const [row, a1, a2, up] of oneRows) { const r = await pay(W0, a1, a2, up); check(`(6) its old key here, ${row}: ${r}`, r === "new own"); }
+    const silentBoth = await pay(W0, silent, silent), shownSilent = await revealed(via, W0);
+    check(`(6) its old key here, no answer: ${silentBoth}; Reveal key ${shownSilent}`, silentBoth === "new own" && shownSilent === "confirmed inUse own");
+    for (const [row, a1, a2, up] of oneRows) {
+      // Where the machine alone or higher names another key the list reads it as disputed, not "Confirmed".
+      const r = await pay(W0, a1, a2, up), shownNow = await revealed(via, W0);
+      check(`(6) its old key here, ${row}: ${r}; Reveal key ${shownNow}`, r === "new own" && (a1 !== none || shownNow === "confirmed inUse own"));
+    }
     const two = await pay(W0, other, other), gone = await pay(W0, none, none, false, false), honest = await pay(W0, both, both);
     check(`(6) two machines name another key (${two}); two name none: the old key signs (${gone}); both name its key: ${honest}`, two === "KEY_NOT_FOUND" && gone === "old" && honest === "new own");
   }
@@ -163,6 +175,14 @@ try {
     await via("restore", W24, PW); await w.searches.settled();
     const r = await pay(W0, other, silent, false, false);
     check(`(6) honest rule without a record kept confirmed: one machine alone naming another key, the old key signs (${r})`, w.upgrades.recordOf(W0) === null && r === "old");
+  }
+  {
+    const { w, via, pay } = await worker();
+    await via("restore", W24, PW); await w.searches.settled();
+    await globalThis.chrome.storage.local.set({ upgrades: { [W0]: { v: 1, k: K, commitment: bound[W0], txid: "0x" + "b9".repeat(32), expiresEpoch: 1_000_000, inputs: [] } } });
+    await w.upgrades.load();
+    const r = await pay(W0, none, silent, true, false), shownNow = await revealed(via, W0);
+    check(`(6) honest: a record sent and not yet mined, one machine one block higher naming no key, the other silent: ${r}; Reveal key ${shownNow}`, w.upgrades.recordOf(W0)?.mined === undefined && r === "old" && shownNow === "upgrading waiting own");
   }
 } finally { globalThis.fetch = origFetch; }
 done("key-one-machine");

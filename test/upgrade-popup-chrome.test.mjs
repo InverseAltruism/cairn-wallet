@@ -1,19 +1,20 @@
 // The upgrade as a user reaches it from the popup, in Chrome, every click answered by the real worker (background.ts,
-// helpers/bgworker.mjs) as in the packed extension: a wallet of 24 words of its own and two accounts, both servers and
+// helpers/bgworker.mjs) as in the packed extension: a wallet of 12 words (0.3.7's) and two accounts, both servers and
 // the headers of this process.
 //   (1) a wallet without coins has no card, and Settings begins with the row that opens the upgrade (from H on); once
 //       the open account can pay for its record, the card under the balance opens the upgrade's page in a tab of its own.
 //   (2) "Later" folds the card away at once and it stays away when the popup opens again, a month later too, while the
 //       accounts that can pay are the ones "Later" saw; another account that can pay, once opened, brings it back once,
 //       and "Later" again folds it; the row in Settings stays. Under reduced motion the card does not move.
-//   (3) the upgrade, clicked through on its page (restored from typed words, the user keeps his own on the step that
-//       asks); the upgraded account does not bring the card back; Settings names
+//   (3) the upgrade, clicked through on its page (a wallet of 12 words, so the page shows 24 new ones, which the
+//       user copies); the upgraded account does not bring the card back; Settings names
 //       what opens the accounts; the account list says
 //       "Upgrading" with what to keep, the picture has no ring while the network names no key, and removal asks the
-//       password with the design's sentence. Honest: the other account is removed with a yes, as before.
+//       password with the design's sentence. Honest: a new account, which the new words make, is removed with a yes.
 //   (4) Reveal key while it is under way: the new line (96 characters, @, the address) with what to copy, and the old
 //       key below it, named as old.
-//   (5) confirmed: the ring round the picture, "Post-quantum" and "Confirmed" in the list; removal is a yes again;
+//   (5) confirmed: the ring round the picture, "Post-quantum" and "Confirmed" in the list; removal no longer says the
+//       upgrade is under way (its old key, which the new words do not make, keeps its own password);
 //       Reveal key shows the old key below the new line, with the line to keep it, until the upgrade lies a day deep
 //       (720 blocks), and the new line alone after that.
 //   (6) both themes: the new texts at 4.5 to 1 or more against what is behind them, popup and page; every new control
@@ -46,10 +47,10 @@ const SHOTS = process.env.SHOTS, shot = async (page, n) => { if (SHOTS) { await 
 const { ask, wallet: w } = await realWorker();
 /** The worker's answer to a popup method, or what it threw. */
 const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(`${m}: ${r?.error}`); return r.result; };
-/** Both machines and a wallet of 24 words with two accounts, made through the worker; `st.coins` and `st.key` per
+/** Both machines and a wallet of 12 words with two accounts with old keys, made through the worker; `st.coins` and `st.key` per
  *  address, `st.tip`. */
 async function world() {
-  const words = generateMnemonic(wordlist, 256), me = deriveAccount(words, 0).addr.toLowerCase(), st = { tip: H + 3, key: {}, coins: {} };
+  const words = generateMnemonic(wordlist, 128), me = deriveAccount(words, 0).addr.toLowerCase(), st = { tip: H + 3, key: {}, coins: {} };
   globalThis.fetch = async (url, init) => {
     const u = new URL(String(url)), a = u.pathname.split("/").at(-1).toLowerCase();
     if (u.origin !== A1.origin && u.origin !== A2.origin) return json({}, 503);
@@ -129,13 +130,13 @@ try {
     const [up] = await Promise.all([ctx.waitForEvent("page"), p.click("#upgrade-settings-go")]); up.on("pageerror", (e) => errors.push(e.message)); await up.waitForLoadState();
     check(`${t} (3) the row opens the upgrade's page in a tab of its own`, new URL(up.url()).pathname === "/upgrade.html");
     await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Choose"), null, { timeout: 20_000 });
-    // restored from its 24 words, which the user typed in: whose words they are comes first, and he keeps his
-    await up.click('[data-act="words"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Choose your words"), null, { timeout: 20_000 });
-    const lowChoice = lowest(await up.evaluate(contrasts, "#u .lead, #u .dim, #u .u-row b, #u .u-row small, #u button")); small.push(...await up.evaluate(short, "#u button"));
-    await up.click('[data-act="mine"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("Your 24 words"), null, { timeout: 20_000 });
-    await up.click('[data-act="reveal-own"]'); await up.fill('form input[type="password"]', PW); await up.keyboard.press("Enter"); await up.waitForSelector(".seed-word");
+    // restored from its 12 words: the page shows 24 new ones at once, which he copies
+    await up.click('[data-act="words"]'); await up.waitForFunction((title) => document.querySelector("#u h1")?.textContent.includes(title), lineOf("WORDS_TITLE"), { timeout: 20_000 });
+    await up.waitForSelector(".seed-word");
+    const fresh = (await up.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" ");
+    check(`${t} (3) the page shows 24 new words, not the typed ones`, fresh.split(" ").length === 24 && fresh !== words);
     const low3 = lowest(await up.evaluate(contrasts, "#u .lead, #u .dim, #u .seed-word, #u button")); small.push(...await up.evaluate(short, "#u button"));
-    await up.click('[data-act="saved"]'); await up.waitForSelector("#u-copy"); await up.fill("#u-copy", words);
+    await up.click('[data-act="saved"]'); await up.waitForSelector("#u-copy"); await up.fill("#u-copy", fresh);
     const low4 = lowest(await up.evaluate(contrasts, "#u .lead, #u .u-line, #u .u-sum, #u .u-row b, #u .u-row em, #u button"));
     await up.click('[data-act="enter"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("1 upgrade sent"), null, { timeout: 30_000 });
     await up.click('[data-act="opens"]'); await up.waitForFunction(() => document.querySelector("#u h1")?.textContent.includes("What opens"), null, { timeout: 20_000 });
@@ -154,8 +155,11 @@ try {
     check(`${t} (3) removing it asks the password, with the design's sentence`, (await p.textContent("#accts-list")).includes(lineOf("UPGRADING_REMOVE")));
     await p.fill(`.acct-remove-pw[data-addr="${me}"]`, "wrong"); await p.click(`[data-confirm-remove="${me}"]`); await p.waitForTimeout(800);
     check(`${t} (3) a wrong password removes nothing`, w.accounts().length === 2);
-    await p.click(`[data-open="${second}"]`); await p.click(`[data-remove="${second}"]`);
-    check(`${t} (3) honest: the other account is asked a yes, no password`, (await p.$(`.acct-remove-pw[data-addr="${second}"]`)) === null && (await p.textContent("#accts-list")).includes("Remove this account?"));
+    await p.keyboard.press("Escape"); const third = (await via("addAccount", "Third")).addr.toLowerCase();
+    await p.click(".act-more"); await p.click("#btn-accts"); await p.waitForSelector(`[data-open="${third}"]`, { timeout: 15_000 });
+    await p.click(`[data-open="${third}"]`); await p.click(`[data-remove="${third}"]`);
+    check(`${t} (3) honest: a new account, which the new words make, is asked a yes, no password`, (await p.$(`.acct-remove-pw[data-addr="${third}"]`)) === null && (await p.textContent("#accts-list")).includes("Remove this account?"));
+    await p.keyboard.press("Escape"); await via("switchAccount", me); p = await open(); await unlocked(p); await settled(p);
     // (4)
     await p.keyboard.press("Escape"); await p.click(".act-more"); await p.click("#btn-export"); await p.fill("#reveal-pw", PW); await p.click("#btn-reveal-go");
     await p.waitForSelector("#reveal-out.reveal-keys", { timeout: 10_000 }); await p.click("#btn-reveal-show"); await shot(p, `up-${colorScheme}-4-reveal`);
@@ -164,14 +168,14 @@ try {
     check(`${t} (4) Reveal key under way: the new line, what to copy, and the old key named as old (${keys.secrets.map((x) => x.length)})`, /^[0-9a-f]{96}@0x[0-9a-f]{40}$/.test(keys.secrets[0]) && keys.secrets[0].endsWith(me) && keys.text.includes(lineOf("KEY_COPY_ALL")) && keys.text.includes(lineOf("KEY_OLD")) && keys.secrets[1] === oldKey);
     const low7 = lowest(await p.evaluate(contrasts, "#reveal-out .key-title, #reveal-out .note")); small.push(...await p.evaluate(short, "#reveal-out button"));
     // (5)
-    st.key[me] = { commitment: commitmentOf(keyOfPhrase(words, me, 0).publicKey), txid: "0x" + "07".repeat(32), height: H + 3 }; st.tip = H + 12;
+    st.key[me] = { commitment: commitmentOf(keyOfPhrase(fresh, me, 0).publicKey), txid: "0x" + "07".repeat(32), height: H + 3 }; st.tip = H + 12;
     p = await open(); await unlocked(p); await p.waitForSelector("#avatar.pq", { timeout: 20_000 }); await shot(p, `up-${colorScheme}-5-ring`);
     const ring = await p.evaluate(() => { const a = getComputedStyle(document.getElementById("avatar"), "::after"); return { content: a.content, width: a.borderTopWidth }; });
     check(`${t} (5) confirmed: the ring round the picture (${JSON.stringify(ring)})`, ring.content !== "none" && ring.width !== "0px");
     await p.click(".act-more"); await p.click("#btn-accts"); await p.waitForFunction((a) => document.querySelector(`[data-mark-for="${a}"]`)?.textContent.includes("Confirmed"), me, { timeout: 15_000 }); await shot(p, `up-${colorScheme}-5-accounts`);
     check(`${t} (5) the list: "Post-quantum" and "Confirmed"`, (await p.textContent(`[data-mark-for="${me}"]`)).replace(/\s+/g, " ").trim() === `${lineOf("PQ")} ${lineOf("STATE_CONFIRMED")}`);
     await p.click(`[data-open="${me}"]`); await p.click(`[data-remove="${me}"]`);
-    check(`${t} (5) honest: confirmed, removal is a yes again`, (await p.$(`.acct-remove-pw[data-addr="${me}"]`)) === null);
+    check(`${t} (5) honest: confirmed, removal no longer says the upgrade is under way`, !(await p.textContent("#accts-list")).includes(lineOf("UPGRADING_REMOVE")));
     await p.keyboard.press("Escape"); await p.click(".act-more"); await p.click("#btn-export"); await p.fill("#reveal-pw", PW); await p.click("#btn-reveal-go"); await p.waitForSelector("#reveal-out.reveal-keys", { timeout: 10_000 });
     const young = await p.evaluate(() => ({ secrets: [...document.querySelectorAll("#reveal-out .secret")].map((x) => x.textContent), text: document.getElementById("reveal-out").innerText }));
     check(`${t} (5) Reveal key confirmed 10 deep: the new line, and the old key below with the line to keep it`, young.secrets.length === 2 && young.secrets[0].endsWith(me) && young.secrets[1] === oldKey && young.text.includes(lineOf("KEY_OLD_UNTIL")));
@@ -181,7 +185,7 @@ try {
     const after = await p.$$eval("#reveal-out .secret", (l) => l.map((x) => x.textContent));
     check(`${t} (5) Reveal key once the upgrade lies 720 deep: the new line alone`, after.length === 1 && after[0].endsWith(me) && !after.includes(oldKey));
     // (6)
-    const lows = { card: low1, settings: low2, choice: lowChoice, words: low3, copy: low4, opens: low5, list: low6, reveal: low7 };
+    const lows = { card: low1, settings: low2, words: low3, copy: low4, opens: low5, list: low6, reveal: low7 };
     check(`${t} (6) every new text 4.5 to 1 or more (${Object.entries(lows).map(([k, v]) => `${k} ${v.ratio} "${v.text}"`).join("; ")})`, Object.values(lows).every((v) => v.ratio >= 4.5));
     check(`${t} (6) every new control 44 px high or more (${small.join("; ") || "none under"})`, small.length === 0);
     check(`${t} (6) no error on any page (${errors.join("; ")})`, errors.length === 0);

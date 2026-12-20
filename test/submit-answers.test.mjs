@@ -14,6 +14,7 @@ import { memoryStore } from "../src/core/storage.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
 import "./helpers/backup-host.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("=== submit answers, end to end ===");
 const RCPT = "0x" + "11".repeat(20);
@@ -22,7 +23,7 @@ const json = (status, body) => ({ ok: status >= 200 && status < 300, status, jso
 
 async function sendWith(submit) {
   const w = new Wallet(memoryStore());
-  await w.create("super-secret-pw");
+  await w.importKey(generate().privkey, "super-secret-pw");
   globalThis.fetch = async (url) => {
     const u = String(url);
     if (u.includes("/tx/submit")) return submit();

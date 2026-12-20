@@ -21,16 +21,23 @@ export type Origin = { phrase: string; index: number } | "own";
 /** What makes the new key with this fingerprint (commitment): a phrase and the generation. A fact, so it never changes. */
 export interface MadeFrom { addr: string; phrase: string; generation: number }
 
-/** Where the new key of an account with a new key only comes from: a number of a phrase, or the saved secrets. */
+/** Where the new key of an account with a new key only comes from, written where the address is that key's own new-form
+ *  address, which spends from H with no key record: the phrase's new-form address of that number (csd-slh
+ *  KIND_NEW_ADDRESS), or a saved secret of the account. Absent for an account whose key a key record names. */
 export type Source = { phrase: string; index: number } | "secrets";
+/** Whether the account at `addr` is its new key's own new-form address (`accounts` `source`). */
+export const isNewForm = (keys: WalletKeys, addr: string): boolean => keys.accounts[addr.toLowerCase()]?.source !== undefined;
+/** The next number of a phrase's new-form addresses: one past the highest an account of the phrase holds. */
+export const nextNewIndex = (keys: WalletKeys, digest: string): number =>
+  Object.values(keys.accounts).reduce((n, a) => (typeof a.source === "object" && a.source.phrase === digest ? Math.max(n, a.source.index + 1) : n), 0);
 /** A search for a phrase's accounts: finished or not, as `true` or `false`, or with the place it has reached. */
 export type Search = boolean | { done: boolean; place: number };
 export const searchDone = (s: Search | undefined): boolean => (typeof s === "object" ? s.done : s === true);
 /** `s` marked finished or not, its place kept. */
 export const searchMarked = (s: Search | undefined, done: boolean): Search => (typeof s === "object" ? { ...s, done } : done);
 
-/** Version 1 for good: users of 0.4.1 keep it, so the optional fields are those a later release writes, read, kept and
- *  joined here and used by none of this release's code (design section 3, "The format"). */
+/** Version 1 for good: users of 0.4.1 keep it, so the optional fields are those a later release may write, read, kept
+ *  and joined here (design section 3, "The format"); this release writes `source`, `missed` and `hidden`. */
 export interface WalletKeys {
   v: 1;
   /** By digest. */
@@ -58,6 +65,8 @@ export interface WalletKeys {
 export const emptyKeys = (): WalletKeys => ({ v: 1, phrases: {}, origin: {}, secrets: {}, accounts: {}, made: {}, search: {}, random: {}, open: null });
 
 const ADDR = /^0x[0-9a-f]{40}$/, HASH = /^0x[0-9a-f]{64}$/, DIGEST = /^[0-9a-f]{64}$/, SECRET = /^(?:[0-9a-f]{64}|[0-9a-f]{96})$/;
+/** A saved key in the form the document holds (`secrets`): 32 bytes, or the 48 of its making, as lower-case hex. */
+export const isSecret = (s: string): boolean => SECRET.test(s);
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 const text = (x: unknown): x is string => typeof x === "string";
 

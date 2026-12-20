@@ -3,7 +3,7 @@
 The first non-custodial wallet for Compute Substrate (CSD).
 
 Cairn Wallet generates a 24-word recovery phrase on your device and derives your accounts
-from it (BIP-39 / BIP-32 HD). Your keys are encrypted locally and never leave your machine.
+from it: post-quantum accounts in a wallet made from 0.4.1 on, BIP-32 HD accounts in an older one. Your keys are encrypted locally and never leave your machine.
 The wallet signs transactions on your device, sends and receives CSD, and lets you post to
 and support items on [Cairn](https://cairn-substrate.com).
 
@@ -56,8 +56,8 @@ published zip was built by this repo's release workflow from that tag.
 
 You can back up in two ways.
 
-* **Recovery phrase (24 words; 12 in a wallet made before 0.4.0).** Your primary backup. It restores every account created from it in Cairn Wallet, or in any CSD wallet that uses the same derivation path (`m/44'/7779'/0'/0/i`).
-* **Account private key** (*Reveal key*). A plain CSD private key for a single account. It imports into the `csd` CLI (`csd wallet recover`) and any CSD tool, so you can move one account elsewhere.
+* **Recovery phrase (24 words; 12 in a wallet made before 0.4.0).** Your primary backup. It restores every account created from it in Cairn Wallet; the accounts of a wallet made before 0.4.1 also in any CSD wallet that uses the same derivation path (`m/44'/7779'/0'/0/i`).
+* **Account private key** (*Reveal key*). The private key of a single account. For an account of today's kind it is a plain CSD private key that imports into the `csd` CLI (`csd wallet recover`) and any CSD tool; for a post-quantum account it is one line, 96 characters, `@` and the address, the form the node's own program takes. Either way you can move one account elsewhere.
 
 Your keys stay portable and are never locked to this wallet.
 
@@ -163,7 +163,7 @@ sheet offers "Send without check". Sending to a `0x` address never involves a na
 * **Remote server.** Settings saves one remote server: an `https` address, checked before it is saved (it must answer like a Cairn server). The wallet asks it after Cairn's three hosts, or first if you choose "Use this server first"; Remove deletes it.
 * **Cairn API and CairnX API.** Not fields in Settings: the wallet uses Cairn's servers. An address elsewhere saved by an older version is not used. The Cairn API also serves the CSD/USD price behind the balance's USD line (`/api/market/csd`); while the site has no market data the line is not shown. The CairnX API is the read-only endpoint for token balances and `.csd` names (`/trade/api`). If it's unreachable the wallet shows no assets (with a retry) and the CSD balance and sends to a `0x` address are unaffected. Name lookups go on from the other name sources; offer fills need it.
 
-The derivation path `m/44'/7779'/0'/0/i` is public metadata. It describes which keys are
+The derivation path `m/44'/7779'/0'/0/i` (the accounts of a wallet made before 0.4.1) is public metadata. It describes which keys are
 derived, not the keys themselves. 7779 is an unregistered SLIP-44 coin type, used as Cairn
 Wallet's convention for CSD.
 

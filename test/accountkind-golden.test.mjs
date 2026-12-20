@@ -26,6 +26,10 @@
 //   oneDay, decided (1f18db3, "one more day"): a confirmed account's `opens` names what opened it before (`until`) while
 //     its upgrade lies less than 720 blocks deep (upgradelist.ts OLD_WORDS_DEPTH), not only until "Confirmed". Before:
 //     "confirmed words d". Now: "confirmed words d until words own"; nothing else of the row moves.
+//   inUse, decided (e670eeb, "Reveal key from the kept confirmation"): a record this wallet keeps confirmed (`own:mined`,
+//     `mined-other`, `mined-read`, `mined-past`) where the account signs with its key, with no answer or one machine's
+//     "no key". Before: Reveal key "waiting", the record's key on its way. Now: "inUse" with the same line, as the list
+//     says "Confirmed"; nothing else of the row moves.
 // Two columns beside the callers' answers: `opens`, what opens the account (Wallet.opensWhat), may differ only in its state
 // word and what opens it until it is confirmed, or turn to "nothing" where the account now reads "elsewhere" (in
 // keptExpired it moves with the state); `kept`, the record the upgrade's store holds after
@@ -46,6 +50,7 @@ const CALLERS = ["sign", "signBare", "state", "run", "list", "mark", "why", "wat
 /** The listed disagreement a difference of `caller` in row `r`, `was` against `now`, belongs to, null for none. */
 function classOf(r, caller, was, now) {
   if (caller === "kept") return null;
+  if (caller === "keys" && r.own.startsWith("mined") && was.startsWith("waiting ") && now === `inUse ${was.slice(8)}`) return "inUse";
   const what = (x) => x.slice(x.indexOf(" ") + 1).split(" until ")[0];
   if (caller === "opens" && now.startsWith("confirmed ") && was === now.split(" until ")[0] && now.includes(" until ")) return "oneDay";
   // What opens it moves with the state: "again" by the old key's words, confirmed by the new key's.
@@ -59,7 +64,7 @@ function classOf(r, caller, was, now) {
   return null;
 }
 
-const w = await goldenWallet(), all = rows(), wrongNew = [], unlisted = [], listed = { fifth: [], flag: [], kept: [], one: [], noneOne: [], keptExpired: [], oneDay: [] };
+const w = await goldenWallet(), all = rows(), wrongNew = [], unlisted = [], listed = { fifth: [], flag: [], kept: [], one: [], noneOne: [], keptExpired: [], oneDay: [], inUse: [] };
 check(`the table has a row for every input (${all.length} rows, ${table.length} in the fixture)`, all.length === table.length && all.every((r) => byId.has(r.id)));
 for (const r of all) {
   const want = byId.get(r.id);

@@ -6,14 +6,14 @@
 //   (3) the row of the account upgraded elsewhere carries the field for its words or private key, with the sentence on
 //       who asks for words; what is typed in it stays through a redraw of the list; the words that make its key, entered
 //       there, are kept by the wallet and the row reads as under way.
-//   (4) "Continue": whose words comes first; "Make new words" shows 24 others with the line on the sets kept; their copy
-//       entered, the ticked accounts' records are sent, Shop's among them.
+//   (4) "Continue" in a wallet of 24 typed words: 24 others at once, with no question, the line on the sets kept and
+//       who asks for words, nothing sent; their copy entered, the ticked accounts' records are sent, Shop's among them.
 //   (6) left on the words' step and shown again from the browser's back-forward cache: no words on the page, and they
 //       can be shown again, the same ones.
 //   (5) dark: the same screens; in both themes the new texts at 4.5 to 1 or more, the new controls 44 px high or more,
 //       nothing wider than a phone's page; no error.
 // Mutations (each red): MUTATE_FIELD_REDRAWN (a redraw makes the field anew) -> 3; the field's `done` not reading the
-// accounts again -> 3; MUTATE_NO_CHOICE_PAGE -> 4; the worker's newUpgradeWords entry routed to upgradeWords -> 4; MUTATE_WORDS_KEPT_HIDDEN
+// accounts again -> 3; MUTATE_TYPED_UPGRADE (words.ts: typed words key the upgrade) -> 4; MUTATE_WORDS_KEPT_HIDDEN
 // (the words left in the page's state at pagehide) -> 6.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them. SHOTS=<dir>
 // writes a picture of each screen in each theme.
@@ -21,6 +21,7 @@
 import { join } from "node:path";
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip, openWalletPage } from "./helpers/walletpage.mjs";
+import { contrasts, lowest } from "./helpers/pagecheck.mjs";
 import { realWorker } from "./helpers/bgworker.mjs";
 import { world, shop, away, H } from "./helpers/upgradeworld.mjs";
 import { FIXED_WORDS, useMadeKeys } from "./helpers/upgrade-keys.mjs";
@@ -39,23 +40,8 @@ const SHOTS = process.env.SHOTS, shot = async (page, n) => { if (SHOTS) { await 
 const on = (page, text) => page.waitForFunction((t) => document.querySelector("#u h1")?.textContent.includes(t), text, { timeout: 30_000 });
 const text = (page) => page.evaluate(() => document.getElementById("u").innerText);
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-/** The contrast of each element's text against what is drawn behind it, composited up to the page. */
-function contrasts(sel) {
-  const cv = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  const rgba = (c) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = "#000"; cv.fillStyle = c; cv.fillRect(0, 0, 1, 1); const [r, g, b, a] = cv.getImageData(0, 0, 1, 1).data; return [r, g, b, a / 255]; };
-  const over = (top, under) => top.slice(0, 3).map((x, i) => x * top[3] + under[i] * (1 - top[3])).concat(1);
-  const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
-  return [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length && el.textContent.trim()).map((el) => {
-    const layers = []; for (let n = el; n; n = n.parentElement) layers.push(rgba(getComputedStyle(n).backgroundColor));
-    let bg = rgba(getComputedStyle(document.documentElement).backgroundColor); if (bg[3] < 1) bg = over(bg, [255, 255, 255, 1]);
-    for (const l of layers.reverse()) bg = over(l, bg);
-    const fg = over(rgba(getComputedStyle(el).color), bg), [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
-    return { text: el.textContent.trim().slice(0, 30), ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100 };
-  });
-}
 /** The visible controls under 44 px high. */
 const short = (sel) => [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length && el.offsetHeight < 44).map((el) => `${el.textContent.trim().slice(0, 20)} ${el.offsetHeight}`);
-const lowest = (l) => l.reduce((m, x) => (x.ratio < m.ratio ? x : m), { ratio: 99, text: "" });
 
 try {
   const { ask, wallet: bw } = await realWorker();
@@ -71,7 +57,7 @@ try {
     // (1)
     await on(page, lineOf("UNLOCK_TITLE"));
     await page.fill("#u-pw", "wrong"); await page.keyboard.press("Enter"); await page.waitForSelector("#u-pw-err");
-    const err = await page.evaluate(() => { const e = document.getElementById("u-pw-err"), f = document.getElementById("u-pw"); return { text: e.textContent, below: e.getBoundingClientRect().top >= f.getBoundingClientRect().bottom, top: document.querySelector("#u > *").tagName }; });
+    const err = await page.evaluate(() => { const e = document.getElementById("u-pw-err"), f = document.getElementById("u-pw"); return { text: e.textContent, below: e.getBoundingClientRect().top >= f.getBoundingClientRect().bottom, top: document.querySelector("#u > :not(.u-kicker)").tagName }; });
     check(`${t}: (1) a wrong password: the page's sentence under the field (${JSON.stringify(err)})`, err.text === lineOf("WRONG_PASSWORD") && err.below && err.top === "H1" && !/bad password/i.test(await text(page)));
     lows.locked = lowest(await page.evaluate(contrasts, "#u-pw-err")); await shot(page, `${t}-1-wrong-password`);
     await page.fill("#u-pw", PW); await page.keyboard.press("Enter"); await on(page, lineOf("ACCOUNTS_TITLE"));
@@ -96,14 +82,10 @@ try {
       check(`${t}: (3) its words entered there: kept, the field gone, the row under way (${row})`, row === lineOf("WHY_WAITING") && (await bw.upgradeState(away)).state === "upgrading");
     }
     // (4)
-    await page.click('[data-act="words"]'); await on(page, lineOf("CHOOSE_TITLE"));
-    const choice = await text(page);
-    check(`${t}: (4) "Continue": whose words comes first, nothing sent (${sent().length})`, choice.includes(lineOf("CHOOSE_MINE")) && choice.includes(lineOf("CHOOSE_MINE_SUB")) && choice.includes(lineOf("CHOOSE_NEW")) && choice.includes(lineOf("CHOOSE_NEW_SUB")) && choice.includes(ENTRY.WHO_ASKS) && sent().length === 0);
-    lows.choose = lowest(await page.evaluate(contrasts, "#u .lead, #u .dim, #u .u-row b, #u .u-row small, #u button")); small.push(...await page.evaluate(short, "#u button")); over.push(await wide(page));
-    await shot(page, `${t}-3-choose`);
-    await page.click('[data-act="new-words"]'); await on(page, lineOf("WORDS_TITLE"));
+    await page.click('[data-act="words"]'); await on(page, lineOf("WORDS_TITLE"));
     const shown = (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" "), sets = t === "light" ? 3 : 2;
-    check(`${t}: (4) "Make new words": 24 others, with the line on the ${sets} sets kept`, shown === FIXED_WORDS && (await text(page)).includes(lineOf("SETS", { n: sets })) && (await text(page)).includes(ENTRY.WHO_ASKS));
+    check(`${t}: (4) "Continue": 24 others at once, no question, the line on the ${sets} sets kept, nothing sent (${sent().length})`, shown === FIXED_WORDS && (await text(page)).includes(lineOf("SETS", { n: sets })) && (await text(page)).includes(ENTRY.WHO_ASKS) && sent().length === 0 && !(await text(page)).includes("Choose your words"));
+    small.push(...await page.evaluate(short, "#u button"));
     lows.words = lowest(await page.evaluate(contrasts, "#u .lead, #u .dim, #u .u-line, #u .seed-word")); over.push(await wide(page));
     await shot(page, `${t}-4-new-words`);
     // (6)

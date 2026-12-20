@@ -21,6 +21,7 @@ import { HEDGE_MS, BACKUP_FIRST_MS } from "../src/core/hosts.js";
 import * as node from "../src/core/node.js";
 import { mkCoin, txReply } from "./_coin.js";
 import { checker } from "./helpers/check.mjs";
+import { generate } from "../src/core/account.js";
 
 const { check, done } = checker("=== the second host for reads ===");
 const COIN = mkCoin(5e8);
@@ -61,7 +62,7 @@ function route(main, backup) {
   };
 }
 const asked = (host, pred = () => true) => log.filter((e) => e.host === host && pred(e.u)).length;
-async function wallet() { const w = new Wallet(memoryStore()); await w.create("super-secret-pw"); return w; }
+async function wallet() { const w = new Wallet(memoryStore()); await w.importKey(generate().privkey, "super-secret-pw"); return w; }
 async function timed(fn) { const t0 = realNow(); try { return { v: await fn(), ms: realNow() - t0 }; } catch (e) { return { err: e, ms: realNow() - t0 }; } }
 
 

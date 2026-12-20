@@ -6,11 +6,13 @@
 //       change asks for every copy). That step writes the words to chrome.storage.local, and, the words the wallet holds
 //       having grown, opens the verdicts of the list of key records again (their `at` set to 0). Honest: the forced copy
 //       read at the unlock repairs the other there, and the step opens nothing.
-//   (2) Create with the forced store refusing its first write, the note that the wallet made its words, which goes with
-//       the wallet before the vault: the wallet is made all the same (warn, do not decline), opens again after a lock
-//       on its address with its key, and keeps the note in memory, which the next change (the upgrade's first step)
-//       writes to the copies: no choice, then or after the unlock. Honest: Create as usual, the note on the disk at
-//       once, no choice; a restore of 24 typed words keeps the choice.
+//   (2) a restore of 24 typed words with the forced store refusing its first write, the note on where the words came
+//       from, which goes with the wallet before the vault: the wallet is made all the same (warn, do not decline), opens
+//       again after a lock, and keeps the note in memory, which the next change (the upgrade's first step) writes to the
+//       copies: the typed words key no upgrade, then or after the unlock. Create is otherwise: its first account lives
+//       in the second document alone, so a refused write leaves no wallet (no vault). Honest: Create as usual, the note
+//       on the disk at once, its own words key its upgrades, and it opens again on its account, whose key Reveal key
+//       shows.
 //   (3) no copy opens: the forced copy changed in one digit and chrome.storage.local's deleted. The worker's `status`
 //       says "damaged" once unlocked (null while locked), and the account with a new key only is missing from its list.
 //       Honest: both copies as written: null, the account listed.
@@ -18,7 +20,7 @@
 // keyRecords entry put in place as a reading leaves it, read by the worker's own load(). Nothing compared passes
 // through them.
 // Mutations (each red): MUTATE_LATE_NOT_WRITTEN, MUTATE_LATE_HOLDING -> 1; the note written by a change after the vault
-// again (MUTATE_NOTE_LATER) -> 2; the note's refused write declining Create (MUTATE_NOTE_DECLINES) -> 2; `keysProblem` left out of status -> 3.
+// again (MUTATE_NOTE_LATER) -> 2; the note's refused write declining the restore (MUTATE_NOTE_DECLINES) -> 2; `keysProblem` left out of status -> 3.
 // Run: npx tsx test/keycopies-worker.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -89,15 +91,24 @@ const cases = {
     if (!first.ok) return { first: first.error, vaultAfter };
     /** Whether chrome.storage.local's copy notes the words as made here. */
     const noted = async () => { const v = (await local.get("walletKeys")).walletKeys; return !!v && JSON.parse(await open(v, PW)).phrases?.[digestOf(first.result.mnemonic)]?.made === true; };
-    const notedAtCreate = await noted(), up = await via("upgradeWords"), notedAfterStep = await noted();
+    const notedAtCreate = await noted(), up = await via("upgradeWords");
     await via("lock");
-    const opened = (await via("unlock", PW)).addr, key = await via("export", PW), again = await via("upgradeWords");
-    return {
-      first: "made", vaultAfter, notedAtCreate, notedAfterStep, choose: up.choose, own: up.own, made: up.made, chooseAfterUnlock: again.choose,
-      opens: opened === first.result.addr && fromPriv(key).addr.toLowerCase() === first.result.addr.toLowerCase(),
-    };
+    const opened = (await via("unlock", PW)).addr, shown = await via("showKeys", PW, first.result.addr), again = await via("upgradeWords");
+    return { first: "made", vaultAfter, notedAtCreate, own: up.own && again.own, made: up.made, opens: opened === first.result.addr && shown.now === first.result.privkey };
   },
   createHonest() { return cases.create(false); },
+  /** (2) the forced store refuses the first write of a restore of 24 typed words. */
+  async restoreRefused() {
+    const gate = { down: false, refuse: 1 }, { ask, via, local } = await workerWith(gate), words = newMnemonic();
+    const first = await ask("restore", [words, PW]), vaultAfter = !!(await local.get("vault")).vault;
+    if (!first.ok) return { first: first.error, vaultAfter };
+    /** Whether chrome.storage.local's copy notes the words, as typed in. */
+    const noted = async () => { const v = (await local.get("walletKeys")).walletKeys; return !!v && JSON.parse(await open(v, PW)).phrases?.[digestOf(words)]?.made === false; };
+    const notedAtFirst = await noted(), up = await via("upgradeWords"), notedAfterStep = await noted();
+    await via("lock");
+    const opened = (await via("unlock", PW)).addr, again = await via("upgradeWords");
+    return { first: "made", vaultAfter, notedAtFirst, notedAfterStep, typedKey: up.own || again.own || up.digest === digestOf(words), opens: opened === first.result.addr };
+  },
   /** (3) `broken`: no copy of the second document opens at the unlock. */
   async damaged(broken = true) {
     const { idb, via, local } = await workerWith({ down: false, refuse: 0 });
@@ -114,26 +125,27 @@ const cases = {
   },
   damagedHonest() { return cases.damaged(false); },
   async restore24() {
-    const { via } = await workerWith({ down: false, refuse: 0 });
-    await via("restore", newMnemonic(), PW);
+    const { via } = await workerWith({ down: false, refuse: 0 }), words = newMnemonic();
+    await via("restore", words, PW);
     const up = await via("upgradeWords");
-    return { own: up.own, made: up.made, choose: up.choose };
+    return { own: up.own, made: up.made, typed: up.digest === digestOf(words) };
   },
 };
 
 if (thisCase()) result(await cases[thisCase()]());
 const { check, done } = checker("the second document's copies through the worker:");
-const [late, honest, refused, created, restored, damaged, intact] = eachCaseOf(import.meta.url, ["late", "honest", "create", "createHonest", "restore24", "damaged", "damagedHonest"]);
+const [late, honest, refused, created, restored, damaged, intact, typedRefused] = eachCaseOf(import.meta.url, ["late", "honest", "create", "createHonest", "restore24", "damaged", "damagedHonest", "restoreRefused"]);
 check(`(1) a copy read late: at the unlock chrome.storage.local lacks the words (${late.atUnlock ?? late.failed}); the upgrade's first step writes them there (${late.afterStep}) and opens the list's verdicts again (${late.listOpened})`,
   late.atUnlock === false && late.afterStep === true && late.listOpened === true);
 check(`(1) honest: read at the unlock, the copy is repaired there (${honest.atUnlock ?? honest.failed}), and the step opens nothing (${honest.listOpened})`,
   honest.atUnlock === true && honest.afterStep === true && honest.listOpened === false);
-check(`(2) Create, the forced store refusing the note's write: the wallet made all the same (${refused.first ?? refused.failed}, vault ${refused.vaultAfter}), it opens again on its address with its key (${refused.opens})`,
-  refused.first === "made" && refused.vaultAfter === true && refused.opens === true);
-check(`(2) its note missing on the disk at first (${refused.notedAtCreate}), written by the next change (${refused.notedAfterStep}); no choice then (${refused.own}, ${refused.made}, ${refused.choose}) or after the unlock (${refused.chooseAfterUnlock})`,
-  refused.notedAtCreate === false && refused.notedAfterStep === true && refused.own === true && refused.made === true && refused.choose === false && refused.chooseAfterUnlock === false);
-check(`(2) honest: Create, the note on the disk at once (${created.notedAtCreate}), no choice (${created.first ?? created.failed}; ${created.choose}, ${created.chooseAfterUnlock}); a restore of 24 typed words keeps the choice (${restored.made}, ${restored.choose ?? restored.failed})`,
-  created.first === "made" && created.notedAtCreate === true && created.opens === true && created.own === true && created.made === true && created.choose === false && created.chooseAfterUnlock === false && restored.own === true && restored.made === false && restored.choose === true);
+check(`(2) a restore of 24 typed words, the forced store refusing the note's write: the wallet made all the same (${typedRefused.first ?? typedRefused.failed}, vault ${typedRefused.vaultAfter}), it opens again (${typedRefused.opens})`,
+  typedRefused.first === "made" && typedRefused.vaultAfter === true && typedRefused.opens === true);
+check(`(2) its note missing on the disk at first (${typedRefused.notedAtFirst}), written by the next change (${typedRefused.notedAfterStep}); the typed words key no upgrade, then or after the unlock (${typedRefused.typedKey})`,
+  typedRefused.notedAtFirst === false && typedRefused.notedAfterStep === true && typedRefused.typedKey === false);
+check(`(2) Create, the forced store refusing that write: no wallet (${refused.first ?? refused.failed}; vault ${refused.vaultAfter})`, refused.first !== "made" && refused.vaultAfter === false && !refused.failed);
+check(`(2) honest: Create, the note on the disk at once (${created.notedAtCreate}), its own words key its upgrades (${created.first ?? created.failed}; ${created.own}, ${created.made}), it opens again with its key (${created.opens}); a restore of 24 typed words gets new ones (${restored.own}, ${restored.typed})`,
+  created.first === "made" && created.notedAtCreate === true && created.opens === true && created.own === true && created.made === true && restored.own === false && restored.made === true && restored.typed === false);
 check(`(3) no copy opens: status says so once unlocked (${damaged.failed ?? damaged.problem}; locked: ${damaged.locked}), the account with a new key only missing (${!damaged.listsX})`,
   damaged.locked === null && damaged.problem === "damaged" && damaged.listsX === false);
 check(`(3) honest: both copies as written: nothing said (${intact.failed ?? intact.problem}), the account listed (${intact.listsX})`, intact.problem === null && intact.locked === null && intact.listsX === true);
