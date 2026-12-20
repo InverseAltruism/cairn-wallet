@@ -117,6 +117,30 @@
   as sent.
 - Merge coins refused for the servers' own price offers "Review with this fee", as Send does: the merge sheet again at
   the fee they ask, which Confirm then signs.
+- The worker's `export` while locked, with no address, takes the open account as the unlock reads it: an account with a
+  new key only is refused as it is while unlocked, and no other account's key is given in its place.
+- Removing the last account with an old key from a wallet with words, beside accounts with a new key only (after
+  the words were taken over), puts the words' first account back in the vault, off the list: 0.3.7 after a rollback
+  refused to open a vault with no account ("corrupt vault (no accounts)") and now opens it on that account.
+- Secret bytes are zeroed once used: the phrase's seed and the HD key in account derivation and in the upgrade's price,
+  the raw vault key the header seal reads, and the password, plaintext and raw key bytes of the vault's encryption.
+- What the wallet kept of the network's list of key records counts only for the vault it was read under: after a
+  rollback to 0.3.7, a reset there and a new wallet of the same address, the account's key is asked again.
+- A copy of what the wallet knows about new keys that could not be read at the unlock and is read later repairs the
+  other copy at once, and words or keys it brings make the wallet check the accounts upgraded elsewhere again.
+- Create and Restore write the note on where the words come from with the wallet, before the vault. A storage write of
+  it that is refused is warned of and the wallet is made all the same; the note stays in memory and the next change
+  writes it, where before it was lost and the wallet later asked the user to choose between its own words and new ones
+  as if they had been typed in.
+- The worker's `status` says, once unlocked, when no copy of what the wallet knows about new keys opens (`keysProblem`:
+  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. Core only: the
+  screen's line comes later.
+- An earlier wallet's copy whose wallet made its own words and was not upgraded brings those words back, and their
+  first account, where it brought new words and none of its accounts.
+- The worker's account list marks an account whose old key is its own, made by no words the wallet knows (`own`, for
+  the "Imported" badge), by where the key came from and not by the vault's mark, which every account carries once
+  new words were taken over; and the words' first account (`first`), which "Remove" only takes off the list. Removing
+  it once it was used is refused with the code `FIRST_ACCOUNT_USED`.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

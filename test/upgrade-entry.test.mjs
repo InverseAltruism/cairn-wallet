@@ -228,7 +228,7 @@ try {
     const sent = await x.upgradeAccount(bought, await clickOf(x, digest, [bought])), rec = x.upgrades.recordOf(bought);
     st.key[bought] = { commitment: rec.commitment, txid: rec.txid, height: H + 3 }; st.tip = H + 10;
     let proofs = 0;
-    x.provenMined = async () => { proofs++; return false; };
+    x.provenMined = x.provenRecord = async () => { proofs++; return false; };
     await x.switchAccount(main); await x.balance();
     const card = async () => { proofs = 0; const o = await x.upgradeOffer(); return { o, proofs }; };
     const first = await card();

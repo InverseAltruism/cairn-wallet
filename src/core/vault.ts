@@ -12,7 +12,8 @@ import type { ClearableStore, Store } from "./storage.js";
 import { strictStore } from "./strictstore.js";
 import { digestOf, emptyKeys, joinKeys, sameKeys, type MadeFrom, type WalletKeys } from "./walletkeys.js";
 import type { HeldForKeys } from "./newkeys.js";
-import { takenOver, wordsToTakeOver } from "./words.js";
+import { originOf, takenOver, wordsToTakeOver } from "./words.js";
+import { CodedError } from "./coded.js";
 import { checkWords, newUpgradeWords, upgradeWords, wordsForRecord, type UpgradeWords } from "./upgradewords.js";
 import { addFound, addWords, searched } from "./foundaccounts.js";
 import { histKey } from "./history.js";
@@ -20,8 +21,10 @@ import { sealKey } from "./claims.js";
 import { holding, type Holding } from "./accountkind.js";
 
 /** An account as the screens know it: `holds`, what the wallet holds of it (accountkind.ts; what the network names is
- *  read, never kept here); `unsaved`: its random key exists nowhere but here until the user says that they saved it. */
-export interface PubAcct { addr: string; label: string; holds: Holding; unsaved?: true }
+ *  read, never kept here); `unsaved`: its random key exists nowhere but here until the user says that they saved it;
+ *  `own`: its old key is its own, made by no words the wallet knows (an imported private key; words.ts originOf), also
+ *  once the words were taken over; `first`: the words' first account, which "Remove" only takes off the list. */
+export interface PubAcct { addr: string; label: string; holds: Holding; unsaved?: true; own?: true; first?: true }
 // An account label is display text in the popup and the approval window's signer line; one line of it is enough.
 export const MAX_LABEL = 40;
 
@@ -36,6 +39,7 @@ const holdsOf = (o: Open, a: Acct): Holding => holding(!hasOldKey(a) ? null : a.
 // The account list kept in cleartext beside the vault for the locked screens: no key material.
 const pubOf = (o: Open) => (a: Acct): PubAcct => ({
   addr: a.addr, label: a.label, holds: holdsOf(o, a), ...(o.keys.random[a.addr.toLowerCase()] === false ? { unsaved: true as const } : {}),
+  ...(hasOldKey(a) && originOf(a, o) === "own" ? { own: true as const } : {}), ...(a === firstOf(o) ? { first: true as const } : {}), // MUTATE_OWN_BY_ORIGIN
 });
 /** The words' first account: number 0 of the vault's phrase, which stays in the vault whatever the list shows, so that a
  *  release before 0.4.1 always finds an account there; null in a wallet without words. */
@@ -236,7 +240,13 @@ export class AccountVault {
       const was = this.state!, due = wordsToTakeOver(was), now = due ? takenOver(was, due) : was; // MUTATE_NOT_TAKEN_OVER
       const { next, out } = await op(now);
       if (!live()) throw new Error("locked");
-      if (next === null && now === was) return out;
+      if (next === null && now === was) {
+        // Nothing to change, but a copy read late may have held what memory and the other copy did not: that copy is
+        // written, and a holding that grew by it opens the list's verdicts again.
+        if (this.copies.behind) await this.repairCopies(docsOf(now).keys, seal); // MUTATE_LATE_NOT_WRITTEN
+        if (holdingOf(this.state!) !== holding) this.io.holdingChanged(); // MUTATE_LATE_HOLDING
+        return out;
+      }
       try { await this.write(openListed({ ...now, ...next }, this.used), seal, was.keys, how.every === true, (o) => { if (live()) this.state = o; }); }
       catch (e) {
         if (!how.keep || !live()) throw e;
@@ -271,9 +281,13 @@ export class AccountVault {
     if (changed) {
       await this.copies.save(keys, seal, every);
       if (this.state) taken({ ...this.state, keys }); // MUTATE_KEYS_NOT_TAKEN
-    } else if (this.copies.behind) try { await this.copies.save(keys, seal); } catch (e) { console.warn("[wallet] a copy of the new keys is still behind:", e); } // MUTATE_BEHIND
+    } else if (this.copies.behind) await this.repairCopies(keys, seal); // MUTATE_BEHIND
     await vault();
     taken(full);
+  }
+  /** Writes `keys` to a copy that lacks some of it; a failure leaves it behind, for the next change. */
+  private async repairCopies(keys: WalletKeys, seal: VaultSeal): Promise<void> {
+    try { await this.copies.save(keys, seal); } catch (e) { console.warn("[wallet] a copy of the new keys is still behind:", e); }
   }
   private async writeVault(vault: Vault, o: Open): Promise<void> {
     await this.store.set("vault", vault);
@@ -311,24 +325,26 @@ export class AccountVault {
   // Seal and store a brand-new vault for `a`, then adopt it as the unlocked state. Nothing on `this` changes until the
   // seal (password check included) and the store write have succeeded, so a refused password or a failed write leaves
   // the wallet exactly as it was. `phrase`: the words, and whether they were made here: an upgrade asks
-  // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). Failing to
-  // note that does not stop the new wallet.
+  // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). That note is
+  // in the second document, written before the vault; a write of it that fails is warned of and the wallet is made all
+  // the same: memory keeps the note, and a change before the lock writes it (the copies are behind).
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
-    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr }, false);
-    if (phrase) try {
-      await this.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(phrase.words)]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [digestOf(phrase.words)]: false } }) } }, out: undefined }));
-    } catch (e) { console.warn("[wallet] where the words come from was not noted:", e); }
+    const d = phrase && digestOf(phrase.words);
+    const keys: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
+    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, phrase ? "answering" : false); // MUTATE_NOTE_LATER
   }
 
-  /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document goes to
-   *  every copy, each read back, before the vault is written, and a failure there leaves no wallet: for a wallet whose
-   *  open account only that document holds. */
-  private async storeFresh(password: string, next: Open, keysFirst: boolean): Promise<void> {
+  /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document is
+   *  written before the vault, each copy read back. True: to every copy, and a failure there leaves no wallet, for a
+   *  wallet whose open account only that document holds; "answering": a copy that gives no answer is left out, as in any
+   *  change, and a failure is warned of, for the note on the words, which the vault does not need. */
+  private async storeFresh(password: string, next: Open, keysFirst: boolean | "answering"): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
       if (await this.store.get("vault")) throw new Error("wallet already exists"); // made in another window meanwhile
       this.copies.forget();
-      if (keysFirst) await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, true); // MUTATE_KEYS_FIRST
+      if (keysFirst) try { await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, keysFirst === true); } // MUTATE_KEYS_FIRST
+      catch (e) { if (keysFirst === true) throw e; console.warn("[wallet] where the words come from was not noted; the next change writes it:", e); } // MUTATE_NOTE_DECLINES
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
       this.vaultIdNow = vault.salt;
@@ -386,8 +402,8 @@ export class AccountVault {
   /** How many forced copies of earlier wallets this profile holds whose vault is gone (keycopies.ts earlier). */
   async earlierCopies(): Promise<number> { return (await this.copies.earlier(this.vaultIdNow)).length; }
   /** Makes the wallet again from the forced copy of an earlier wallet whose vault is gone: the first copy `password` opens,
-   *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from new words as
-   *  "Create" does; beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
+   *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from the words it made
+   *  itself, else from new words as "Create" does; beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
    *  keys, its accounts with a new key only, those its words upgraded, and the accounts of its older words with their old
    *  keys. The words' first account is left off the list unless the copy names it. The copy itself is left as it is. */
   async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack }> {
@@ -690,17 +706,23 @@ export class AccountVault {
       }
       if (target === firstOf(now)) { // MUTATE_FIRST_KEPT
         const k = target.addr.toLowerCase();
-        if (this.used.get(k) === true) throw new Error("this account was used, so it stays in the list");
+        if (this.used.get(k) === true) throw new CodedError("FIRST_ACCOUNT_USED", "this account was used, so it stays in the list");
         return { next: { keys: { ...now.keys, hidden: { ...now.keys.hidden, [k]: true } } }, out: null };
       }
       // Its unrevealed sealed claims are kept before anything else changes: a failed write throws with the account still
       // listed, switchable and removable (test/seal-remove-keep.test.mjs 6).
       await this.io.keepUnrevealedOf(target.addr);
-      const i = now.accts.indexOf(target), accts = now.accts.filter((x) => x !== target), k = target.addr.toLowerCase();
-      const open = same(now.open, target.addr) ? accts[Math.min(i, accts.length - 1)]!.addr : now.open;
+      const i = now.accts.indexOf(target), rest = now.accts.filter((x) => x !== target), k = target.addr.toLowerCase();
+      const open = same(now.open, target.addr) ? rest[Math.min(i, rest.length - 1)]!.addr : now.open;
       const { [k]: _s, ...secrets } = now.keys.secrets, { [k]: _a, ...accounts } = now.keys.accounts;
       const keys = k in now.keys.secrets || k in now.keys.accounts ? { ...now.keys, secrets, accounts } : now.keys;
-      return { next: { accts, open, keys }, out: target.addr };
+      // The last account with an old key leaves its place to the words' first account, off the list: a release before 0.4.1
+      // refuses to open a vault without one. That account is missing once the words were taken over, or where such a
+      // release removed it.
+      const back = now.mnemonic && !rest.some(hasOldKey) ? this.hdAcct(now.mnemonic, 0, `Account ${rest.length + 1}`) : null; // MUTATE_FIRST_BACK
+      if (!back) return { next: { accts: rest, open, keys }, out: target.addr };
+      const hidden = { ...keys.hidden, [back.addr.toLowerCase()]: true as const };
+      return { next: { accts: AccountVault.with({ ...now, accts: rest }, back).accts, open, nextIndex: Math.max(now.nextIndex, 1), keys: { ...keys, hidden } }, out: target.addr };
     }, { every });
     if (gone !== null) await this.io.dropHistoryOf(gone); // after the write: a removal that failed keeps its history
   }
@@ -720,9 +742,12 @@ export class AccountVault {
   }
   async exportKey(password: string, addr: string | undefined = this.state?.open): Promise<string> {
     const v: Vault | null = await this.store.get("vault"); if (!v) throw new Error("no wallet");
-    const { parsed, legacyPriv } = await this.openVaultDoc(v, password);
+    const { key, parsed, legacyPriv } = await this.openVaultDoc(v, password);
     if (!parsed) return legacyPriv; // legacy single-key vault (plaintext IS the raw privkey, 0x-normalized)
-    const acct = addr === undefined ? parsed.accounts[Math.min(parsed.active ?? 0, parsed.accounts.length - 1)] : parsed.accounts.find((x) => same(fromPriv(x.priv).addr, addr));
+    // Locked, the open account is read as the unlock reads it (open): the second document's mark first, which names an
+    // open account with a new key only; the vault's `active` then counts the first account in its place.
+    const open = addr ?? (await this.copies.stored({ key, salt: v.salt, iter: v.iter }))?.open ?? undefined; // MUTATE_EXPORT_ACTIVE
+    const acct = open === undefined ? parsed.accounts[Math.min(parsed.active ?? 0, parsed.accounts.length - 1)] : parsed.accounts.find((x) => same(fromPriv(x.priv).addr, open));
     if (!acct) throw new Error("this wallet holds no such private key for this account");
     return acct.priv;
   }

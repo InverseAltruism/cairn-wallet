@@ -19,7 +19,9 @@
 //       `/tip` answer that is not a height does not hide a held tip from H - 1.
 //   (7) a spend never builds the light client: with none built and the header route at 503 or silent, a send with H
 //       named asks no header page and goes out on the `/tip` answer; with no `/tip` answer either it refuses at once.
-//   (8) the seed is zeroed once the key is found and the secret once the signature is made.
+//   (8) the key is found by the wallet's finder (newkeys.ts NewKeyFinder) from the words and from a saved private key,
+//       and the words' 64-byte seed, and the saved key's bytes, are zeroed by then; the secret is zeroed once the
+//       signature is made.
 //   (9) with H null no tip is read, with H named one.
 //  (10) the kept H in dispute between the hosts is measured like an agreed one: a server's tip decides the form, and
 //       with none a held tip below H - 1 asks first.
@@ -27,7 +29,7 @@
 // taken (`Math.min`) (2); the later areas left in the old form (1, 4 honest); the cached generation taken without its
 // commitment check (3); the verify line dropped (MUTATE_NEW_FORM_CHECK) (4); selectInputs not given the height and H,
 // the merge's selection, its preview or Max given none (5); the `/tip` answer taken without heightOf (6); the held tip
-// read through headerSource(), which builds the light client (7); either zeroing's `finally` removed (8); the tip read started with H null (9); a disputed H read as no H (10).
+// read through headerSource(), which builds the light client (7); the zeroing in newkeys.ts keyOfPhrase or keyOfSecret removed, or the signer's (8); the tip read started with H null (9); a disputed H read as no H (10).
 // Run: npx tsx test/sign-form.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes, bytesToHex } from "@noble/hashes/utils";
@@ -42,6 +44,9 @@ import { spenderOf, signTx } from "../src/core/signer.ts";
 import { sighash } from "../src/core/csdtx.ts";
 import * as node from "../src/core/node.ts";
 import { DEFAULT_RPC } from "../src/core/sources.ts";
+import { zeroedWhile } from "./helpers/zeroed.mjs";
+import { NewKeyFinder } from "../src/core/newkeys.ts";
+import { seedOfWords } from "../src/core/keyforms.ts";
 import { deriveKey, slhTxSigner, parseSigArea, verifyTxDigest, verifyTx, KIND_ADDRESS } from "../src/vendor/csd-slh.js";
 import { keyCommitment } from "../src/vendor/cairnx-spv.js";
 
@@ -318,6 +323,15 @@ try {
       const r = await w.send(RCPT, 5e8, 1e6);
       check(`(10) honest: H agreed, a server at H + 5: the new form at once (${r.ok ? "ok" : r.code})`, r.ok === true && areasOf(s.submits[0] ?? "{\"tx\":{\"inputs\":[]}}")[0]?.length === 7889);
     }
+  }
+  // (8) the key found: by the words, their seed zeroed; by a saved private key, its bytes zeroed
+  {
+    const finder = (phrases, secrets) => new NewKeyFinder(() => ({ phrases, secrets, made: {} }), () => undefined);
+    const saved = seedOfWords(PHRASE, { addr: A, generation: 0 });
+    const byWords = await zeroedWhile(() => finder([PHRASE], []).find(A, c0)), bySaved = await zeroedWhile(() => finder([], [saved]).find(A, c0));
+    const is = (z) => (typeof z.out === "string" ? z.out : commitmentOf(z.out) === c0 ? "found" : "another key");
+    check(`(8) found by the words (${is(byWords)}), their 64-byte seed zeroed (${byWords.times(seedOf(PHRASE))})`, is(byWords) === "found" && byWords.times(seedOf(PHRASE)) >= 1);
+    check(`(8) found by the saved private key (${is(bySaved)}), its bytes zeroed (${bySaved.times(hexToBytes(saved))})`, is(bySaved) === "found" && bySaved.times(hexToBytes(saved)) >= 1);
   }
   // (8) the secret is zeroed once the signature is made: the same signing signs once
   {

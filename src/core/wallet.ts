@@ -6,6 +6,7 @@
 // Storage-injected so it runs in the service worker, a dev page, or a test.
 import type { Vault } from "./keystore.js";
 import { AccountVault, type Acct, type PubAcct } from "./vault.js";
+import type { KeysProblem } from "./keycopies.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
@@ -73,7 +74,9 @@ export type { PubAcct } from "./vault.js";
 export { AUTO_LOCK_MS, MAX_LABEL } from "./vault.js";
 /** The saved server as Settings shows it: its origin, what it serves, and whether the user put it first. */
 export type ServerStatus = { origin: string; layout: SavedServer["layout"]; provides: readonly string[]; first: boolean };
-export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null; pqHeight: number | null }
+/** `keysProblem`: what is wrong with the copies of what the wallet knows about new keys (keycopies.ts), null for nothing
+ *  and while locked; "damaged": no copy of this wallet opens, and accounts with a new key only are missing from the list. */
+export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null; pqHeight: number | null; keysProblem: KeysProblem | null }
 
 /** The least time between two reads of the network's rules (forkrules.ts) in one worker. */
 export const RULES_GAP_MS = 10 * 60_000;
@@ -281,7 +284,7 @@ export class Wallet {
     this.keyRecords = new KeyRecordWatch(store, {
       keyNow: (a, signal) => this.keyNamed(a, signal),
       holds: (a, commitment, signal) => this.newKeys.holds(a, commitment, signal),
-    });
+    }, () => this.vault.vaultIdNow);
     this.upgradeSeen = new UpgradeSeen(store);
     this.upgrades = new Upgrades({
       store, rpc: () => this.rpc,
@@ -443,7 +446,7 @@ export class Wallet {
     const active = this.vault.accts ? this.vault.active : (stored ?? 0), addr = accounts[active]?.addr ?? null;
     const sv = this.server;
     const server = sv ? { origin: sv.origin, layout: sv.layout, provides: [...sv.provides], first: sv.first } : null;
-    return { hasVault, unlocked: !!this.vault.accts, addr, accounts, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.vault.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h };
+    return { hasVault, unlocked: !!this.vault.accts, addr, accounts, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.vault.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h, keysProblem: this.vault.keysProblem };
   }
 
   // ── the vault, its session and its accounts: vault.ts ──────────────────────
@@ -699,7 +702,9 @@ export class Wallet {
   private feesOf(digest: string, addrs: string[], fee: number): { each: { addr: string; fee: number }[]; total: number } {
     const words = this.vault.wordsOf(String(digest));
     if (words === null) throw new Error("this wallet does not know these words");
-    const asked = askedFee(fee), key = tagKeyOf(seedOf(words));
+    const asked = askedFee(fee), seed = seedOf(words);
+    let key: Uint8Array;
+    try { key = tagKeyOf(seed); } finally { seed.fill(0); }
     try {
       const each = addrs.map((a) => ({ addr: a, fee: taggedFee(asked, tagOf(key, String(a).toLowerCase())) }));
       return { each, total: each.reduce((n, x) => n + x.fee, 0) };
