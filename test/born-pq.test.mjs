@@ -10,7 +10,8 @@
 //       no password, as for an account the words make by number: the words bring it back.
 //   (3) a send from H, two coins: input 0 in the new form under the account's own key, input 1 the one byte 2, and
 //       csd-slh verifyTx (the node's rules) takes it with no key record for the address.
-//   (4) the same send with the next block below H: KEY_TOO_EARLY, nothing submitted. Honest: (3).
+//   (4) the same send with the next block below H: KEY_TOO_EARLY, nothing submitted. Honest: (3), and the send from H
+//       with the key state not yet read (`keyBinding` "unknown", as a first send finds it): sent, taken by verifyTx.
 //   (5) a restore of those 24 words, numbers 0 and 1 and 23 used on both servers: 0 and 1 are found, the open account is
 //       one of them, 23 lies past 20 unused numbers and is not, the words' first account with an old key is off the
 //       list; the search is complete; "New account" then makes number 2; a hit whose address is not the words' new-form
@@ -22,11 +23,12 @@
 //       0.3.7's account beside them, and the first old account still off the list. Prints SKIP for this case without
 //       the v0.3.7 tag (a shallow clone; CI fetches it).
 // Stand-ins: every request is answered by the stub of the case (503 where nothing is said); the network's key for an
-// address is the worker's `keyBinding`, null (none) in (3) and (4), which the comparisons with verifyTx do not pass
-// through: verifyTx gets no key record either.
+// address is the worker's `keyBinding`, null (none) in (3) and (4) and "unknown" in (4)'s honest send, which the
+// comparisons with verifyTx do not pass through: verifyTx gets no key record either.
 // Mutations (each red): MUTATE_CREATE_OLD (Create as before: an old account, BIP-44 number 0) -> 1; MUTATE_NEW_FORM_KIND
 // (accountkind.ts: the branch taken out) -> 1, 3; MUTATE_NEW_FORM_RING (upgradelist.ts: no ring) -> 1;
-// MUTATE_NEW_FORM_EARLY (accountkind.ts: signs below H) -> 4; MUTATE_NO_NEW_FORM_SEARCH (restore.ts: no search of the
+// MUTATE_NEW_FORM_EARLY (accountkind.ts: signs below H) -> 4; an unread key state refused as too early
+// (accountkind.ts, `net.key === "unread"` alone) -> 4; MUTATE_NO_NEW_FORM_SEARCH (restore.ts: no search of the
 // new-form addresses) -> 5; MUTATE_RESTORED_OLD (words.ts: New account with an old key) -> 2, 5;
 // MUTATE_RESTORE_OLD_FIRST (vault.ts: a restore of 24 words opens on the old first account) -> 5; MUTATE_CREATE_OLD
 // -> 6; MUTATE_NEW_FORM_GUARDED (vault.ts: its secret counted as a saved key) -> 2; MUTATE_NEW_FORM_UNCHECKED
@@ -81,6 +83,7 @@ const cases = {
   },
   async send() { return spend(H + 3); },
   async early() { return spend(H - 10); },
+  async unread() { return spend(H + 3, "unknown"); },
   restore: () => restoreOf([0, 1, 23]),
   empty: () => restoreOf([]),
 };
@@ -131,14 +134,15 @@ cases.rollback = async () => {
   return { born: [made.addr, second], first: deriveAccount(made.mnemonic, 0).addr.toLowerCase(), opened, shown, added, listed: lower((await back.via("status")).accounts) };
 };
 
-/** Create, then a send of most of two coins of its first account with the next block at `tip` + 1. */
-async function spend(tip) {
+/** Create, then a send of most of two coins of its first account with the next block at `tip` + 1, the network's key for
+ *  it `binding`. */
+async function spend(tip, binding = null) {
   globalThis.fetch = async () => new Response("{}", { status: 503 });
   const { via, ask, w } = await workerOn();
   const made = await via("create", PW), first = bornOf(made.mnemonic, 0), coins = [mkCoin(2e8, 1, {}, made.addr), mkCoin(2e8, 2, {}, made.addr)];
   const s = stub(coins, tip);
   globalThis.fetch = s.fetch;
-  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => null }; w.keyBinding = () => null;
+  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } }); w.nameSpvForTest = { heldTip: () => null }; w.keyBinding = () => binding;
   const r = await ask("send", [RCPT, 3e8, FEE]), body = s.submits[0] ? JSON.parse(s.submits[0]).tx : null;
   if (!body) return { r: r?.result ?? r, submits: s.submits.length };
   const tx = txOf(body), areas = tx.inputs.map((i) => i.scriptSig), a0 = parseSigArea(hexToBytes(areas[0].slice(2)));
@@ -151,8 +155,8 @@ async function spend(tip) {
 
 if (thisCase()) result(await cases[thisCase()]());
 const { check, done } = checker("a wallet made by Create is post-quantum:");
-const [c, s, e, r, b, m] = eachCaseOf(import.meta.url, ["create", "send", "early", "restore", "rollback", "empty"]);
-for (const [n, x] of Object.entries({ create: c, send: s, early: e, restore: r, rollback: b, empty: m })) if (x.failed) check(`case ${n} ran (${x.failed})`, false);
+const [c, s, e, r, b, m, u] = eachCaseOf(import.meta.url, ["create", "send", "early", "restore", "rollback", "empty", "unread"]);
+for (const [n, x] of Object.entries({ create: c, send: s, early: e, restore: r, rollback: b, empty: m, unread: u })) if (x.failed) check(`case ${n} ran (${x.failed})`, false);
 check(`(1) Create: 24 words, the one account listed is their new-form address number 0 (${c.addr?.slice(0, 10)}; ${c.listed?.length} listed)`, c.words === 24 && c.addr === c.first && c.listed?.join() === c.first);
 check(`(1) the backup screen's key is that account's new private key, 96@address (${c.line?.length} characters)`, c.line === c.lineWant && c.lineAddr === c.first);
 check(`(1) Reveal key shows it in use, no old key (${c.shown?.state})`, c.shown?.state === "inUse" && c.shown.now === c.line && c.shown.old === null);
@@ -166,6 +170,7 @@ check(`(3) a send from H: sent (${s.r?.ok ? "ok" : s.r?.code}), ${s.inputs} inpu
 check(`(3) input 0 in the new form under the account's own key (${s.first}, ${s.own}), input 1 the byte 2 (${s.later})`, s.first === "new" && s.own === true && s.later?.length === 1 && s.later[0] === "0x02");
 check(`(3) csd-slh verifyTx takes it at H with no key record for the address (${s.verdict})`, s.verdict === "ok");
 check(`(4) the next block below H: ${e.r?.code}, nothing submitted (${e.submits})`, e.r?.ok === false && e.r.code === "KEY_TOO_EARLY" && e.submits === 0);
+check(`(4) honest: from H with the key state not yet read: sent (${u.r?.ok ? "ok" : u.r?.code}), input 0 in the new form under its own key (${u.first}, ${u.own}), csd-slh verifyTx takes it (${u.verdict})`, u.r?.ok === true && u.submits === 1 && u.first === "new" && u.own === true && u.verdict === "ok");
 check(`(5) a restore of the 24 words finds numbers 0 and 1 (${r.found?.length} found)`, r.found?.includes(r.used?.[0]) && r.found.includes(r.used[1]) && r.listed?.includes(r.used[0]) && r.listed.includes(r.used[1]));
 check(`(5) it opens on a used account (${r.open?.slice(0, 10)})`, r.open === r.used?.[0] || r.open === r.used?.[1]);
 check("(5) number 23 lies past 20 unused numbers: not found", !r.found?.includes(r.used?.[2]) && !r.listed?.includes(r.used?.[2]));
