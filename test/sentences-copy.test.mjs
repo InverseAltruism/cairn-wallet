@@ -5,7 +5,7 @@
 // without a line fails (4); a signer refusal without its own line fails (8); a first-run line against the rule fails (11);
 // an approval window line against the rule fails (12).
 // Run: node --import tsx test/sentences-copy.test.mjs   (offline)
-import { SENTENCES, UPGRADE, ENTRY, ONBOARD, APPROVE, lineOf, entryLine, onboardLine, approveLine, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
+import { SENTENCES, UPGRADE, ENTRY, ONBOARD, APPROVE, REVIEW, lineOf, entryLine, onboardLine, approveLine, reviewLine, sentenceKeyOf, sentenceOf, maxRefusedText, M11_BACKUP_SERVER } from "../src/popup/sentences.ts";
 import { refusedCopy } from "../src/popup/popup-outcome.ts";
 import { KEY_NOT_FOUND, KEY_NOT_NAMED, KEY_UNREAD, NO_PHRASE, SIGN_FAILED, HEIGHT_UNKNOWN, HELD_BELOW_H } from "../src/core/signer.ts";
 import { checker } from "./helpers/check.mjs";
@@ -131,11 +131,11 @@ check("(9) the design's sentences as it words them (section 4, 5, 7); \"Nobody f
   && UPGRADE.LEFT_KEY === "Not upgraded: keep its private key." && UPGRADE.LEFT_WORDS === "Not upgraded: keep your old words."
   && UPGRADE.KEEP_UNTIL === "Keep your old words and private keys, and this extension, for one more day. The account list says when you no longer need them." && !/Confirmed/.test(UPGRADE.STATE_UNTIL));
 check("(9) a part a caller does not give reads ?, and a part is filled wherever it stands", lineOf("WHY_POOR", { least: "1 CSD" }) === "Needs 1 CSD. It has ?." && lineOf("GO_MANY", { n: 3 }) === "Upgrade 3 accounts");
-// (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts), and (11) those of the first run, the
-// restore's search and the earlier wallet (ONBOARD, popup-onboarding.ts), under the same rule, filled with short and long
-// parts.
+// (10) The lines of words or a key entered for an account (ENTRY, enterfield.ts), (11) those of the first run, the
+// restore's search and the earlier wallet (ONBOARD, popup-onboarding.ts), and (13) the popup's own reviews' lead sentences
+// (REVIEW: Merge coins, popup-coins.ts), under the same rule, filled with short and long parts.
 const ONBOARD_LONG = { n: 1000, done: 1338, of: 1338, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e, 0x5e6f7a8b…1c2d and 0x9a8b7c6d…3e4f", start: 9981, end: 10000 };
-for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e", start: 1, end: 20 }, ONBOARD_LONG]]]) for (const k of Object.keys(table)) {
+for (const [n, table, fill, parts] of [["10", ENTRY, entryLine, [{ list: "5", addr: "0x1a2b3c4d…9f0e" }, { list: "1, 2, 3, 4, 5 and 6", addr: "0x1a2b3c4d…9f0e" }]], ["11", ONBOARD, onboardLine, [{ n: 2, done: 8, of: 40, addr: "0x1a2b3c4d…9f0e", list: "0x1a2b3c4d…9f0e", start: 1, end: 20 }, ONBOARD_LONG]], ["13", REVIEW, reviewLine, [{ n: 2 }, { n: 512 }]]]) for (const k of Object.keys(table)) {
   const bad = [];
   for (const v of parts) {
     const t = fill(k, v);

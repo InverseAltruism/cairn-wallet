@@ -270,6 +270,7 @@
         </div>
 
         <div id="send-confirm" hidden>
+          <p id="c-say" class="ap-say"></p>
           <div class="confirm-box">
             <div class="crow crow-amount"><b id="c-amt" class="bal"></b></div>
             <div class="crow" id="c-name-row" hidden><span class="label">Name</span><span id="c-name" class="dim"></span></div>
@@ -298,6 +299,7 @@
         </div>
 
         <div id="tsend-confirm" hidden>
+          <p id="tc-say" class="ap-say"></p>
           <div class="confirm-box">
             <div class="crow crow-amount"><b id="tc-amt" class="bal"></b></div>
             <div class="crow"><span class="label">Token</span><b id="tc-ticker" class="bal"></b></div>
@@ -315,11 +317,12 @@
 
       <div id="consolidate-form" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="consolidate-form-title" hidden>
         <div class="panel-head"><span class="panel-title" id="consolidate-form-title">Merge coins</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
+        <p id="cs-say" class="ap-say"></p>
         <div class="confirm-box">
+          <div class="crow crow-amount"><span class="label">You receive back</span><b id="cs-out" class="bal"></b></div>
           <div class="crow"><span class="label">Coins to merge</span><b id="cs-merge" class="bal"></b></div>
           <div class="crow"><span class="label">Their value</span><b id="cs-total" class="bal"></b></div>
           <div class="crow"><span class="label">Fee</span><span id="cs-fee"></span></div>
-          <div class="crow crow-amount"><span class="label">You receive back</span><b id="cs-out" class="bal"></b></div>
           <div id="cs-note" class="note"></div>
         </div>
         <div class="row sheet-actions">
@@ -330,6 +333,7 @@
 
       <div id="name-action-form" class="settings sheet" role="dialog" aria-modal="true" aria-labelledby="name-action-form-title" hidden>
         <div class="panel-head"><span class="panel-title" id="name-action-form-title">Confirm name action</span><button class="panel-back" aria-label="Close"><svg class="i" aria-hidden="true"><use href="icons.svg#i-x"/></svg></button></div>
+        <p id="nc-say" class="ap-say"></p>
         <div class="confirm-box">
           <div class="crow crow-amount"><span class="label">Total</span><b id="nc-total" class="bal"></b></div>
           <div class="crow"><span class="label">Action</span><b id="nc-action"></b></div>

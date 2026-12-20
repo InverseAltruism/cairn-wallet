@@ -65,6 +65,8 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `upgrade-flow.test.mjs` | the upgrade's page without its document on the real Wallet: a click sends only what the screen showed (two tabs, words checked under the page, a click without the sum or with another one, its later records), the words leave the state at each step, and a raised price walked through the real worker |
 | `upgrade-page-chrome.test.mjs` | the upgrade's page in Chrome with the real Wallet: the list and its reasons, the words, a wrong copy, the exact sum the run then pays, the accounts left out by name, the run, what opens what, a closed page, a lock, a raised price, the wallet's own 24 words against the password, both themes at two widths; the list's re-read keeps shown words, leaving the page empties it, the clipboard written over, the theme followed |
 | `upgrade-phone-chrome.test.mjs` | the upgrade's page and the help page at 360 px (light) and 390 px (dark), every state a user reaches: nothing wider than the page or clipped, 44 px controls, no text under 12 px, the header over the content's edge (`helpers/pagecheck.mjs` `phoneFaults`); the band atop the list says what the upgrade does, its fee and the next step |
+| `phone-width-chrome.test.mjs` | the approval window at 360 px (light) and 430 px (dark) for every request of `helpers/approve-layout.mjs`, Details open, and the popup at its 360 px (main screen, Activity, Settings and its explorer picker, Accounts with a row open and scrolled under its head, the send form, Receive's line on an unnamed key, two requests waiting, the four reviews): nothing wide or clipped, every control a 44 px tap as hit-tested, no tap that lands on one control from another's drawn box, no text under 11 px, no crossed lines, a focus ring on each control (`phoneFaults` with `taps`, `focusFaults`); the field for words or a key spaced, its empty status line kept on the page; the popup's reviews lead with the window's sentence over a large figure, each warning in view above Confirm; Details and a list tab come in moving, still under reduced motion |
+| `review-sentence-dom.test.mjs` | the popup's own reviews through the real popup.ts on the fake DOM: each lead sentence names what its Confirm then sends, on a second send review after Back and on one shown again with "Review with this fee", on a second token review, for Renew and for Set as primary, and for Merge coins on a cut coin list (the coins one merge spends) |
 | `upgrade-popup-chrome.test.mjs` | the upgrade from the popup in Chrome with the real Wallet behind the worker's names: the card, "Later", the row in Settings, the page clicked through, the account list's marks and the ring, removal while under way, Reveal key before and after Confirmed, contrast in both themes, reduced motion |
 | `accounts-sheet-chrome.test.mjs` | the Accounts sheet, Reveal key and the main screen's lines in Chrome through the real worker: "Not upgraded" from H, import of every key form with its label, removal by kind, [Find accounts] finished and unfinished with the main screen's [Try again], Reveal key per kind (old key alone, upgraded elsewhere, the own record under one server's claim), the field under the red line, the line to keep old words until 720 deep, "New account" without words and [I saved it] |
 | `upgrade-card-restart-chrome.test.mjs` | the upgrade's card at the first open on a worker started again on a stopped one's storage (two processes): shown for an account whose record is to be made again, with as many requests as the next open and none of the card's own |
@@ -155,7 +157,9 @@ Not part of `npm test`:
   build's pages (`dist/`: the popup, the upgrade's page, the approval window, help-server.html) in headless Chromium
   through `openWalletPage`'s `serve` option, each behind the real worker in its own process (`helpers/bgworker.mjs`)
   over a fixture network served there (`scripts/ux-shots/world.mjs`, on `helpers/upgradeworld.mjs`: a tip past H,
-  every kind of account, coins and none, a payment waiting, a refused submit, a raised price). It walks each flow
+  every kind of account, coins and none, a payment waiting, a refused submit, a raised price; the few states that
+  network cannot bring about, a fee risen at Confirm, a copy of the new keys not read and a search ended complete, take
+  one answer of the worker changed, `flows-popup.mjs` `changed`). It walks each flow
   three times: light and dark as the wallet's theme control stores them, and the system's theme under reduced motion.
   It writes `<flow>/<state>.<theme>.png`, strips of what moves (`<flow>/<state>.motion-<n>.<theme>.png`, frames at
   fixed times after the trigger), `index.html` (each flow a section, each state a row with its pictures and how it was
@@ -163,7 +167,10 @@ Not part of `npm test`:
   after each trigger) and `states.json` (each state, how it was reached, and the states not reached with why) to
   `SHOTS_DIR` (default: a folder under the OS temp directory); `SHOTS_FLOWS` and `SHOTS_THEMES` name the flows and the
   walks to run. Each state of the upgrade's page and the help page is pictured again at 390 px (`<state>-phone`), where
-  `phoneFaults` must find nothing. It fails on a page error, a console error, a failed request, an element id `popup.ts` or `approve.ts`
+  `phoneFaults` must find nothing. `SHOTS_WIDTH=<px>` walks at a phone's width instead: the tab pages and the approval
+  window at that width (the popup keeps the 360 px popup.css gives it), and every picture measured by
+  `test/helpers/pagecheck.mjs` (`phoneFaults` at the tokens' 11 px floor with crossed lines and the hit-tested taps, and
+  `focusFaults`), what it finds written to `faults.json`. It fails on a page error, a console error, a failed request, an element id `popup.ts` or `approve.ts`
   reads that its page lacks (`scripts/popup-ids.mjs`), an animation running under reduced motion, a failed check of a
   flow (the review's first-time warning, a review closed by its close button leaves the form editable, the revealed
   key wiped when another sheet opens and at the lock, the QR drawn, each sheet's close bringing the main screen back;

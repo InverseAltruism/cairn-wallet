@@ -1063,7 +1063,9 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   names it and its technical rows (ids, hashes, domains, epochs, a sign-in message's lines) sit behind a Details button
   that every paint draws closed. A technical row that carries a warning (an expiry already past, a truncated field)
   stays in view; no check row, mount or money row is ever behind the button (test/approve-details.test.mjs, and in
-  Chrome test/approve-layout-chrome.test.mjs).
+  Chrome test/approve-layout-chrome.test.mjs). The popup's own reviews lead with the same sentence for what their
+  Confirm signs (a send through `sayOf`, a token send through `transferSay`, a name's renewal or pointing from
+  `APPROVE`; Merge coins from `sentences.ts` `REVIEW`), over the review's large figure (test/phone-width-chrome.test.mjs).
 - `qr/`: the QR code (third-party `qrcodegen.ts` and the drawing).
 - The identity avatar is cairn-ui's `avatar.js`, vendored with the theme files and the logos in
   `src/vendor/cairn-ui/` (`PROVENANCE.json`, checked by `scripts/check-ui-vendor.mjs`).

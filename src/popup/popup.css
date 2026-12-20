@@ -80,7 +80,7 @@
   button, .btn-link {
     appearance: none;
     display: inline-flex; align-items: center; justify-content: center; gap: var(--ui-space-2);
-    width: 100%; min-height: 40px; margin: 0; padding: 0 var(--ui-space-4);
+    width: 100%; min-height: 44px; margin: 0; padding: 0 var(--ui-space-4);
     border: 1px solid var(--ui-line-2); border-radius: var(--ui-radius-pill);
     background: transparent; color: var(--ui-ink);
     font-weight: 500; font-size: var(--ui-text-sm); line-height: var(--ui-leading-body);
@@ -114,6 +114,16 @@
     background: none; color: var(--ui-muted); font-size: var(--ui-text-xs); font-weight: 500; text-decoration: none;
   }
   button.text:hover:not(:disabled), a.text:hover { color: var(--ui-ink); }
+  /* a control drawn under 44 px answers a 44 px tap: its ::after reaches past it to 44 px high. --tap-above and
+     --tap-below cap how far it reaches on that side where something to tap or a layer stands there, and the rest goes
+     to the other side (test/helpers/pagecheck.mjs phoneFaults hit-tests it) */
+  :is(button.mini, a.mini, button.text, a.text, .icon-btn, .panel-head .panel-back, .seg button, .legal a, .chip-s, .req-card button, .rpc-del, .assets-retry a, .tx-sub a, .vl small a, .msg-details summary) { position: relative; }
+  :is(button.mini, a.mini, button.text, a.text, .icon-btn, .panel-head .panel-back, .seg button, .legal a, .chip-s, .req-card button, .rpc-del, .assets-retry a, .tx-sub a, .vl small a, .msg-details summary)::after {
+    content: ""; position: absolute;
+    top: calc(-1 * min(var(--tap-above, 44px), max(0px, (44px - 100%) / 2, 44px - 100% - var(--tap-below, 44px))));
+    bottom: calc(-1 * min(var(--tap-below, 44px), max(0px, (44px - 100%) / 2, 44px - 100% - var(--tap-above, 44px))));
+    left: min(0px, calc((100% - 44px) / 2)); right: min(0px, calc((100% - 44px) / 2));
+  }
   /* destructive controls in markup popup.ts writes */
   [data-remove], [data-confirm-remove], [data-rj], .rpc-del {
     color: var(--ui-down);
@@ -161,8 +171,15 @@
     display: flex; flex-direction: column; gap: var(--ui-space-2);
     font-size: var(--ui-text-xs); color: var(--ui-muted);
   }
-  label.ack { flex-direction: row; align-items: center; gap: var(--ui-space-2); color: var(--ui-ink-2); }
+  /* the box and its words are one 44 px target */
+  label.ack { flex-direction: row; align-items: center; gap: var(--ui-space-2); min-height: 44px; color: var(--ui-ink-2); }
   .stack { display: flex; flex-direction: column; gap: var(--ui-space-2); }
+  /* a field for words or a private key (enterfield.ts) and the Accounts sheet's address field: label, field, button and
+     the line that answers, apart; the line in the notes' size */
+  .enter-field, #find-addr { display: flex; flex-direction: column; gap: var(--ui-space-2); }
+  .enter-field > p { color: var(--ui-ink-2); font-size: var(--ui-text-xs); line-height: var(--ui-leading-body); }
+  /* empty, its status line keeps its box (a screen reader hears what it later says) and takes no room */
+  .enter-field > p:empty { margin-top: calc(var(--ui-space-2) * -1); }
   .row { display: flex; align-items: center; gap: var(--ui-space-2); flex-wrap: wrap; }
 
   /* callouts: a tint carries the severity, the text stays ink */
@@ -224,13 +241,13 @@
     margin-top: var(--ui-space-1); padding: var(--ui-space-2) var(--ui-space-2) var(--ui-space-1);
     border-top: 1px solid var(--ui-line);
   }
-  .rpc-add input { min-height: 34px; font-size: var(--ui-text-xs); }
+  .rpc-add input { min-height: 44px; font-size: var(--ui-text-xs); }
   .acct-pick-line { display: flex; align-items: center; gap: var(--ui-space-2); min-width: 0; max-width: 100%; }
   /* the account's avatar (ui/avatar.css draws the circle and its hairline) */
   .acct-dot { --ui-avatar-size: var(--ui-space-4); }
   .acct-av { display: contents; }
   .menu-item {
-    justify-content: flex-start; gap: var(--ui-space-3); min-height: 40px; padding: 0 var(--ui-space-3);
+    justify-content: flex-start; gap: var(--ui-space-3); min-height: 44px; padding: 0 var(--ui-space-3);
     border: 0; border-radius: var(--ui-radius-md); font-weight: 400; color: var(--ui-ink);
   }
   .menu-item:hover:not(:disabled) { background: var(--ui-sunken); }
@@ -331,6 +348,16 @@
   /* a token amount carries both scales (W-02), a longer line: one step down so it wraps at most once */
   #tsend-confirm .confirm-box > .crow-amount:first-child > :last-child { font-size: var(--ui-text-xl); letter-spacing: var(--ui-track-snug); }
   .confirm-box > .warn, .confirm-box > .note { margin-top: var(--ui-space-3); }
+  /* the lead sentence of a request or a review (clearsign.ts sayHtml, sayText): what is asked, in the wallet's words,
+     from what is signed; above the figure it names */
+  .ap-say {
+    margin: 0; color: var(--ui-ink); font-size: var(--ui-text-subhead); font-weight: 600;
+    letter-spacing: var(--ui-track-snug); line-height: var(--ui-leading-snug);
+  }
+  .ap-say:empty { display: none; }
+  /* 8 px over the review rows: a sheet's own gap, less; in the send reviews, which are blocks */
+  .sheet > .ap-say { margin-bottom: calc(var(--ui-space-1) * -1); }
+  :is(#send-confirm, #tsend-confirm) > .ap-say { margin-bottom: var(--ui-space-2); }
 
   /* secrets and the recovery phrase */
   .secret {
@@ -457,8 +484,8 @@
   }
   .acct-btn:hover:not(:disabled) { border: 0; }
   .acct-btn:active:not(:disabled) { transform: none; }
-  /* the whole chip opens the account menu */
-  .acct-btn::after { content: ""; position: absolute; inset: 0; border-radius: var(--ui-radius-pill); }
+  /* the whole chip opens the account menu, and a 44 px tap over it */
+  .acct-btn::after { content: ""; position: absolute; inset: min(0px, calc((100% - 44px) / 2)) 0; border-radius: var(--ui-radius-pill); }
   .acct-cur { grid-area: cur; max-width: 170px; overflow: hidden; text-overflow: ellipsis; font-size: var(--ui-text-sm); line-height: var(--ui-leading-body); }
   .acct-addr { grid-area: addr; font: 400 var(--ui-text-caption) / var(--ui-leading-snug) var(--ui-font-mono); letter-spacing: 0; color: var(--ui-muted); }
   .acct-caret { grid-area: caret; width: 16px; height: 16px; color: var(--ui-muted); }
@@ -468,7 +495,8 @@
 
   .bal-hero { position: relative; padding: var(--ui-space-5) var(--ui-space-4) 0; }
   .bal-line { display: flex; align-items: center; gap: var(--ui-space-2); }
-  .bal-line .icon-btn { margin-left: auto; }
+  /* Refresh's tap reaches down rather than under the top bar */
+  .bal-line .icon-btn { margin-left: auto; --tap-above: var(--ui-space-1); }
   .bal-xl {
     min-width: 0; min-height: 36px;
     font-size: var(--ui-text-figure); font-weight: 500; letter-spacing: var(--ui-track-display);
@@ -526,7 +554,7 @@
   }
   /* a long server name in [M12] wraps rather than clipping to its look-alike beginning */
   .bal-note { margin-top: var(--ui-space-2); font-size: var(--ui-text-xs); color: var(--ui-muted); overflow-wrap: anywhere; }
-  .hosts-note, #key-elsewhere, #key-claimed { margin-top: var(--ui-space-2); text-align: left; }
+  .hosts-note, #keys-problem, #key-elsewhere, #key-claimed { margin-top: var(--ui-space-2); text-align: left; }
   #csd-row-amt.stale { color: var(--ui-muted); font-weight: 400; }
   /* the full address, wrapped rather than cut (no ellipsis on an address) */
   .menu-addr {
@@ -590,7 +618,8 @@
   }
   .req-card .req { margin-bottom: var(--ui-space-2); overflow-wrap: anywhere; color: var(--ui-ink); }
   .req-card .req b { color: var(--ui-warn); }
-  .req-card .row { gap: var(--ui-space-2); }
+  /* buttons that wrap stand 44 px apart, so each 32 px button's tap reaches 44 px without taking a neighbour's */
+  .req-card .row { gap: var(--ui-space-3) var(--ui-space-2); }
   .req-card button { width: auto; flex: 1 1 auto; min-height: 32px; padding: 0 var(--ui-space-3); font-size: var(--ui-text-xs); }
   @media (prefers-reduced-motion: no-preference) {
     #pending:not([hidden]) {
@@ -606,12 +635,13 @@
   }
 
   /* tabs: one indicator that slides to the selected tab (popup.ts syncNav sets its place) */
+  /* each tab is 44 px high, its text where the tabs' own padding put it before */
   .tabs {
     position: relative; display: flex; gap: var(--ui-space-4);
-    padding: var(--ui-space-4) var(--ui-space-4) 0; border-bottom: 1px solid var(--ui-line);
+    padding: calc(var(--ui-space-1) / 2) var(--ui-space-4) 0; border-bottom: 1px solid var(--ui-line);
   }
   .tab {
-    width: auto; min-height: 0; padding: 0 0 var(--ui-space-2); border: 0; border-radius: 0;
+    width: auto; min-height: 44px; padding: calc(var(--ui-space-4) - var(--ui-space-1) / 2) 0 var(--ui-space-2); border: 0; border-radius: 0;
     background: none; color: var(--ui-muted); font-weight: 400; letter-spacing: 0; line-height: var(--ui-leading-body);
   }
   .tab:hover:not(:disabled) { border: 0; color: var(--ui-ink); }
@@ -691,6 +721,8 @@
     margin-left: auto; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; border-radius: var(--ui-radius-sm);
     background: transparent; color: var(--ui-muted);
   }
+  /* its tap stays inside the head: what scrolls under the head is not the Close */
+  .panel-head .panel-back { --tap-below: var(--ui-space-1); }
   .panel-head .panel-back:hover:not(:disabled) { background: var(--ui-sunken); color: var(--ui-ink); border: 0; }
   .panel-head .panel-back svg.i { width: 15px; height: 15px; }
   .sheet .act-head { padding: var(--ui-space-2) 0 0; }
@@ -713,7 +745,7 @@
   .field-unit.has-max > .unit { right: calc(var(--ui-space-3) + 52px); }
   .field-unit > .unit-max {
     position: absolute; right: var(--ui-space-1); top: 50%; transform: translateY(-50%);
-    width: auto; min-height: 30px; padding: 0 var(--ui-space-3);
+    width: auto; min-height: 44px; padding: 0 var(--ui-space-3);
     border: 0; border-radius: var(--ui-radius-pill); background: transparent; color: var(--ui-ink-2);
     font-size: var(--ui-text-xs); font-weight: 500;
   }
@@ -767,7 +799,8 @@
   .group:last-of-type { border-bottom: 0; }
   .group-title { font-size: var(--ui-text-sm); font-weight: 600; color: var(--ui-ink); }
   .group > .mini { align-self: flex-start; }
-  .pick-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-space-2); font-size: var(--ui-text-sm); }
+  /* 44 px rows: the pickers' [Change] takes its tap inside its own row */
+  .pick-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ui-space-2); min-height: 44px; font-size: var(--ui-text-sm); }
   .pick-row > .rpc-wrap { display: contents; }
   .pick-row .rpcbtn svg.i { width: 14px; height: 14px; }
   .pick-row .rpc-menu { flex-basis: 100%; box-shadow: none; }
@@ -775,10 +808,10 @@
   .legal a { color: var(--ui-muted); text-decoration: none; }
   .legal a:hover { color: var(--ui-ink); }
   #accts-list .tx-sub .dim { font: 400 var(--ui-text-2xs) / var(--ui-leading-snug) var(--ui-font-mono); }
-  #accts-list input { min-height: 30px; padding: var(--ui-space-1) var(--ui-space-2); font-size: var(--ui-text-xs); }
+  #accts-list input { min-height: 44px; padding: var(--ui-space-1) var(--ui-space-2); font-size: var(--ui-text-xs); }
   /* an account row is one button that opens its actions under it (popup-accounts.ts renderAccts) */
   .acct-hit {
-    display: block; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none;
+    display: block; width: 100%; min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none;
     font-weight: 400; text-align: left; white-space: normal;
   }
   .acct-hit:hover:not(:disabled) { background: none; }
@@ -814,9 +847,16 @@
   .page-popup #msg .msg-body small { font-size: var(--ui-text-xs); opacity: 0.72; }
   /* an outcome's technical sentence, one tap away (popup-outcome.ts detailsHtml) */
   .msg-details { margin-top: var(--ui-space-1); font-size: var(--ui-text-xs); }
-  .msg-details summary { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; opacity: 0.85; }
-  .msg-details small { display: block; margin-top: var(--ui-space-1); opacity: 0.8; overflow-wrap: anywhere; }
+  /* its tap stays inside the line's box and above the text it opens */
+  .msg-details summary { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; opacity: 0.85; z-index: 1; --tap-below: var(--ui-space-3); }
+  .msg-details small { display: block; margin-top: var(--ui-space-1); font-size: var(--ui-text-caption); opacity: 0.8; overflow-wrap: anywhere; }
   .page-popup #msg .msg-details { pointer-events: auto; }
+  /* an outcome's button (popup-dom.ts msgAction) under its text and Details, as a caution's two are; Details' tap then
+     reaches up, over its own text, and leaves the gap to the button's */
+  .page-popup #msg:has(> .msg-body + button) { flex-wrap: wrap; row-gap: var(--ui-space-3); }
+  .page-popup #msg > .msg-body:has(+ button) { flex: 1 1 calc(100% - 8px - var(--ui-space-3)); }
+  .page-popup #msg > .msg-body:has(+ button) summary { --tap-below: 0px; }
+  .page-popup #msg > .msg-body + button { margin-left: calc(8px + var(--ui-space-3)); }
   /* a caution's two buttons (popup-dom.ts msgChoice), under its text */
   .page-popup #msg .msg-choice { display: flex; gap: var(--ui-space-2); margin-top: var(--ui-space-2); }
   /* The sent toast shows after its sheet has closed (popup-sendflow.ts sentOk), so it sits at the bottom, over the list,
@@ -827,18 +867,21 @@
   @starting-style { .page-popup #msg.sent:not(:empty) { opacity: 0; transform: translateY(calc(100% + var(--ui-space-3))); } }
 
   /* motion: views enter once; list rows stagger in on a list's first fill (motion.ts enterOnce), never on the
-     1.5 s pending poll or a refresh; a balance change flashes its direction */
+     1.5 s pending poll or a refresh; a balance change flashes its direction. Entries fill backwards only: an entry
+     that held its end would keep its element on a layer of its own, over a neighbour's tap area. */
   @media (prefers-reduced-motion: no-preference) {
-    .view:not([hidden]) { animation: rise var(--ui-dur-3) var(--ui-ease) both; }
-    #view-main:not([hidden]) > :is(.topbar, .bal-hero, .actions, .tabs) { animation: rise var(--ui-dur-3) var(--ui-ease) both; }
+    .view:not([hidden]) { animation: rise var(--ui-dur-3) var(--ui-ease) backwards; }
+    #view-main:not([hidden]) > :is(.topbar, .bal-hero, .actions, .tabs) { animation: rise var(--ui-dur-3) var(--ui-ease) backwards; }
     #view-main:not([hidden]) > .bal-hero { animation-delay: calc(var(--ui-dur-1) / 3); }
     #view-main:not([hidden]) > .actions { animation-delay: calc(var(--ui-dur-1) * 2 / 3); }
     #view-main:not([hidden]) > .tabs { animation-delay: var(--ui-dur-1); }
-    [data-enter] > :is(.w-row, .tx) { animation: row-in var(--ui-dur-4) var(--ui-ease) both; }
+    [data-enter] > :is(.w-row, .tx) { animation: row-in var(--ui-dur-4) var(--ui-ease) backwards; }
     [data-enter] > :nth-child(2) { animation-delay: calc(var(--ui-dur-1) / 4); }
     [data-enter] > :nth-child(3) { animation-delay: calc(var(--ui-dur-1) / 2); }
     [data-enter] > :nth-child(4) { animation-delay: calc(var(--ui-dur-1) * 3 / 4); }
     [data-enter] > :nth-child(n + 5) { animation-delay: var(--ui-dur-1); }
+    /* a list tab shown, and a picker or the account menu opened, come in as the More menu does */
+    .tabpanel, .rpc-menu:not([hidden]) { animation: menu-in var(--ui-dur-2) var(--ui-ease) backwards; }
     /* a sheet's step: the review and the fields cross in from the side */
     :is(#send-confirm, #tsend-confirm):not([hidden]),
     :is(#send-form, #tsend-form):not(:has(> :is(#send-confirm, #tsend-confirm):not([hidden]))) > :is(label, .est-box, .step-actions) {
@@ -858,6 +901,7 @@
   @keyframes rise { from { opacity: 0; transform: translateY(var(--ui-space-2)); } }
   @keyframes row-in { from { opacity: 0; transform: translateY(calc(var(--ui-space-3) * -1)); } }
   @keyframes pane-in { from { opacity: 0; transform: translateX(var(--ui-space-4)); } }
+  @keyframes menu-in { from { opacity: 0; transform: translateY(calc(var(--ui-space-1) * -1)); } }
   @keyframes flash-up { from { color: var(--ui-up); } }
   @keyframes flash-down { from { color: var(--ui-down); } }
   @keyframes settle { 40% { transform: translateY(calc(var(--ui-space-1) * -1)); } }
@@ -915,15 +959,11 @@
     font-variant-numeric: tabular-nums;
   }
   .ap-amt .dim { font-size: var(--ui-text-sm); letter-spacing: 0; }
-  /* the lead sentence (clearsign.ts sayHtml): what the request asks, in the wallet's words, from the signed fields */
-  .ap-say {
-    margin: 0; color: var(--ui-ink); font-size: var(--ui-text-subhead); font-weight: 600;
-    letter-spacing: var(--ui-track-snug); line-height: var(--ui-leading-snug);
-  }
   /* the cost block's figures read before their labels */
   #cost .kv dd { font-weight: 500; color: var(--ui-ink); }
   /* Details (clearsign.ts details): the technical rows behind a quiet button, closed on every paint (approve.ts) */
-  .ap-more-btn { gap: var(--ui-space-1); }
+  /* its tap reaches up, over the line above it, not down: at the request's lower edge there is the foot */
+  .ap-more-btn { gap: var(--ui-space-1); --tap-below: 0px; }
   .ap-more-btn svg.i { width: 14px; height: 14px; }
   .ap-more-btn[aria-expanded="true"] { color: var(--ui-ink); }
   .ap-more-btn[aria-expanded="true"] svg.i { transform: rotate(180deg); }
@@ -967,10 +1007,11 @@
   .ap-box > .kv > div:last-child { border-bottom: 0; }
 
   /* The footer: the latch, then Reject and Approve side by side at equal width. The latch fills with ink while Reject
-     is disarmed after a new request and stays full once it arms. */
+     is disarmed after a new request and stays full once it arms. Its foot padding pays for the buttons' 44 px, so the
+     buttons stand where the fold measures put them. */
   .ap-foot {
     flex: none; display: flex; flex-direction: column; gap: var(--ui-space-1);
-    padding: var(--ui-space-2) var(--ui-space-4) var(--ui-space-3); border-top: 1px solid var(--ui-line); background: var(--ui-bg);
+    padding: var(--ui-space-2) var(--ui-space-4); border-top: 1px solid var(--ui-line); background: var(--ui-bg);
   }
   .latch { height: 3px; border-radius: var(--ui-radius-pill); background: var(--ui-line); overflow: hidden; }
   .latch > i { display: block; width: 100%; height: 100%; background: var(--ui-ink); }
@@ -1020,6 +1061,8 @@
   @media (prefers-reduced-motion: no-preference) {
     .page-approve section:not([hidden]) { animation: fade var(--ui-dur-2) var(--ui-ease) both; }
     .ap-more-btn svg.i { transition: transform var(--ui-dur-2) var(--ui-ease); }
+    /* Details opened: its rows come in under the button */
+    .ap-details:not([hidden]) { animation: menu-in var(--ui-dur-2) var(--ui-ease) backwards; }
   }
   @keyframes fade { from { opacity: 0; } }
 }

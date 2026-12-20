@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { openWalletPage } from "../../test/helpers/walletpage.mjs";
+import { focusFaults, phoneFaults } from "../../test/helpers/pagecheck.mjs";
 import { idsFromSource } from "../popup-ids.mjs";
 import { answer, ask } from "./world.mjs";
 
@@ -21,7 +22,12 @@ export const MODES = [
   { name: "system", stored: null, system: "dark", reduced: true },
 ];
 export const POPUP = { width: 360, height: 600 };
-export const TAB = { width: 1280, height: 800 };
+/** `SHOTS_WIDTH`: a phone's width for the tab pages and the approval window. The popup keeps its own 360 px, which
+ *  popup.css `.page-popup` fixes. */
+export const WIDTH = Number(process.env.SHOTS_WIDTH) || null;
+export const TAB = WIDTH ? { width: WIDTH, height: 844 } : { width: 1280, height: 800 };
+/** The smallest text the tokens give (`--ui-text-2xs`), the floor of the measure. */
+const MIN_TEXT = 11;
 
 /** A file of the packed build, or null. */
 function distFile(path) {
@@ -46,8 +52,9 @@ export class Walk {
     return { status: 200, contentType: TYPES[extname(f)] ?? "application/octet-stream", body: readFileSync(f) };
   };
 
-  /** Opens `which` ("popup", "approve", "upgrade", "help-server") in a context of its own, in this walk's theme. */
-  async open(which, { hash = "", viewport = which === "popup" ? POPUP : TAB } = {}) {
+  /** Opens `which` ("popup", "approve", "upgrade", "help-server") in a context of its own, in this walk's theme. `worker`:
+   *  the page's channel to the worker, the real worker's unless a state needs one answer of it changed. */
+  async open(which, { hash = "", viewport = which === "popup" ? POPUP : TAB, worker = ask } = {}) {
     const stored = this.mode.stored;
     // The theme as the control stores it, and a count of the message bar's writes (`__msgs`), so a step can wait for
     // the message its click brings even when the text is the one shown before.
@@ -60,7 +67,7 @@ export class Walk {
       });
     };
     const { page, ctx } = await openWalletPage(this.browser, which, {}, {
-      viewport, colorScheme: this.mode.system, reducedMotion: this.mode.reduced ? "reduce" : undefined, worker: ask, serve: this.serve,
+      viewport, colorScheme: this.mode.system, reducedMotion: this.mode.reduced ? "reduce" : undefined, worker, serve: this.serve,
       init, initArg: stored, hash,
     });
     this.ctxs.push(ctx);
@@ -120,6 +127,16 @@ export class Walk {
     mkdirSync(dirname(join(this.out, file)), { recursive: true });
     await page.screenshot({ path: join(this.out, file), fullPage: full });
     this.record.shot(flow, state, how, this.mode.name, file);
+    if (WIDTH) await this.measure(page, flow, state);
+  }
+
+  /** In a walk at a phone's width, what keeps the picture's page from reading and working there
+   *  (test/helpers/pagecheck.mjs), for faults.json; the focus is checked after a key press, as a keyboard user has it. */
+  async measure(page, flow, state) {
+    const faults = await page.evaluate(phoneFaults, { minText: MIN_TEXT, overlap: true, taps: true });
+    await page.keyboard.press("Shift");
+    faults.push(...(await page.evaluate(focusFaults)));
+    this.record.fault(flow, state, this.mode.name, page.viewportSize()?.width ?? 0, faults);
   }
 
   /** What moves after `trigger`: frames at fixed times after it, with animations running, and the animations the page

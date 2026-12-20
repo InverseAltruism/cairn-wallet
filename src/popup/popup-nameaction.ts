@@ -10,7 +10,7 @@ import { refreshBalance } from "./popup-balance.js";
 import { nameDetails, renderAssets } from "./popup-assets.js";
 import { CAIRNX_FEE } from "./popup-tokensend.js";
 import { CONFIRM_OTHER_OWNER } from "../core/namegate.js";
-import { viaText } from "./sentences.js";
+import { approveLine, viaText } from "./sentences.js";
 
 // One click opens a review panel (parity with the send-confirm flow); signing happens only on Confirm.
 // A name renew / set-primary spends real CSD, so it must be reviewable and declinable like every other
@@ -25,6 +25,8 @@ export async function confirmNameAction(kind: "renew" | "primary", name: string)
   openPanel("name-action-form");
   ($("name-action-form") as HTMLElement).hidden = false;   // always SHOW the review; openPanel toggles, and a name action must never toggle the panel closed
   $("nc-action").textContent = kind === "renew" ? "Renew lease" : "Set primary name";
+  // the approval window's sentence for the record this signs: a renewal, or the name pointed at this account
+  $("nc-say").textContent = approveLine(kind === "renew" ? "NAME_RENEW" : "NAME_POINT_SELF", { name: `${name}.csd` });
   $("nc-name").textContent = `${name}.csd`;
   $("nc-anchor").textContent = fmtCsd(CAIRNX_FEE);
   // renew also pays a height-gated registration fee to the treasury; set-primary is anchor-only. The fee is

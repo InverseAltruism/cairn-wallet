@@ -10,6 +10,8 @@ export class Record {
   flows = new Map();
   /** A state that cannot be reached with a fixture: listed with its reason, not dropped. */
   unreached = [];
+  /** What the measure found at each picture of a walk at a phone's width (shooter.mjs `measure`). */
+  faults = [];
   row(flow, state, how) {
     if (!this.flows.has(flow)) this.flows.set(flow, new Map());
     const f = this.flows.get(flow);
@@ -18,6 +20,7 @@ export class Record {
   }
   shot(flow, state, how, theme, file) { this.row(flow, state, how).shots[theme] = file; }
   motion(flow, state, how, theme, frames, animations) { this.row(flow, state, how).motion[theme] = { frames, animations }; }
+  fault(flow, state, theme, width, faults) { this.faults.push({ flow, state, theme, width, faults }); }
   skip(flow, state, why) { if (!this.unreached.some((u) => u.flow === flow && u.state === state)) this.unreached.push({ flow, state, why }); }
 
   /** Pictures per flow. */
@@ -52,5 +55,6 @@ ${missing}
     writeFileSync(join(out, "motion.json"), JSON.stringify(motion, null, 1) + "\n");
     const states = [...this.flows].flatMap(([flow, st]) => [...st].map(([state, r]) => ({ flow, state, how: r.how, themes: Object.keys(r.shots), strips: Object.keys(r.motion) })));
     writeFileSync(join(out, "states.json"), JSON.stringify({ states, unreached: this.unreached }, null, 1) + "\n");
+    if (this.faults.length) writeFileSync(join(out, "faults.json"), JSON.stringify(this.faults, null, 1) + "\n");
   }
 }

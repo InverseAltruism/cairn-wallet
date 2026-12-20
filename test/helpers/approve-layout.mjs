@@ -44,7 +44,7 @@ const seen = { history: [{ type: "send", to: RCPT, amount: 1, txid: "0x" + "a1".
 const unconfirmed = { resolve: { ok: false, code: "RESERVATION_UNCONFIRMED", error: "reservation unconfirmed", unconfirmed: { fclaimTxid: "0x" + "f1".repeat(32), fclaimHeight: CARD_TIP - 3, tipHeight: CARD_TIP } } };
 
 // [name, the queue, extra answers, what must render (each is also weight, so above the buttons), an action]
-const CASES = [
+export const CASES = [
   ["connect", [req("c", "connect", O, {})], {}, ["origin", "cost"]],
   ["signin", [req("s", "signinWithCsd", O, { nonce: "n0nce-7f3a9c21e5b84d10", statement: "Sign in to Cairn", expirationSecs: 600, uri: `${O}/trade` })], {}, ["origin", "cost"]],
   ["signin-mismatch", [req("s2", "signinWithCsd", D, { nonce: "abc123", domain: "cairn-substrate.com" })], {}, ["This page asked to sign in as", "cost"]],
@@ -100,7 +100,7 @@ const CASES = [
   ["queue", [req("q1", "send", D, sendTo([[RCPT, 100_000_000], [R2, 200_000_000], [R3, 300_000_000]])), req("q2", "connect", D, {}), req("q3", "send", D, { to: RCPT, amount: 1, fee: 1_000_000 })], {}, ["Request 1 of 3", "warn:3", "to:3", "cost"]],
 ];
 
-const base = {
+export const base = {
   status: { hasVault: true, unlocked: true, addr: ME, active: 0, accounts: [{ addr: ME, label: "Main" }], tradeApi: "http://127.0.0.1:19" },
   balance: { confirmed: 128_473_500_000 }, history: [], tokenDisplayMeta: { CAIRN: { decimals: 8, deployId: cx.PINNED_TOKENS.CAIRN.deployId } },
   epoch: Math.floor(nfinTip / 30), tip: nfinTip, tipVia: { tip: nfinTip, via: null }, tipFloor: 0, sealedClaims: [{ txid: "0x" + "5e".repeat(32), domain: "csd:sealed", claim: "ETH > $4000 by Friday, as posted on the board at noon UTC" }],

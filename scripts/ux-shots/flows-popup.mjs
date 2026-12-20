@@ -1,8 +1,9 @@
 // The popup's flows (popup.html and its popup-*.ts modules), each over a fresh world, each state reached by clicks a
 // person makes; the world's switches stand in for the network's answers.
-import { freshWorld, via, wallet, PW } from "./world.mjs";
+import { ask, freshWorld, via, wallet, PW } from "./world.mjs";
 import { fakeIdbFactory } from "../../test/helpers/fakeidb.mjs";
 import { KeyCopies } from "../../src/core/keycopies.ts";
+import { GAP } from "../../src/core/restore.ts";
 import { strictStore } from "../../src/core/strictstore.ts";
 import { Wallet } from "../../src/core/wallet.ts";
 import { memoryStore } from "../../src/core/storage.ts";
@@ -43,6 +44,23 @@ export async function later(page) {
     await page.waitForSelector("#upgrade-card", { state: "hidden", timeout: 5000 });
   }
 }
+/** The real worker's channel with `method`'s answer changed to `answer(real)` (`real()` asks the worker), every time or,
+ *  with `once`, the first time only: for a state the world's network cannot bring about. */
+export function changed(method, answer, { once = false } = {}) {
+  let done = false;
+  return (m, args) => {
+    if (m !== method || done) return ask(m, args);
+    if (once) done = true;
+    return answer(() => ask(m, args));
+  };
+}
+/** The search's state as the worker reports it, made one that ended at GAP unused numbers (restore.ts SearchState): this
+ *  world's explorer answers no address, so its own searches never end complete and [Look further] would not show. */
+const searchEnded = changed("searchState", async (real) => {
+  const r = await real();
+  const now = r?.ok ? r.result?.now : null;
+  return now ? { ...r, result: { ...r.result, now: { ...now, running: false, progress: null, why: null, reached: Math.max(now.reached, now.from + GAP) }, unfinished: [] } } : r;
+});
 const msgGone = (page) => page.waitForFunction(() => !(document.getElementById("msg")?.textContent ?? "").trim() || getComputedStyle(document.getElementById("msg")).opacity === "0", null, { timeout: 15_000 }).catch(() => undefined);
 
 async function onboarding(walk) {
@@ -112,6 +130,16 @@ async function onboarding(walk) {
   await page.click("#btn-import");
   await page.waitForFunction(() => (document.getElementById("import-line")?.textContent ?? "") !== "", null, { timeout: 20_000 });
   await walk.shot(page, "onboarding", "16-import-ask-address", "a new private key alone that no list names: the address is asked", { end: true });
+  // a search that ended at 20 unused numbers: [Look further]
+  await walk.close(); await via("reset");
+  ({ page } = await walk.open("popup", { worker: searchEnded }));
+  await page.waitForSelector("#view-setup:not([hidden])", { timeout: 20_000 });
+  await page.click(".alt-path:nth-of-type(1) summary");
+  await page.fill("#restore-phrase", "legal winner thank year wave sausage worth useful legal winner thank yellow");
+  await page.fill("#restore-pw", PW);
+  await page.click("#btn-restore");
+  await page.waitForSelector("#btn-found-further:not([hidden])", { timeout: 60_000 });
+  await walk.shot(page, "onboarding", "12b-restore-look-further", "a search that ended at 20 unused numbers: [Look further]");
   // the new keys of an earlier wallet, its vault gone: a forced store that lists its names, as IndexedDB's does
   await walk.close(); await via("reset");
   const copies = wallet.vault.copies, strict = strictStore(fakeIdbFactory()), gone = new Wallet(memoryStore());
@@ -192,6 +220,8 @@ async function home(walk) {
   await open(w.newAddr);
   await walk.shot(page, "home", "10-new-key-only", "an account with its new key only, named by the network, not yet confirmed");
   await open(w.away);
+  // the upgrade's card comes in for this account after the offer's read; the picture waits for it, then for its entry
+  await page.waitForSelector("#upgrade-card:not([hidden])", { timeout: 20_000 }).catch(() => undefined);
   await walk.shot(page, "home", "11-upgraded-elsewhere", "an account upgraded in another wallet: the line under the balance");
   await open(w.main);
   w.st.down.add("/cairnx/address/");
@@ -210,6 +240,11 @@ async function home(walk) {
   await page.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 });
   await walk.shot(page, "home", "15-loading", "every answer 2.5 s late: the main screen while it loads", { settle: 100 });
   w.st.slow = 0;
+  // a copy of what the wallet keeps about its new keys not read at the unlock: the status says so (wallet.ts keysProblem)
+  ({ page } = await walk.open("popup", { worker: changed("status", async (real) => { const r = await real(); return r?.ok ? { ...r, result: { ...r.result, keysProblem: "unread" } } : r; }) }));
+  await loaded(page);
+  await page.waitForSelector("#keys-problem:not([hidden])", { timeout: 20_000 });
+  await walk.shot(page, "home", "16-keys-unread", "a copy of the wallet's new keys not read at the unlock: the line under the balance");
   walk.record.skip("home", "servers-silent", "the notice shows 7 days after the first read every Cairn server failed, counted only while the browser says it is online (core/silence.ts); the walk's worker runs in Node, whose navigator has no onLine, on the real clock, and moving the clock 7 days would also pass the idle lock (test/silence-notice-chrome.test.mjs checks the notice on a scripted background)");
 }
 
@@ -278,6 +313,16 @@ async function send(walk) {
   await page.waitForSelector("#send-confirm:not([hidden])", { timeout: 30_000 });
   await walk.shot(page, "send", "10-refused", said(await withMsg(page, () => page.click("#btn-send-confirm")), "the node refuses the transaction: the message bar"));
   w.st.refuse = false;
+  // FEE_CHANGED at Confirm (wallet.ts send, the settled fee above the one shown): [Review with this fee], the review again
+  const fee = await walk.open("popup", { worker: changed("send", async () => ({ ok: true, result: { ok: false, code: "FEE_CHANGED", fee: 3_000_000, error: "the fee changed since the review; nothing was signed" } }), { once: true }) });
+  await loaded(fee.page); await later(fee.page);
+  await press(fee.page, "btn-send-t"); await fee.page.waitForSelector("#send-form:not([hidden])");
+  await fee.page.fill("#s-to", RCPT); await fee.page.fill("#s-amt", "0.5");
+  await fee.page.click("#btn-send"); await fee.page.waitForSelector("#send-confirm:not([hidden])", { timeout: 30_000 });
+  await walk.shot(fee.page, "send", "11-fee-changed", said(await withMsg(fee.page, () => fee.page.click("#btn-send-confirm")), "the payment's fee rose since the review: the message bar and [Review with this fee]"));
+  await fee.page.click("#msg button");
+  await fee.page.waitForFunction(() => document.getElementById("c-fee")?.textContent === "0.03 CSD", null, { timeout: 30_000 });
+  await walk.shot(fee.page, "send", "12-review-new-fee", "[Review with this fee]: the review again, with the fee the payment pays now");
 }
 
 async function receive(walk) {
@@ -344,6 +389,12 @@ async function accounts(walk) {
   await page.click("#btn-find-accts");
   await page.waitForFunction(() => { const l = document.getElementById("find-accts-line"); return !l.hidden && !l.textContent.startsWith("Looking"); }, null, { timeout: 60_000 }).catch(() => undefined);
   await walk.shot(page, "accounts", "10-find-accounts", "[Find accounts]: what the search found, or that it could not check everything", { end: true });
+  // the same search, ended at 20 unused numbers: the sheet's line and [Look further]
+  ({ page } = await walk.open("popup", { worker: searchEnded })); await loaded(page);
+  await press(page, "btn-accts");
+  await page.waitForSelector("#btn-find-further:not([hidden])", { timeout: 20_000 });
+  await page.evaluate(() => document.getElementById("btn-find-further").scrollIntoView({ block: "center" }));
+  await walk.shot(page, "accounts", "10b-look-further", "a search that ended at 20 unused numbers: the sheet's line and [Look further]");
   // a wallet without words: "New account" shows its key, and the row's line until [I saved it]
   await via("reset"); await via("import", "0x" + "49".repeat(32), PW);
   ({ page } = await walk.open("popup")); await loaded(page);

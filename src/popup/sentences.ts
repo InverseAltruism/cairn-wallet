@@ -541,6 +541,17 @@ export type ApproveLine = keyof typeof APPROVE;
 export const approveLine = (key: ApproveLine, vars: Readonly<Record<string, string | number>> = {}): string =>
   fillParts(APPROVE[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
 
+// The lead sentence of the popup's own reviews that the approval window has no line for (a send, a token send and a
+// name's renewal or pointing take APPROVE's): `{n}` the coins the merge's preview counts for one merge, as its row
+// shows them (Confirm selects the coins again).
+export const REVIEW = {
+  MERGE: "Merge {n} coins into one.",
+} as const satisfies Record<string, string>;
+export type ReviewLine = keyof typeof REVIEW;
+/** A review line with its parts filled. */
+export const reviewLine = (key: ReviewLine, vars: Readonly<Record<string, string | number>> = {}): string =>
+  fillParts(REVIEW[key], Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, String(v)])));
+
 /** The send sheet's note when Max is refused: the height refusal's own line ([SIGN_HEIGHT]), else the engine's words
  *  after "Max is not available: ". */
 export function maxRefusedText(r: { code?: unknown; reason?: unknown; error?: unknown } | null | undefined): string {

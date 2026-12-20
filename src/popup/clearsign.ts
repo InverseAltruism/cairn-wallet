@@ -467,6 +467,11 @@ function sideSay(s: any): string {
   return pinnedFigure(s?.amount, s?.ticker) ?? `${String(s?.ticker)} tokens`;
 }
 type Say = { key: ApproveLine; vars: Record<string, string> };
+/** A token transfer's sentence, here and in the popup's own token send review (popup-tokensend.ts). */
+export function transferSay(amount: unknown, ticker: unknown, to: unknown): Say {
+  const f = pinnedFigure(amount, ticker);
+  return f ? { key: "SEND", vars: { amount: f, to: shortTo(to) } } : { key: "TOKEN_SEND_UNSCALED", vars: { ticker: String(ticker), to: shortTo(to) } };
+}
 function proposeSay(r: any): Say {
   const q = proposeFields(r.params);
   const pay = q.outputs.length ? fmtCsd(sumOf(q.outputs)) : "";
@@ -477,7 +482,7 @@ function proposeSay(r: any): Say {
   }
   const name = `${String(rec.name)}.csd`;
   switch (rec.t) {
-    case "transfer": { const f = pinnedFigure(rec.amount, rec.ticker); return f ? { key: "SEND", vars: { amount: f, to: shortTo(rec.to) } } : { key: "TOKEN_SEND_UNSCALED", vars: { ticker: String(rec.ticker), to: shortTo(rec.to) } }; }
+    case "transfer": return transferSay(rec.amount, rec.ticker, rec.to);
     case "deploy": return { key: "DEPLOY", vars: { ticker: String(rec.ticker) } };
     case "mint": { const f = rec.amount !== undefined ? pinnedFigure(rec.amount, rec.ticker) : null; return f ? { key: "MINT", vars: { amount: f } } : { key: "MINT_UNSCALED", vars: { ticker: String(rec.ticker) } }; }
     case "offer": return { key: "OFFER", vars: { give: sideSay(rec.give), want: sideSay(rec.want) } };
@@ -529,6 +534,8 @@ export function sayOf(r: any): Say {
   if (m === "propose") return proposeSay(r);
   return { key: "OTHER", vars: {} };
 }
+/** The lead sentence as plain text, for a page that writes it with textContent. */
+export const sayText = (s: Say): string => approveLine(s.key, s.vars);
 /** The lead sentence as markup: the line with every part escaped. */
 export function sayHtml(r: any): string {
   const s = sayOf(r);

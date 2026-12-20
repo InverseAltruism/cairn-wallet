@@ -1,6 +1,6 @@
 // Sending CSD: recipient and amount, the review, the signature.
 import { formatUnits, parseUnits } from "../core/cairnx.js";
-import { nameCheck, escapeHtml, fmtCsd, fmtBalance, balanceShortNote, groupedAddr, foldNote } from "./clearsign.js";
+import { nameCheck, escapeHtml, fmtCsd, fmtBalance, balanceShortNote, groupedAddr, foldNote, sayOf, sayText } from "./clearsign.js";
 import { call } from "./popup-bridge.js";
 import { $, msg, showFold, val } from "./popup-dom.js";
 import { balanceState, beginReview, curAddr, namedH, reviewCurrent, reviewState } from "./popup-state.js";
@@ -122,6 +122,9 @@ async function reviewSend(check: NameCheck | null, atLeast = 0) {
   const after = b ? fmtBalance(b.confirmed - amt - shown) + " CSD" : "";
   $("c-to").innerHTML = groupedAddr(to);           // FULL address, not truncated
   $("c-amt").textContent = fmtCsd(amt);
+  // the approval window's sentence for what Confirm sends (the snapshot below): written on every review, a second one
+  // with a raised fee included
+  $("c-say").textContent = sayText(sayOf({ method: "send", params: { to, amount: amt, fee: shown } }));
   $("c-fee").textContent = fmtCsd(shown);
   showFold("c-fold", foldNote(namedH, true, settled !== null || atLeast > 0 ? shown - fee : undefined));
   $("c-after").textContent = after || "Unknown";
