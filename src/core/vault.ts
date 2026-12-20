@@ -321,24 +321,24 @@ export class AccountVault {
   // Seal and store a brand-new vault for `a`, then adopt it as the unlocked state. Nothing on `this` changes until the
   // seal (password check included) and the store write have succeeded, so a refused password or a failed write leaves
   // the wallet exactly as it was. `phrase`: the words, and whether they were made here: an upgrade asks
-  // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). Failing to
-  // note that does not stop the new wallet.
+  // other words of nobody who made these, and the accounts of words that came in are looked for (restore.ts). That note is
+  // in the second document, written before the vault: a write of it that fails leaves no wallet.
   private async sealFresh(password: string, a: OwnAcct, phrase: { words: string; made: boolean } | null) {
-    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr }, false);
-    if (phrase) try {
-      await this.change((now) => ({ next: { keys: { ...now.keys, phrases: { [digestOf(phrase.words)]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [digestOf(phrase.words)]: false } }) } }, out: undefined }));
-    } catch (e) { console.warn("[wallet] where the words come from was not noted:", e); }
+    const d = phrase && digestOf(phrase.words);
+    const keys: WalletKeys = phrase && d ? { ...emptyKeys(), phrases: { [d]: { ...phrase, at: Date.now(), mark: "unchecked", next: 1 } }, ...(phrase.made ? {} : { search: { [d]: false } }) } : emptyKeys();
+    await this.storeFresh(password, { ...none, mnemonic: phrase?.words ?? null, nextIndex: phrase ? 1 : 0, accts: [a], open: a.addr, keys }, phrase ? "answering" : false); // MUTATE_NOTE_LATER
   }
 
-  /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document goes to
-   *  every copy, each read back, before the vault is written, and a failure there leaves no wallet: for a wallet whose
-   *  open account only that document holds. */
-  private async storeFresh(password: string, next: Open, keysFirst: boolean): Promise<void> {
+  /** Seals `next` under `password` as a brand-new vault and opens it (sealFresh). `keysFirst`: its second document is
+   *  written before the vault, each copy read back, and a failure there leaves no wallet. True: to every copy, for a
+   *  wallet whose open account only that document holds; "answering": a copy that gives no answer is left out, as in any
+   *  change, for the note on the words. */
+  private async storeFresh(password: string, next: Open, keysFirst: boolean | "answering"): Promise<void> {
     const { vault, key } = await sealNew(JSON.stringify(docsOf(next).doc), password);
     await this.inTurn(async () => {
       if (await this.store.get("vault")) throw new Error("wallet already exists"); // made in another window meanwhile
       this.copies.forget();
-      if (keysFirst) await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, true); // MUTATE_KEYS_FIRST
+      if (keysFirst) await this.copies.save(docsOf(next).keys, { key, salt: vault.salt, iter: vault.iter }, keysFirst === true); // MUTATE_KEYS_FIRST
       await this.writeVault(vault, next);
       this.vaultKey = key; this.salt = vault.salt; this.iter = vault.iter;
       this.vaultIdNow = vault.salt;

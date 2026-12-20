@@ -76,6 +76,9 @@
   rollback to 0.3.7, a reset there and a new wallet of the same address, the account's key is asked again.
 - A copy of what the wallet knows about new keys that could not be read at the unlock and is read later repairs the
   other copy at once, and words or keys it brings make the wallet check the accounts upgraded elsewhere again.
+- Create and Restore write the note on where the words come from with the wallet, before the vault: a storage write
+  that is refused leaves no wallet (Create again), where it left one that later asked the user to choose between its
+  own words and new ones as if they had been typed in.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

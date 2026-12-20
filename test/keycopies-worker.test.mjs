@@ -6,15 +6,20 @@
 //       change asks for every copy). That step writes the words to chrome.storage.local, and, the words the wallet holds
 //       having grown, opens the verdicts of the list of key records again (their `at` set to 0). Honest: the forced copy
 //       read at the unlock repairs the other there, and the step opens nothing.
+//   (2) Create with the forced store refusing its first write: the note that the wallet made its words is written with
+//       the wallet, so the refusal leaves no wallet, and Create again makes one whose upgrade uses its own words with no
+//       choice. Honest: Create as usual, no choice; a restore of 24 typed words keeps the choice.
 // Stand-ins: the IndexedDB factory, whose refusals are the case; the network (every request answered 503); a stored
 // keyRecords entry put in place as a reading leaves it, read by the worker's own load(). Nothing compared passes
 // through them.
-// Mutations (each red): MUTATE_LATE_NOT_WRITTEN, MUTATE_LATE_HOLDING -> 1.
+// Mutations (each red): MUTATE_LATE_NOT_WRITTEN, MUTATE_LATE_HOLDING -> 1; the note written by a change after the vault
+// again (MUTATE_NOTE_LATER) -> 2.
 // Run: npx tsx test/keycopies-worker.test.mjs   (offline)
 import { checker } from "./helpers/check.mjs";
 import { eachCaseOf, thisCase, result, workerOn } from "./helpers/workercase.mjs";
 import { fakeIdbFactory } from "./helpers/fakeidb.mjs";
 import { PHRASE } from "./helpers/signrig.mjs";
+import { newMnemonic } from "../src/core/account.ts";
 import { open } from "../src/core/keystore.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
 import { KEY_RECORDS_KEY } from "../src/core/keyrecordlist.ts";
@@ -70,13 +75,32 @@ const cases = {
     return { atUnlock, afterStep: await localHasX(), listOpened: (await local.get(KEY_RECORDS_KEY))[KEY_RECORDS_KEY].at === 0 };
   },
   honest() { return cases.late(false); },
+  /** (2) `refused`: the forced store refuses Create's first write. */
+  async create(refused = true) {
+    const gate = { down: false, refuse: refused ? 1 : 0 }, { ask, via, local } = await workerWith(gate);
+    const first = await ask("create", [PW]), vaultAfter = !!(await local.get("vault")).vault;
+    if (!first.ok) await via("create", PW);
+    const up = await via("upgradeWords");
+    return { first: first.ok ? "made" : first.error, vaultAfter, own: up.own, made: up.made, choose: up.choose };
+  },
+  createHonest() { return cases.create(false); },
+  async restore24() {
+    const { via } = await workerWith({ down: false, refuse: 0 });
+    await via("restore", newMnemonic(), PW);
+    const up = await via("upgradeWords");
+    return { own: up.own, made: up.made, choose: up.choose };
+  },
 };
 
 if (thisCase()) result(await cases[thisCase()]());
 const { check, done } = checker("the second document's copies through the worker:");
-const [late, honest] = eachCaseOf(import.meta.url, ["late", "honest"]);
+const [late, honest, refused, created, restored] = eachCaseOf(import.meta.url, ["late", "honest", "create", "createHonest", "restore24"]);
 check(`(1) a copy read late: at the unlock chrome.storage.local lacks the words (${late.atUnlock ?? late.failed}); the upgrade's first step writes them there (${late.afterStep}) and opens the list's verdicts again (${late.listOpened})`,
   late.atUnlock === false && late.afterStep === true && late.listOpened === true);
 check(`(1) honest: read at the unlock, the copy is repaired there (${honest.atUnlock ?? honest.failed}), and the step opens nothing (${honest.listOpened})`,
   honest.atUnlock === true && honest.afterStep === true && honest.listOpened === false);
+check(`(2) Create, the forced store refusing its first write: refused (${refused.first ?? refused.failed}), no wallet (${refused.vaultAfter}); Create again: its own words, made here, no choice (${refused.own}, ${refused.made}, ${refused.choose})`,
+  refused.first !== "made" && refused.vaultAfter === false && refused.own === true && refused.made === true && refused.choose === false);
+check(`(2) honest: Create, no choice (${created.first ?? created.failed}; ${created.choose}); a restore of 24 typed words keeps the choice (${restored.made}, ${restored.choose ?? restored.failed})`,
+  created.first === "made" && created.own === true && created.made === true && created.choose === false && restored.own === true && restored.made === false && restored.choose === true);
 done("keycopies-worker");
