@@ -396,8 +396,8 @@ export class AccountVault {
   /** How many forced copies of earlier wallets this profile holds whose vault is gone (keycopies.ts earlier). */
   async earlierCopies(): Promise<number> { return (await this.copies.earlier(this.vaultIdNow)).length; }
   /** Makes the wallet again from the forced copy of an earlier wallet whose vault is gone: the first copy `password` opens,
-   *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from new words as
-   *  "Create" does; beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
+   *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from the words it made
+   *  itself, else from new words as "Create" does; beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
    *  keys, its accounts with a new key only, those its words upgraded, and the accounts of its older words with their old
    *  keys. The words' first account is left off the list unless the copy names it. The copy itself is left as it is. */
   async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack }> {

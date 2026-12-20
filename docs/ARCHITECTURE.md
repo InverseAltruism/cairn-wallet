@@ -193,8 +193,8 @@ test/provider-discovery.test.mjs pins the discovery part.
   every one. With no vault on the profile, `Wallet.earlierWallet` says such a copy is there (the forced store lists its
   names; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
-  brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from new words as
-  "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
+  made here (a wallet that made its own and was not upgraded), else from new words as "Create" does; its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. A copy that cannot be read is not written over and stops whatever needs both (new words, the removal of an
   account with a new key); `AccountVault.keysProblem` says which of three it is: `unread` (a restart may help), `newer`

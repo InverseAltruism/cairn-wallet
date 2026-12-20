@@ -82,6 +82,8 @@
 - The worker's `status` says, once unlocked, when no copy of what the wallet knows about new keys opens (`keysProblem`:
   "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. Core only: the
   screen's line comes later.
+- An earlier wallet's copy whose wallet made its own words and was not upgraded brings those words back, and their
+  first account, where it brought new words and none of its accounts.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
