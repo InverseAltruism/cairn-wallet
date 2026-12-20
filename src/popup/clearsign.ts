@@ -1185,25 +1185,40 @@ function costNote(r: any): string {
   if (r.method === "send") return "";
   return "The network fee is paid to miners, plus a tiny chain fee.";
 }
-/** The review's line that from H change under csd-tx LEAST_CHANGE is added to the fee (core/node.ts assembleValueTx),
- *  for a request that pays CSD out; empty while no fork height `h` is named or nothing is paid out. */
-export function foldNote(h: unknown, paysOut: boolean): string {
-  return paysOut && Number.isSafeInteger(h) ? sentenceOf("FEE_FOLD", undefined, { amount: fmtCsd(LEAST_CHANGE) }).text : "";
+/** The review's line on change under csd-tx LEAST_CHANGE, which from H is added to the fee (core/node.ts
+ *  assembleValueTx), for a request that pays CSD out. `added`: what this payment's settled fee adds to the asked one
+ *  (core/node.ts sendQuote): the line names it, and says nothing where it is 0; unknown, the rule while a fork height `h`
+ *  is named. Empty when nothing is paid out. */
+export function foldNote(h: unknown, paysOut: boolean, added?: number): string {
+  if (!paysOut) return "";
+  if (added !== undefined) return added > 0 ? sentenceOf("FEE_FOLDED", undefined, { amount: fmtCsd(added), least: fmtCsd(LEAST_CHANGE) }).text : ""; // MUTATE_FOLD_UNNAMED
+  return Number.isSafeInteger(h) ? sentenceOf("FEE_FOLD", undefined, { amount: fmtCsd(LEAST_CHANGE) }).text : "";
+}
+/** The fee a request's cost rows show: `r.settledFee` where the window set it (approve.ts: the fee the payment pays
+ *  once settled, at least the asked one), else the asked fee. */
+export function shownFeeOf(r: any): number {
+  const asked = baseVal(signedFee(r)), settled = Number(r?.settledFee);
+  return Number.isSafeInteger(settled) && settled > asked ? settled : asked;
+}
+/** What the window asks the worker's balance read to work out for a request (Wallet.balance `quote`): a send's
+ *  outputs and fee; null for any other request, whose cost rows show the asked fee. */
+export function sendQuoteOf(r: any): { outputs: number; fee: number } | null {
+  return r?.method === "send" ? { outputs: signedOutputs(r).length, fee: baseVal(signedFee(r)) } : null;
 }
 export function costBlock(r: any, h: number | null = null): string {
   const balance: Row = ["Balance after", `<span id="bal-after" class="dim">checking</span>`];
   if (NO_FUNDS.has(r.method)) return `<div id="cost" class="cost">${rows([["Cost", "None: no funds move"], balance])}<p class="ap-note">This only proves your address to the site.</p></div>`;
   // A reveal posts a stored preimage to the Cairn API: no transaction, no fee.
   if (r.method === "revealClaim") return `<div id="cost" class="cost">${rows([["Cost", "None: no transaction, no fee"], balance])}</div>`;
-  const fee = baseVal(signedFee(r));
+  const fee = baseVal(signedFee(r)), shown = shownFeeOf(r), known = Number.isSafeInteger(r?.settledFee);
   const out = debitOf(r) - fee;
   const list: Row[] = [
     // a send and a fill show what leaves above the rows (the amount); a propose's outputs get their own row here
     ...(out > 0 && r.method === "propose" ? [["Transferred out", fmtCsd(out)] as Row] : []),
-    ["Network fee", feeValue(signedFee(r) as number)],
-    ...(out > 0 ? [["Total", fmtCsd(debitOf(r))] as Row] : []),
+    ["Network fee", feeValue(known ? shown : signedFee(r) as number)],
+    ...(out > 0 ? [["Total", fmtCsd(out + shown)] as Row] : []),
     balance,
   ];
-  const note = [costNote(r), foldNote(h, out > 0)].filter(Boolean).join(" ");
+  const note = [costNote(r), foldNote(h, out > 0, known ? shown - fee : undefined)].filter(Boolean).join(" ");
   return `<div id="cost" class="cost">${rows(list)}${note ? `<p class="ap-note">${note}</p>` : ""}</div>`;
 }

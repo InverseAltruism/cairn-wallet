@@ -12,8 +12,16 @@ payment whose submit was answered and that is not yet seen mined (its row keeps 
 bookkeeping fields on the row.
 
 - Included: the txid is in the caller's utxo set, the node reports it mined, or it is in the mined utxo set. The row
-  drops `maybe`, `stuck` and `gone`; a merge also latches `confirmed`, because the next step spends its output, and a
-  payment latches it too, which closes the row. A
+  drops `maybe`, `stuck` and `gone`; a merge also latches `confirmed`, because the next step spends its output. A
+  payment gets `confirmed` too and stays open, watched, until it lies `INCLUSION_NOTICE_BLOCKS` (10) deep, counted from
+  `minedAt`: the height the main host's "mined" names, else the main host's tip when it was first seen mined (0 until a
+  main pass stamps it). A reorganisation may take it out until then. A
+  watched payment is settled each pass by its change in the caller's coin set with no status read, else by one status
+  read a block; once the main host's tip puts it ten deep the watch ends without a read. Two readings of the main host
+  at two tips that it is not mined (held in its pool, or unknown after a complete look), under the gates `gone` has
+  (the main host's pass, heights allowed by `tiphigh.ts`), take `confirmed` off again (`unminedTip`, then
+  `inclusion.ts` `unminedStep`), and from there the notice and `gone` apply as to any payment not mined; a "mined" in
+  between undoes the first reading. Nothing is sent again (test/inclusion-chain.test.mjs (10)). A
   `maybe` row is included only on the main host's word: a utxo set or a "mined" from the second host leaves it open,
   unless the light client proves the txid in the verified block at the height that host names
   (test/history-host-marks.test.mjs).
@@ -34,7 +42,8 @@ bookkeeping fields on the row.
 
 An answered payment's status is read only from `INCLUSION_NOTICE_BLOCKS` past its `subTip`: before that a reading
 could raise nothing. Its change in the caller's coin set settles a mined one with no status read; a payment with no
-change costs one status read at the tenth block.
+change costs one status read at the tenth block. Seen mined, it costs one tip read a refresh until it lies ten deep
+(and a status read a block while its change is not in the coin set), and no request from then on.
 
 ## Cost per refresh
 

@@ -13,7 +13,7 @@ import { first as accountOrder, type Host } from "./sources.js";
 import { classifyAnswer, isSubmitDuplicateErr, type HostVerdict, type RefusalReason, type SubmitAnswer, type SubmitOutcome } from "./submitverdict.js";
 import { foregroundFetch } from "./netgate.js";
 import { GET_TIMEOUT_MS, POST_TIMEOUT_MS, StatusError } from "./net.js";
-import { buildAtOf, fromH, ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
+import { buildAtOf, firstPickTotal, fromH, ghostSeen, horizonSeen, lastResort, mergeOnHost, opKey, selectOnHost, skipKey, sourceStep, spendableCoins, unrepSeen, NO_H, type Balance, type NeedOf, type Selected, type SelectedInput, type SpendAt } from "./coinverify.js";
 import { SIGN_FAILED, signTx, signableLocktime, spenderOf, type SignRefusal, type Signing, type Spender } from "./signer.js";
 import { attestFeeRefusal, attestRefusal, feeBoundsRefusal, feeTypeRefusal, fillChecks, proposeFeeRefusal, proposeRefusal, sendChecks, sendManyChecks, validateOutputs, zeroAddrRefusal, MAX_FEE, type Refusal } from "./txvalidate.js";
 import { heightOf } from "./chainbound.js";
@@ -108,11 +108,26 @@ async function balanceAt(host: string, addr: string, stop?: AbortSignal): Promis
 // `order`: the account order, or the defaults for the reconcile's own read (history.ts pendingMerge).
 // `host`: the host that answered (none for a node on this computer); `via: "backup"` when it is a default other than the
 // main host (the popup's M11 line).
-export async function balance(rpc: string, addr: string, need?: number, order: "defaults" | "user" = accountOrder()): Promise<Balance & { via?: "backup"; host?: Host }> {
+export async function balance(rpc: string, addr: string, need?: number, order: "defaults" | "user" = accountOrder()): Promise<BalanceAnswer> {
+  return (await balanceRead(rpc, addr, need, order)).answer;
+}
+export type BalanceAnswer = Balance & { via?: "backup"; host?: Host };
+// `base`: the base the deciding host was read at (the key of its coin caches, coinverify.ts skipKey).
+async function balanceRead(rpc: string, addr: string, need: number | undefined, order: "defaults" | "user"): Promise<{ answer: BalanceAnswer; base: string }> {
   const read = (h: string, stop?: AbortSignal) => balanceAt(h, addr, stop);
-  const { value, by } = need === undefined ? await firstAnswer(rpc, read, order) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, order, (f, stop) => othersMayServe(rpc, addr, f, stop));
+  const { value, by, host } = need === undefined ? await firstAnswer(rpc, read, order) : await firstAnswerUnless(rpc, read, (b) => b.confirmed >= need, HEDGE_MS, order, (f, stop) => othersMayServe(rpc, addr, f, stop));
   // the deciding host as it was asked, never looked up again: the list may change while the read is in flight
-  return { ...value, ...(by ? { host: by } : {}), ...(by?.role === "default" && !by.clearsMarks ? { via: "backup" as const } : {}) };
+  return { base: host, answer: { ...value, ...(by ? { host: by } : {}), ...(by?.role === "default" && !by.clearsMarks ? { via: "backup" as const } : {}) } };
+}
+/** A payment's balance read (`balance` with `need` its outputs and fee) and `settledFee`: the fee it pays once its change
+ *  is settled (settleOn, as assembleValueTx settles it) on the coins that read lists, by their listed values, at the
+ *  spend's height `at`; null when the height was not read or the coins do not cover it. Display only: what Review and the
+ *  approval window show, which `shown` then holds the signature to (assembleValueTx, FEE_CHANGED). */
+export async function sendQuote(rpc: string, addr: string, p: { sumOut: number; outputs: number; fee: number }, at: Promise<SpendAt | SignRefusal>): Promise<BalanceAnswer & { settledFee: number | null }> {
+  const [{ answer, base }, a] = await Promise.all([balanceRead(rpc, addr, p.sumOut + p.fee, accountOrder()), at]);
+  const total = "code" in a ? null : firstPickTotal(base, answer.utxos, p.sumOut + p.fee, a);
+  const settled = total === null || "code" in a ? null : settleOn(total, p.sumOut, p.fee, p.outputs, a).settled;
+  return { ...answer, settledFee: settled ? settled.fee : null };
 }
 // Whether another host's coin answer may stand in for the first's after it fell short or its selection was refused.
 // Yes when the first came from another host than the main host. When it came from the main host, only if that host
@@ -202,7 +217,8 @@ async function selectVerified(rpc: string, addr: string, needOf: number | NeedOf
 // latch confirmed) and inputs (every result with a txid: the spent `txid:vout` outpoints, kept on history
 // rows for the "gone" check), hosts (each host's answer to the submit, a server's text included) and mainHolds (the main
 // host answered "accepted" or "already present") are internal; background.ts strips them before a result reaches a page.
-// `fee`: the fee signed where it is not the fee asked (from H, change under csd-tx LEAST_CHANGE added to it).
+// `fee`: the fee signed where it is not the fee asked (from H, change under csd-tx LEAST_CHANGE added to it); on a
+// FEE_CHANGED, the fee it would have paid.
 // `key`: the commitment of the new key that signed, left out for the old key; `askedFee`: what the servers ask now, when
 // every one refused for its price (price.ts). Both internal too.
 export interface SubmitResult { ok: boolean; txid?: string; key?: string; askedFee?: number; error?: string; sighashMatch: boolean; code?: string; reason?: RefusalReason | SignRefusal["reason"]; feeCap?: number; spentTxids?: string[]; inputs?: string[]; hosts?: HostLog[]; mainHolds?: boolean; fee?: number }
@@ -315,7 +331,9 @@ export function laterFact(txid: string): Promise<LaterFact> | undefined {
 // `own`: the wallet's own key record (upgrade.ts), the one transaction built with K in its locktime; `only`: the outpoints
 // its selection may take (a record made again on the inputs of the one before).
 // `atRefusal`: a refusal that needs the spend's context (a proposal's least fee below H, txvalidate.ts proposeFeeRefusal).
-type AssembleOpts = { emptyError?: string; beforeSign?: BeforeSign; own?: OwnKeyRecord; only?: ReadonlySet<string>; atRefusal?: (at: SpendAt) => Refusal | null };
+// `shown`: the fee the user was shown for it (sendQuote); a settled fee above it signs nothing (FEE_CHANGED, with the
+// fee it would pay), so the review is shown again.
+type AssembleOpts = { emptyError?: string; beforeSign?: BeforeSign; own?: OwnKeyRecord; only?: ReadonlySet<string>; atRefusal?: (at: SpendAt) => Refusal | null; shown?: number };
 /** Asked with the txid and the outpoints (opKey) of the assembled transaction before it is signed; an answer refuses it. */
 export type BeforeSign = (txid: string, inputs: readonly string[]) => SubmitResult | null | Promise<SubmitResult | null>;
 async function assembleValueTx(
@@ -363,15 +381,16 @@ async function assembleValueTx(
   // OUTPUTS, never this fee param), 4x under the 1 CSD floor; no honest tx can trip this.
   const propCap = feeCap(sv.total);
   if (fee > propCap)
-    return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this spend uses); refusing (a legitimate fee is well under 1 CSD)`, sighashMatch: false, code: "FEE_CAP", feeCap: propCap };
+    return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (the larger of 1 CSD and 10% of the coins this spend uses); refusing (a legitimate fee is well under 1 CSD)`, sighashMatch: false, code: "FEE_CAP", feeCap: propCap };
   const pq = fromH(spendAt);
   if (pq && outputs.some((o) => o.value < MIN_OUTPUT_VALUE))
     return { ok: false, error: `from the upgrade height a payment must be at least ${fmtCsd(MIN_OUTPUT_VALUE)}, or the network refuses it; nothing was signed`, sighashMatch: false, code: "BAD_OUTPUTS" };
   // CHAIN-VERIFIED input total, not the RPC's report
-  const foldCap = feeCapOf(sv.total);
-  const settled = settleChange({ change: sv.total - pay, fee, cap: foldCap, outputs: outputs.length }, buildAtOf(spendAt));
+  const { settled, cap: foldCap } = settleOn(sv.total, pay - fee, fee, outputs.length, spendAt);
   if (!settled)
     return { ok: false, error: `the change of ${fmtCsd(sv.total - pay)} is under the network's least output, and added to the fee it passes ${fmtCsd(foldCap)}; nothing was signed`, sighashMatch: false, code: "FEE_CAP", feeCap: foldCap };
+  if (opts.shown !== undefined && settled.fee > opts.shown) // MUTATE_SHOWN_UNBOUND
+    return { ok: false, error: `the coins this payment uses changed since it was shown, and its fee is now ${fmtCsd(settled.fee)}; nothing was signed`, sighashMatch: false, code: "FEE_CHANGED", fee: settled.fee };
   const outs = [...outputs];
   if (settled.change > 0) outs.push({ value: settled.change, scriptPubkey: addr }); // change back to self
   if (outs.length === 0) return { ok: false, error: opts.emptyError ?? "tx would have no outputs", sighashMatch: false, code: "NO_OUTPUTS" };
@@ -381,6 +400,12 @@ async function assembleValueTx(
 /** The most a fee may come to once change is added to it (settleChange): both caps, MAX_FEE and csd-tx feeCap of the
  *  verified total. */
 const feeCapOf = (total: number): number => Math.min(MAX_FEE, feeCap(total));
+/** A value transaction's change and fee on coins of `total` paying `sumOut` in `outputs` outputs with `fee` (csd-tx
+ *  settleChange at `at`, under feeCapOf); `settled` null where the change cannot be kept or added to the fee. */
+function settleOn(total: number, sumOut: number, fee: number, outputs: number, at: SpendAt): { settled: { change: number; fee: number } | null; cap: number } {
+  const cap = feeCapOf(total);
+  return { settled: settleChange({ change: total - sumOut - fee, fee, cap, outputs }, buildAtOf(at)), cap };
+}
 /** `key` with its spend context fixed to `at`, which the caller read and checked: the assembly selects, prices and signs
  *  at that one context. */
 function atOnly(key: Spender, at: SpendAt): Spender {
@@ -453,10 +478,11 @@ export function keyRecord(rpc: string, p: { own: OwnKeyRecord; expiresEpoch: num
 // Plain CSD transfer (app:None). Built + signed entirely client-side; sighash via
 // our golden-vector-validated codec, so no node template is needed; /tx/submit
 // validates the signature against the node's own (identical) sighash.
-export async function send(rpc: string, p: { to: string; amount: number; fee: number }, key: string | Spender): Promise<SubmitResult> {
+// `shown`: the fee the review showed (sendQuote), which the settled fee may not pass (assembleValueTx); none, no bound.
+export async function send(rpc: string, p: { to: string; amount: number; fee: number; shown?: number }, key: string | Spender): Promise<SubmitResult> {
   const chk = sendChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key, p.shown !== undefined ? { shown: p.shown } : {});
 }
 
 // Multi-output transfer (app:None). Same single-key / single-signature model as
@@ -464,10 +490,10 @@ export async function send(rpc: string, p: { to: string; amount: number; fee: nu
 // guarded, inputs are selected INTERNALLY (never supplied by a caller/dApp), and the
 // change always returns to this account's own address. Used by the Console's send card
 // for 1→many payments; send() above is the single-recipient convenience wrapper.
-export async function sendMany(rpc: string, p: { outputs: { to: string; value: number }[]; fee: number }, key: string | Spender): Promise<SubmitResult> {
+export async function sendMany(rpc: string, p: { outputs: { to: string; value: number }[]; fee: number; shown?: number }, key: string | Spender): Promise<SubmitResult> {
   const chk = sendManyChecks(p);
   if (!("sumOut" in chk)) return chk;
-  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key);
+  return assembleValueTx(rpc, chk.outputs, p.fee, { type: "None" }, key, p.shown !== undefined ? { shown: p.shown } : {});
 }
 
 // Merge many small coins into ONE output back to the wallet's own address, so a later large send
@@ -520,7 +546,7 @@ export async function consolidate(rpc: string, p: { fee: number }, key: string |
   // compromised UI must not be able to steer this into burning a huge fee past the 0.01 CSD the
   // preview shows. No honest merge approaches it (the popup hardcodes 0.01 CSD).
   const propCap = feeCap(total);
-  if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
+  if (fee > propCap) return { ok: false, error: `fee exceeds ${fmtCsd(propCap)} (the larger of 1 CSD and 10% of the coins this merge uses); refusing`, sighashMatch: false, code: "FEE_CAP" };
   const r = await signSubmit(rpc, spender, at, pool, [{ value: total - fee, scriptPubkey: addr }], { type: "None" }, undefined, fromH(at) ? fee : undefined);
   return { ...r, merged: pool.length, remaining, truncated, total };
 }
@@ -621,7 +647,7 @@ export async function maxSendable(rpc: string, addr: string, fee: number, at: Pr
     const next = sv.code === "VERIFY_UNAVAILABLE" ? "try again shortly" : "press Max again to work it out from your coins as they are now";
     return { ok: false, error: `the most one transaction can send could not be confirmed against the chain just now. Nothing was signed; ${next}`, code: sv.code };
   }
-  if (fee > feeCap(sv.total)) return { ok: false, error: `fee exceeds ${fmtCsd(feeCap(sv.total))} (10% of the coins this spend uses); refusing`, code: "FEE_CAP" };
+  if (fee > feeCap(sv.total)) return { ok: false, error: `fee exceeds ${fmtCsd(feeCap(sv.total))} (the larger of 1 CSD and 10% of the coins this spend uses); refusing`, code: "FEE_CAP" };
   // From H a payment under the output floor is refused (assembleValueTx): such a Max sends nothing.
   const spendAt = await at;
   if (!("code" in spendAt) && fromH(spendAt) && target - fee < MIN_OUTPUT_VALUE) return { ok: true, amount: 0, fee, inputs: 0, eligible, skipped, capped: false, truncated };

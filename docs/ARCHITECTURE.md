@@ -98,7 +98,7 @@ entry is a read (`POPUP_READS`: a call does not move the idle lock) or a use of 
   which the signer runs first for every caller of `node.propose`; a seal is judged on the trimmed domain `sealFields`
   gives and `wallet.sealClaim` signs; `wallet.sealClaim` and `wallet.cairnPost` refuse it before any read
   (test/key-record-refused.test.mjs). The fee and zero-address helpers are the ones `assembleValueTx` and
-  `buildSignSubmit` run; the 10% fee cap needs the selected coins and runs only there. A `send` is checked by
+  `buildSignSubmit` run; the proportional fee cap (the larger of 1 CSD and 10% of the coins) needs the selected coins and runs only there. A `send` is checked by
   `txvalidate.ts` `sendRefusal` and a `fillOffer` by `fillpreflight.ts` `fillRefusal`, which run the checks `node.send`,
   `node.sendMany` and `node.fillOffer` run before they select a coin (the outputs and their caps of 500 and 100, an
   element that is not an object, the amount, the fee checks that need no coins, the zero address) and, for a fill, the
@@ -676,8 +676,13 @@ tx, in this order:
 4. the ghost re-select loop, then the proportional fee cap max(1 CSD, 10% of verified inputs), change to self only.
    From H (the next block at or above H, `coinverify.ts` `fromH`) the rules from H apply with csd-tx's pieces from the
    bundle: a payment under csd-codec `MIN_OUTPUT_VALUE` refuses `BAD_OUTPUTS`; change under `LEAST_CHANGE` (110,000
-   base units) is added to the fee within both caps, 100 CSD and the proportional one (`settleChange`, its stranded
-   case `FEE_CAP`; test/send-floors-from-h.test.mjs); the merge refuses a
+   base units) is added to the fee within both caps, 100 CSD and the proportional one (`settleOn` over `settleChange`,
+   its stranded case `FEE_CAP`; test/send-floors-from-h.test.mjs). A send's review works that settled fee out with the
+   same `settleOn` on the coins its balance read lists (`sendQuote`, through `Wallet.balance`'s `quote`; the coins the
+   first round of the send's selection takes, by their listed values, so no request is added for them) and shows it;
+   the send then carries it as `shown`, and a settled fee above it signs nothing and answers `FEE_CHANGED` with the fee
+   it would pay, which the popup's Review and the approval window show again before a second click signs it
+   (test/fee-settled.test.mjs, test/fee-settled-chrome.test.mjs); the merge refuses a
    merged coin under `soleOutputFloor`; `signAndSubmit` refuses `FEE_TOO_LOW` a fee under `rulesFeeFloor` of the
    signed bytes before anything is sent. Below H and with H unknown none of these runs (test/assembly-from-h.test.mjs).
    At every height a transaction with no asked output selects for the fee plus `soleOutputFloor` (1 below H), its

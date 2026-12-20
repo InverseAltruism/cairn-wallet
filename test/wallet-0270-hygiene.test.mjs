@@ -33,7 +33,7 @@ ok("popup has no side-effect import of core/wallet.js", !/^import\s*["']\.\.\/co
 ok("popup explorer comes from explorer.ts", /from "\.\.\/core\/explorer\.js"/.test(popup));
 ok("popup dynamically imports devshim", /import\("\.\/devshim\.js"\)/.test(popup));
 ok("CSD Review parallelizes recipientChecks+balance+the payment floor",
-  /const \[b, checks, floor\] = await Promise\.all\(\[call\("balance", amt \+ fee\)\.catch\(\(\) => null\), recipientChecks\(to, rr\.name\),\s*call\("paymentFloor"\)/.test(popup));
+  /const \[b, checks, floor\] = await Promise\.all\(\[call\("balance", amt \+ fee, \{ outputs: 1, fee \}\)\.catch\(\(\) => null\), recipientChecks\(to, rr\.name\),\s*call\("paymentFloor"\)/.test(popup));
 
 const fillspv = src("src/core/fillspv.ts");
 ok("proveEventAt fan-out uses mapPool at SCAN_POOL", /await mapPool\(liveOthers, SCAN_POOL/.test(fillspv) && /await mapPool\(scanned, SCAN_POOL/.test(fillspv));

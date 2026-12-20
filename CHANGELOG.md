@@ -14,6 +14,20 @@
   "Sign a sign-in message for {site} as {account}." and names the key that signs.
 - The legacy `signIn()` (the wallet's own API's nonce and session) is removed: `window.cairn.signIn` is gone and a
   page that sends `signin` is answered `UNSUPPORTED_METHOD`. `FIRST_PARTY_ONLY` is no longer emitted.
+- From the upgrade, Send's Review and the approval window show the fee a payment pays with its change too small to keep
+  added, the total and the balance after with it, and the line "Includes {amount} of change too small to keep." when
+  some is added; they used to show the asked fee and the rule ("From the upgrade, change under 0.0011 CSD is added to
+  the fee."), so a payment could pay up to 0.0011 CSD more than shown. The figure is worked out on the coins the balance
+  read lists. If the coins change before Confirm or Approve so that the fee would be higher, nothing is signed: the
+  popup says "The fee for this payment is now {fee}. Nothing was sent." with "Review with this fee", and the approval
+  window shows the request again with that fee (`FEE_CHANGED`). A payment with ordinary change shows and signs as
+  before, without the line.
+- A payment seen mined is watched until it lies 10 blocks deep. If a reorganisation takes it out of the chain and it
+  is not included again, two readings of Cairn's main server at two heights saying so turn it back into a payment not yet
+  included, which shows "still not included after 10 blocks; check the explorer before sending again" from ten blocks
+  after its send, or that its coins were spent by another transaction; it used to keep "Sent". Nothing is sent again.
+  A payment mined and never taken out reads as before; while it is under 10 blocks deep each refresh of the popup reads
+  the tip once more, and nothing after.
 - A payment the servers accepted and later dropped no longer stays a plain "Sent" in Activity: ten blocks after its
   send, not mined, it shows "still not included after 10 blocks; check the explorer before sending again", as a payment
   whose send was unclear does. It is a notice: nothing is sent again, and its coins stay spendable. A payment mined in

@@ -141,7 +141,8 @@ check(`(5) honest: an answered throw on any other request keeps its own text unt
 
 // (12) a spend the worker could not read the network's height for (HEIGHT_UNCONFIRMED, src/core/signer.ts HELD_BELOW_H):
 // the worker keeps the request queued; the window paints [SIGN_HELD] with "Send anyway" and "Cancel", and that click
-// sends the acknowledgement for this request. The first click carries none, and nothing signs without the second.
+// sends the acknowledgement for this request. The first click carries none, and nothing signs without the second. A
+// send's every click carries the fee its cost rows show (`shownFee`, background.ts shownFeeFor).
 {
   const args = [];
   state.pending = [send("h1")];
@@ -150,11 +151,11 @@ check(`(5) honest: an answered throw on any other request keeps its own text unt
   registry.get("btn-approve")._listeners.click(); await flush(20);
   await armed();
   const shown = String(registry.get("req").innerHTML).includes(SENTENCES.SIGN_HELD.text.replace(/'/g, "&#39;"));
-  check(`(12a) HEIGHT_UNCONFIRMED: [SIGN_HELD] on the request, "Send anyway" and "Cancel", and the first click sent no acknowledgement (${registry.get("btn-approve").textContent}, ${registry.get("btn-reject").textContent})`,
-    shown && registry.get("btn-approve").textContent === "Send anyway" && registry.get("btn-reject").textContent === "Cancel" && args[0].length === 4 && args[0][4] === undefined);
+  check(`(12a) HEIGHT_UNCONFIRMED: [SIGN_HELD] on the request, "Send anyway" and "Cancel", and the first click sent no acknowledgement of the height, only the fee shown (${registry.get("btn-approve").textContent}, ${registry.get("btn-reject").textContent})`,
+    shown && registry.get("btn-approve").textContent === "Send anyway" && registry.get("btn-reject").textContent === "Cancel" && JSON.stringify(args[0][4]) === JSON.stringify({ requestId: "h1", shownFee: 1_000_000 }));
   registry.get("btn-approve")._listeners.click(); await flush(20);
   check(`(12b) "Send anyway" sends the acknowledgement for this request (${JSON.stringify(args[1]?.[4])})`,
-    JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "h1", heldHeight: true }) && String(msgEl().textContent).startsWith("Sent "));
+    JSON.stringify(args[1]?.[4]) === JSON.stringify({ requestId: "h1", heldHeight: true, shownFee: 1_000_000 }) && String(msgEl().textContent).startsWith("Sent "));
 }
 
 done("approve-outcome-dom");
