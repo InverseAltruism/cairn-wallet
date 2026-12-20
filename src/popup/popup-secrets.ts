@@ -10,8 +10,8 @@ import { markFor } from "./popup-upgrade.js";
 import type { AccountMark } from "../core/upgradelist.js";
 
 let revealedKey = "", revealedOld = "", revealedPhrase = "";
-// Each reset (a lock, a panel switch, Done) starts a new generation: a reveal whose password check was still running
-// paints nothing once it ends in a later one, or after its panel closed or the open account changed.
+// Each reset starts a new generation: the lock, Done, and every close or switch of a panel (closeAllPanels). A reveal
+// whose password check was still running paints nothing once it ends in a later one, or for another open account.
 let revealGen = 0, phraseGen = 0;
 /** The private keys of an account as Wallet.showKeys gives them: `now` its new key as a line (96 characters, @, the
  *  address), `old` its old key, `saved` other new keys entered for it; `claimed`, one server alone names another key. */
@@ -63,7 +63,7 @@ $("btn-reveal-go").addEventListener("click", async () => {
   const gen = revealGen, addr = curAddr;
   try {
     const k: ShownKeys = await call("showKeys", pw, addr);
-    if (gen !== revealGen || addr !== curAddr || ($("reveal-panel") as HTMLElement).hidden) return; // MUTATE_REVEAL_AFTER_LOCK
+    if (gen !== revealGen || addr !== curAddr) return; // MUTATE_REVEAL_AFTER_LOCK
     const out = $("reveal-out") as HTMLElement, html = keysHtml(k, markFor(addr));
     revealedKey = k.now ?? k.old ?? k.saved[0] ?? ""; revealedOld = k.old ?? "";
     if (html === null) { out.className = "secret"; out.textContent = revealedKey; }
@@ -93,7 +93,7 @@ $("btn-phrase-go").addEventListener("click", async () => {
   const gen = phraseGen;
   try {
     const words: string = await call("exportMnemonic", pw);
-    if (gen !== phraseGen || ($("phrase-panel") as HTMLElement).hidden) return; // MUTATE_PHRASE_AFTER_LOCK
+    if (gen !== phraseGen) return; // MUTATE_PHRASE_AFTER_LOCK
     revealedPhrase = words;
     const out = $("phrase-out") as HTMLElement;
     out.innerHTML = seedGridHtml(revealedPhrase); out.classList.add("blur"); out.classList.remove("shown"); out.hidden = false;
