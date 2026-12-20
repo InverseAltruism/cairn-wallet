@@ -6,6 +6,7 @@
 // Storage-injected so it runs in the service worker, a dev page, or a test.
 import type { Vault } from "./keystore.js";
 import { AccountVault, type Acct, type PubAcct } from "./vault.js";
+import type { KeysProblem } from "./keycopies.js";
 import type { Store } from "./storage.js";
 import * as node from "./node.js";
 import { keyRecordRefusal } from "./txvalidate.js";
@@ -72,7 +73,9 @@ export type { PubAcct } from "./vault.js";
 export { AUTO_LOCK_MS, MAX_LABEL } from "./vault.js";
 /** The saved server as Settings shows it: its origin, what it serves, and whether the user put it first. */
 export type ServerStatus = { origin: string; layout: SavedServer["layout"]; provides: readonly string[]; first: boolean };
-export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null; pqHeight: number | null }
+/** `keysProblem`: what is wrong with the copies of what the wallet knows about new keys (keycopies.ts), null for nothing
+ *  and while locked; "damaged": no copy of this wallet opens, and accounts with a new key only are missing from the list. */
+export interface WalletStatus { hasVault: boolean; unlocked: boolean; addr: string | null; accounts: PubAcct[]; active: number; rpc: string; api: string; tradeApi: string; explorer: string; hasMnemonic: boolean; rpcMovedFrom: string | null; server: ServerStatus | null; pqHeight: number | null; keysProblem: KeysProblem | null }
 
 /** The least time between two reads of the network's rules (forkrules.ts) in one worker. */
 export const RULES_GAP_MS = 10 * 60_000;
@@ -442,7 +445,7 @@ export class Wallet {
     const active = this.vault.accts ? this.vault.active : (stored ?? 0), addr = accounts[active]?.addr ?? null;
     const sv = this.server;
     const server = sv ? { origin: sv.origin, layout: sv.layout, provides: [...sv.provides], first: sv.first } : null;
-    return { hasVault, unlocked: !!this.vault.accts, addr, accounts, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.vault.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h };
+    return { hasVault, unlocked: !!this.vault.accts, addr, accounts, active, rpc: this.rpc, api: this.api, tradeApi: this.tradeApi, explorer: this.explorer, hasMnemonic: !!this.vault.mnemonic, rpcMovedFrom, server, pqHeight: this.forkRules.view(this.rpc).h, keysProblem: this.vault.keysProblem };
   }
 
   // ── the vault, its session and its accounts: vault.ts ──────────────────────

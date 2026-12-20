@@ -79,6 +79,9 @@
 - Create and Restore write the note on where the words come from with the wallet, before the vault: a storage write
   that is refused leaves no wallet (Create again), where it left one that later asked the user to choose between its
   own words and new ones as if they had been typed in.
+- The worker's `status` says, once unlocked, when no copy of what the wallet knows about new keys opens (`keysProblem`:
+  "damaged", "unread" or "newer"); accounts with a new key only are then missing from the list. Core only: the
+  screen's line comes later.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.
