@@ -3,7 +3,7 @@
 // of Cairn's machines without naming an address; a record of this wallet carries a marker in its fee (recordtag.ts), so
 // its own are tried first and found at once; every other record is tried behind them, from the place an earlier search
 // of these words reached. A record the words fit is then asked about by its address. What is found is proven by its key;
-// "nothing there" counts only while both machines answered, agreed row for row, and stood near the chain's height as the
+// "nothing there" counts only while both machines answered, agreed row for row, and stood at the chain's height as the
 // wallet's own headers, synced for the search, give it. An account by its address alone needs one node, any node.
 // Design: cairn docs/Plans/97-evidence/upgrade-design.md, sections 1 and 6.
 import type { NetFetch } from "./net.js";
@@ -22,8 +22,6 @@ import { epochOf, keyRecordExpiry } from "../vendor/cairnx-spv.js";
 export const GAP = 20;
 /** The most numbers one search asks for, from its first; past them it says so, and [Look further] goes on. */
 export const NUMBERS_MAX = 1_000;
-/** How far below the chain's height a machine's answer may stand and still say "nothing there". */
-const NEAR = 10;
 /** The newest verified header made longer ago than this, by the computer's clock, is a chain not seen to its end. */
 export const STALE_MS = 3 * 3_600_000;
 /** How long the search waits for the chain's height (a header sync) before it judges without it: "behind". */
@@ -32,8 +30,10 @@ export const TIP_WAIT_MS = 60_000;
 /** An account the words open: `index` the number its old key has under them, null when only its new key comes from them;
  *  `key`: the new key the network holds for it and the words make, null for an account that was not upgraded and for one
  *  whose key was not checked; `made`: for one not checked, the words' key a record of the list carries for it, kept as
- *  what makes that key (walletKeys `made`), which the signer takes against one machine's word (signer.ts ownKey). */
-export type Found = { addr: string; index: number | null; key: string | null; made?: string };
+ *  what makes that key (walletKeys `made`), which the signer takes against one machine's word (signer.ts ownKey);
+ *  `proven`: the record of the words' key that the wallet's own headers prove (SearchIo.proven), kept as mined
+ *  (upgrade.ts Upgrades.keepProven) so that the signer takes its key against one machine's word, old key or not. */
+export type Found = { addr: string; index: number | null; key: string | null; made?: string; proven?: { commitment: string; txid: string; height: number } };
 /** Why a search is not complete: a machine did not answer, the two named a record differently, or one alone answered
  *  for an account the words fit ("servers"); a machine stands behind the chain or the chain was not seen to its end
  *  ("behind"); there is no list with a node on this computer as the server ("local"); it was stopped; it asked its most
@@ -62,8 +62,9 @@ export interface SearchIo {
   age?(): number | null;
   /** The key the network names for an address now, and whether two machines (or a node on this computer) name it. */
   keyNow(addr: string): Promise<Named>;
-  /** The wallet's own headers show the transaction in the block at this height. */
-  proven?(txid: string, height: number): Promise<boolean>;
+  /** The wallet's own headers prove the record: the transaction at its txid in the block at its height is the address's
+   *  key record of K for its commitment, signed by the address (spvbind.ts keyRecordInBlock). */
+  proven?(r: { addr: string; commitment: string; txid: string; height: number }): Promise<boolean>;
   /** An account was found; the search goes on once it is stored. */
   hit(f: Found): Promise<void>;
   progress?(p: Progress): void;
@@ -83,11 +84,11 @@ export type ListNet = Pick<SearchIo, "hosts" | "k" | "paid" | "fetchImpl">;
 const sameRow = (a: ListedRecord, b: ListedRecord) => a.addr === b.addr && a.commitment === b.commitment && a.height === b.height && a.pos === b.pos && a.fee === b.fee;
 /** The records of every machine that gave its list to the end, joined by the whole row: where two name one transaction
  *  differently, both rows are kept and `split` says so. `ends`: how far each has read, null for one that did not. */
-async function readLists(net: ListNet, signal?: AbortSignal): Promise<{ records: ListedRecord[]; ends: (number | null)[]; split: boolean }> {
+async function readLists(net: ListNet, signal?: AbortSignal, from = net.k): Promise<{ records: ListedRecord[]; ends: (number | null)[]; split: boolean }> {
   const all = new Map<string, ListedRecord[]>();
   let split = false;
   const ends = await Promise.all(net.hosts.map(async (h) => {
-    const rows: ListedRecord[] = [], end = await readRecordList(h, net.k, (r) => { rows.push(r); }, net.fetchImpl, signal);
+    const rows: ListedRecord[] = [], end = await readRecordList(h, from, (r) => { rows.push(r); }, net.fetchImpl, signal);
     if (end !== null) for (const r of rows) {
       const had = all.get(r.txid);
       if (!had) all.set(r.txid, [r]);
@@ -139,10 +140,14 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   // a bounded time, when the search judges.
   const wait = io.tipWait ?? TIP_WAIT_MS, chain = () => bounded(io.tip(), wait, io.signal); // MUTATE_TIP_UNBOUNDED
   let height: Promise<number | null> = Promise.resolve(null);
-  // Two machines that stand still together look like an empty wallet: the chain's height says where it is.
+  // Two machines that stand still together look like an empty wallet: the chain's height says where it is. A list that
+  // stands below it has not shown the blocks above its end, where a record mined a moment ago lies: they are read once
+  // more, and a list still below the height leaves the search open.
   const done = async (): Promise<SearchResult> => {
     const at = (await height) ?? (await chain());
-    if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at - NEAR) || (io.age?.() ?? 0) > STALE_MS)) worse("behind"); // MUTATE_STANDING_STILL
+    if (at !== null && io.hosts.length && ends.some((e) => e !== null && e < at)) await readAbove(at); // MUTATE_NO_TAIL
+    if (io.signal.aborted) return result();
+    if (io.hosts.length && (at === null || ends.some((e) => e !== null && e < at) || (io.age?.() ?? 0) > STALE_MS)) worse("behind"); // MUTATE_STANDING_STILL
     // A record of these words that two machines name no key for can still enter a block until its latest expiry.
     if (waits.length && (at === null || waits.some((x) => epochOf(at + 1) <= x))) worse("waiting"); // MUTATE_WAIT_EXPIRY
     return result();
@@ -150,6 +155,11 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
 
   // Both lists first: they also say how far each machine has read.
   const { records, ends, split } = await readLists(io, io.signal);
+  const fits = (r: ListedRecord): boolean => {
+    const key = keyOfPhrase(words, r.addr, 0), hit = commitmentOf(key.publicKey) === r.commitment;
+    key.secretKey.fill(0);
+    return hit;
+  };
   if (io.signal.aborted) return result();
   height = chain();
   if (ends.some((e) => e === null) || split) worse("servers"); // MUTATE_LIST_ENDS
@@ -196,8 +206,7 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
     if (io.signal.aborted) return result();
     const isRest = tried >= own.length;
     if (isRest && below !== null && r.height > below) advance(below);
-    const key = keyOfPhrase(words, r.addr, 0), hit = commitmentOf(key.publicKey) === r.commitment;
-    key.secretKey.fill(0);
+    const hit = fits(r);
     tried++;
     const open = hit && !found.get(r.addr)?.key ? await settle(r) : false;
     if (io.signal.aborted) return result();
@@ -208,24 +217,44 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
   if (placing && end > 0) advance(end);
   return done();
 
+  /** The lists from the lowest end on, read once more up to the chain's height `at`: each row not read before is tried
+   *  as the others were; a machine that names a transaction otherwise than before leaves the search open. */
+  async function readAbove(at: number): Promise<void> {
+    const from = Math.min(...ends.filter((e): e is number => e !== null)) + 1, more = await readLists(io, io.signal, from);
+    if (io.signal.aborted) return;
+    more.ends.forEach((e, i) => { if (e !== null && e > (ends[i] ?? -1)) ends[i] = e; });
+    if (more.split) worse("servers");
+    for (const r of more.records) {
+      const had = records.filter((x) => x.txid === r.txid);
+      if (had.some((x) => sameRow(x, r))) continue;
+      if (had.length) worse("servers");
+      records.push(r);
+      if (fits(r) && !found.get(r.addr)?.key) await settle(r);
+      if (io.signal.aborted) return;
+    }
+  }
+
   /** A record these words fit: added as the key the network names for its address allows. True when it leaves the search
    *  open. A record counts as found only when the network names its key for the address now: a later record of an
    *  address that has one binds nothing. */
   async function settle(r: ListedRecord): Promise<boolean> {
     const now = await io.keyNow(r.addr), index = found.get(r.addr)?.index ?? null;
     if (io.signal.aborted) return true;
-    if (now.commitment === undefined) { worse("servers"); return true; } // MUTATE_UNREAD_FOUND
-    // One machine's answer, a key or none, is checked by two machines or by the wallet's own headers; unchecked, the
-    // account is added all the same and the search stays open.
-    const checked = now.backed || (now.commitment === r.commitment && (await io.proven?.(r.txid, r.height)) === true);
+    // Where two machines do not answer alike, the wallet's own headers are asked for the record itself, once.
+    const backed = now.backed && now.commitment !== undefined, proven = !backed && (await io.proven?.(r)) === true; // MUTATE_NOT_PROVEN
+    if (io.signal.aborted) return true;
+    const record = proven ? { proven: { commitment: r.commitment, txid: r.txid, height: r.height } } : {};
+    // One machine's answer, a key or none, answers that differ or no answer: checked by two machines or, for the
+    // record's own key, by the headers; unchecked, the account is added all the same and the search stays open.
+    const checked = backed || (now.commitment === r.commitment && proven); // MUTATE_UNREAD_FOUND
     if (!checked) { // MUTATE_ONE_MACHINE_DECIDES
       unchecked.add(r.addr); worse("servers");
-      await keep({ addr: r.addr, index, key: null, made: r.commitment }); // MUTATE_UNCHECKED_NOT_MADE
+      await keep({ addr: r.addr, index, key: null, made: r.commitment, ...record }); // MUTATE_UNCHECKED_NOT_MADE
       return true;
     }
     if (now.commitment === r.commitment) {
       unchecked.delete(r.addr); again.delete(r.addr);
-      await keep({ addr: r.addr, index, key: r.commitment });
+      await keep({ addr: r.addr, index, key: r.commitment, ...record });
       return false;
     }
     if (now.commitment !== null) { again.add(r.addr); return false; } // MUTATE_LATER_KEY
@@ -236,8 +265,10 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
 }
 
 /** What an address entered for words came to: added (`checked`: two machines or a node on this computer name its key),
- *  or why not: two machines name a key these words do not make ("other"), the network names none ("none"), no answer
- *  that counts or one machine alone naming another key ("unread"), not an address ("address"), stopped. */
+ *  or why not: two machines name a key these words do not make ("other"), two machines or a node on this computer name
+ *  none ("none"), no answer that counts or one machine alone naming another key or none ("unread"), not an address
+ *  ("address"), stopped. Where the answers differ, a key these words make that one of them names adds the account, not
+ *  checked, as one machine's word does. */
 export type ByAddress = { ok: true; found: Found; checked: boolean } | { ok: false; why: "other" | "none" | "unread" | "address" | "stopped" };
 /** The account at `address`, when its new key is one these words make for it: the key the network names is asked of the
  *  wallet's server, any node, and each of the words' generations of a key for that address is tried against it. */
@@ -245,15 +276,16 @@ export async function findByAddress(words: string, address: string, io: Pick<Sea
   if (!/^0x[0-9a-f]{40}$/i.test(address.trim())) return { ok: false, why: "address" };
   const addr = address.trim().toLowerCase(), now = await io.keyNow(addr);
   if (io.signal?.aborted) return { ok: false, why: "stopped" };
-  if (now.commitment === undefined) return { ok: false, why: "unread" };
-  if (now.commitment === null) return { ok: false, why: "none" };
+  if (now.commitment === null) return { ok: false, why: now.backed ? "none" : "unread" }; // MUTATE_NONE_BY_ONE_FIELD
+  const said = now.commitment === undefined ? (now.disputed ?? []).filter((c): c is string => c !== null) : [now.commitment]; // MUTATE_DISPUTE_FIELD
+  if (!said.length) return { ok: false, why: "unread" };
   for (let g = 0; g < KEY_GENERATIONS; g++) {
     if (g > 0) await turn();
     if (io.signal?.aborted) return { ok: false, why: "stopped" };
     const key = keyOfPhrase(words, addr, g), is = commitmentOf(key.publicKey);
     key.secretKey.fill(0);
     // `key` is kept with the generation the upgrade makes; another one is found by the signer's own search.
-    if (is === now.commitment) return { ok: true, found: { addr, index: null, key: now.backed && g === 0 ? is : null, ...(!now.backed && g === 0 ? { made: is } : {}) }, checked: now.backed }; // MUTATE_BY_ADDRESS_TRIES, MUTATE_UNCHECKED_NOT_MADE
+    if (said.includes(is)) return { ok: true, found: { addr, index: null, key: now.backed && g === 0 ? is : null, ...(!now.backed && g === 0 ? { made: is } : {}) }, checked: now.backed }; // MUTATE_BY_ADDRESS_TRIES, MUTATE_UNCHECKED_NOT_MADE
   }
   return { ok: false, why: now.backed ? "other" : "unread" };
 }

@@ -13,7 +13,7 @@ import { seedOf } from "./account.js";
 import { opKey } from "./coinverify.js";
 import type { ForkView } from "./forkrules.js";
 import type { KeyState } from "./keystate.js";
-import { kindOf, netOfState, noSuchCase, type AccountKind } from "./accountkind.js";
+import { kindOf, netOfState, noSuchCase, UPGRADE_DEPTH, type AccountKind } from "./accountkind.js";
 import { HEIGHT_UNKNOWN, HELD_BELOW_H, type Spender } from "./signer.js";
 import { derivationHolds, type OwnKeyRecord } from "./keyrecord.js";
 import { commitmentOf } from "./newkeys.js";
@@ -178,6 +178,18 @@ export class Upgrades {
   recordOf(addr: string): { commitment: string; txid: string; mined?: number; unclear?: true } | null {
     const e = this.kept.get(addr.toLowerCase());
     return e ? { commitment: e.commitment, txid: e.txid, ...(e.mined !== undefined ? { mined: e.mined } : {}), ...(e.unclear ? { unclear: true as const } : {}) } : null;
+  }
+  /** A record of `addr` that a search of words found, of a key the words make, and the wallet's own headers prove
+   *  (restore.ts Found `proven`): kept as confirmed once UPGRADE_DEPTH deep under the verified headers, as `state` keeps
+   *  one, unless a record is kept for the address under K already, other than one not yet confirmed of the same key.
+   *  True when it was kept. */
+  async keepProven(address: string, k: number, r: { commitment: string; txid: string; height: number }): Promise<boolean> {
+    const addr = address.toLowerCase(), gen = this.gen, was = this.ownOf(addr, k), tip = this.io.heldTip();
+    if (tip === null || tip - r.height + 1 < UPGRADE_DEPTH) return false; // MUTATE_PROVEN_SHALLOW
+    if (was && (was.mined !== undefined || was.commitment !== r.commitment)) return false;
+    const { unclear: _sent, ...sent } = was ?? { unclear: undefined };
+    await this.put(addr, { v: 1, k, expiresEpoch: 0, inputs: [], ...sent, commitment: r.commitment, txid: r.txid, mined: r.height }, gen);
+    return true;
   }
   /** Whether this wallet sent a record for `addr` that it has not seen confirmed: its upgrade may be under way. */
   underWay(addr: string): boolean { const e = this.kept.get(addr.toLowerCase()); return e !== undefined && e.mined === undefined; }

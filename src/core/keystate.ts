@@ -21,11 +21,12 @@ export type IndexerKey = { tip: number; k: number | null; h: number | null; key:
 
 /** The key that spends the address from H: bound to a commitment, unbound (`by`: the answers that name no key stand on
  *  two machines or more, one, or a node on this computer set as the RPC alone), or unavailable (K unknown, no answer
- *  that counts, or answers that differ at the highest tip, each such host named). */
+ *  that counts, or answers that differ at the highest tip, each such host named, and `named` the keys they name there,
+ *  null for none). */
 export type KeyNow =
   | { kind: "bound"; commitment: string; txid: string; height: number }
   | { kind: "unbound"; by: "two" | "one" | "local" }
-  | { kind: "unavailable"; why: "k-unknown" | "no-answer" | "disputed"; hosts: string[] };
+  | { kind: "unavailable"; why: "k-unknown" | "no-answer" | "disputed"; hosts: string[]; named?: (string | null)[] };
 /** A record waiting in a node's pool, with the hosts that show it. */
 export type Waiting = { commitment: string; txid: string; hosts: string[] };
 /** A record of the address: `counts` false when it binds nobody for good (mined below K, or its locktime is not K),
@@ -138,7 +139,7 @@ export function keyStateOf(pair: Pair | null, nodes: Answered<NodeKey>, indexers
     const atTop = parties.filter((p) => p.tip === tip), ref = atTop[0]!;
     const differ = atTop.filter((p) => !sameKey(p.key, ref.key));
     if (differ.length) {
-      key = { kind: "unavailable", why: "disputed", hosts: differ.map((p) => p.host.origin) };
+      key = { kind: "unavailable", why: "disputed", hosts: differ.map((p) => p.host.origin), named: [...new Set(atTop.map((p) => p.key?.commitment ?? null))] };
       const node = atTop.find((p) => p.node);
       binding = node ? bindingOf(node.key, parties) : "unknown";
     } else {

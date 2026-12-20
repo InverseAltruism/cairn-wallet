@@ -1,11 +1,12 @@
 // A private key the user enters (src/core/enterkey.ts), and the keys an account is shown with (wallet.ts showKeys), both
 // through the real Wallet on the main host's stub:
 //   (1) the new key of an upgraded account, with its address: added, "in use", and it signs from H; the line shown for it
-//       is the line that was entered. Without an address: found by its record when the nodes name the key for its address;
-//       with none or two records, or one the nodes do not bear out, it is asked for.
+//       is the line that was entered. Without an address: found by its record when two machines name the key for its
+//       address; with none or two records, or one the nodes do not bear out, or one machine alone names it, it is asked for.
 //   (2) the network names another key for that address: asked first, with nothing stored; added on the user's word; one
-//       server's word alone does not ask. No key named yet for an address in use, or no answer: added, and said; no key
-//       named for an address never used: asked first, as for an old key, since one wrong character names a stranger.
+//       server's word alone does not ask for an address in use. No key named yet for an address in use, or no answer:
+//       added, and said; no key named, one server alone naming a key, or no answer, for an address never used: asked
+//       first, as for an old key, since one wrong character names a stranger.
 //   (3) an old key: of an account in use; of one that was upgraded (said, it alone moves nothing); of an address never
 //       used: asked first, with nothing stored, since 96 characters cut to 64 are such a key; no answer asks nothing.
 //   (4) old and new key together: one account with both. An old key entered for an account that came with its new key
@@ -18,7 +19,8 @@
 //       test/newaddress.test.mjs), which the network names no key for: kept and said to be a new-form address this version cannot send from; the account reads "unnamed" on the
 //       list, in Receive and in Reveal key, and a payment from it is refused KEY_NOT_NAMED with nothing sent. Paired:
 //       the same key for another address is "not yet", as before.
-// Mutations (each red): MUTATE_NEVER_USED -> 3; MUTATE_OTHER_KEY, MUTATE_NEW_NEVER_USED -> 2; MUTATE_ONE_CANDIDATE -> 1;
+// Mutations (each red): MUTATE_NEVER_USED -> 3; MUTATE_OTHER_KEY, MUTATE_NEW_NEVER_USED, MUTATE_TYPO_ONE_MACHINE -> 2;
+// MUTATE_ONE_CANDIDATE, MUTATE_CANDIDATE_ONE_MACHINE -> 1;
 // the old key's "already here" not caught (enterkey.ts alreadyHere) -> 4; MUTATE_NEW_FORM_NOTE, MUTATE_KIND_UNNAMED -> 6.
 // Run: npx tsx test/enterkey.test.mjs   (offline)
 // routes the second host itself
@@ -80,14 +82,18 @@ try {
     check(`(1) answered with the address: added (${JSON.stringify(named)})`, named.ok === true && named.addr === A);
     const listOnly = await rig({ records: [row(B, C, 4)] }), lo = await listOnly.enter(S);
     check(`(1) one record names it, the nodes name no such key for its address: asked, with that address (${lo.ask}, ${lo.candidates})`, lo.ok === false && lo.ask === "address" && lo.candidates.join() === B && lo.same);
+    const byOne = await (await rig({ key: { [B]: C }, one: true, used: [B], records: [row(B, C, 4)] })).enter(S);
+    check(`(1) one record names it and one server alone names this key for its address: asked, nothing stored (${byOne.ask})`, byOne.ok === false && byOne.ask === "address" && byOne.same);
   }
   // (2)
   {
     const { w, enter } = await rig({ key: { [A]: of(W24, A) } }), line = keyLine(S, A), r = await enter(line), y = await enter(line, { anyway: true });
     check("(2) the network names another key: asked, nothing stored; added on the user's word", r.ok === false && r.ask === "otherKey" && r.addr === A && r.same && y.ok === true && y.note === "unchecked" && w.accounts().some((x) => x.addr === A));
-    const one = await (await rig({ key: { [A]: of(W24, A) }, one: true })).enter(line);
-    check(`(2) one server's word alone does not stand in the way (${one.note})`, one.ok === true && one.note === "unchecked");
-    const yet = await (await rig({ used: [A] })).enter(line), dark = await (await rig({ keyDown: true })).enter(line);
+    const one = await (await rig({ key: { [A]: of(W24, A) }, one: true, used: [A] })).enter(line);
+    check(`(2) one server's word alone does not stand in the way of an address in use (${one.note})`, one.ok === true && one.note === "unchecked");
+    const typo = await (await rig({ key: { [A]: of(W24, A) }, one: true })).enter(line), typoMine = await (await rig({ key: { [A]: C }, one: true })).enter(line), typoDark = await (await rig({ keyDown: true })).enter(line);
+    check(`(2) an address never used, one server alone naming another key (${typo.ask}) or this one (${typoMine.ask}), or no answer (${typoDark.ask}): asked first, nothing stored`, [typo, typoMine, typoDark].every((x) => x.ok === false && x.ask === "neverUsed" && x.same));
+    const yet = await (await rig({ used: [A] })).enter(line), dark = await (await rig({ keyDown: true, used: [A] })).enter(line);
     check(`(2) no key named yet for an address in use (${yet.note}), no answer (${dark.note}): added, and said`, yet.ok && yet.note === "notYet" && dark.ok && dark.note === "unchecked");
     const fresh = await rig(), q = await fresh.enter(line), y2 = await fresh.enter(line, { anyway: true });
     check(`(2) no key named and the address never used: asked first (${q.ask}), nothing stored; added on the user's word (${y2.note})`, q.ok === false && q.ask === "neverUsed" && q.addr === A && q.same && y2.ok && y2.note === "notYet");

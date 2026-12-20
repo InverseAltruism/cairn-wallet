@@ -177,16 +177,22 @@ export class Wallet {
   readonly keyRecords: KeyRecordWatch;
   /** The searches for the accounts words open (restore.ts). */
   readonly searches: Searches = new Searches({
-    words: (digest) => this.vault.wordsOf(digest), add: (digest, f) => this.vault.addFound(digest, f), finished: (digest) => this.vault.searched(digest),
+    words: (digest) => this.vault.wordsOf(digest), finished: (digest) => this.vault.searched(digest),
+    add: async (digest, f) => {
+      const r = await this.vault.addFound(digest, f), k = this.forkRules.view(this.rpc).k;
+      // The proof kept as a confirmation is the signer's against one machine's word; without it, that rule holds as before.
+      if (f.proven && k !== null) await this.upgrades.keepProven(f.addr, k, f.proven).catch((e: unknown) => console.warn("[wallet] a found account's proven record was not kept:", e)); // MUTATE_PROOF_NOT_KEPT
+      return r;
+    },
     store: () => this.store,
     net: () => {
-      const rpc = this.rpc, local = rpc !== DEFAULT_RPC && isLoopbackUrl(rpc);
+      const rpc = this.rpc, local = rpc !== DEFAULT_RPC && isLoopbackUrl(rpc), k = this.forkRules.view(rpc).k ?? 0;
       return {
-        hosts: local ? [] : INDEXER_HOSTS, k: this.forkRules.view(rpc).k ?? 0, stop: this.syncStop.signal, keyNow: (a) => this.keyNamed(a),
+        hosts: local ? [] : INDEXER_HOSTS, k, stop: this.syncStop.signal, keyNow: (a) => this.keyNamed(a),
         // The headers synced to the server's tip first: a tip held from an earlier session, or the release's newest
         // checkpoint on a new computer, is no measure of where the chain is.
         tip: () => this.spvSource().then(async (src) => { const p = await src.prepare(Number.MAX_SAFE_INTEGER); return Math.max(p.verifiedTip, p.servedTip ?? 0) || null; }).catch(() => null), // MUTATE_TIP_UNSYNCED
-        proven: (txid, height) => this.provenMined(txid, height),
+        proven: (r) => this.provenRecord(r.txid, r.height, r.addr, { k, commitment: r.commitment }), // MUTATE_SEARCH_TXID_ONLY
         age: () => { const t = this.spvBuilt()?.tipTime?.(); return t === undefined ? null : Date.now() - t * 1000; }, // MUTATE_NO_AGE
         paid: async (a) => (await node.balance(rpc, a).catch(() => null))?.utxos.some((u) => u?.txid != null) || typeof (await this.keyNamed(a)).commitment === "string",
       };
@@ -226,6 +232,7 @@ export class Wallet {
       keyRefused: (a) => this.readKeyState(a, rpc()),
       noneBy: (a) => { const at = rpc(); return this.keyStates.noneBy(a, this.forkRules.view(at).k, at); },
       ownKey: async (a) => this.upgrades.recordOf(a)?.commitment ?? this.lastFound(a) ?? this.newKeys.lastSaved(a),
+      minedKey: (a) => { const r = this.upgrades.recordOf(a); return r?.mined !== undefined ? r.commitment : null; },
     };
   }
   /** The key this wallet last found to be the account's, by commitment (walletKeys `made`); null for none. */
@@ -564,7 +571,9 @@ export class Wallet {
   private async keyNamed(a: string, signal?: AbortSignal): Promise<Named> {
     const rpc = this.rpc, v = this.forkRules.view(rpc);
     const s = await this.keyStates.read(a, v.h !== null && v.k !== null ? { h: v.h, k: v.k } : null, rpc, signal);
-    return { commitment: s.key.kind === "bound" ? s.key.commitment : s.key.kind === "unbound" ? null : undefined, backed: s.binding !== null && s.binding !== "unknown" && s.binding.backed === true };
+    if (s.key.kind === "unbound") return { commitment: null, backed: s.key.by !== "one" }; // MUTATE_NONE_NEVER_BACKED
+    if (s.key.kind === "unavailable") return { commitment: undefined, backed: false, ...(s.key.named ? { disputed: s.key.named } : {}) };
+    return { commitment: s.key.commitment, backed: s.binding !== null && s.binding !== "unknown" && s.binding.backed === true };
   }
 
   // ── accounts from elsewhere: words and private keys the user enters (restore.ts, enterkey.ts, keyforms.ts) ──
