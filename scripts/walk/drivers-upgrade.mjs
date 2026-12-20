@@ -410,11 +410,13 @@ async function removeOne(s, name, addr) {
   const warn = await page.$eval("#accts-list .acct-row.open", (e) => e.textContent.replace(/\s+/g, " ").trim());
   const shots = await s.shot(page, `remove-${name}`);
   const pwField = `#accts-list .acct-remove-pw[data-addr="${addr}"]`, gone = (l) => Array.isArray(l) && !l.some((a) => sameAddr(a.addr, addr));
-  if (await page.$(pwField)) await s.typeSecret(page, pwField, s.world.pw[name]);
+  const typedFirst = Boolean(await page.$(pwField));
+  if (typedFirst) await s.typeSecret(page, pwField, s.world.pw[name]);
   await page.click(`#accts-list [data-confirm-remove="${addr}"]`);
-  // The wallet may ask for the password only now (REMOVE_UPGRADING_REAUTH): what it said is kept, then it is given.
+  // The wallet may ask for the password only now (REMOVE_UPGRADING_REAUTH): what it said is kept, then it is given. A
+  // field that stood before the click was answered already, and stays while the removal runs.
   let asked = null;
-  const first = await until(`${addr} removed, or the password asked`, async () => (gone(await accountsOf(s, page)) ? "gone" : (await page.$(pwField)) ? "asked" : null), Boolean, 30_000, 500);
+  const first = typedFirst ? "typed" : await until(`${addr} removed, or the password asked`, async () => (gone(await accountsOf(s, page)) ? "gone" : (await page.$(pwField)) ? "asked" : null), Boolean, 30_000, 500);
   if (first === "asked") {
     asked = { msg: (await page.textContent("#msg"))?.trim() ?? "", warn: await page.$eval("#accts-list .acct-row.open", (e) => e.textContent.replace(/\s+/g, " ").trim()).catch(() => null) };
     shots.push(...(await s.shot(page, `remove-${name}-asked`)));
