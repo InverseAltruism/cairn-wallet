@@ -360,7 +360,7 @@ export const UPGRADE = {
   FIND_ADDR_UNCHECKED: "Account added. One server alone answered for it, so it is not checked yet.",
   FIND_ADDR_THERE: "This account is already in the list.",
   FIND_ADDR_OTHER: "This account was upgraded with another set of 24 words. Enter those.",
-  FIND_ADDR_NONE: "This address was never upgraded, so your words do not find it. Enter its private key or its words.",
+  FIND_ADDR_NONE: "This address was not upgraded, so your words do not find it. Enter its private key or its words.",
   FIND_ADDR_UNREAD: "Could not check this address now. Try again in a moment.",
   FIND_ADDR_BAD: "That is not an address.",
   ELSEWHERE_ENTER: "Enter its words or private key",
