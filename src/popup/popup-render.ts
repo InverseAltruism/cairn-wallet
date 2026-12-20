@@ -15,6 +15,7 @@ import { renderSealed } from "./popup-publish.js";
 import { renderReceive } from "./popup-receive.js";
 import { renderNetworkSettings, showRpcMoved } from "./popup-settings.js";
 import { clearElsewhereField, paintElsewhere } from "./popup-elsewhere.js";
+import { resetBackupView } from "./popup-onboarding.js";
 import { applyMarks, paintMarks, paintOffer } from "./popup-upgrade.js";
 
 export async function render() {
@@ -25,7 +26,7 @@ export async function render() {
   // On lock (manual or idle auto-lock), wipe any revealed private key / recovery phrase from the DOM and
   // module memory so a secret never lingers on the locked screen (audit POPUP-2).
   // A key or words typed into a field and not yet taken goes too.
-  if (!st.unlocked) { resetRevealPanel(); resetPhrasePanel(); clearSendDrafts(); clearImportField(); clearElsewhereField(); return show("locked"); } // MUTATE_FIELDS_KEPT_LOCKED
+  if (!st.unlocked) { resetRevealPanel(); resetPhrasePanel(); clearSendDrafts(); clearImportField(); clearElsewhereField(); resetBackupView(); return show("locked"); } // MUTATE_FIELDS_KEPT_LOCKED
   show("main");
   syncNav();
   // Only HD wallets have a recovery phrase; hide the reveal button for imported keys.
