@@ -152,7 +152,9 @@
   key entered without its address takes the one address the list names only when the nodes name that key for it. Two
   private keys pasted together on two lines are read as two keys, not as one account's backup.
 - One machine alone, at whatever tip, no longer stops the payments of an upgraded account: a key two machines named
-  stays the one the signer takes while reads that are not backed say otherwise, and the network decides.
+  stays the one the signer takes while reads that are not backed say otherwise, and the network decides. Where no two
+  machines ever named it (an account found or entered while one machine said otherwise, a confirmation kept), an account
+  with a new key only signs with the key the wallet holds as its own against one machine's other key or "no key".
 - A record whose submit nobody was heard to take is kept without that mark once it is confirmed.
 ## 0.4.0
 

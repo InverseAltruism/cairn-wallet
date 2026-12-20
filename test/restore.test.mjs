@@ -35,7 +35,7 @@
 //       their search open until one finished; a node on this computer: no request to Cairn's machines; reset ends the
 //       search and the next wallet sees nothing of it.
 // Mutations (each red): MUTATE_STANDING_STILL, MUTATE_ONE_SAYS_UNUSED -> 4; MUTATE_LATER_KEY, MUTATE_UNREAD_FOUND -> 3;
-// MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_OLD_KEY_BY_NUMBER -> 7; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY -> 8;
+// MUTATE_FINISHED -> 6; MUTATE_PROVEN_WORDS -> 6; MUTATE_OLD_KEY_BY_NUMBER -> 7; MUTATE_ROW_BY_TXID, MUTATE_ONE_MACHINE_DECIDES, MUTATE_WAIT_EXPIRY, MUTATE_UNCHECKED_NOT_MADE -> 8;
 // MUTATE_TIP_UNSYNCED (wallet.ts), MUTATE_TIP_UNBOUNDED -> 9; MUTATE_NUMBERS_SILENT -> 10; MUTATE_PLACE_IGNORED, MUTATE_PLACE_HELD -> 11; MUTATE_RESTORE_NO_SEARCH
 // (wallet.ts), MUTATE_LIST_ENDS, MUTATE_STOPPED_DONE -> 12.
 // Run: npx tsx test/restore.test.mjs   (offline)
@@ -155,9 +155,11 @@ const m = (records = [], used = [], over = {}) => ({ records, used, ...over });
   const same = await search(W24, m([honest]), m([honest]));
   check(`(8) honest path: both name it alike: found and complete (${same.why})`, same.found[0]?.key === ours && same.why === null);
   const other = await search(W24, m([honest]), m([honest]), { keyNow: async () => OTHER, backed: false });
-  check(`(8) one machine alone names another key: added, not checked (${JSON.stringify(other.hitsWhole)}), the search open (${other.why})`, other.hitsWhole.length === 1 && other.hitsWhole[0].addr === imp && other.hitsWhole[0].key === null && other.unchecked.join() === imp && other.again.length === 0 && other.why === "servers");
+  check(`(8) one machine alone names another key: added, not checked (${JSON.stringify(other.hitsWhole)}), the search open (${other.why})`, other.hitsWhole.length === 1 && other.hitsWhole[0].addr === imp && other.hitsWhole[0].key === null && other.hitsWhole[0].made === ours && other.unchecked.join() === imp && other.again.length === 0 && other.why === "servers");
   const none = await search(W24, m([honest]), m([honest]), { keyNow: async () => null, backed: false });
   check(`(8) one machine alone names no key: added, not checked, the search open (${none.why})`, none.found.map((f) => f.addr).join() === imp && none.unchecked.join() === imp && none.why === "servers");
+  // Not checked, the words' key the record carries is kept as what makes it: the signer takes it against one machine.
+  check(`(8) not checked: the record's key of these words kept as made (${none.hitsWhole[0]?.made === ours})`, none.hitsWhole[0]?.key === null && none.hitsWhole[0]?.made === ours);
   const proven = []; const byHeaders = await search(W24, m([honest]), m([honest]), { backed: false, proven: async (txid, height) => { proven.push([txid, height]); return true; } });
   check(`(8) one machine names its key and the wallet's own headers show the record: checked (${byHeaders.why})`, byHeaders.found[0]?.key === ours && byHeaders.unchecked.length === 0 && byHeaders.why === null && proven[0]?.[0] === honest.txid && proven[0]?.[1] === honest.height);
   const notShown = await search(W24, m([honest]), m([honest]), { backed: false, proven: async () => false });

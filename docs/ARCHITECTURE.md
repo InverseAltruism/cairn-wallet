@@ -283,7 +283,11 @@ test/provider-discovery.test.mjs pins the discovery part.
   is as for any "no key". Whether a run signs is as well, but beside a kept confirmation that reads as expired (one
   written by a read, with `expiresEpoch` 0, or kept past its own record's expiry): two machines' "no key" make it
   `again` and a run makes the record again, one machine's leaves it confirmed and the run signs nothing (by decision,
-  test/accountkind-golden.test.mjs `keptExpired`). A kept confirmation stands while
+  test/accountkind-golden.test.mjs `keptExpired`). One machine alone naming another key or none does not stop an
+  account with a new key only: the key the wallet holds as its own signs (`mine`, from `SpenderHost.ownKey`: this
+  wallet's own record's, else the one it last found to be the account's in `made`, which a search or a find by address
+  keeps also when not checked, else the private key last saved for it) and the node decides; two machines agreeing
+  refuse (test/key-one-machine.test.mjs (4)). A kept confirmation stands while
   the key is not read, for an account with a new key only as for one with its old key; what opens an account with no
   old key here is what makes its new key, in every state but "elsewhere" (`upgradelist.ts` `opensOf`). An account with
   a new key only whose address the network names no key for is `unnamed`: the signer refuses `KEY_NOT_NAMED`, Receive

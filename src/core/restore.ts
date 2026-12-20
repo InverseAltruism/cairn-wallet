@@ -31,8 +31,9 @@ export const TIP_WAIT_MS = 60_000;
 
 /** An account the words open: `index` the number its old key has under them, null when only its new key comes from them;
  *  `key`: the new key the network holds for it and the words make, null for an account that was not upgraded and for one
- *  whose key was not checked. */
-export type Found = { addr: string; index: number | null; key: string | null };
+ *  whose key was not checked; `made`: for one not checked, the words' key a record of the list carries for it, kept as
+ *  what makes that key (walletKeys `made`), which the signer takes against one machine's word (signer.ts ownKey). */
+export type Found = { addr: string; index: number | null; key: string | null; made?: string };
 /** Why a search is not complete: a machine did not answer, the two named a record differently, or one alone answered
  *  for an account the words fit ("servers"); a machine stands behind the chain or the chain was not seen to its end
  *  ("behind"); there is no list with a node on this computer as the server ("local"); it was stopped; it asked its most
@@ -219,7 +220,7 @@ export async function findAccounts(words: string, io: SearchIo): Promise<SearchR
     const checked = now.backed || (now.commitment === r.commitment && (await io.proven?.(r.txid, r.height)) === true);
     if (!checked) { // MUTATE_ONE_MACHINE_DECIDES
       unchecked.add(r.addr); worse("servers");
-      await keep({ addr: r.addr, index, key: null });
+      await keep({ addr: r.addr, index, key: null, made: r.commitment }); // MUTATE_UNCHECKED_NOT_MADE
       return true;
     }
     if (now.commitment === r.commitment) {
@@ -252,7 +253,7 @@ export async function findByAddress(words: string, address: string, io: Pick<Sea
     const key = keyOfPhrase(words, addr, g), is = commitmentOf(key.publicKey);
     key.secretKey.fill(0);
     // `key` is kept with the generation the upgrade makes; another one is found by the signer's own search.
-    if (is === now.commitment) return { ok: true, found: { addr, index: null, key: now.backed && g === 0 ? is : null }, checked: now.backed }; // MUTATE_BY_ADDRESS_TRIES
+    if (is === now.commitment) return { ok: true, found: { addr, index: null, key: now.backed && g === 0 ? is : null, ...(!now.backed && g === 0 ? { made: is } : {}) }, checked: now.backed }; // MUTATE_BY_ADDRESS_TRIES, MUTATE_UNCHECKED_NOT_MADE
   }
   return { ok: false, why: now.backed ? "other" : "unread" };
 }

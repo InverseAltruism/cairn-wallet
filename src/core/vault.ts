@@ -613,7 +613,7 @@ export class AccountVault {
     return s === null ? null : s.mnemonic && digestOf(s.mnemonic) === digest ? s.mnemonic : s.keys.phrases[digest]?.words ?? null;
   }
   addWords(words: string): Promise<{ digest: string }> { return addWords(this.turns, words); }
-  addFound(digest: string, f: { addr: string; index: number | null; key: string | null }): Promise<{ added: boolean }> { return addFound(this.turns, digest, f); }
+  addFound(digest: string, f: { addr: string; index: number | null; key: string | null; made?: string }): Promise<{ added: boolean }> { return addFound(this.turns, digest, f); }
   searched(digest: string): Promise<void> { return searched(this.turns, digest); }
 
   // ── account management (require unlocked) ──────────────────────────────────

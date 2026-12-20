@@ -97,6 +97,17 @@ export class NewKeyFinder {
     const saved = have.secrets.find((x) => this.ofSecret.get(nameOf(x)) === want);
     return saved ? { saved } : null;
   }
+  /** The fingerprint of the private key last saved for `addr`, null for none or while locked. */
+  lastSaved(addr: string): string | null {
+    const secret = this.held(addr.toLowerCase())?.secrets.at(-1);
+    if (secret === undefined) return null;
+    const name = nameOf(secret), known = this.ofSecret.get(name);
+    if (known) return known;
+    const key = keyOfSecret(secret), is = commitmentOf(key.publicKey);
+    key.secretKey.fill(0);
+    this.ofSecret.set(name, is);
+    return is;
+  }
   /** The private key with this fingerprint as it is shown (keyforms.ts keyLine), null when the wallet does not make it or
    *  is locked. For the screen that asked for the password, and for nothing else. */
   async lineOf(addr: string, commitment: string): Promise<string | null> {

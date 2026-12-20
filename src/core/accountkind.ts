@@ -83,6 +83,10 @@ export interface KindInput {
   readonly proven?: boolean;
   /** The signing is of the wallet's own key record, which the old key alone signs. */
   readonly record?: boolean;
+  /** The commitment of the key this wallet holds as the account's own (the signer's host, signer.ts SpenderHost.ownKey),
+   *  asked where one machine alone names another key or none for an account with a new key only: it signs when the
+   *  wallet makes it, and the node decides. Two machines naming either still refuse. */
+  readonly mine?: string;
 }
 export interface KindAnswer {
   readonly kind: AccountKind;
@@ -101,6 +105,11 @@ const none = (refusal: Refusal): SignWith => ({ by: "none", refusal });
 /** The kind of one account, and which secret signs for it. */
 export function kindOf(i: KindInput): KindAnswer {
   const { net } = i, own = i.own ?? null;
+  // One machine's word against an account with a new key only: its own key signs where the wallet makes it.
+  const mineOr = (refused: SignWith): SignWith => {
+    const from = i.mine === undefined ? undefined : i.makes(i.mine);
+    return i.mine !== undefined && from ? { by: "new", commitment: i.mine, from } : refused; // MUTATE_MINE_IGNORED
+  };
   const since: AccountKind | null = own ? (own.mined === undefined ? { state: "upgrading" } : { state: "confirmed", height: own.mined }) : null;
   const answer = (kind: AccountKind, signWith: SignWith, prove: KindAnswer["prove"] = null): KindAnswer => ({
     kind, prove, backing: net.key !== "unread" ? net.by ?? "none" : "none", upgraded: kind.state === "confirmed",
@@ -111,8 +120,9 @@ export function kindOf(i: KindInput): KindAnswer {
     const keyed = net, { commitment, txid, height } = net.key, has = i.makes(commitment);
     if (has === undefined) return answer({ state: "unread", why: "locked" }, none("LOCKED"));
     if (has === false) {
-      const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE"), sign = i.old ? OLD : lost, tip = i.headers?.tip ?? null;
+      const lost = none(i.sources ? "KEY_NOT_FOUND" : "NO_PHRASE"), tip = i.headers?.tip ?? null;
       if (keyed.by !== "one") return answer({ state: "elsewhere" }, lost); // MUTATE_KIND_ELSEWHERE_ONE
+      const sign = i.old ? OLD : mineOr(lost);
       // One machine alone names a key the wallet does not make: a claim, not checked. The old key signs and the node
       // decides, and this wallet's own record, kept confirmed, sent, unclear or expired, does not stand against it. It is
       // a claim only where the wallet's headers reach the record's block and show it there; else it is not read
@@ -141,7 +151,7 @@ export function kindOf(i: KindInput): KindAnswer {
     if (net.key === null && !noneByOne) return answer({ state: "unnamed" }, none("KEY_NOT_NAMED")); // MUTATE_KIND_UNNAMED
     // Not read now: a confirmation kept stands, as for an account with its old key; nothing signs until the key is read.
     const shown: AccountKind = own?.mined !== undefined ? since! : { state: "unread", why: net.key === "unread" ? unreadWhy(net.why) : "no-answer" };
-    return answer(shown, none(net.key === null ? "KEY_NOT_NAMED" : "KEY_UNREAD")); // MUTATE_KIND_NEWONLY_KEPT
+    return answer(shown, net.key === null ? mineOr(none("KEY_NOT_NAMED")) : none("KEY_UNREAD")); // MUTATE_KIND_NEWONLY_KEPT
   }
   // The old key is here, and the network names no key or was not read: the old key signs.
   if (net.key === "unread" && net.why === "rules") return answer(own?.mined !== undefined ? since! : { state: "unread", why: "rules" }, OLD);

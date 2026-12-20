@@ -223,7 +223,14 @@ export class Wallet {
       binding: (a) => { const at = rpc(), b = this.keyBinding(a, at); this.readKeyState(a, at); return b; },
       current: () => this.rpc === rpc(),
       keyRefused: (a) => this.readKeyState(a, rpc()),
+      noneBy: (a) => { const at = rpc(); return this.keyStates.noneBy(a, this.forkRules.view(at).k, at); },
+      ownKey: async (a) => this.upgrades.recordOf(a)?.commitment ?? this.lastFound(a) ?? this.newKeys.lastSaved(a),
     };
+  }
+  /** The key this wallet last found to be the account's, by commitment (walletKeys `made`); null for none. */
+  private lastFound(addr: string): string | null {
+    const a = addr.toLowerCase();
+    return Object.entries(this.vault.keys?.made ?? {}).filter(([, from]) => from.addr === a).at(-1)?.[0] ?? null;
   }
   // The height context alone, with no key: the merge's preview and Max read the spend height through it. They sign
   // nothing, so a held tip below H - 1 counts for them; the spend itself asks first (HELD_BELOW_H).
@@ -602,7 +609,7 @@ export class Wallet {
     if (!a) throw new Error(this.vault.accts ? "no such account" : "locked");
     const named = this.keyBinding(a.addr, this.rpc), own = this.upgrades.recordOf(a.addr), bound = typeof named === "object" && named !== null ? named.commitment : null;
     const lineOf = (c: string | null | undefined) => (c ? this.newKeys.lineOf(a.addr, c) : Promise.resolve(null));
-    const last = Object.entries(this.vault.keys?.made ?? {}).filter(([, from]) => from.addr === a.addr.toLowerCase()).at(-1)?.[0];
+    const last = this.lastFound(a.addr);
     const [boundLine, sentLine, lastLine] = await Promise.all([lineOf(bound), lineOf(own?.commitment), lineOf(last)]);
     const { kind, signWith } = kindOf({
       old: a.privkey !== null, sources: true, net: this.keptNet(a.addr), own: own && { ...own, expired: false },
