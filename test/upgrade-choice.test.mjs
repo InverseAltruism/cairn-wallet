@@ -141,7 +141,8 @@ try {
     await A.unlock(PW);
     check("(5) honest: the right one opens the accounts, with no error", A.s.step === "accounts" && A.s.error === null && !shows(viewOf(A.s), "u-err"));
     A.s.error = "this wallet did not show these words";
-    check("(5) any other refusal stands above the heading as it did", viewOf(A.s).startsWith(`<p class="u-err" role="alert">this wallet did not show these words</p>`));
+    const refused = viewOf(A.s), said = refused.indexOf(`<p class="u-err" role="alert">this wallet did not show these words</p>`);
+    check("(5) any other refusal stands above the heading as it did", said >= 0 && said < refused.indexOf("<h1>"));
   }
   // (6)
   {

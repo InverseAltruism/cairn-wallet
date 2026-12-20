@@ -216,6 +216,10 @@ export const UPGRADE = {
   SETTINGS_GROUP: "Post-quantum keys",
   SETTINGS_ROW: "Upgrade your accounts",
   SETTINGS_OPENS: "What opens your accounts",
+  // the line above every step of the page, and the band at the top of its list of accounts
+  KICKER: "Post-quantum upgrade",
+  INTRO_WHY: "Quantum computers may one day break today's keys. A post-quantum key keeps your coins out of their reach.",
+  INTRO_NEXT: "It costs about {fee} for each account. Tick the ones to upgrade, then choose Continue.",
   // 1. the accounts
   ACCOUNTS_TITLE: "Choose your accounts",
   ACCOUNTS_LEAD: "Each account gets a new, post-quantum key. Addresses, coins, tokens and names stay the same.",
