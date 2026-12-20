@@ -1011,7 +1011,8 @@ SPV header storage (the design as built is `docs/DESIGN-namespv-scaling.md`):
   `Wallet.showKeys`: an upgraded account's new line first, in use where the signer takes it (the key of a record kept
   confirmed given as the signer's `minedKey` is), and its old key below it, named as old, until it is confirmed and
   `keep` is gone; the line to keep it only while `keep` stands (not for an account upgraded elsewhere), and
-  a Copy button of its own only beside a new key. The Accounts sheet (`popup-accounts.ts`): the removal step names
+  a Copy button of its own only beside a new key. The Accounts sheet (`popup-accounts.ts`): "Imported" on a row whose old key is its own
+  (`PubAcct.own`, not the accounts of words taken over; test/account-imported-badge-dom.test.mjs); the removal step names
   what brings the account back (its new key once it has one, else its own private key); [Find accounts]
   (`Wallet.findAccounts`, followed by `searchState` while it runs); import through `enterfield.ts` (`Wallet.enter`:
   every form of a private key, or words); and in a wallet without words, "New account" opens Reveal key for the new
