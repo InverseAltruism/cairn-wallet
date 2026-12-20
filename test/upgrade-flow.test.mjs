@@ -69,7 +69,7 @@ try {
   {
     const { w, main, sent } = await made(PHRASE, { pw: PW }), A = await tab(w), B = await tab(w);
     check(`(1) tab A: three ticked, "Continue" (${ticked(A)}, ${button(A)})`, ticked(A) === "Main,Bought key,Shop" && button(A) === lineOf("CONTINUE"));
-    B.tick(shop); await B.toWords(); const words = B.s.words; await B.saved(); await B.enter(words);
+    B.tick(shop); await B.toWords(); await B.showWords(PW); const words = B.s.words; await B.saved(); await B.enter(words);
     check(`(1) tab B leaves Shop out and sends two (${sent().length}; ${await states(w, [main, bought, shop])})`, sent().length === 2 && (await states(w, [main, bought, shop])) === "upgrading,upgrading,old");
     await A.toWords();
     check(`(1) "Continue" in tab A sends nothing and shows the exact sum and its button (${A.s.step}, ${button(A)}, ${sent().length})`, sent().length === 2 && A.s.step === "enter" && A.s.checked && button(A) === "Upgrade 3 accounts" && viewOf(A.s).includes(lineOf("EXACT_MANY", { n: 3, total: fmtCsd(A.s.sum.total) })));
@@ -80,7 +80,7 @@ try {
   // (2)
   {
     const { w, main, sent } = await made(PHRASE, { pw: PW }), X = await tab(w);
-    X.tick(bought); X.tick(shop); await X.toWords(); const words = X.s.words; await X.saved(); await X.enter(words);
+    X.tick(bought); X.tick(shop); await X.toWords(); await X.showWords(PW); const words = X.s.words; await X.saved(); await X.enter(words);
     check(`(2) setup: Main upgraded, the words entered (${sent().length})`, sent().length === 1 && (await w.upgradeWords()).checked === true);
     const A = await tab(w), B = await tab(w);
     await A.toWords();
@@ -103,7 +103,7 @@ try {
     const second = deriveAccount(own, 1).addr.toLowerCase(), digest = w.vault.digest;
     await w.vault.addFound(digest, { addr: second, index: 1, key: commitmentOf(keyOf(own, second, 0).publicKey) });
     check("(3) setup: the typed words are now checked under the page", w.vault.keys.phrases[digest]?.mark === "checked");
-    await A.toWords();
+    await A.toWords(); await A.showWords(PW);
     check(`(3) "Continue": 24 new words, not the typed ones, no question, nothing sent (${A.s.step}; ${A.s.own}; ${sent().length})`, A.s.step === "words" && !A.s.own && A.s.words === FIXED_WORDS && A.s.digest !== digest && sent().length === 0);
     await A.saved(); await A.enter(FIXED_WORDS);
     check(`(3) their copy entered: exactly the ticked accounts' records are sent (${sent().length}; ${await states(w, [main, bought, shop])})`, sent().length === 3 && (await states(w, [main, bought, shop])) === "upgrading,upgrading,upgrading" && A.s.run.every((r) => r.at === "sent"));
@@ -111,7 +111,7 @@ try {
   }
   // (4)
   {
-    const { w, main, sent } = await made(PHRASE, { pw: PW, lock: false }), { digest, words } = await w.upgradeWords(); await w.checkWords(digest, words);
+    const { w, main, sent } = await made(PHRASE, { pw: PW, lock: false }), { digest } = await w.upgradeWords(), words = await w.showWords(PW, digest); await w.checkWords(digest, words);
     const shape = await w.upgradeAccount(main, { digest, fee: UPGRADE_FEE, addrs: [main], total: (await w.upgradeFees(digest, [main])).total });
     const never = await w.upgradeAccount(main, "ab".repeat(16)), other = await w.upgradeAccount(main, await clickOf(w, digest, [bought]));
     check(`(4) the earlier call shape (${shape.code}), a click the worker never made (${never.code}), one for another account (${other.code}): nothing sent`, [shape, never, other].every((r) => r.code === "UPGRADE_CHANGED") && sent().length === 0);
@@ -127,11 +127,11 @@ try {
   // (5)
   {
     const { w } = await made(PHRASE, { pw: PW }), A = await tab(w);
-    await A.toWords(); const shown = A.s.words; await A.saved();
+    await A.toWords(); await A.showWords(PW); const shown = A.s.words; await A.saved();
     check(`(5) [I saved them]: the words leave the page's state (${A.s.step})`, typeof shown === "string" && shown.split(" ").length === 24 && A.s.words === null && A.s.step === "enter");
-    await A.showAgain(); const again = A.s.words; A.back();
-    check("(5) shown again, then Back: they leave it", again === shown && A.s.words === null && A.s.step === "accounts");
-    await A.toWords(); A.toLocked();
+    await A.showAgain(); const unasked = A.s.words; await A.showWords(PW); const again = A.s.words; A.back();
+    check("(5) shown again against the password, then Back: they leave it", unasked === null && again === shown && A.s.words === null && A.s.step === "accounts");
+    await A.toWords(); await A.showWords(PW); A.toLocked();
     check("(5) a lock: they leave it", A.s.step === "locked" && A.s.words === null);
   }
   // (6)
@@ -140,7 +140,7 @@ try {
     const call = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(r?.error ?? `${m} failed`); return r.result ?? null; };
     const { sent, paid, st } = await world(PHRASE, { pw: PW, wallet: useMadeKeys(bw) }), A = new UpgradeFlow(call, () => undefined);
     await A.start(); await A.unlock(PW); st.price = 400_000;
-    await A.toWords(); const words = A.s.words; await A.saved(); await A.enter(words);
+    await A.toWords(); await A.showWords(PW); const words = A.s.words; await A.saved(); await A.enter(words);
     check(`(6) a raised price: nothing sent, the price asked (${A.s.step}; ${A.asked()})`, A.s.step === "end" && sent().length === 0 && (A.asked() ?? 0) > UPGRADE_FEE);
     await A.withAsked();
     check(`(6) agreed to: the accounts are read at that price through the worker (${A.s.fee})`, A.s.step === "accounts" && A.s.fee === A.asked() && A.s.fee > UPGRADE_FEE);
@@ -152,7 +152,7 @@ try {
   {
     const local = memoryStore(), session = memoryStore(), { w: first, main, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet(local, session)) });
     let w = first;
-    const { digest, words } = await w.upgradeWords(); await w.checkWords(digest, words);
+    const { digest } = await w.upgradeWords(), words = await w.showWords(PW, digest); await w.checkWords(digest, words);
     const run = await clickOf(w, digest, [main, bought, shop]), r1 = await w.upgradeAccount(main, run);
     w = useMadeKeys(await restarted(local, session, st));
     const r2 = await w.upgradeAccount(bought, run), r3 = await w.upgradeAccount(shop, run);
@@ -165,7 +165,7 @@ try {
     const call = async (m, ...a) => (await w[m](...a)) ?? null, open = async () => { const f = new UpgradeFlow(call, () => undefined); await f.start(); if (f.s.step === "locked") await f.unlock(PW); return f; };
     const again = async () => { w = useMadeKeys(await restarted(local, session, st)); return w; };
     const A = await open();
-    A.tick(bought); A.tick(shop); await A.toWords(); const words = A.s.words; await A.saved();
+    A.tick(bought); A.tick(shop); await A.toWords(); await A.showWords(PW); const words = A.s.words; await A.saved();
     down = true; await A.enter(words); down = false;
     check(`(7) setup: no machine answered Main's submit, Main is to be made again (${A.s.run.map((r) => `${r.label}:${r.at}`)}; ${await states(w, [main])})`, sent().length === 0 && A.s.run[0]?.at === "unclear" && (await states(w, [main])) === "again");
     await A.again(); await A.toWords(); const B = await open(); B.tick(bought); B.tick(shop); await B.toWords();
@@ -185,7 +185,7 @@ try {
   }
   {
     const local = memoryStore(), session = memoryStore(), { w: first, st, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(new Wallet(local, session)) });
-    const { digest, words } = await first.upgradeWords(); await first.checkWords(digest, words);
+    const { digest } = await first.upgradeWords(), words = await first.showWords(PW, digest); await first.checkWords(digest, words);
     const stale = await clickOf(first, digest, [bought, shop]), one = await first.upgradeAccount(bought, await clickOf(first, digest, [bought])), refused = await first.upgradeAccount(bought, stale);
     const next = useMadeKeys(await restarted(local, session, st)), later = await next.upgradeAccount(shop, stale);
     check(`(7) a click refused at its first record (${refused.code}) is refused at its next on a worker started since (${later.code}); Shop not sent (${one.ok ? "sent" : one.code}; ${sent().length})`, one.ok === true && refused.code === "UPGRADE_CHANGED" && later.code === "UPGRADE_CHANGED" && sent().length === 1);
@@ -193,7 +193,7 @@ try {
   // (8)
   {
     const { w, main, sent } = await made(PHRASE, { pw: PW }), A = await tab(w), B = await tab(w);
-    B.tick(bought); B.tick(shop); await B.toWords(); const words = B.s.words; await B.saved(); await B.enter(words);
+    B.tick(bought); B.tick(shop); await B.toWords(); await B.showWords(PW); const words = B.s.words; await B.saved(); await B.enter(words);
     await w.switchAccount(shop); await w.removeAccount(main, PW);
     check(`(8) setup: tab B left Bought key and Shop out and upgraded Main, then Main was removed (${sent().length}; ${w.accounts().length})`, sent().length === 1 && !w.accounts().some((a) => a.addr.toLowerCase() === main));
     await A.toWords();
@@ -214,7 +214,7 @@ try {
     const raced = async (pool, { pendingFirst = null } = {}) => {
       const r = await made(PHRASE, { pw: PW }), { main } = r, A = await tab(r.w), served = globalThis.fetch, json = (b, status = 200) => new Response(JSON.stringify(b), { status });
       const net = { pool, after: 0 }; let spent = false;
-      A.tick(bought); A.tick(shop); await A.toWords(); const words = A.s.words; await A.saved();
+      A.tick(bought); A.tick(shop); await A.toWords(); await A.showWords(PW); const words = A.s.words; await A.saved();
       const own = make(FIXED_WORDS, main).commitment, waiting = (p) => (p === "own" ? { commitment: own, txid: "0x" + "7e".repeat(32) } : p === "other" ? { commitment: "0x" + "7a".repeat(32), txid: "0x" + "7b".repeat(32) } : null);
       globalThis.fetch = async (url, init) => {
         const u = new URL(String(url)), a = u.pathname.split("/").at(-1).toLowerCase();
@@ -262,7 +262,7 @@ try {
     // Honest: a run that sends reads no key after its coin list.
     {
       const { w, main: m, sent } = await made(PHRASE, { pw: PW }), A = await tab(w), served = globalThis.fetch; let listed = false, after = 0;
-      A.tick(bought); A.tick(shop); await A.toWords(); const words = A.s.words; await A.saved();
+      A.tick(bought); A.tick(shop); await A.toWords(); await A.showWords(PW); const words = A.s.words; await A.saved();
       globalThis.fetch = (url, init) => { const u = String(url).toLowerCase(); if (u.includes(`/utxos/${m}`)) listed = true; else if (listed && u.includes(`/key/${m}`)) after++; return served(url, init); };
       try { await A.enter(words); } finally { globalThis.fetch = served; }
       check(`(9) honest: Main's record sent, no key read after its coin list (${sent().length}; ${after})`, sent().length === 1 && A.s.run[0]?.at === "sent" && after === 0);

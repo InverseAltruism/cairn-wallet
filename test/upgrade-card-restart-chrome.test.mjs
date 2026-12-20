@@ -49,7 +49,7 @@ if (!second) {
   const all = (await via("status")).accounts.map((x) => x.addr.toLowerCase()), fourth = all[3];
   st.coins[fourth] = [mkCoin(3e8, 10, {}, fourth)];
   // A wallet of 12 words upgrades onto 24 new ones, entered again in full.
-  const { digest, words: fresh } = await via("upgradeWords"); await via("checkWords", digest, fresh);
+  const { digest } = await via("upgradeWords"), fresh = await via("showWords", PW, digest); await via("checkWords", digest, fresh);
   const fees = await via("upgradeFees", digest, [fourth]);
   st.submitDown = true;
   const r = await via("upgradeAccount", fourth, fees.click);

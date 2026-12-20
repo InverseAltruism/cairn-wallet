@@ -104,6 +104,18 @@
   and the wallet refuses the whole click, signing nothing, when it has something else by then (an account upgraded in
   another tab of the page meanwhile); the page then shows the accounts again. Words entered before are not asked for
   again, and the run starts from the step that shows the exact sum, not from the list of accounts.
+- The upgrade's 24 words are shown only against the password, as Recovery phrase and Reveal key are: the words' step
+  has a password field ("Enter your password to see the words. They open the accounts you upgrade."), the wrong
+  password gets the answer, the count and the wait of the wallet's other doors, and the wallet takes a copy of the
+  words only after this session showed them against the password, until the copy is taken or the wallet locks. An
+  unlocked wallet used to hand the new words to its pages and take their copy with no password, so whoever sat at it
+  could see the words or upgrade the accounts onto words he had read. One entry per upgrade: further accounts upgraded
+  onto words already entered ask nothing, since nobody can type a copy of words he was not shown. "Show the words
+  again" asks the password again. What is signed, the order of the steps and the fee are unchanged.
+- A wallet brought back from the browser's forced copy just after "upgrade sent", before the wallet had read the
+  accounts' keys again, said "They were not upgraded" of imported accounts it had just upgraded and listed them only
+  after Find accounts. What makes a record's key is now kept with the record before it is signed, so they come back
+  at once with their new key and are not named. A failed write of it only warns; the record is sent as before.
 - The old words and the old private key of an upgraded account are needed for one day after its upgrade is confirmed
   (720 blocks), not until "Confirmed": the account list keeps its line to keep them, and Reveal key the old key below
   the new one, until then. The account list says "Not upgraded" for an account that is not, from the switch-on height on.

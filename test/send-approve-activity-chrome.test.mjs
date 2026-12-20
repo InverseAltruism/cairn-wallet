@@ -143,7 +143,7 @@ try {
     await r.page.click("#btn-reject"); await r.answered; await r.ctx.close();
     // (3)
     await via("switchAccount", w.main);
-    const { digest, words } = await via("upgradeWords"); await via("checkWords", digest, words);
+    const { digest } = await via("upgradeWords"), words = await via("showWords", PW, digest); await via("checkWords", digest, words);
     const sent = await via("upgradeAccount", w.main, (await via("upgradeFees", digest, [w.main])).click);
     const activity = async () => { const o = await open(); await loaded(o.page); await o.page.click("#btn-activity-t"); await o.page.waitForSelector("#history-list .tx-kind", { timeout: 15_000 }); return o; };
     ({ page, ctx } = await activity());

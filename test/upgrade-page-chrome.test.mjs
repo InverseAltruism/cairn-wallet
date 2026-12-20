@@ -2,7 +2,9 @@
 // servers and the headers of this process.
 //   (1) locked first; a wrong password is said in the page's words under its field; the list offers what can be
 //       upgraded, ticked, and names the one reason of every other; the sum is for what is ticked.
-//   (2) the words: 24, all in sight, gone from the page before the copy is asked for; a wrong copy names its places and
+//   (2) the words: none on the page before the password, which their step asks with the line that says why; a wrong one
+//       is said in the page's words under its field; then 24, all in sight, gone from the page before the copy is asked
+//       for; shown again, the password is asked again; a wrong copy names its places and
 //       sends nothing; the right one, in a password manager's form, sends one record for each ticked account and none for
 //       another.
 //   (3) the end says what was sent and what was not; the list says what opens what, and shows words only against the
@@ -49,6 +51,8 @@ const act = (page, name) => page.click(`[data-act="${name}"]`);
 const text = (page) => page.evaluate(() => document.getElementById("u").innerText);
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 const open = (w, over = {}) => openWalletPage(browser, "upgrade", {}, { viewport: { width: 900, height: 900 }, wallet: w, ...over });
+/** The words' step's password, given: the words come. */
+const showWords = async (page, pw = PW) => { await page.fill("#u-pw", pw); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word"); };
 async function list(w, over) { const o = await open(w, over); await o.page.waitForSelector("#u h1"); if (await o.page.$("#u-pw")) { await o.page.fill("#u-pw", PW); await o.page.keyboard.press("Enter"); } return o; }
 
 try {
@@ -64,7 +68,12 @@ try {
     check("(1) the sum is for what is ticked, and the one thing that can't be undone is said", /3 accounts, about 0\.003 CSD together/.test(await text(page)) && /can't be undone/.test(await text(page)));
     await page.click(".u-row:has-text(\"Shop\")"); check("(1) unticked, it is not counted, and the focus stays on it", /2 accounts, about 0\.002 CSD together/.test(await text(page)) && (await page.evaluate(() => document.activeElement.textContent.includes("Shop"))));
     // (2)
-    await act(page, "words"); await on(page, "Save these 24 words"); await shot(page, "2-words");
+    await act(page, "words"); await on(page, "Save these 24 words");
+    const asked = await text(page), field = await page.$('#u form[data-act="show-words"] #u-pw');
+    check("(2) the words' step asks the password first, saying why; no word on the page, no [I saved them]", field !== null && asked.includes(lineOf("WORDS_PASSWORD")) && (await page.$$(".seed-word")).length === 0 && (await page.$('[data-act="saved"]')) === null);
+    await page.fill("#u-pw", "wrong"); await page.keyboard.press("Enter"); await page.waitForSelector("#u-pw-err");
+    check("(2) a wrong password at the words says so in the page's words, under the field", (await page.textContent("#u-pw-err")) === lineOf("WRONG_PASSWORD") && !/bad password/i.test(await text(page)) && (await page.$$(".seed-word")).length === 0);
+    await showWords(page); await shot(page, "2-words");
     words = (await page.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent))).join(" ");
     const seen = await page.evaluate(() => { const b = document.querySelector(".u-words").getBoundingClientRect(); return { n: document.querySelectorAll(".seed-word").length, blur: getComputedStyle(document.querySelector(".u-words")).filter, bottom: b.bottom <= innerHeight }; });
     check(`(2) 24 words, all in sight (${JSON.stringify(seen)}), and no second wallet secret beside them`, seen.n === 24 && seen.blur === "none" && seen.bottom && words.split(" ").length === 24 && ((await text(page)).match(/\babandon\b/g) ?? []).length === words.split(" ").filter((x) => x === "abandon").length);
@@ -77,7 +86,8 @@ try {
     const l = words.split(" "), bad = [...l]; bad[4] = l[5]; bad[5] = l[4];
     await page.fill("#u-copy", bad.join(" ")); await act(page, "enter"); await page.waitForSelector("#u-wrong"); await shot(page, "4-wrong");
     check(`(2) a wrong copy names its places, keeps what was typed and sends nothing (${await page.textContent("#u-wrong")})`, l[4] === l[5] || ((await page.textContent("#u-wrong")).startsWith("Words 5 and 6 are not the same") && (await page.inputValue("#u-copy")) === bad.join(" ") && sent().length === 0));
-    await act(page, "show"); await on(page, "Save these"); check("(2) shown again, they are the same", (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ") === words);
+    await act(page, "show"); await on(page, "Save these"); check("(2) shown again: the password is asked again", (await page.$("#u-pw")) !== null && (await page.$$(".seed-word")).length === 0);
+    await showWords(page); check("(2) shown again, they are the same", (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ") === words);
     await act(page, "saved"); await on(page, "Enter your"); await page.fill("#u-copy", l.map((x, i) => `${i + 1}. ${x.toUpperCase()}`).join("\n")); await act(page, "enter");
     await on(page, "2 upgrades sent"); await shot(page, "5-end");
     check(`(2) the right copy, numbered and in capitals, sends one record for each ticked account (${sent().length})`, sent().length === 2 && (await Promise.all([me, bought, shop].map((a) => w.upgradeState(a)))).map((x) => x.state).join() === "upgrading,upgrading,old");
@@ -114,14 +124,14 @@ try {
   }
   // (5), (6)
   {
-    const b = await world(), one = await list(b.w); await on(one.page, "Choose your"); await act(one.page, "words"); await on(one.page, "Save these");
+    const b = await world(), one = await list(b.w); await on(one.page, "Choose your"); await act(one.page, "words"); await on(one.page, "Save these"); await showWords(one.page);
     const first = (await one.page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" "); await one.ctx.close();
-    const two = await list(b.w); await on(two.page, "Choose your"); await act(two.page, "words"); await on(two.page, "Save these");
+    const two = await list(b.w); await on(two.page, "Choose your"); await act(two.page, "words"); await on(two.page, "Save these"); await showWords(two.page);
     const again = (await two.page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ");
     check("(5) a page closed at the words: the same ones next time", again === first && first.split(" ").length === 24);
     await b.w.lock(); await two.page.evaluate(() => globalThis.__session({ session: { oldValue: {} } })); await on(two.page, "Unlock");
     check("(6) a lock takes the words off the page", !(await two.page.evaluate(() => document.documentElement.outerHTML)).includes(`>${first.split(" ")[0]}<`));
-    await two.page.fill("#u-pw", PW); await two.page.keyboard.press("Enter"); await on(two.page, "Choose your"); await act(two.page, "words"); await on(two.page, "Save these"); await act(two.page, "saved"); await on(two.page, "Enter your");
+    await two.page.fill("#u-pw", PW); await two.page.keyboard.press("Enter"); await on(two.page, "Choose your"); await act(two.page, "words"); await on(two.page, "Save these"); await showWords(two.page); await act(two.page, "saved"); await on(two.page, "Enter your");
     b.st.price = 400_000;
     await two.page.fill("#u-copy", first); await act(two.page, "enter"); await on(two.page, "Nothing was upgraded"); await shot(two.page, "9-price"); const t = await text(two.page);
     check(`(6) a raised price: nothing is called sent, and the new price is asked (${t.replace(/\s+/g, " ").slice(0, 220)})`, /higher fee/.test(t) && /asks 0\.\d+ CSD for each account now/.test(t) && b.sent().length === 0);
@@ -134,8 +144,8 @@ try {
   // (7)
   for (const colorScheme of ["light", "dark"]) for (const width of [360, 1280]) {
     const b = await world(), { page, ctx, errors } = await list(b.w, { viewport: { width, height: 800 }, colorScheme }), over = [];
-    await on(page, "Choose your"); over.push(await wide(page)); await shot(page, `n-${colorScheme}-${width}-1`); await act(page, "words"); await on(page, "Save these"); over.push(await wide(page)); await shot(page, `n-${colorScheme}-${width}-2`);
-    const { words: x } = await b.w.upgradeWords(); await act(page, "saved"); await on(page, "Enter your"); over.push(await wide(page)); await page.fill("#u-copy", x); await act(page, "enter"); await on(page, "3 upgrades sent"); over.push(await wide(page)); await shot(page, `n-${colorScheme}-${width}-4`);
+    await on(page, "Choose your"); over.push(await wide(page)); await shot(page, `n-${colorScheme}-${width}-1`); await act(page, "words"); await on(page, "Save these"); await showWords(page); over.push(await wide(page)); await shot(page, `n-${colorScheme}-${width}-2`);
+    const x = (await page.$$eval(".seed-word", (l) => l.map((y) => y.lastChild.textContent))).join(" "); await act(page, "saved"); await on(page, "Enter your"); over.push(await wide(page)); await page.fill("#u-copy", x); await act(page, "enter"); await on(page, "3 upgrades sent"); over.push(await wide(page)); await shot(page, `n-${colorScheme}-${width}-4`);
     await act(page, "opens"); await on(page, "What opens"); over.push(await wide(page)); await shot(page, `n-${colorScheme}-${width}-5`);
     check(`(7) ${colorScheme}, ${width} px: nothing wider than the page (${over}), no error`, over.every((o) => o <= 0) && errors.length === 0); await ctx.close();
   }
@@ -144,7 +154,7 @@ try {
     const b = await upgradeWorld(null, { pw: PW, create: true }), own = b.words, { page, ctx, errors } = await list(b.w); await on(page, "Choose your"); await act(page, "words"); await on(page, "Your 24 words");
     const before = await text(page);
     check("(9) the wallet's own 24 words: said so, with who asks for words, none on the page before the password", before.includes(lineOf("OWN_LINE")) && before.includes(ENTRY.WHO_ASKS) && (await page.$$(".seed-word")).length === 0 && !own.split(" ").some((x) => new RegExp(`>${x}<`).test(before)));
-    await act(page, "reveal-own"); await page.fill('form input[type="password"]', PW); await page.keyboard.press("Enter"); await page.waitForSelector(".seed-word");
+    await showWords(page);
     check("(9) against the password they are shown in full, and can be copied", (await page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ") === own && (await page.$('[data-act="copy"]')) !== null);
     await shot(page, "10-own"); await act(page, "saved"); await on(page, "Enter your");
     const after = await page.evaluate(() => document.documentElement.outerHTML);
@@ -203,11 +213,11 @@ try {
     const plain = await straddle(async () => undefined);
     check(`(10) honest: with nothing shown, the held-back answer draws the list again (${plain.began}, ${plain.redrawn})`, plain.began && plain.redrawn); await plain.ctx.close();
     const clip = () => { const l = []; window.__clip = l; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (x) => { l.push(x); } } }); };
-    const c = await list((await world()).w, { init: clip }); await on(c.page, "Choose your"); await act(c.page, "words"); await on(c.page, "Save these");
+    const c = await list((await world()).w, { init: clip }); await on(c.page, "Choose your"); await act(c.page, "words"); await on(c.page, "Save these"); await showWords(c.page);
     const shown = (await c.page.$$eval(".seed-word", (x) => x.map((y) => y.lastChild.textContent))).join(" ");
     await act(c.page, "copy"); await act(c.page, "saved"); await on(c.page, "Enter your"); const writes = await c.page.evaluate(() => window.__clip);
     check(`(10) [Copy] puts the words in the clipboard, [I saved them] writes over them (${writes.length} writes, the last ${JSON.stringify(writes.at(-1))})`, writes.length === 2 && writes[0] === shown && writes[1] === "");
-    await c.page.fill("#u-copy", shown.split(" ").slice(0, 5).join(" ")); await act(c.page, "back"); await on(c.page, "Choose your"); await act(c.page, "words"); await on(c.page, "Save these"); await act(c.page, "saved"); await on(c.page, "Enter your");
+    await c.page.fill("#u-copy", shown.split(" ").slice(0, 5).join(" ")); await act(c.page, "back"); await on(c.page, "Choose your"); await act(c.page, "words"); await on(c.page, "Save these"); await showWords(c.page); await act(c.page, "saved"); await on(c.page, "Enter your");
     check("(10) a copy typed and left by a step change is gone when the step comes back", (await c.page.inputValue("#u-copy")) === "");
     await c.ctx.close();
     const t = await list((await world()).w, { colorScheme: "dark" }); await on(t.page, "Choose your");

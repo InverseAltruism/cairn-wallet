@@ -80,16 +80,21 @@ const accounts = (s: FlowState): string => {
     <p class="u-sum">${sum}</p>` : `<p class="dim">${L("ACCOUNTS_NONE_READY")}</p>`}
     <div class="u-foot">${button("again", L("CHECK_AGAIN"))}${ready ? button("words", L("CONTINUE"), "primary", !chosen || s.busy) : ""}</div>`;
 };
-/** The words to save: new ones as they were made; the wallet's own once the password showed them. */
+/** The password's field, and what its last try answered under it; the words step's until the words are shown. */
+const passwordForm = (s: FlowState, act: string, go: UpgradeLine): string =>
+  `<form data-act="${act}"><input id="u-pw" type="password" placeholder="${L("PASSWORD")}" autocomplete="current-password" aria-label="${L("PASSWORD")}"${s.error ? ` aria-invalid="true" aria-describedby="u-pw-err"` : ""} /><button class="primary"${s.busy ? " disabled" : ""}>${L(go)}</button></form>${s.error ? `<p class="u-err" id="u-pw-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}`;
+/** Whether the step's error stands under the password's field, not above the heading. */
+const errorAtField = (s: FlowState): boolean => s.step === "locked" || (s.step === "words" && s.words === null);
+/** The words to save, new ones or the wallet's own, shown once the password was given (Wallet.showWords). */
 const words = (s: FlowState): string => {
   const own = s.own, shown = s.words !== null;
   return `<h1>${L(own ? "OWN_TITLE" : "WORDS_TITLE")}</h1>
     <p class="lead">${own ? L("OWN_LINE") : L("WORDS_LEAD")}</p>
     ${whoAsks()}
     ${s.sets > 1 ? `<p class="u-line">${L("SETS", { n: s.sets })}</p>` : ""}
-    ${shown ? `<div class="seed-grid u-words">${seedGridHtml(s.words ?? "")}</div>` : own ? `<button type="button" class="mini" data-act="reveal-own">${L("OWN_SHOW")}</button>` : button("show", L("SHOW_AGAIN"), "mini")}
+    ${shown ? `<div class="seed-grid u-words">${seedGridHtml(s.words ?? "")}</div>` : `<p class="dim">${L("WORDS_PASSWORD")}</p>${passwordForm(s, "show-words", "WORDS_SHOW")}`}
     <p class="dim">${L("WORDS_KEEP")}</p>
-    <div class="u-foot">${button("back", L("BACK"))}${shown ? button("copy", L("COPY")) : ""}${button("saved", L("SAVED"), "primary", s.busy)}</div>`;
+    <div class="u-foot">${button("back", L("BACK"))}${shown ? `${button("copy", L("COPY"))}${button("saved", L("SAVED"), "primary", s.busy)}` : ""}</div>`;
 };
 /** What was wrong with the copy, by the places; "" when nothing was. */
 export function wrongSentence(wrong: number[] | null): string {
@@ -184,9 +189,9 @@ const STEPS: Record<FlowState["step"], (s: FlowState) => string> = {
   load: () => `<p class="lead" role="status"><span class="spinner"></span>${L("LOADING")}</p>`,
   setup: () => `<h1>${L("NO_WALLET_TITLE")}</h1><p class="lead">${L("NO_WALLET")}</p>`,
   // What the unlock answered stands under the password, in the user's words.
-  locked: (s) => `<h1>${L("UNLOCK_TITLE")}</h1><form data-act="unlock"><input id="u-pw" type="password" placeholder="${L("PASSWORD")}" autocomplete="current-password" aria-label="${L("PASSWORD")}"${s.error ? ` aria-invalid="true" aria-describedby="u-pw-err"` : ""} /><button class="primary"${s.busy ? " disabled" : ""}>${L("UNLOCK")}</button></form>${s.error ? `<p class="u-err" id="u-pw-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}`,
+  locked: (s) => `<h1>${L("UNLOCK_TITLE")}</h1>${passwordForm(s, "unlock", "UNLOCK")}`,
   accounts, words, enter, run, end, opens,
 };
-/** The page for this state, under the line that names the upgrade; a step's error above its heading, but for the unlock's,
- *  which stands under its field. */
-export const viewOf = (s: FlowState): string => `${s.step === "accounts" ? "" : KICKER}${s.error && s.step !== "locked" ? `<p class="u-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}${STEPS[s.step](s)}`;
+/** The page for this state, under the line that names the upgrade; a step's error above its heading, but for a
+ *  password's, which stands under its field. */
+export const viewOf = (s: FlowState): string => `${s.step === "accounts" ? "" : KICKER}${s.error && !errorAtField(s) ? `<p class="u-err" role="alert">${escapeHtml(saidOf(s.error))}</p>` : ""}${STEPS[s.step](s)}`;
