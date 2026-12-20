@@ -18,6 +18,8 @@
 // A wallet without words:
 //   (9) "New account" opens Reveal key for the new account at once, and its row says to keep the key until [I saved it];
 //       honest: in a wallet with words neither comes.
+// (10) a wallet restored from words whose search never ran: the main screen's line, and its [Try again] asks the worker
+//      to find the accounts of exactly those words; honest: a wallet made by Create has no such line.
 // Mutations (each red): MUTATE_NO_OLD_WORD -> 1; the new-key branch of the removal sheet dropped -> 3;
 // MUTATE_UNFINISHED_SILENT -> 4; MUTATE_SEARCH_LINE_GONE -> 4; MUTATE_TWO_COPIES -> 5; MUTATE_KEEP_LINE_ALWAYS -> 5;
 // MUTATE_NO_ELSEWHERE_FIELD -> 6; MUTATE_WAITING_UNDER_CLAIM -> 7; MUTATE_LINE_UPGRADING_ONLY -> 8;
@@ -51,6 +53,9 @@ const P12 = "legal winner thank year wave sausage worth useful legal winner than
 const OLD_IMPORT = "0x" + "48".repeat(32), AWAY_KEY = "0x" + "45".repeat(32), NEW_ADDR = fromPriv("0x" + "46".repeat(32)).addr.toLowerCase();
 
 const { ask, wallet: w } = await realWorker();
+/** The digests the popup asked the worker to search, as the worker received them. */
+const searched = [];
+const worker = (m, a) => { if (m === "findAccounts") searched.push(a[0]); return ask(m, a); };
 const via = async (m, ...a) => { const r = await ask(m, a); if (!r?.ok) throw new Error(`${m}: ${r?.error}`); return r.result; };
 /** Both servers. `st.key` names an address's key on both, `st.a1` on the first alone (the second then gives no answer for
  *  it); `st.used` the addresses with a history; `st.listDown`: no server gives the list of key records. */
@@ -82,7 +87,7 @@ async function wallet({ words, priv }) {
 
 try {
   const errors = [];
-  const pop = await openWalletPage(browser, "popup", {}, { viewport: { width: 360, height: 600 }, worker: ask });
+  const pop = await openWalletPage(browser, "popup", {}, { viewport: { width: 360, height: 600 }, worker });
   const { ctx } = pop, origin = new URL(pop.page.url()).origin;
   pop.page.on("pageerror", (e) => errors.push(e.message));
   const open = async () => { const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(e.message)); await p.goto(`${origin}/popup.html`); await p.waitForSelector("#view-main:not([hidden])", { timeout: 20_000 }); await p.waitForFunction(() => !document.getElementById("balance").classList.contains("loading"), null, { timeout: 20_000 }); return p; };
@@ -230,6 +235,18 @@ try {
   await wallet({ words });
   p = await open(); await accounts(p); await p.click("#btn-add-acct"); await p.waitForTimeout(1_500);
   check("(9) honest: in a wallet with words neither comes", await p.$eval("#reveal-panel", (e) => e.hidden) && !(await p.textContent("#accts-list")).includes(lineOf("UNSAVED_LINE")) && !(await via("status")).accounts.some((a) => a.unsaved === true));
+  // (10)
+  await wallet({ words: generateMnemonic(wordlist, 256) });
+  const left = (await via("searchState")).unfinished;
+  p = await open(); await p.waitForSelector("#search-unfinished:not([hidden])", { timeout: 15_000 }).catch(() => undefined);
+  check(`(10) restored, its search never ran: the main screen's line (${left.length} unfinished)`, left.length === 1 && !(await p.$eval("#search-unfinished", (e) => e.hidden)));
+  searched.length = 0;
+  await p.click("#search-unfinished-again"); await p.waitForTimeout(500);
+  check(`(10) [Try again] asks to find the accounts of those words (${searched.map((d) => String(d).slice(0, 8))})`, searched.length === 1 && searched[0] === left[0]);
+  await w.searches?.settled?.();
+  await via("reset"); await via("create", PW);
+  p = await open(); await p.waitForTimeout(2_000);
+  check("(10) honest: a wallet made by Create has no such line", (await via("searchState")).unfinished.length === 0 && await p.$eval("#search-unfinished", (e) => e.hidden));
   check(`no error on any page (${errors.join("; ")})`, errors.length === 0);
   await ctx.close();
 } finally { globalThis.fetch = origFetch; await browser.close(); }
