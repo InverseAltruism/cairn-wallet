@@ -121,7 +121,7 @@ type Shown = Click & { at: number };
 const shownOf = (x: unknown): Shown | null => {
   const c = x as Partial<Shown> | null, whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
   if (!c || typeof c !== "object" || typeof c.digest !== "string" || !whole(c.fee) || !whole(c.total) || !whole(c.at) || !Array.isArray(c.addrs) || !c.addrs.every((a) => typeof a === "string")) return null;
-  return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at };
+  return { digest: c.digest, fee: c.fee, addrs: [...c.addrs], total: c.total, at: c.at, ...(c.mine === true ? { mine: true as const } : {}) };
 };
 /** A click that names no account: what an unknown or forgotten click counts as, refused for every account. */
 const NO_CLICK: Click = { digest: "", fee: 0, addrs: [], total: 0 };
@@ -290,7 +290,7 @@ export class Wallet {
       heldTip: () => this.spvBuilt()?.heldTip?.() ?? null, settled: () => this.forkRulesRun, stop: () => this.syncStop.signal,
       keyState: (a, fresh) => this.keyStateOf(a, fresh), holds: (a, commitment) => this.newKeys.holds(a, commitment), provenRecord: (txid, height, a, own) => this.provenRecord(txid, height, a, own),
       held: (a) => this.heldOf(a),
-      words: (digest, a) => this.vault.wordsForRecord(digest, a), digest: () => this.vault.digest, record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
+      words: (digest, a, mine) => this.vault.wordsForRecord(digest, a, mine), digest: () => this.vault.digest, record: (hk, r, meta) => this.hist.maybeRecord(hk, r, meta),
     });
     this.hist = new TxHistory(store, { keyOf: (k) => this.countingKey(k), unlocked: () => !!this.vault.accts, wiped: () => this.vault.wiped, addr: () => this.addr(), rpc: () => this.rpc, provenMined: (txid, height) => this.provenMined(txid, height), session: () => this.session });
     this.content = new ContentQueue(store, { rpc: () => this.rpc, api: () => this.api, hist: () => this.hist });
@@ -685,9 +685,9 @@ export class Wallet {
   /** The fee of each record a run of the words `digest` would send for `addrs` at the price `fee`, and their sum, as the
    *  page shows it before the click; `click` names that sum, the click's words, price and accounts kept in the worker
    *  for the run (upgradeAccount). */
-  async upgradeFees(digest: string, addrs: string[], fee: number = UPGRADE_FEE): Promise<{ each: { addr: string; fee: number }[]; total: number; click: string }> {
+  async upgradeFees(digest: string, addrs: string[], fee: number = UPGRADE_FEE, mine?: unknown): Promise<{ each: { addr: string; fee: number }[]; total: number; click: string }> {
     const sum = this.feesOf(String(digest), addrs, fee), click = bytesToHex(randomBytes(16));
-    const shown: Shown = { digest: String(digest), fee: askedFee(fee), addrs: sum.each.map((x) => String(x.addr).toLowerCase()), total: sum.total, at: Date.now() };
+    const shown: Shown = { digest: String(digest), fee: askedFee(fee), addrs: sum.each.map((x) => String(x.addr).toLowerCase()), total: sum.total, at: Date.now(), ...(mine === true ? { mine: true as const } : {}) };
     await this.inClickTurn(async () => {
       const kept = Object.entries(await this.readClicks()).sort(([, a], [, b]) => b.at - a.at).slice(0, CLICKS_KEPT - 1);
       await this.writeClicks(Object.fromEntries([...kept, [click, shown]]));
@@ -723,9 +723,10 @@ export class Wallet {
   async opensWhat(): Promise<{ rows: OpensRow[]; words: KnownWords[] }> {
     const keys = this.vault.keys, accts = this.vault.accts;
     if (!keys || !accts) throw new Error("locked");
+    const at = { tip: this.spvBuilt()?.heldTip?.() ?? null, h: this.forkRules.view(this.rpc).h };
     const rows = await Promise.all(this.vault.accounts().map(async (a) => {
       const s = await this.upgradeState(a.addr), named = this.keyBinding(a.addr, this.rpc), c = named !== null && named !== "unknown" ? named.commitment : this.upgrades.commitmentOf(a.addr), full = accts.find((x) => x.addr === a.addr);
-      return opensOf(a, s, full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null, c ? await this.newKeys.makerOf(a.addr, c) : null);
+      return opensOf(a, s, full && full.privkey !== null ? originOf(full, { mnemonic: this.vault.mnemonic, keys }) : null, c ? await this.newKeys.makerOf(a.addr, c) : null, at);
     }));
     return { rows, words: wordsKnown(keys, this.vault.digest) };
   }
@@ -759,7 +760,7 @@ export class Wallet {
       if (!shown?.addrs.includes(addr)) return null;
       const no = await this.upgrades.clickRefusal(addr, shown, sum);
       if (no) { const { [name]: _was, ...rest } = await this.readClicks(); await this.writeClicks(rest); return no; } // MUTATE_CLICK_FORGOTTEN
-      return { digest: shown.digest, fee: shown.fee };
+      return { digest: shown.digest, fee: shown.fee, ...(shown.mine ? { mine: true as const } : {}) };
     });
   }
   private inClickTurn<T>(run: () => Promise<T>): Promise<T> {

@@ -49,5 +49,6 @@ function onWorld(w, st, store) { w.forkRules = new ForkRules(store, { release: {
  *  from the session as the background's start unlocks it. */
 export async function restarted(local, session, st) { const w = onWorld(new Wallet(local, session), st, local); await w.init(); return w; }
 /** A click as the upgrade's page makes it (upgrade-flow.ts toSum, runAll): the name of the sum the worker made and the
- *  page showed, which every record of the run sends. */
-export const clickOf = async (w, digest, addrs, fee = UPGRADE_FEE) => (await w.upgradeFees(digest, addrs, fee)).click;
+ *  page showed, which every record of the run sends. `mine`: the user chose the wallet's own words, typed in at a
+ *  restore, on the page's step "choose". */
+export const clickOf = async (w, digest, addrs, fee = UPGRADE_FEE, mine = false) => (await w.upgradeFees(digest, addrs, fee, ...(mine ? [true] : []))).click;

@@ -3,18 +3,20 @@
 //       else the one reason, a waiting reward told from too little; what keeps opening it while it is left out.
 //   (2) what opens an account: the words its new key is made from, once it is upgraded or being upgraded, and for one with
 //       no old key here in every state but elsewhere; what its old key comes from before; a private key of its own;
-//       nothing this wallet has.
+//       nothing this wallet has. What opened it before stays named while its old words or key are still needed: under
+//       way, or confirmed less than OLD_WORDS_DEPTH deep (or its depth unknown).
 //   (3) the words known, the wallet's own first, named by their first and last word.
 //   (4) through the real Wallet: ten accounts, each kind (a new key only that the network names no key for: "unnamed",
 //       never offered and never "Post-quantum"), read three at a time; a raised price raises what is needed; before
 //       and after an upgrade the list names what opens each account; the words in full only against the password.
-// Mutations (each red): MUTATE_REWARD -> 1; MUTATE_OLD_WORDS_DONE -> 2; MUTATE_OPENS_NO_OLD -> 2.
+// Mutations (each red): MUTATE_REWARD -> 1; MUTATE_OLD_WORDS_DONE -> 2; MUTATE_OPENS_NO_OLD -> 2; MUTATE_UNTIL_CONFIRMED (named until
+// Confirmed only) -> 2; MUTATE_NO_TIME (wordsKnown without the time) -> 3.
 // Run: npx tsx test/upgradelist.test.mjs   (offline)
 // routes the second host itself
 import { checker } from "./helpers/check.mjs";
 import { PHRASE, stub } from "./helpers/signrig.mjs";
 import { mkCoin } from "./_coin.ts";
-import { opensOf, rowOf, wordsKnown } from "../src/core/upgradelist.ts";
+import { OLD_WORDS_DEPTH, opensOf, rowOf, wordsKnown } from "../src/core/upgradelist.ts";
 import { UPGRADE_FEE, upgradeLeast } from "../src/core/upgrade.ts";
 import { digestOf, emptyKeys } from "../src/core/walletkeys.ts";
 import { commitmentOf, keyOfPhrase, keyOfSecret } from "../src/core/newkeys.ts";
@@ -43,7 +45,9 @@ const A = { addr: "0x" + "a1".repeat(20), label: "Main" }, LEAST = upgradeLeast(
   check("(2) upgraded or on its way: what makes the new key", by("confirmed", { phrase: D, index: 0 }, { phrase: E }) === words(E) && by("upgrading", "own", { phrase: E }) === words(E) && by("newOnly", null, "key") === '{"by":"key"}');
   check("(2) not upgraded, or not read: what its old key comes from", by("old", { phrase: D, index: 0 }, null) === words(D) && by("old", "own", null) === '{"by":"key"}' && by("unread", { phrase: D, index: 2 }, null) === words(D) && by("again", "own", { phrase: E }) === '{"by":"key"}');
   const until = (state, origin, maker) => JSON.stringify(opensOf(A, { state }, origin, maker).until);
-  check("(2) on its way: what opens it until it is confirmed is named too; confirmed, no more", until("upgrading", { phrase: D, index: 0 }, { phrase: E }) === words(D) && until("upgrading", "own", { phrase: E }) === '{"by":"key"}' && until("confirmed", "own", { phrase: E }) === undefined && until("upgrading", { phrase: E, index: 0 }, { phrase: E }) === undefined);
+  check("(2) on its way: what opens it until then is named too", until("upgrading", { phrase: D, index: 0 }, { phrase: E }) === words(D) && until("upgrading", "own", { phrase: E }) === '{"by":"key"}' && until("upgrading", { phrase: E, index: 0 }, { phrase: E }) === undefined);
+  const deep = (depth, origin = "own") => JSON.stringify(opensOf(A, { state: "confirmed", height: 1_000 }, origin, { phrase: E }, depth === null ? undefined : { tip: 1_000 + depth - 1, h: 900 }).until);
+  check("(2) confirmed: still named until it lies OLD_WORDS_DEPTH deep, or while its depth is not known; then no more", deep(10) === '{"by":"key"}' && deep(10, { phrase: D, index: 0 }) === words(D) && deep(OLD_WORDS_DEPTH - 1) === '{"by":"key"}' && deep(null) === '{"by":"key"}' && deep(OLD_WORDS_DEPTH) === undefined && deep(5_000) === undefined); // MUTATE_UNTIL_CONFIRMED
   check("(2) upgraded elsewhere: nothing this wallet has", by("elsewhere", { phrase: D, index: 0 }, null) === '{"by":"nothing"}');
   check("(2) no old key here: what makes its new key, in every state but elsewhere, read or not", ["unread", "unnamed", "other", "old", "again"].every((s) => by(s, null, { phrase: E }) === words(E)) && by("unread", null, "key") === '{"by":"key"}' && by("elsewhere", null, { phrase: E }) === '{"by":"nothing"}');
   check("(2) honest: with its old key here, not read: what its old key comes from, whatever makes a new key", by("unread", { phrase: D, index: 2 }, { phrase: E }) === words(D) && by("other", "own", { phrase: E }) === '{"by":"key"}');
@@ -54,6 +58,7 @@ const A = { addr: "0x" + "a1".repeat(20), label: "Main" }, LEAST = upgradeLeast(
   k.phrases = { [digestOf(P)]: p(P, 9, "old"), [digestOf(PHRASE)]: p(PHRASE, 1) };
   const w = wordsKnown(k, digestOf(PHRASE));
   check("(3) the wallet's own first, named by the first and the last word", w.length === 2 && w[0].own && w[0].first === "abandon" && w[0].last === "about" && w[0].count === 12 && !w[1].own && w[1].last === "yellow" && w[1].mark === "old" && !JSON.stringify(w).includes("winner"));
+  check(`(3) each carries when it was made or entered (${w.map((x) => x.at)})`, w[0].at === 1 && w[1].at === 9); // MUTATE_NO_TIME
 }
 // (4)
 const origFetch = globalThis.fetch, H = 50_000, K = 40_000, TIP = H + 9, PW = "pw-list-1", json = (b, status = 200) => new Response(JSON.stringify(b), { status });

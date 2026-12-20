@@ -9,8 +9,10 @@
   <link rel="stylesheet" href="ui/fonts.css" />
   <link rel="stylesheet" href="ui/theme.css" />
   <link rel="stylesheet" href="popup.css" />
+  <link rel="stylesheet" href="upgrade.css" />
 </head>
 <body class="page-help">
+  <header class="u-top"><svg class="mark" viewBox="300 330 590 530" aria-hidden="true"><use href="ui/mark.svg#mark"/></svg><b>Cairn Wallet</b></header>
   <main>
     <h1>What is a server?</h1>
     <p>The wallet asks a server for your balance and for names, and to send your payments. It uses Cairn's servers, and a server of your own if you add one.</p>
@@ -26,9 +28,10 @@
     <ul>
       <li>It gets a copy of each payment you send. When the wallet asks it, it sees your address, your balance and the names you look up.</li>
       <li>It can't spend your coins. Your keys stay in the wallet.</li>
-      <li>It could show a wrong balance or a wrong address for a name, or hold back a payment only it was sent.</li>
+      <li>It could show a wrong balance or a wrong address for a name, or not pass on a payment that was sent to it alone.</li>
     </ul>
     <p>Add only a server you run yourself or trust.</p>
+    <p><a href="popup.html">Back to the wallet</a></p>
   </main>
 </body>
 </html>

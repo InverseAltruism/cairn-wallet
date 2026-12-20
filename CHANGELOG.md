@@ -93,6 +93,30 @@
   block that server names and show the record there; a block above them reads "not checked", with no line.
 - One server alone saying that no key holds an address does not make the upgrade send a record again over a
   confirmation the wallet kept: the account stays "Confirmed". Two servers saying so do.
+- The upgrade's page asks, where the wallet's 24 words were typed in at a restore, whose words they are before any are
+  made: "Continue with my words" or "Make new words", and with new words says how many sets of words the user then
+  keeps. A record from typed-in words is made only on a click that carries that choice (`UPGRADE_WORDS` otherwise).
+- On the upgrade's page an account whose payment may still wait is a warning row the user may tick; the row of an
+  account upgraded elsewhere has the field for its words or private key; a wrong password is said in plain words under
+  the field; a run stopped part way no longer says that nothing was sent. Every screen that shows or takes words says
+  who asks for them.
+- Activity names an upgrade "Upgrade sent", and "Upgraded" once the account list says Confirmed.
+- Max on an account this wallet cannot spend (upgraded elsewhere, from the upgrade's height on, or with a new key only
+  that the network names no key for) says so instead of filling an amount; the approval window says so above such a
+  request and keeps Approve down, Reject up.
+- A name's renewal or set-primary that the confirmed balance does not cover shows Send's warning and keeps Confirm down;
+  a refusal for the balance reads as a sentence, not the engine's text.
+- The help page on servers carries the wallet's name and a link back to the wallet.
+- The upgrade's end and the page of what opens what keep the old words and private keys for one more day: they are
+  named, with the line to keep them, until the upgrade lies a day (720 blocks) deep, not only until "Confirmed".
+- A refusal for the servers' own price names what they ask also in the approval window (a page's send, purchase or
+  record) and for a name's renewal or set-primary, in the line and under Details.
+- "What opens your accounts" says when each set of words was made here, or entered.
+- The upgrade's end says "Perhaps sent", with the line to keep the old words, when a record may have left (no server
+  took it, or no answer came); "Nothing was upgraded" only when none can have. A record a server holds already reads
+  as sent.
+- Merge coins refused for the servers' own price offers "Review with this fee", as Send does: the merge sheet again at
+  the fee they ask, which Confirm then signs.
 ## 0.4.0
 
 Not uploaded to the Chrome Web Store. 0.4.1 is the next store release and carries all of this version.

@@ -44,6 +44,8 @@ const ADDED = {
   earlierWallet: ["w.earlierWallet()", "read"], restoreEarlier: ["w.restoreEarlier(0)", "use"],
   newUpgradeWords: ["w.newUpgradeWords()", "use"],
 };
+// Entries whose route changed since: the click of a run carries the user's choice of typed-in words (N).
+const CHANGED = { upgradeFees: "w.upgradeFees(0,1,2,3)" };
 // The reads at f134a0a: background.ts READ_ONLY_METHODS then.
 const READS_AT_BASE = ["status", "pending", "balance", "csdMarket", "history", "epoch", "tip", "tipVia", "tipFloor", "rpcList", "explorerList", "connectedSites", "sealedClaims", "unrevealedSeals", "cairnxAssets", "cairnxTokens", "resolveName", "confirmName", "nameCheck", "tokenFillQuote", "tokenDisplayMeta", "fillOfferView", "attestTarget", "pendingMerge", "rewardsWaiting", "upgradeRows", "opensWhat", "upgradeOffer", "accountMarks", "prewarmSpv", "hostsOff", "dismissRpcNotice", "defaultsNotice", "keysElsewhere"];
 // The cases of devshim.ts dispatch at f134a0a (beside heldHeight); seven of the worker's were missing.
@@ -66,7 +68,7 @@ function expected(spec, sent) {
 
 // (1)
 const names = Object.keys(POPUP_METHODS);
-const ROUTES = { ...WORKER_AT_BASE, ...Object.fromEntries(Object.entries(ADDED).map(([m, [spec]]) => [m, spec])) };
+const ROUTES = { ...WORKER_AT_BASE, ...CHANGED, ...Object.fromEntries(Object.entries(ADDED).map(([m, [spec]]) => [m, spec])) };
 const missing = [...Object.keys(ROUTES), ...SHIM_AT_BASE].filter((m) => !names.includes(m)), extra = names.filter((m) => !(m in ROUTES));
 check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods, the shim's ${SHIM_AT_BASE.length} and the ${Object.keys(ADDED).length} added are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 86);
 {

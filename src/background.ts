@@ -270,7 +270,7 @@ function requeueFront(id: string, p: Pending): void {
 function showQueueBadge(): void {
   try { chrome.action?.setBadgeText?.({ text: pending.size ? String(pending.size) : "" }); } catch { /* no badge API */ }
 }
-type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; reason?: string; feeCap?: number; status?: number; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed" };
+type ResolveOutcome = { done: boolean; ok?: boolean; error?: string; code?: string; reason?: string; feeCap?: number; askedFee?: number; status?: number; txid?: string; unconfirmed?: unknown; secondSource?: "pending" | "failed" };
 async function resolvePending(id: string, approve: boolean, displayedSigner?: string, displayedTokenQuote?: { ticker?: string; amount?: string; fee?: string; total?: string }, ack?: unknown): Promise<ResolveOutcome> {
   const p = pending.get(id);
   if (!p) return { done: false };
@@ -286,18 +286,21 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
   // approval popup, so it shows "sent ✓" / "failed: …" instead of a blanket "approved" when the signed action
   // actually failed (locked, account-switch, a network/guard reject, or a soft {ok:false} builder result).
   // `secondSource` is read from the wallet's result before pageResult strips it, and goes to the window only. A refusal's
-  // `reason` and `feeCap` go to the window as its code does: its outcome line is chosen by them (sentences.ts sentenceKeyOf);
+  // `reason`, `feeCap` and `askedFee` go to the window as its code does: its outcome line is chosen by them, and filled
+  // with them (sentences.ts sentenceKeyOf, popup-outcome.ts varsOf);
   // `status`, a content server's HTTP status, goes under a refused reveal's Details.
   // A spend started with the window's "Send anyway" when this click carries it (heldAckFor), else as it is.
   const held = approve && heldAckFor(id, ack);
   const spend = <T,>(run: () => Promise<T>): Promise<T> => (held ? wallet.spendByHeldHeight(run) : run());
-  const finish = (out: { ok: boolean; result?: any; error?: string; code?: string }, secondSource?: unknown): ResolveOutcome => {
+  // `kept`: what pageResult took off the page's answer that the window reads (secondSource, askedFee).
+  const finish = (out: { ok: boolean; result?: any; error?: string; code?: string }, kept?: { secondSource?: unknown; askedFee?: unknown }): ResolveOutcome => {
+    const secondSource = kept?.secondSource;
     p.resolve(out);
     if (approve) recordApproved(p.origin, approvedUnder);   // after the page's answer; never awaited
     const actionOk = out.ok && (out.result?.ok !== false);
     const soft = out.result?.ok === false;
     const notice: Pick<ResolveOutcome, "secondSource"> = actionOk && (secondSource === "pending" || secondSource === "failed") ? { secondSource } : {};
-    const why: Pick<ResolveOutcome, "reason" | "feeCap" | "status"> = soft ? { reason: out.result?.reason, feeCap: out.result?.feeCap, status: out.result?.status } : {};
+    const why: Pick<ResolveOutcome, "reason" | "feeCap" | "askedFee" | "status"> = soft ? { reason: out.result?.reason, feeCap: out.result?.feeCap, askedFee: Number.isSafeInteger(kept?.askedFee) ? (kept?.askedFee as number) : undefined, status: out.result?.status } : {}; // MUTATE_ASKED_DROPPED
     return { done: true, ok: actionOk, error: out.error ?? (soft ? out.result?.error : undefined), code: out.code ?? (soft ? out.result?.code : undefined), ...why, txid: out.result?.txid, ...notice };
   };
   if (!approve) return finish({ ok: false, code: "USER_REJECTED", error: "rejected by user" });
@@ -385,7 +388,7 @@ async function resolvePending(id: string, approve: boolean, displayedSigner?: st
       requeueFront(id, p);
       return { done: false, ok: false, code: result.code, error: result.error };
     }
-    return finish({ ok: true, result: pageResult(result) }, result?.secondSource);
+    return finish({ ok: true, result: pageResult(result) }, result);
   } catch (e: any) { return finish({ ok: false, code: thrownCode(e), error: e?.message ?? String(e) }); }
 }
 

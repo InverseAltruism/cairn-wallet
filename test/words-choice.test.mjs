@@ -8,11 +8,13 @@
 //       account stays with its key and its origin, the next account is theirs. The sets of 24 the user then keeps.
 //   (3) the bait, (a), through the real worker (background.ts): restored from 24 words with an account upgraded with
 //       them (the restore's search marks them checked), an own private key imported: the upgrade's answer asks to choose;
-//       "make new words" makes others, and the record of the own account is made from those and sent.
+//       a click on those words without the user's choice sends nothing; "make new words" makes others, and the record of
+//       the own account is made from those and sent. Honest: restored from his own 24 words, the user's choice of them
+//       on the click sends the record made from them.
 //   (4) the bait, (b), through the real worker: a wallet without words, 24 words entered with an upgraded account: the
 //       words stay unchecked and are not the wallet's, a new account is random, the upgrade makes new words and says
 //       that two sets are kept.
-// Mutations (each red): MUTATE_NO_CHOICE (no choice) -> 1, 3; MUTATE_FRESH_OWN (the own phrase taken as unfinished
+// Mutations (each red): MUTATE_NO_CHOICE (no choice) -> 1, 3; MUTATE_TYPED_TAKEN -> 3; MUTATE_FRESH_OWN (the own phrase taken as unfinished
 // words) -> 2; addFound marking entered words checked (foundaccounts.ts `own &&` taken out) -> 4; entered words kept as
 // made here (foundaccounts.ts addWords `made: true`) -> 4; the worker's newUpgradeWords entry answering upgradeWords -> 3.
 // Run: npx tsx test/words-choice.test.mjs   (offline)
@@ -115,12 +117,22 @@ try {
     const w = await via("upgradeWords");
     check(`(3) setup: the restore found the account upgraded with the words, and marked them checked (${bw.accounts().length} accounts)`, bw.accounts().some((a) => a.addr.toLowerCase() === bait) && w.checked === true);
     check(`(3) the upgrade's answer: the typed words, and the choice (${w.choose})`, w.own && !w.made && w.choose === true && w.words === null && w.digest === digestOf(BAIT));
+    const bare = await via("upgradeAccount", own, (await via("upgradeFees", w.digest, [own], UPGRADE_FEE)).click);
+    check(`(3) a click on the typed words without the user's choice: refused, nothing sent (${bare.code})`, bare.ok === false && bare.code === "UPGRADE_WORDS" && s.submits.length === 0 && bw.upgrades.recordOf(own) === null);
     const n = await via("newUpgradeWords");
     check("(3) make new words: others, not the typed ones", n.words === FIXED_WORDS && n.words !== BAIT && !n.own);
     await via("checkWords", n.digest, n.words);
     const answer = await via("upgradeWords"), click = (await via("upgradeFees", answer.digest, [own], UPGRADE_FEE)).click, r = await via("upgradeAccount", own, click);
     const made = bw.upgrades.recordOf(own)?.commitment;
     check(`(3) the own account's record is made from the new words and sent (${r.code ?? "sent"}, ${new Set(s.submits).size})`, r.ok === true && new Set(s.submits).size === 1 && answer.digest === digestOf(FIXED_WORDS) && made === make(FIXED_WORDS, own).commitment && made !== make(BAIT, own).commitment);
+  }
+  // (3), honest
+  {
+    const s = network();
+    await fresh(() => via("restore", P24, PW)); await via("importAccount", OWN, "Mine");
+    const w = await via("upgradeWords"); await via("checkWords", w.digest, P24);
+    const r = await via("upgradeAccount", own, (await via("upgradeFees", w.digest, [own], UPGRADE_FEE, true)).click), made = bw.upgrades.recordOf(own)?.commitment;
+    check(`(3) honest: his own typed words, chosen on the click: the record made from them is sent (${r.code ?? "sent"})`, w.choose && r.ok === true && new Set(s.submits).size === 1 && made === make(P24, own).commitment);
   }
   // (4)
   {

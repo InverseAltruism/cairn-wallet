@@ -8,7 +8,7 @@ import { openPanel } from "./popup-panels.js";
 import { resolveRecipient, setNameRow, recipientChecks, repaintOnLift, type Recipient } from "./popup-recipient.js";
 import { CSD_FLOW, teardownReview, armReview, reviewButtons, composeSendWarning, setWarn, runConfirm, watchUncheckedReview, reviewUntouched } from "./popup-sendflow.js";
 import { CSD_CHECK_UI, type NameCheck } from "./popup-namecheck.js";
-import { maxRefusedText } from "./sentences.js";
+import { maxRefusedText, sentenceOf, unspendableKey } from "./sentences.js";
 
 $("btn-send-t").addEventListener("click", () => { openPanel("send-form"); resetMax(); updateSendEstimate(); });
 
@@ -31,10 +31,15 @@ $("s-max").addEventListener("click", async () => {
   const seq = ++maxSeq, who = curAddr;
   btn.disabled = true;
   maxNote("Working out the most one transaction can send…");
-  const r = await call("maxSendable", sendFee).catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) }));
+  const [r, away] = await Promise.all([
+    call("maxSendable", sendFee).catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) })),
+    awayNote(who),
+  ]);
   if (seq !== maxSeq || who !== curAddr || ($("send-form") as HTMLElement).hidden) return;
   btn.disabled = false;
   if (amt.disabled) return maxNote(null);
+  // An account this wallet cannot spend has no amount to fill, whatever its coins: the line says why.
+  if (away) return maxNote(away); // MUTATE_MAX_AWAY
   if (!r?.ok) return maxNote(maxRefusedText(r));
   if (!(r.amount > 0)) return maxNote(`Nothing to send: the confirmed coins do not cover the ${fmtCsd(sendFee)} fee.`);
   amt.value = formatUnits(String(r.amount), 8);
@@ -45,6 +50,14 @@ $("s-max").addEventListener("click", async () => {
   ].filter(Boolean);
   maxNote(notes.length ? notes.join(" ") : null);
 });
+
+/** Why this wallet cannot spend `addr` now (sentences.ts unspendableKey), from what it last read; null when it can or
+ *  that was not read. */
+async function awayNote(addr: string): Promise<string | null> {
+  const e = await call("keysElsewhere", false).catch((x: unknown) => { console.warn("[popup] the accounts' new keys were not read:", x); return null; });
+  const key = unspendableKey(e, addr), label = e?.accounts.find((a: { addr: string }) => a.addr.toLowerCase() === addr.toLowerCase())?.label ?? "";
+  return key ? sentenceOf(key, undefined, { name: label }).text : null;
+}
 
 // While the amount is typed: the network fee and the balance after it, from sendFee and the balance the hero shows (no
 // read of its own). Display only: the review reads the balance again, and a negative result there keeps Confirm down.
