@@ -19,6 +19,17 @@ export function addWords(t: VaultTurns, words: string): Promise<{ digest: string
   }, { late: true });
 }
 
+/** The first name "Account <n>" that `taken` does not hold, added to it: a name given to an account found or brought back
+ *  is none that another account is called by. */
+export function freeName(taken: Set<string>): string {
+  let n = 1;
+  while (taken.has(`Account ${n}`)) n++;
+  taken.add(`Account ${n}`);
+  return `Account ${n}`;
+}
+/** The names the accounts of `now` are called by, those of its second document included. */
+const namesOf = (now: Open): Set<string> => new Set([...now.accts.map((a) => a.label), ...Object.values(now.keys.accounts).map((a) => a.label)]);
+
 /** Adds an account the words `digest` names open: with its old key when they make that by number (`index`), else with a
  *  new key only: their new-form address of a number (`newAddress`), kept with its secret, or an upgraded one. One that is
  *  there keeps its name and its key. `key`: the key the network holds and the words make, which shows that the user has
@@ -29,7 +40,7 @@ export function addFound(t: VaultTurns, digest: string, f: { addr: string; index
     if (!words) throw new Error("this wallet does not know these words");
     if (f.newAddress !== undefined) return addNewForm(t, now, digest, words, k, f.newAddress);
     const p = now.keys.phrases[digest] ?? { words: normalizeMnemonic(words), made: false, at: Date.now(), mark: "unchecked" as const, next: own ? now.nextIndex : 0 };
-    const had = now.accts.find((x) => x.addr.toLowerCase() === k), label = t.label(undefined, had?.label ?? `Account ${now.accts.length + 1}`);
+    const had = now.accts.find((x) => x.addr.toLowerCase() === k), label = t.label(undefined, had?.label ?? freeName(namesOf(now))); // MUTATE_FOUND_NAME_BY_COUNT
     const key = f.index === null || (had && had.privkey !== null) ? null : t.hdAcct(words, f.index, label); // MUTATE_OLD_KEY_BY_NUMBER
     if (key && key.addr.toLowerCase() !== k) throw new Error("these words do not open this account");
     const next = f.index === null ? 0 : f.index + 1, mark = own && f.key !== null && p.mark === "unchecked" && enoughWords(words) ? "checked" as const : p.mark; // MUTATE_PROVEN_WORDS
@@ -64,7 +75,7 @@ function addNewForm(t: VaultTurns, now: Open, digest: string, words: string, k: 
   if (made.addr !== k) throw new Error("these words do not open this account"); // MUTATE_NEW_FORM_UNCHECKED
   const had = now.accts.find((x) => x.addr.toLowerCase() === k);
   if (had && had.privkey !== null) return { next: null, out: { added: false } };
-  const label = had?.label ?? t.label(undefined, `Account ${now.accts.length + 1}`), kept = now.keys.secrets[k] ?? [];
+  const label = had?.label ?? t.label(undefined, freeName(namesOf(now))), kept = now.keys.secrets[k] ?? [];
   const keys: WalletKeys = {
     ...now.keys, secrets: kept.includes(made.secret) ? now.keys.secrets : { ...now.keys.secrets, [k]: [...kept, made.secret] },
     accounts: { ...now.keys.accounts, [k]: { label: now.keys.accounts[k]?.label ?? label, source: { phrase: digest, index: n } } },

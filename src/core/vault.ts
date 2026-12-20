@@ -16,7 +16,7 @@ import { keyLine, seedOfSaved } from "./keyforms.js";
 import { enoughWords, newFormNext, originOf, takenOver, wordsToTakeOver } from "./words.js";
 import { CodedError } from "./coded.js";
 import { checkWords, upgradeWords, wordsForRecord, type UpgradeWords } from "./upgradewords.js";
-import { addFound, addWords, searched } from "./foundaccounts.js";
+import { addFound, addWords, freeName, searched } from "./foundaccounts.js";
 import { histKey } from "./history.js";
 import { sealKey } from "./claims.js";
 import { holding, type Holding } from "./accountkind.js";
@@ -481,7 +481,8 @@ export class AccountVault {
     // newer. A copy a newer release wrote is passed over while another opens.
     const docs: WalletKeys[] = [];
     let newer: unknown = null;
-    for (const salt of await this.copies.earlier(null)) {
+    // In the order of their salts, not the store's listing: the same stores give the same wallet, its names and its list.
+    for (const salt of (await this.copies.earlier(null)).sort()) { // MUTATE_STORE_ORDER
       const v = await this.copies.earlierSealed(salt);
       if (!v) continue;
       try { docs.push(await KeyCopies.openEarlier(v, await deriveVaultKey(password, v.salt, v.iter))); } // MUTATE_FIRST_COPY_ONLY
@@ -501,10 +502,12 @@ export class AccountVault {
     const own: OwnAcct[] = [first];
     // Names the copies do not give: "Account <n>" with the first number no account of theirs is called by.
     const taken = new Set(Object.values(doc.accounts).map((a) => a.label));
-    const fresh = (): string => { let n = 1; while (taken.has(`Account ${n}`)) n++; taken.add(`Account ${n}`); return `Account ${n}`; }; // MUTATE_LABELS_REPEAT
+    const fresh = (): string => freeName(taken); // MUTATE_LABELS_REPEAT
     for (const a of brought.fromWords) {
       const o = doc.origin[a], p = o && o !== "own" ? phrases[o.phrase] : undefined;
-      if (!p || o === "own" || !o || own.some((x) => same(x.addr, a))) continue;
+      // An account its wallet kept off the list (the first of made words, not known used) stays off it while its words are
+      // searched again (every set but the given-up ones), which lists it if it is used.
+      if (!p || o === "own" || !o || own.some((x) => same(x.addr, a)) || (doc.hidden?.[a] && p.mark !== "old")) continue; // MUTATE_HIDDEN_LISTED
       const acct = o.phrase === d ? this.hdAcct(words, o.index, "") : { ...this.hdAcct(p.words, o.index, ""), imported: true };
       if (same(acct.addr, a)) own.push({ ...acct, label: fresh() });
     }
@@ -526,7 +529,7 @@ export class AccountVault {
     // Beside accounts the copies brought back, the one made here is empty: the first of theirs opens.
     const theirsFirst = born ? listedOf(made, this.used).find((a) => !same(a.addr, born.born.addr)) : undefined;
     const next = theirsFirst ? { ...made, open: theirsFirst.addr } : made; // MUTATE_EARLIER_OPENS_MADE
-    await this.storeFresh(password, openListed(next, this.used), "every");
+    await this.storeFresh(password, openListed(next, this.used), "every"); // MUTATE_EARLIER_HELD
     return { addr: this.must().addr, brought, made: born?.born.addr ?? null };
   }
 

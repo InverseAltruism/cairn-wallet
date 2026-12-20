@@ -16,6 +16,11 @@
 //       Create opens); nothing in the forced store deleted.
 //   (7) two wallets of their own words under one password, the second holding an account of the first as a saved key:
 //       the same wallet in either order, the first's words, the account's number of those words kept.
+//   (11) a search after a bring-back names what it finds by a name no listed account has (a copy's "Account 4").
+//   (10) two wallets made by Create, each with its words confirmed: the old-key number 0 of the set that is not the
+//       wallet's own stays off the list (its words are searched again).
+//   (9) a bring-back while the forced store refuses the new wallet's copy: no wallet, whose new words no one has seen,
+//       on chrome.storage.local's copy alone; honest: the store answering, it is made.
 //   (8) a copy a newer release wrote, under the same password, beside one of this release's: passed over in either
 //       order; alone, the wallet says to update and makes nothing.
 //   (9) the storage lost seconds after "upgrade sent", before any read of the accounts' keys: the two imported accounts
@@ -27,9 +32,11 @@
 // MUTATE_EARLIER_NEW_OLD (new words made with their old-key first account open, `born` null) -> 3; the same made
 // for confirmed words too (the `mark !== "checked"` term dropped) -> 2;
 // vault.ts MUTATE_FIRST_COPY_ONLY (a break after the first copy that opens) -> 6, 7; MUTATE_EARLIER_OPEN_ZERO (`zero`
-// left out of the open account) -> 6, 7; MUTATE_NEWER_STOPS (a newer release's
+// left out of the open account) -> 6, 7; vault.ts MUTATE_STORE_ORDER (the store's listing order) -> 6, 7; MUTATE_HIDDEN_LISTED (a copy's hidden account listed) -> 10;
+// foundaccounts.ts MUTATE_FOUND_NAME_BY_COUNT (a find named by the count of accounts) -> 11; vault.ts MUTATE_EARLIER_HELD
+// (restoreEarlier's mode "every" set to "held") -> 9; MUTATE_NEWER_STOPS (a newer release's
 // copy thrown at once) -> 8; walletkeys.ts MUTATE_SOURCE_FIRST (`a.source ?? b.source`) -> 7, and walletkeys (8);
-// upgrade.ts MUTATE_MADE_LATER (what makes the key kept only by a later read) -> 9; that note's failure not caught -> 9.
+// upgrade.ts MUTATE_MADE_LATER (what makes the key kept only by a later read) -> 12; that note's failure not caught -> 12.
 // Run: npx tsx test/earlier-copy.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -41,6 +48,8 @@ import { strictNameOf } from "../src/core/keycopies.ts";
 import { Wallet } from "../src/core/wallet.ts";
 import { memoryStore } from "../src/core/storage.ts";
 import { seal } from "../src/core/keystore.ts";
+import { ForkRules } from "../src/core/forkrules.ts";
+import { A1, A2 } from "../src/core/sources.ts";
 import { PHRASE } from "./helpers/signrig.mjs";
 import { world, clickOf, bought, poor, away, shop } from "./helpers/upgradeworld.mjs";
 
@@ -113,24 +122,29 @@ try {
     const a = walletOn(memoryStore(), s6);
     await a.restore(old12, PW); a.searches.stop(); await a.searches.settled(); await a.vault.searched(d12); await a.vault.addNewKey(C1, SECRET, "One");
     const b = walletOn(memoryStore(), s6), z1 = (await b.restoreEarlier(PW)).made?.toLowerCase(), n1 = b.vault.mnemonic, key1 = b.vault.keys.secrets[z1]?.[0];
-    b.searches.stop(); await b.searches.settled(); await b.vault.addNewKey(C2, SECRET, "Two");
+    b.searches.stop(); await b.searches.settled(); await b.vault.addNewKey(C2, SECRET, "Two"); await b.renameAccount(C1, "One again"); // the copies disagree on a name
     // The typed words' unused first account is listed in neither bring-back: their accounts are looked for again ((5)).
     const both = new Set([...listedOf(a).filter((x) => x !== deriveAccount(old12, 0).addr.toLowerCase()), ...listedOf(b)]), two = await s6.keys();
     check(`(6) setup: one bring-back, the wallets before and after it under one password (${two.length} copies, ${both.size} accounts)`, two.length === 2 && key1 !== undefined && both.has(z1) && both.has(C1) && both.has(C2));
     let c3 = null, s3copies = null;
+    const named = (c) => c.accounts().map((x) => `${x.addr.toLowerCase().slice(0, 8)} ${x.label}`).join(", "), lists = [], lists3 = [];
     for (const order of [two, [...two].reverse()]) {
       const s = await copied(s6, order), c = walletOn(memoryStore(), s), r = await c.restoreEarlier(PW), ls = listedOf(c);
+      lists.push(named(c));
       check(`(6) a second loss, the copies listed ${order === two ? "oldest" : "newest"} first: every account of both is back (${[...both].filter((x) => !ls.includes(x)).length} missing), the account the first bring-back made open with its key (${r.addr.toLowerCase() === z1}), its words the wallet's`,
         [...both].every((x) => ls.includes(x)) && r.addr.toLowerCase() === z1 && c.vault.keys.secrets[z1]?.[0] === key1 && c.vault.mnemonic === n1 && c.searchState().unfinished.includes(d12));
       check(`(6) the same: nothing in the forced store is deleted or changed (${(await s.keys()).length} copies)`, await kept(s6, s));
       if (!c3) { c.searches.stop(); await c.searches.settled(); await c.vault.addNewKey(C3, SECRET, "Three"); c3 = c; s3copies = s; }
     }
+    check(`(6) the same list, order and names whichever copy the store lists first (${lists[0]})`, lists.length === 2 && lists[0] === lists[1]);
     const all = new Set([...both, ...listedOf(c3)]), three = await s3copies.keys();
     for (const order of [three, [...three].reverse(), [three[1], three[2], three[0]]]) {
       const s = await copied(s3copies, order), c = walletOn(memoryStore(), s), r = await c.restoreEarlier(PW), ls = listedOf(c);
+      lists3.push(named(c));
       check(`(6) three copies, listed ${order.map((n) => three.indexOf(n)).join("")}: every account of the three is back (${[...all].filter((x) => !ls.includes(x)).length} missing of ${all.size}), the same account open with its key`,
         [...all].every((x) => ls.includes(x)) && r.addr.toLowerCase() === z1 && c.vault.keys.secrets[z1]?.[0] === key1 && c.vault.mnemonic === n1 && (await kept(s3copies, s)));
     }
+    check(`(6) three copies: the same list, order and names in each order (${new Set(lists3).size} different)`, lists3.length === 3 && new Set(lists3).size === 1);
   }
   // (7)
   {
@@ -147,12 +161,12 @@ try {
     for (const order of [two, [...two].reverse()]) {
       const s = await copied(s7, order), c = walletOn(memoryStore(), s), r = await c.restoreEarlier(PW), ls = listedOf(c);
       const more = (await c.addAccount()).addr.toLowerCase(); // the next account of the words: not one the wallet holds
-      seen.push(JSON.stringify({ words: c.vault.mnemonic, open: r.addr.toLowerCase(), ls: [...ls].sort(), source: c.vault.keys.accounts[z1]?.source ?? null, more }));
+      seen.push(JSON.stringify({ words: c.vault.mnemonic, open: r.addr.toLowerCase(), ls: c.accounts().map((x) => `${x.addr.toLowerCase()} ${x.label}`), source: c.vault.keys.accounts[z1]?.source ?? null, more }));
       check(`(7) copies listed ${order === two ? "first wallet" : "second wallet"} first: the first wallet's words are the wallet's, the second's are kept, the accounts listed once with their keys, the words' number kept over the saved key's (${JSON.stringify(c.vault.keys.accounts[z1]?.source)}), the next account a new one (${!ls.includes(more)})`,
         c.vault.mnemonic === m1 && c.vault.wordsOf(digestOf(m2)) === m2 && ls.filter((x) => x === z1).length === 1 && ls.includes(z0) && ls.includes(z2) && c.vault.keys.secrets[z1]?.includes(key1) && c.vault.keys.secrets[z2]?.length > 0
         && c.vault.keys.accounts[z1]?.source?.phrase === digestOf(m1) && c.vault.keys.accounts[z1]?.source?.index === 1 && r.addr.toLowerCase() === z0 && !ls.includes(more));
     }
-    check("(7) the same wallet in either order", seen[0] === seen[1]);
+    check("(7) the same wallet in either order, its list in the same order with the same names", seen[0] === seen[1]);
   }
   // (8)
   {
@@ -169,7 +183,56 @@ try {
     const c = walletOn(memoryStore(), alone), r = await said(c.restoreEarlier(PW));
     check(`(8) that copy alone: it says to update the wallet (${r}), no wallet made`, /newer version/.test(r) && (await c.status()).hasVault === false);
   }
+  // (11)
+  {
+    // 12 typed words, their search finished, and a saved key named "Account 4"; brought back with new words; the search
+    // of the 12 words then finds their account 2: its name is none the copy's accounts are called by.
+    const s11 = forced(), a = walletOn(memoryStore(), s11), d12 = digestOf(old12), used = deriveAccount(old12, 1).addr.toLowerCase();
+    await a.restore(old12, PW); a.searches.stop(); await a.searches.settled(); await a.vault.searched(d12); await a.vault.addNewKey(COLD, SECRET, "Account 4"); // the name a count of the vault's accounts gives the find
+    const H = 168_000, TIP = H + 50, json = (b, status = 200) => new Response(JSON.stringify(b), { status });
+    globalThis.fetch = async (url) => {
+      const u = new URL(String(url)), x = u.pathname.split("/").at(-1).toLowerCase();
+      if (u.origin !== A1.origin && u.origin !== A2.origin) return json({}, 503);
+      if (u.pathname === "/explorer/api/proposals") return json({ at: { height: TIP, hash: "0x" + "ab".repeat(32) }, rows: [], next: null });
+      if (u.pathname.startsWith("/explorer/api/address/")) return json({ address: x, chain_stats: { tx_count: x === used ? 2 : 0 } });
+      if (u.pathname.includes("/key/") && !u.pathname.startsWith("/explorer/")) return json({ ok: true, address: x, tip_height: TIP, key_records_from: H - 3_000, pq_height: H, key: null, pending: null, records: [], records_total: 0, records_cut: false, records_unreadable: 0 });
+      return json({}, 404);
+    };
+    try {
+      const b = walletOn(memoryStore(), s11);
+      b.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: H - 3_000 } });
+      b.nameSpvForTest = { heldTip: () => TIP, prepare: async () => ({ verifiedTip: TIP, nodeTip: TIP, servedTip: TIP, tipKnown: true }) };
+      await b.restoreEarlier(PW); b.findAccounts(d12); await b.searches.settled(); // as the page starts it
+      const names = b.accounts().map((x) => x.label);
+      check(`(11) an account the search finds after a bring-back takes a name no listed account has (${names.join(", ")})`, listedOf(b).includes(used) && new Set(names).size === names.length);
+    } finally { globalThis.fetch = async () => new Response("{}", { status: 404 }); }
+  }
+  // (10)
+  {
+    // Two wallets made by Create under one password, each with its words confirmed: one set becomes the wallet's, the
+    // other's old-key number 0, off its own wallet's list, stays off this one.
+    const s10 = forced(), w1 = walletOn(memoryStore(), s10), m1 = (await w1.create(PW)).mnemonic, u1 = await w1.upgradeWords(); await w1.showWords(PW, u1.digest); await w1.checkWords(u1.digest, m1);
+    const w2 = walletOn(memoryStore(), s10), m2 = (await w2.create(PW)).mnemonic, u2 = await w2.upgradeWords(); await w2.showWords(PW, u2.digest); await w2.checkWords(u2.digest, m2);
+    const two = await s10.keys(), off = [deriveAccount(m1, 0).addr.toLowerCase(), deriveAccount(m2, 0).addr.toLowerCase()];
+    for (const order of [two, [...two].reverse()]) {
+      const c = walletOn(memoryStore(), await copied(s10, order)); await c.restoreEarlier(PW);
+      const ls = listedOf(c);
+      check(`(10) two confirmed sets of words, listed ${order === two ? "first wallet" : "second wallet"} first: neither old-key number 0 is listed (${ls.filter((x) => off.includes(x)).length}), both new-form accounts are (${ls.length} listed), the other set searched again (${c.searchState().unfinished.length})`,
+        !ls.some((x) => off.includes(x)) && ls.length === 2 && c.searchState().unfinished.length === 1);
+    }
+  }
   // (9)
+  {
+    const s9 = forced(), a = walletOn(memoryStore(), s9);
+    await a.importKey(OWN, PW); await a.vault.addNewKey(COLD, SECRET, "Cold");
+    // The forced store answering reads and refusing every new write, as a full disk does.
+    const refusing = { ...s9, async set(k, v) { if (!(await s9.keys()).includes(k)) throw new DOMException("quota", "QuotaExceededError"); return s9.set(k, v); } };
+    const b = walletOn(memoryStore(), refusing), r = await said(b.restoreEarlier(PW));
+    check(`(9) brought back while the forced store refuses the new wallet's copy: ${r}, no wallet on chrome.storage.local's copy alone (vault ${(await b.status()).hasVault})`, r !== "done" && (await b.status()).hasVault === false);
+    const c = walletOn(memoryStore(), await copied(s9, await s9.keys())), honest = await said(c.restoreEarlier(PW));
+    check(`(9) honest: the store answering, the same copy brings the wallet back (${honest})`, honest === "done" && (await c.status()).hasVault === true);
+  }
+  // (12)
   {
     const s9 = forced(), { w: up, main, sent } = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(walletOn(memoryStore(), s9)) });
     const { digest } = await up.upgradeWords(); await up.checkWords(digest, await up.showWords(PW, digest));
@@ -178,17 +241,17 @@ try {
     up.searches.stop(); await up.searches.settled();
     const back = walletOn(memoryStore(), s9), q = await back.restoreEarlier(PW), listed = listedOf(back);
     globalThis.fetch = async () => new Response("{}", { status: 404 });
-    check(`(9) setup: three records sent (${sent().length})`, sent().length === 3);
-    check(`(9) brought back seconds after "upgrade sent": the two upgraded imported accounts are not named as lost (${q.brought.lost.join(", ")})`, [poor, away].every((a) => q.brought.lost.includes(a)) && !q.brought.lost.includes(bought) && !q.brought.lost.includes(shop) && q.brought.lost.length === 2);
-    check(`(9) ... they are listed, with a new key only (${listed.length} listed)`, [bought, shop].every((a) => listed.includes(a) && back.accounts().find((x) => x.addr.toLowerCase() === a)?.holds.old === null));
-    check("(9) honest: the old words' account comes back with its old key", listed.includes(main) && (await back.exportKey(PW, main)) === deriveAccount(PHRASE, 0).privkey);
+    check(`(12) setup: three records sent (${sent().length})`, sent().length === 3);
+    check(`(12) brought back seconds after "upgrade sent": the two upgraded imported accounts are not named as lost (${q.brought.lost.join(", ")})`, [poor, away].every((a) => q.brought.lost.includes(a)) && !q.brought.lost.includes(bought) && !q.brought.lost.includes(shop) && q.brought.lost.length === 2);
+    check(`(12) ... they are listed, with a new key only (${listed.length} listed)`, [bought, shop].every((a) => listed.includes(a) && back.accounts().find((x) => x.addr.toLowerCase() === a)?.holds.old === null));
+    check("(12) honest: the old words' account comes back with its old key", listed.includes(main) && (await back.exportKey(PW, main)) === deriveAccount(PHRASE, 0).privkey);
     // That note is no condition of the record: a second document that cannot be written then does not stop it.
     const s9b = forced(), b9 = await world(PHRASE, { pw: PW, lock: false, wallet: useMadeKeys(walletOn(memoryStore(), s9b)) });
     const d9 = (await b9.w.upgradeWords()).digest; await b9.w.checkWords(d9, await b9.w.showWords(PW, d9));
     s9b.set = async () => { throw new Error("QuotaExceededError"); };
     const one = await b9.w.upgradeAccount(bought, await clickOf(b9.w, d9, [bought]));
     globalThis.fetch = async () => new Response("{}", { status: 404 });
-    check(`(9) honest: with the forced copy refusing that write, the record is sent all the same (${one.ok ? "sent" : one.code}; ${b9.sent().length})`, one.ok === true && b9.sent().length === 1);
+    check(`(12) honest: with the forced copy refusing that write, the record is sent all the same (${one.ok ? "sent" : one.code}; ${b9.sent().length})`, one.ok === true && b9.sent().length === 1);
   }
   // (4)
   check("(4) honest: with a wallet on the profile, no earlier wallet is seen", (await lost.earlierWallet()) === false && (await first.earlierWallet()) === false);

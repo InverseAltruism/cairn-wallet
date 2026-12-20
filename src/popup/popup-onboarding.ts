@@ -4,7 +4,7 @@ import type { SearchState } from "../core/restore.js";
 import { furtherLine, goesFurther } from "./popup-accounts.js";
 import { call } from "./popup-bridge.js";
 import { short } from "./clearsign.js";
-import { $, copyText, msg, show, val } from "./popup-dom.js";
+import { $, copyText, msg, oneAtATime, show, val } from "./popup-dom.js";
 import { enterFieldHtml, enterSaid, wireEnterField } from "./enterfield.js";
 import { render } from "./popup-render.js";
 import { seedGridHtml } from "./seedgrid.js";
@@ -33,7 +33,9 @@ function showBackup(mnemonic: string, privkey: string) {
   ($("btn-backup-done") as HTMLButtonElement).disabled = true;
   show("backup");
 }
-$("btn-create").addEventListener("click", async () => { try { const pw = val("setup-pw"); if (!pw) return msg("Enter a password.", "err"); const r = await call("create", pw); ($("setup-pw") as HTMLInputElement).value = ""; const h0 = document.getElementById("setup-pw-hint"); if (h0) h0.textContent = ""; showBackup(r.mnemonic, r.privkey); } catch (e: any) { msg(e.message, "err"); } });
+// The first run's buttons send one call at a time: a second press while one runs would be refused over the first's answer.
+const firstRun = oneAtATime(["btn-create", "btn-restore", "btn-import", "btn-import-anyway", "btn-earlier"]); // MUTATE_PRESS_TWICE
+$("btn-create").addEventListener("click", firstRun(async () => { try { const pw = val("setup-pw"); if (!pw) return msg("Enter a password.", "err"); const r = await call("create", pw); ($("setup-pw") as HTMLInputElement).value = ""; const h0 = document.getElementById("setup-pw-hint"); if (h0) h0.textContent = ""; showBackup(r.mnemonic, r.privkey); } catch (e: any) { msg(e.message, "err"); } }));
 // CUST-1-1 nudge: a no-dependency password-strength HINT on the new-wallet field. NON-blocking (the keystore
 // still enforces the 8-char minimum); it just steers users toward a long passphrase, which is the real defense
 // against an offline brute of an exfiltrated at-rest vault. Length-dominant with a small variety bonus; no dep.
@@ -49,7 +51,7 @@ $("setup-pw").addEventListener("input", () => {
   const v = ($("setup-pw") as HTMLInputElement).value; const h = document.getElementById("setup-pw-hint");
   if (h) h.textContent = v ? `Password strength: ${pwStrength(v)}` : "";
 });
-$("btn-restore").addEventListener("click", async () => {
+$("btn-restore").addEventListener("click", firstRun(async () => {
   try {
     const ph = val("restore-phrase").trim(), pw = val("restore-pw");
     if (!ph) return msg("Enter your recovery phrase.", "err");
@@ -59,7 +61,7 @@ $("btn-restore").addEventListener("click", async () => {
     msg(line("RESTORED"), "ok");
     await showFound(line("FIND_TITLE"), [], "own");
   } catch (e: any) { msg(e.message, "err"); }
-});
+}));
 $("btn-copy-seed").addEventListener("click", () => copyText("btn-copy-seed", backupPhrase));
 $("btn-copy-priv").addEventListener("click", () => copyText("btn-copy-priv", backupPriv));
 ($("ack-backup") as HTMLInputElement).addEventListener("change", (e) => { ($("btn-backup-done") as HTMLButtonElement).disabled = !(e.target as HTMLInputElement).checked; });
@@ -107,7 +109,7 @@ async function importKey(anyway: boolean): Promise<void> {
 }
 input("import-key").addEventListener("input", () => { input("import-addr").value = ""; }); // MUTATE_KEY_EDIT_KEEPS_ADDR
 for (const [id, anyway] of [["btn-import", false], ["btn-import-anyway", true]] as const)
-  $(id).addEventListener("click", () => importKey(anyway).catch((e: any) => msg(e.message, "err")));
+  $(id).addEventListener("click", firstRun(() => importKey(anyway).catch((e: any) => msg(e.message, "err"))));
 // The password leaves the field once it was sent, whatever the answer: a lock only hides the view.
 $("btn-unlock").addEventListener("click", async () => {
   const pw = val("unlock-pw");
@@ -124,7 +126,7 @@ async function paintEarlier(): Promise<void> {
 }
 void paintEarlier().catch((e: unknown) => console.warn("[popup] whether an earlier wallet is here was not read:", e));
 const listOf = (addrs: readonly string[]): string => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(addrs.map(short));
-$("btn-earlier").addEventListener("click", async () => {
+$("btn-earlier").addEventListener("click", firstRun(async () => {
   try {
     const pw = val("earlier-pw");
     if (!pw) return msg("Enter a password.", "err");
@@ -132,10 +134,13 @@ $("btn-earlier").addEventListener("click", async () => {
     input("earlier-pw").value = ""; earlierThere = false;
     // The account the bring-back made is not one that came back.
     const n = ((await call("status")).accounts ?? []).filter((a: { addr: string }) => a.addr.toLowerCase() !== made?.toLowerCase()).length, lost: string[] = brought.lost; // MUTATE_BACK_COUNTS_MADE
-    const back = [line(brought.words !== null ? "EARLIER_WORDS" : "EARLIER_NEW_WORDS"), ...(n === 0 ? [] : [n === 1 ? line("BACK_ONE") : line("BACK_MANY", { n })])];
-    // A copy that knew no words at all: a wallet with a private key alone, or one carried over from 0.3.7 that a change
-    // wrote before any upgrade noted its words; the copy does not say which.
-    if (brought.phrases === 0) back.push(line("EARLIER_NO_WORDS")); // MUTATE_NO_WORDS_SILENT
+    const back = [line(brought.words !== null && brought.ownWords ? "EARLIER_WORDS" : "EARLIER_NEW_WORDS"), ...(n === 0 ? [] : [n === 1 ? line("BACK_ONE") : line("BACK_MANY", { n })])];
+    // A copy that knew none of the earlier wallet's own words: a wallet with a private key alone, or one carried over
+    // from 0.3.7 that a change wrote before any upgrade noted its words, or whose upgrade's words were never entered
+    // back; the copy does not say which.
+    if (!brought.ownWords) back.push(line("EARLIER_NO_WORDS")); // MUTATE_NO_WORDS_SILENT
+    // Copies of more than one wallet under one password: which words are the wallet's now is not what the user may expect.
+    if (brought.sets > 1) back.push(line("EARLIER_SETS", { n: brought.sets })); // MUTATE_SETS_SILENT
     // The copy names the accounts it cannot bring back that an upgrade recorded where each came from; a key imported
     // before the copy knew of words, or after the upgrade, it does not name: the general sentence stands beside the names.
     if (lost.length) back.push(line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }));
@@ -143,16 +148,16 @@ $("btn-earlier").addEventListener("click", async () => {
     msg(line("RESTORED"), "ok");
     await showFound(line("EARLIER_TITLE"), back, brought.words !== null ? "own" : "unfinished");
   } catch (e: any) { msg(e.message, "err"); }
-});
+}));
 
 // The page after a restore: the setup's other parts give way to it until [Continue]. A search that runs is followed (a
 // restore that started its own as it is); else one starts: `own`, for the wallet's words; `unfinished`, for the first
 // words whose search is not finished, and none when there are none. Once one ends, the page goes on with every other set
 // of words whose search is not finished, and says what they found together.
 let polling: ReturnType<typeof setTimeout> | undefined, shown: string | null = null, reached = 0;
-/** What this page's searches found together, the words it has searched, and why the first that could not check
- *  everything stopped. */
-const page = { found: new Set<string>(), searched: new Set<string>(), why: null as SearchState["why"] };
+/** What this page's searches found together, the words it has searched, why the first that could not check everything
+ *  stopped, the sets whose search failed, and those [Try again] has still to search. */
+const page = { found: new Set<string>(), searched: new Set<string>(), why: null as SearchState["why"], failed: [] as string[], again: [] as string[] };
 /** The setup's parts, or the page after a restore; the mark stays over both. */
 function setupParts(on: boolean): void {
   for (const c of $("view-setup").children) if (c instanceof HTMLElement) c.hidden = c.id === "found" ? on : !on || (c.id === "earlier" && !earlierThere);
@@ -162,7 +167,7 @@ async function showFound(title: string, back: readonly string[], words: "own" | 
   text("found-title", title);
   $("found-back").replaceChildren(...back.map((t) => Object.assign(document.createElement("p"), { textContent: t })));
   $("found-again").replaceChildren(); $("found-unfinished").hidden = true; $("found-enter").hidden = true; $("btn-found-further").hidden = true;
-  Object.assign(page, { found: new Set<string>(), searched: new Set<string>(), why: null });
+  Object.assign(page, { found: new Set<string>(), searched: new Set<string>(), why: null, failed: [], again: [] });
   const st = await call("searchState"), digest: string | undefined = words === "own" ? undefined : st.unfinished[0];
   const search = st.now !== null || words === "own" || digest !== undefined; // MUTATE_NO_UNFINISHED
   for (const id of ["found-line", "found-not-from", "btn-found-enter"]) $(id).hidden = !search;
@@ -191,7 +196,8 @@ async function follow(): Promise<void> {
   for (const a of s.found) page.found.add(a);
   if (!s.running) {
     page.why ??= s.why;
-    const next = unfinished.find((d) => !page.searched.has(d));
+    if (s.why !== null && !page.failed.includes(s.digest)) page.failed.push(s.digest);
+    const next = [...page.again, ...unfinished].find((d) => !page.searched.has(d));
     if (next !== undefined && !$("found").hidden) { page.searched.add(next); await call("findAccounts", next); return follow(); } // MUTATE_PAGE_ONE_SET
   }
   text("found-line", searchLine(s));
@@ -202,7 +208,14 @@ async function follow(): Promise<void> {
   if (s.running && !$("found").hidden) polling = setTimeout(() => void follow().catch((e: unknown) => text("found-line", String((e as Error)?.message ?? e))), 1_000);
 }
 $("btn-found-again").addEventListener("click", async () => {
-  try { $("found-unfinished").hidden = true; Object.assign(page, { searched: new Set<string>(), why: null }); await call("findAccounts", shown); await follow(); } catch (e: any) { msg(e.message, "err"); }
+  // Every set whose search failed on this page goes again, the first now and the others as each one ends; the wallet's own
+  // words carry no unfinished mark, so they would not come back by that list.
+  try {
+    $("found-unfinished").hidden = true;
+    const again = page.failed.length ? page.failed : shown === null ? [] : [shown]; // MUTATE_AGAIN_LAST_ONLY
+    Object.assign(page, { searched: new Set<string>(), why: null, failed: [], again: again.slice(1) });
+    await call("findAccounts", again[0] ?? shown); await follow();
+  } catch (e: any) { msg(e.message, "err"); }
 });
 $("btn-found-further").addEventListener("click", async () => {
   try { $("btn-found-further").hidden = true; await call("findAccounts", shown, reached); await follow(); } catch (e: any) { msg(e.message, "err"); }

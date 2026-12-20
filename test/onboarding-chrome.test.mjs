@@ -18,13 +18,16 @@
 //       words get the wallet "Create" makes, no old-key account of them is listed, and the page searches the typed
 //       words too before [Continue]. A wallet of 0.3.7 carried over and not upgraded, whose copy a change wrote: new
 //       words, its own account not back, and the page says the copy held no recovery phrase and that the phrase restores
-//       those accounts (SKIP without the v0.3.7 tag); honest: a copy that holds words has no such line. Honest: a profile
+//       those accounts (SKIP without the v0.3.7 tag), also where the copy was written by the upgrade's words step and
+//       holds only those unconfirmed words; honest: a copy that holds words has no such line. ([Try again] after the
+//       wallet's own words' search failed: earlier-again-chrome.test.mjs.) Honest: a profile
 //       with no such copy shows no line.
 //   (6) after "Create": the sentence on a post-quantum key from the start, the key's own note and its new private key
 //       (96 characters, @, the address), the tick box for the words, and who asks
 //       for words; [Continue] takes the words and the key off the page. (4) also: an imported key leaves its fields.
 //   (7) the lock: a refused unlock and an honest one each leave the password field empty; the honest one unlocks.
-// Mutations (each red): MUTATE_NO_WORDS_SILENT (no line for a copy that held no words) -> 5; MUTATE_BACK_COUNTS_MADE (the account the bring-back made counted as back) -> 5; MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
+// Mutations (each red): MUTATE_NO_WORDS_SILENT (no line for a copy that held no words) -> 5; keycopies.ts
+// MUTATE_OWN_BY_COUNT (`ownWords` as any set of words known) -> 5; MUTATE_BACK_COUNTS_MADE (the account the bring-back made counted as back) -> 5; MUTATE_NO_SEARCH (the page starts no search) -> 1; the worker's table routing findAccounts to
 // searchState -> 1; MUTATE_NONE_UNFINISHED (an unfinished search that found nothing says none was used) -> 2;
 // MUTATE_IMPORT_ASK (an answer with no account taken as made) -> 3; MUTATE_NO_UNFINISHED (no search without confirmed
 // words) -> 5; vault.ts MUTATE_EARLIER_SEARCHED -> 5; MUTATE_EARLIER_NEW_OLD -> 5; MUTATE_PAGE_ONE_SET (the page searches one set only) -> 5; MUTATE_CANNOT_WITH_NAMES (the general sentence only without names) -> 5; strictstore.ts MUTATE_NO_KEYS (keys answering none) -> 5; MUTATE_BACKUP_KEPT (resetBackupView leaves the
@@ -218,6 +221,22 @@ try {
       const back = await textOf(page, "found-back"), listed = (await via("status")).accounts.map((a) => a.addr.toLowerCase());
       check(`(5) a wallet of 0.3.7, not upgraded, its copy written by a change: new words, its own account not back (${!listed.includes(made.addr.toLowerCase())}), and the page says the copy held no recovery phrase and that the phrase restores them`,
         !listed.includes(made.addr.toLowerCase()) && back.includes(onboardLine("EARLIER_NEW_WORDS")) && back.includes(onboardLine("EARLIER_NO_WORDS")));
+      await ctx.close();
+    }
+    // the same carried over from 12 typed words, its copy written by the upgrade's words step (24 words never entered
+    // back): the copy holds none of the earlier wallet's own words
+    if (old) {
+      const s037 = old.memoryStore(), made = await new old.Wallet(s037, null).restore(P12, OLD_PW), local = memoryStore();
+      for (const k of ["vault", "wallets", "active"]) { const v = await s037.get(k); if (v != null) await local.set(k, v); }
+      const strict = strictStore(fakeIdbFactory()), first = new Wallet(local); first.vault.copies = new KeyCopies(strict, first.vault.store);
+      await first.unlock(OLD_PW); await first.upgradeWords();
+      const { page, ctx } = await fresh({ used: new Set([num(0)]) }, strict);
+      await page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+      await page.fill("#earlier-pw", OLD_PW); await page.click("#btn-earlier");
+      await page.waitForSelector("#found:not([hidden])", { timeout: 20_000 });
+      const back = await textOf(page, "found-back"), listed = (await via("status")).accounts.map((a) => a.addr.toLowerCase());
+      check(`(5) a wallet of 0.3.7 whose copy the upgrade's words step wrote: its own account not back (${!listed.includes(made.addr.toLowerCase())}); the page does not say its words are back, and says the copy held none of them and that its phrase restores them ("${back.slice(0, 60)}...")`,
+        !listed.includes(made.addr.toLowerCase()) && !back.includes(onboardLine("EARLIER_WORDS")) && back.includes(onboardLine("EARLIER_NEW_WORDS")) && back.includes(onboardLine("EARLIER_NO_WORDS")));
       await ctx.close();
     }
   }
