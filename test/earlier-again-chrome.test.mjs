@@ -2,8 +2,10 @@
 // popup-onboarding.ts follow): a wallet made by Create, its words confirmed, 12 other words entered; brought back while no
 // server answers about the addresses of its own words, so their search fails and the 12 words' ends complete after it.
 // The page says it could not check everything; once the servers answer, [Try again] searches the wallet's own words
-// again, and only then does the page read complete.
-// Mutation (red): popup-onboarding.ts MUTATE_AGAIN_LAST_ONLY ([Try again] repeats the set searched last) -> 1.
+// again, and only then does the page read complete. (2) Copies of two wallets made by Create under one password: the page
+// says the wallet now uses one of the sets, which Recovery phrase shows; honest: one wallet's copy, no such line.
+// Mutations (red): popup-onboarding.ts MUTATE_AGAIN_LAST_ONLY ([Try again] repeats the set searched last) -> 1;
+// MUTATE_SETS_SILENT (no line for more than one set) -> 2.
 // Needs playwright-core (PLAYWRIGHT_CORE) and a Chromium (PLAYWRIGHT_CHROMIUM); prints SKIP without them.
 import { checker } from "./helpers/check.mjs";
 import { launchOrSkip } from "./helpers/walletpage.mjs";
@@ -16,6 +18,7 @@ import { Wallet } from "../src/core/wallet.ts";
 import { deriveAccount, seedOf } from "../src/core/account.ts";
 import { newAccountOf } from "../src/core/newkeys.ts";
 import { digestOf } from "../src/core/walletkeys.ts";
+import { onboardLine } from "../src/popup/sentences.ts";
 
 const browser = await launchOrSkip();
 if (!browser) process.exit(0);
@@ -47,6 +50,21 @@ try {
   check(`(1) [Try again] after the wallet's own words' search failed and another set's ended: theirs is searched again (${again.map((x) => (x === d ? "own" : "other")).join(", ")}), and the page reads complete only then (${failed}, ${!(await visible(t.page, "found-unfinished"))})`,
     failed && again.includes(d) && !(await visible(t.page, "found-unfinished")) && (await t.via("searchState")).unfinished.length === 0);
   await t.ctx.close();
+  // (2) two wallets made by Create under one password (the earlier one not brought back before the second was made):
+  // the page says the wallet now uses one of the sets, which Recovery phrase shows. Honest: one wallet, no such line.
+  for (const wallets of [2, 1]) {
+    const st2 = strictStore(fakeIdbFactory());
+    for (let i = 0; i < wallets; i++) { const w = new Wallet(memoryStore()); w.vault.copies = new KeyCopies(st2, w.vault.store); await w.create(PW); }
+    net.reset();
+    const u = await opened(browser, { TIP, K, H, strict: st2 });
+    await u.page.waitForSelector("#earlier:not([hidden])", { timeout: 5_000 }).catch(() => undefined);
+    await u.page.fill("#earlier-pw", PW); await u.page.click("#btn-earlier");
+    await u.page.waitForSelector("#found:not([hidden])", { timeout: 30_000 });
+    const back = await u.page.evaluate(() => document.getElementById("found-back")?.textContent ?? ""), says = back.includes(onboardLine("EARLIER_SETS", { n: 2 }));
+    check(wallets === 2 ? `(2) two wallets' copies under one password: the page says which words the wallet uses now (${says})` : `(2) honest: one wallet's copy: no such line (${!/sets of its own words/.test(back)})`,
+      wallets === 2 ? says : !/sets of its own words/.test(back));
+    await u.ctx.close();
+  }
 } catch (e) { check(`the case ran to its end (${String(e?.message ?? e).split("\n")[0]})`, false); }
 finally { await browser.close(); }
 done("earlier-again-chrome");

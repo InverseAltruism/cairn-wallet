@@ -139,6 +139,8 @@ $("btn-earlier").addEventListener("click", firstRun(async () => {
     // from 0.3.7 that a change wrote before any upgrade noted its words, or whose upgrade's words were never entered
     // back; the copy does not say which.
     if (!brought.ownWords) back.push(line("EARLIER_NO_WORDS")); // MUTATE_NO_WORDS_SILENT
+    // Copies of more than one wallet under one password: which words are the wallet's now is not what the user may expect.
+    if (brought.sets > 1) back.push(line("EARLIER_SETS", { n: brought.sets })); // MUTATE_SETS_SILENT
     // The copy names the accounts it cannot bring back that an upgrade recorded where each came from; a key imported
     // before the copy knew of words, or after the upgrade, it does not name: the general sentence stands beside the names.
     if (lost.length) back.push(line(lost.length === 1 ? "LOST_ONE" : "LOST_MANY", { list: listOf(lost) }));
