@@ -227,9 +227,14 @@ nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet
   place), re-exported by `drivers.mjs`, whose helpers they import.
 - The rows are data (`scripts/walk/rows.mjs`): every cell of section 4's table (a cell walked in parts, as a payment's
   send, all coins, merge and to a name, is a row per part), section 7 part 4, the rows added since (W1 to W5) and the
-  handbook's interruptions. Each row has its source line and either a driver (`scripts/walk/drivers.mjs`) or what it
-  waits for (a slice: K2, N, F, S1, 8, 9; the walk's next round, 10.2; the power-cut machine, VM; mainnet; a test; or
-  track S's network) with the reason. Rows that need others (`needs`) run after them; removals run last.
+  handbook's interruptions. Each row has its source line and either a driver (a function of `scripts/walk/drivers.mjs`
+  or of a `drivers-<part>.mjs` beside it, such as `drivers-pay.mjs`; `driverset.mjs` reads them as one map and refuses
+  a name two files define) or what it waits for (a slice: K2, N, F, S1, 8, 9; the walk's next round, 10.2; the
+  power-cut machine, VM; mainnet; a test; or track S's network) with the reason. Rows that need others (`needs`) run after them; removals run last.
+- P4.minfee and W2 need a run whose network asks more than the wallet's 0.01 CSD: the network's configuration with
+  `node.minFee` raised on every node (the harness starts each node with its `--min-fee`; no switch changes it during a
+  run). In another run they fail at that check. A run's `dataDir` lies inside the configuration's `root`, which holds
+  the archive, so runs of one archive differ by `dataDir` and `ports` alone.
 - Results (`scripts/walk/report.mjs`): PASS only when a driver returned after at least one check and every check held;
   a throw, a failed check, a driver that checked nothing or one that did not end in time is FAIL. A selected row that
   waits, names no driver function, or whose need did not pass is NOT DRIVEN with the reason; a row `--rows` did not
@@ -248,7 +253,8 @@ nice -n 10 node scripts/walk/walk.mjs --network <path of cairn's scripts/testnet
   copy of `node_modules` included and `out/legacy` (the 0.3.7 leg's tree, W4.T1), and is removed by hand.
 
 Tests without a network: `test/walk-rows.test.mjs` (the registry against its sources: 22 actions and 76 written cells
-of section 4, part 4's 30 rows, the 13 added rows, the 39 interruptions; every driver a function, every wait known),
+of section 4, part 4's 30 rows, the 13 added rows, the 39 interruptions; every driver a function of a driver file, a
+name two driver files define refused, every wait known),
 `test/walk-report.test.mjs` (the verdicts and the report, a secret kept out), `test/walk-stack.test.mjs` (each refusal
 before a row beside its honest case, through `walk.mjs` with a stand-in network CLI), `test/walk-launch.test.mjs` (the
 profile's gate and chunk) and `test/walk-launch-chrome.test.mjs` (a secret field masked in both themes' screenshots

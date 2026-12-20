@@ -53,7 +53,7 @@ export async function runRows({ selection, drivers, ctx, timeoutMs = 3_600_000, 
     const notDriven = (reason) => ({ result: "NOT DRIVEN", reason });
     let v;
     if (u.waits) v = notDriven(`waits: ${u.waits} (${WAITS[u.waits]}): ${u.why}`);
-    else if (typeof drivers[u.driver] !== "function") v = notDriven(`no driver function ${u.driver} in scripts/walk/drivers.mjs`);
+    else if (typeof drivers[u.driver] !== "function") v = notDriven(`no driver function ${u.driver} in scripts/walk/drivers*.mjs`);
     else {
       const missing = (u.needs ?? []).find((n) => done.get(n)?.result !== "PASS");
       if (missing) v = notDriven(`what it needs did not pass: ${missing} is ${done.get(missing)?.result ?? "not run"}${done.get(missing)?.reason ? ` (${done.get(missing).reason})` : ""}`);

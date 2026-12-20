@@ -23,7 +23,7 @@ export const lc = (a) => String(a).toLowerCase();
 export const plain = (a) => lc(a).replace(/^0x/, "");
 export const sameAddr = (a, b) => plain(a) === plain(b);
 // The sent line: what was sent, then "Transaction <12 hex>… is waiting for inclusion in a block." (popup-sendflow.ts).
-const SENT = /Transaction ([0-9a-f]{12})… is waiting for inclusion in a block\./;
+export const SENT = /Transaction ([0-9a-f]{12})… is waiting for inclusion in a block\./;
 export const password = () => randomBytes(18).toString("base64url");
 
 // ---- the screens a row reaches, as a user reaches them ----
@@ -47,7 +47,7 @@ export async function popupOn(s, name, addr) {
 }
 /** The status's accounts: each address as the wallet writes it (selectors use it so) and its label. */
 export const accountsOf = async (s, page) => (await s.ask(page, "status")).accounts.map((a) => ({ addr: String(a.addr), label: a.label }));
-const labelOf = async (s, page, addr) => (await accountsOf(s, page)).find((a) => sameAddr(a.addr, addr))?.label ?? null;
+export const labelOf = async (s, page, addr) => (await accountsOf(s, page)).find((a) => sameAddr(a.addr, addr))?.label ?? null;
 
 /** A new wallet of its own words in profile `name`: the backup screen's words (24; 0.3.7 made 12) kept as the run's
  *  secret. */
@@ -83,7 +83,7 @@ export async function importUnderAccounts(s, t, page, key, label) {
   return added.addr;
 }
 /** The miner key file `n` (n1, n2) of the network: { privkey, addr }. */
-function minerKey(s, n) {
+export function minerKey(s, n) {
   const k = JSON.parse(readFileSync(s.endpoints.minerKeys[n], "utf8"));
   return { privkey: s.secret(k.privkey), addr: lc(k.addr20) };
 }
@@ -147,7 +147,7 @@ async function confirmedMark(s, name, addr) {
     (m) => m?.mark?.includes(lineOf("STATE_CONFIRMED")) && m.mark.includes(lineOf("PQ")) && m.ring === true, 900_000, 20_000);
 }
 /** The text of an outcome is a sentence of the table that says nothing was sent, or one that says it is on its way. */
-const refusalTexts = () => ["SIGN_KEY", "SIGN_KEY_NO_PHRASE", "SIGN_KEY_STATE", "KEY_OLD", "R1", "R4", "R5"].map((k) => sentenceOf(k).text);
+export const refusalTexts = () => ["SIGN_KEY", "SIGN_KEY_NO_PHRASE", "SIGN_KEY_STATE", "KEY_OLD", "R1", "R4", "R5"].map((k) => sentenceOf(k).text);
 
 // ---- the steps: the walk's profiles ----
 
@@ -336,15 +336,20 @@ export async function revealUp(s, t) {
   await page.click("#btn-reveal-close");
   return { titles: v.titles, shots };
 }
-export async function importOld(s, t) {
-  const p = await s.profile("c"), page = await s.page(p);
+/** A first run of profile `name` that imports `key` (any key form) on the setup screen; the popup on its main view. */
+export async function importOnFirstRun(s, name, key) {
+  const p = await s.profile(name), page = await s.page(p);
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
-  s.world.pw.c = s.secret(password());
+  s.world.pw[name] = s.secret(password());
   await page.click("details:has(#import-key) > summary");
-  await s.typeSecret(page, "#import-key", minerKey(s, "n1").privkey);
-  await s.typeSecret(page, "#import-pw", s.world.pw.c);
+  await s.typeSecret(page, "#import-key", key);
+  await s.typeSecret(page, "#import-pw", s.world.pw[name]);
   await page.click("#btn-import");
   await page.waitForSelector("#view-main:not([hidden])", { timeout: 60_000 });
+  return { p, page };
+}
+export async function importOld(s, t) {
+  const { page } = await importOnFirstRun(s, "c", minerKey(s, "n1").privkey);
   const acc = await accountsOf(s, page);
   t.check("the first-run screen's import opens a wallet on the miner's address", acc.length === 1 && sameAddr(acc[0].addr, s.world.miner), acc);
   const r = await payAndMine(s, t, page, s.world.acct1, SMALL, "Miner, imported on an empty profile, to Account 1");
@@ -595,5 +600,3 @@ export const removeUp = (s, t) => removeAccount(s, t, "a", s.world.second, "Seco
 export const removeAway = (s, t) => removeAccount(s, t, "b", s.world.away, "Away", "REMOVE_KEY_OLD");
 export const removeOld = (s, t) => removeAccount(s, t, "a", s.world.miner, "Miner", "REMOVE_KEY_OLD");
 
-// The drivers of round 2 live in files of their own, each re-exported here so that the registry and the walk find them.
-export * from "./drivers-keys.mjs";
