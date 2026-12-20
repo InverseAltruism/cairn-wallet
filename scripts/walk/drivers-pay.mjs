@@ -49,7 +49,7 @@ async function feeOf(s, tx) {
   return into - tx.outputs.reduce((n, o) => n + Number(o.value), 0);
 }
 /** Signed by one address's new key: the first input in the new form, every later one the single byte 2. */
-const signedNew = (tx) => tx.inputs.every((i, k) => (k === 0 ? i.script_sig.length === 2 + NEW_SIG_HEX && i.script_sig.startsWith("0x01") : i.script_sig === "0x02"));
+export const signedNew = (tx) => tx.inputs.every((i, k) => (k === 0 ? i.script_sig.length === 2 + NEW_SIG_HEX && i.script_sig.startsWith("0x01") : i.script_sig === "0x02"));
 const signedOld = (tx) => tx.inputs.every((i) => i.script_sig.length === 2 + OLD_SIG_HEX && i.script_sig.startsWith("0x40"));
 const coinsOf = async (s, addr) => (await s.node("n1", `/utxos/${lc(addr)}?available=true`))?.utxos ?? [];
 /** The full txid of the Activity row whose txid starts with `prefix`, the rows read before excluded; read again until

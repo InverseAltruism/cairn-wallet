@@ -74,7 +74,7 @@ export const PART4 = Object.freeze([
 ].map(([id, text]) => Object.freeze({ id, text })));
 
 /** The rows added to the walk since the plan (track W's list W1 to W5, W4 and W5 by their parts; W6 from the walk's
- *  round 2). */
+ *  round 2; W7, a wallet born post-quantum, from 0.4.1's Create, by its parts). */
 export const ADDED = Object.freeze([
   ["W1", "from H, a second record signed by the old key of an address whose first record is mined is refused in the pool and in a block"],
   ["W1b", "a second record sent below H and mined void; from H the wallet holding the first record's key reads Confirmed, the one holding the second's reads \"elsewhere\" or the fifth state; the search does not take the void record as a hit"],
@@ -90,6 +90,11 @@ export const ADDED = Object.freeze([
   ["W5.b", "a new key only that the network names no key for: a wallet restored from the 24 words whose record a reorganisation took back"],
   ["W5.c", "a new key only that the network names no key for: the node's own new-key line for its new-form address entered"],
   ["W6", "both machines name the wallet's new key for an address at the txid of another mined transaction: the account is not confirmed and Reveal key keeps its old key; on the record itself it is"],
+  ["W7.a", "a wallet born post-quantum, below H: Create on an empty profile makes a new-form account; a send is refused with the too-early sentence and nothing is broadcast"],
+  ["W7.b", "a wallet born post-quantum, from H: paid by the miner, it sends to an old-key account and to another born account, both mined, the fee paid the fee shown, the node's key answer for its address before and after the spend"],
+  ["W7.c", "a wallet born post-quantum restored from its 24 words on an empty profile: the account is found and sends"],
+  ["W7.d", "\"New account\" in a wallet born post-quantum: a second new-form account that receives and sends"],
+  ["W7.e", "a wallet born post-quantum receives a payment from an upgraded account"],
 ].map(([id, text]) => Object.freeze({ id, text })));
 
 /** The upgrade handbook's interruptions: the table "What can interrupt it" (I.01 to I.28), the situations added after
@@ -202,6 +207,11 @@ const DRIVEN = Object.freeze({
   "P4.reorg.unnamed": { driver: "reorgUnnamed", needs: ["profileA"] },
   "W6": { driver: "forgedTxid", needs: ["S4.payment.send.old"] },
   "I.C4": { driver: "oldKeyKept", needs: ["W6"] },
+  // A wallet born post-quantum (drivers-born.mjs): Create's wallet in profile bn, paid by profile A's miner.
+  "W7.b": { driver: "bornSends", needs: ["profileA"] },
+  "W7.c": { driver: "bornRestored", needs: ["W7.b"] },
+  "W7.d": { driver: "bornNewAccount", needs: ["W7.b"] },
+  "W7.e": { driver: "bornReceives", needs: ["W7.b", "S4.upgrade.old"] },
   // Removals run after every other row of the run, since they take accounts the others use.
   "S4.remove.up": { driver: "removeUp", needs: ["S4.upgrade.old", "profileB"], last: true },
   "S4.remove.away": { driver: "removeAway", needs: ["profileB"], last: true },
@@ -250,7 +260,7 @@ const DRIVEN = Object.freeze({
 
 /** The steps a row may need that are not rows: the walk's profiles, set up through the screens. */
 export const STEPS = Object.freeze({
-  profileA: { driver: "setupProfileA", needs: [], what: "profile A: a new wallet of its own words, three more accounts of them, the miners' two keys imported under Accounts" },
+  profileA: { driver: "setupProfileA", needs: [], what: "profile A: a wallet of 12 words restored (as 0.3.7 made them), three more accounts of their old keys, the miners' two keys imported under Accounts" },
   profileB: { driver: "setupProfileB", needs: ["S4.upgrade.old"], what: "profile B: a new wallet with the second miner's key imported, after profile A upgraded that address" },
   keysRestored: { driver: "setupKeysRestored", needs: ["S4.upgrade.old", "S4.newaccount.old"], what: "profile kr: profile A's words restored with Cairn's servers, every account they open found and nothing else" },
   payAccounts: { driver: "setupPayAccounts", needs: ["profileA"], what: "profile A: Account 5 and Account 6 of its words, never upgraded, Account 5 paid twice" },
@@ -280,7 +290,9 @@ const P4_WAITS = Object.freeze({
 });
 const W_WAITS = Object.freeze({
   W1: WHY.noScreen, W1b: WHY.noScreen, W2: P4_WAITS["P4.minfee"], W3: WHY.names, "W4.T1": WHY.legacy, "W4.T2": WHY.legacy, "W4.T3": WHY.mainnet,
-  "W4.T4": WHY.mainnet, "W4.T5": P4_WAITS["P4.list2500"], "W4.T6": WHY.test, "W5.b": ["10.2", "a record taken back for good needs the losing side of a reorganisation to hold it alone; the wallet sends it to both machines and the switches cannot choose the side that wins (P4.reorg.upgrade)"],
+  "W4.T4": WHY.mainnet, "W4.T5": P4_WAITS["P4.list2500"], "W4.T6": WHY.test,
+  "W5.b": ["10.2", "a record taken back for good needs the losing side of a reorganisation to hold it alone; the wallet sends it to both machines and the switches cannot choose the side that wins (P4.reorg.upgrade)"],
+  "W7.a": ["test", "the walk's network is past H (the walk refuses one below it), and a born account's coins below H need a block below H that pays it; test/born-pq.test.mjs (4) holds the refusal below H on the real worker"],
 });
 const I_WAITS = Object.freeze({
   "I.01": WHY.power, "I.02": WHY.round2, "I.03": WHY.power, "I.04": WHY.power, "I.05": WHY.power, "I.08": P4_WAITS["P4.minfee"],

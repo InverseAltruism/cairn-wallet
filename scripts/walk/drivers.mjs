@@ -7,6 +7,8 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { generateMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english";
 import { ROOT } from "../netprofile.mjs";
 import { entryLine, lineOf, sentenceOf } from "../../src/popup/sentences.ts";
 import { until } from "./session.mjs";
@@ -53,7 +55,9 @@ export const accountsOf = async (s, page) => (await s.ask(page, "status")).accou
 export const labelOf = async (s, page, addr) => (await accountsOf(s, page)).find((a) => sameAddr(a.addr, addr))?.label ?? null;
 
 /** A new wallet of its own words in profile `name`: the backup screen's words (24; 0.3.7 made 12) kept as the run's
- *  secret. */
+ *  secret, and the account's private key line it shows beside them (from 0.4.1 the new key of a wallet born
+ *  post-quantum, `96@address`), kept as a secret too. Its first account has no old key from 0.4.1 on: a row that needs
+ *  one takes `oldWallet`. */
 export async function createWallet(s, t, name, count = 24) {
   const p = await s.profile(name), page = await s.page(p);
   await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
@@ -65,10 +69,39 @@ export async function createWallet(s, t, name, count = 24) {
   t.check(`profile ${name}: the backup screen shows ${count} words`, words.length === count, words.length);
   s.world.words ??= {};
   s.world.words[name] = s.secret(words.join(" "));
+  const backup = await page.evaluate(() => ({ key: document.getElementById("backup-priv")?.textContent?.trim() ?? "", after: document.getElementById("backup-after")?.textContent?.trim() ?? null }));
+  if (backup.key) s.secret(backup.key);
   await page.check("#ack-backup");
   await page.click("#btn-backup-done");
   await page.waitForSelector("#view-main:not([hidden])", { timeout: 60_000 });
-  return { p, page };
+  return { p, page, keyLine: backup.key, after: backup.after };
+}
+/** A first run of profile `name` restored from `words` on the first-run screen, past the search's screen. */
+export async function restoreFirst(s, t, name, words) {
+  s.world.pw ??= {};
+  const p = await s.profile(name), page = await s.page(p);
+  await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
+  s.world.pw[name] = s.secret(password());
+  await page.click("details:has(#restore-phrase) > summary");
+  await s.typeSecret(page, "#restore-phrase", words);
+  await s.typeSecret(page, "#restore-pw", s.world.pw[name]);
+  await page.click("#btn-restore");
+  await page.waitForSelector("#found:not([hidden])", { timeout: 120_000 });
+  await page.click("#btn-found-done");
+  await page.waitForSelector("#view-main:not([hidden])", { timeout: 60_000 });
+  return { p, page, accounts: await accountsOf(s, page) };
+}
+/** A wallet of 12 words no one used, made by a 0.3.7 wallet and opened by this one, as every wallet with an old key was
+ *  made before 0.4.1: the words restored on the first-run screen of profile `name` (from 0.4.1 Create makes 24 and a
+ *  post-quantum account, and a restore of 12 keeps their old keys, vault.ts restore). Its first account holds the old key
+ *  of the words; "New account" adds more of them, and an upgrade of its accounts makes 24 new words. */
+export async function oldWallet(s, t, name) {
+  s.world.words ??= {};
+  s.world.words[name] = s.secret(generateMnemonic(wordlist, 128));
+  const r = await restoreFirst(s, t, name, s.world.words[name]);
+  const st = await s.ask(r.page, "status");
+  t.check(`profile ${name}: 12 words restored, one account, by the old key of the words`, st.accounts.length === 1 && st.accounts[0].holds?.old === "words", st.accounts.map((a) => ({ label: a.label, holds: a.holds })));
+  return r;
 }
 /** Imports `key` under the Accounts sheet with `label`; returns the account's address. The sheet's field for words or a
  *  key (enterfield.ts, `#imp-acct-text`), or 0.3.7's field for a key alone.
@@ -181,14 +214,15 @@ export const refusalTexts = () => ["SIGN_KEY", "SIGN_KEY_NO_PHRASE", "SIGN_KEY_S
 
 export async function setupProfileA(s, t) {
   s.world.pw = {};
-  const { page } = await createWallet(s, t, "a");
+  const { page } = await oldWallet(s, t, "a");
   await reach(page, "btn-accts");
   await page.waitForSelector("#accts-panel:not([hidden])");
   for (let n = 2; n <= 4; n++) {
     await page.click("#btn-add-acct");
     await until(`account ${n} of the words`, () => accountsOf(s, page), (l) => Array.isArray(l) && l.length === n, 30_000, 500);
   }
-  const derived = await accountsOf(s, page);
+  const derived = await accountsOf(s, page), held = (await s.ask(page, "status")).accounts.map((a) => a.holds?.old);
+  t.check("New account in a wallet of 12 words adds accounts of their old keys", held.length === 4 && held.every((h) => h === "words"), held);
   const n1 = minerKey(s, "n1"), n2 = minerKey(s, "n2");
   const miner = await importUnderAccounts(s, t, page, n1.privkey, "Miner");
   // The second miner's address has no coin yet: n2 mines only while the machines are apart.
@@ -261,20 +295,19 @@ export async function upgradeFirstClick(s, t) {
   const ticked = await tickOnly(up, want);
   t.check("Account 1 and Second are ticked, the miner's account is left out", ticked.length === 2 && want.every((a) => ticked.some((x) => sameAddr(x, a))), ticked);
   const listShots = await s.shot(up, "upgrade-1-accounts");
+  // A wallet of 12 words upgrades onto 24 new ones, shown at once and asked back (words.ts ownWordsUpgrade).
   await act(up, "words");
-  await h1Is(up, lineOf("OWN_TITLE"));
-  await act(up, "reveal-own");
-  await s.typeSecret(up, 'form input[type="password"]', w.pw.a);
-  await up.keyboard.press("Enter");
+  await h1Is(up, lineOf("WORDS_TITLE"));
   await up.waitForFunction(() => document.querySelectorAll(".seed-word").length === 24, null, { timeout: 30_000 });
-  const shown = (await up.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" ");
-  t.check("the page shows the wallet's own 24 words against the password", shown === w.words.a, "compared in memory");
+  const shown = s.secret((await up.$$eval(".seed-word", (l) => l.map((x) => x.lastChild.textContent.trim()))).join(" "));
+  t.check("the page shows 24 new words to save, not the wallet's 12", shown.split(" ").length === 24 && shown !== w.words.a, "compared in memory");
+  w.upWords = { ...w.upWords, a: shown };
   const wordShots = await s.shot(up, "upgrade-2-words");
   await act(up, "saved");
   await h1Is(up, lineOf("ENTER_TITLE"));
   const sum = await up.textContent(".u-sum");
   t.check("the copy's step names the exact sum for the two accounts", /^2 accounts, [\d.]+ CSD together, each paid from its own account\. Nothing has been sent yet\.$/.test(sum ?? ""), sum);
-  await s.typeSecret(up, "#u-copy", w.words.a);
+  await s.typeSecret(up, "#u-copy", shown);
   await act(up, "enter");
   await h1Is(up, lineOf("END_MANY", { n: 2 }), 300_000);
   const endShots = await s.shot(up, "upgrade-3-end");
@@ -298,7 +331,9 @@ export async function upgradeFirstClick(s, t) {
   await h1Is(opened, lineOf("OPENS_TITLE"));
   const groups = await opensGroups(opened);
   const names = await Promise.all(want.map((a) => labelOf(s, home, a)));
-  t.check("the page of what opens what names both under the wallet's 24 words, Confirmed", names.every((n) => groups.some((g) => g.title === lineOf("GROUP_OWN", { count: 24 }) && g.rows.some((r) => r.label === n && r.state === lineOf("STATE_CONFIRMED")))), groups);
+  // The 24 words the upgrade made: the wallet's own from then on, or listed as other words of 24 (upgrade-view.ts opens).
+  const of24 = (title) => title === lineOf("GROUP_OWN", { count: 24 }) || title.startsWith(lineOf("GROUP_OTHER", { count: 24, first: "", last: "" }).split(":")[0]);
+  t.check("the page of what opens what names both under the upgrade's 24 words, Confirmed", names.every((n) => groups.some((g) => of24(g.title) && g.rows.some((r) => r.label === n && r.state === lineOf("STATE_CONFIRMED")))), groups);
   const opensShots = await s.shot(opened, "upgrade-4-opens");
   return { card, records, depth, marks, groups, shots: [...cardShots, ...listShots, ...wordShots, ...endShots, ...opensShots] };
 }

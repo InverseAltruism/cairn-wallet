@@ -5,11 +5,13 @@
 // funds moved again from the account. A driver is `(s, t)` as in drivers.mjs, whose helpers these reuse; each row makes
 // the browser profiles it needs (named `up-*`) and funds them from profile A's miner account.
 import { randomBytes } from "node:crypto";
+import { generateMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english";
 import { entryLine, lineOf, sentenceOf } from "../../src/popup/sentences.ts";
 import { until } from "./session.mjs";
 import {
-  AMOUNT, SMALL, SENT, accountsOf, act, constantOf, createWallet, flip, fund, h1Is, importUnderAccounts, labelOf, lc, markOf, minerKey, namedOnBoth, opensGroups,
-  password, payAndMine, plain, popupOn, reach, reveal, sameAddr, tickOnly, toDepth, upgradeDepth, upgradePage, upgradeRows, confirmedMark,
+  AMOUNT, SMALL, SENT, accountsOf, act, constantOf, createWallet, flip, fund, h1Is, importUnderAccounts, labelOf, lc, markOf, minerKey, namedOnBoth, oldWallet, opensGroups,
+  password, payAndMine, plain, popupOn, reach, restoreFirst, reveal, sameAddr, tickOnly, toDepth, upgradeDepth, upgradePage, upgradeRows, confirmedMark,
 } from "./drivers.mjs";
 
 const MACHINES = ["primary", "clarvis"];
@@ -53,20 +55,6 @@ async function importFirst(s, t, name, key) {
   t.check(`profile ${name}: the first-run screen's import opens a wallet of one account`, accounts.length === 1, accounts);
   return { p, page, addr: accounts[0].addr, asked };
 }
-/** A first run of profile `name` restored from `words` on the first-run screen, past the search's screen. */
-async function restoreFirst(s, t, name, words) {
-  const p = await s.profile(name), page = await s.page(p);
-  await page.waitForSelector("#view-setup:not([hidden])", { timeout: 60_000 });
-  s.world.pw[name] = s.secret(password());
-  await page.click("details:has(#restore-phrase) > summary");
-  await s.typeSecret(page, "#restore-phrase", words);
-  await s.typeSecret(page, "#restore-pw", s.world.pw[name]);
-  await page.click("#btn-restore");
-  await page.waitForSelector("#found:not([hidden])", { timeout: 120_000 });
-  await page.click("#btn-found-done");
-  await page.waitForSelector("#view-main:not([hidden])", { timeout: 60_000 });
-  return { p, page, accounts: await accountsOf(s, page) };
-}
 /** Adds accounts of the words until the wallet has `n`; returns them all. */
 async function accountsUpTo(s, page, n) {
   await reach(page, "btn-accts");
@@ -101,13 +89,13 @@ async function activityOf(s, page) {
 
 // ---- the upgrade's page ----
 
-const SURE = () => lineOf("SURE_TITLE"), OWN = () => lineOf("OWN_TITLE"), WORDS = () => lineOf("WORDS_TITLE"), CHOOSE = () => lineOf("CHOOSE_TITLE");
+const SURE = () => lineOf("SURE_TITLE"), OWN = () => lineOf("OWN_TITLE"), WORDS = () => lineOf("WORDS_TITLE");
 /** Which of the steps `titles` the page shows now, once it shows one. */
 const stepOf = (up, titles) => up.waitForFunction((l) => { const h = document.querySelector("#u h1")?.textContent ?? ""; return l.find((x) => h.includes(x)) ?? null; }, titles, { timeout: 120_000 }).then((h) => h.jsonValue());
 /** The upgrade's page of profile `name` opened from Settings, with exactly `addrs` ticked once the page offers them (all
  *  of them within `ms`, or with `partial` those it offers by then; a row whose payment may still wait is offered and
  *  ticked as a user ticks it), then the words' step: which one the page showed (SURE_TITLE when the words were entered
- *  before, OWN_TITLE the wallet's own, WORDS_TITLE new ones, CHOOSE_TITLE the choice where the words were typed in). */
+ *  before, OWN_TITLE the wallet's own 24 made here, WORDS_TITLE 24 new ones; words.ts ownWordsUpgrade). */
 async function openTicked(s, t, name, addrs, tag, { partial = false, ms = 900_000 } = {}) {
   const { p, page } = await popupOn(s, name, addrs[0]);
   const up = await upgradePage(s, p, page);
@@ -118,19 +106,14 @@ async function openTicked(s, t, name, addrs, tag, { partial = false, ms = 900_00
   const ticked = await tickOnly(up, want);
   t.check(`${tag}: the accounts offered among the chosen are ticked, and no other`, want.length > 0 && ticked.length === want.length, { want, ticked, rows });
   await act(up, "words");
-  const step = await stepOf(up, [SURE(), OWN(), WORDS(), CHOOSE()]);
+  const step = await stepOf(up, [SURE(), OWN(), WORDS()]);
   return { p, page, up, rows, want, step };
 }
-/** From the words' step to the last click: on the choice, `choice` ("mine": the typed-in words; "new-words"), then the
- *  words shown (new ones as made, the wallet's own against the password) and their copy entered, or nothing when they
- *  were entered before. Returns the click that sends. */
-async function toClick(s, o, name, { choice = "mine" } = {}) {
-  const { up } = o;
-  let step = o.step, words = null;
-  if (step === CHOOSE()) {
-    await act(up, choice);
-    step = await stepOf(up, [SURE(), OWN(), WORDS()]);
-  }
+/** From the words' step to the last click: the words shown (new ones as made, the wallet's own against the password) and
+ *  their copy entered, or nothing when they were entered before. Returns the click that sends. */
+async function toClick(s, o, name) {
+  const { up } = o, step = o.step;
+  let words = null;
   if (step === OWN()) {
     await act(up, "reveal-own");
     await s.typeSecret(up, 'form input[type="password"]', s.world.pw[name]);
@@ -244,7 +227,7 @@ export async function upgradeUnnamed(s, t) {
 // ---- the handbook: two accounts in one click, two computers ----
 
 export async function twoInOneClick(s, t) {
-  const w = s.world, { page } = await createWallet(s, t, "up-18");
+  const w = s.world, { page } = await oldWallet(s, t, "up-18");
   await page.close();
   const { page: p2 } = await popupOn(s, "up-18", null);
   const [x, y] = (await accountsUpTo(s, p2, 2)).map((a) => a.addr);
@@ -298,8 +281,12 @@ async function bothPress(s, t, names, addr, tag) {
   return { runs, ends, recs: await recordsOf(s, addr), shots };
 }
 
+/** Two computers on the same 12 words press Upgrade for their first account in the same second. Each upgrade makes 24
+ *  new words of its own (a wallet of 12 never upgrades onto them, words.ts ownWordsUpgrade), so the two records differ
+ *  and spend the account's one coin: one counts. Each end must hold against the pools; then the computer whose record
+ *  was mined says Confirmed and the other that the account was upgraded somewhere else. */
 export async function twoComputersSameWords(s, t) {
-  const { page } = await createWallet(s, t, "up-16a");
+  const { page } = await oldWallet(s, t, "up-16a");
   const addr = (await accountsOf(s, page))[0].addr;
   await page.close();
   const funded = await fund(s, t, addr, AMOUNT, "Miner to up-16a account 1");
@@ -307,17 +294,21 @@ export async function twoComputersSameWords(s, t) {
   t.check("the second computer, restored from the same words, holds the same first account", b.accounts.some((a) => sameAddr(a.addr, addr)), b.accounts);
   await b.page.close();
   const r = await bothPress(s, t, ["up-16a", "up-16b"], addr, "i16");
-  t.check("one record of these words reached the network for the address", r.recs.all.length === 1, r.recs);
+  t.check("one record reached the network for the address (the two computers' records spend its one coin)", r.recs.all.length === 1, r.recs);
   const label = r.runs[0].rows.find((x) => sameAddr(x.addr, addr))?.label ?? "";
-  // What each end said is checked after the account is confirmed on both, so that the row keeps the whole story.
+  // What each end said is checked after the account is confirmed, so that the row keeps the whole story.
   const said = r.ends.map((e, i) => ({ title: e.title, said: saidOf(e, r.runs[i].rows.find((x) => sameAddr(x.addr, addr))?.label ?? label) }));
   const k = await namedOnBoth(s, addr);
   await toDepth(s, k.key.height, upgradeDepth());
-  const marks = { a: await confirmedMark(s, "up-16a", addr), b: await confirmedMark(s, "up-16b", addr) };
   const after = await recordsOf(s, addr);
-  t.check("one record mined, and both computers say Confirmed", after.mined.length === 1 && after.pending.length === 0, { after, marks });
-  for (const [i, x] of said.entries()) t.check(`computer ${i + 1}: its end does not say nothing was upgraded while the account's record of its words is on its way ("${x.title}", "${x.said}")`, saidHolds(x.said, r.recs), r.recs);
-  return { addr, funded, ends: r.ends, records: r.recs, after, marks, shots: r.shots };
+  t.check("one record mined for the address, none waiting", after.mined.length === 1 && after.pending.length === 0, after);
+  const read = async (n) => { const { page: p } = await popupOn(s, n, addr), m = await markOf(p, addr); await p.close(); return m; };
+  const marks = await until("one computer says Confirmed", async () => ({ "up-16a": await read("up-16a"), "up-16b": await read("up-16b") }), (v) => v && !v.error && Object.values(v).some((m) => m.mark?.includes(lineOf("STATE_CONFIRMED"))), 900_000, 20_000);
+  const winner = Object.keys(marks).find((n) => marks[n].mark?.includes(lineOf("STATE_CONFIRMED"))), loser = Object.keys(marks).find((n) => n !== winner);
+  const elsewhere = await lineBecomes(s, loser, addr, "key-elsewhere", "KEY_ELSEWHERE_NOW", 300_000).catch((e) => ({ error: String(e?.message ?? e).split("\n")[0] }));
+  t.check(`the other computer (${loser}) says the account was upgraded somewhere else`, elsewhere?.line === "KEY_ELSEWHERE_NOW", { marks, elsewhere });
+  for (const [i, x] of said.entries()) t.check(`computer ${i + 1}: its end does not say nothing was upgraded while the account's record is on its way ("${x.title}", "${x.said}")`, saidHolds(x.said, r.recs), r.recs);
+  return { addr, funded, ends: r.ends, said, records: r.recs, after, marks, winner, elsewhere, shots: r.shots };
 }
 
 export async function twoComputersOtherWords(s, t) {
@@ -363,7 +354,7 @@ export async function twoComputersOtherWords(s, t) {
 // ---- the handbook: the run interrupted ----
 
 export async function closedInFlight(s, t) {
-  const { page } = await createWallet(s, t, "up-06");
+  const { page } = await oldWallet(s, t, "up-06");
   const addr = (await accountsOf(s, page))[0].addr;
   await page.close();
   const funded = await fund(s, t, addr, AMOUNT, "Miner to up-06 account 1");
@@ -466,7 +457,7 @@ export async function removedUnderWay(s, t) {
 }
 
 export async function removedAfter(s, t) {
-  const { page } = await createWallet(s, t, "up-24");
+  const { page } = await oldWallet(s, t, "up-24");
   await page.close();
   const { page: p2 } = await popupOn(s, "up-24", null);
   const [x] = (await accountsUpTo(s, p2, 2)).map((a) => a.addr);
@@ -531,7 +522,7 @@ async function givenUp(s, t, out, sw) {
  *  key in up-ro, and up-ro-new's Receive line. The rows that read it check their part. */
 async function reorgBack(s, t) {
   if (s.world.upReorg) return s.world.upReorg;
-  const { page } = await createWallet(s, t, "up-ro");
+  const { page } = await oldWallet(s, t, "up-ro");
   const addr = (await accountsOf(s, page))[0].addr;
   await page.close();
   const out = { addr, funded: await fund(s, t, addr, AMOUNT, "Miner to up-ro account 1"), switches: [] };
@@ -599,7 +590,7 @@ export async function reorgUnnamed(s, t) {
 const forgeRule = (addr, commitment, txid, height) => `${lc(addr)}=0x${plain(commitment)}:0x${plain(txid)}:${height}`;
 
 export async function forgedTxid(s, t) {
-  const { page } = await createWallet(s, t, "up-w6");
+  const { page } = await oldWallet(s, t, "up-w6");
   const addr = (await accountsOf(s, page))[0].addr;
   await page.close();
   const funded = await fund(s, t, addr, AMOUNT, "Miner to up-w6 account 1");
@@ -649,20 +640,21 @@ export async function oldKeyKept(s, t) {
 
 // ---- words someone else knows ----
 
+/** A wallet whose 24 words were typed in at a restore upgrades an imported key onto 24 new words, with no question
+ *  (words.ts ownWordsUpgrade: only 24 words made here are the upgrade's own). */
 export async function typedWords(s, t) {
-  const r = await restoreFirst(s, t, "up-tw", s.world.words.a);
+  const typed = s.secret(generateMnemonic(wordlist, 256)), r = await restoreFirst(s, t, "up-tw", typed);
   const key = freshKey(s), funded = await importUnderAccounts(s, t, r.page, key, "Funded");
   await r.page.close();
   const pay = await fund(s, t, funded, AMOUNT, "Miner to Funded");
   const o = await openTicked(s, t, "up-tw", [funded], "typed-in words");
   const shots = await s.shot(o.up, "typedwords-step");
-  t.check(`the page asks whose words, for a wallet whose words were typed in ("${o.step}")`, o.step === CHOOSE(), o.step);
-  const run = await toClick(s, o, "up-tw", { choice: "new-words" });
-  t.check(`asked for new words, the page shows new ones to save ("${run.step}")`, run.step === WORDS(), run.step);
-  t.check("the new words are not the typed-in ones", run.words !== s.world.words.a, "compared in memory");
+  t.check(`the page shows 24 new words to save, with no question first ("${o.step}")`, o.step === WORDS(), o.step);
+  const run = await toClick(s, o, "up-tw");
+  t.check("the new words are not the typed-in ones", run.words !== typed, "compared in memory");
   await run.click();
   const end = await endOf(run.up);
   t.check("the run sent the record", end.sent === 1, end);
   const k = await namedOnBoth(s, funded);
-  return { funded, pay, steps: [o.step, run.step], end, record: k.key, shots };
+  return { funded, pay, steps: [o.step], end, record: k.key, shots };
 }
