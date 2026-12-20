@@ -44,6 +44,8 @@ export const SENTENCES = {
   S5: { text: "A coin merge of {amount} is still confirming. Try again once it is.", tone: "grey", details: "Added to INSUFFICIENT or TOO_MANY_INPUTS while a consolidation is pending." },
   S8: { text: "This amount needs more coins than one payment can use, so nothing was sent. Send less, or merge coins first.", tone: "red", details: "TOO_MANY_INPUTS: more than the 512-input per-transaction limit." },
   S12: { text: "The fee is above what the wallet allows ({cap} here). Nothing was sent.", tone: "red", details: "FEE_CAP: fee above max(1 CSD, 10% of the inputs)." },
+  // A send's amount under the output floor, at Review (popup-send.ts). A draft for the owner.
+  S13: { text: "A payment must be at least {least}. Enter a larger amount.", tone: "red", details: "BAD_OUTPUTS: from the upgrade the network refuses a payment under {least}." },
   A3: { text: "{name} has expired, so nothing was sent. Send to the owner's 0x address, or ask them to renew it.", tone: "red", details: "The SPV check proves the lease lapsed." },
   A4: { text: "{name} may have expired; the wallet could not check. If it has, this address belongs to its last owner.", tone: "amber", details: "Served lapsed flag; the SPV check did not settle the lapse." },
   A9: { text: "Not verified. Check the address yourself.", tone: "amber", details: "The address came from the name service and could not be verified against the chain right now." },

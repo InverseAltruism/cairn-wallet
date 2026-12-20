@@ -590,6 +590,12 @@ function allSkippedText(by: { ghost: number; horizon: number; unrep: number }, s
   ].filter(Boolean);
   return `none of your coins can be checked against the chain: ${parts.join("; ")}. Nothing was signed`;
 }
+/** The least one payment may hold in a spend built now: csd-codec MIN_OUTPUT_VALUE from H, as assembleValueTx refuses
+ *  less (BAD_OUTPUTS); 0 below H, while H is unknown, and when the height is not read (Confirm's own check then decides). */
+export async function paymentFloor(at: Promise<SpendAt | SignRefusal>): Promise<number> {
+  const a = await at;
+  return !("code" in a) && fromH(a) ? MIN_OUTPUT_VALUE : 0;
+}
 // `truncated`: the node listed only its largest coins, so `eligible` counts those and the address holds more.
 export type MaxSend = { ok: true; amount: number; fee: number; inputs: number; eligible: number; skipped: number; capped: boolean; truncated: boolean } | { ok: false; error: string; code: string; reason?: SignRefusal["reason"] };
 // `addr` is the account's address, never a key; `at` the spend's next block and H (spendAtOf), as the send reads them.

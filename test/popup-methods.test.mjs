@@ -45,6 +45,8 @@ const ADDED = {
   newUpgradeWords: ["w.newUpgradeWords()", "use"],
   // F's search: [Look further] from a number, and an account of the words by its address (popup only, not a dApp method).
   addByAddress: ["w.addByAddress(0,1)", "use"],
+  // The send sheet's Review: the least one payment may hold now (K91).
+  paymentFloor: ["w.paymentFloor()", "use"],
 };
 // Entries whose route changed since: the click of a run carries the user's choice of typed-in words (N).
 const CHANGED = { upgradeFees: "w.upgradeFees(0,1,2,3)" };
@@ -72,7 +74,7 @@ function expected(spec, sent) {
 const names = Object.keys(POPUP_METHODS);
 const ROUTES = { ...WORKER_AT_BASE, ...CHANGED, ...Object.fromEntries(Object.entries(ADDED).map(([m, [spec]]) => [m, spec])) };
 const missing = [...Object.keys(ROUTES), ...SHIM_AT_BASE].filter((m) => !names.includes(m)), extra = names.filter((m) => !(m in ROUTES));
-check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods, the shim's ${SHIM_AT_BASE.length} and the ${Object.keys(ADDED).length} added are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 87);
+check(`(1) the worker's ${Object.keys(WORKER_AT_BASE).length} methods, the shim's ${SHIM_AT_BASE.length} and the ${Object.keys(ADDED).length} added are entries of the table (missing: ${missing.join(", ") || "none"}; others: ${extra.join(", ") || "none"})`, missing.length === 0 && extra.length === 0 && names.length === 88);
 {
   const reads = [...POPUP_READS], notEntries = reads.filter((m) => !names.includes(m)), want = [...READS_AT_BASE, ...Object.entries(ADDED).filter(([, [, k]]) => k === "read").map(([m]) => m)].sort();
   check(`(1) each entry is a read or a use: the reads are the base's and the added reads (not entries: ${notEntries.join(", ") || "none"})`, notEntries.length === 0 && JSON.stringify(reads.sort()) === JSON.stringify(want));

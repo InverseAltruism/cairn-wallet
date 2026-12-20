@@ -727,6 +727,9 @@ Beside it:
   from the session caches the first filled. Max answers only when the second succeeds, so the figure (minus the fee,
   under both fee caps) is one the send's selection accepted at that moment; from H a figure under csd-codec
   `MIN_OUTPUT_VALUE`, which the send refuses, is given as 0; after the caches expire a send can take one retry. Popup-only, signs nothing (test/maxsendable.test.mjs sends exactly it and one base unit more).
+- `paymentFloor()` is the send sheet's Review: `MIN_OUTPUT_VALUE` when the next block is at or past H, else 0 (below H,
+  H unknown, the height not read); Review refuses a smaller amount with [S13] before it opens. One height read, beside
+  the review's balance read (test/payment-floor.test.mjs; test/send-approve-activity-chrome.test.mjs (8)).
 - `consolidate()` merges dust: up to 512 smallest coins into one self-output, verified like a send, both fee caps
   apply (popup-only, not in `DAPP_METHODS`; `consolidatePreview()` feeds the settings ▸ coins UI). From a `/utxos`
   list the node cut (`truncated`) its `remaining` counts only listed coins, so the popup shows it as a floor; under

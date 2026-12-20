@@ -107,6 +107,7 @@ middle file fails: the remaining files still run and the exit is non-zero.
 | `selectinputs-parity.ts` | runs the bundled csd-tx `selectInputs` and pins `spendableCoins` to it, under the rules before the fork height and on both sides of it (a block reward needs 100 confirmations from H; a named H with no block height is refused) |
 | `selectinputs-spelling.test.mjs` | a coin served in two txid spellings on the send and consolidate paths |
 | `maxsendable.test.mjs` | Max against the engine |
+| `payment-floor.test.mjs` | the least one payment may hold at Review: the output floor from H, nothing below H, with H unknown or the height not read |
 | `identicon.test.ts` | the popup draws the vendored cairn-ui avatar |
 | `mark-home.test.mjs`, `extension-icons.test.mjs` | the mark's one home |
 | `sign-display-parity.test.mjs` | every request type the approval window paints, against the signed transaction; every decoded `cairnx:v1` record type from a third-party and the first-party origin; the raw card; signing from a site that never connected; a fill with an extra output on both lanes; the name record caution on a transfer or profile write, with the read held open; every name verdict recomputed when the signer shown changes |

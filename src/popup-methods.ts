@@ -72,6 +72,7 @@ export const POPUP_METHODS = {
   restoreEarlier: (c: PopupContext, password: P<"restoreEarlier", 0>) => c.w.restoreEarlier(password),
   consolidatePreview: (c: PopupContext, fee?: P<"consolidatePreview", 0>, forMerge?: unknown) => c.w.consolidatePreview(fee, forMerge === true),
   maxSendable: (c: PopupContext, fee: P<"maxSendable", 0>) => c.w.maxSendable(fee),
+  paymentFloor: (c: PopupContext) => c.w.paymentFloor(),
   rewardsWaiting: (c: PopupContext, utxos: P<"rewardsWaiting", 0>, host: P<"rewardsWaiting", 1>) => c.w.rewardsWaiting(utxos, host),
   pendingMerge: (c: PopupContext, utxos?: P<"pendingMerge", 0>, via?: P<"pendingMerge", 1>, host?: P<"pendingMerge", 2>) => c.w.pendingMerge(utxos, via, host),
   cairnPost: (c: PopupContext, p: P<"cairnPost", 0>) => c.w.cairnPost(p),

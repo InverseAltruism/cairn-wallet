@@ -6,6 +6,10 @@
   send, not mined, it shows "still not included after 10 blocks; check the explorer before sending again", as a payment
   whose send was unclear does. It is a notice: nothing is sent again, and its coins stay spendable. A payment mined in
   that time shows nothing, and its change in the balance's coin list settles it without a further read.
+- From the upgrade, Send refuses at Review an amount under the network's output floor (0.0001 CSD, csd-codec
+  `MIN_OUTPUT_VALUE`), with "A payment must be at least 0.0001 CSD. Enter a larger amount."; it used to pass Review and
+  fail at Confirm with the general line. Below the upgrade, and when the height cannot be read, Review asks nothing of
+  the amount; an amount exactly at the floor reaches Review.
 - The approval window leads with one plain sentence of what the site asks ("Send 1.5 CSD to 0x313131…3131.", "Sign in
   to cairn-substrate.com as Main.", "Renew quay.csd."), built from the fields the wallet signs; the amount, the fee and
   the total follow, then the warnings. The request's kind as the protocol names it, and its ids, hashes, domains and
