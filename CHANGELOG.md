@@ -52,8 +52,8 @@
   is saved, and the bar says what the network said, not that the key opens the account. A browser
   that still holds the new keys of an earlier wallet says so on the setup screen, and that wallet's password brings it
   back, with the accounts it cannot bring back named, and looks again for the accounts of every set of words it held
-  and did not give up, whether or not its own search had finished. Where it held no confirmed words, the new words it
-  makes are a wallet as "Create" makes one, opened on their post-quantum account. The backup after "Create" says what its private key opens,
+  and did not give up, whether or not its own search had finished. New words where it held no confirmed words, and an
+  upgrade's words never entered back, make a wallet as "Create" makes one, and its page looks through every other set of words it held before [Continue]. The backup after "Create" says what its private key opens,
   and its tick box is for the 24 words; the screens that show or take words say who asks for them.
 - An upgrade reads "Confirmed" only when the wallet's own headers show the record itself in its block: the transaction
   under the txid the servers name is the account's key record for the named key, signed by the account. Another

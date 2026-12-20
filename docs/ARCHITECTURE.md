@@ -212,15 +212,17 @@ test/provider-discovery.test.mjs pins the discovery part.
   names, `strictstore.ts` `keys`, IndexedDB's `getAllKeys`; `keycopies.ts` `earlier`), and `restoreEarlier` makes that wallet again with its password: the copy carries its
   own salt and iteration count, so that password opens it (one try for the guard however many copies there are). It
   brings back what the copy holds (`broughtBack`): from its checked words as a restore does, else from the first words
-  made here (a wallet that made its own and was not upgraded), else from new words, the wallet made of them as
-  "Create" makes one (`bornOf`: their new-form address number 0 open, their first account with an old key off the
-  list; test/earlier-copy.test.mjs (3)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
+  made here (a wallet that made its own and was not upgraded), else from new words; unconfirmed words of which the copy
+  holds no new-form account (new words, or an upgrade's words never entered back) get the wallet "Create" makes (`bornOf`:
+  their new-form address number 0, their first account with an old key off the list; test/earlier-copy.test.mjs (3),
+  test/onboarding-chrome.test.mjs (5)); its saved new keys, its accounts with a new key only and those its words upgraded, and the accounts of
   its older words with their old keys. It cannot bring back the old private keys of accounts never upgraded, which only
   the vault held; those the copy names are listed in `lost`. The copy is left as it is. Every other set of words the copy
   holds and did not give up is looked for again, its search marked unfinished, since a finished search meant that the
   vault now gone held its accounts (test/earlier-copy.test.mjs (5)). The setup screen shows the line
   and takes the password (`popup-onboarding.ts`), says what came back and names what did not, and starts the search of
-  the words it brought back, or of the first unfinished words (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
+  the words it brought back, or of the first unfinished words, then of every other set not searched to the end, before
+  [Continue] (test/onboarding-chrome.test.mjs). A copy that cannot be read is not written over and stops
   whatever needs both (new words, the removal of an account with a new key); `AccountVault.keysProblem` says which of
   three it is: `unread` (a restart may help), `newer` (a later release wrote it), `damaged`; the unlocked main screen
   says so in one line (`popup-elsewhere.ts` `paintKeysProblem`, test/keys-unread-chrome.test.mjs). A database that gives no

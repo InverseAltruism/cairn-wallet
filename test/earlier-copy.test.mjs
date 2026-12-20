@@ -13,7 +13,8 @@
 //       again, since their accounts were in the vault that is gone; honest (2): given-up words are not.
 // Mutations (each red): MUTATE_EARLIER_OWN (the vault's own copy counted as earlier) -> 4; MUTATE_LOST (nothing named as
 // lost) -> 2; vault.ts MUTATE_EARLIER_SEARCHED (the copy's search marks kept as they were) -> 5;
-// MUTATE_EARLIER_NEW_OLD (new words made with their old-key first account open, `born` null) -> 3.
+// MUTATE_EARLIER_NEW_OLD (new words made with their old-key first account open, `born` null) -> 3; the same made
+// for confirmed words too (the `mark !== "checked"` term dropped) -> 2.
 // Run: npx tsx test/earlier-copy.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { checker } from "./helpers/check.mjs";
@@ -57,6 +58,7 @@ try {
   check(`(2) the account of its own private key, never upgraded, is named as not brought back (${r.brought.lost})`, r.brought.lost.join() === own && !lost.vault.accts.some((a) => a.addr.toLowerCase() === own));
   check(`(2) the open account is one the list shows (${r.addr})`, listed.includes(r.addr.toLowerCase()) && lost.vault.addr() === r.addr);
   check("(2) the copy is left as it is, and the new wallet's copy stands beside it", JSON.stringify(await strict.get(strictNameOf(salt))) === before && lost.vault.salt !== salt && (await strict.get(strictNameOf(lost.vault.salt))) !== null);
+  check(`(2) honest: confirmed words bring the accounts back as they stood, none added, an earlier one open (${listed.length} listed)`, listed.length === 2 && listed.includes(f12) && listed.includes(COLD) && r.addr.toLowerCase() === f12);
   check("(2) the old words are known with their mark", lost.vault.keys.phrases[digestOf(old12)]?.mark === "old");
   check(`(2) honest: the old words' accounts came back by where each came from, so their finished search is not asked again (${lost.searchState().unfinished.length})`, lost.searchState().unfinished.length === 0);
   // (3)

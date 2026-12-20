@@ -466,7 +466,8 @@ export class AccountVault {
   async earlierCopies(): Promise<number> { return (await this.copies.earlier(this.vaultIdNow)).length; }
   /** Makes the wallet again from the forced copy of an earlier wallet whose vault is gone: the first copy `password` opens,
    *  counted as one password try. From the copy's checked words as a restore makes a wallet, else from the words it made
-   *  itself, else from new words made as "Create" makes a wallet (bornOf); beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
+   *  itself, else from new words; unconfirmed words of which the copy holds no new-form account get the wallet "Create" makes
+   *  (bornOf); beside them what the copy holds (keycopies.ts broughtBack): its words and their marks, its saved new
    *  keys, its accounts with a new key only, those its words upgraded, and the accounts of its older words with their old
    *  keys. The words' first account is left off the list unless the copy names it. The copy itself is left as it is. */
   async restoreEarlier(password: string): Promise<{ addr: string; brought: BroughtBack }> {
@@ -482,8 +483,11 @@ export class AccountVault {
     await this.authGuardRecord(doc !== null);
     if (!doc) throw new Error("bad password");
     const brought = broughtBack(doc), words = brought.words ?? newMnemonic(), d = digestOf(words);
-    // New words are made as "Create" makes them: their new-form address number 0 opens, their first old-key account is off the list.
-    const born = brought.words === null ? this.bornOf(words, true) : null; // MUTATE_EARLIER_NEW_OLD
+    // Words the user never confirmed of which the copy holds no new-form account (new words; an upgrade's never entered
+    // back) make the wallet as "Create" does: their new-form address number 0 is its account, their first old-key account
+    // off the list. Confirmed words were the wallet's, with its accounts as they stood: nothing is added to them.
+    const theirs = Object.values(doc.accounts).some((a) => typeof a.source === "object" && a.source.phrase === d);
+    const born = brought.words === null || (doc.phrases[d]?.mark !== "checked" && !theirs) ? this.bornOf(words, true) : null; // MUTATE_EARLIER_NEW_OLD
     const first = born?.first ?? this.hdAcct(words, 0, "Account 1"), f = first.addr.toLowerCase();
     const phrases = d in doc.phrases ? doc.phrases : { ...doc.phrases, [d]: { words, made: true, at: Date.now(), mark: "unchecked" as const, next: 1 } };
     const own: OwnAcct[] = [first];
@@ -501,7 +505,7 @@ export class AccountVault {
     const search = { ...doc.search, ...Object.fromEntries(Object.entries(doc.phrases).filter(([k, p]) => k !== d && p.mark !== "old").map(([k]) => [k, searchMarked(doc!.search[k], false)])) }; // MUTATE_EARLIER_SEARCHED
     const keys: WalletKeys = {
       ...doc, phrases, accounts: { ...doc.accounts, ...upgraded, ...born?.keys.accounts }, secrets: { ...doc.secrets, ...born?.keys.secrets }, search, open: null,
-      ...(named && !born ? {} : { hidden: { ...doc.hidden, [f]: true } }),
+      ...(named ? {} : { hidden: { ...doc.hidden, [f]: true } }),
     };
     const maxIdx = own.reduce((m, a) => (a.index != null && !a.imported ? Math.max(m, a.index) : m), -1);
     const next = withKeys({ ...none, mnemonic: words, nextIndex: Math.max(phrases[d]!.next, maxIdx + 1), accts: own, open: born?.born.addr ?? first.addr }, keys);
