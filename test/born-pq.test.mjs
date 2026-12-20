@@ -22,6 +22,9 @@
 //       account of its own there. Rolled forward, this release opens the same profile with both new-form accounts back,
 //       0.3.7's account beside them, and the first old account still off the list. Prints SKIP for this case without
 //       the v0.3.7 tag (a shallow clone; CI fetches it).
+//   (7) [Look further] after a restore of 24 words whose old accounts lie past the new-form gap (old numbers 0, 15 and 30,
+//       new-form 0 and 25 used): the first search finds old 0, 15, 30 and new-form 0 and reaches 21, the lower of the two
+//       passes, not 51; [Look further] from 21 finds new-form 25 and lists it.
 // Stand-ins: every request is answered by the stub of the case (503 where nothing is said); the network's key for an
 // address is the worker's `keyBinding`, null (none) in (3) and (4) and "unknown" in (4)'s honest send, which the
 // comparisons with verifyTx do not pass through: verifyTx gets no key record either.
@@ -35,7 +38,7 @@
 // (foundaccounts.ts) -> 5; MUTATE_NEW_FORM_ROW (upgradelist.ts: offered) -> 1; MUTATE_OFFER_NEW_FORM (wallet.ts: the
 // row in Settings for any wallet) -> 1; MUTATE_OWN_ADDRESS (newkeys.ts: no key at its own address) -> 3;
 // MUTATE_MADE_CACHE (restore.ts: a wrong address
-// kept) -> 5.
+// kept) -> 5; the old pass's number taken as where the search reached (restore.ts, `reached = oldNext`) -> 7.
 // Run: npx tsx test/born-pq.test.mjs   (offline)
 import "./helpers/backup-host.mjs";
 import { hexToBytes } from "@noble/hashes/utils";
@@ -86,25 +89,39 @@ const cases = {
   async unread() { return spend(H + 3, "unknown"); },
   restore: () => restoreOf([0, 1, 23]),
   empty: () => restoreOf([]),
+  async further() {
+    const old = [0, 15, 30].map((i) => deriveAccount(W24, i).addr.toLowerCase()), born = [0, 25].map((i) => bornOf(W24, i).addr);
+    const { via, w } = await restored([...old, ...born]), first = (await via("searchState")).now;
+    await via("findAccounts", first.digest, first.reached); await w.searches.settled();
+    const look = (await via("searchState")).now;
+    return { old, born, reached: first.reached, first: first.found, from: look.from, found: look.found, listed: lower((await via("status")).accounts) };
+  },
 };
+
+/** The worker with W24 restored in an empty profile, the addresses `used` used on both servers, its search settled. */
+async function restored(used) {
+  const json = (b, status = 200) => new Response(JSON.stringify(b), { status }), TIP = H + 50;
+  globalThis.fetch = async (url) => {
+    const u = new URL(String(url)), a = u.pathname.split("/").at(-1).toLowerCase();
+    if (u.origin !== A1.origin && u.origin !== A2.origin) return json({}, 503);
+    if (u.pathname === "/explorer/api/proposals") return json({ at: { height: TIP, hash: "0x" + "ab".repeat(32) }, rows: [], next: null });
+    if (u.pathname.startsWith("/explorer/api/address/")) return json({ address: a, chain_stats: { tx_count: used.includes(a) ? 2 : 0 } });
+    if (u.pathname.includes("/key/") && !u.pathname.startsWith("/explorer/")) return json({ ok: true, address: a, tip_height: TIP, key_records_from: K, pq_height: H, key: null, pending: null, records: [], records_total: 0, records_cut: false, records_unreadable: 0 });
+    return json({}, 404);
+  };
+  const { via, w } = await workerOn();
+  w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } });
+  w.nameSpvForTest = { heldTip: () => TIP, prepare: async () => ({ verifiedTip: TIP, nodeTip: TIP, servedTip: TIP, tipKnown: true }) };
+  await via("restore", W24, PW);
+  await w.searches.settled(); await w.firstUsedRun;
+  return { via, w };
+}
 
 /** A restore of W24 in an empty profile, its new-form addresses of `nums` used on both servers. */
 async function restoreOf(nums) {
   {
-    const used = nums.map((i) => bornOf(W24, i).addr), json = (b, status = 200) => new Response(JSON.stringify(b), { status }), TIP = H + 50;
-    globalThis.fetch = async (url) => {
-      const u = new URL(String(url)), a = u.pathname.split("/").at(-1).toLowerCase();
-      if (u.origin !== A1.origin && u.origin !== A2.origin) return json({}, 503);
-      if (u.pathname === "/explorer/api/proposals") return json({ at: { height: TIP, hash: "0x" + "ab".repeat(32) }, rows: [], next: null });
-      if (u.pathname.startsWith("/explorer/api/address/")) return json({ address: a, chain_stats: { tx_count: used.includes(a) ? 2 : 0 } });
-      if (u.pathname.includes("/key/") && !u.pathname.startsWith("/explorer/")) return json({ ok: true, address: a, tip_height: TIP, key_records_from: K, pq_height: H, key: null, pending: null, records: [], records_total: 0, records_cut: false, records_unreadable: 0 });
-      return json({}, 404);
-    };
-    const { via, w } = await workerOn();
-    w.forkRules = new ForkRules(memoryStore(), { release: { h: H, k: K } });
-    w.nameSpvForTest = { heldTip: () => TIP, prepare: async () => ({ verifiedTip: TIP, nodeTip: TIP, servedTip: TIP, tipKnown: true }) };
-    await via("restore", W24, PW);
-    await w.searches.settled(); await w.firstUsedRun;
+    const used = nums.map((i) => bornOf(W24, i).addr);
+    const { via, w } = await restored(used);
     const st = (await via("status")), search = w.searchState();
     // [Try again]: the same words searched again, their new-form addresses as the first search made them.
     w.findAccounts(); await w.searches.settled();
@@ -155,8 +172,8 @@ async function spend(tip, binding = null) {
 
 if (thisCase()) result(await cases[thisCase()]());
 const { check, done } = checker("a wallet made by Create is post-quantum:");
-const [c, s, e, r, b, m, u] = eachCaseOf(import.meta.url, ["create", "send", "early", "restore", "rollback", "empty", "unread"]);
-for (const [n, x] of Object.entries({ create: c, send: s, early: e, restore: r, rollback: b, empty: m, unread: u })) if (x.failed) check(`case ${n} ran (${x.failed})`, false);
+const [c, s, e, r, b, m, u, f] = eachCaseOf(import.meta.url, ["create", "send", "early", "restore", "rollback", "empty", "unread", "further"]);
+for (const [n, x] of Object.entries({ create: c, send: s, early: e, restore: r, rollback: b, empty: m, unread: u, further: f })) if (x.failed) check(`case ${n} ran (${x.failed})`, false);
 check(`(1) Create: 24 words, the one account listed is their new-form address number 0 (${c.addr?.slice(0, 10)}; ${c.listed?.length} listed)`, c.words === 24 && c.addr === c.first && c.listed?.join() === c.first);
 check(`(1) the backup screen's key is that account's new private key, 96@address (${c.line?.length} characters)`, c.line === c.lineWant && c.lineAddr === c.first);
 check(`(1) Reveal key shows it in use, no old key (${c.shown?.state})`, c.shown?.state === "inUse" && c.shown.now === c.line && c.shown.old === null);
@@ -180,6 +197,8 @@ check(`(5) a hit whose address is not the words' new-form address of its number 
 check(`(5) [Try again]: the same words searched again find the same two (${r.again?.length})`, r.again?.length === 2 && r.again.includes(r.used?.[0]) && r.again.includes(r.used?.[1]));
 check(`(5) a restore of 24 words none of whose accounts was used: the wallet Create made, number 0 alone and open (${m.listed?.map((a) => a.slice(0, 8))})`, m.listed?.join() === bornOf(W24, 0).addr && m.open === m.listed[0] && m.found?.length === 0);
 check(`(5) ... and New account there makes number 1 (${m.next?.slice(0, 10)})`, m.next === m.second);
+check(`(7) old numbers 0, 15, 30 and new-form 0 used, new-form 25 past the gap: the first search finds those four and not 25, and reaches ${f.reached}, the lower of the two passes (21)`, f.old?.every((a) => f.first?.includes(a)) && f.first.includes(f.born[0]) && !f.first.includes(f.born[1]) && f.reached === 21);
+check(`(7) [Look further] from ${f.from}: new-form 25 found (${f.found?.length}) and listed`, f.from === 21 && f.found?.includes(f.born?.[1]) && f.listed?.includes(f.born[1]));
 if (b.skip) console.log("SKIP (6): no v0.3.7 tag in this clone (fetch the tags to run it)");
 else {
   check(`(6) 0.3.7 opens the vault on the words' first old account (${b.opened?.slice(0, 10)}), and shows it alone (${b.shown?.map((a) => `${a.label} ${a.addr.slice(0, 8)}`)})`, b.opened === b.first && b.shown?.length === 1 && b.shown[0].addr === b.first);
